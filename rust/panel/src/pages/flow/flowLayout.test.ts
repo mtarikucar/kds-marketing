@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowPlan, flowRoutes, moduleGroups } from './flowLayout';
+import { HH, HW, flowPlan, flowRoutes, moduleGroups } from './flowLayout';
 
 describe('the flow layout', () => {
   it('stands modules in their steps, puts the knowledge base on the rail, runs feedback back and seats what serves them', () => {
@@ -32,7 +32,7 @@ describe('the flow layout', () => {
     expect(plan.pos['src:ig'].y).toBeGreaterThan(plan.pos.social.y);
     expect(plan.tray).toEqual(['wk:agent:claude']);
     // No two lines run along the same stretch: they may cross, never lie on one another.
-    const routes = flowRoutes(plan, links, 32);
+    const routes = flowRoutes(plan, links);
     type Seg = { key: string; fixed: number; lo: number; hi: number };
     const along = (vertical: boolean) => [...routes].flatMap(([key, pts]) => pts.slice(1).map((q, i) => ({ p: pts[i], q }))
       .filter(({ p, q }) => (vertical ? Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) > 0.5 : Math.abs(p.y - q.y) < 0.5 && Math.abs(p.x - q.x) > 0.5))
@@ -41,6 +41,32 @@ describe('the flow layout', () => {
       for (const a of segs) for (const b of segs) {
         if (a.key >= b.key || Math.abs(a.fixed - b.fixed) > 0.5) continue;
         expect(Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo), `${a.key} / ${b.key}`).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  it('runs from top to bottom on a phone: steps under one another, groups below each other, no line on another', () => {
+    const links = [
+      { from: 'ideas', to: 'content' }, { from: 'content', to: 'social' }, { from: 'social', to: 'ads' }, { from: 'social', to: 'ideas', feedback: true },
+      { from: 'prospects', to: 'inbox' }, { from: 'inbox', to: 'sales' }, { from: 'prospects', to: 'sales' }, { from: 'ads', to: 'inbox' },
+    ];
+    const plan = flowPlan(['ideas', 'content', 'social', 'ads', 'prospects', 'inbox', 'sales'], links, [], true);
+    const down = (ms: string[]) => ms.slice(1).forEach((m, i) => expect(plan.pos[m].y).toBeGreaterThan(plan.pos[ms[i]].y));
+    down(['ideas', 'content', 'social', 'ads']);
+    down(['prospects', 'inbox', 'sales']);
+    const boxes = Object.values(plan.pos);
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => expect(Math.abs(a.x - b.x) >= HW * 2 || Math.abs(a.y - b.y) >= HH * 2).toBe(true)));
+    const [first, second] = plan.islands;
+    expect(second.top).toBeGreaterThanOrEqual(first.bottom);
+    const routes = flowRoutes(plan, links);
+    expect(routes.size).toBe(links.length);
+    const segs = [...routes].flatMap(([key, pts]) => pts.slice(1).map((q, i) => ({ key, p: pts[i], q })));
+    for (const [along, across] of [['x', 'y'], ['y', 'x']] as const) {
+      const runs = segs.filter(s => Math.abs(s.p[across] - s.q[across]) < 0.5 && Math.abs(s.p[along] - s.q[along]) > 0.5);
+      for (const a of runs) for (const b of runs) {
+        if (a.key >= b.key || Math.abs(a.p[across] - b.p[across]) >= 0.5) continue;
+        const shared = Math.min(Math.max(a.p[along], a.q[along]), Math.max(b.p[along], b.q[along])) - Math.max(Math.min(a.p[along], a.q[along]), Math.min(b.p[along], b.q[along]));
+        expect(shared, `${a.key} on ${b.key}`).toBeLessThan(1);
       }
     }
   });

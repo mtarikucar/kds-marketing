@@ -48,7 +48,7 @@ describe('Stüdyo', () => {
     expect(await within(text).findByText('Yılbaşı figürü')).toBeInTheDocument();
     const visual = within(board).getByRole('listitem', { name: /Görsel/ });
     expect(within(visual).getByText('Atölyeden bir gün')).toBeInTheDocument();
-    expect(within(visual).getByText('Seni bekliyor')).toBeInTheDocument();
+    expect(within(visual).getByText('Onayını bekliyor')).toBeInTheDocument();
     // What went out is the calendar's, not the studio's.
     expect(within(board).queryByText('Yayındaki')).not.toBeInTheDocument();
     expect(await screen.findByText('Evcil hayvan figürü')).toBeInTheDocument();

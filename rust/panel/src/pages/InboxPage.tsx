@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, CornerUpLeft, PanelRight, Search, UserPlus } from 'lucide-react';
+import { ChevronDown, CornerUpLeft, PanelRight, GitMerge, Search, UserPlus } from 'lucide-react';
 import type { InboxPlatform } from '@/api/types';
 import * as api from '@/api/inbox';
 import type { InboxConversationRow, InboxPageOut } from '@/api/types';
+import { PlaceMark, PlaceSummary, PlaceTrail } from '@/layout/place';
 import { useSession } from '@/auth/useSession';
 import { kindLabel } from '@/lib/capabilities';
 import { personName } from '@/lib/people';
@@ -88,7 +89,7 @@ function Mark({ tone = 'muted', children, testId }: { tone?: 'muted' | 'strong' 
   return (
     <span
       data-testid={testId ?? 'mark'}
-      className={cn('inline-flex shrink-0 items-center gap-1', tone === 'strong' ? 'font-medium text-foreground' : tone === 'info' ? 'text-info' : 'text-muted-foreground')}
+      className={cn('inline-flex shrink-0 items-center gap-1', tone === 'strong' ? 'font-medium text-foreground' : tone === 'info' ? 'font-medium text-warning' : 'text-muted-foreground')}
     >
       {tone === 'strong' && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
       {children}
@@ -114,7 +115,7 @@ function RowMarks({ row }: { row: InboxConversationRow }) {
   if (row.surface === 'relay') marks.push(<Mark key="relay" testId="mark-relay">{t('inbox.public.surface.relay')}</Mark>);
   if (row.next_deadline) marks.push(<Deadline key="deadline" at={row.next_deadline} />);
   if (!marks.length) return null;
-  return <span className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] leading-4">{marks}</span>;
+  return <span className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5 text-xs leading-4">{marks}</span>;
 }
 
 /**
@@ -146,14 +147,14 @@ function ConversationLink({ row, showPlatform = false }: { row: InboxConversatio
       aria-current={selected ? 'page' : undefined}
       data-testid="conversation-row"
       className={cn(
-        'relative grid min-w-0 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 border-b border-border/60 px-3 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-        selected ? 'bg-primary-50 shadow-[inset_3px_0_0_var(--primary)] dark:bg-primary-950/50' : 'hover:bg-surface-muted',
+        'relative grid min-w-0 grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-b border-border px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        selected ? 'bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]' : 'hover:bg-surface-muted',
       )}
     >
-      <span className="relative row-span-2 flex h-8 w-8 items-center justify-center self-start rounded-full bg-surface-muted text-xs font-semibold text-foreground" aria-hidden="true">
+      <span className="relative row-span-2 flex h-9 w-9 items-center justify-center self-start rounded-full bg-[color-mix(in_srgb,var(--muted-foreground)_14%,var(--surface))] text-xs font-semibold text-foreground" aria-hidden="true">
         {initials(name)}
         {showPlatform && PlatformMark && (
-          <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-surface bg-surface text-muted-foreground">
+          <span className="absolute -bottom-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-border bg-surface text-foreground">
             <PlatformMark className="h-2.5 w-2.5" />
           </span>
         )}
@@ -162,8 +163,8 @@ function ConversationLink({ row, showPlatform = false }: { row: InboxConversatio
         <span className={cn('truncate', unread ? 'font-semibold text-foreground' : 'font-medium')}>{name}</span>
         {showPlatform && platform && <span className="sr-only">{`· ${platformName(t, platform)}`}</span>}
       </span>
-      <time dateTime={when} className={cn('text-[11px] tabular-nums', unread ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{shortTime(when, i18n.language)}</time>
-      <span data-testid="preview" className={cn('col-start-2 col-end-4 flex min-w-0 items-center gap-1 text-xs', unread ? 'text-foreground/80' : 'text-muted-foreground')}>
+      <time dateTime={when} className={cn('text-xs tabular-nums', unread ? 'font-medium text-foreground' : 'text-muted-foreground')}>{shortTime(when, i18n.language)}</time>
+      <span data-testid="preview" className={cn('col-start-2 col-end-4 flex min-w-0 items-center gap-1 text-caption', unread ? 'text-foreground' : 'text-muted-foreground')}>
         {preview?.direction === 'outbound' && (
           <CornerUpLeft className="h-3 w-3 shrink-0" aria-label={t('inbox.previewOwn')} />
         )}
@@ -204,7 +205,7 @@ function PlatformFilter({
           data-tour="inbox-platforms"
           data-testid="platform-filter"
           aria-label={`${t('inbox.platformFilter')}: ${platformName(t, platform)}`}
-          className="h-7 min-w-0 gap-1.5 px-2 text-xs font-medium text-foreground"
+          className="h-8 shrink-0 gap-1.5 px-2.5 text-caption font-medium text-foreground"
         >
           <Current className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{platformName(t, platform)}</span>
@@ -259,7 +260,6 @@ export function InboxPage() {
   const waiting = params.get('waiting') === '1';
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [queueExpanded, setQueueExpanded] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
@@ -277,7 +277,6 @@ export function InboxPage() {
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   });
-  useEffect(() => setQueueExpanded(false), [conversationId, params.get('person'), params.get('task')]);
   useEffect(() => setDrawer(false), [params.get('person'), params.get('task')]);
   /** Sets (or, with null, removes) one of the list's search parameters, keeping the others. */
   const setListParam = (name: (typeof LIST_PARAMS)[number], value: string | null) =>
@@ -413,22 +412,9 @@ export function InboxPage() {
   // The held public replies wait on Yorum yanıtlayıcı's screen where it is installed.
   const approvals = commentsElsewhere ? [] : pending.data?.approvals ?? [];
   const listTitle = search.trim() ? t('inbox.search') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
-  const listHidden = hasSelection && !queueExpanded;
   return (
-    <div ref={frame} className="flex h-[calc(100dvh-61px)] min-h-[30rem] min-w-0 flex-col">
+    <div ref={frame} className="flex h-dvh min-h-[30rem] min-w-0 flex-col">
       <TourHere tour="inbox" {...pageShown(rows)} />
-      <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
-        <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
-        <label data-tour="inbox-search" className="relative min-w-[12rem] max-w-md flex-1">
-          <span className="sr-only">{t('inbox.search')}</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input className="h-9 bg-surface pl-9" type="search" placeholder={t('inbox.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </label>
-        <div className="ms-auto flex items-center gap-1">
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}><UserPlus aria-hidden="true" className="h-4 w-4" />{t('peoplePicker.new.title')}</Button>
-          {manage && <Button asChild size="sm" variant="ghost"><Link to="/inbox/merges">{t('inbox.merges.title')}</Link></Button>}
-        </div>
-      </header>
       {/* Someone who has not written yet: added by hand, then open like any other person. */}
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent aria-describedby={undefined}>
@@ -436,44 +422,46 @@ export function InboxPage() {
           <NewPerson bare asksConsent onAdded={(person) => { setAdding(false); navigate(personLink(person.id)); }} />
         </DialogContent>
       </Dialog>
+      <header className={cn('flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface py-2.5 pl-14 pr-4 md:px-6', hasSelection && 'max-lg:hidden')}>
+        <PlaceMark />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-display text-lg font-semibold leading-6">{t('inbox.title')}</h1>
+          <PlaceSummary />
+        </div>
+        <PlaceTrail />
+        <div className="ms-2 flex items-center gap-2">
+          {manage && <Button asChild variant="outline" className="max-md:hidden"><Link to="/inbox/merges"><GitMerge className="h-4 w-4" aria-hidden="true" />{t('inbox.mergePeople')}</Link></Button>}
+          <Button onClick={() => setAdding(true)}><UserPlus aria-hidden="true" className="h-4 w-4" />{t('inbox.addPerson')}</Button>
+        </div>
+      </header>
       <div
         data-testid="inbox-columns"
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:grid-rows-1 xl:grid-cols-[22rem_minmax(0,1fr)]"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:grid-rows-1 xl:grid-cols-[23rem_minmax(0,1fr)]"
       >
-        {hasSelection && <Button variant="ghost" className="shrink-0 justify-between rounded-none border-b border-border px-4 lg:hidden" aria-expanded={queueExpanded} aria-controls="inbox-queue-content" onClick={() => setQueueExpanded((value) => !value)}>
-          {t('inbox.ux.browsePlatforms')}
-          <ChevronDown className={`h-4 w-4 ${queueExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </Button>}
-        <section data-tour="inbox-list" id="inbox-queue-content" aria-label={listTitle} className={cn('min-w-0 flex-col border-b border-border lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : cn('flex overflow-y-auto lg:max-h-none', hasSelection ? 'max-h-[28rem] shrink-0' : 'min-h-0 flex-1'))}>
-          <div className="sticky top-0 z-10 flex min-h-[2.75rem] items-center justify-between gap-2 border-b border-border/60 bg-surface/95 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur">
-            {peopleMode ? (
-              <h2 className="truncate font-medium text-foreground">{listTitle}</h2>
-            ) : (
-              <>
+        <section data-tour="inbox-list" id="inbox-queue-content" aria-label={listTitle} className={cn('min-w-0 flex-col border-b border-border lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', hasSelection ? 'hidden' : 'flex min-h-0 flex-1 overflow-y-auto')}>
+          <div className="sticky top-0 z-10 border-b border-border bg-surface">
+            <div className="flex items-center gap-2 px-4 pb-2.5 pt-3">
+              <label data-tour="inbox-search" className="relative min-w-0 flex-1">
+                <span className="sr-only">{t('inbox.search')}</span>
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input className="h-8 rounded-md pl-8" type="search" placeholder={t('inbox.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+              </label>
+              {!peopleMode && <PlatformFilter platform={platform} entries={entries} known={known} failed={platforms.isError} onRetry={() => void platforms.refetch()} onChoose={choosePlatform} />}
+            </div>
+            {peopleMode ? <h2 className="truncate px-4 pb-2 text-xs font-medium">{listTitle}</h2> : (
+              <div className="flex gap-4 px-4" role="group" aria-label={listTitle}>
                 <h2 className="sr-only">{listTitle}</h2>
-                <PlatformFilter
-                  platform={platform}
-                  entries={entries}
-                  known={known}
-                  failed={platforms.isError}
-                  onRetry={() => void platforms.refetch()}
-                  onChoose={choosePlatform}
-                />
-              </>
-            )}
-            {!peopleMode && (
-              <div className="flex shrink-0 items-center gap-1">
-                {!approvalsOpen && (
-                  <Button size="sm" variant="ghost" className={cn('h-7 px-2 text-xs', waiting ? 'bg-primary-50 font-semibold text-foreground dark:bg-primary-950/60' : 'text-muted-foreground')} aria-pressed={waiting} onClick={() => setListParam('waiting', waiting ? null : '1')}>
-                    {t('inbox.waitingOnly')}
-                  </Button>
-                )}
-                {(approvals.length > 0 || approvalsOpen) && (
-                  <Button size="sm" variant="ghost" data-testid="approvals-control" aria-label={t('inbox.approvalsCount', { count: approvals.length })} className={cn('h-7 gap-1.5 px-2 text-xs', approvalsOpen ? 'bg-primary-50 font-semibold text-foreground dark:bg-primary-950/60' : 'text-foreground')} aria-pressed={approvalsOpen} onClick={() => setApprovalsOpen((open) => !open)}>
-                    {t('inbox.public.approvals')}
-                    <span className="rounded-full bg-info-subtle px-1.5 text-[11px] font-semibold tabular-nums text-info">{approvals.length}</span>
-                  </Button>
-                )}
+                {[
+                  { key: 'all', label: t('inbox.queueAll'), on: !waiting && !approvalsOpen, run: () => { setApprovalsOpen(false); setListParam('waiting', null); } },
+                  { key: 'waiting', label: t('inbox.waitingOnly'), on: waiting && !approvalsOpen, run: () => { setApprovalsOpen(false); setListParam('waiting', '1'); } },
+                  ...(approvals.length > 0 || approvalsOpen ? [{ key: 'approvals', label: t('inbox.public.approvals'), on: approvalsOpen, run: () => setApprovalsOpen(true), count: approvals.length }] : []),
+                ].map((tab: { key: string; label: string; on: boolean; run: () => void; count?: number }) => (
+                  <button key={tab.key} type="button" aria-label={tab.count ? `${tab.label}: ${tab.count}` : undefined} aria-pressed={tab.on} onClick={tab.run} data-testid={tab.key === 'approvals' ? 'approvals-control' : undefined}
+                    className={cn('-mb-px flex h-9 items-center gap-1.5 whitespace-nowrap border-b-2 text-caption font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab.on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+                    {tab.label}
+                    {!!tab.count && <span className="rounded-full bg-warning-subtle px-1.5 text-xs font-medium tabular-nums text-warning">{tab.count}</span>}
+                  </button>
+                ))}
               </div>
             )}
           </div>

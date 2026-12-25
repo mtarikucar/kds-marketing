@@ -1,0 +1,81 @@
+import { createContext, useContext } from 'react';
+import { ArrowLeft, BarChart3, BookOpen, Bot, CalendarDays, Clapperboard, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, MessagesSquare, Phone, Plug, Send, ShoppingBag, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import type { FlowNode } from '@/api/flow';
+
+/** One mark per module, the same in the menu, in the page's title and on the map. */
+export const MODULE_ICONS: Record<string, LucideIcon> = {
+  strategy: BookOpen, results: BarChart3, ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays, replies: MessagesSquare,
+  inbox: Inbox, ads: Megaphone, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag,
+};
+const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/budget': Wallet, '/users': Users, '/capabilities': Plug, '/agents': Bot };
+export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathname] ?? Layers; }
+
+/** The things a count can be said with; anything else is "jobs". */
+const UNITS = ['message', 'comment', 'approval', 'task', 'person', 'lead', 'research', 'content', 'file', 'post', 'campaign', 'note', 'proposal', 'order', 'idea', 'record', 'job'] as const;
+type Unit = (typeof UNITS)[number];
+
+/** How many things wait in these modules, and the noun that fits all of them. */
+export function waitingIn(nodes: FlowNode[]): { count: number; unit: Unit } {
+  const waits = nodes.flatMap(n => n.waits ?? [{ unit: 'job', count: n.inputs.reduce((sum, i) => sum + i.waiting, 0) + n.work }]).filter(w => w.count > 0);
+  const units = new Set(waits.map(w => w.unit));
+  const [only] = units;
+  return { count: waits.reduce((sum, w) => sum + w.count, 0), unit: (units.size === 1 && UNITS.find(u => u === only)) || 'job' };
+}
+
+/** What waits, said in what it is: "7 mesaj"; '' when nothing does. */
+export function waitingWords(t: TFunction, nodes: FlowNode[]): string {
+  const { count, unit } = waitingIn(nodes);
+  return count ? t(`place.units.${unit}`, { count, shown: count > 99 ? '99+' : count }) : '';
+}
+
+export interface Neighbour { id: string; name: string; to: string }
+export interface Place {
+  /** On a module's inner page, the module's own page. */
+  up: Neighbour | null;
+  Icon: LucideIcon; /** What waits here in words, '' when nothing does; null while the map is not read yet. */ waiting: string | null; from: Neighbour[]; next: Neighbour[];
+}
+export const PlaceContext = createContext<Place | null>(null);
+export const usePlace = () => useContext(PlaceContext);
+
+export function PlaceMark() {
+  const place = usePlace();
+  if (!place) return null;
+  return <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground max-md:hidden"><place.Icon className="h-5 w-5" /></span>;
+}
+
+export function PlaceSummary({ children }: { children?: React.ReactNode }) {
+  const { t } = useTranslation();
+  const place = usePlace();
+  if (!place || (!children && place.waiting === null)) return null;
+  if (!children && !place.waiting) return <p className="text-caption leading-5 text-muted-foreground">{t('place.nothing')}</p>;
+  return <p className="flex flex-wrap items-center gap-x-3 text-caption leading-5 text-muted-foreground">
+    {children}
+    {place.waiting && <span className="inline-flex items-center gap-1.5 font-medium text-warning"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />{t('place.waits', { what: place.waiting })}</span>}
+  </p>;
+}
+
+/** On an inner page the line under the title is the way back up. */
+export function PlaceUp({ up }: { up: Pick<Neighbour, 'name' | 'to'> }) {
+  return <Link to={up.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-primary hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
+}
+
+/** Where the page stands in the work: what comes in from which module, and where it goes on. */
+export function PlaceTrail() {
+  const { t } = useTranslation();
+  const place = usePlace();
+  if (!place || (!place.from.length && !place.next.length)) return null;
+  const side = (label: string, list: Neighbour[]) => list.length > 0 && <div className="min-w-0 border-s border-border ps-4">
+    <p className="text-xs leading-4 text-muted-foreground">{label}</p>
+    <p className="flex gap-x-3 whitespace-nowrap">{list.map(n => {
+      const Icon = MODULE_ICONS[n.id] ?? Layers;
+      return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-primary hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
+    })}</p>
+  </div>;
+  return <nav aria-label={t('place.trail')} className="hidden shrink-0 gap-5 xl:flex">
+    {side(t('place.from'), place.from)}
+    {side(t('place.next'), place.next)}
+  </nav>;
+}

@@ -30,18 +30,18 @@
     color-scheme: light;
     /* Console tokens (light). Legacy keys kept for back-compat; new semantic
        tokens (surface*, border-strong, danger, info, *-subtle, chart) added. */
-    --background: #f6f7f8;
-    --foreground: #24272c;
+    --background: #f5f6f8;
+    --foreground: #14181f;
     --surface: #ffffff;
-    --surface-muted: #eeeff1;
+    --surface-muted: #eef0f3;
     --surface-raised: #ffffff;
     --card: #ffffff;
     --card-foreground: #24272c;
     --popover: #ffffff;
     --popover-foreground: #24272c;
-    --primary: #172c52;
+    --primary: #1f4b99;
     --primary-foreground: #ffffff;
-    --primary-hover: #253f69;
+    --primary-hover: #183c7c;
     /* Jeeta brand accents: navy (structure/brand-dark) + orange (growth/CTA). */
     --brand-navy: #0f2350;
     --brand-navy-foreground: #ffffff;
@@ -52,7 +52,7 @@
     --secondary: #eeeff1;
     --secondary-foreground: #24272c;
     --muted: #eeeff1;
-    --muted-foreground: #60656e;
+    --muted-foreground: #565d69;
     --accent: #e6e8ec;
     --accent-foreground: #24272c;
     --destructive: #be123c;
@@ -63,16 +63,16 @@
     --success: #047857;
     --success-subtle: #ecfdf5;
     --success-foreground: #ffffff;
-    --warning: #92400e;
-    --warning-subtle: #fffbeb;
+    --warning: #9a4a07;
+    --warning-subtle: #fdf1dc;
     --warning-foreground: #ffffff;
     --info: #0369a1;
     --info-subtle: #f0f9ff;
     --info-foreground: #ffffff;
-    --border: #dfe2e6;
-    --border-strong: #cbd0d7;
-    --input: #cbd0d7;
-    --ring: #172c52;
+    --border: #e2e5ea;
+    --border-strong: #cdd2da;
+    --input: #cdd2da;
+    --ring: #1f4b99;
     --chart-1:#2458e6;--chart-2:#f5620f;--chart-3:#0f2350;--chart-4:#059669;
     --chart-5:#e11d48;--chart-6:#7c3aed;--chart-7:#0d9488;--chart-8:#64748b;
     --radius: 0.5rem;
@@ -88,9 +88,9 @@
     --card-foreground: #f0f1f2;
     --popover: #272a2e;
     --popover-foreground: #f0f1f2;
-    --primary: #e6eaf1;
-    --primary-foreground: #111315;
-    --primary-hover: #ffffff;
+    --primary: #8db3f5;
+    --primary-foreground: #0d1730;
+    --primary-hover: #aac7f9;
     --brand-navy: #1b2e5e;
     --brand-navy-foreground: #ffffff;
     --brand-accent: #fb7a2e;
@@ -120,7 +120,7 @@
     --border: #30343a;
     --border-strong: #41464d;
     --input: #41464d;
-    --ring: #e6eaf1;
+    --ring: #8db3f5;
     /*
       Re-stepped 2026-08 when the first real charts landed (Growth Studio).
       Slots 1/2/4/5/6 — the categorical ORDER the charts actually assign, see
@@ -151,7 +151,7 @@
     font-feature-settings: "ss01";
   }
 
-  .lucide { stroke-width: 1.5; }
+  .lucide { stroke-width: 1.75; }
 
   /* One short feedback rhythm; layout never animates. */
   button, a, input, select, textarea {

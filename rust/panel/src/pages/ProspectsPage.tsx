@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { BookText, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { getPlaybook, listProspects } from '@/api/prospects';
 import {
   SCORE_BUCKETS,
@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  filterChip,
   IconButton,
   toast,
 } from '@/components/ui';
@@ -40,7 +41,7 @@ import {
 } from './LeadsShared';
 import { ProspectPane } from './ProspectDetail';
 import { usePoolCopy, type PoolCopyKey } from './prospects/copy';
-import { PoolHeader, tabClass } from './prospects/PoolHeader';
+import { PoolHeader } from './prospects/PoolHeader';
 import { ProspectFormDialog } from './prospects/ProspectFormDialog';
 import { countOf, filterChoices, keyWords, shortDate, type FilterChoice } from './prospects/purpose';
 import { usePoolPurposes, usePoolSegments } from './prospects/segments';
@@ -380,11 +381,12 @@ export function ProspectsPage() {
         className={cn(prospectId && 'hidden lg:flex')}
         actions={
           <>
-            <Button size="sm" variant="ghost" onClick={() => setPlaybook(true)}>
-              {t('leads.prospects.playbook')}
+            <Button variant="outline" onClick={() => setPlaybook(true)}>
+              <BookText className="h-4 w-4" aria-hidden="true" />
+              <span className="max-sm:sr-only">{t('leads.prospects.playbook')}</span>
             </Button>
             {canAdd && (
-              <Button data-tour="prospects-add" size="sm" onClick={() => setAdding(true)}>
+              <Button data-tour="prospects-add" onClick={() => setAdding(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {copy('addProspect')}
               </Button>
@@ -393,8 +395,8 @@ export function ProspectsPage() {
         }
       />
 
-      <div className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2', prospectId && 'hidden lg:flex')}>
-        <div data-tour="prospects-status" role="group" aria-label={copy('tabs')} className="flex min-w-0 gap-0.5 overflow-x-auto">
+      <div className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface px-4 py-2.5 md:px-6', prospectId && 'hidden lg:flex')}>
+        <div data-tour="prospects-status" role="group" aria-label={copy('tabs')} className="flex min-w-0 gap-1.5 overflow-x-auto">
           {TABS.map(({ status, label }) => {
             const n = statusCount(status);
             return (
@@ -403,7 +405,7 @@ export function ProspectsPage() {
                 type="button"
                 aria-pressed={filters.status === status}
                 onClick={() => setFilter('status', status)}
-                className={tabClass(filters.status === status)}
+                className={filterChip(filters.status === status)}
               >
                 {copy(label)}
                 {n !== null && <span className="ms-1 text-xs font-normal tabular-nums text-muted-foreground"> {n}</span>}
@@ -458,7 +460,7 @@ export function ProspectsPage() {
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <section data-tour="prospects-list"
           aria-label={copy('listLabel')}
-          className={cn('flex min-h-0 min-w-0 flex-col border-border lg:border-e', prospectId && 'hidden lg:flex')}
+          className={cn('flex min-h-0 min-w-0 flex-col border-border bg-surface lg:border-e', prospectId && 'hidden lg:flex')}
         >
           {chosen.length > 0 && (
             <div role="toolbar" aria-label={t('leads.bulk.label')} className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface-muted px-3 py-2 text-sm">

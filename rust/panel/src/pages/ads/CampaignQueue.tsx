@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { listCampaigns, type Campaign, type Platform } from '@/api/ads';
 import { listBudgetItems } from '@/api/budget';
-import { Button } from '@/components/ui';
+import { Badge, Button } from '@/components/ui';
 import { QueryState } from '@/components/QueryState';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { inputClass } from '../StudioShared';
@@ -22,10 +22,10 @@ import { TourHere, pageShown } from '@/tour/TourProvider';
 function CampaignRow({ campaign: c }: { campaign: Campaign }) {
   const { t, i18n } = useTranslation();
   return (
-    <li className="grid min-w-0 gap-4 border-b border-border py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,.65fr)]">
+    <li className="grid min-w-0 gap-4 items-center border-t border-border px-4 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_7rem]">
       <div className="min-w-0 space-y-1">
         <Link
-          className="break-words font-medium underline-offset-4 hover:underline"
+          className="break-words font-medium text-primary underline-offset-4 hover:underline"
           to={`/ads?campaign=${encodeURIComponent(c.id)}`}
         >
           {c.title || c.goal}
@@ -40,15 +40,14 @@ function CampaignRow({ campaign: c }: { campaign: Campaign }) {
         </p>
       </div>
       <CampaignNumbers campaign={c} />
-      <p className="text-sm">{t(`adCampaigns.states.${c.state.state}`)}</p>
+      <p className="justify-self-end"><Badge tone={c.state.state === 'live' ? 'success' : c.state.state === 'held' ? 'danger' : c.state.state === 'proposed' || c.state.state === 'paused' ? 'warning' : isClosed(c) ? 'neutral' : 'info'}>{t(`adCampaigns.states.${c.state.state}`)}</Badge></p>
     </li>
   );
 }
-export function CampaignQueue({ manage }: { manage: boolean }) {
+export function CampaignQueue({ creating, setCreating }: { creating: boolean; setCreating: (on: boolean) => void }) {
   const { t, i18n } = useTranslation();
   const key = useAdsKey();
   const [platform, setPlatform] = useState<Platform | ''>('');
-  const [creating, setCreating] = useState(false);
   const [closedVisible, setClosedVisible] = useState(false);
   const budget = useQuery({ queryKey: ['budget-items', key[1]], queryFn: listBudgetItems });
   const general = budget.data?.find(
@@ -102,10 +101,9 @@ export function CampaignQueue({ manage }: { manage: boolean }) {
             ))}
           </select>
         </label>
-        {manage && <Button onClick={() => setCreating(true)}>{t('adCampaigns.open')}</Button>}
       </div>
       <QueryState query={budget}>
-        <div data-tour="ads-budget" className="flex flex-wrap items-center justify-between gap-2 border-y border-border bg-surface-muted px-3 py-3 text-sm">
+        <div data-tour="ads-budget" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-sm">
           {general && general.item.unit.kind === 'currency' ? (
             <p>
               {t('adCampaigns.general')} · {t(`budget.periods.${general.item.period}`)} ·{' '}
@@ -125,17 +123,18 @@ export function CampaignQueue({ manage }: { manage: boolean }) {
           ) : (
             <p>{t('adCampaigns.noBudget')}</p>
           )}
-          <Link className="underline" to="/budget">
+          <Link className="font-medium text-primary hover:underline" to="/budget">
             {t('adCampaigns.viewBudget')}
           </Link>
         </div>
       </QueryState>
       <QueryState query={open} keepOnError>
+        <section className="overflow-hidden rounded-lg border border-border bg-surface"><h2 className="flex items-center gap-2 px-4 py-3 text-sm font-semibold">{t('adCampaigns.queue')}<span className="rounded-full bg-surface-muted px-2 text-xs font-medium leading-5 text-muted-foreground">{openRows.length}</span></h2>
         <ul aria-label={t('adCampaigns.queue')}>
           {openRows.map((c) => (
             <CampaignRow key={c.id} campaign={c} />
           ))}
-        </ul>
+        </ul></section>
         {!openRows.length && (
           <p className="text-sm text-muted-foreground">
             {t(platform ? 'adCampaigns.noMatch' : 'adCampaigns.empty')}

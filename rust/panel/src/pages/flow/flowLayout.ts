@@ -21,6 +21,8 @@ export interface Island {
 }
 
 export interface FlowPlan {
+  /** Laid down the screen: the plan before it was turned, which the lines are routed on. */
+  upright?: FlowPlan;
   pos: Record<string, Point>;
   /** Modules every other one reads: drawn as the rail along the top. */
   rails: string[];
@@ -74,12 +76,28 @@ export function moduleGroups(modules: string[], links: FlowLink[]): { island: nu
   return out;
 }
 
-export const COL = 220;
-const ROW = 170;
-const R = 32;
+export const COL = 232;
+/** Half the width and height of a module's card. */
+export const HW = 76;
+export const HH = 32;
 const ATTACH_GAP = 44;
-const PER_LINE = 4;
 const ISLAND_GAP = 90;
+
+/**
+ * The same plan runs across a wide screen and down a phone. It is laid with the steps along x; on a
+ * phone it is laid with the phone's measures and every point is then turned over (x for y).
+ */
+interface Dims {
+  /** Step to step along the work, and row to row beside it. */
+  col: number; row: number;
+  /** Half the card along the work, and beside it. */
+  hw: number; hh: number;
+  /** How many of what serves a module stand in one line. */
+  perLine: number;
+}
+const ACROSS: Dims = { col: COL, row: 112, hw: HW, hh: HH, perLine: 4 };
+const DOWN: Dims = { col: 124, row: 196, hw: HH, hh: HW, perLine: 2 };
+const turned = (p: Point): Point => ({ x: p.y, y: p.x });
 
 const key = (a: string, b: string) => `${a}>${b}`;
 
@@ -198,7 +216,17 @@ function layIsland(ms: string[], flowLinks: FlowLink[], back: Set<string>) {
   return { col, row, loops: own.some(l => back.has(key(l.from, l.to))) };
 }
 
-export function flowPlan(modules: string[], links: FlowLink[], attachments: Attachment[]): FlowPlan {
+export function flowPlan(modules: string[], links: FlowLink[], attachments: Attachment[], down = false): FlowPlan {
+  if (!down) return layPlan(modules, links, attachments, ACROSS, false);
+  const upright = layPlan(modules, links, attachments, DOWN, true);
+  return {
+    ...upright, upright,
+    pos: Object.fromEntries(Object.entries(upright.pos).map(([id, p]) => [id, turned(p)])),
+    islands: upright.islands.map(i => ({ ...i, left: i.top, right: i.bottom, top: i.left, bottom: i.right })),
+  };
+}
+
+function layPlan(modules: string[], links: FlowLink[], attachments: Attachment[], d: Dims, down: boolean): FlowPlan {
   const known = new Set(modules);
   const ls = links.filter(l => known.has(l.from) && known.has(l.to) && l.from !== l.to);
   const out = new Map<string, Set<string>>(modules.map(m => [m, new Set()]));
@@ -233,46 +261,49 @@ export function flowPlan(modules: string[], links: FlowLink[], attachments: Atta
     home[a.id] = h;
     under.set(h, [...(under.get(h) ?? []), a.id]);
   }
-  const lines = (m: string) => Math.ceil((under.get(m)?.length ?? 0) / PER_LINE);
+  const lines = (m: string) => Math.ceil((under.get(m)?.length ?? 0) / d.perLine);
 
   const pos: Record<string, Point> = {};
   const dock = (m: string) => {
     const p = pos[m];
     (under.get(m) ?? []).forEach((a, i, as) => {
-      const line = Math.floor(i / PER_LINE), inLine = Math.min(PER_LINE, as.length - line * PER_LINE);
-      pos[a] = { x: p.x + ((i % PER_LINE) - (inLine - 1) / 2) * 42, y: p.y + R + 50 + line * ATTACH_GAP };
+      const line = Math.floor(i / d.perLine), inLine = Math.min(d.perLine, as.length - line * d.perLine);
+      pos[a] = { x: p.x + ((i % d.perLine) - (inLine - 1) / 2) * 42, y: p.y + d.hh + 32 + line * ATTACH_GAP };
     });
   };
   // Islands stand one under the other, each with its own steps from the left and its own lane back.
   const islands: Island[] = [];
   const islandOf: Record<string, number> = {};
   let y = 0;
+  // Down a phone the islands follow one another along the work instead, a step apart.
+  let from = 0;
   const stack = (ms: string[], loops: boolean) => {
+    if (down) { y = 0; for (const m of ms) col[m] = col[m]! + from; from = Math.max(...ms.map(m => col[m]!)) + 2; }
     const rows = Math.max(0, ...ms.map(m => row[m]!)) + 1;
     let ry = y;
     for (let r = 0; r < rows; r++) {
       const inRow = ms.filter(m => row[m] === r);
-      for (const m of inRow) { pos[m] = { x: col[m]! * COL, y: ry }; dock(m); }
-      ry += (r < rows - 1 ? ROW : 0) + Math.max(0, ...inRow.map(lines)) * ATTACH_GAP;
+      for (const m of inRow) { pos[m] = { x: col[m]! * d.col, y: ry }; dock(m); }
+      ry += (r < rows - 1 ? d.row : 0) + Math.max(0, ...inRow.map(lines)) * ATTACH_GAP;
     }
-    const lowest = Math.max(...ms.map(m => pos[m].y), ...ms.flatMap(m => (under.get(m) ?? []).map(a => pos[a].y)));
-    const backY = loops ? lowest + 60 : null;
+    const lowest = Math.max(...ms.map(m => pos[m].y + d.hh), ...ms.flatMap(m => (under.get(m) ?? []).map(a => pos[a].y + 16)));
+    const backY = loops ? lowest + 22 : null;
     const xs = ms.map(m => pos[m].x);
-    islands.push({ members: ms, left: Math.min(...xs) - 70, right: Math.max(...xs) + 70, top: y - 60, bottom: (backY ?? lowest) + 40, backY });
+    islands.push({ members: ms, left: Math.min(...xs) - d.hw - (backY === null ? 28 : 48), right: Math.max(...xs) + d.hw + (backY === null ? 28 : 48), top: y - d.hh - 40, bottom: (backY ?? lowest) + 32, backY });
     ms.forEach(m => { islandOf[m] = islands.length - 1; });
-    y = (backY ?? lowest) + 40 + ISLAND_GAP + 60;
+    y = (backY ?? lowest) + 32 + ISLAND_GAP - 34 + d.hh + 40;
   };
   linked.forEach((g, i) => stack(g, laid[i].loops));
   if (alone.length) stack(alone, false);
 
   const width = Math.max(0, ...rest.map(m => pos[m].x));
-  const railY = -ROW * 0.8;
-  rails.forEach((m, i) => { pos[m] = { x: -COL * 0.75, y: railY - i * 70 }; col[m] = -1; row[m] = -1; });
+  const railY = down ? -(d.hh + 94) : -d.row * 0.8;
+  rails.forEach((m, i) => { pos[m] = down ? { x: -d.col - i * 80, y: railY + d.hh - 14 } : { x: -d.col * 0.75, y: railY - i * 70 }; col[m] = -1; row[m] = -1; });
   const backY = Math.max(0, ...islands.map(i => i.backY ?? 0));
   const low = Math.max(0, ...islands.map(i => i.bottom), ...Object.values(pos).map(p => p.y));
   // Many in the tray wrap to the map's width.
-  const perRow = Math.max(1, Math.floor((width + 120) / 120));
-  tray.forEach((a, i) => { pos[a] = { x: (i % perRow) * 120, y: low + 100 + Math.floor(i / perRow) * 90 }; });
+  const perRow = down ? 3 : Math.max(1, Math.floor((width + 120) / 120));
+  tray.forEach((a, i) => { pos[a] = down ? { x: width + d.col + Math.floor(i / perRow) * 90, y: (i % perRow) * 120 } : { x: (i % perRow) * 120, y: low + 100 + Math.floor(i / perRow) * 90 }; });
   return { pos, rails, back, col, row, islands, islandOf, railY, backY, home, tray };
 }
 
@@ -282,12 +313,17 @@ export function flowPlan(modules: string[], links: FlowLink[], attachments: Atta
  * the next at its own height; each vertical stretch has its own lane in the gap between columns,
  * each stretch above a row or along the bottom its own track.
  */
-export function flowRoutes(plan: FlowPlan, links: { from: string; to: string }[], r: number): Map<string, Point[]> {
+export function flowRoutes(plan: FlowPlan, links: { from: string; to: string }[]): Map<string, Point[]> {
+  if (!plan.upright) return route(plan, links, ACROSS);
+  return new Map([...route(plan.upright, links, DOWN)].map(([key, pts]) => [key, pts.map(turned)]));
+}
+
+function route(plan: FlowPlan, links: { from: string; to: string }[], d: Dims): Map<string, Point[]> {
   const out = new Map<string, Point[]>();
   const P = (id: string) => plan.pos[id];
   const all = links.filter(l => P(l.from) && P(l.to) && l.from !== l.to);
   const ls = all.filter(l => !plan.rails.includes(l.from));
-  const PORT = 9, LANE = 10, TRACK = 10;
+  const PORT = 11, LANE = 10, TRACK = 14;
   // Ports: what leaves one module spreads over its right side, what reaches one over its left, ordered by where the other end is.
   const ports = (key: 'from' | 'to', other: 'from' | 'to') => {
     const by = new Map<string, typeof ls>();
@@ -295,26 +331,31 @@ export function flowRoutes(plan: FlowPlan, links: { from: string; to: string }[]
     const at = new Map<string, number>();
     for (const [, group] of by) {
       group.sort((a, b) => P(a[other]).y - P(b[other]).y || P(a[other]).x - P(b[other]).x);
-      group.forEach((l, i) => at.set(`${l.from}>${l.to}`, (i - (group.length - 1) / 2) * Math.min(PORT, (r * 1.4) / Math.max(1, group.length - 1))));
+      // A link to the next module in the same row runs straight through the middle; the others spread around it.
+      const next = group.findIndex(straight);
+      const mid = next >= 0 ? next : (group.length - 1) / 2;
+      const step = Math.min(PORT, (d.hh * 1.5) / Math.max(1, group.length - 1));
+      group.forEach((l, i) => at.set(`${l.from}>${l.to}`, (i - mid) * step));
     }
     return at;
   };
+  const straight = (l: { from: string; to: string }) => P(l.from).y === P(l.to).y && Math.round((P(l.to).x - P(l.from).x) / d.col) === 1;
   const outY = ports('from', 'to'), inY = ports('to', 'from');
   // Ports in sit a little off the ports out, so a line into a module never lies on one leaving its neighbour.
-  for (const [k, v] of inY) inY.set(k, v + 2.5);
+  for (const [k, v] of inY) if (v !== 0) inY.set(k, v + 2.5);
   // Lanes in the gaps and tracks above rows and along the bottom, handed out in turn.
   const lanes = new Map<number, number>(), tracks = new Map<number, number>();
   const take = (m: Map<number, number>, k: number) => { const n = m.get(k) ?? 0; m.set(k, n + 1); return n; };
   const spread = (n: number) => (n % 2 ? -1 : 1) * Math.ceil(n / 2);
-  const gapX = (g: number) => g * COL + COL / 2;
-  const colOf = (id: string) => Math.round(P(id).x / COL);
+  const gapX = (g: number) => g * d.col + d.col / 2;
+  const colOf = (id: string) => Math.round(P(id).x / d.col);
   const sorted = [...ls].sort((a, b) => colOf(a.from) - colOf(b.from) || P(a.from).y - P(b.from).y || colOf(a.to) - colOf(b.to));
   for (const l of sorted) {
     const key = `${l.from}>${l.to}`;
     const a = P(l.from), b = P(l.to);
     const ya = a.y + (outY.get(key) ?? 0), yb = b.y + (inY.get(key) ?? 0);
-    const start = { x: a.x + Math.sqrt(Math.max(0, r * r - (ya - a.y) ** 2)), y: ya };
-    const end = { x: b.x - Math.sqrt(Math.max(0, r * r - (yb - b.y) ** 2)) - 6, y: yb };
+    const start = { x: a.x + d.hw, y: ya };
+    const end = { x: b.x - d.hw - 3, y: yb };
     const ca = colOf(l.from), cb = colOf(l.to);
     const laneA = gapX(ca) + spread(take(lanes, ca)) * LANE;
     const ia = plan.islandOf[l.from], ib = plan.islandOf[l.to];
@@ -334,20 +375,20 @@ export function flowRoutes(plan: FlowPlan, links: { from: string; to: string }[]
     } else {
       const laneB = gapX(cb - 1) + spread(take(lanes, cb - 1)) * LANE;
       const top = Math.min(a.y, b.y);
-      const y = top - r - 30 - take(tracks, Math.round(top)) * TRACK;
+      const y = top - d.hh - 18 - take(tracks, Math.round(top)) * TRACK;
       out.set(key, [start, { x: laneA, y: ya }, { x: laneA, y }, { x: laneB, y }, { x: laneB, y: yb }, end]);
     }
   }
   // The rail's drops: straight down onto the top row, else down a lane of its own before the module.
   for (const l of all.filter(x => plan.rails.includes(x.from))) {
     const b = P(l.to), cb = colOf(l.to);
-    if (plan.row[l.to] === 0 && plan.islandOf[l.to] === 0) { out.set(`${l.from}>${l.to}`, [{ x: b.x, y: plan.railY }, { x: b.x, y: b.y - r - 6 }]); continue; }
+    if (plan.row[l.to] === 0 && (d === DOWN || plan.islandOf[l.to] === 0)) { out.set(`${l.from}>${l.to}`, [{ x: b.x, y: plan.railY }, { x: b.x, y: b.y - d.hh - 4 }]); continue; }
     // Into an island further down, the drop falls straight from the rail's box, so it crosses no other island.
-    const lower = (plan.islandOf[l.to] ?? 0) > 0;
+    const lower = d === ACROSS && (plan.islandOf[l.to] ?? 0) > 0;
     const rail = P(l.from);
     const lane = lower ? rail.x + spread(take(lanes, -1000)) * LANE : gapX(cb - 1) + spread(take(lanes, cb - 1)) * LANE;
-    const y = b.y - r - 16 - (lower ? take(tracks, 2000 + plan.islandOf[l.to]) * TRACK : 0);
-    out.set(`${l.from}>${l.to}`, [{ x: lane, y: lower ? rail.y + r : plan.railY }, { x: lane, y }, { x: b.x, y }, { x: b.x, y: b.y - r - 6 }]);
+    const y = b.y - d.hh - 16 - (lower ? take(tracks, 2000 + plan.islandOf[l.to]) * TRACK : 0);
+    out.set(`${l.from}>${l.to}`, [{ x: lane, y: lower ? rail.y + d.hh : plan.railY }, { x: lane, y }, { x: b.x, y }, { x: b.x, y: b.y - d.hh - 4 }]);
   }
   return out;
 }

@@ -466,7 +466,7 @@ function CardView({ card, editable, onOpen, now }: { card: CardOut; editable: bo
   const fresh = card.filed && now - Date.parse(card.filed.at) < NEW_FOR_MS;
   const bodyId = `card-body-${card.id}`;
   return (
-    <article className="relative flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-4 transition-colors focus-within:border-primary hover:border-border-strong">
+    <article className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-4 transition-colors focus-within:border-primary hover:border-border-strong">
       {fresh && card.filed && (
         <span className="group absolute end-3 top-3 z-10">
           <Badge tone="primary" size="sm" tabIndex={0} aria-describedby={`filed-${card.id}`}>{t('knowledge.cards.newBadge')}</Badge>
@@ -479,7 +479,7 @@ function CardView({ card, editable, onOpen, now }: { card: CardOut; editable: bo
         {editable ? (
           <button
             type="button"
-            className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            className="text-start after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
             aria-describedby={bodyId}
             onClick={onOpen}
           >
@@ -609,16 +609,16 @@ export function Cards({
       <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
         {shown.map((card) =>
           !phone && editable && card.id === openId ? (
-            <div key={card.id} className="col-span-full rounded-xl border border-primary bg-surface p-4">{editor(card)}</div>
+            <div key={card.id} className="col-span-full rounded-lg border border-primary bg-surface p-4">{editor(card)}</div>
           ) : (
             <CardView key={card.id} card={card} editable={editable} now={now} onOpen={() => onOpen(card.id)} />
           ),
         )}
-        {creating && !phone && <div className="col-span-full rounded-xl border border-primary bg-surface p-4">{editor(null)}</div>}
+        {creating && !phone && <div className="col-span-full rounded-lg border border-primary bg-surface p-4">{editor(null)}</div>}
         {editable && !creating && (
           <button
             type="button"
-            className={cn('flex min-h-28 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-border-strong p-4 text-sm text-muted-foreground hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+            className={cn('flex min-h-28 items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-dashed border-border-strong p-4 text-sm text-muted-foreground hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
             onClick={() => onOpen('new')}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />

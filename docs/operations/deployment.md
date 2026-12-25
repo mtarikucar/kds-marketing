@@ -483,6 +483,27 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: Verimor events 0087 (going back to the release before it)
+
+`0087_verimor_events` widens the same check by `verimor`: what a Verimor cloud PBX tells of its
+calls is stored as an inbound event. It moves no row. The release before refuses a database holding
+0087 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0086's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0087_verimor_events.down.sql
+delete from _sqlx_migrations where version = 87;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 86 applied.
+
+Inbound events are never deleted, so the down refuses to run once a Verimor call was stored, before
+anything changes. Then keep 0087 and go forward.
+
 ### Release note: Telegram events 0086 (going back to the release before it)
 
 `0086_telegram_events` widens one check, `inbound_events_provider_check`, by `telegram`: until it,

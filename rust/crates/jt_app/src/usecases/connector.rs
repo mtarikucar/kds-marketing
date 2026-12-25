@@ -90,8 +90,8 @@ use jt_capability::{
     is_secret_looking_key,
 };
 use jt_connector::{
-    ConnectorError, Credential, NetgsmPurpose, OAuthState, ProbeResult, Provider, STATE_TTL,
-    pkce_challenge_s256, provider_for_kind, redact_reason, status_after_probe,
+    ConnectorError, Credential, NetgsmPurpose, OAuthState, PBX_KINDS, ProbeResult, Provider,
+    STATE_TTL, pkce_challenge_s256, provider_for_kind, redact_reason, status_after_probe,
 };
 use jt_tenancy::Permission;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -256,7 +256,8 @@ pub struct ConfirmAssets {
 }
 
 /// Credentials entered by hand, one shape per credential (`kind`): the NetGSM SMS API sub-user
-/// of an `sms_line`, the Netsantral user of a `netgsm_pbx`, or a Meta access token pasted for a
+/// of an `sms_line`, the Netsantral user of a `netgsm_pbx`, the API key of a `verimor_pbx`, or a
+/// Meta access token pasted for a
 /// Meta kind (a Page token for `facebook_page`, a WhatsApp Cloud token for `whatsapp_cloud`, a
 /// user token otherwise). Mirrors [`Credential`]'s shapes; X has none (it connects through OAuth
 /// only). İYS attaches to an existing SMS line in its separate sealed slot.
@@ -308,6 +309,14 @@ pub enum CredentialInput {
     TelegramBot {
         bot_token: String,
     },
+    /// A Verimor cloud PBX's API key and which of its numbers the capability calls with, for a
+    /// `verimor_pbx` capability. Without `number` the account's numbers are read with the key:
+    /// its only one is taken, several are refused with the list to choose from (`number_needed`).
+    VerimorPbx {
+        key: String,
+        #[serde(default)]
+        number: Option<String>,
+    },
 }
 
 impl CredentialInput {
@@ -321,6 +330,7 @@ impl CredentialInput {
             CredentialInput::MetaToken { .. } => "meta_token",
             CredentialInput::McpBearer { .. } => "mcp_bearer",
             CredentialInput::TelegramBot { .. } => "telegram_bot",
+            CredentialInput::VerimorPbx { .. } => "verimor_pbx",
         }
     }
 
@@ -328,6 +338,16 @@ impl CredentialInput {
     fn endpoint(&self) -> Option<&str> {
         match self {
             CredentialInput::McpBearer { endpoint, .. } => Some(endpoint),
+            _ => None,
+        }
+    }
+
+    /// The account the credential itself names, which its capability is then held by: a shop's
+    /// endpoint, a Verimor line's number. A new one binds the capability to another account.
+    fn account(&self) -> Option<&str> {
+        match self {
+            CredentialInput::McpBearer { endpoint, .. } => Some(endpoint),
+            CredentialInput::VerimorPbx { number, .. } => number.as_deref(),
             _ => None,
         }
     }
@@ -373,6 +393,11 @@ impl fmt::Debug for CredentialInput {
             CredentialInput::TelegramBot { .. } => f
                 .debug_struct("TelegramBot")
                 .field("bot_token", &Masked)
+                .finish(),
+            CredentialInput::VerimorPbx { number, .. } => f
+                .debug_struct("VerimorPbx")
+                .field("key", &Masked)
+                .field("number", number)
                 .finish(),
             CredentialInput::McpBearer { endpoint, .. } => f
                 .debug_struct("McpBearer")
@@ -906,7 +931,7 @@ async fn confirm_assets_with_hosts(
 /// The target is `capability_id`, or `kind_key` and `name` for a new capability; both or
 /// neither is `VALIDATION` (naming `capability_id`, or `kind_key`, or `name` when only the name
 /// is missing). The kind must be one reached through a connector whose provider takes
-/// credentials by hand (`sms_line`, `netgsm_pbx` and the Meta kinds), else `VALIDATION` naming
+/// credentials by hand (`sms_line`, `netgsm_pbx`, `verimor_pbx` and the Meta kinds), else `VALIDATION` naming
 /// `kind_key` (`x`: "this kind connects through OAuth"). The credential's shape must fit the kind
 /// (else `VALIDATION` naming `credential.kind`), every field must be 1 to
 /// [`MAX_CREDENTIAL_FIELD_CHARS`] characters (a secret up to [`MAX_SECRET_CHARS`]) without
@@ -1325,7 +1350,7 @@ pub struct PbxPolicyInput {
     pub recording_announced: Option<bool>,
 }
 
-/// A `netgsm_pbx` capability's call policy as its adapter reads it: an absent or unreadable
+/// A PBX capability's ([`PBX_KINDS`]) call policy as its adapter reads it: an absent or unreadable
 /// `call_mode` is `originate`, and recording is allowed only when stored as the boolean `true`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct PbxPolicyOut {
@@ -1346,7 +1371,7 @@ pub fn pbx_policy_of(capability: &Capability) -> PbxPolicyOut {
     }
 }
 
-/// Sets the call policy of the `netgsm_pbx` capability `id`: merged into its `connector_public`
+/// Sets the call policy of the PBX capability ([`PBX_KINDS`]) `id`: merged into its `connector_public`
 /// (`call_mode`, `recording_allowed`, `recording_announced`, the last a person's only) under the capability's lock, the other public fields kept.
 /// These two keys are reserved: no declaration and no connection step writes them, so whether
 /// calls are recorded is decided here alone, and logged (`connector.pbx_policy_set`, payload the
@@ -1382,9 +1407,9 @@ pub async fn set_pbx_policy(
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let mut capability = locked(repos.as_mut(), id).await?;
     not_retired(&capability)?;
-    if capability.kind_key != "netgsm_pbx" {
+    if !PBX_KINDS.contains(&capability.kind_key.as_str()) {
         return Err(AppError::conflict(
-            "only a netgsm_pbx capability has a PBX call policy",
+            "only a PBX capability (netgsm_pbx, verimor_pbx) has a PBX call policy",
         ));
     }
     let mut public = object(&capability.connector_public);
@@ -1671,10 +1696,12 @@ async fn begin_oauth(
 fn oauth_kind(kind_key: &str) -> Result<Provider, AppError> {
     let kind = connector_kind(kind_key)?;
     match provider_for_kind(kind.key) {
-        Some(Provider::Netgsm | Provider::Mail | Provider::Telegram) => Err(AppError::validation(
-            "this kind connects with credentials entered by hand (connector.set_credentials)",
-            json!({ "field": "kind_key", "reason": "use_set_credentials" }),
-        )),
+        Some(Provider::Netgsm | Provider::Mail | Provider::Telegram | Provider::Verimor) => {
+            Err(AppError::validation(
+                "this kind connects with credentials entered by hand (connector.set_credentials)",
+                json!({ "field": "kind_key", "reason": "use_set_credentials" }),
+            ))
+        }
         Some(provider) => Ok(provider),
         None => Err(invalid("kind_key", "no provider connects this kind yet")),
     }
@@ -1933,7 +1960,13 @@ fn reconnectable(capability: &Capability) -> Result<(), AppError> {
     let signed_in_mailbox = flow_of(capability).and_then(OAuthFlow::callback).is_some();
     match provider_for_kind(&capability.kind_key) {
         Some(Provider::Mail) if signed_in_mailbox => {}
-        Some(Provider::Netgsm | Provider::Mail | Provider::Mcp | Provider::Telegram) => {
+        Some(
+            Provider::Netgsm
+            | Provider::Mail
+            | Provider::Mcp
+            | Provider::Telegram
+            | Provider::Verimor,
+        ) => {
             return Err(AppError::validation(
                 "this capability takes new credentials by hand (connector.set_credentials)",
                 json!({ "reason": "use_set_credentials" }),
@@ -2289,19 +2322,21 @@ async fn credentials_for_new(
 ) -> Result<CapabilityOut, AppError> {
     let kind = connector_kind(kind_key)?;
     let provider = manual_provider(kind)?;
+    let input = with_number(deps, kind.key, input).await?;
     let endpoint = input.endpoint().map(str::to_owned);
+    let account = input.account().map(str::to_owned);
     let mut external_id = external_id
         .map(|e| checked_external_id_of(kind.key, &e))
         .transpose()?;
-    // A shop is held by its endpoint.
-    if let Some(endpoint) = &endpoint {
-        if external_id.as_ref().is_some_and(|e| e != endpoint) {
+    // A shop is held by its endpoint, a phone line by its number.
+    if let Some(account) = &account {
+        if external_id.as_ref().is_some_and(|e| e != account) {
             return Err(invalid(
                 "external_id",
-                "a shop's external id is its endpoint",
+                "a shop's external id is its endpoint, a phone line's its number",
             ));
         }
-        external_id = Some(endpoint.clone());
+        external_id = Some(account.clone());
     }
     let credential = built_credential(kind.key, provider, input, external_id.as_deref())?;
     let connector = adapter(deps, provider)?;
@@ -2418,26 +2453,28 @@ async fn credentials_for(
         },
         None => input,
     };
-    let input = normalised(input)?;
+    let input = with_number(deps, kind.key, normalised(input)?).await?;
     let endpoint = input.endpoint().map(str::to_owned);
+    let account = input.account().map(str::to_owned);
     let mut external_id = external_id
         .map(|e| checked_external_id_of(kind.key, &e))
         .transpose()?;
-    // A shop is held by its endpoint.
-    if let Some(endpoint) = &endpoint {
-        if external_id.as_ref().is_some_and(|e| e != endpoint) {
+    // A shop is held by its endpoint, a phone line by its number.
+    if let Some(account) = &account {
+        if external_id.as_ref().is_some_and(|e| e != account) {
             return Err(invalid(
                 "external_id",
-                "a shop's external id is its endpoint",
+                "a shop's external id is its endpoint, a phone line's its number",
             ));
         }
-        external_id = Some(endpoint.clone());
+        external_id = Some(account.clone());
     }
     let provider = manual_provider(kind)?;
     let replacing = capability.status == StoredStatus::Verified;
     let bound = match (&capability.external_id, external_id) {
-        // A tool's or shop's account is its address: a new address rebinds it.
-        (Some(held), Some(given)) if *held != given && endpoint.is_some() => Some(given),
+        // The credential names its account (a shop's address, a line's number): a new one
+        // rebinds it.
+        (Some(held), Some(given)) if *held != given && account.is_some() => Some(given),
         (Some(held), Some(given)) if *held != given => {
             return Err(invalid(
                 "external_id",
@@ -2563,7 +2600,8 @@ async fn credentials_for(
 }
 
 /// `input` with each secret it left blank taken from `held`, the credential sealed now, when
-/// both have the same shape: a mailbox's login and password, a NetGSM password, a bearer token.
+/// both have the same shape: a mailbox's login and password, a NetGSM password, a bearer token, a
+/// Verimor key (and its number, when none is given).
 /// Everything else is as given.
 fn kept_secrets(input: CredentialInput, held: &Credential) -> CredentialInput {
     let keep = |given: String, old: &str| {
@@ -2641,6 +2679,16 @@ fn kept_secrets(input: CredentialInput, held: &Credential) -> CredentialInput {
                 bot_token: keep(bot_token, old),
             }
         }
+        (
+            CredentialInput::VerimorPbx { key, number },
+            Credential::VerimorPbx {
+                key: old,
+                number: old_number,
+            },
+        ) => CredentialInput::VerimorPbx {
+            key: keep(key, old),
+            number: number.or_else(|| Some(old_number.clone())),
+        },
         (input, _) => input,
     }
 }
@@ -2765,7 +2813,92 @@ fn normalised(input: CredentialInput) -> Result<CredentialInput, AppError> {
             }
             CredentialInput::TelegramBot { bot_token }
         }
+        // A pasted key is trimmed; a number is kept in the one form its account is held by.
+        CredentialInput::VerimorPbx { key, number } => CredentialInput::VerimorPbx {
+            key: checked_field("key", &key, MAX_SECRET_CHARS, true)?,
+            number: number
+                .map(|number| {
+                    turkish_number(&number).ok_or_else(|| {
+                        invalid(
+                            "credential.number",
+                            "the number must be one of the line's own, like 0850 123 45 67",
+                        )
+                    })
+                })
+                .transpose()?,
+        },
     })
+}
+
+/// A Turkish number as typed, in the one form a Verimor line is held by (`90` and ten digits);
+/// `None` when it does not read as one.
+fn turkish_number(raw: &str) -> Option<String> {
+    let punctuation = |c: char| c.is_whitespace() || matches!(c, '+' | '-' | '(' | ')' | '.');
+    if !raw.chars().all(|c| c.is_ascii_digit() || punctuation(c)) {
+        return None;
+    }
+    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    let digits = digits.strip_prefix("00").unwrap_or(&digits);
+    let national = match digits.len() {
+        12 => digits.strip_prefix("90")?,
+        11 => digits.strip_prefix('0')?,
+        10 => digits,
+        _ => return None,
+    };
+    (!national.starts_with('0')).then(|| format!("90{national}"))
+}
+
+/// `input` with the number it left out read from the provider with its key: the account's only
+/// one. Several are `VALIDATION` naming `credential.number` (`number_needed`) with the list
+/// (`numbers`) to choose from; a key the provider refuses, and an account with no number, are
+/// `VALIDATION` naming `credential.key`. Any other credential is as given.
+async fn with_number(
+    deps: &Deps,
+    kind_key: &str,
+    input: CredentialInput,
+) -> Result<CredentialInput, AppError> {
+    let (Some(provider @ Provider::Verimor), CredentialInput::VerimorPbx { key, number: None }) =
+        (provider_for_kind(kind_key), &input)
+    else {
+        return Ok(input);
+    };
+    let telephony = deps
+        .connectors
+        .telephony(provider)
+        .ok_or_else(|| AppError::conflict("no adapter serves this provider here"))?;
+    let asked = Credential::VerimorPbx {
+        key: key.clone(),
+        number: String::new(),
+    };
+    let numbers = telephony.numbers(&asked).await.map_err(|e| {
+        AppError::validation(
+            "the provider did not take this key",
+            json!({
+                "field": "credential.key",
+                "probe_failed": true,
+                "error_kind": e.kind(),
+                "reason": e.reason(),
+            }),
+        )
+    })?;
+    match numbers.as_slice() {
+        [] => Err(AppError::validation(
+            "this account has no phone number yet",
+            json!({ "field": "credential.key", "reason": "no_number" }),
+        )),
+        [only] => Ok(CredentialInput::VerimorPbx {
+            key: key.clone(),
+            number: Some(only.clone()),
+        }),
+        _ => Err(AppError::validation(
+            "this account has several numbers: name the one to call with (credential.number)",
+            json!({
+                "field": "credential.number",
+                "reason": "number_needed",
+                "numbers": numbers,
+            }),
+        )),
+    }
 }
 
 /// Whether `token` reads as a Telegram bot token: the bot's id (digits), `:`, then letters,
@@ -2952,6 +3085,14 @@ fn built_credential(
         (Provider::Telegram, "telegram", CredentialInput::TelegramBot { bot_token }) => {
             Ok(Credential::Bearer { token: bot_token })
         }
+        (
+            Provider::Verimor,
+            "verimor_pbx",
+            CredentialInput::VerimorPbx {
+                key,
+                number: Some(number),
+            },
+        ) => Ok(Credential::VerimorPbx { key, number }),
         _ => {
             let expected = match (provider, kind_key) {
                 (Provider::Netgsm, "sms_line") => "netgsm_sms",
@@ -2959,6 +3100,7 @@ fn built_credential(
                 (Provider::Mail, _) => "mailbox",
                 (Provider::Mcp, _) => "mcp_bearer",
                 (Provider::Telegram, _) => "telegram_bot",
+                (Provider::Verimor, _) => "verimor_pbx",
                 _ => "meta_token",
             };
             Err(AppError::validation(
@@ -2983,7 +3125,7 @@ fn credential_strict<'de, D: Deserializer<'de>>(d: D) -> Result<CredentialInput,
             format!("invalid credential: {message}")
         } else if message.starts_with("unknown variant") {
             "invalid credential: `kind` must be mailbox, netgsm_sms, netgsm_iys, netgsm_pbx, \
-             meta_token, mcp_bearer or telegram_bot"
+             meta_token, mcp_bearer, telegram_bot or verimor_pbx"
                 .to_owned()
         } else {
             "invalid credential: it must be an object with a `kind` and string fields".to_owned()

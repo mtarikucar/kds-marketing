@@ -147,6 +147,14 @@ pub enum Credential {
         password: String,
         brand_code: String,
     },
+    /// The API key of a Verimor cloud PBX and the one of its numbers this line calls from. The key
+    /// opens the whole PBX; several lines may hold it, each with a number of its own.
+    #[serde(rename = "verimor_pbx")]
+    VerimorPbx {
+        key: String,
+        /// As the PBX lists it (`908501234567`).
+        number: String,
+    },
     /// A bearer token for an endpoint the capability names (a shop's MCP endpoint, kept in
     /// `connector_public.endpoint`). The token is private.
     #[serde(rename = "bearer")]
@@ -156,7 +164,7 @@ pub enum Credential {
 impl Credential {
     /// The stable key of the variant, which is also the `kind` tag of the sealed form:
     /// `"mailbox"`, `"oauth"`, `"page_token"`, `"whatsapp_cloud"`, `"netgsm_sms"`,
-    /// `"netgsm_pbx"`, `"netgsm_iys"` or `"bearer"`.
+    /// `"netgsm_pbx"`, `"netgsm_iys"`, `"verimor_pbx"` or `"bearer"`.
     pub fn kind(&self) -> &'static str {
         match self {
             Credential::Mailbox { .. } => "mailbox",
@@ -166,6 +174,7 @@ impl Credential {
             Credential::NetgsmSms { .. } => "netgsm_sms",
             Credential::NetgsmPbx { .. } => "netgsm_pbx",
             Credential::NetgsmIys { .. } => "netgsm_iys",
+            Credential::VerimorPbx { .. } => "verimor_pbx",
             Credential::Bearer { .. } => "bearer",
         }
     }
@@ -196,6 +205,7 @@ impl Credential {
     /// - `NetgsmSms`: `usercode` and `msgheader`;
     /// - `NetgsmPbx`: `username`, and `trunk` and `pbxnum` when known;
     /// - `NetgsmIys`: `usercode` and `brand_code`;
+    /// - `VerimorPbx`: `number`;
     /// - `Bearer`: nothing but its kind.
     ///
     /// Never a token, a refresh token, a login or a password.
@@ -278,6 +288,7 @@ impl Credential {
                 put("usercode", json!(usercode));
                 put("brand_code", json!(brand_code));
             }
+            Credential::VerimorPbx { number, .. } => put("number", json!(number)),
             Credential::Bearer { .. } => {}
         }
         Value::Object(facts)
@@ -375,6 +386,11 @@ impl fmt::Debug for Credential {
                 .field("usercode", usercode)
                 .field("password", &Masked)
                 .field("brand_code", brand_code)
+                .finish(),
+            Credential::VerimorPbx { key: _, number } => f
+                .debug_struct("VerimorPbx")
+                .field("key", &Masked)
+                .field("number", number)
                 .finish(),
             Credential::Bearer { token: _ } => {
                 f.debug_struct("Bearer").field("token", &Masked).finish()

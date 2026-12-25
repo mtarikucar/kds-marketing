@@ -1,0 +1,33 @@
+[package]
+name = "jt_verimor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The Verimor adapter: a workspace's cloud PBX over its API (`api.bulutsantralim.com`), connected by
+# the PBX's API key and one of its numbers (`Credential::VerimorPbx`): its probe (`caller_ids`), the
+# address its call events are told to (`crm_integrations`, written on connection), a rep's calls
+# (`bridge`, `originate`, `hangup`, `transfer`) and its call records (`cdrs`), and the pure parser
+# of the events. It holds no HTTP client: every call goes through `jt_outbound::Egress` under the
+# `verimor` connector scope.
+[dependencies]
+jt_app.workspace = true
+jt_connector.workspace = true
+jt_outbound.workspace = true
+jt_tenancy.workspace = true
+serde_json.workspace = true
+time.workspace = true
+url.workspace = true
+async-trait.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+# Plain http to the in-process mock on 127.0.0.1, for the tests only (see jt_outbound's docs).
+jt_outbound = { workspace = true, features = ["test-loopback"] }
+jt_testkit.workspace = true
+axum.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }
+
+[lints]
+workspace = true

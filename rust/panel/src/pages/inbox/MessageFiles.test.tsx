@@ -294,7 +294,7 @@ describe('Every kind of chat file in the thread', () => {
     const photo = await within(list).findByRole('img', { name: 'Fotoğraf' });
     expect(photo).toHaveAttribute('src', 'https://files.example/files/m-sent?signature=x');
     expect(within(list).getByText('Katalog bu')).toBeInTheDocument();
-    expect(photo.closest('li')).toHaveClass('ml-auto');
+    expect(photo.closest('li')).toHaveClass('items-end');
   });
 
   it('lays out several files on one message: photos together, the rest one under another', async () => {
@@ -355,10 +355,10 @@ describe('Every kind of chat file in the thread', () => {
     const list = await screen.findByRole('list', { name: 'Mesajlar' });
     expect(await within(list).findByText('Hikâyesinde senden bahsetti')).toBeInTheDocument();
     const mine = within(list).getByText('Hikâyende ondan bahsettin');
-    expect(mine.closest('li')).toHaveClass('ml-auto');
+    expect(mine.closest('li')).toHaveClass('items-end');
     expect(within(list).getAllByText(/bahsett/)).toHaveLength(2);
     const reply = within(list).getByText('Hikâyeye yanıt');
-    expect(reply.closest('li')).toHaveClass('ml-auto');
+    expect(reply.closest('li')).toHaveClass('items-end');
     expect(within(list).getByText('Teşekkürler!')).toBeInTheDocument();
   });
 
@@ -374,7 +374,7 @@ describe('Every kind of chat file in the thread', () => {
     const list = await screen.findByRole('list', { name: 'Mesajlar' });
     expect(await within(list).findByText('Bir hikâye paylaştı')).toBeInTheDocument();
     const mine = within(list).getByText('Bir hikâye paylaştın');
-    expect(mine.closest('li')).toHaveClass('ml-auto');
+    expect(mine.closest('li')).toHaveClass('items-end');
     expect(within(list).getAllByRole('button', { name: 'Hikâyeyi gör' })).toHaveLength(2);
     expect(within(list).queryByText('Gösterilemeyen içerik')).not.toBeInTheDocument();
     await i18n.changeLanguage('en');
@@ -639,7 +639,7 @@ describe('Every kind of chat content in the thread', () => {
     expect(await within(list).findByText('Müşteri bu mesajı sildi')).toBeInTheDocument();
     expect(within(list).getByText('Mesaj silindi')).toBeInTheDocument();
     const mine = within(list).getByText('Bu mesajı sildin');
-    expect(mine.closest('li')).toHaveClass('ml-auto');
+    expect(mine.closest('li')).toHaveClass('items-end');
     expect(within(list).getByText('Tepki verdin: ❤️')).toBeInTheDocument();
     expect(within(list).queryByText(/\[deleted\]/)).not.toBeInTheDocument();
   });

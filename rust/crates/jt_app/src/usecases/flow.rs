@@ -48,6 +48,7 @@ use crate::ports::flow::{
     MAX_FLOW_PAGE, ReceiptOutcome, WaitingCount,
 };
 use jt_ledger::Actor;
+use jt_studio::IdeaStatus;
 use jt_tenancy::Permission;
 
 /// The record kinds' keys.
@@ -250,11 +251,22 @@ pub struct Node {
     /// The pending work items that are this module's to do (`work.pending`, as the caller sees
     /// it), records waiting excepted.
     pub work: u64,
+    /// Everything that waits in it, by what it is (`message`, `order`, `idea`, ...): its pending
+    /// work, what waits at its inputs, the orders held at a stage and the ideas nobody decided.
+    pub waits: Vec<Waits>,
     /// What waits at its inputs, by kind.
     pub inputs: Vec<Input>,
     /// The connection kinds its requirements admit: what a person may connect for it (the map
     /// offers only these when a source is added from the module).
     pub accepts: Vec<&'static str>,
+}
+
+/// How many of one kind of thing wait in a module, so the count can be said with its noun.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Waits {
+    /// `work::waiting_unit`, `order`, `idea`, or `record` for the shared records.
+    pub unit: &'static str,
+    pub count: u64,
 }
 
 /// What waits at one input of a module.
@@ -636,6 +648,29 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let connections = repos.agent_connections().list().await?;
     let wakes = repos.agent_connections().wakes().await?;
     let keys = repos.api_keys().list().await?;
+    let has = |id: &str| {
+        listed
+            .modules
+            .iter()
+            .any(|m| m.installed && m.blueprint.id == id)
+    };
+    // What waits in two modules whose lists are no pending work item.
+    let held_orders = if has(modules::SALES) && ctx.require(Permission::InboxWork).is_ok() {
+        super::sales::held_orders(repos.as_mut()).await?
+    } else {
+        0
+    };
+    let new_ideas = if has(modules::IDEAS) && ctx.require_any(super::ideas::READ).is_ok() {
+        repos
+            .ideas()
+            .list_ideas()
+            .await?
+            .iter()
+            .filter(|i| i.status == IdeaStatus::New)
+            .count() as u64
+    } else {
+        0
+    };
     drop(repos);
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
@@ -684,8 +719,28 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     // What waits: the builtin paths' pending work, then the shared records.
     let mut work: BTreeMap<&str, u64> = BTreeMap::new();
     let mut native_in: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    let mut waits: BTreeMap<String, BTreeMap<&'static str, u64>> = BTreeMap::new();
+    let mut wait = |module: &str, unit: &'static str, n: u64| {
+        if n > 0 {
+            *waits
+                .entry(module.to_owned())
+                .or_default()
+                .entry(unit)
+                .or_default() += n;
+        }
+    };
+    wait(modules::SALES, "order", held_orders);
+    wait(modules::IDEAS, "idea", new_ideas);
+    for (to, counts) in &waiting {
+        wait(to, "record", counts.iter().map(|c| c.count).sum());
+    }
     for item in &pending.items {
         if let Some(p) = super::work::graph_place(&item.kind) {
+            wait(
+                p.input.map_or(p.module, |(to, _)| to),
+                super::work::waiting_unit(&item.kind),
+                p.count,
+            );
             match p.input {
                 Some((to, k)) => *native_in.entry((to, k)).or_default() += p.count,
                 None => *work.entry(p.module).or_default() += p.count,
@@ -774,6 +829,19 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     work.get(id).copied().unwrap_or(0)
                 } else {
                     0
+                },
+                waits: if m.installed {
+                    waits
+                        .get(id)
+                        .into_iter()
+                        .flatten()
+                        .map(|(unit, count)| Waits {
+                            unit,
+                            count: *count,
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
                 },
                 inputs: if m.installed {
                     m.blueprint

@@ -52,7 +52,7 @@ function Step({ projectId, nodeId, step, editable }: { projectId: string; nodeId
   };
   const name = stepName(t, step.step);
   return (
-    <li data-step={step.step} className="space-y-2 rounded-xl border border-border p-3">
+    <li data-step={step.step} className="space-y-2 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-[13px] font-semibold text-muted-foreground">{name}</h4>
         {step.edited && (

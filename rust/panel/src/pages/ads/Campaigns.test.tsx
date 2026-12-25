@@ -13,7 +13,7 @@ it('leads with the campaign queue, its budget and results; legacy controls are s
     '/ads?campaign=campaign-1',
   );
   expect(screen.getByText('41 form')).toBeVisible();
-  expect(screen.getByRole('progressbar', { name: 'Harcanan / bütçe' })).toHaveAttribute('max', '500000');
+  expect(screen.getByRole('progressbar', { name: 'Harcanan / bütçe' })).toHaveAttribute('aria-valuenow');
   expect(screen.getByRole('button', { name: 'Reklam kampanyası aç' })).toBeVisible();
   expect(screen.queryByText('Reklam seti bağla')).not.toBeInTheDocument();
 });

@@ -59,6 +59,70 @@ describe('phone line setup', () => {
     expect(within(dialog).queryByLabelText(tr.calls.place.extension)).toBeNull();
   });
 
+  describe('with Verimor', () => {
+    const recipe: LineOut['recipes'][number] = {
+      kind: 'verimor_pbx', brand: 'Verimor Bulut Santral', gives: ['outbound', 'inbound', 'recording', 'business_number'],
+      price: { monthly_minor: 47_800, vat_included: false, paid_yearly: true, as_of: '2026-12-25' },
+      apply_url: 'https://apply.example.test', account_url: 'https://account.example.test', papers: ['id_card', 'e_devlet'], lines: 2,
+    };
+    const chosen: LineOut = { ...none, recipes: [...none.recipes, recipe], setup: { kind: 'verimor_pbx', stage: 'chosen', at: '2026-12-25T09:00:00Z' } };
+
+    it('shows what an application takes and keeps that it was made', async () => {
+      const user = userEvent.setup();
+      const applied: LineOut = { ...chosen, setup: { ...chosen.setup!, stage: 'applied' } };
+      const calls = mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls/line': chosen, 'PUT /api/calls/line': applied });
+      renderAt('/calls');
+      const apply = await screen.findByRole('region', { name: text.apply.title });
+      expect(within(apply).getByText(text.papers.e_devlet)).toBeInTheDocument();
+      expect(within(apply).getByRole('link', { name: text.apply.open })).toHaveAttribute('href', 'https://apply.example.test');
+      await user.click(within(apply).getByRole('button', { name: text.apply.done }));
+      expect(await screen.findByRole('button', { name: text.apply.undo })).toBeInTheDocument();
+      expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ kind: 'verimor_pbx', stage: 'applied' });
+      // The key can be typed in as soon as the number opens.
+      expect(screen.getByLabelText(tr.connect.verimor.key)).toBeInTheDocument();
+    });
+
+    it('takes one key, and asks which number only when there are several', async () => {
+      const user = userEvent.setup();
+      const calls = mockFetch({
+        'GET /api/auth/me': caller,
+        'GET /api/calls/line': chosen,
+        'POST /api/connectors/credentials': withStatus(400, { code: 'VALIDATION', message: 'several', details: { field: 'credential.number', reason: 'number_needed', numbers: ['908500000001', '908500000002'] } }),
+      });
+      renderAt('/calls');
+      await user.type(await screen.findByLabelText(tr.connect.verimor.key), 'K-1');
+      await user.click(screen.getByRole('button', { name: tr.connect.verimor.submit }));
+      await user.click(await screen.findByRole('radio', { name: '0850 000 00 02' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.click(screen.getByRole('button', { name: tr.connect.verimor.useNumber }));
+      await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2));
+      expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+        { kind_key: 'verimor_pbx', name: recipe.brand, credential: { kind: 'verimor_pbx', key: 'K-1' } },
+        { kind_key: 'verimor_pbx', name: recipe.brand, credential: { kind: 'verimor_pbx', key: 'K-1', number: '908500000002' } },
+      ]);
+    });
+
+    it('takes the address of incoming calls back only when asked', async () => {
+      const user = userEvent.setup();
+      const line: LineView = {
+        capability_id: LINE, kind: 'verimor_pbx', name: 'Verimor', number: '908500000001', ready: true, checked_at: null,
+        checks: [{ key: 'account', state: 'ok', blocks: true }, { key: 'inbound', state: 'missing', blocks: false, fix: { action: 'inbound_address', url: 'https://account.example.test' } }],
+      };
+      const calls = mockFetch({
+        'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': { ...chosen, setup: null, ready: true, line: LINE, lines: [line] },
+        'POST /api/connectors/credentials': withStatus(409, { code: 'CONFLICT', message: 'x', details: {} }),
+      });
+      renderAt('/calls');
+      await waitFor(() => expect(light('inbound')).not.toBeNull());
+      await user.click(within(light('inbound')).getByRole('button', { name: text.fixes.inbound_address }));
+      const dialog = await screen.findByRole('dialog');
+      const saved = () => calls.find((c) => c.method === 'POST' && c.path === '/api/connectors/credentials');
+      expect(saved()).toBeUndefined();
+      await user.click(within(dialog).getByRole('button', { name: text.inboundTake }));
+      await waitFor(() => expect(saved()?.body).toEqual({ capability_id: LINE, credential: { kind: 'verimor_pbx', key: '' } }));
+    });
+  });
+
   it('never says ready while the balance is empty, and leads to where it is loaded', async () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': pbx(empty) });
     renderAt('/calls');

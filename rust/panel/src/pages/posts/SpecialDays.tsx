@@ -184,7 +184,7 @@ function DayLine({ day }: { day: SpecialDayLine }) {
   }
   const error = add.error ?? permit.error ?? use.error ?? skip.error;
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-xl border border-warning/40 bg-surface px-3.5 py-2.5 text-sm">
+    <li className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-lg border border-warning/40 bg-surface px-3.5 py-2.5 text-sm">
       <CalendarHeart aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
       <span className="min-w-0 flex-[1_1_15rem]">{line}</span>
       {actions}

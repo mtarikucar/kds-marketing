@@ -9,7 +9,7 @@ import {
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
 import {
-  Badge, Button, EmptyState, Input, PageHeader, Progress, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
+  Badge, Button, EmptyState, Input, PageHeader, Progress, SegmentedControl, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatMoney, minorDigits, parseMinor } from '@/lib/format';
@@ -100,33 +100,28 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
   const share = order.amount_minor > 0 ? Math.round((order.paid_minor / order.amount_minor) * 100) : 0;
   const Blocked = item.blocked_by ? BLOCKER_ICON[item.blocked_by] : null;
   return (
-    <li className="rounded-md border border-border bg-surface p-3 text-sm shadow-sm">
-      <button type="button" onClick={onOpen} className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <p className="font-medium">{order.product}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t('sales.paid', {
-            paid: formatMoney(order.paid_minor, order.currency, i18n.language),
-            amount: formatMoney(order.amount_minor, order.currency, i18n.language),
-          })}
-        </p>
-        <Progress value={share} tone={share >= 100 ? 'success' : 'primary'} className="mt-1 h-1.5" />
+    <li className="overflow-hidden rounded-lg border border-border bg-surface text-sm shadow-xs transition hover:border-border-strong hover:shadow-sm">
+      <button type="button" onClick={onOpen} className="w-full p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <p className="font-medium leading-5">{order.product}</p>
+        <p className="mt-2 flex items-baseline justify-between gap-2"><span className="text-base font-semibold">{formatMoney(order.amount_minor, order.currency, i18n.language)}</span><span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{t('sales.paidShare', { share })}</span></p>
+        <Progress value={share} tone={share >= 100 ? 'success' : 'primary'} className="mt-1.5 h-1" />
       </button>
-      <div className="mt-2 flex items-center justify-between gap-2">
+      {(item.blocked_by || next) && <div className="border-t border-border">
         {Blocked && item.blocked_by
           // What unblocks it is one tap away: the order opens on its payment and its approval.
-          ? <button type="button" onClick={onOpen} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Badge tone="warning" size="sm"><Blocked aria-hidden="true" className="me-1 h-3 w-3" />{t(`sales.blocked.${item.blocked_by}`)}</Badge>
+          ? <button type="button" onClick={onOpen} className="flex w-full items-center gap-1.5 px-3 py-2 text-xs font-medium bg-warning-subtle text-warning hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Blocked aria-hidden="true" className="h-3.5 w-3.5" /><span className="flex-1 text-left">{t(`sales.blocked.${item.blocked_by}`)}</span><span className="text-primary underline-offset-2">{t(item.blocked_by === 'needs_approval' ? 'sales.enterAnswer' : 'sales.enterPayment')}</span>
           </button>
-          : <span />}
-        {next && (
-          <Button
-            size="sm" variant="secondary" disabled={!!item.blocked_by || move.isPending}
+          : null}
+        {next && !item.blocked_by && (
+          <div className="p-2"><Button
+            size="sm" variant="outline" className="h-8 w-full justify-center px-2 text-caption text-primary" disabled={!!item.blocked_by || move.isPending}
             aria-label={t('sales.moveTo', { stage: next.label })} onClick={() => move.mutate()}
           >
-            {next.label}<ArrowRight aria-hidden="true" className="ms-1 h-3.5 w-3.5" />
-          </Button>
+            {t('sales.toStage', { stage: next.label })}<ArrowRight aria-hidden="true" className="ms-1 h-3.5 w-3.5" />
+          </Button></div>
         )}
-      </div>
+      </div>}
     </li>
   );
 }
@@ -325,44 +320,51 @@ function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
   );
 }
 
+/** What the orders come to, each currency on its own; '' for none. */
+function total(items: OrderOut[], language: string): string {
+  const by = new Map<string, number>();
+  for (const { order } of items) by.set(order.currency, (by.get(order.currency) ?? 0) + order.amount_minor);
+  return [...by].map(([currency, minor]) => formatMoney(minor, currency, language)).join(' + ');
+}
+
 export function SalesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [all, setAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: REFRESH_MS });
   const data = query.data;
   const after = data?.stages.stages.filter((s) => !s.inbox) ?? [];
+  const live = data?.items.filter((i) => !i.order.cancelled) ?? [];
   const opened = data?.items.find((i) => i.order.id === openId) ?? null;
   return (
     <div className="space-y-4">
       <PageHeader
         title={t('sales.title')}
+        summary={data?.stages.set && [t('sales.summary', { count: live.length }), total(live, i18n.language)].filter(Boolean).join(' · ')}
         actions={data?.stages.set && (
           <div className="flex items-center gap-2">
-          <div className="flex gap-1" role="group">
-            <Button size="sm" variant={all ? 'ghost' : 'secondary'} aria-pressed={!all} onClick={() => setAll(false)}>{t('sales.open')}</Button>
-            <Button size="sm" variant={all ? 'secondary' : 'ghost'} aria-pressed={all} onClick={() => setAll(true)}>{t('sales.closed')}</Button>
-          </div>
+          <SegmentedControl className="max-sm:hidden" aria-label={t('sales.title')} value={all ? 'closed' : 'open'} onChange={(v) => setAll(v === 'closed')} options={[{ value: 'open', label: t('sales.open') }, { value: 'closed', label: t('sales.closed') }]} />
           <NewOrder onOpened={setOpenId} />
           </div>
         )}
       />
+      {data?.stages.set && <SegmentedControl className="sm:hidden" aria-label={t('sales.title')} value={all ? 'closed' : 'open'} onChange={(v) => setAll(v === 'closed')} options={[{ value: 'open', label: t('sales.open') }, { value: 'closed', label: t('sales.closed') }]} />}
       <QueryState query={query}>
         {data && !data.stages.set && <Templates stages={data.stages} />}
         {data?.stages.set && (
           data.items.length === 0
             ? <EmptyState title={t('sales.empty')} />
             : (
-              <div className="flex gap-3 overflow-x-auto pb-2" data-testid="sales-board">
+              <div className="-mx-1 grid auto-cols-[minmax(13rem,1fr)] max-sm:auto-cols-[82%] grid-flow-col gap-3 overflow-x-auto px-1 pb-2" data-testid="sales-board">
                 {after.map((stage) => {
                   const here = data.items.filter((i) => i.order.stage === stage.key && !i.order.cancelled);
                   return (
-                    <section key={stage.key} aria-label={stage.label} className="w-64 shrink-0 rounded-lg bg-surface-muted/50 p-2">
-                      <header className="mb-2 flex items-center justify-between px-1 text-sm font-semibold">
-                        <span className="inline-flex items-center gap-1.5">{stage.label}<StageRules stage={stage} /></span>
-                        <span className="text-xs text-muted-foreground">{here.length}</span>
+                    <section key={stage.key} aria-label={stage.label} className="min-w-0 rounded-lg bg-surface-muted p-2.5">
+                      <header className="mb-3 px-1">
+                        <p className="flex items-center justify-between gap-2 text-sm font-semibold">{stage.label}<span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{here.length}</span></p>
+                        <p className="text-xs leading-5 text-muted-foreground">{total(here, i18n.language) || '\u00a0'}</p>
                       </header>
-                      <ul className="space-y-2">
+                      <ul className="space-y-3">
                         {here.map((item) => (
                           <OrderCard key={item.order.id} item={item} stages={data.stages.stages} onOpen={() => setOpenId(item.order.id)} />
                         ))}
@@ -371,7 +373,7 @@ export function SalesPage() {
                   );
                 })}
                 {all && data.items.some((i) => i.order.cancelled) && (
-                  <section aria-label={t('sales.cancelled')} className={cn('w-64 shrink-0 rounded-lg bg-surface-muted/50 p-2 opacity-70')}>
+                  <section aria-label={t('sales.cancelled')} className={cn('min-w-0 opacity-70')}>
                     <header className="mb-2 px-1 text-sm font-semibold">{t('sales.cancelled')}</header>
                     <ul className="space-y-2">
                       {data.items.filter((i) => i.order.cancelled).map((item) => (

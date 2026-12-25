@@ -37,7 +37,8 @@ use std::sync::Arc;
 
 use jt_capability::{Capability, CapabilityId, Reach, StoredStatus};
 use jt_connector::{
-    ConnectorError, Credential, ProbeResult, Provider, provider_for_kind, status_after_probe,
+    ConnectorError, Credential, PBX_KINDS, ProbeResult, Provider, provider_for_kind,
+    status_after_probe,
 };
 use jt_ledger::Actor;
 use jt_tenancy::{WorkspaceId, WorkspaceStatus};
@@ -794,7 +795,7 @@ pub async fn run_netgsm_dlr_poll(deps: &Deps, _now: OffsetDateTime) -> JobReport
     let Some(reports) = deps.connectors.delivery_reports(Provider::Netgsm) else {
         return finish(job, report);
     };
-    for ws in netgsm_workspaces(deps, job, ACTIVE, SMS_LINE, &mut report).await {
+    for ws in netgsm_workspaces(deps, job, ACTIVE, &[SMS_LINE], &mut report).await {
         let lines = match live_connector_capabilities(deps, ws).await {
             Ok(capabilities) => verified_lines(&capabilities),
             Err(e) => {
@@ -901,7 +902,7 @@ pub async fn run_netgsm_inbox_poll(deps: &Deps, now: OffsetDateTime) -> JobRepor
     let Some(reports) = deps.connectors.delivery_reports(Provider::Netgsm) else {
         return finish(job, report);
     };
-    for ws in netgsm_workspaces(deps, job, RECEIVING, SMS_LINE, &mut report).await {
+    for ws in netgsm_workspaces(deps, job, RECEIVING, &[SMS_LINE], &mut report).await {
         let lines = match live_connector_capabilities(deps, ws).await {
             Ok(capabilities) => verified_lines(&capabilities),
             Err(e) => {
@@ -963,14 +964,14 @@ async fn poll_inbox(
     Ok(out)
 }
 
-/// The workspaces in one of `statuses` holding a verified capability of `kind` (an SMS line, the
-/// PBX) with sealed credentials, read in one platform-wide transaction; none (and one failure
+/// The workspaces in one of `statuses` holding a verified capability of one of `kinds` (an SMS
+/// line, a PBX) with sealed credentials, read in one platform-wide transaction; none (and one failure
 /// counted) when they cannot be read.
 async fn netgsm_workspaces(
     deps: &Deps,
     job: Job,
     statuses: &[WorkspaceStatus],
-    kind: &str,
+    kinds: &[&str],
     report: &mut JobReport,
 ) -> Vec<WorkspaceId> {
     let listed = async {
@@ -982,7 +983,7 @@ async fn netgsm_workspaces(
             .filter(|w| statuses.contains(&w.status))
             .map(|w| w.id)
             .collect();
-        let with_line = platform.workspaces_with_verified(&[kind]).await?;
+        let with_line = platform.workspaces_with_verified(kinds).await?;
         Ok::<_, AppError>(
             with_line
                 .into_iter()
@@ -1023,7 +1024,7 @@ pub async fn run_tiktok_dm_poll(deps: &Deps, now: OffsetDateTime) -> JobReport {
         return finish(job, report);
     }
     let kind = super::inbox::tiktok::KIND;
-    for ws in netgsm_workspaces(deps, job, RECEIVING, kind, &mut report).await {
+    for ws in netgsm_workspaces(deps, job, RECEIVING, &[kind], &mut report).await {
         let capabilities = match live_connector_capabilities(deps, ws).await {
             Ok(capabilities) => capabilities,
             Err(e) => {
@@ -1056,7 +1057,7 @@ pub async fn run_flow_run(deps: &Deps, _now: OffsetDateTime) -> JobReport {
         return finish(job, report);
     }
     let kind = super::flow_run::TOOL_KIND;
-    for ws in netgsm_workspaces(deps, job, ACTIVE, kind, &mut report).await {
+    for ws in netgsm_workspaces(deps, job, ACTIVE, &[kind], &mut report).await {
         match super::flow_run::run_workspace(deps, ws).await {
             Ok(r) => {
                 report.touched += r.sent;
@@ -1103,24 +1104,24 @@ pub async fn run_sale_report(deps: &Deps, now: OffsetDateTime) -> JobReport {
 /// How far back the PBX's call records are read on each poll.
 pub const CDR_WINDOW: Duration = Duration::hours(2);
 
-/// Reads, in every receiving workspace with a verified `netgsm_pbx`, the PBX's call records of
+/// Reads, in every receiving workspace with a verified PBX ([`PBX_KINDS`]), its call records of
 /// the [`CDR_WINDOW`] ending at `now` (`Telephony::call_records`, outside any transaction) and
 /// stores each as a `cdr` call event of that capability. A record the PBX also pushed has the
 /// same external id (`netgsm-call:<id>:cdr`) and is skipped as a duplicate; the inbox consumer
-/// then fills the call's session in (duration, recording, cost). The poll needs the server's IP
-/// on the NetGSM account's allowed list; a refusal is counted as a failed step.
+/// then fills the call's session in (duration, recording, cost). NetGSM answers it only to a
+/// server whose IP is on the account's allowed list; a refusal is counted as a failed step.
 pub async fn run_netgsm_cdr_poll(deps: &Deps, now: OffsetDateTime) -> JobReport {
     let job = Job::NetgsmCdrPoll;
     let mut report = JobReport::default();
-    let Some(telephony) = deps.connectors.telephony(Provider::Netgsm) else {
-        return finish(job, report);
-    };
-    for ws in netgsm_workspaces(deps, job, RECEIVING, PBX, &mut report).await {
-        let pbxes: Vec<CapabilityId> = match live_connector_capabilities(deps, ws).await {
+    for ws in netgsm_workspaces(deps, job, RECEIVING, PBX_KINDS, &mut report).await {
+        let pbxes: Vec<(CapabilityId, Provider)> = match live_connector_capabilities(deps, ws).await
+        {
             Ok(capabilities) => capabilities
                 .iter()
-                .filter(|c| c.kind_key == PBX && c.status == StoredStatus::Verified)
-                .map(|c| c.id)
+                .filter(|c| {
+                    PBX_KINDS.contains(&c.kind_key.as_str()) && c.status == StoredStatus::Verified
+                })
+                .filter_map(|c| Some((c.id, provider_for_kind(&c.kind_key)?)))
                 .collect(),
             Err(e) => {
                 report.failed += 1;
@@ -1128,10 +1129,12 @@ pub async fn run_netgsm_cdr_poll(deps: &Deps, now: OffsetDateTime) -> JobReport 
                 continue;
             }
         };
-        for pbx in pbxes {
+        for (pbx, provider) in pbxes {
+            let Some(telephony) = deps.connectors.telephony(provider) else {
+                continue;
+            };
             report.touched += 1;
-            match poll_call_records(deps, telephony.as_ref(), Provider::Netgsm, ws, pbx, now).await
-            {
+            match poll_call_records(deps, telephony.as_ref(), provider, ws, pbx, now).await {
                 Ok(deliveries) => {
                     for delivery in deliveries {
                         match delivery {
@@ -1152,9 +1155,6 @@ pub async fn run_netgsm_cdr_poll(deps: &Deps, now: OffsetDateTime) -> JobReport 
     }
     finish(job, report)
 }
-
-/// The kind of the PBX capability.
-const PBX: &str = "netgsm_pbx";
 
 /// Follows the reps' calls that are on the line, every minute: a workspace whose PBX pushes no
 /// events would otherwise hear of a call's end at the next hourly poll. Each PBX carrying such a

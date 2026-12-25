@@ -1,7 +1,7 @@
 import { isApiError } from '@/api/client';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Eye, EyeOff, LogIn } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Hash, LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { reconnectConnector, setCredentials, startOAuth } from '@/api/connectors';
@@ -34,12 +34,16 @@ import {
   providerOf,
   tokenNeedsExternalId,
 } from '@/lib/connectors';
+import { phoneLabel } from '@/lib/phone';
 import { rememberStart } from '@/lib/oauthFlow';
 import { MAIL_HOSTS, hostOfAddress, hostOfServers, type MailSignIn } from '@/lib/mailHosts';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 
 // The forms every connection is entered and edited with, wherever it is: the connect page, the
 // connections page and the canvas all render these (owner 2026-12-15: one to one, everywhere).
+
+/** Where Verimor shows the PBX's API key. */
+const VERIMOR_KEY_PAGE = 'https://oim.verimor.com.tr/switch/domain/edit';
 
 /** Whether `capability` holds credentials already: its form edits them instead of asking anew. */
 function isEditing(capability: Capability | null): capability is Capability {
@@ -406,10 +410,10 @@ export function useCredentialsMutation(onDone: (out: CapabilityOut) => void) {
       inFlight.current = false;
     },
   });
-  const mutate = (input: Parameters<typeof setCredentials>[0]) => {
+  const mutate = (input: Parameters<typeof setCredentials>[0], onError?: (error: unknown) => void) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    mutation.mutate(input);
+    mutation.mutate(input, { onError });
   };
   return { ...mutation, mutate };
 }
@@ -703,6 +707,71 @@ function TelegramForm({ capability, onDone }: { capability: Capability | null; o
   </CardContent></Card>;
 }
 
+/** The numbers a refused save lists when the account has several and none was named. */
+function numbersOffered(error: unknown): string[] {
+  if (!isApiError(error) || error.details.reason !== 'number_needed' || !Array.isArray(error.details.numbers)) return [];
+  return error.details.numbers.filter((n): n is string => typeof n === 'string');
+}
+
+/**
+ * A Verimor cloud PBX: its API key, and the number to call with. Jeeta reads the account's numbers
+ * with the key, so the number is chosen, never typed, and only when there are several. Editing, the
+ * line keeps its number: another number is another line.
+ */
+function VerimorForm({ capability, name, onDone }: { capability: Capability | null; name?: string; onDone: (out: CapabilityOut) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const editing = isEditing(capability);
+  const held = accessOf(capability);
+  const [form, setForm] = useState({ name: name ?? '', key: '' });
+  const [number, setNumber] = useState('');
+  const [numbers, setNumbers] = useState<string[]>([]);
+  const save = useCredentialsMutation((out) => { setForm({ ...form, key: '' }); setNumbers([]); onDone(out); });
+  const complete = (capability !== null || form.name.trim() !== '') && form.key.trim() !== '' && (numbers.length === 0 || number !== '');
+  const submit = () => {
+    if (!complete) return;
+    save.mutate(
+      { ...target('verimor_pbx', capability, form.name), credential: { kind: 'verimor_pbx', key: form.key.trim(), ...(number ? { number } : {}) } },
+      (error) => { const offered = numbersOffered(error); if (offered.length) { setNumbers(offered); setNumber(''); } },
+    );
+  };
+  const noNumber = isApiError(save.error) && save.error.details.reason === 'no_number';
+  return <Card>
+    {name !== undefined && <CardHeader><CardTitle>{t('connect.verimor.title')}</CardTitle></CardHeader>}
+    <CardContent className={name === undefined ? 'pt-4 sm:pt-6' : undefined}>
+    <CredentialForm label={t('connect.verimor.title')} className="flex flex-col gap-4" onSubmit={submit}>
+      {noNumber ? <Callout tone="warning">{t('connect.verimor.noNumber')}</Callout> : numbersOffered(save.error).length === 0 && <SaveError error={save.error} />}
+      {capability === null && name === undefined && <TextField label={t('connect.credentials.name')} value={form.name} onChange={(value) => setForm((f) => ({ ...f, name: value }))} />}
+      {editing && held.number && <p className="flex items-center gap-2 text-body"><Hash aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{phoneLabel(held.number)}</p>}
+      <TextField
+        label={t('connect.verimor.key')}
+        secret
+        value={form.key}
+        onChange={(value) => { setForm((f) => ({ ...f, key: value })); setNumbers([]); setNumber(''); }}
+        placeholder={editing ? t('connect.edit.keep') : 'K12345678-…'}
+      />
+      {numbers.length > 0 && (
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-3 text-sm font-medium">{t('connect.verimor.pick')}</legend>
+          <RadioGroup value={number} onValueChange={setNumber} aria-label={t('connect.verimor.pick')} className="grid gap-2 sm:grid-cols-2">
+            {numbers.map((n) => (
+              <Label key={n} htmlFor={`${id}-${n}`} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-body font-medium has-[[data-state=checked]]:border-brand-accent has-[[data-state=checked]]:bg-brand-accent-subtle">
+                <RadioGroupItem id={`${id}-${n}`} value={n} />
+                {phoneLabel(n)}
+              </Label>
+            ))}
+          </RadioGroup>
+        </fieldset>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : numbers.length ? 'connect.verimor.useNumber' : 'connect.verimor.submit')}</Button>
+        <a className="text-sm text-primary underline-offset-4 hover:underline" href={VERIMOR_KEY_PAGE} target="_blank" rel="noreferrer">{t('connect.verimor.where')}</a>
+      </div>
+    </CredentialForm>
+    </CardContent>
+  </Card>;
+}
+
 /** A Meta access token pasted by hand: an advanced way in, kept out of sight until asked for. */
 function TokenForm({
   kind,
@@ -765,7 +834,7 @@ function TokenForm({
   );
 }
 
-/** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM, a mailbox, MCP, a Telegram bot). */
+/** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM, Verimor, a mailbox, MCP, a Telegram bot). */
 export function ConnectKind({
   kind,
   capability,
@@ -786,6 +855,7 @@ export function ConnectKind({
   }
   if (isMcpKind(kind)) return <McpForm kind={kind} capability={capability} onDone={onDone} />;
   if (kind === 'telegram') return <TelegramForm capability={capability} onDone={onDone} />;
+  if (kind === 'verimor_pbx') return <VerimorForm capability={capability} name={name} onDone={onDone} />;
   if (netgsmCredentialKind(kind)) return <NetgsmForm kind={kind} capability={capability} name={name} onDone={onDone} />;
   if (!connectsByOAuth(kind)) return <Callout tone="info">{t('connect.unsupported')}</Callout>;
   return (

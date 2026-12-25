@@ -9,13 +9,14 @@ import { OWN_PHONE, type LineOut, type LineView } from '@/api/callLine';
 import { stops, type ReadinessCheck } from '@/api/readiness';
 import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
+import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { ReadinessLights } from '@/components/setup/ReadinessLights';
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, IconButton } from '@/components/ui';
 import { can } from '@/lib/roles';
 import { CAPABILITIES_KEY, HOOKS_KEY } from '@/pages/capabilities/queries';
 import { connectionPath } from '@/pages/ConnectPage';
-import { ConnectKind } from '@/pages/connections/forms';
+import { ConnectKind, useCredentialsMutation } from '@/pages/connections/forms';
 import { LineTest } from './LineTest';
 import { LINE_KEY, useLineRecheck } from './useCallLine';
 
@@ -63,6 +64,33 @@ function InboundAddress({ url }: { url?: string }) {
         )}
       </div>
     </QueryState>
+  );
+}
+
+/**
+ * A PBX that takes one address, held by another system: Jeeta never takes it over by itself. Once
+ * the person has emptied it at the provider, saving the line again writes Jeeta's.
+ */
+function InboundTaken({ line, url, onDone }: { line: LineView; url?: string; onDone: () => void }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const save = useCredentialsMutation(() => {
+    void client.invalidateQueries({ queryKey: LINE_KEY });
+    onDone();
+  });
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-body">{t('calls.line.inboundTaken')}</p>
+      <ErrorCallout error={save.error} />
+      <div className="flex flex-wrap gap-3">
+        {url && (
+          <Button asChild variant="outline">
+            <a href={url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="h-4 w-4" />{t('calls.line.openAccount')}</a>
+          </Button>
+        )}
+        <Button loading={save.isPending} onClick={() => save.mutate({ capability_id: line.capability_id, credential: { kind: 'verimor_pbx', key: '' } })}>{t('calls.line.inboundTake')}</Button>
+      </div>
+    </div>
   );
 }
 
@@ -139,7 +167,7 @@ export function LineLights({ out, line, onlyBlocking = false, quiet = false, cla
             <DialogTitle>{t(open === 'inbound' ? 'calls.line.checks.inbound' : open === 'test' ? 'calls.line.test.title' : 'calls.line.checks.account')}</DialogTitle>
           </DialogHeader>
           {open === 'form' && <LineForm line={line} onDone={() => setOpen(null)} />}
-          {open === 'inbound' && <InboundAddress url={page} />}
+          {open === 'inbound' && (line.kind === 'verimor_pbx' ? <InboundTaken line={line} url={page} onDone={() => setOpen(null)} /> : <InboundAddress url={page} />)}
           {open === 'test' && <LineTest out={out} line={line} onRang={() => setOpen(null)} />}
         </DialogContent>
       </Dialog>

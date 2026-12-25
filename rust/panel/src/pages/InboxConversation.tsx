@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Bot, CheckCircle2, PanelRight, SendHorizontal, UserRound } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowLeft, Bot, CheckCircle2, PanelRight, SendHorizontal, UserRound } from 'lucide-react';
 import * as api from '@/api/inbox';
 import { useSession } from '@/auth/useSession';
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Callout, Disclosure, Input, Textarea } from '@/components/ui';
+import { Button, Callout, Disclosure, Input, Textarea, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { deliveryText } from '@/lib/delivery';
 import { personName } from '@/lib/people';
@@ -126,6 +127,8 @@ export function InboxConversation({ id }: { id: string }) {
     () => api.snooze(id, new Date(until).toISOString()),
     () => setUntil(''),
   );
+  const { i18n } = useTranslation();
+  const { search } = useLocation();
   const row = conversation.data;
   const everyone = othersOn(messages.data?.pages[0]?.items.find((m) => m.direction === 'inbound')?.mail);
   const ctx = context.data;
@@ -169,15 +172,17 @@ export function InboxConversation({ id }: { id: string }) {
         <QueryState query={conversation}>
           {row && (
             <>
-              <header data-testid="conversation-header" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5 sm:px-6">
+              <header data-testid="conversation-header" className="flex min-h-14 shrink-0 items-center gap-x-3 gap-y-2 max-sm:flex-wrap border-b border-border px-4 py-2 sm:px-6 max-lg:pl-2">
+                <Link to={`/inbox${search}`} aria-label={t('inbox.title')} className="relative z-30 flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-surface lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></Link>
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate font-display text-lg font-medium leading-7">
+                  <h2 className="truncate text-base font-semibold leading-6">
                     {ctx ? personName(t, ctx.person, person.data?.identities) : t('inbox.thread')}
                   </h2>
-                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  <p className="flex min-w-0 items-center gap-x-1.5 truncate text-xs text-muted-foreground">
                     <span>{kindLabel(t, row.kind_key)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
+                    <span aria-hidden="true" className="max-sm:hidden">·</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-foreground max-sm:hidden">
+                      {row.executor === 'agent' ? <Bot className="h-3.5 w-3.5" aria-hidden="true" /> : <UserRound className="h-3.5 w-3.5" aria-hidden="true" />}
                       {row.executor === 'agent'
                         ? t('inbox.agentExecutor')
                         : row.executor.human.user_id
@@ -192,28 +197,28 @@ export function InboxConversation({ id }: { id: string }) {
                     {row.next_deadline && <Deadline at={row.next_deadline} />}
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5" role="group" aria-label={t('inbox.thread')}>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:ps-2 max-sm:[&>button]:min-h-10 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs" role="group" aria-label={t('inbox.thread')}>
                   {!mine && (
-                    <Button size="sm" variant={row.executor === 'agent' ? 'secondary' : 'outline'} loading={busy} onClick={() => action.mutate('take-over')}>
+                    <Button size="sm" variant="outline" loading={busy} onClick={() => action.mutate('take-over')}>
                       <UserRound className="h-4 w-4" aria-hidden="true" />
-                      <span className="sr-only sm:not-sr-only">{t('inbox.takeOver')}</span>
+                      <span className="whitespace-nowrap">{t('inbox.takeOver')}</span>
                     </Button>
                   )}
                   {row.executor !== 'agent' && (
                     <Button size="sm" variant="outline" loading={busy} onClick={() => action.mutate('hand-to-agent')}>
                       <Bot className="h-4 w-4" aria-hidden="true" />
-                      <span className="sr-only sm:not-sr-only">{t('inbox.handBack')}</span>
+                      <span className="whitespace-nowrap">{t('inbox.handBack')}</span>
                     </Button>
                   )}
                   {row.state !== 'closed' && (
-                    <Button size="sm" variant="ghost" loading={busy} onClick={() => action.mutate('close')}>
+                    <Button size="sm" variant="outline" loading={busy} onClick={() => action.mutate('close')}>
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      <span className="sr-only sm:not-sr-only">{t('inbox.close')}</span>
+                      <span className="whitespace-nowrap">{t('inbox.close')}</span>
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" aria-expanded={drawer} aria-haspopup="dialog" onClick={() => setDrawer((open) => !open)}>
+                  <Button size="sm" variant="outline" aria-expanded={drawer} aria-haspopup="dialog" onClick={() => setDrawer((open) => !open)}>
                     <PanelRight className="h-4 w-4" aria-hidden="true" />
-                    <span className="sr-only sm:not-sr-only">{t('inbox.journey')}</span>
+                    <span className="whitespace-nowrap">{t('inbox.journey')}</span>
                   </Button>
                 </div>
               </header>
@@ -221,7 +226,7 @@ export function InboxConversation({ id }: { id: string }) {
               <div
                 ref={scroller}
                 data-testid="conversation-scroll"
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background px-4 sm:px-6"
               >
                 {row.surface === 'public' && ctx?.public ? (
                   <div className="py-4">
@@ -247,39 +252,40 @@ export function InboxConversation({ id }: { id: string }) {
                         </Button>
                       </div>
                     )}
-                    <ol className="flex min-w-0 flex-col gap-3 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('inbox.messages')}>
+                    <ol className="flex min-w-0 flex-col py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('inbox.messages')}>
                       {messages.data?.pages
                         .flatMap((page) => page.items)
                         .slice()
                         .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
-                        .map((message) => (
-                          <li
-                            key={message.id}
-                            className={`max-w-[85%] rounded-lg border px-3 py-2 ${message.direction === 'outbound' ? 'ml-auto border-primary-100 bg-primary-50/60 dark:border-primary-900 dark:bg-primary-950/40' : 'mr-auto border-border bg-surface'}`}
-                          >
-                            <div className="flex flex-wrap justify-between gap-2">
-                              <span className="flex flex-wrap items-center gap-1.5">
+                        .map((message, index, all) => {
+                          const before = all[index - 1], after = all[index + 1];
+                          const day = new Date(message.at).toDateString();
+                          const newDay = !before || new Date(before.at).toDateString() !== day;
+                          const own = message.direction === 'outbound';
+                          const who = JSON.stringify(message.author);
+                          // Messages of one writer in a row stand as one block: who wrote on its first, when on its last.
+                          const first = newDay || before.direction !== message.direction || JSON.stringify(before.author) !== who;
+                          const last = !after || new Date(after.at).toDateString() !== day || after.direction !== message.direction || JSON.stringify(after.author) !== who;
+                          return (
+                            <li key={message.id} className={cn('flex flex-col', own ? 'items-end' : 'items-start', first ? 'mt-4 first:mt-0' : 'mt-1')}>
+                              {newDay && <p className="mb-4 self-center text-xs font-medium text-muted-foreground">{new Date(message.at).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' })}</p>}
+                              {own && first && JSON.stringify(all.slice(0, index).reverse().find((m) => m.direction === 'outbound')?.author) !== who && <span className="mb-1 flex items-center gap-1.5 px-1">
                                 <InboxActorLabel actor={message.author} channel={row.kind_key} />
-                                {message.automatic && (
-                                  <span className="rounded bg-muted px-1.5 text-caption text-muted-foreground">
-                                    {t('inbox.automatic')}
-                                  </span>
-                                )}
-                              </span>
-                              <InboxTime at={message.at} />
-                            </div>
-                            <MailCopyLine mail={message.mail} />
-                            <MessageText message={message} />
-                            <MessageFiles message={message} />
-                            {message.held ? (
-                              <HeldActions outboxId={message.held} />
-                            ) : (
-                              <p className={`text-xs ${message.failure_reason ? 'text-danger' : 'text-muted-foreground'}`}>
-                                {deliveryText(t, message)}
-                              </p>
-                            )}
-                          </li>
-                        ))}
+                                {message.automatic && <span className="text-xs text-muted-foreground">· {t('inbox.automatic')}</span>}
+                              </span>}
+                              <div className={cn('max-w-[min(85%,36rem)] rounded-xl px-3.5 py-2 text-sm leading-6', own ? '[&>p]:my-0 bg-[color-mix(in_srgb,var(--primary)_13%,var(--surface))]' : '[&>p]:my-0 border border-border bg-surface', message.held && 'border border-warning bg-warning-subtle text-foreground')}>
+                                <MailCopyLine mail={message.mail} />
+                                <MessageText message={message} />
+                                <MessageFiles message={message} />
+                                {message.held && <HeldActions outboxId={message.held} />}
+                              </div>
+                              {(last || message.failure_reason) && !message.held && <p className={cn('mt-1 flex items-center gap-1.5 px-1 text-xs', message.failure_reason ? 'text-danger' : 'text-muted-foreground')}>
+                                <time dateTime={message.at}>{new Date(message.at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>
+                                {(own || message.failure_reason) && <span>· {deliveryText(t, message)}</span>}
+                              </p>}
+                            </li>
+                          );
+                        })}
                     </ol>
                     {messages.data?.pages[0]?.items.length === 0 && (
                       <p className="pb-4 text-sm text-muted-foreground">{t('inbox.noMessages')}</p>
@@ -335,8 +341,8 @@ export function InboxConversation({ id }: { id: string }) {
                       {t('common.retry')}
                     </Button>
                   )}
-                  <div className="flex items-end gap-2">
-                    <label className="min-w-0 flex-1">
+                  <div className="rounded-lg border border-border-strong bg-surface shadow-xs focus-within:border-primary focus-within:ring-1 focus-within:ring-ring">
+                    <label className="block min-w-0">
                       <span className="sr-only">{t('inbox.reply')}</span>
                       <Textarea
                         ref={composer}
@@ -345,14 +351,11 @@ export function InboxConversation({ id }: { id: string }) {
                         disabled={disabled || send.isPending || !ctx}
                         rows={1}
                         placeholder={t('inbox.reply')}
-                        className="max-h-40 min-h-[2.5rem] resize-none overflow-y-auto rounded-2xl bg-surface py-2 leading-6"
+                        className="max-h-40 min-h-[2.75rem] resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-1 pt-3 leading-6 focus-visible:ring-0"
                       />
                     </label>
-                    <Button type="submit" className="shrink-0" loading={send.isPending} disabled={disabled || (!text.trim() && !files.length) || !ctx}>
-                      <SendHorizontal className="h-4 w-4" aria-hidden="true" />
-                      {t('inbox.send')}
-                    </Button>
-                  </div>
+                    <div className="flex items-center justify-between gap-2 px-2 pb-2">
+                      <div className="min-w-0">
                   {fileTable && (
                     <ReplyAttach
                       channel={row.kind_key}
@@ -365,6 +368,13 @@ export function InboxConversation({ id }: { id: string }) {
                       disabled={disabled || send.isPending || !ctx}
                     />
                   )}
+                      </div>
+                    <Button type="submit" size="sm" className="shrink-0" loading={send.isPending} disabled={disabled || (!text.trim() && !files.length) || !ctx}>
+                      <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+                      {t('inbox.send')}
+                    </Button>
+                    </div>
+                  </div>
                 </form>
               )}
             </>

@@ -20,13 +20,13 @@ function Loading() {
   const { t } = useTranslation();
   return (
     <div role="status" aria-label={t('common.loading')} className="flex flex-col gap-5">
-      <Skeleton className="h-14 w-full rounded-xl" />
+      <Skeleton className="h-14 w-full rounded-lg" />
       <div className="flex flex-wrap gap-3.5">
-        <Skeleton className="h-40 min-w-0 flex-[1_1_22rem] rounded-xl" />
-        <Skeleton className="h-40 min-w-0 flex-[1_1_18rem] rounded-xl" />
+        <Skeleton className="h-40 min-w-0 flex-[1_1_22rem] rounded-lg" />
+        <Skeleton className="h-40 min-w-0 flex-[1_1_18rem] rounded-lg" />
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
-        {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
+        {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}
       </div>
     </div>
   );

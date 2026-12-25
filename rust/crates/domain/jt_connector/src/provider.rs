@@ -29,6 +29,9 @@ pub enum Provider {
     Mcp,
     /// A workspace's own Telegram bot (the Bot API, `api.telegram.org`), connected by its token.
     Telegram,
+    /// A workspace's Verimor cloud PBX (Bulut Santral, `api.bulutsantralim.com`), connected by its
+    /// API key and one of its numbers.
+    Verimor,
 }
 
 const ALL: &[Provider] = &[
@@ -41,6 +44,7 @@ const ALL: &[Provider] = &[
     Provider::Google,
     Provider::Mcp,
     Provider::Telegram,
+    Provider::Verimor,
 ];
 
 /// The capability kinds Meta serves.
@@ -56,6 +60,14 @@ const META_KINDS: &[&str] = &[
 
 /// The capability kinds NetGSM serves.
 const NETGSM_KINDS: &[&str] = &["sms_line", "netgsm_pbx"];
+
+/// The kinds of a phone exchange a person's calls go through: what is true of one PBX (its call
+/// policy, its call records, its events) is true of each.
+pub const PBX_KINDS: &[&str] = &["netgsm_pbx", "verimor_pbx"];
+
+/// What a PBX tells of a call, as its call events name it (`scenario`): it rings in or out, it is
+/// answered, it ends, and its record.
+pub const CALL_SCENARIOS: &[&str] = &["inbound_call", "outbound_call", "answer", "hangup", "cdr"];
 
 /// The capability kinds X serves.
 const X_KINDS: &[&str] = &["x", "x_ads"];
@@ -97,6 +109,7 @@ impl Provider {
             Provider::Google => "google",
             Provider::Mcp => "mcp",
             Provider::Telegram => "telegram",
+            Provider::Verimor => "verimor",
         }
     }
 
@@ -122,6 +135,7 @@ impl Provider {
             Provider::Google => &["google_ads"],
             Provider::Mcp => &["shop_mcp", "tool_mcp"],
             Provider::Telegram => &["telegram"],
+            Provider::Verimor => &["verimor_pbx"],
         }
     }
 }

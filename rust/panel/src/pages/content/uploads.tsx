@@ -245,7 +245,7 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-50 bg-background/60 p-4"
         >
-          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-info bg-info-subtle/80 p-4 text-center text-info">
+          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-info bg-info-subtle/80 p-4 text-center text-info">
             <Upload className="h-8 w-8" />
             <p className="text-xl font-medium">{t('content.upload.drop')}</p>
             <p className="text-sm text-muted-foreground">{t('content.upload.dropHelp')}</p>

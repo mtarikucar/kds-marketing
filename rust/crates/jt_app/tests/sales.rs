@@ -4,7 +4,7 @@ mod support;
 use jt_app::{
     error::ErrorCode,
     ports::UnitOfWork,
-    usecases::{flow, inbox::people, sales},
+    usecases::{flow, inbox::people, modules, sales},
 };
 use jt_inbox::{JourneyId, JourneyStatus};
 use serde_json::{Value, json};
@@ -348,4 +348,43 @@ async fn an_order_is_opened_for_a_customer_who_never_wrote() {
         assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
     }
     assert_eq!(people_now(&w), 2);
+}
+
+/// The map says how many orders wait and that they are orders, and stops once nothing holds them.
+#[tokio::test]
+async fn the_map_counts_the_orders_something_holds() {
+    let (w, journey) = setup().await;
+    custom_product(&w).await;
+    modules::install(&w.deps, &w.owner_ctx, "sales", input(json!({})))
+        .await
+        .unwrap();
+    let waits = async || {
+        flow::graph(&w.deps, &w.owner_ctx)
+            .await
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|n| n.id == "sales")
+            .unwrap()
+            .waits
+    };
+    assert_eq!(waits().await, []);
+    let o = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap()
+        .order;
+    let held = flow::Waits {
+        unit: "order",
+        count: 1,
+    };
+    assert_eq!(waits().await, [held]);
+    sales::order_pay(
+        &w.deps,
+        &w.owner_ctx,
+        o.id,
+        input(json!({"amount_minor": 150_000})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(waits().await, []);
 }

@@ -896,6 +896,7 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
             "netgsm_sms",
             "netgsm_iys",
             "netgsm_pbx",
+            "verimor_pbx",
             "meta_token",
             "mcp_bearer",
             "telegram_bot"

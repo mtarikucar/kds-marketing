@@ -85,7 +85,7 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
   const range = `${days[0].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' })} – ${days[6].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
   const side = (title: string, list: PostRow[], hint?: string, none?: string, tone?: string) => (
-    <section className="rounded-2xl border border-border bg-surface p-3">
+    <section className="rounded-lg border border-border bg-surface p-3">
       <h2 className={cn('flex items-center justify-between text-sm font-semibold', tone)}>{title}<span className="rounded-full bg-surface-muted px-2 text-xs text-muted-foreground">{list.length}</span></h2>
       {hint && <p className="mb-2 text-xs text-muted-foreground">{hint}</p>}
       {list.length === 0 ? <p className="text-xs text-muted-foreground">{none}</p> : (
@@ -109,7 +109,7 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
             const k = dayKey(d);
             const list = byDay.get(k) ?? [];
             return (
-              <li key={k} className={cn('flex min-w-0 flex-col rounded-xl border p-2 sm:min-h-[8rem]', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
+              <li key={k} className={cn('flex min-w-0 flex-col rounded-lg border p-2 sm:min-h-[8rem]', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
                 <p className="mb-2 flex items-baseline justify-between text-xs">
                   <span className="font-semibold">{copy.days[i]}</span>
                   <span className={cn('tabular-nums', k === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{d.getDate()}</span>

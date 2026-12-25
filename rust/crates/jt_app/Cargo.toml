@@ -41,6 +41,7 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 jt_outbound.workspace = true
 jt_meta.workspace = true
 jt_netgsm.workspace = true
+jt_verimor.workspace = true
 jt_mail.workspace = true
 jt_testkit.workspace = true
 # `studio_post_render.rs` draws with the real renderer and generates its test images.

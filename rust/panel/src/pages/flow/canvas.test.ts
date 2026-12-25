@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aligned, bendIndex, midOf, readDoc, routePoints } from './canvas';
+import { cutAt, aligned, bendIndex, midOf, readDoc, routePoints } from './canvas';
 
 describe('the map’s arrangement', () => {
   it('reads a stored document defensively', () => {
@@ -28,5 +28,18 @@ describe('the map’s arrangement', () => {
     const at = (id: string) => ({ a: { x: 0, y: 0 }, b: { x: 30, y: 50 }, c: { x: 100, y: 20 } } as Record<string, { x: number; y: number }>)[id];
     expect(aligned(['a', 'b', 'c'], at, 'top')).toEqual({ a: { x: 0, y: 0 }, b: { x: 30, y: 0 }, c: { x: 100, y: 0 } });
     expect(aligned(['a', 'b', 'c'], at, 'hspace').b.x).toBe(50);
+  });
+});
+
+describe('where a line meets its box', () => {
+  const card = { x: 0, y: 0 };
+  it('ends on the edge it comes through, from either end', () => {
+    expect(cutAt([{ x: 200, y: 0 }, { x: 0, y: 0 }], card, 76, 32, 'end')).toEqual([{ x: 200, y: 0 }, { x: 76, y: 0 }]);
+    expect(cutAt([{ x: 0, y: 0 }, { x: 0, y: 100 }], card, 76, 32, 'start')).toEqual([{ x: 0, y: 32 }, { x: 0, y: 100 }]);
+  });
+  it('drops the bends that lie under the box, and leaves a line that never enters it', () => {
+    expect(cutAt([{ x: 200, y: 10 }, { x: 40, y: 10 }, { x: 40, y: 0 }, { x: 0, y: 0 }], card, 76, 32, 'end')).toEqual([{ x: 200, y: 10 }, { x: 76, y: 10 }]);
+    const clear = [{ x: 300, y: 0 }, { x: 76, y: 0 }];
+    expect(cutAt(clear, card, 76, 32, 'end')).toEqual(clear);
   });
 });

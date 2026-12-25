@@ -225,7 +225,7 @@ function ownsTarget(nodeKey: StudioNode['key'], target: EditTarget): boolean {
 function ProposalBox({ proposal, canEdit, send }: { proposal: EditProposal; canEdit: boolean; send: (c: EditCommand[]) => void }) {
   const { t } = useTranslation();
   return (
-    <div data-proposal={proposal.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-info-subtle px-3.5 py-3 text-sm">
+    <div data-proposal={proposal.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-info-subtle px-3.5 py-3 text-sm">
       <p className="min-w-0 flex-[1_1_12rem] font-medium [overflow-wrap:anywhere]">{t('postsStudio.proposal.lead')} {proposal.reason}</p>
       {canEdit && (
         <div className="flex gap-2">
@@ -243,7 +243,7 @@ function ConflictBox({ conflict, canEdit, send }: { conflict: EditConflict; canE
   // A trim or source a re-plan broke cannot come back (`not_keepable`): it can only be dropped.
   const keepable = conflict.cause !== 'range';
   return (
-    <div data-conflict={conflict.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-warning/40 bg-warning-subtle px-3.5 py-3 text-sm">
+    <div data-conflict={conflict.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning-subtle px-3.5 py-3 text-sm">
       <p className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">
         <span className="font-medium">{keepable ? t('postsStudio.conflict.lead') : t('postsStudio.conflict.range')}</span>{what ? ` · ${what}` : ''}
       </p>
@@ -482,7 +482,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
       main = edit ? (
         <>
           {coverUrl && (
-            <span className="relative mx-auto block overflow-hidden rounded-xl bg-surface-muted" style={frameStyle(aspect)}>
+            <span className="relative mx-auto block overflow-hidden rounded-lg bg-surface-muted" style={frameStyle(aspect)}>
               {/* A cover that does not load leaves the empty frame, never a broken image. */}
               <img alt="" src={coverUrl} className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             </span>
@@ -750,7 +750,7 @@ function StageNodePanel(props: NodePanelProps) {
         )}
       </header>
       {detail.isLoading ? (
-        <div className="space-y-3" aria-hidden="true"><Skeleton className="aspect-video w-full rounded-xl" /><Skeleton className="h-16 w-full" /></div>
+        <div className="space-y-3" aria-hidden="true"><Skeleton className="aspect-video w-full rounded-lg" /><Skeleton className="h-16 w-full" /></div>
       ) : detail.isError ? (
         <Callout tone="danger">
           <p>{t('postsStudio.panel.loadError')}</p>

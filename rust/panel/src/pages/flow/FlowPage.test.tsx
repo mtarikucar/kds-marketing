@@ -32,7 +32,7 @@ describe('the flow screen', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Akış' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Geri besleme okları' })).not.toBeInTheDocument();
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
-    expect(within(map).getByRole('button', { name: 'İçerik: 2 kayıt bekliyor' })).toBeInTheDocument();
+    expect(within(map).getByRole('button', { name: 'İçerik: 2 iş bekliyor' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Durum' }));
     // Only what waits untaken is trouble; an input nothing feeds is not.
     expect(screen.queryByText(/hiçbir modül üretmiyor/)).not.toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('the flow screen', () => {
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     // Groups, bends and line styles belong to placing the boxes by hand.
-    await userEvent.click(screen.getByRole('button', { name: 'Serbest düzen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Düzenli', pressed: true }));
     await user.click(within(map).getByRole('button', { name: /^İçerik/ }));
     await user.keyboard('{Shift>}');
     await user.click(within(map).getByRole('button', { name: /^Trend radarı(:|$)/ }));
@@ -114,7 +114,7 @@ describe('the flow screen', () => {
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     // Groups, bends and line styles belong to placing the boxes by hand.
-    await userEvent.click(screen.getByRole('button', { name: 'Serbest düzen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Düzenli', pressed: true }));
     await user.click(await within(map).findByRole('button', { name: 'Üretim: Katla' }));
     expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
     expect(within(map).getByRole('button', { name: 'Hepsi' })).toBeInTheDocument();
@@ -133,7 +133,7 @@ describe('the flow screen', () => {
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     // Groups, bends and line styles belong to placing the boxes by hand.
-    await userEvent.click(screen.getByRole('button', { name: 'Serbest düzen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Düzenli', pressed: true }));
     await user.click(await within(map).findByRole('button', { name: 'Üretim' }));
     await user.keyboard('{Shift>}');
     await user.click(within(map).getByRole('button', { name: /^Aday bulma(:|$)/ }));
@@ -169,7 +169,7 @@ describe('the flow screen', () => {
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     // Groups, bends and line styles belong to placing the boxes by hand.
-    await userEvent.click(screen.getByRole('button', { name: 'Serbest düzen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Düzenli', pressed: true }));
     await user.click(screen.getByRole('button', { name: 'Düz çizgiler' }));
     expect(screen.getByRole('button', { name: 'Devre çizgileri' })).toBeInTheDocument();
     await user.pointer({ keys: '[MouseRight]', target: within(map).getByRole('button', { name: 'Trend radarı → İçerik' }) });

@@ -15,7 +15,7 @@ import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, ConfirmDialog, Disclosure, Input, Textarea, cn, toast } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
-import { hasConnectionForm } from '@/lib/connectors';
+import { hasConnectionForm, isPbx } from '@/lib/connectors';
 import { errorMessage } from '@/lib/errors';
 import { flowKey } from '@/lib/flow';
 import { formatDateTime } from '@/lib/format';
@@ -186,13 +186,13 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
           if (next.effective_status === 'verified') toast.success(t('connections.saved'));
         }} />
       </Section>}
-      {mutable && c.kind_key === 'netgsm_pbx' && c.has_sealed_config && <PbxPolicyPanel capability={c} />}
+      {mutable && isPbx(c.kind_key) && c.has_sealed_config && <PbxPolicyPanel capability={c} />}
       {mutable && c.kind_key === 'shop_mcp' && c.has_sealed_config && <Section title={t('capabilities.shopOrder.title')}>
         <ShopOrderPanel key={`${c.id}-${JSON.stringify(c.connector_public.order ?? null)}`} capability={c} />
       </Section>}
       {c.kind_key === 'voice_bridge' && !retired && <VoiceBridgePanel capability={c} />}
       {c.kind_key === 'phone' && !retired && <PhoneCard item={out} canWork={can(session.data, 'devices.work')} live readAt={query.dataUpdatedAt} />}
-      {can(session.data, 'calls.work') && c.kind_key === 'netgsm_pbx' && c.status === 'verified' && <div><Button asChild size="sm" variant="outline"><Link to="/calls">{t('calls.place.open')}</Link></Button></div>}
+      {can(session.data, 'calls.work') && isPbx(c.kind_key) && c.status === 'verified' && <div><Button asChild size="sm" variant="outline"><Link to="/calls">{t('calls.place.open')}</Link></Button></div>}
       <Disclosure title={t('connections.more')}>
         <div className="flex flex-col gap-4 text-sm">
           <Section title={t('capabilities.policy.label')}>

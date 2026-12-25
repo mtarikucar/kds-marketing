@@ -6,6 +6,7 @@ export interface ProgressProps {
   value: number;
   tone?: ProgressTone;
   className?: string;
+  'aria-label'?: string;
 }
 
 const trackClasses = 'w-full overflow-hidden rounded-full bg-surface-muted';
@@ -18,12 +19,13 @@ const fillToneClasses: Record<ProgressTone, string> = {
   info: 'bg-info',
 };
 
-export function Progress({ value, tone = 'primary', className }: ProgressProps) {
+export function Progress({ value, tone = 'primary', className, 'aria-label': label }: ProgressProps) {
   const clampedValue = Math.min(100, Math.max(0, value));
 
   return (
     <div
       role="progressbar"
+      aria-label={label}
       aria-valuenow={clampedValue}
       aria-valuemin={0}
       aria-valuemax={100}

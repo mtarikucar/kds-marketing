@@ -62,6 +62,7 @@ const EXPECTED_PROVIDERS: &[(&str, Provider)] = &[
     ("shop_mcp", Provider::Mcp),
     ("tool_mcp", Provider::Mcp),
     ("telegram", Provider::Telegram),
+    ("verimor_pbx", Provider::Verimor),
 ];
 
 #[test]
@@ -108,7 +109,8 @@ fn provider_for_every_connector_kind() {
     assert_eq!(
         keys,
         [
-            "meta", "netgsm", "x", "mail", "tiktok", "linkedin", "google", "mcp", "telegram"
+            "meta", "netgsm", "x", "mail", "tiktok", "linkedin", "google", "mcp", "telegram",
+            "verimor"
         ]
     );
     for p in Provider::all() {
@@ -848,6 +850,14 @@ fn every_credential() -> Vec<(Credential, Vec<&'static str>, Vec<&'static str>)>
             vec!["shop-bearer-SECRET"],
             vec![],
         ),
+        (
+            Credential::VerimorPbx {
+                key: "K-verimor-SECRET".to_owned(),
+                number: "908501234567".to_owned(),
+            },
+            vec!["K-verimor-SECRET"],
+            vec!["908501234567"],
+        ),
     ]
 }
 
@@ -864,7 +874,8 @@ fn credential_debug_is_masked() {
             "netgsm_sms",
             "netgsm_pbx",
             "netgsm_iys",
-            "bearer"
+            "bearer",
+            "verimor_pbx"
         ]),
         "one credential of each variant"
     );

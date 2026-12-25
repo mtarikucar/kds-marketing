@@ -71,7 +71,8 @@ use std::collections::BTreeMap;
 
 use jt_capability::{CapabilityId, StoredStatus};
 use jt_connector::{
-    EventKind, InboundEvent, InboundEventId, NetgsmPurpose, Provider, netgsm_token_ok,
+    Credential, EventKind, InboundEvent, InboundEventId, NetgsmPurpose, Provider, netgsm_token_ok,
+    verimor_hook_token, verimor_token_ok,
 };
 use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 use serde_json::Value;
@@ -101,6 +102,10 @@ pub const TIKTOK_DM_HOOK_PATH: &str = "/hooks/tiktok_dm";
 /// delivery carries the bot's secret (`jt_connector::telegram_hook_secret`, from its sealed token)
 /// in `X-Telegram-Bot-Api-Secret-Token` ([`telegram_hook_open`]).
 pub const TELEGRAM_HOOK_PATH: &str = "/hooks/telegram";
+/// Where a workspace's Verimor PBX tells of its calls, under the public base URL; followed by
+/// `/{workspace_id}/{token}` (the address the connection writes at the PBX, `jt_verimor`; the token
+/// is `jt_connector::verimor_hook_token`, from the PBX's sealed key).
+pub const VERIMOR_HOOK_PATH: &str = "/hooks/verimor";
 /// The purpose of the workspace MAC key NetGSM hook tokens are computed under
 /// (`SecretBox::hmac_key`).
 pub const NETGSM_HOOK_PURPOSE: &str = "netgsm-hook";
@@ -828,6 +833,97 @@ pub async fn receive_telegram(
         repos.as_mut(),
         at,
         vec![(0, Some(capability), draft)],
+        Some(&whole),
+        &mut out,
+    )
+    .await?;
+    repos.commit().await?;
+    deps.ops_signals
+        .webhook(crate::ports::ops::WebhookOutcome::Accepted);
+    Ok(out[0])
+}
+
+/// The lines (`verimor_pbx` capabilities, the earliest first) of workspace `ws` on the Verimor PBX
+/// whose address `token` is ([`jt_connector::verimor_hook_token`] from each line's sealed key,
+/// compared in constant time), when the workspace takes routed events ([`takes_routed_events`]);
+/// empty otherwise, which the gate answers as a bare `404`, revealing nothing.
+pub async fn verimor_hook_open(
+    deps: &Deps,
+    ws: WorkspaceId,
+    token: &str,
+) -> Result<Vec<VerimorLine>, AppError> {
+    {
+        let mut platform = deps.uow.platform().await?;
+        let workspace = platform.workspace_get(ws).await?;
+        if !workspace.is_some_and(|w| takes_routed_events(w.status)) {
+            return Ok(Vec::new());
+        }
+    }
+    let mut repos = deps.uow.tenant(ws).await?;
+    let held = repos
+        .capabilities()
+        .list(CapabilityFilter {
+            kind: Some("verimor_pbx"),
+            ..CapabilityFilter::default()
+        })
+        .await?;
+    let mut lines = Vec::new();
+    for line in held.iter().filter(|c| c.status != StoredStatus::Retired) {
+        let Some(sealed) = repos.capabilities().read_sealed(line.id).await? else {
+            continue;
+        };
+        if let Credential::VerimorPbx { key, number } =
+            super::connector::open_credential(deps, ws, &sealed)?
+            && verimor_token_ok(&verimor_hook_token(&key, ws), token)
+        {
+            lines.push(VerimorLine {
+                capability: line.id,
+                number,
+            });
+        }
+    }
+    Ok(lines)
+}
+
+/// One line on a Verimor PBX.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerimorLine {
+    pub capability: CapabilityId,
+    /// The number it calls from.
+    pub number: String,
+}
+
+/// Stores what a Verimor PBX told of a call (its address opened, see [`verimor_hook_open`]) in
+/// workspace `ws` with the form `raw`, attached to the one of `lines` whose number is `number`,
+/// else to the first, and answers what became of it: stored once per call and scenario, a
+/// redelivery a [`Delivery::Duplicate`].
+pub async fn receive_verimor(
+    deps: &Deps,
+    ws: WorkspaceId,
+    lines: &[VerimorLine],
+    number: Option<&str>,
+    draft: InboundEventDraft,
+    raw: &[u8],
+) -> Result<Delivery, AppError> {
+    let line = lines
+        .iter()
+        .find(|l| number.is_some_and(|n| super::calls::line::same_number(n, &l.number)))
+        .or(lines.first())
+        .map(|l| l.capability);
+    let received_at = deps.clock.now();
+    let mut repos = deps.uow.tenant(ws).await?;
+    let mut out = vec![Delivery::Duplicate];
+    let at = Stamp {
+        ws,
+        provider: Provider::Verimor,
+        received_at,
+    };
+    let whole = || Some(raw.to_vec());
+    store_all(
+        deps,
+        repos.as_mut(),
+        at,
+        vec![(0, line, draft)],
         Some(&whole),
         &mut out,
     )
