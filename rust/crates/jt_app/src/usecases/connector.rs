@@ -823,8 +823,9 @@ pub async fn complete_oauth(
 /// capability's own account is no duplicate). Through Instagram Login, bound or not, a chosen
 /// asset of another kind than the flow's whose account a live capability of its kind already
 /// holds is not refused: one token serves `instagram` and `instagram_dm` alike, so that
-/// capability is renewed as a reconnection is when the Instagram app issued it (its id, posts and
-/// history kept), and left as it is otherwise. Nothing is written when any of it is refused. The
+/// capability is renewed as a reconnection is when the Instagram app issued it, or when its
+/// Facebook Login grant lacks its permission (its id, posts and history kept), and left as it is
+/// otherwise. Nothing is written when any of it is refused. The
 /// flow is deleted in the same transaction.
 ///
 /// Writes `connector.connected` per capability (payload `kind_key`, `external_id`, and
@@ -1769,7 +1770,10 @@ fn oauth_app(apps: &dyn PlatformAppConfig, app: OAuthCallback) -> Option<OAuthAp
 /// credential (`connector_public.access.app`, written when an OAuth flow's credential is sealed
 /// and when a Meta token is pasted), so an `instagram` or `instagram_dm` capability connected
 /// through Facebook Login (its Page) or with a pasted Meta token comes back through the Meta app
-/// and one connected through Instagram Login through the Instagram app. A capability that names
+/// and one connected through Instagram Login through the Instagram app. One whose Facebook Login
+/// grant lacks its permission ([`page_grant_falls_short`]) signs in with the Instagram app
+/// instead, when that one can grant it: the same Facebook Login would leave it out again (a
+/// login configuration asks only for what Meta's dashboard lists). A capability that names
 /// none (declared and never connected, or sealed before the app was recorded) signs in, when it is
 /// `instagram`, with the Meta app when that is configured and the Instagram app otherwise; when
 /// it is `instagram_dm`, with the Instagram app when `dm_through_instagram`
@@ -1789,12 +1793,37 @@ fn reconnect_app(
         .and_then(OAuthCallback::parse)
         .filter(|app| app.provider() == provider)
         .filter(|app| *app != OAuthCallback::Instagram || instagram_kind);
+    let instagram_login = apps
+        .instagram_app()
+        .is_some_and(|app| instagram || app.message_scopes);
     match issued {
+        Some(OAuthCallback::Meta)
+            if instagram_kind && instagram_login && page_grant_falls_short(capability) =>
+        {
+            Some(OAuthCallback::Instagram)
+        }
         Some(app) => Some(app),
         None if instagram && apps.meta_app().is_some() => Some(OAuthCallback::Meta),
         None if dm_through_instagram => Some(OAuthCallback::Instagram),
         None => OAuthCallback::of_flow(provider, &capability.kind_key),
     }
+}
+
+/// Whether `capability`, an Instagram account (`instagram`) or its direct messages
+/// (`instagram_dm`) the Meta app issued through the account's Page, holds a grant without the
+/// permission its kind reads with: the account's insights, or its messages. A grant that records
+/// no scopes (a pasted token's) is not known to lack any.
+fn page_grant_falls_short(capability: &Capability) -> bool {
+    let needed = match capability.kind_key.as_str() {
+        INSTAGRAM => "instagram_manage_insights",
+        INSTAGRAM_DM => "instagram_manage_messages",
+        _ => return false,
+    };
+    let access = &capability.connector_public["access"];
+    access["app"] == OAuthCallback::Meta.key()
+        && access["scopes"]
+            .as_array()
+            .is_some_and(|scopes| !scopes.is_empty() && !scopes.iter().any(|s| s == needed))
 }
 
 /// Whether a new `instagram_dm` connection (or a declared one's first) signs in with Instagram
@@ -2227,7 +2256,8 @@ async fn renew(
 /// alike, so such an asset is that capability's, not a new one. A capability the Instagram app
 /// issued (`connector_public.access.app = "instagram"`) is renewed as a reconnection is
 /// ([`renew`]: the fresh credential sealed into it, its id, and with it its posts and history,
-/// kept); one another app issued (Facebook Login, through a Page) is left as it is. Returns the
+/// kept), and so is one whose Facebook Login grant lacks its permission
+/// ([`page_grant_falls_short`]); any other the Meta app issued (through a Page) is left as it is. Returns the
 /// renewed capabilities and the assets left to create, in their order; every asset of any other
 /// flow is left to create (and refused there when its account is held, as always).
 ///
@@ -2271,7 +2301,8 @@ async fn renew_held_siblings(
             Some(c)
                 if instagram
                     && !own_kind
-                    && c.connector_public["access"]["app"] == OAuthCallback::Instagram.key() =>
+                    && (c.connector_public["access"]["app"] == OAuthCallback::Instagram.key()
+                        || page_grant_falls_short(c)) =>
             {
                 let first = asset.external_id.clone();
                 renew(deps, repos, ctx, (flow, c.id), &first, vec![asset], hosts).await?;

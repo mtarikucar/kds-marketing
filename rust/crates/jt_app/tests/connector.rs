@@ -251,8 +251,17 @@ impl Rig {
 
     /// Starts a Facebook Page flow and completes it as the owner with `assets`.
     async fn completed_with(&self, assets: Vec<Asset>) -> (StartOut, PendingAssetsOut) {
+        self.completed_as(user_token("EAAB-user-1"), assets).await
+    }
+
+    /// [`completed_with`](Self::completed_with), the sign-in granting `token`.
+    async fn completed_as(
+        &self,
+        token: Credential,
+        assets: Vec<Asset>,
+    ) -> (StartOut, PendingAssetsOut) {
         let out = self.start("facebook_page").await;
-        self.meta_oauth.push_exchange(Ok(user_token("EAAB-user-1")));
+        self.meta_oauth.push_exchange(Ok(token));
         self.meta_oauth.push_assets(Ok(assets));
         let owner = self.owner().await;
         let pending = self
@@ -3779,6 +3788,26 @@ async fn a_new_sign_in_with_a_connected_account_renews_it() {
     );
 }
 
+/// A Facebook Login token whose grant holds every permission an Instagram account needs.
+fn full_page_token() -> Credential {
+    let Credential::OAuth {
+        access_token,
+        refresh_token,
+        expires_at,
+        mut scopes,
+    } = user_token("EAAB-user-1")
+    else {
+        unreachable!("a user token is an OAuth credential")
+    };
+    scopes.extend(["instagram_manage_insights", "instagram_manage_messages"].map(String::from));
+    Credential::OAuth {
+        access_token,
+        refresh_token,
+        expires_at,
+        scopes,
+    }
+}
+
 /// The owner reconnects an Instagram Login account once the message flag is on: the sign-in
 /// lists the account's direct messages beside it (one token, one account), and confirming the
 /// account renews its `instagram` capability in place (same id, so its posts and history stay;
@@ -3887,6 +3916,93 @@ async fn reconnecting_an_instagram_login_account_adds_its_messages_in_place() {
     }
 }
 
+/// An account connected through Facebook Login whose grant lacks the insights and the messages
+/// permissions (a login configuration that never asks for them) reconnects through Instagram
+/// Login, which does: the one sign-in renews its `instagram` and its `instagram_dm` in place.
+/// With both permissions granted, or no Instagram app, it comes back through the Meta app.
+#[tokio::test]
+async fn a_page_grant_without_its_permissions_reconnects_through_instagram_login() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    r.w.deps.apps = with_message_flag(true);
+    let through_page: Vec<Asset> = ["instagram", "instagram_dm"]
+        .into_iter()
+        .map(|kind| Asset {
+            kind_key: kind.into(),
+            external_id: IG_LOGIN.into(),
+            name: "@simit".into(),
+            credential: Credential::PageToken {
+                page_id: "page-1".into(),
+                token: "EAAB-page-1".into(),
+            },
+            public: json!({
+                "username": "simit", "page_id": "page-1", "login": "facebook",
+            }),
+        })
+        .collect();
+    let (_, pending) = r.completed_with(through_page).await;
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    let ig = r.live_of("instagram")[0].id;
+    let dm = r.live_of("instagram_dm")[0].id;
+
+    for id in [ig, dm] {
+        let out = connector::reconnect(&r.w.deps, &o, id).await.unwrap();
+        assert_eq!(r.flow_app(&out), OAuthCallback::Instagram);
+    }
+    let mut meta_only = r.w.deps.clone();
+    meta_only.apps = Arc::new(FakeAppConfig {
+        instagram: None,
+        ..FakeAppConfig::with_all_apps()
+    });
+    let out = connector::reconnect(&meta_only, &o, ig).await.unwrap();
+    assert_eq!(r.flow_app(&out), OAuthCallback::Meta);
+
+    let out = connector::reconnect(&r.w.deps, &o, ig).await.unwrap();
+    let granted = ig_login_token("IGQ-ig-token-2", &[IG_MESSAGES]);
+    let pending = r.ig_login_completed(&out, &granted).await;
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    assert_eq!(r.live_of("instagram").len(), 1);
+    assert_eq!(r.live_of("instagram_dm").len(), 1);
+    for id in [ig, dm] {
+        assert_eq!(r.sealed_credential(id), granted);
+        let public = &r.capability(id).connector_public;
+        assert_eq!(public["access"]["app"], "instagram");
+        assert_eq!(public["asset"]["login"], "instagram");
+        assert_eq!(r.capability(id).status, StoredStatus::Verified);
+    }
+}
+
+/// A Page's grant that holds the permissions keeps its own way back.
+#[tokio::test]
+async fn a_full_page_grant_reconnects_through_the_meta_app() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    r.w.deps.apps = with_message_flag(true);
+    let (_, pending) = r
+        .completed_as(
+            full_page_token(),
+            vec![Asset {
+                kind_key: "instagram".into(),
+                external_id: IG_LOGIN.into(),
+                name: "@simit".into(),
+                credential: Credential::PageToken {
+                    page_id: "page-1".into(),
+                    token: "EAAB-page-1".into(),
+                },
+                public: json!({ "login": "facebook" }),
+            }],
+        )
+        .await;
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    let ig = r.confirm(&pending, &[IG_LOGIN]).await.remove(0).capability;
+    let out = connector::reconnect(&r.w.deps, &o, ig.id).await.unwrap();
+    assert_eq!(r.flow_app(&out), OAuthCallback::Meta);
+}
+
 /// Starting "Instagram messages" anew through Instagram Login lists the account and its messages
 /// together: the account's live `instagram` capability, which the Instagram app issued, is
 /// renewed rather than refused as a duplicate, and `instagram_dm` is created; signing in anew
@@ -3924,19 +4040,22 @@ async fn a_new_instagram_messages_connection_shares_the_accounts_one_token() {
     assert_eq!(r.live_of("instagram_dm").len(), 1);
     assert_eq!(r.sealed_credential(ig.id), granted);
 
-    // An account whose `instagram` came through Facebook Login (its Page): left as it is.
+    // An account whose `instagram` came through Facebook Login (its Page) with every permission: left as it is.
     let other = "17841400000000078";
     let (_, page_flow) = r
-        .completed_with(vec![Asset {
-            kind_key: "instagram".into(),
-            external_id: other.into(),
-            name: "@simit".into(),
-            credential: Credential::PageToken {
-                page_id: "page-1".into(),
-                token: "EAAB-page-1".into(),
-            },
-            public: json!({ "username": "simit", "page_id": "page-1", "login": "facebook" }),
-        }])
+        .completed_as(
+            full_page_token(),
+            vec![Asset {
+                kind_key: "instagram".into(),
+                external_id: other.into(),
+                name: "@simit".into(),
+                credential: Credential::PageToken {
+                    page_id: "page-1".into(),
+                    token: "EAAB-page-1".into(),
+                },
+                public: json!({ "username": "simit", "page_id": "page-1", "login": "facebook" }),
+            }],
+        )
         .await;
     r.meta.push_probe(ok_probe(other));
     let through_page = r.confirm(&page_flow, &[other]).await.remove(0).capability;
