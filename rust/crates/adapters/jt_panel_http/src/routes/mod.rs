@@ -111,6 +111,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/content/posts"),
     ("GET", "/api/content/posts/{row_id}"),
     ("POST", "/api/content/post-requests"),
+    ("POST", "/api/content/own"),
     ("POST", "/api/content/files"),
     ("POST", "/api/content/special-days/{key}/{year}/skip"),
     (
@@ -273,6 +274,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/workspace"),
     ("GET", "/api/workspace/modules"),
     ("PUT", "/api/workspace/modules/{module_id}"),
+    ("GET", "/api/workspace/guide"),
+    ("PUT", "/api/workspace/guide/{module_id}"),
     ("PATCH", "/api/workspace/modules/{module_id}"),
     ("DELETE", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/team"),
