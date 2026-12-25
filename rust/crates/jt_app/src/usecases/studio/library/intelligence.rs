@@ -9,6 +9,7 @@ use crate::{
     ports::{TenantRepos, materials::*},
     usecases::{Deps, hash_token, ledger_entry},
 };
+use base64::Engine;
 use jt_ledger::Actor;
 use jt_tenancy::AgentConnectionId;
 use serde::{Deserialize, Serialize};
@@ -442,6 +443,44 @@ pub async fn material_preview(
     check_file(r.as_mut(), ctx, &material).await?;
     drop(r);
     preview(d, ctx, &material).await
+}
+
+/// The largest image a preview shows in the answer itself.
+const PREVIEW_IMAGE_MAX_BYTES: u64 = 5 * 1024 * 1024;
+
+/// A material's picture as an agent sees it in the answer: base64 and its type.
+pub struct PreviewImage {
+    pub data: String,
+    pub mime_type: String,
+}
+
+/// The picture of a live image material of at most [`PREVIEW_IMAGE_MAX_BYTES`], for an agent whose
+/// own network cannot open the preview address; `None` for a video or a larger file.
+pub async fn material_preview_image(
+    d: &Deps,
+    ctx: &Ctx,
+    i: MaterialIdInput,
+) -> Result<Option<PreviewImage>, AppError> {
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.material_preview",
+    ))?;
+    let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
+    let material = live(r.as_mut(), i.material_id, None).await?;
+    let file = r
+        .studio()
+        .get_file(material.file_id)
+        .await?
+        .filter(|f| f.workspace_id == ctx.workspace_id && f.deleted_at.is_none())
+        .ok_or_else(|| AppError::not_found("file"))?;
+    drop(r);
+    if !file.mime.starts_with("image/") || file.size_bytes > PREVIEW_IMAGE_MAX_BYTES {
+        return Ok(None);
+    }
+    let upload = d.files.read(ctx.workspace_id, material.file_id).await?;
+    Ok(Some(PreviewImage {
+        data: base64::engine::general_purpose::STANDARD.encode(&upload.bytes),
+        mime_type: file.mime,
+    }))
 }
 
 pub async fn material_analysis_claim(

@@ -885,6 +885,45 @@ async fn the_floor_fires_after_floor_days_without_a_feed_post_and_not_while_a_pa
     assert_eq!(requests(&w).len(), 1);
 }
 
+/// A photo whose drawn slide went out was seen: the floor takes the one nobody saw, though the
+/// photo itself never went out and is the fresher of the two.
+#[tokio::test]
+async fn the_floor_does_not_repeat_a_photo_that_went_out_drawn_on_a_slide() {
+    let w = posting_world().await;
+    let unseen = material(&w, None, FIXED_NOW, "image/png").await;
+    let photo = material(&w, None, FIXED_NOW + Duration::minutes(1), "image/png").await;
+    let slide = material(&w, None, FIXED_NOW + Duration::minutes(2), "image/png").await;
+    jt_testkit::studio_contract::attach_post(&w.uow, &w.f).await;
+    w.publish_evidence().await;
+    w.uow.edit(|s| {
+        for m in s
+            .materials
+            .materials
+            .iter_mut()
+            .filter(|m| m.id == slide.id)
+        {
+            m.composition = Some(
+                serde_json::from_value(json!({"renderer":"jeeta-compose","role":"cover",
+                    "variant":"full_bottom","frame":"slide","sources":[photo.id]}))
+                .unwrap(),
+            );
+        }
+        for slot in s.studio.slots.iter_mut().filter(|x| x.id == w.f.slot.id) {
+            slot.state = SlotState::Published;
+        }
+        for p in s.posts.posts.iter_mut() {
+            p.material_ids = vec![slide.id];
+        }
+    });
+    plan(&w, FIXED_NOW + Duration::days(4)).await;
+    let floor: Vec<PackageRequest> = requests(&w)
+        .into_iter()
+        .filter(|q| q.trigger == PackageTrigger::Floor && q.status == PackageStatus::Open)
+        .collect();
+    assert_eq!(floor.len(), 1, "{floor:?}");
+    assert_eq!(floor[0].material_ids, vec![unseen.id]);
+}
+
 #[tokio::test]
 async fn old_planned_and_ready_slots_retire_replanned_once_with_their_evidence() {
     let w = world().await;
