@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::usecases::ideas::{
-    self, DecideFields, IdeaOut, IdeasOut, ListInput, ProposeInput, StartFields,
+    self, DecideFields, IdeaOut, IdeasOut, ListInput, PlanFields, ProposeInput, StartFields,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -52,6 +52,16 @@ pub async fn propose(
     ApiJson(body): ApiJson<ProposeInput>,
 ) -> Result<Json<IdeaOut>, ApiError> {
     Ok(Json(ideas::propose(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the idea planned: its day, its shoot, its materials.
+pub async fn plan(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<PlanFields>,
+) -> Result<Json<IdeaOut>, ApiError> {
+    Ok(Json(ideas::plan(&state.deps, &ctx, body.of(id)).await?))
 }
 
 /// `200` with the idea decided.

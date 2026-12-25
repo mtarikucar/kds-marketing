@@ -657,6 +657,11 @@ pub async fn project_create(
             revision: m.revision,
         });
     }
+    // The day its idea is planned to go out on.
+    let publish_day = match i.idea_id {
+        Some(id) => r.ideas().get_idea(id).await?.and_then(|idea| idea.day),
+        None => None,
+    };
     let p = ProductionProject {
         id: d.ids.uuid(),
         workspace_id: ctx.workspace_id,
@@ -679,6 +684,7 @@ pub async fn project_create(
         hints: AreaHints {
             formats: i.formats,
             capability_ids: i.capability_ids,
+            publish_day,
             ..AreaHints::default()
         },
         claim: None,

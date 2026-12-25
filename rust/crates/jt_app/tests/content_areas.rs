@@ -555,6 +555,7 @@ async fn opening_validation_and_system_key_idempotence() {
         w.ctx.now,
         hints.clone(),
         None,
+        None,
     )
     .await
     .unwrap();
@@ -578,6 +579,7 @@ async fn opening_validation_and_system_key_idempotence() {
         &[],
         w.ctx.now,
         AreaHints::default(),
+        None,
         None,
     )
     .await

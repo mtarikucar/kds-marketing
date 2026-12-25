@@ -16,6 +16,9 @@ fn idea(title: &str) -> Idea {
         goal_metric: None,
         sources: vec![],
         hook: None,
+        day: None,
+        shoot: None,
+        material_ids: vec![],
         status: IdeaStatus::New,
         reason: None,
         area_id: None,
@@ -111,4 +114,14 @@ fn a_hook_keeps_its_score_until_its_words_change() {
         i.set_hook(None, None, Some(over), now),
         Err(IdeaRefusal::ScoreOutOfRange)
     );
+}
+
+#[test]
+fn an_idea_names_its_account_by_the_first_words_of_its_kind() {
+    let mut a = idea("Boyama");
+    assert!(a.is_for("instagram"));
+    a.channel = Some("Facebook".into());
+    assert!(a.is_for("facebook_page"));
+    assert!(!a.is_for("instagram"));
+    assert!(!a.is_for("facebookish"));
 }

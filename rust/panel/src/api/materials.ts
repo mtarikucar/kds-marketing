@@ -289,6 +289,7 @@ export type ShootReason =
   | { kind: 'season_ahead'; occasion: string; year: number }
   | { kind: 'season_dates_missing'; occasion: string; year: number }
   | { kind: 'olay_upcoming'; olay_id: string }
+  | { kind: 'idea'; idea_id: string }
   | { kind: 'requested' };
 export type ShootStatus = 'open' | 'done' | 'dismissed';
 export interface ShootRequest {
@@ -421,6 +422,8 @@ export const materialCheckRelease = (slotId: string, expected_revision: number, 
 
 export const shootRequest = (body: { request_key: string; text: string; week_start?: string }) =>
   request<ShootRequest>('POST', `${root}/shoot-requests`, { body });
+/** The open requests: what the owner has to shoot or upload. */
+export const shootList = () => request<ShootRequest[]>('GET', `${root}/shoot-requests`);
 export const shootResolve = (id: string, status: 'done' | 'dismissed') =>
   request<ShootRequest>('POST', `${root}/shoot-requests/${seg(id)}/resolve`, { body: { status } });
 

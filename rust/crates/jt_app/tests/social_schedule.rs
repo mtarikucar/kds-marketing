@@ -1679,3 +1679,35 @@ async fn a_post_is_planned_from_a_file_and_a_text_alone() {
     x.push_publish(Ok(sent()));
     assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
 }
+
+/// A content made for a planned day (26 December 2026) goes out on it: an agent's other day is
+/// refused naming the planned one, and moving the idea's day opens the new one.
+#[tokio::test]
+async fn an_agent_schedules_a_planned_content_on_its_day() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "plan-day", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let day = jt_studio::istanbul_day(WHEN);
+    w.uow.edit(|s| {
+        for x in s.production_projects.iter_mut().filter(|x| x.id == p.id) {
+            x.hints.publish_day = Some(day + time::Duration::days(1));
+        }
+    });
+    let waiting = social::versions_waiting(&w.d, &w.ctx, input(json!({})))
+        .await
+        .unwrap();
+    assert_eq!(waiting[0].publish_day, Some(day + time::Duration::days(1)));
+    let a = agent(&w);
+    let e = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "d-1")))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "planned_day");
+    assert_eq!(
+        e.details["day"],
+        (day + time::Duration::days(1)).to_string()
+    );
+    let next = WHEN + time::Duration::days(1);
+    social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, next, "d-2")))
+        .await
+        .unwrap();
+}

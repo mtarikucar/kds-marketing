@@ -1561,3 +1561,74 @@ async fn a_post_refused_by_an_unaudited_app_is_told_as_such_not_as_a_reconnect()
     assert_eq!(r.waits[0].facts["recovered"], false);
     assert_eq!(r.actions.reconnect, Some(slot.capability_id));
 }
+
+/// A slot moves on to a new revision once published, with no piece of its own: the post is still
+/// known by the words it went out with, on the calendar and among the past results.
+#[tokio::test]
+async fn a_published_post_keeps_the_words_it_went_out_with() {
+    let w = page_world().await;
+    let (_, slot) = scheduled(&w, "req-1").await;
+    let slot = stored_slot(&w, slot.id);
+    let publication = PublicationId::new_v7();
+    let attempt = PublishAttemptId::new_v7();
+    w.uow.edit(|s| {
+        let piece = s
+            .studio
+            .pieces
+            .iter_mut()
+            .find(|(id, p)| *id == slot.id && p.revision == slot.revision)
+            .map(|(_, p)| {
+                p.text = "Köpeğin masanda dursa?\n\nFotoğrafını gönder.".into();
+                p.clone()
+            })
+            .expect("the slot's piece");
+        s.studio.publications.push(Publication {
+            id: publication,
+            chain: slot.chain.clone(),
+            slot_id: slot.id,
+            piece_id: piece.id,
+            capability_id: slot.capability_id,
+            account_id: None,
+            executed_version_id: slot.chain.born_version_id,
+            external_id: "1".into(),
+            url: None,
+            published_at: FIXED_NOW,
+            actor: Actor::System {
+                component: "studio.publisher".into(),
+            },
+            attempt_id: attempt,
+        });
+        s.studio.attempts.push(
+            PublishAttempt::claim(
+                attempt,
+                &slot,
+                &piece,
+                slot.chain.born_version_id,
+                0,
+                Actor::System {
+                    component: "studio.publisher".into(),
+                },
+                FIXED_NOW,
+            )
+            .unwrap(),
+        );
+        let stored = s.studio.slots.iter_mut().find(|x| x.id == slot.id).unwrap();
+        stored.state = SlotState::Measured;
+        stored.revision += 2;
+    });
+    let page = read(&w, &w.ctx, json!({})).await;
+    assert_eq!(
+        row(&page, &format!("slot:{}", slot.id)).title,
+        "Köpeğin masanda dursa?"
+    );
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    let mut rows = vec![jt_app::usecases::results::SourceRow {
+        source: format!("post:{}", publication.0),
+        ..Default::default()
+    }];
+    jt_app::usecases::results::named_posts(r.as_mut(), &mut rows)
+        .await
+        .unwrap();
+    assert_eq!(rows[0].label, "Köpeğin masanda dursa?");
+    assert_eq!(rows[0].published_at, Some(FIXED_NOW));
+}

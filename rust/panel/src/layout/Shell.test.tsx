@@ -212,7 +212,7 @@ it('opens Takvim, its own screen, with the social module alone, and lists it for
   renderAt('/social');
   const name = socialOnly.modules.find(m => m.blueprint.id === 'social')!.blueprint.name;
   expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
-  expect(await screen.findByRole('list', { name: 'Hafta' })).toBeInTheDocument();
+  expect(await screen.findByRole('list', { name: 'Ay' })).toBeInTheDocument();
   const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
   expect(await within(nav).findByRole('link', { name })).toHaveAttribute('href', '/social');
 });

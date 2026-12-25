@@ -472,6 +472,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/ideas/{idea_id}"),
     ("POST", "/api/ideas"),
     ("POST", "/api/ideas/{idea_id}/decide"),
+    ("POST", "/api/ideas/{idea_id}/plan"),
     ("POST", "/api/ideas/{idea_id}/start"),
     ("GET", "/api/results/goal"),
     ("PUT", "/api/results/goal"),
@@ -2550,6 +2551,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "ideas.decide",
             ideas::decide,
         ),
+        api_route("POST", "/ideas/{idea_id}/plan", "ideas.plan", ideas::plan),
         api_route(
             "POST",
             "/ideas/{idea_id}/start",

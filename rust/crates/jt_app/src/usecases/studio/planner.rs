@@ -23,7 +23,7 @@ use super::chain::{active, capability_access};
 use super::posts::{self as post_rules, Channel};
 use crate::{
     ctx::Ctx,
-    error::AppError,
+    error::{AppError, ErrorCode},
     ports::production_projects::{AreaHints, AreaTrigger, OpenedBy},
     ports::{
         CapabilityFilter, TenantRepos,
@@ -339,6 +339,7 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
             }
         }
         let ai_standalone = r.studio_materials().material_policy().await?.ai_standalone;
+        let ideas = r.ideas().list_ideas().await?;
         let mut t = Triggers {
             d,
             ctx: &ctx,
@@ -352,6 +353,7 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
             used: BTreeSet::new(),
             debounce: true,
             shoots: !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::MATERIALS)?,
+            ideas,
         };
         t.run(r.as_mut(), &slots, &posts).await?;
         changed += t.changed;
@@ -416,7 +418,9 @@ pub(crate) async fn calendar_for(
     let outcomes = post_rules::outcomes(r, &posts, &lib.olays).await?;
     let mut shoots = r.studio_materials().list_shoot_requests().await?;
     let requests = r.studio_posts().list_package_requests().await?;
-    let used = taken_up(r, &materials, &slots, &posts).await?;
+    let mut used = taken_up(r, &materials, &slots, &posts).await?;
+    let ideas = r.ideas().list_ideas().await?;
+    used.extend(planned_materials(&ideas, istanbul_day(now)));
     let mut t = Triggers {
         d,
         ctx,
@@ -430,6 +434,7 @@ pub(crate) async fn calendar_for(
         used,
         debounce: false,
         shoots: !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::MATERIALS)?,
+        ideas,
     };
     t.calendar(
         r,
@@ -714,7 +719,10 @@ async fn taken_up(
     Ok(used)
 }
 
-/// The three triggers of one run (D23–D26).
+/// How long files uploaded for an idea are waited for before the ones already shared start it.
+const UPLOADS_SETTLE: Duration = Duration::hours(6);
+
+/// The triggers of one run: the plan, and the three of D23–D26.
 struct Triggers<'a> {
     d: &'a Deps,
     ctx: &'a Ctx,
@@ -738,6 +746,21 @@ struct Triggers<'a> {
     /// The ideas' line to the library is on the map: a trigger short of materials asks for a
     /// capture (the çekim listesi).
     shoots: bool,
+    /// Every idea, with its plan.
+    ideas: Vec<Idea>,
+}
+
+/// The materials the plan holds at `today`: those of an idea with a day still ahead, open or in
+/// production. No other trigger makes a content of them.
+fn planned_materials(ideas: &[Idea], today: time::Date) -> BTreeSet<MaterialId> {
+    ideas
+        .iter()
+        .filter(|i| {
+            i.day.is_some_and(|d| d >= today)
+                && (i.is_open() || i.status == jt_studio::IdeaStatus::InProduction)
+        })
+        .flat_map(|i| i.material_ids.iter().copied())
+        .collect()
 }
 
 impl Triggers<'_> {
@@ -779,11 +802,17 @@ impl Triggers<'_> {
         let outcomes = post_rules::outcomes(r, posts, &lib.olays).await?;
         let mut shoots = r.studio_materials().list_shoot_requests().await?;
         self.used = taken_up(r, &materials, slots, posts).await?;
+        let planned = planned_materials(&self.ideas, istanbul_day(now));
+        self.used.extend(planned.iter().copied());
         let posting = self.social && !channels.is_empty();
         // Every trigger here builds on the library's materials: with the library's line to the
         // studio taken off the map, none runs.
         if !self.library(r).await? {
             return Ok(());
+        }
+        if self.areas {
+            // The plan before every other trigger: what is planned is made on its day.
+            self.plan(r, &lib, &materials, &channels).await?;
         }
         if self.areas || posting {
             // The calendar first: within an occasion's lead its olay's materials are its.
@@ -792,10 +821,15 @@ impl Triggers<'_> {
             self.olays(r, &lib, &materials, &outcomes, &policy).await?;
         }
         if posting {
+            let free: Vec<Material> = materials
+                .iter()
+                .filter(|m| !planned.contains(&m.id))
+                .cloned()
+                .collect();
             self.floor(
                 r,
                 &lib,
-                &materials,
+                &free,
                 &outcomes,
                 &settings,
                 &channels,
@@ -851,8 +885,17 @@ impl Triggers<'_> {
             // The area is about the request's olay: the olay trigger's, the calendar's (design
             // 2026-11-18 §2); a floor area is about none.
             let olay = q.olay_id.filter(|_| trigger != AreaTrigger::Floor);
-            self.area(r, trigger, &q.key, &goal, &q.material_ids, hints, olay)
-                .await?;
+            self.area(
+                r,
+                trigger,
+                &q.key,
+                &goal,
+                &q.material_ids,
+                hints,
+                olay,
+                None,
+            )
+            .await?;
         }
         self.requests.push(q);
         self.changed += 1;
@@ -870,6 +913,7 @@ impl Triggers<'_> {
         sources: &[MaterialId],
         hints: AreaHints,
         olay: Option<OlayId>,
+        idea: Option<IdeaId>,
     ) -> Result<(), AppError> {
         let floor = trigger == AreaTrigger::Floor;
         let channels = hints.capability_ids.clone();
@@ -883,6 +927,7 @@ impl Triggers<'_> {
             self.ctx.now,
             hints,
             olay,
+            idea,
         )
         .await?;
         if floor {
@@ -1070,6 +1115,111 @@ impl Triggers<'_> {
         Ok(())
     }
 
+    /// The plan: a new or accepted idea whose day is at most [`jt_studio::IDEA_PREP_DAYS`] away
+    /// opens its production, once, with its materials that may be used and its day. An idea that
+    /// still waits for its shoot, whose files still wait for their share, or whose materials
+    /// cannot carry a post yet is left for a later run; one whose day passed is not made by
+    /// itself, and the workspace's hook rule holds as it does when an agent starts it.
+    async fn plan(
+        &mut self,
+        r: &mut dyn TenantRepos,
+        lib: &super::materials::Library,
+        materials: &[Material],
+        channels: &[Channel],
+    ) -> Result<(), AppError> {
+        let now = self.ctx.now;
+        let today = istanbul_day(now);
+        let last = today + Duration::days(jt_studio::IDEA_PREP_DAYS);
+        let mut due: Vec<Idea> = self
+            .ideas
+            .iter()
+            .filter(|i| {
+                i.is_open() && !i.awaits_shoot() && i.day.is_some_and(|d| d >= today && d <= last)
+            })
+            .cloned()
+            .collect();
+        due.sort_by_key(|i| (i.day, i.id));
+        for idea in due {
+            // Files uploaded together settle one by one: the first does not start without the
+            // rest, unless they wait for more than their analysis.
+            let shoot_key = jt_studio::idea_request_key(idea.id);
+            let shoot = r
+                .studio_materials()
+                .list_shoot_requests()
+                .await?
+                .into_iter()
+                .find(|q| q.key == shoot_key)
+                .map(|q| q.id);
+            let settling = shoot.is_some()
+                && materials.iter().any(|m| {
+                    m.share.is_none()
+                        && m.upload_for.as_ref().is_some_and(|u| {
+                            u.shoot_request_id == shoot && now - u.at < UPLOADS_SETTLE
+                        })
+                });
+            if settling {
+                continue;
+            }
+            let named: Vec<Material> = materials
+                .iter()
+                .filter(|m| idea.material_ids.contains(&m.id))
+                .cloned()
+                .collect();
+            let subject = content::delivery::subject_of(&named);
+            let day = idea.day.unwrap_or(today);
+            let cx = lib.context(post_rules::istanbul_noon(day).max(now));
+            let usable: Vec<MaterialId> = named
+                .iter()
+                .filter(|m| classify(m, &subject, &cx).is_ok())
+                .map(|m| m.id)
+                .collect();
+            let carried = named
+                .iter()
+                .any(|m| check_use(m, UseRole::Anchor, &subject, &cx).is_ok());
+            if !idea.material_ids.is_empty() && !carried {
+                continue;
+            }
+            match crate::usecases::ideas::hook_gate(r, &idea).await {
+                Ok(()) => {}
+                Err(e) if e.code == ErrorCode::Conflict => continue,
+                Err(e) => return Err(e),
+            }
+            let hints = AreaHints {
+                formats: idea.format.into_iter().collect(),
+                capability_ids: if idea.channel.is_some() {
+                    channels
+                        .iter()
+                        .filter(|c| idea.is_for(&c.capability.kind_key))
+                        .map(|c| c.capability.id)
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                publish_day: idea.day,
+                ..AreaHints::default()
+            };
+            let olay = match subject {
+                Subject::Olay { olay_id } => Some(olay_id),
+                _ => None,
+            };
+            let goal = crate::usecases::ideas::goal_of(&idea);
+            self.area(
+                r,
+                AreaTrigger::Plan,
+                &format!("plan:{}", idea.id),
+                &goal,
+                &usable,
+                hints,
+                olay,
+                Some(idea.id),
+            )
+            .await?;
+        }
+        // What was opened is in production now.
+        self.ideas = r.ideas().list_ideas().await?;
+        Ok(())
+    }
+
     /// D25, D49: from an occasion's `window_start − lead_days` (once the window is within the
     /// posting horizon), a request for its confirmed olay of the season year: the olay's eligible
     /// materials no request lists yet, once they settled as the olay trigger's do, so that one
@@ -1213,7 +1363,17 @@ impl Triggers<'_> {
             });
             // A production area opened for the channel is still being made or waits for a time.
             let pending_area = self.floor_areas.contains(&ch.capability.id);
-            if pending_request || pending_post || pending_area {
+            // The plan reaches the channel soon enough, with what it needs: it is not quiet.
+            let today = istanbul_day(now);
+            let planned = self.areas
+                && self.ideas.iter().any(|i| {
+                    i.day.is_some_and(|d| d >= today && d <= today + floor)
+                        && (i.is_open() || i.status == jt_studio::IdeaStatus::InProduction)
+                        && !i.awaits_shoot()
+                        && i.is_for(kind)
+                        && i.format.is_none_or(|f| feed.contains(&f))
+                });
+            if pending_request || pending_post || pending_area || planned {
                 continue;
             }
             let Some(choice) = post_rules::best_option(&ch.options, &arms, kind) else {
@@ -1253,7 +1413,7 @@ impl Triggers<'_> {
                         ..AreaHints::default()
                     };
                     let goal = quiet_goal(&ch.capability.name, last, now);
-                    self.area(r, AreaTrigger::Floor, &key, &goal, &[], hints, None)
+                    self.area(r, AreaTrigger::Floor, &key, &goal, &[], hints, None, None)
                         .await?;
                 }
                 None => {

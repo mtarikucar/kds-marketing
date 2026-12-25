@@ -149,6 +149,18 @@ pub async fn version_schedule(
     if project.redo.is_some() {
         return Err(chain::refuse("area_redo_open"));
     }
+    // The plan's day holds an agent while it is still ahead; a person may choose any time.
+    if ctx.agent_connection_id.is_some()
+        && let Some(day) = project.hints.publish_day
+        && day >= jt_studio::istanbul_day(ctx.now)
+        && jt_studio::istanbul_day(i.publish_at) != day
+    {
+        return Err(AppError::conflict_with(
+            "the idea is planned for another day: choose a time on it, or move the idea's day \
+             first (jeeta_ideas_plan)",
+            json!({"reason": "planned_day", "day": day.to_string()}),
+        ));
+    }
     let package = project
         .packages
         .last()
@@ -594,6 +606,13 @@ pub struct WaitingPackage {
     /// The area's goal sentence.
     pub goal: String,
     pub summary: String,
+    /// The Istanbul day its idea is planned to go out on: an agent gives its versions a time on
+    /// that day (`planned_day`).
+    #[serde(
+        with = "jt_studio::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub publish_day: Option<time::Date>,
     #[serde(with = "jt_studio::time_compat")]
     pub delivered_at: OffsetDateTime,
     pub versions: Vec<WaitingVersion>,
@@ -994,6 +1013,7 @@ pub(crate) async fn waiting(
             project_id: area.id,
             goal: area.brief.clone(),
             summary: package.summary.clone(),
+            publish_day: area.hints.publish_day,
             delivered_at: package.delivered_at,
             versions,
         });

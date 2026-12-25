@@ -25,7 +25,7 @@ export interface ProjectOutput {
 }
 export interface ProductionProject {
   start_at?: string | null;
-  opened_by?: { kind: 'human' } | { kind: 'system'; trigger: 'olay' | 'calendar' | 'floor'; key: string };
+  opened_by?: { kind: 'human' } | { kind: 'system'; trigger: 'olay' | 'calendar' | 'floor' | 'plan'; key: string };
   hints?: { formats: PostFormat[]; capability_ids: string[] };
   claim?: { agent: string; token: string; at: string; lease_until: string } | null;
   progress?: { step: number; note: string; at: string } | null;

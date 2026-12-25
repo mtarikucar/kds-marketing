@@ -12,6 +12,12 @@
 //! state, the posts it made (planned, scheduled, published) and their measured results. Each idea
 //! also flows on as an `idea` record (`usecases::flow`), as the planner's slots already do.
 //!
+//! An idea may be planned ([`plan`]): the day it goes out, what has to be shot for it, the
+//! materials it is made from. What has to be shot is asked of the owner in the çekim listesi
+//! (`sync_shoot`); a file uploaded for it becomes the idea's material (`material_arrived`).
+//! [`jt_studio::IDEA_PREP_DAYS`] days before its day the planner opens the production of an idea
+//! that has what it needs (`planner`).
+//!
 //! Reading and proposing need content or social work; deciding needs content work or managing;
 //! starting a production needs content managing, as opening one by hand does.
 //!
@@ -25,12 +31,13 @@ use std::collections::BTreeMap;
 
 use jt_ledger::Actor;
 use jt_studio::{
-    HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, PostFormat,
+    HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, MaterialId, PostFormat,
+    ShootReason, ShootRequest, ShootRequestId, ShootStatus, idea_request_key, istanbul_day,
 };
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use time::OffsetDateTime;
+use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{Deps, invalid, ledger_entry};
@@ -332,6 +339,316 @@ pub struct ProposeInput {
     /// The kind of opening the hook is, in your own words (question, bold claim, …).
     #[serde(default)]
     pub hook_pattern: Option<String>,
+    /// The Istanbul day it is planned to go out on.
+    #[serde(default, with = "jt_studio::time_compat::date_option")]
+    pub day: Option<Date>,
+    /// What the owner has to shoot or upload for it (up to 500 characters).
+    #[serde(default)]
+    pub shoot: Option<String>,
+    /// The materials it is made from.
+    #[serde(default)]
+    pub material_ids: Vec<MaterialId>,
+}
+
+/// How far ahead a day may be planned.
+const MAX_PLAN_DAYS: i64 = 365;
+
+/// A day an idea may be planned on: today or later, at most a year ahead.
+fn plannable(day: Option<Date>, now: OffsetDateTime) -> Result<(), AppError> {
+    let today = istanbul_day(now);
+    match day {
+        Some(d) if d < today => Err(invalid("day", "the day has passed")),
+        Some(d) if d > today + Duration::days(MAX_PLAN_DAYS) => {
+            Err(invalid("day", "at most a year ahead"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The materials an idea names, each once, all of them stored.
+async fn named_materials(
+    r: &mut dyn TenantRepos,
+    ids: Vec<MaterialId>,
+) -> Result<Vec<MaterialId>, AppError> {
+    let mut out = Vec::new();
+    for id in ids {
+        if !out.contains(&id) {
+            crate::usecases::studio::projects::material(r, id).await?;
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+/// Keeps the çekim listesi's request of `idea` as the idea says it now, in the caller's
+/// transaction: open while the idea waits for its shoot, with its words and its week; done once
+/// it has a material or its production is open; dismissed when it asks for nothing any more.
+/// `id` is a new request's id. Nothing is asked while the ideas' line to the library is off the
+/// map.
+async fn sync_shoot(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    idea: &Idea,
+    id: ShootRequestId,
+) -> Result<(), AppError> {
+    let key = idea_request_key(idea.id);
+    let current = r
+        .studio_materials()
+        .list_shoot_requests()
+        .await?
+        .into_iter()
+        .find(|q| q.key == key);
+    if let (true, Some(text)) = (idea.awaits_shoot(), &idea.shoot) {
+        if crate::usecases::modules::cut_in(
+            r.workspace().module_registry().await?.as_ref(),
+            crate::usecases::modules::IDEAS,
+            crate::usecases::modules::MATERIALS,
+        )? {
+            return Ok(());
+        }
+        let day = idea.day.unwrap_or_else(|| istanbul_day(ctx.now));
+        let week_start = day - Duration::days(i64::from(day.weekday().number_days_from_monday()));
+        let known = current.is_some();
+        if current.as_ref().is_some_and(|q| {
+            q.status == ShootStatus::Open && q.text == *text && q.week_start == week_start
+        }) {
+            return Ok(());
+        }
+        let request = ShootRequest {
+            id: current.as_ref().map_or(id, |q| q.id),
+            workspace_id: ctx.workspace_id,
+            key,
+            reason: ShootReason::Idea { idea_id: idea.id },
+            text: text.clone(),
+            week_start,
+            status: ShootStatus::Open,
+            created_by: current
+                .as_ref()
+                .map_or_else(|| ctx.actor.clone(), |q| q.created_by.clone()),
+            created_at: current.map_or(ctx.now, |q| q.created_at),
+            resolved_by: None,
+            resolved_at: None,
+        };
+        request
+            .validate()
+            .map_err(|_| invalid("shoot", "1 to 500 characters, no control characters"))?;
+        if known {
+            r.studio_materials()
+                .update_shoot_request(request.clone())
+                .await?;
+        } else {
+            r.studio_materials()
+                .insert_shoot_request(request.clone())
+                .await?;
+        }
+        r.ledger()
+            .append(ledger_entry(
+                ctx,
+                "studio.shoot.requested",
+                "studio_shoot_request",
+                request.id,
+                json!({"reason": "idea", "idea_id": idea.id, "week_start": week_start.to_string()}),
+            )?)
+            .await?;
+        return Ok(());
+    }
+    let Some(q) = current.filter(|q| q.status == ShootStatus::Open) else {
+        return Ok(());
+    };
+    let made = !idea.material_ids.is_empty() || idea.status == IdeaStatus::InProduction;
+    let request = ShootRequest {
+        status: if made {
+            ShootStatus::Done
+        } else {
+            ShootStatus::Dismissed
+        },
+        resolved_by: Some(ctx.actor.clone()),
+        resolved_at: Some(ctx.now),
+        ..q
+    };
+    r.studio_materials()
+        .update_shoot_request(request.clone())
+        .await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "studio.shoot.resolved",
+            "studio_shoot_request",
+            request.id,
+            json!({"status": request.status.key(), "system": true}),
+        )?)
+        .await?;
+    Ok(())
+}
+
+/// Material `m`, uploaded for idea `id`'s shoot, got its share: the idea is made from it, in the
+/// caller's transaction. Nothing for an idea already in production or put aside.
+pub(crate) async fn material_arrived(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    id: IdeaId,
+    m: MaterialId,
+) -> Result<(), AppError> {
+    let Some(mut idea) = r.ideas().get_idea(id).await? else {
+        return Ok(());
+    };
+    if !idea.is_open()
+        || idea.material_ids.contains(&m)
+        || idea.material_ids.len() >= jt_studio::MAX_IDEA_MATERIALS
+    {
+        return Ok(());
+    }
+    let mut materials = idea.material_ids.clone();
+    materials.push(m);
+    idea.plan(idea.day, idea.shoot.clone(), materials, ctx.now)
+        .map_err(refused)?;
+    r.ideas().update_idea(&idea).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "ideas.material_arrived",
+            "idea",
+            idea.id,
+            json!({"material_id": m}),
+        )?)
+        .await?;
+    Ok(())
+}
+
+/// The owner will not shoot for idea `id` (its request was dismissed): the idea is put aside, in
+/// the caller's transaction, and its day is free.
+pub(crate) async fn shoot_dismissed(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    id: IdeaId,
+) -> Result<(), AppError> {
+    let Some(mut idea) = r.ideas().get_idea(id).await? else {
+        return Ok(());
+    };
+    if !idea.awaits_shoot() {
+        return Ok(());
+    }
+    let from = idea.status;
+    idea.decide(
+        IdeaStatus::Parked,
+        Some("Çekimi yapılmayacak".into()),
+        ctx.now,
+    )
+    .map_err(refused)?;
+    r.ideas().update_idea(&idea).await?;
+    put_record(r, ctx, &idea).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "ideas.decided",
+            "idea",
+            idea.id,
+            json!({"from": from.key(), "to": idea.status.key(), "reason": idea.reason}),
+        )?)
+        .await?;
+    Ok(())
+}
+
+/// Reads an explicit null apart from a field left out.
+fn nullable_day<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Date>>, D::Error> {
+    jt_studio::time_compat::date_option::deserialize(d).map(Some)
+}
+
+/// As [`nullable_day`], for text.
+fn nullable_text<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// What a plan changes; a field left out stays as it is.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanFields {
+    /// The Istanbul day it goes out on; null takes it off the calendar.
+    #[serde(default, deserialize_with = "nullable_day")]
+    pub day: Option<Option<Date>>,
+    /// What the owner has to shoot or upload for it; null: nothing.
+    #[serde(default, deserialize_with = "nullable_text")]
+    pub shoot: Option<Option<String>>,
+    /// The materials it is made from, all of them.
+    #[serde(default)]
+    pub material_ids: Option<Vec<MaterialId>>,
+}
+
+/// [`PlanFields`] with the idea it plans.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanInput {
+    pub idea_id: IdeaId,
+    #[serde(default, deserialize_with = "nullable_day")]
+    pub day: Option<Option<Date>>,
+    #[serde(default, deserialize_with = "nullable_text")]
+    pub shoot: Option<Option<String>>,
+    #[serde(default)]
+    pub material_ids: Option<Vec<MaterialId>>,
+}
+
+impl PlanFields {
+    pub fn of(self, idea_id: Uuid) -> PlanInput {
+        PlanInput {
+            idea_id: IdeaId(idea_id),
+            day: self.day,
+            shoot: self.shoot,
+            material_ids: self.material_ids,
+        }
+    }
+}
+
+/// Plans an idea: its day, what has to be shot for it, the materials it is made from. An idea in
+/// production only moves its day, and its production is told the new one.
+pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError> {
+    ctx.require_any(READ)?;
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    r.studio_control().lock_control().await?;
+    let mut idea = r
+        .ideas()
+        .get_idea(i.idea_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such idea"))?;
+    let from = idea.day;
+    let day = i.day.unwrap_or(from);
+    if day != from {
+        plannable(day, ctx.now)?;
+    }
+    let shoot = i.shoot.map_or_else(|| idea.shoot.clone(), clean);
+    let materials = match i.material_ids {
+        Some(ids) => named_materials(r.as_mut(), ids).await?,
+        None => idea.material_ids.clone(),
+    };
+    idea.plan(day, shoot, materials, ctx.now).map_err(refused)?;
+    r.ideas().update_idea(&idea).await?;
+    sync_shoot(r.as_mut(), ctx, &idea, ShootRequestId(d.ids.uuid())).await?;
+    if day != from
+        && let Some(area) = idea.area_id
+        && let Some(mut p) = r.studio_projects().get_project(area).await?
+    {
+        p.hints.publish_day = day;
+        crate::usecases::studio::projects::save(r.as_mut(), ctx, p, "content.area.day_moved")
+            .await?;
+    }
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "ideas.planned",
+            "idea",
+            idea.id,
+            json!({
+                "from": from.map(|d| d.to_string()),
+                "day": idea.day.map(|d| d.to_string()),
+                "shoot": idea.shoot.is_some(),
+                "material_ids": idea.material_ids,
+            }),
+        )?)
+        .await?;
+    let out = out_of(d, r.as_mut(), ctx, idea).await?;
+    r.commit().await?;
+    Ok(out)
 }
 
 fn clean(s: Option<String>) -> Option<String> {
@@ -341,7 +658,8 @@ fn clean(s: Option<String>) -> Option<String> {
 /// Writes a new idea down (status `new`).
 pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, AppError> {
     ctx.require_any(READ)?;
-    let idea = Idea {
+    plannable(i.day, ctx.now)?;
+    let mut idea = Idea {
         id: IdeaId(d.ids.uuid()),
         workspace_id: ctx.workspace_id,
         title: i.title.trim().to_owned(),
@@ -357,6 +675,9 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
             pattern: clean(i.hook_pattern.map(|p| jt_studio::fold(&p))),
             score: None,
         }),
+        day: i.day,
+        shoot: clean(i.shoot),
+        material_ids: i.material_ids,
         status: IdeaStatus::New,
         reason: None,
         area_id: None,
@@ -368,6 +689,7 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
     idea.validate().map_err(refused)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     topic_ok(r.as_mut(), idea.hypothesis_id).await?;
+    idea.material_ids = named_materials(r.as_mut(), std::mem::take(&mut idea.material_ids)).await?;
     if let Some(same) = r
         .ideas()
         .list_ideas()
@@ -382,6 +704,7 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
     }
     r.ideas().insert_idea(&idea).await?;
     put_record(r.as_mut(), ctx, &idea).await?;
+    sync_shoot(r.as_mut(), ctx, &idea, ShootRequestId(d.ids.uuid())).await?;
     r.ledger()
         .append(ledger_entry(
             ctx,
@@ -493,6 +816,7 @@ pub async fn decide(d: &Deps, ctx: &Ctx, i: DecideInput) -> Result<IdeaOut, AppE
         .map_err(refused)?;
     r.ideas().update_idea(&idea).await?;
     put_record(r.as_mut(), ctx, &idea).await?;
+    sync_shoot(r.as_mut(), ctx, &idea, ShootRequestId(d.ids.uuid())).await?;
     r.ledger()
         .append(ledger_entry(
             ctx,
@@ -554,6 +878,18 @@ pub fn statuses(keys: &str) -> Result<Vec<IdeaStatus>, AppError> {
         .collect()
 }
 
+/// The goal sentence of a production opened from `idea`: its title and angle.
+pub(crate) fn goal_of(idea: &Idea) -> String {
+    let goal = if idea.angle.is_empty() {
+        idea.title.clone()
+    } else {
+        format!("{}: {}", idea.title, idea.angle)
+    };
+    goal.chars()
+        .take(crate::ports::production_projects::MAX_GOAL_CHARS)
+        .collect()
+}
+
 /// Opens the production of idea `idea_id` (new or accepted): its goal is the idea's title and
 /// angle, its format the idea's. The idea moves to `in_production`.
 pub async fn start(d: &Deps, ctx: &Ctx, i: StartInput) -> Result<IdeaOut, AppError> {
@@ -597,15 +933,7 @@ pub async fn start(d: &Deps, ctx: &Ctx, i: StartInput) -> Result<IdeaOut, AppErr
             return get(d, ctx, idea.id.0).await;
         }
     }
-    let brief = if idea.angle.is_empty() {
-        idea.title.clone()
-    } else {
-        format!("{}: {}", idea.title, idea.angle)
-    };
-    let brief: String = brief
-        .chars()
-        .take(crate::ports::production_projects::MAX_GOAL_CHARS)
-        .collect();
+    let brief = goal_of(&idea);
     crate::usecases::studio::projects::project_create(
         d,
         ctx,
@@ -616,7 +944,12 @@ pub async fn start(d: &Deps, ctx: &Ctx, i: StartInput) -> Result<IdeaOut, AppErr
             start_at: i.start_at,
             formats: idea.format.into_iter().collect(),
             capability_ids: i.capability_ids,
-            material_ids: i.material_ids,
+            // The materials it was planned with, unless the caller names others.
+            material_ids: if i.material_ids.is_empty() {
+                idea.material_ids.clone()
+            } else {
+                i.material_ids
+            },
             olay_id: None,
             idea_id: Some(idea.id),
         },
@@ -648,6 +981,7 @@ pub(crate) async fn for_new_area(
             }
             idea.started(area.id, ctx.now).map_err(refused)?;
             r.ideas().update_idea(&idea).await?;
+            sync_shoot(r, ctx, &idea, ShootRequestId(id.0)).await?;
             idea
         }
         None => {
@@ -663,6 +997,9 @@ pub(crate) async fn for_new_area(
                 goal_metric: None,
                 sources: Vec::new(),
                 hook: None,
+                day: None,
+                shoot: None,
+                material_ids: Vec::new(),
                 status: IdeaStatus::New,
                 reason: None,
                 area_id: None,
@@ -709,7 +1046,7 @@ async fn min_hook_score(r: &mut dyn TenantRepos) -> Result<Option<u8>, AppError>
 }
 
 /// The workspace's hook rule applied to `idea`: nothing when no rule is set.
-async fn hook_gate(r: &mut dyn TenantRepos, idea: &Idea) -> Result<(), AppError> {
+pub(crate) async fn hook_gate(r: &mut dyn TenantRepos, idea: &Idea) -> Result<(), AppError> {
     let Some(min) = min_hook_score(r).await? else {
         return Ok(());
     };

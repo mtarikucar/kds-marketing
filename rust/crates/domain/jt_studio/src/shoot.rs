@@ -1,7 +1,7 @@
 //! The çekim listesi: what Studio asks the owner to shoot or upload when it wants content but has
 //! no eligible material (spec 2026-11-03 §4.6, D1, D11). Studio never borrows another olay's
 //! material instead.
-use crate::{OlayId, ShootRequestId, StudioError, olay::label_ok};
+use crate::{IdeaId, OlayId, ShootRequestId, StudioError, olay::label_ok};
 use jt_ledger::Actor;
 use jt_strategy::HypothesisId;
 use jt_tenancy::WorkspaceId;
@@ -26,6 +26,8 @@ pub enum ShootReason {
     SeasonDatesMissing { occasion: String, year: i32 },
     /// A confirmed olay starts within the lead and has no anchor.
     OlayUpcoming { olay_id: OlayId },
+    /// A planned idea is made from what the owner shoots for it.
+    Idea { idea_id: IdeaId },
     /// Asked by a person or an agent.
     Requested,
 }
@@ -107,6 +109,11 @@ pub fn season_request_key(occasion: &str, year: i32) -> String {
 /// The key of an upcoming olay's request.
 pub fn olay_request_key(id: OlayId) -> String {
     format!("olay:{id}")
+}
+
+/// The key of an idea's request.
+pub fn idea_request_key(id: IdeaId) -> String {
+    format!("idea:{id}")
 }
 
 const MONTHS: [&str; 12] = [

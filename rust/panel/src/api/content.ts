@@ -197,7 +197,7 @@ export interface Pipeline {
   /** The versions of the finished package that wait for a time (empty when none). */
   unscheduled: TimeWait[];
 }
-export type OpenedBy = { kind: 'human' } | { kind: 'system'; trigger: 'olay' | 'calendar' | 'floor'; key: string };
+export type OpenedBy = { kind: 'human' } | { kind: 'system'; trigger: 'olay' | 'calendar' | 'floor' | 'plan'; key: string };
 export interface AreaSummary {
   id: string;
   title: string;
