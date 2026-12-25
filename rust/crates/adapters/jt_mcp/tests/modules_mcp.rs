@@ -12,10 +12,7 @@ fn module_tools_are_discoverable_with_strict_schemas_and_explicit_permissions() 
         assert_eq!(
             tool.permissions,
             &[
-                if matches!(
-                    tool.name.as_ref(),
-                    "jeeta_modules_list" | "jeeta_modules_guide"
-                ) {
+                if matches!(tool.name, "jeeta_modules_list" | "jeeta_modules_guide") {
                     Permission::WorkspaceRead
                 } else {
                     Permission::CapabilitiesManage
