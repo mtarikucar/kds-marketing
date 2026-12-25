@@ -12,6 +12,7 @@ mod desk;
 mod fence;
 mod ids;
 mod inbound;
+pub mod line;
 mod mask;
 mod measures;
 mod opening;

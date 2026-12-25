@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 234] = [
+const POST_M4_ADDED: [(&str, &str); 236] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
@@ -59,6 +59,8 @@ const POST_M4_ADDED: [(&str, &str); 234] = [
     ("calls.item_release", "jeeta_calls_item_release"),
     ("calls.worker_set", "jeeta_calls_worker_set"),
     ("calls.workers_list", "jeeta_calls_workers_list"),
+    ("calls.line_get", "jeeta_calls_line_get"),
+    ("calls.line_setup", "jeeta_calls_line_setup"),
     ("calls.board", "jeeta_calls_board"),
     ("calls.measures", "jeeta_calls_measures"),
     ("calls.inbound_set", "jeeta_calls_inbound_set"),
@@ -383,7 +385,10 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 81] = [
+const POST_M4_PANEL_ONLY: [&str; 83] = [
+    // The caller's own phone rings, and only the person holding it says whether it did.
+    "calls.line_test",
+    "calls.line_confirm",
     // Saying yes or no to a call that waits for a person: the approval is a human's, never an agent's.
     "calls.approve",
     // The map's own layout, kept per workspace (owner 2026-12-11).

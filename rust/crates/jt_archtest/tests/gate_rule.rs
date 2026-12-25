@@ -249,6 +249,11 @@ const EXEMPT_IDS: &[&str] = &[
     "studio.shoot_request",
     "studio.shoot_resolve",
     "calls.policy_get",
+    // How the module gets its line, and whether it has one.
+    "calls.line_get",
+    "calls.line_setup",
+    "calls.line_test",
+    "calls.line_confirm",
     // The voice bridge's line is set up before any strategy.
     "calls.bridge.register",
     "calls.bridge.commands",

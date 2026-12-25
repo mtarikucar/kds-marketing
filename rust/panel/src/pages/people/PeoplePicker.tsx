@@ -12,10 +12,10 @@ const PEOPLE_KEY = 'people-picker';
 const NEW = { name: '', phone: '', email: '', consent: false };
 
 /** A person written by hand, matched by the server to a known one when the phone or email is known. */
-export function NewPerson({ asksConsent, bare = false, onAdded }: { asksConsent: boolean; /** Without a frame of its own, for a dialog. */ bare?: boolean; onAdded: (p: InboxPerson) => void }) {
+export function NewPerson({ asksConsent, bare = false, phone: known = '', onAdded }: { asksConsent: boolean; /** The number already typed elsewhere. */ phone?: string; /** Without a frame of its own, for a dialog. */ bare?: boolean; onAdded: (p: InboxPerson) => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const [form, setForm] = useState(NEW);
+  const [form, setForm] = useState({ ...NEW, phone: known });
   const phone = form.phone.trim();
   const email = form.email.trim();
   const ready = !!form.name.trim() && (!!phone || !!email);

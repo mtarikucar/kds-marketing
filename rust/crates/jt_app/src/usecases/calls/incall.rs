@@ -135,6 +135,7 @@ async fn stored(
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
+        dial: None,
     })
 }
 

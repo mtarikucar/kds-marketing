@@ -28,6 +28,7 @@ import { CALLS_KEY, duration } from './CallsPage';
 import { failureText } from './calls/callFailure';
 import { CallReview } from './calls/CallReview';
 import { POLICY_KEY } from './calls/CallsDesk';
+import { DialCard } from './calls/DialCard';
 import { selectClass } from './InboxShared';
 
 /** Who a turn is: the counterpart, the agent, the script, or the line itself. */
@@ -296,6 +297,8 @@ export function CallDetail() {
   const canManage = can(session.data, 'calls.manage');
   const call = useQuery({ queryKey: [...CALLS_KEY, callId], queryFn: () => getCall(callId) });
   const c = call.data?.call;
+  // Nobody but the person who dialled by hand knows how that call went.
+  const byHand = c?.mode.kind === 'human' && !c.mode.rep_extension;
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: !!(c?.result || c?.scenario || (canManage && c?.state === 'ended')) });
   const card = policy.data?.desk.scorecard ?? [];
   const resultLabel = c?.result ? policy.data?.desk.outcomes.find((o) => o.key === c.result)?.label ?? c.result : undefined;
@@ -376,10 +379,10 @@ export function CallDetail() {
             </Card>
             <Card className="rounded-none border-0 lg:row-span-2">
               <CardHeader className="mb-5 border-b border-border">
-                <CardTitle>{t('calls.detail.turns')}</CardTitle>
+                <CardTitle>{t(call.data.dial ? 'calls.dial.title' : 'calls.detail.turns')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <Timeline turns={call.data.turns} />
+                {call.data.dial ? <DialCard number={call.data.dial} /> : <Timeline turns={call.data.turns} />}
               </CardContent>
             </Card>
             {c.state === 'planned' && (
@@ -402,10 +405,10 @@ export function CallDetail() {
                 </CardContent>
               </Card>
             )}
-            {canManage && !c.outcome && c.state !== 'planned' && (
+            {(canManage || byHand) && !c.outcome && c.state !== 'planned' && (
               <Card className="rounded-none border-0 border-t bg-transparent">
                 <CardHeader>
-                  <CardTitle>{t('calls.detail.endTitle')}</CardTitle>
+                  <CardTitle>{t(byHand ? 'calls.dial.how' : 'calls.detail.endTitle')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <EndForm call={c} />

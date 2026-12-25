@@ -694,6 +694,7 @@ mod tests {
 
     fn worker(key: &str, state: WorkerState, skills: &[&str], minute: u8) -> Worker {
         Worker {
+            tested: None,
             key: key.into(),
             kind: WorkerKind::Human,
             state,

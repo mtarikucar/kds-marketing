@@ -15,6 +15,7 @@ use jt_app::usecases::calls::inbound::{
     self as inbound_calls, ListInput, ListOut, RouteInput, RouteOut,
 };
 use jt_app::usecases::calls::incall;
+use jt_app::usecases::calls::line::{self, ConfirmInput, LineOut, SetupInput, TestInput, TestOut};
 use jt_app::usecases::calls::listen::{self as listening, ListenOut, ListenQuery};
 use jt_app::usecases::calls::queue::{
     self as queues, AddInput, AddOut, ItemsOut, ItemsQuery, NextInput, NextOut, ReleaseInput,
@@ -151,6 +152,41 @@ pub async fn workers_list(
     WorkspaceCtx(ctx): WorkspaceCtx,
 ) -> Result<Json<Vec<WorkerRow>>, ApiError> {
     Ok(Json(queues::workers_list(&state.deps, &ctx).await?))
+}
+
+/// `200` with whether a call can be made and what stands in the way.
+pub async fn line_get(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<LineOut>, ApiError> {
+    Ok(Json(line::get(&state.deps, &ctx).await?))
+}
+
+/// `200` with the line after the way to it was chosen or left.
+pub async fn line_setup(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<SetupInput>,
+) -> Result<Json<LineOut>, ApiError> {
+    Ok(Json(line::setup(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with what the line said once the caller's phone was rung.
+pub async fn line_test(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<TestInput>,
+) -> Result<Json<TestOut>, ApiError> {
+    Ok(Json(line::test(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the line after the caller said whether it rang.
+pub async fn line_confirm(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<ConfirmInput>,
+) -> Result<Json<LineOut>, ApiError> {
+    Ok(Json(line::confirm(&state.deps, &ctx, body).await?))
 }
 
 /// `200` with the calls as they stand right now.

@@ -1557,6 +1557,13 @@ pub trait InboundEventRepo: Send + Sync {
         until: OffsetDateTime,
     ) -> Result<Vec<InboundEvent>, AppError>;
 
+    /// When `capability` last told Jeeta of a call by itself: a call event other than a call
+    /// record (`cdr`), which Jeeta may also have read. `None` when it never did.
+    async fn call_pushed_at(
+        &mut self,
+        capability: CapabilityId,
+    ) -> Result<Option<OffsetDateTime>, AppError>;
+
     /// The subject (`payload.subject`) of the newest mail `capability` received with the
     /// Message-ID `message_id`; `None` when no such mail is held or it has no subject. Erasure
     /// masks the subject with the rest of the payload.

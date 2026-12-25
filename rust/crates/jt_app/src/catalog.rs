@@ -620,6 +620,10 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.worker_set", GateMode::Gated, "jeeta_calls_worker_set", ("PUT", "/api/calls/worker"), Write),
     twin("calls.workers_list", GateMode::Gated, "jeeta_calls_workers_list", ("GET", "/api/calls/workers"), Read),
     // What a supervisor reads: the calls right now, and how a period went against the targets.
+    // The line itself (`usecases::calls::line`): whether a call can be made and what stands in the
+    // way, the way to a line, and one's own phone rung to prove it. Before any strategy or line.
+    twin("calls.line_get", Exempt, "jeeta_calls_line_get", ("GET", "/api/calls/line"), Read),
+    twin("calls.line_setup", Exempt, "jeeta_calls_line_setup", ("PUT", "/api/calls/line"), Write),
     twin("calls.board", GateMode::Gated, "jeeta_calls_board", ("GET", "/api/calls/board"), Read),
     twin("calls.measures", GateMode::Gated, "jeeta_calls_measures", ("GET", "/api/calls/measures"), Read),
     // The calls that come in (`usecases::calls::inbound`): the rules, the one question a line
@@ -648,6 +652,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.recording", GateMode::Gated, "jeeta_calls_recording", ("GET", "/api/calls/{call_id}/recording"), Read),
     twin("calls.recording_delete", GateMode::Gated, "jeeta_calls_recording_delete", ("DELETE", "/api/calls/{call_id}/recording"), Write),
     twin("calls.review", GateMode::Gated, "jeeta_calls_review", ("POST", "/api/calls/{call_id}/review"), Write),
+    // A person's own phone rings, and only they can say whether it did.
+    panel_only("calls.line_test", Exempt, ("POST", "/api/calls/line/test"), Spend),
+    panel_only("calls.line_confirm", Exempt, ("POST", "/api/calls/line/confirm"), Write),
     // A person's answer to an agent's call that waits for approval: no agent gives it.
     panel_only("calls.approve", GateMode::Gated, ("POST", "/api/calls/{call_id}/approval"), Spend),
     // The voice bridge's own surface (voice V1): served under /api/voice/bridge/* to the bridge's

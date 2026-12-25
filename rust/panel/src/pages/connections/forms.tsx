@@ -423,10 +423,12 @@ function target(kind: string, capability: Capability | null, name: string) {
 function NetgsmForm({
   kind,
   capability,
+  name,
   onDone,
 }: {
   kind: string;
   capability: Capability | null;
+  name?: string;
   onDone: (out: CapabilityOut) => void;
 }) {
   const { t } = useTranslation();
@@ -434,7 +436,7 @@ function NetgsmForm({
   const editing = isEditing(capability);
   const held = accessOf(capability);
   const empty = {
-    name: '', usercode: held.usercode ?? '', password: '', msgheader: held.msgheader ?? '',
+    name: name ?? '', usercode: held.usercode ?? '', password: '', msgheader: held.msgheader ?? '',
     username: held.username ?? '', trunk: held.trunk ?? '', pbxnum: held.pbxnum ?? '',
   };
   const [form, setForm] = useState(empty);
@@ -459,7 +461,7 @@ function NetgsmForm({
     (!editing || JSON.stringify(form) !== JSON.stringify(empty)) &&
     (shape === 'netgsm_sms'
       ? form.usercode.trim() !== '' && form.msgheader.trim() !== ''
-      : form.username.trim() !== '');
+      : form.username.trim() !== '' && (form.trunk.trim() !== '' || form.pbxnum.trim() !== ''));
   const onSubmit = () => {
     if (complete) save.mutate({ ...target(kind, capability, form.name), credential });
   };
@@ -472,7 +474,7 @@ function NetgsmForm({
       <CardContent className={editing ? 'pt-4 sm:pt-6' : undefined}>
         <CredentialForm label={t('connect.credentials.title')} className="flex flex-col gap-4" onSubmit={onSubmit}>
           <SaveError error={save.error} />
-          {capability === null && (
+          {capability === null && name === undefined && (
             <TextField
               label={t('connect.credentials.name')}
               hint={t('connect.credentials.nameHint')}
@@ -495,7 +497,7 @@ function NetgsmForm({
             <>
               <TextField label={t('connect.credentials.username')} value={form.username} onChange={set('username')} />
               <TextField label={t('connect.credentials.password')} value={form.password} onChange={set('password')} secret placeholder={editing ? t('connect.edit.keep') : undefined} />
-              <TextField label={t('connect.credentials.trunk')} value={form.trunk} onChange={set('trunk')} />
+              <TextField label={t('connect.credentials.trunk')} hint={t('connect.credentials.trunkHint')} value={form.trunk} onChange={set('trunk')} />
               <TextField label={t('connect.credentials.pbxnum')} value={form.pbxnum} onChange={set('pbxnum')} />
             </>
           )}
@@ -767,10 +769,13 @@ function TokenForm({
 export function ConnectKind({
   kind,
   capability,
+  name,
   onDone,
 }: {
   kind: string;
   capability: Capability | null;
+  /** The new connection's name, when the caller already knows a good one: it is not asked then. */
+  name?: string;
   onDone: (out: CapabilityOut) => void;
 }) {
   const { t } = useTranslation();
@@ -781,7 +786,7 @@ export function ConnectKind({
   }
   if (isMcpKind(kind)) return <McpForm kind={kind} capability={capability} onDone={onDone} />;
   if (kind === 'telegram') return <TelegramForm capability={capability} onDone={onDone} />;
-  if (netgsmCredentialKind(kind)) return <NetgsmForm kind={kind} capability={capability} onDone={onDone} />;
+  if (netgsmCredentialKind(kind)) return <NetgsmForm kind={kind} capability={capability} name={name} onDone={onDone} />;
   if (!connectsByOAuth(kind)) return <Callout tone="info">{t('connect.unsupported')}</Callout>;
   return (
     <div className="flex flex-col gap-4">

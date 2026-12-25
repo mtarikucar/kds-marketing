@@ -59,6 +59,15 @@ pub const CAPABILITY_EXEMPT: &[&str] = &[
     "prospects.do_not_contact",
 ];
 
+/// What gets a module the connection it needs, so it runs while that is missing (the module
+/// itself has to be installed): the phone calls' line.
+pub const SETUP: &[&str] = &[
+    "calls.line_get",
+    "calls.line_setup",
+    "calls.line_test",
+    "calls.line_confirm",
+];
+
 /// The module of a `studio.*` use case, since the Growth Studio became four modules (design
 /// `2026-11-10-uc-modul-ve-panel-iskeleti-design.md` Ek A): the shared materials library, content
 /// creation, social media, advertising. `None` for the use cases that belong to no single module:
@@ -349,7 +358,7 @@ impl StrategyGate for NoStrategyYet {
 ///    installed ([`stops_when_removed`]: every module but the knowledge base always is), else
 ///    `MODULE_NOT_INSTALLED` (`details.module`: its owner).
 /// 4. Of those installed, one needs its capability requirements met, else `CAPABILITY_REQUIRED`
-///    (`details.module`, `details.missing`).
+///    (`details.module`, `details.missing`); not for what gets it that capability ([`SETUP`]).
 pub async fn check_gate(
     uc: &UseCase,
     ws_status: WorkspaceStatus,
@@ -373,6 +382,9 @@ pub async fn check_gate(
             && !gate.module_installed(ws, module).await?
         {
             continue;
+        }
+        if SETUP.contains(&uc.id) {
+            return Ok(());
         }
         let missing = gate.missing_capabilities(ws, module).await?;
         if missing.is_empty() {

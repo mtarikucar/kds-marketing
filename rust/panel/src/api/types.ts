@@ -640,6 +640,7 @@ export const KINDS = [
   { group: 'messaging', key: 'webchat' },
   { group: 'telephony', key: 'netgsm_pbx' },
   { group: 'telephony', key: 'voice_bridge' },
+  { group: 'telephony', key: 'own_phone' },
   { group: 'community', key: 'discord' },
   { group: 'community', key: 'reddit' },
   { group: 'community', key: 'review_google' },

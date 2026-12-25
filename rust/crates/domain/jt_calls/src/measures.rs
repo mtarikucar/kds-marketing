@@ -724,6 +724,7 @@ mod tests {
     #[test]
     fn a_worker_s_occupancy_is_the_share_of_ready_time_on_calls() {
         let mut worker = Worker {
+            tested: None,
             key: "user:a".into(),
             kind: WorkerKind::Human,
             state: WorkerState::Available,

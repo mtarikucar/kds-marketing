@@ -1634,3 +1634,39 @@ async fn an_inbound_event_is_found_by_its_provider_id() {
         None
     );
 }
+
+#[tokio::test]
+async fn a_line_has_told_of_a_call_only_when_its_provider_pushed_one() {
+    let db = TestDb::new().await;
+    let uow = uow(&db);
+    let (ws, _) = db.seed_workspace("hat").await;
+    let line = capability(ws, "netgsm_pbx", "line", T0);
+    insert_capability(&uow, &line).await;
+    let call = |id: &str, scenario: &str, at: OffsetDateTime| InboundEvent {
+        kind: EventKind::CallEvent,
+        payload: json!({ "scenario": scenario }),
+        ..event(ws, Provider::Netgsm, id, Some(line.id), at)
+    };
+    let mut t = uow.tenant(ws).await.unwrap();
+    assert_eq!(
+        t.inbound_events().call_pushed_at(line.id).await.unwrap(),
+        None
+    );
+    // A row Jeeta read from the call records itself proves nothing of the address.
+    t.inbound_events()
+        .insert_if_new(call("read", "cdr", T0 + Duration::hours(1)), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        t.inbound_events().call_pushed_at(line.id).await.unwrap(),
+        None
+    );
+    t.inbound_events()
+        .insert_if_new(call("pushed", "inbound_call", T0), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        t.inbound_events().call_pushed_at(line.id).await.unwrap(),
+        Some(T0)
+    );
+}

@@ -932,6 +932,12 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
         since: T0,
         days: Default::default(),
         hours: vec![],
+        tested: Some(jt_app::ports::calls::line::LineTest {
+            line: CapabilityId::new_v7(),
+            phone: "101".into(),
+            at: T0,
+            rang: Some(true),
+        }),
     };
     t.calls().worker_put(worker.clone(), T0).await.unwrap();
     assert_eq!(
