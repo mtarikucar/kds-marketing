@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
 import { listBudgetItems } from '@/api/budget';
 import { getCapability, listGroups, retireCapability, unlinkBudget, updateCapability } from '@/api/capabilities';
 import { connectorHealth, probeConnector } from '@/api/connectors';
-import type { CapabilityOut } from '@/api/types';
+import type { CapabilityOut, ConnectorHealth } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { Chip } from '@/components/Chip';
 import { ConnectorHealthReason } from '@/components/ConnectorHealthBadge';
@@ -35,8 +35,10 @@ import { ConnectKind, ConnectorAccess, ProbeOutcome } from './forms';
 /** Where a connection stands, as one word and one colour. */
 export type Standing = 'ok' | 'attention' | 'pending' | 'retired';
 
-export function standingOf(out: CapabilityOut): Standing {
+export function standingOf(out: CapabilityOut, health?: ConnectorHealth | null): Standing {
   if (out.effective_status === 'retired') return 'retired';
+  // Its account answers, but its grant lacks the messages it is there for.
+  if (health?.messages === 'reconnect') return 'attention';
   if (out.capability.connector_public.reconnect_required === true || out.effective_status === 'unreachable' || out.effective_status === 'stale') return 'attention';
   return out.effective_status === 'verified' ? 'ok' : 'pending';
 }
@@ -151,8 +153,8 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
     const c = out.capability;
     const retired = c.status === 'retired';
     const mutable = manage && !retired;
-    const standing = standingOf(out);
     const health = healths.data?.find((h) => h.capability_id === c.id) ?? null;
+    const standing = standingOf(out, health);
     const connector = c.reach === 'connector';
     const memberOf = (groups.data ?? []).filter((g) => g.members.some((m) => m.capability.id === c.id));
     const budgetName = (id: string) => budgetItems.data?.find((b) => b.item.id === id)?.item.name ?? id;
@@ -177,11 +179,13 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
         : health && <ConnectorHealthReason health={health} />}
       {health?.comments && <p data-testid="comment-status" className={`text-caption ${health.comments === 'reconnect' ? 'text-warning' : 'text-muted-foreground'}`}>
         {t('capabilities.connector.commentsLine', { status: t(`capabilities.connector.comments.${health.comments}`) })}</p>}
+      {health?.messages === 'reconnect' && <p data-testid="message-status" className="text-caption text-warning">{t('capabilities.connector.messagesReconnect')}</p>}
+      {health?.measure === 'off' && <p data-testid="measure-status" className="text-caption text-muted-foreground">{t('capabilities.connector.measureOff')}</p>}
       {health?.measure === 'reconnect' && <p data-testid="measure-status" className="text-caption text-warning">{t('capabilities.connector.measureReconnect')}</p>}
       {connector && <ConnectorAccess capability={c} />}
       {extra}
       {mutable && connector && hasConnectionForm(c.kind_key) && <Section title={t('connections.credentials')}>
-        <ConnectKind key={`${c.id}-${c.updated_at}`} kind={c.kind_key} capability={c} onDone={(next) => {
+        <ConnectKind key={`${c.id}-${c.updated_at}`} kind={c.kind_key} capability={c} lacking={health?.messages === 'reconnect'} onDone={(next) => {
           void refresh();
           if (next.effective_status === 'verified') toast.success(t('connections.saved'));
         }} />

@@ -19,7 +19,7 @@ use jt_app::usecases::auth::{self, LoginInput, Principal};
 use jt_app::usecases::capabilities::{self, CapabilityOut, DeclareInput, UpdateCapability};
 use jt_app::usecases::connector::{
     self, CompleteOAuth, ConfirmAssets, ConnectorHealth, CredentialInput, MeasureStatus,
-    OAUTH_STATE_PURPOSE, OAuthCallback, PbxCallMode, PbxPolicyInput, PbxPolicyOut,
+    MessageStatus, OAUTH_STATE_PURPOSE, OAuthCallback, PbxCallMode, PbxPolicyInput, PbxPolicyOut,
     PendingAssetsOut, ProbeOut, SetCredentials, StartOAuth, StartOut,
 };
 use jt_app::usecases::hash_token;
@@ -2650,6 +2650,7 @@ async fn health_reads_expiry_from_public_facts_without_opening_secrets() {
                 comments: Some(CommentStatus::Off),
                 // An Instagram Login grant without its insights: reconnect to measure.
                 measure: Some(MeasureStatus::Reconnect),
+                messages: None,
             },
             ConnectorHealth {
                 capability_id: page.id,
@@ -2665,6 +2666,7 @@ async fn health_reads_expiry_from_public_facts_without_opening_secrets() {
                 reconnect_required: true,
                 comments: Some(CommentStatus::Off),
                 measure: Some(MeasureStatus::Reconnect),
+                messages: None,
             },
             ConnectorHealth {
                 capability_id: mailbox.id,
@@ -2680,6 +2682,7 @@ async fn health_reads_expiry_from_public_facts_without_opening_secrets() {
                 reconnect_required: false,
                 comments: None,
                 measure: None,
+                messages: None,
             },
         ]
     );
@@ -3653,21 +3656,21 @@ impl Rig {
     }
 }
 
-/// Where a new `instagram_dm` connection signs in: through Facebook Login (the account's Page),
-/// as always, unless the Instagram app's message flag is on and either the workspace's Instagram
-/// account is an Instagram Login one or there is no Meta app: then through Instagram Login, which
-/// needs no Page. Instagram Login without the flag never connects messages (`CONFLICT`
+/// Where a new `instagram_dm` connection signs in: through Instagram Login, which asks for the
+/// message permission and needs no Page, whenever the Instagram app's message flag is on, whatever
+/// the workspace has connected; through Facebook Login (the account's Page) without the flag.
+/// Instagram Login without the flag never connects messages (`CONFLICT`
 /// `provider_product_not_enabled`), and an `instagram_dm` capability Instagram Login issued
 /// reconnects through it.
 #[tokio::test]
-async fn instagram_messages_sign_in_through_instagram_login_for_such_an_account() {
+async fn instagram_messages_sign_in_through_instagram_login() {
     let mut r = rig().await;
     let o = r.w.owner_ctx.clone();
-    // The flag on, but no Instagram Login account: the Meta app, as before.
+    // The flag on, nothing connected yet: Instagram Login already.
     r.w.deps.apps = with_message_flag(true);
     let dm = r.start("instagram_dm").await;
-    assert_eq!(r.flow_app(&dm), OAuthCallback::Meta);
-    assert_eq!(query(&dm, "client_id").as_deref(), Some("meta-app-id"));
+    assert_eq!(r.flow_app(&dm), OAuthCallback::Instagram);
+    assert_eq!(query(&dm, "client_id").as_deref(), Some("instagram-app-id"));
 
     // An Instagram Login account, the flag still off: the Meta app, byte for byte as before.
     r.w.deps.apps = with_message_flag(false);
@@ -4001,6 +4004,210 @@ async fn a_full_page_grant_reconnects_through_the_meta_app() {
     let ig = r.confirm(&pending, &[IG_LOGIN]).await.remove(0).capability;
     let out = connector::reconnect(&r.w.deps, &o, ig.id).await.unwrap();
     assert_eq!(r.flow_app(&out), OAuthCallback::Meta);
+}
+
+/// The assets of one Page as a Facebook Login lists them: its page and its Messenger, under one
+/// Page token.
+fn page_and_messenger(token: &str) -> Vec<Asset> {
+    let page = page_asset("page-1", "Kahve", token);
+    vec![
+        page.clone(),
+        Asset {
+            kind_key: "messenger".into(),
+            ..page
+        },
+    ]
+}
+
+/// A user token of a Facebook Login that granted `scopes`.
+fn granting(token: &str, scopes: &[&str]) -> Credential {
+    match user_token(token) {
+        Credential::OAuth {
+            access_token,
+            refresh_token,
+            expires_at,
+            ..
+        } => Credential::OAuth {
+            access_token,
+            refresh_token,
+            expires_at,
+            scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
+        },
+        other => other,
+    }
+}
+
+const PAGE_SCOPES: [&str; 2] = ["pages_messaging", "pages_manage_posts"];
+
+/// One Facebook Login renews a Page and its Messenger together, whether it is started anew or as
+/// the reconnection of either: nothing is refused as held, nothing duplicated.
+#[tokio::test]
+async fn one_facebook_sign_in_renews_a_page_and_its_messenger() {
+    let r = rig().await;
+    let o = &r.w.owner_ctx;
+    let (_, pending) = r
+        .completed_as(
+            granting("EAAB-user-1", &PAGE_SCOPES),
+            page_and_messenger("EAAB-page-1"),
+        )
+        .await;
+    r.meta.push_probe(ok_probe("page-1"));
+    r.meta.push_probe(ok_probe("page-1"));
+    r.confirm(&pending, &["page-1"]).await;
+    let page = r.live_of("facebook_page")[0].id;
+    let messenger = r.live_of("messenger")[0].id;
+    let token_of = |id| match r.sealed_credential(id) {
+        Credential::PageToken { token, .. } => token.to_string(),
+        other => panic!("{other:?}"),
+    };
+
+    // Anew, from "connect an account".
+    let wider = [PAGE_SCOPES[0], PAGE_SCOPES[1], "page_events"];
+    let (_, pending) = r
+        .completed_as(
+            granting("EAAB-user-2", &wider),
+            page_and_messenger("EAAB-page-2"),
+        )
+        .await;
+    r.meta.push_probe(ok_probe("page-1"));
+    r.meta.push_probe(ok_probe("page-1"));
+    let out = r.confirm(&pending, &["page-1"]).await;
+    assert_eq!(out.len(), 2);
+    assert_eq!(
+        (token_of(page), token_of(messenger)),
+        ("EAAB-page-2".into(), "EAAB-page-2".into())
+    );
+
+    // As the page's reconnection, which offers the Messenger the workspace has with it.
+    let again = connector::reconnect(&r.w.deps, o, page).await.unwrap();
+    r.meta_oauth
+        .push_exchange(Ok(granting("EAAB-user-3", &wider)));
+    r.meta_oauth
+        .push_assets(Ok(page_and_messenger("EAAB-page-3")));
+    let owner = r.owner().await;
+    let pending = r
+        .complete_as(&r.w.deps, &owner, &state_of(&again), "code-3")
+        .await
+        .unwrap();
+    assert_eq!(pending.assets.len(), 2);
+    r.meta.push_probe(ok_probe("page-1"));
+    r.meta.push_probe(ok_probe("page-1"));
+    r.confirm(&pending, &["page-1"]).await;
+    assert_eq!(
+        (token_of(page), token_of(messenger)),
+        ("EAAB-page-3".into(), "EAAB-page-3".into())
+    );
+
+    // A sign-in that grants less renews what it was started for and leaves the Messenger's own.
+    let (_, pending) = r
+        .completed_as(
+            granting("EAAB-user-4", &["pages_manage_posts"]),
+            page_and_messenger("EAAB-page-4"),
+        )
+        .await;
+    r.meta.push_probe(ok_probe("page-1"));
+    r.confirm(&pending, &["page-1"]).await;
+    assert_eq!(
+        (token_of(page), token_of(messenger)),
+        ("EAAB-page-4".into(), "EAAB-page-3".into())
+    );
+    assert_eq!(r.live_of("facebook_page").len(), 1);
+    assert_eq!(r.live_of("messenger").len(), 1);
+}
+
+/// A reconnection adds nothing: a Page's Messenger the workspace never connected is not offered.
+#[tokio::test]
+async fn a_page_reconnection_does_not_add_its_messenger() {
+    let r = rig().await;
+    let page = r.connect_page().await;
+    let out = connector::reconnect(&r.w.deps, &r.w.owner_ctx, page.id)
+        .await
+        .unwrap();
+    r.meta_oauth.push_exchange(Ok(user_token("EAAB-user-2")));
+    r.meta_oauth
+        .push_assets(Ok(page_and_messenger("EAAB-page-2")));
+    let owner = r.owner().await;
+    let pending = r
+        .complete_as(&r.w.deps, &owner, &state_of(&out), "code-2")
+        .await
+        .unwrap();
+    assert_eq!(pending.assets.len(), 1);
+}
+
+/// A probe that succeeds says nothing of the messages: health says whether the grant holds their
+/// permission, and whether a Page's post views can be read.
+#[tokio::test]
+async fn health_says_whether_the_grant_brings_messages() {
+    let mut r = rig().await;
+    r.w.deps.apps = with_message_flag(true);
+    let through_page = |kind: &str, id: &str| Asset {
+        kind_key: kind.into(),
+        external_id: id.into(),
+        ..page_asset("page-1", "Kahve", "EAAB-page-1")
+    };
+    let (_, pending) = r
+        .completed_as(
+            granting("EAAB-user-1", &["pages_messaging", "pages_read_engagement"]),
+            vec![
+                through_page("facebook_page", "page-1"),
+                through_page("messenger", "page-1"),
+                through_page("instagram_dm", IG_LOGIN),
+            ],
+        )
+        .await;
+    r.meta.push_probe(ok_probe("page-1"));
+    r.meta.push_probe(ok_probe("page-1"));
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.confirm(&pending, &["page-1", IG_LOGIN]).await;
+    let standing = |health: Vec<ConnectorHealth>, kind: &str| {
+        let h = health.into_iter().find(|h| h.kind_key == kind).unwrap();
+        (h.ok, h.messages, h.measure)
+    };
+    let health = connector::health(&r.w.deps, &r.w.owner_ctx).await.unwrap();
+    assert_eq!(
+        standing(health.clone(), "instagram_dm"),
+        (Some(true), Some(MessageStatus::Reconnect), None)
+    );
+    assert_eq!(
+        standing(health.clone(), "messenger"),
+        (Some(true), Some(MessageStatus::On), None)
+    );
+    assert_eq!(
+        standing(health, "facebook_page"),
+        (Some(true), None, Some(MeasureStatus::Off))
+    );
+}
+
+/// The connect page learns which sign-ins the platform has open, by the rules that would refuse
+/// them once started.
+#[tokio::test]
+async fn sign_ins_say_what_the_platform_has_open() {
+    let mut r = rig().await;
+    let mut apps = FakeAppConfig::with_all_apps();
+    apps.tiktok_dm = None;
+    apps.microsoft = None;
+    apps.linkedin.as_mut().unwrap().organization_scopes = false;
+    apps.x.as_mut().unwrap().ad_scopes = false;
+    r.w.deps.apps = Arc::new(apps);
+    let all = connector::sign_ins(&r.w.deps, &r.w.owner_ctx)
+        .await
+        .unwrap();
+    for s in &all {
+        let started = connector::start_oauth(
+            &r.w.deps,
+            &r.w.owner_ctx,
+            StartOAuth {
+                kind_key: s.kind_key.clone(),
+                flow: s.flow,
+            },
+        )
+        .await;
+        assert_eq!(s.available, started.is_ok(), "{s:?}: {started:?}");
+    }
+    let open = |kind: &str| all.iter().find(|s| s.kind_key == kind).unwrap().available;
+    assert!(open("instagram") && open("facebook_page"));
+    assert!(!open("tiktok_dm") && !open("linkedin_page") && !open("x_ads"));
+    assert!(!all.iter().any(|s| s.kind_key == "sms_line"));
 }
 
 /// Starting "Instagram messages" anew through Instagram Login lists the account and its messages

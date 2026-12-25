@@ -189,6 +189,9 @@ const X_ADS: &str = "x_ads";
 const INSTAGRAM_DM: &str = "instagram_dm";
 /// The Meta kind of an Instagram account itself (publishing, comments).
 const INSTAGRAM: &str = "instagram";
+/// A Facebook Page, and its Messenger conversations: one Page token serves both.
+const FACEBOOK_PAGE: &str = "facebook_page";
+const MESSENGER: &str = "messenger";
 const PUBLIC_URL_NOT_CONFIGURED: &str = "public base url not configured";
 const NO_ADAPTER: &str = "provider adapter not available";
 
@@ -495,6 +498,59 @@ pub struct ConnectorHealth {
     /// Whether Studio can read its counters with the grant it holds, for a kind Studio publishes
     /// to (spec D29): `reconnect` when the grant lacks the read scope.
     pub measure: Option<MeasureStatus>,
+    /// Whether the inbox can take its messages with the grant it holds, for a kind that carries
+    /// a Meta account's direct messages; `None` for any other.
+    pub messages: Option<MessageStatus>,
+}
+
+/// Whether a connector's grant lets the inbox read and answer its messages
+/// ([`ConnectorHealth::messages`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageStatus {
+    /// The grant holds the message permission, or records none to hold it against.
+    On,
+    /// It lacks it, whatever a probe of the account says: signing in again asks for it.
+    Reconnect,
+}
+
+/// The message permissions of which a grant of `kind_key` needs one, for the kinds that carry a
+/// Meta account's direct messages; none for another kind.
+fn message_scopes(kind_key: &str) -> &'static [&'static str] {
+    match kind_key {
+        INSTAGRAM_DM => &[
+            "instagram_manage_messages",
+            "instagram_business_manage_messages",
+        ],
+        MESSENGER => &["pages_messaging"],
+        _ => &[],
+    }
+}
+
+/// `capability`'s [`MessageStatus`]; `None` for a kind that carries no direct messages, and for
+/// one never connected. A grant that records no scopes (a pasted token's) is not known to lack
+/// any.
+fn message_status(capability: &Capability) -> Option<MessageStatus> {
+    let needed = message_scopes(&capability.kind_key);
+    if needed.is_empty() || !capability.connector_public["access"].is_object() {
+        return None;
+    }
+    let scopes = recorded_scopes(capability);
+    let reads = scopes.is_empty() || scopes.iter().any(|s| needed.contains(s));
+    Some(if reads {
+        MessageStatus::On
+    } else {
+        MessageStatus::Reconnect
+    })
+}
+
+/// The scopes `capability`'s grant records (`connector_public.access.scopes`); none when it
+/// records none.
+fn recorded_scopes(capability: &Capability) -> Vec<&str> {
+    capability.connector_public["access"]["scopes"]
+        .as_array()
+        .map(|scopes| scopes.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
 }
 
 /// Whether Studio can read a connector's counters ([`ConnectorHealth::measure`]).
@@ -505,6 +561,26 @@ pub enum MeasureStatus {
     On,
     /// It lacks one: reconnecting the account asks for it.
     Reconnect,
+    /// A Facebook Page whose followers are read but not its posts' views: those need
+    /// `read_insights`, which the platform's Meta sign-in does not bring yet, so signing in
+    /// again would not either.
+    Off,
+}
+
+/// `capability`'s [`MeasureStatus`]; `None` for a kind Studio does not publish to.
+fn measure_status(capability: &Capability) -> Option<MeasureStatus> {
+    let reads = super::studio::chain::reads_counters(capability)?;
+    let scopes = recorded_scopes(capability);
+    Some(if !reads {
+        MeasureStatus::Reconnect
+    } else if capability.kind_key == FACEBOOK_PAGE
+        && !scopes.is_empty()
+        && !scopes.contains(&"read_insights")
+    {
+        MeasureStatus::Off
+    } else {
+        MeasureStatus::On
+    })
 }
 
 /// Where the provider's webhooks for the workspace are to be delivered, to register at each
@@ -628,7 +704,8 @@ pub async fn start_oauth(deps: &Deps, ctx: &Ctx, input: StartOAuth) -> Result<St
 /// that look like a secret's name are dropped from their public facts. A flow bound to a
 /// capability ([`reconnect`]) keeps only that capability's account when it names one (its kind's
 /// asset, and through Instagram Login the account's other kind too: `instagram` and
-/// `instagram_dm` share the account's one token); a declared capability that names none is
+/// `instagram_dm` share the account's one token; through Facebook Login the account's other
+/// kinds the workspace already connected); a declared capability that names none is
 /// offered every asset. Either way an account that reaches no
 /// asset of the capability's kind (or not its account) is `VALIDATION` with
 /// `details.reason = "account_mismatch"`. A flow running a sign-in variant ([`OAuthFlow`])
@@ -693,7 +770,8 @@ pub async fn complete_oauth(
                 if capability.status == StoredStatus::Retired {
                     return Err(refused_state());
                 }
-                Some(capability)
+                let siblings = held_page_siblings(repos.as_mut(), &flow, &capability).await?;
+                Some((capability, siblings))
             }
             None => None,
         };
@@ -743,16 +821,21 @@ pub async fn complete_oauth(
             asset.public = Value::Object(public);
         }
     }
-    if let Some(capability) = &bound {
+    if let Some((capability, page_siblings)) = &bound {
         // A reconnection keeps its capability's account only; a declared capability's first
         // connection is offered every asset (the first chosen of its kind becomes it), but needs
         // one of its kind. Through Instagram Login the account's other kind stays beside it
         // (`instagram` and `instagram_dm` hold one token): reconnecting with the message scope
-        // brings the account's direct messages.
+        // brings the account's direct messages. Through Facebook Login the Page's other
+        // connection stays when the workspace has it (`facebook_page` and `messenger` hold one
+        // Page token), so that one sign-in renews both.
         if let Some(held) = &capability.external_id {
             let siblings = flow.app == OAuthCallback::Instagram;
             assets.retain(|a| {
-                a.external_id == *held && (a.kind_key == capability.kind_key || siblings)
+                a.external_id == *held
+                    && (a.kind_key == capability.kind_key
+                        || siblings
+                        || page_siblings.contains(&a.kind_key))
             });
         }
         if !assets.iter().any(|a| a.kind_key == capability.kind_key) {
@@ -1128,7 +1211,8 @@ pub async fn probe(deps: &Deps, ctx: &Ctx, id: CapabilityId) -> Result<ProbeOut,
 /// clears it, so it is always the current binding's), and when its token expires, read from
 /// `connector_public.access.expires_at` (no sealed credential is opened), whether it must be
 /// reconnected, whether it takes comments ([`super::inbox::public::comment_status`]) and whether
-/// Studio can read its counters ([`MeasureStatus`]). Needs `workspace.read`.
+/// Studio can read its counters ([`MeasureStatus`]), and whether the inbox can take its messages
+/// ([`MessageStatus`]). Needs `workspace.read`.
 pub async fn health(deps: &Deps, ctx: &Ctx) -> Result<Vec<ConnectorHealth>, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
@@ -1159,13 +1243,8 @@ pub async fn health(deps: &Deps, ctx: &Ctx) -> Result<Vec<ConnectorHealth>, AppE
             token_expires_at,
             reconnect_required: reconnect_required(&c),
             comments: super::inbox::public::comment_status(deps.apps.as_ref(), &c),
-            measure: super::studio::chain::reads_counters(&c).map(|reads| {
-                if reads {
-                    MeasureStatus::On
-                } else {
-                    MeasureStatus::Reconnect
-                }
-            }),
+            measure: measure_status(&c),
+            messages: message_status(&c),
             kind_key: c.kind_key,
             name: c.name,
         });
@@ -1562,18 +1641,23 @@ pub(crate) fn retired_public(capability: &Capability) -> Value {
 // OAuth steps
 // ---------------------------------------------------------------------------------------------
 
-/// Starts a flow for `kind_key`, bound to capability `bound` for a reconnection (which is locked
-/// and checked again in the bundle that writes the flow). A new connection signs in with the
-/// kind's app ([`OAuthCallback::of_flow`]), a reconnection with the one that issued the
-/// capability's credential ([`reconnect_app`]); the flow keeps it to its completion, and the
-/// sign-in variant `flow` too.
-async fn begin_oauth(
+/// Where a flow signs in ([`sign_in`]).
+struct SignIn {
+    provider: Provider,
+    callback: OAuthCallback,
+    redirect: Url,
+    app: OAuthApp,
+}
+
+/// Where a flow for `kind_key` signs in (its provider, its app and that app's redirect URI), or
+/// why none can start, before anything is written: the kind takes no sign-in, the public base URL
+/// or the app is not configured, or the platform's app may not use the product the kind needs.
+fn sign_in(
     deps: &Deps,
-    ctx: &Ctx,
     kind_key: &str,
     bound: Option<&Capability>,
     flow: Option<OAuthFlow>,
-) -> Result<StartOut, AppError> {
+) -> Result<SignIn, AppError> {
     if let Some(flow) = flow
         && flow.kind_key() != kind_key
     {
@@ -1585,16 +1669,11 @@ async fn begin_oauth(
         Some(callback) => callback.provider(),
         None => oauth_kind(kind_key)?,
     };
-    let dm_through_instagram =
-        kind_key == INSTAGRAM_DM && dm_through_instagram_login(deps, ctx).await?;
     let callback = match bound {
-        Some(capability) => reconnect_app(
-            deps.apps.as_ref(),
-            provider,
-            capability,
-            dm_through_instagram,
-        ),
-        None if dm_through_instagram => Some(OAuthCallback::Instagram),
+        Some(capability) => reconnect_app(deps.apps.as_ref(), provider, capability),
+        None if kind_key == INSTAGRAM_DM && messages_through_instagram(deps.apps.as_ref()) => {
+            Some(OAuthCallback::Instagram)
+        }
         None if mail_sign_in.is_some() => mail_sign_in,
         None => OAuthCallback::of_flow(provider, kind_key),
     }
@@ -1629,6 +1708,65 @@ async fn begin_oauth(
     {
         return Err(product_not_enabled(provider));
     }
+    Ok(SignIn {
+        provider,
+        callback,
+        redirect,
+        app,
+    })
+}
+
+/// A sign-in the connect page offers, and whether one can start now ([`sign_ins`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SignInOut {
+    pub kind_key: String,
+    /// The variant of the provider's sign-in, as [`StartOAuth::flow`] takes it.
+    pub flow: Option<OAuthFlow>,
+    pub available: bool,
+}
+
+/// Every sign-in a new connection can go through, and whether the platform has it open: `false`
+/// where [`start_oauth`] would answer that the app is not configured or its product not enabled,
+/// so that a person is not sent to choose what cannot be connected. Kinds entered by hand are not
+/// listed. Needs `capabilities.manage`.
+pub async fn sign_ins(deps: &Deps, ctx: &Ctx) -> Result<Vec<SignInOut>, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    let kinds = jt_capability::KINDS
+        .iter()
+        .filter(|kind| {
+            oauth_kind(kind.key).is_ok_and(|p| OAuthCallback::of_flow(p, kind.key).is_some())
+        })
+        .map(|kind| (kind.key, None));
+    let variants = OAuthFlow::all().iter().map(|f| (f.kind_key(), Some(*f)));
+    Ok(kinds
+        .chain(variants)
+        .map(|(kind_key, flow)| SignInOut {
+            kind_key: kind_key.to_owned(),
+            flow,
+            available: sign_in(deps, kind_key, None, flow)
+                .is_ok_and(|s| deps.connectors.oauth(s.provider).is_some()),
+        })
+        .collect())
+}
+
+/// Starts a flow for `kind_key`, bound to capability `bound` for a reconnection (which is locked
+/// and checked again in the bundle that writes the flow). A new connection signs in with the
+/// kind's app ([`OAuthCallback::of_flow`]), a reconnection with the one that issued the
+/// capability's credential ([`reconnect_app`]); the flow keeps it to its completion, and the
+/// sign-in variant `flow` too.
+async fn begin_oauth(
+    deps: &Deps,
+    ctx: &Ctx,
+    kind_key: &str,
+    bound: Option<&Capability>,
+    flow: Option<OAuthFlow>,
+) -> Result<StartOut, AppError> {
+    let SignIn {
+        provider,
+        callback,
+        redirect,
+        app,
+    } = sign_in(deps, kind_key, bound, flow)?;
     let bound = bound.map(|capability| capability.id);
     let oauth = deps
         .connectors
@@ -1776,14 +1914,13 @@ fn oauth_app(apps: &dyn PlatformAppConfig, app: OAuthCallback) -> Option<OAuthAp
 /// login configuration asks only for what Meta's dashboard lists). A capability that names
 /// none (declared and never connected, or sealed before the app was recorded) signs in, when it is
 /// `instagram`, with the Meta app when that is configured and the Instagram app otherwise; when
-/// it is `instagram_dm`, with the Instagram app when `dm_through_instagram`
-/// ([`dm_through_instagram_login`]), else the Meta app; with its kind's app for every other kind
+/// it is `instagram_dm`, with the Instagram app when that one can grant its messages
+/// ([`messages_through_instagram`]), else the Meta app; with its kind's app for every other kind
 /// ([`OAuthCallback::of_flow`]). `None` for a provider without OAuth.
 fn reconnect_app(
     apps: &dyn PlatformAppConfig,
     provider: Provider,
     capability: &Capability,
-    dm_through_instagram: bool,
 ) -> Option<OAuthCallback> {
     let meta = provider == Provider::Meta;
     let instagram = meta && capability.kind_key == INSTAGRAM;
@@ -1804,7 +1941,7 @@ fn reconnect_app(
         }
         Some(app) => Some(app),
         None if instagram && apps.meta_app().is_some() => Some(OAuthCallback::Meta),
-        None if dm_through_instagram => Some(OAuthCallback::Instagram),
+        None if instagram_kind && !instagram && instagram_login => Some(OAuthCallback::Instagram),
         None => OAuthCallback::of_flow(provider, &capability.kind_key),
     }
 }
@@ -1827,34 +1964,14 @@ fn page_grant_falls_short(capability: &Capability) -> bool {
 }
 
 /// Whether a new `instagram_dm` connection (or a declared one's first) signs in with Instagram
-/// Login rather than Facebook Login: the Instagram app is configured with its message flag
-/// ([`InstagramApp::message_scopes`]), and either the Meta app is not configured or the
-/// workspace's Instagram account was connected through Instagram Login (a live `instagram`
-/// capability the Instagram app issued, `connector_public.access.app = "instagram"`), which has
-/// no Facebook Page to reach its messages through. Otherwise Facebook Login, through the account's
-/// Page, as always.
+/// Login rather than Facebook Login: whenever the Instagram app is configured with its message
+/// flag ([`InstagramApp::message_scopes`]). Instagram Login asks for the message permission and
+/// needs no Facebook Page; Facebook Login asks only for what its login configuration in Meta's
+/// dashboard lists, and connected accounts whose messages never came.
 ///
 /// [`InstagramApp::message_scopes`]: crate::ports::connectors::InstagramApp::message_scopes
-async fn dm_through_instagram_login(deps: &Deps, ctx: &Ctx) -> Result<bool, AppError> {
-    let apps = deps.apps.as_ref();
-    if !apps.instagram_app().is_some_and(|app| app.message_scopes) {
-        return Ok(false);
-    }
-    if apps.meta_app().is_none() {
-        return Ok(true);
-    }
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let instagram = repos
-        .capabilities()
-        .list(CapabilityFilter {
-            kind: Some(INSTAGRAM),
-            ..CapabilityFilter::default()
-        })
-        .await?;
-    Ok(instagram.iter().any(|c| {
-        c.status != StoredStatus::Retired
-            && c.connector_public["access"]["app"] == OAuthCallback::Instagram.key()
-    }))
+fn messages_through_instagram(apps: &dyn PlatformAppConfig) -> bool {
+    apps.instagram_app().is_some_and(|app| app.message_scopes)
 }
 
 /// The public facts of `credential`, issued by an OAuth flow signed in with `app`: its own
@@ -2261,6 +2378,12 @@ async fn renew(
 /// renewed capabilities and the assets left to create, in their order; every asset of any other
 /// flow is left to create (and refused there when its account is held, as always).
 ///
+/// Through Facebook Login, a Page's token serves its `facebook_page` and its `messenger` alike
+/// (and its Instagram account's two kinds), so a chosen asset of another kind than the flow's
+/// whose account a connected capability holds is that capability's too: renewed when the new
+/// grant is no narrower ([`renews_page_grant`]), left as it is otherwise, and refused
+/// (`CONFLICT`) only when nothing else was chosen.
+///
 /// Of any new flow (one bound to no capability), an asset of the flow's own kind whose account a connected (not `declared`)
 /// capability of that kind already holds is renewed into it the same way: a new sign-in with an
 /// account whose login ended is its reconnection, never `CONFLICT`.
@@ -2281,8 +2404,10 @@ async fn renew_held_siblings(
         .into_iter()
         .filter(|c| c.status != StoredStatus::Retired)
         .collect();
+    let meta = flow.app == OAuthCallback::Meta;
     let mut renewed = Vec::new();
     let mut rest = Vec::new();
+    let mut kept: Option<(String, String)> = None;
     for asset in assets {
         let holder = live.iter().find(|c| {
             c.kind_key == asset.kind_key
@@ -2309,10 +2434,77 @@ async fn renew_held_siblings(
                 renewed.push(c.id);
             }
             Some(_) if instagram && !own_kind => {}
+            Some(c) if meta && !own_kind && page_sibling(c) => {
+                if renews_page_grant(c, &asset) {
+                    let first = asset.external_id.clone();
+                    renew(deps, repos, ctx, (flow, c.id), &first, vec![asset], hosts).await?;
+                    renewed.push(c.id);
+                } else {
+                    kept.get_or_insert((asset.kind_key, asset.external_id));
+                }
+            }
             _ => rest.push(asset),
         }
     }
+    // Nothing chosen but accounts already held and left as they are: said, not silently nothing.
+    if let Some((kind_key, external_id)) = kept
+        && unbound
+        && renewed.is_empty()
+        && rest.is_empty()
+    {
+        return Err(account_taken(&kind_key, &external_id));
+    }
     Ok((renewed, rest))
+}
+
+/// The Meta kinds one Facebook Login serves together: a Page's token is that of its
+/// `facebook_page`, its `messenger`, and its Instagram account's `instagram` and `instagram_dm`.
+const PAGE_TOKEN_KINDS: [&str; 4] = [FACEBOOK_PAGE, MESSENGER, INSTAGRAM, INSTAGRAM_DM];
+
+/// Whether `capability` is a connected one of [`PAGE_TOKEN_KINDS`].
+fn page_sibling(capability: &Capability) -> bool {
+    PAGE_TOKEN_KINDS.contains(&capability.kind_key.as_str())
+        && !matches!(
+            capability.status,
+            StoredStatus::Declared | StoredStatus::Retired
+        )
+}
+
+/// Whether `asset`, of a Facebook Login grant, renews `capability`, which holds its account: the
+/// Meta app issued the capability's grant too, and the capability must be reconnected or the new
+/// grant holds every permission the old one recorded. One another app issued (Instagram Login),
+/// or that records no permissions (a pasted token's), keeps its own.
+fn renews_page_grant(capability: &Capability, asset: &Asset) -> bool {
+    if capability.connector_public["access"]["app"] != OAuthCallback::Meta.key() {
+        return false;
+    }
+    let held = recorded_scopes(capability);
+    let granted = asset.public["granted_scopes"].as_array();
+    reconnect_required(capability)
+        || (!held.is_empty()
+            && granted.is_some_and(|granted| held.iter().all(|s| granted.iter().any(|g| g == s))))
+}
+
+/// The kinds of the workspace's other connected capabilities on the account of `capability`, the
+/// one `flow` is bound to, that the same Facebook Login serves ([`PAGE_TOKEN_KINDS`]); none for
+/// a flow of another app.
+async fn held_page_siblings(
+    repos: &mut dyn TenantRepos,
+    flow: &OAuthPendingRow,
+    capability: &Capability,
+) -> Result<Vec<String>, AppError> {
+    if flow.app != OAuthCallback::Meta || !page_sibling(capability) {
+        return Ok(Vec::new());
+    }
+    Ok(repos
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+        .into_iter()
+        .filter(|c| c.id != capability.id && page_sibling(c))
+        .filter(|c| c.external_id == capability.external_id)
+        .map(|c| c.kind_key)
+        .collect())
 }
 
 /// `CONFLICT`: a live capability of `kind_key` already holds the account `external_id`.

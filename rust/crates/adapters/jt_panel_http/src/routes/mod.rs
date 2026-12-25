@@ -350,6 +350,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/connectors/health"),
     ("POST", "/api/connectors/{capability_id}/reconnect"),
     ("GET", "/api/connectors/hooks"),
+    ("GET", "/api/connectors/sign-ins"),
     ("PUT", "/api/connectors/{capability_id}/pbx-policy"),
     ("PUT", "/api/connectors/{capability_id}/shop-order"),
     ("GET", "/api/calls/policy"),
@@ -1946,6 +1947,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/connectors/hooks",
             "connector.hooks",
             connector::hooks,
+        ),
+        api_route(
+            "GET",
+            "/connectors/sign-ins",
+            "connector.sign_ins",
+            connector::sign_ins,
         ),
         api_route(
             "PUT",

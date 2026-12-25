@@ -38,6 +38,7 @@ import { phoneLabel } from '@/lib/phone';
 import { rememberStart } from '@/lib/oauthFlow';
 import { MAIL_HOSTS, hostOfAddress, hostOfServers, type MailSignIn } from '@/lib/mailHosts';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
+import { useSignIns } from './signIns';
 
 // The forms every connection is entered and edited with, wherever it is: the connect page, the
 // connections page and the canvas all render these (owner 2026-12-15: one to one, everywhere).
@@ -232,9 +233,11 @@ function WhatsAppNumberChoice({
 /**
  * Sends the browser to a provider's sign-in page: a new flow for `kind`, or a reconnection of
  * `capability` when it names its account. Nothing is asked for here; the provider asks. A new
- * WhatsApp connection asks first which number it is ([`WhatsAppNumberChoice`]).
+ * WhatsApp connection asks first which number it is ([`WhatsAppNumberChoice`]). A sign-in the
+ * platform does not have open yet is said, not offered. `lacking`: a working connection whose
+ * grant misses what it is there for, so that signing in again is a task.
  */
-export function OAuthPanel({ kind, capability }: { kind: string; capability: Capability | null }) {
+export function OAuthPanel({ kind, capability, lacking = false }: { kind: string; capability: Capability | null; lacking?: boolean }) {
   const { t } = useTranslation();
   const provider = providerOf(kind) as Provider;
   // An existing capability signs in through a flow bound to it: a renewal reads as a
@@ -243,7 +246,8 @@ export function OAuthPanel({ kind, capability }: { kind: string; capability: Cap
   const bound = capability !== null;
   const reconnecting = bound && capability.status !== 'declared';
   // A working connection renews itself: signing in again is a choice, not a task.
-  const optional = reconnecting && capability.status === 'verified';
+  const optional = reconnecting && capability.status === 'verified' && !lacking;
+  const closed = !useSignIns()(kind) && !bound;
   const choosesNumber = kind === 'whatsapp_cloud' && !bound;
   const [number, setNumber] = useState<WhatsAppNumber | null>(null);
   const flow: OAuthFlow | undefined = choosesNumber && number === 'business_app' ? 'whatsapp_business_app' : undefined;
@@ -271,6 +275,7 @@ export function OAuthPanel({ kind, capability }: { kind: string; capability: Cap
         {capability !== null && capability.external_id === null && (
           <Callout tone="info">{t('connect.oauth.firstBindsNote')}</Callout>
         )}
+        {closed && <Callout tone="warning">{t('providerSetup.notOpen', { provider: PROVIDER_NAMES[provider] })}</Callout>}
         {choosesNumber && <WhatsAppNumberChoice value={number} onChange={setNumber} />}
         {isApiError(start.error) && start.error.code === 'CONFLICT' && start.error.details.reason === 'provider_app_not_configured' ? (
           <Callout tone="warning">
@@ -278,14 +283,14 @@ export function OAuthPanel({ kind, capability }: { kind: string; capability: Cap
           </Callout>
         ) : isApiError(start.error) && start.error.code === 'CONFLICT' && start.error.details.reason === 'provider_product_not_enabled' ? (
           <Callout tone="warning">
-            {flow ? t('connect.whatsapp.notEnabled') : t('providerSetup.productNotEnabled')}
+            {flow ? t('connect.whatsapp.notEnabled') : t('providerSetup.notOpen', { provider: PROVIDER_NAMES[provider] })}
           </Callout>
         ) : (
           <ErrorCallout error={start.error} />
         )}
         {redirecting ? (
           <p className="text-sm text-muted-foreground">{t('capabilities.connector.redirecting')}</p>
-        ) : (
+        ) : !closed && (
           <div>
             <Button
               onClick={() => start.mutate()}
@@ -554,6 +559,7 @@ const SIGN_IN_FLOWS: Record<string, MailSignIn> = { google: 'google_mail', micro
  */
 function MailSignInButton({ flow, capability }: { flow: MailSignIn; capability: Capability | null }) {
   const { t } = useTranslation();
+  const closed = !useSignIns()('mailbox', flow) && !capability;
   const [redirecting, setRedirecting] = useState(false);
   const start = useMutation({
     mutationFn: async () => {
@@ -570,11 +576,11 @@ function MailSignInButton({ flow, capability }: { flow: MailSignIn; capability: 
   });
   const notSetUp = isApiError(start.error) && start.error.code === 'CONFLICT' && start.error.details.reason === 'provider_app_not_configured';
   return <div className="flex flex-col gap-2">
-    {notSetUp ? <Callout tone="warning">{t('connect.mail.signInNotSetUp')}</Callout> : <ErrorCallout error={start.error} />}
-    <div><Button type="button" variant={capability ? 'outline' : 'primary'} onClick={() => start.mutate()} loading={start.isPending || redirecting}>
+    {notSetUp || closed ? <Callout tone="warning">{t('connect.mail.signInNotSetUp')}</Callout> : <ErrorCallout error={start.error} />}
+    {!closed && <div><Button type="button" variant={capability ? 'outline' : 'primary'} onClick={() => start.mutate()} loading={start.isPending || redirecting}>
       <LogIn className="h-4 w-4" aria-hidden="true" />
       {t(capability ? 'connect.mail.signInAgain' : flow === 'google_mail' ? 'connect.mail.signInGoogle' : 'connect.mail.signInMicrosoft')}
-    </Button></div>
+    </Button></div>}
   </div>;
 }
 
@@ -865,12 +871,15 @@ export function ConnectKind({
   kind,
   capability,
   name,
+  lacking,
   onDone,
 }: {
   kind: string;
   capability: Capability | null;
   /** The new connection's name, when the caller already knows a good one: it is not asked then. */
   name?: string;
+  /** Its grant misses what the connection is there for ([`OAuthPanel`]). */
+  lacking?: boolean;
   onDone: (out: CapabilityOut) => void;
 }) {
   const { t } = useTranslation();
@@ -886,7 +895,7 @@ export function ConnectKind({
   if (!connectsByOAuth(kind)) return <Callout tone="info">{t('connect.unsupported')}</Callout>;
   return (
     <div className="flex flex-col gap-4">
-      <OAuthPanel kind={kind} capability={capability} />
+      <OAuthPanel kind={kind} capability={capability} lacking={lacking} />
       {providerOf(kind) === 'meta' && (
         <Disclosure title={t('connect.advanced')}>
           <TokenForm kind={kind} capability={capability} onDone={onDone} />

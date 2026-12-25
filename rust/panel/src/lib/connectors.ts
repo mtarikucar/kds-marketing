@@ -112,7 +112,8 @@ export type HealthView =
   | { kind: 'never' };
 
 export function healthView(health: ConnectorHealth, now: Date = new Date()): HealthView {
-  if (health.reconnect_required) return { kind: 'reconnect' };
+  // A probe of the account says nothing of its messages: a grant without them needs a new sign-in.
+  if (health.reconnect_required || health.messages === 'reconnect') return { kind: 'reconnect' };
   // X's and TikTok's access tokens live hours and are renewed every hour: their end is no warning.
   if (health.token_expires_at && renewalOf(health.kind_key) !== 'self') {
     const left = new Date(health.token_expires_at).getTime() - now.getTime();

@@ -190,7 +190,7 @@ export function CapabilitiesPage() {
                           </span>
                         </span>
                         {h && c.reach === 'connector' && c.status !== 'retired' && <span className="hidden sm:inline-flex"><ConnectorHealthBadge health={h} /></span>}
-                        <StandingMark standing={standingOf(item)} className="shrink-0" />
+                        <StandingMark standing={standingOf(item, h)} className="shrink-0" />
                         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       </button>
                     </li>;

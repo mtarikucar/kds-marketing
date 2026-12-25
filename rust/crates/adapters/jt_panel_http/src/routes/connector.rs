@@ -18,7 +18,7 @@ use jt_app::ports::OAuthPendingId;
 use jt_app::usecases::capabilities::CapabilityOut;
 use jt_app::usecases::connector::{
     self, ConfirmAssets, ConnectorHealth, HooksOut, PbxPolicyInput, PbxPolicyOut, ProbeOut,
-    SetCredentials, StartOAuth, StartOut,
+    SetCredentials, SignInOut, StartOAuth, StartOut,
 };
 use jt_capability::CapabilityId;
 use serde::Deserialize;
@@ -132,6 +132,15 @@ pub async fn hooks(
     WorkspaceCtx(ctx): WorkspaceCtx,
 ) -> Result<Json<HooksOut>, ApiError> {
     Ok(Json(connector::hooks(&state.deps, &ctx).await?))
+}
+
+/// `200` with every sign-in a new connection can go through and whether the platform has it open:
+/// `[{kind_key, flow, available}]` (`capabilities.manage` only).
+pub async fn sign_ins(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Vec<SignInOut>>, ApiError> {
+    Ok(Json(connector::sign_ins(&state.deps, &ctx).await?))
 }
 
 /// `200` with a flow bound to the capability, started as `start_oauth` starts one.

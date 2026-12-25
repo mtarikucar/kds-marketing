@@ -12,6 +12,7 @@ import type {
   SetCredentialsInput,
   ShopOrderOut,
   ShopOrderTemplate,
+  SignInOut,
   StartOut,
 } from './types';
 
@@ -140,4 +141,9 @@ export function reconnectConnector(id: string): Promise<StartOut> {
  */
 export function connectorHooks(signal?: AbortSignal): Promise<HooksOut> {
   return request('GET', '/api/connectors/hooks', { signal });
+}
+
+/** `GET /api/connectors/sign-ins`: every sign-in, and whether the platform has it open. */
+export function connectorSignIns(): Promise<SignInOut[]> {
+  return request('GET', '/api/connectors/sign-ins');
 }

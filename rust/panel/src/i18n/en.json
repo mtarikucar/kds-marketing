@@ -1432,6 +1432,8 @@
         "unknown": "the provider's answer did not say whether it worked: probe again in a moment"
       },
       "measureReconnect": "Measurement: reconnect; this connection's permissions do not read its results.",
+      "measureOff": "Post views: off (awaiting Meta approval)",
+      "messagesReconnect": "Messages: reconnect; this connection has no message permission.",
       "commentsLine": "Comments: {{status}}",
       "comments": {
         "off": "off (waiting for Meta’s approval)",
@@ -1796,6 +1798,7 @@
     "state": {
       "connected": "Connected",
       "connectedMany": "{{count}} connected",
+      "closed": "Not open yet",
       "attention": "Reconnect",
       "pending": "Waiting to connect"
     },
@@ -2822,7 +2825,7 @@
     "title": "Provider application setup",
     "missing": "Provider application is not configured",
     "missingTiktokDm": "The TikTok messaging (Business Messaging) app is not set up on this server yet, so you cannot connect TikTok messages for now. Let the platform operator know.",
-    "productNotEnabled": "This needs a provider product the platform's application has not been approved for yet (LinkedIn pages: the Community Management API). The operator enables it once the provider approves.",
+    "notOpen": "{{provider}} has not opened this connection to Jeeta yet.",
     "help": "Register these callback addresses in the provider application. The operator configures app credentials and webhook verification.",
     "callback": "{{provider}} callback address",
     "reconnect": "Reconnection required",

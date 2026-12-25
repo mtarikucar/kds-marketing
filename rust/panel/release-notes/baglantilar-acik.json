@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Bağlantılar doğru yere gidiyor",
+    "body": "Instagram mesajları artık Instagram'ın kendi girişiyle bağlanıyor. Facebook sayfanı yeniden bağladığında Messenger'ın da yenileniyor. Mesaj izni eksik olan bağlantı sarı görünüyor, henüz açılmamış bağlantılar da baştan belli."
+  },
+  "en": {
+    "title": "Connections go to the right place",
+    "body": "Instagram messages now connect with Instagram's own sign-in. Reconnecting your Facebook page renews its Messenger too. A connection without its message permission shows amber, and connections that are not open yet say so up front."
+  }
+}
