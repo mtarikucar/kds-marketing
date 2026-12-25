@@ -240,8 +240,9 @@ struct Offered {
 }
 
 impl Offered {
-    async fn read(repos: &mut dyn TenantRepos) -> Result<Offered, AppError> {
-        let registry = super::modules::resolve(repos.workspace().module_registry().await?)?;
+    async fn read(repos: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Offered, AppError> {
+        let mut registry = super::modules::resolve(repos.workspace().module_registry().await?)?;
+        super::seats::release_absent(repos, &mut registry.modules, now).await?;
         Ok(Offered {
             modules: registry
                 .modules
@@ -359,7 +360,7 @@ async fn request_as(
         return Ok(());
     }
     let agents = agents_in(repos).await?;
-    let offered = Offered::read(repos).await?;
+    let offered = Offered::read(repos, ctx.now).await?;
     for row in rows.iter().filter(|r| r.usable()) {
         let takes = agents
             .iter()
@@ -591,7 +592,7 @@ pub(crate) async fn takers(
     needs: &[Need],
 ) -> Result<Vec<AgentReach>, AppError> {
     let agents = agents_in(repos).await?;
-    let offered = Offered::read(repos).await?;
+    let offered = Offered::read(repos, now).await?;
     let rows: BTreeMap<ApiKeyId, AgentWakeRow> = repos
         .agent_connections()
         .wakes()
@@ -647,10 +648,11 @@ pub(crate) async fn takers(
 /// §3.5, `agent_settle`).
 pub(crate) async fn pending_due(
     repos: &mut dyn TenantRepos,
+    now: OffsetDateTime,
     need: &Need,
 ) -> Result<Option<OffsetDateTime>, AppError> {
     let agents = agents_in(repos).await?;
-    let offered = Offered::read(repos).await?;
+    let offered = Offered::read(repos, now).await?;
     let keys: BTreeSet<ApiKeyId> = agents
         .iter()
         .filter(|a| a.takes(need, &offered))
@@ -818,7 +820,7 @@ async fn list_in(repos: &mut dyn TenantRepos, ctx: &Ctx) -> Result<WakesOut, App
         .map(|r| (r.api_key_id, r))
         .collect();
     let agents = agents_in(repos).await?;
-    let offered = Offered::read(repos).await?;
+    let offered = Offered::read(repos, ctx.now).await?;
     let views: Vec<(AgentWakeOut, &Agent)> = agents
         .iter()
         .map(|a| (view(ctx, a, rows.get(&a.key.id), fallback), a))

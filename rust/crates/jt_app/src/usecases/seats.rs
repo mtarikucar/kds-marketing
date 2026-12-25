@@ -20,6 +20,9 @@
 //!   where it sits the moment it connects ([`instructions`]), its tool list holds the shared
 //!   tools and its modules' tools only, and its pending work only its modules' items.
 //!   An agent seated nowhere keeps working as before: every tool its permissions allow.
+//!   A seat holds a module's work only while someone sits in it: when none of the seated agents
+//!   has come for [`AWAY_AFTER`] (longer for one that comes rarely), the work is offered to every
+//!   permitted agent again until one of them returns (`release_absent`); the seat itself stays.
 //! - **Its contract**, read in one call ([`seat`], `agent.seat`): for each module the agent sits
 //!   in, its job (description, the steps, the person's note), what is attached to it (sources),
 //!   what flows in and where its output goes, its tools, and its pending work.
@@ -30,6 +33,7 @@ use std::collections::BTreeSet;
 
 use jt_tenancy::{AgentConnectionId, ApiKeyId, Permission};
 use serde::Serialize;
+use time::{Duration, OffsetDateTime};
 
 use super::Deps;
 use super::flow_context::{self, ContextInput, ContextOut};
@@ -37,7 +41,7 @@ use super::modules::{self, WorkspaceModule};
 use super::work::{self, WorkItem, WorkKind};
 use crate::ctx::Ctx;
 use crate::error::AppError;
-use crate::ports::TenantRepos;
+use crate::ports::{ApiKeyStatus, TenantRepos};
 
 /// Tools every agent uses wherever it sits: who it is, where it sits, what waits, the knowledge
 /// base, the map's records and attached sources, and the uploads every producing module needs.
@@ -442,6 +446,65 @@ pub fn seated(m: &WorkspaceModule, connection: AgentConnectionId, key: Option<Ap
 /// Whether the agent of `connection` works `m`: it sits there, or nobody does.
 pub fn works(m: &WorkspaceModule, connection: AgentConnectionId, key: Option<ApiKeyId>) -> bool {
     !has_seats(m) || seated(m, connection, key)
+}
+
+/// How long none of a module's seated agents may stay unseen before its work is offered to others.
+/// An agent whose check-in interval is long gets twice that interval instead.
+pub const AWAY_AFTER: Duration = Duration::days(2);
+
+/// Empties, in `modules` as read (nothing is stored), the seats of each module whose every holder
+/// is an agent that stopped coming, so the module's work is offered to others instead of waiting
+/// for it for ever. A source in the seat never counts as absent; an agent that never connected
+/// counts from its key's creation; one whose key is gone or revoked is absent.
+pub(crate) async fn release_absent<'a>(
+    repos: &mut dyn TenantRepos,
+    modules: impl IntoIterator<Item = &'a mut WorkspaceModule>,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let mut held: Vec<&mut WorkspaceModule> = modules
+        .into_iter()
+        .filter(|m| m.installed && has_seats(m))
+        .filter(|m| m.config.seat.iter().all(|h| h.starts_with(AGENT_PREFIX)))
+        .collect();
+    if held.is_empty() {
+        return Ok(());
+    }
+    let fallback = repos
+        .workspace_policy()
+        .get()
+        .await?
+        .agent_checkin_interval_minutes;
+    let intervals = super::wake::intervals(repos, fallback).await?;
+    let connections = repos.agent_connections().list().await?;
+    let mut here = BTreeSet::new();
+    for key in repos.api_keys().list().await? {
+        if key.status != ApiKeyStatus::Active {
+            continue;
+        }
+        let seen = connections
+            .iter()
+            .filter(|c| c.api_key_id == key.id)
+            .map(|c| c.last_seen_at)
+            .fold(key.created_at, OffsetDateTime::max);
+        let interval = intervals.get(&key.id).copied().unwrap_or(fallback);
+        let away = AWAY_AFTER.max(Duration::minutes(2 * i64::from(interval)));
+        if now - seen <= away {
+            here.insert(key.id);
+        }
+    }
+    for m in &mut held {
+        let present = here
+            .iter()
+            .any(|k| m.config.seat.contains(&agent_holder(*k)))
+            || connections
+                .iter()
+                .any(|c| here.contains(&c.api_key_id) && m.config.agent_ids.contains(&c.id));
+        if !present {
+            m.config.seat.clear();
+            m.config.agent_ids.clear();
+        }
+    }
+    Ok(())
 }
 
 /// The key behind the calling agent's connection; `None` for a person or a connection gone.
