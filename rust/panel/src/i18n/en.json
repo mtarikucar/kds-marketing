@@ -1432,7 +1432,6 @@
         "unknown": "the provider's answer did not say whether it worked: probe again in a moment"
       },
       "measureReconnect": "Measurement: reconnect; this connection's permissions do not read its results.",
-      "measureOff": "Post views: off (awaiting Meta approval)",
       "messagesReconnect": "Messages: reconnect; this connection has no message permission.",
       "commentsLine": "Comments: {{status}}",
       "comments": {

@@ -1432,7 +1432,6 @@
         "unknown": "sağlayıcının yanıtından işin olup olmadığı anlaşılmadı: biraz sonra yeniden yoklayın"
       },
       "measureReconnect": "Ölçüm: yeniden bağlanın; bu bağlantının izinleri sonuçları okumaya yetmiyor.",
-      "measureOff": "Gönderi görüntülenmeleri: kapalı (Meta onayı bekleniyor)",
       "messagesReconnect": "Mesajlar: yeniden bağlan; bu bağlantının mesaj izni yok.",
       "commentsLine": "Yorumlar: {{status}}",
       "comments": {

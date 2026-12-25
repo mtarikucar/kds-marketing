@@ -559,27 +559,22 @@ fn recorded_scopes(capability: &Capability) -> Vec<&str> {
 pub enum MeasureStatus {
     /// The grant holds a scope Studio reads with.
     On,
-    /// It lacks one: reconnecting the account asks for it.
+    /// It lacks one, or a Facebook Page's lacks `read_insights`, without which its followers are
+    /// read but not its posts' views: reconnecting the account asks for it.
     Reconnect,
-    /// A Facebook Page whose followers are read but not its posts' views: those need
-    /// `read_insights`, which the platform's Meta sign-in does not bring yet, so signing in
-    /// again would not either.
-    Off,
 }
 
 /// `capability`'s [`MeasureStatus`]; `None` for a kind Studio does not publish to.
 fn measure_status(capability: &Capability) -> Option<MeasureStatus> {
     let reads = super::studio::chain::reads_counters(capability)?;
     let scopes = recorded_scopes(capability);
-    Some(if !reads {
-        MeasureStatus::Reconnect
-    } else if capability.kind_key == FACEBOOK_PAGE
-        && !scopes.is_empty()
-        && !scopes.contains(&"read_insights")
-    {
-        MeasureStatus::Off
-    } else {
+    let views = capability.kind_key != FACEBOOK_PAGE
+        || scopes.is_empty()
+        || scopes.contains(&"read_insights");
+    Some(if reads && views {
         MeasureStatus::On
+    } else {
+        MeasureStatus::Reconnect
     })
 }
 

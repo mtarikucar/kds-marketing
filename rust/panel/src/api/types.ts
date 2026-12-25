@@ -1185,10 +1185,10 @@ export interface ConnectorHealth {
   comments?: CommentStatus | null;
   /**
    * Whether Studio can read its counters with its grant (`MeasureStatus`), for a kind Studio
-   * publishes to: `reconnect` when the grant lacks the read scope, `off` for a Page whose post
-   * views the platform's Meta sign-in does not bring yet; `null` for another kind.
+   * publishes to: `reconnect` when the grant lacks the read scope, or a Page's its post
+   * views'; `null` for another kind.
    */
-  measure?: 'on' | 'reconnect' | 'off' | null;
+  measure?: 'on' | 'reconnect' | null;
   /**
    * Whether its grant brings its direct messages (`MessageStatus`), whatever its probe says;
    * `null` for a kind without them. Absent from a server older than it.

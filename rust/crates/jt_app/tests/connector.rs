@@ -4174,7 +4174,7 @@ async fn health_says_whether_the_grant_brings_messages() {
     );
     assert_eq!(
         standing(health, "facebook_page"),
-        (Some(true), None, Some(MeasureStatus::Off))
+        (Some(true), None, Some(MeasureStatus::Reconnect))
     );
 }
 

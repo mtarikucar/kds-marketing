@@ -180,7 +180,6 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
       {health?.comments && <p data-testid="comment-status" className={`text-caption ${health.comments === 'reconnect' ? 'text-warning' : 'text-muted-foreground'}`}>
         {t('capabilities.connector.commentsLine', { status: t(`capabilities.connector.comments.${health.comments}`) })}</p>}
       {health?.messages === 'reconnect' && <p data-testid="message-status" className="text-caption text-warning">{t('capabilities.connector.messagesReconnect')}</p>}
-      {health?.measure === 'off' && <p data-testid="measure-status" className="text-caption text-muted-foreground">{t('capabilities.connector.measureOff')}</p>}
       {health?.measure === 'reconnect' && <p data-testid="measure-status" className="text-caption text-warning">{t('capabilities.connector.measureReconnect')}</p>}
       {connector && <ConnectorAccess capability={c} />}
       {extra}
