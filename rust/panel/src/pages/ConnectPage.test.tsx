@@ -149,6 +149,7 @@ describe('ConnectPage', () => {
     renderAt('/connect?kind=netgsm_pbx');
     await user.type(await screen.findByLabelText(tr.connect.credentials.name), 'Santral');
     await user.type(screen.getByLabelText(tr.connect.credentials.username), 'santral-kullanici');
+    await user.type(screen.getByLabelText(tr.connect.credentials.trunk), '08500000000');
     await user.type(screen.getByLabelText(tr.connect.credentials.password), 'gizli-parola-2');
     await user.click(screen.getByRole('button', { name: tr.connect.credentials.submit }));
     expect(
@@ -178,6 +179,7 @@ describe('ConnectPage', () => {
     renderAt('/connect?kind=netgsm_pbx');
     await user.type(await screen.findByLabelText(tr.connect.credentials.name), 'Santral');
     await user.type(screen.getByLabelText(tr.connect.credentials.username), 'santral-kullanici');
+    await user.type(screen.getByLabelText(tr.connect.credentials.trunk), '08500000000');
     await user.type(screen.getByLabelText(tr.connect.credentials.password), 'gizli-parola-2');
     await user.click(screen.getByRole('button', { name: tr.connect.credentials.submit }));
     expect(

@@ -1216,6 +1216,7 @@
       "webchat": "Web sohbeti",
       "netgsm_pbx": "NetGSM santrali",
       "voice_bridge": "Ses köprüsü",
+      "own_phone": "Kendi telefonum",
       "discord": "Discord",
       "reddit": "Reddit",
       "review_google": "Google yorumları",
@@ -1732,9 +1733,10 @@
       "msgheader": "Mesaj başlığı",
       "msgheaderHint": "NetGSM'de onaylı gönderici adı.",
       "username": "Kullanıcı adı",
-      "trunk": "Hat (isteğe bağlı)",
-      "pbxnum": "Santral numarası (isteğe bağlı)",
-      "submit": "Kaydet ve yokla"
+      "trunk": "Telefon numaran",
+      "pbxnum": "Santral numarası (farklıysa)",
+      "submit": "Kaydet ve yokla",
+      "trunkHint": "NetGSM'den aldığın numara, örneğin 0850 000 00 00."
     },
     "advanced": "Gelişmiş",
     "token": {
@@ -2875,9 +2877,9 @@
   },
   "calls": {
     "title": "Aramalar",
-    "description": "Temsilcilerin santralden yaptığı aramalar ve sonuçları. Numaralar maskelenir.",
+    "description": "Aramaların ve sonuçları.",
     "empty": "Henüz arama yok",
-    "emptyBody": "Bir temsilci aradığında görüşme burada listelenir.",
+    "emptyBody": "İlk aramanı yaptığında burada görünür.",
     "noPermission": "Aramaları görmek için arama izni gerekiyor.",
     "columns": {
       "started": "Başlangıç",
@@ -2899,9 +2901,9 @@
       "callback": "Geri arama"
     },
     "purposeHints": {
-      "service": "Mevcut müşteri: kazanılmış yolculuk, son 180 günde randevu ya da teklif, ya da açık randevu.",
-      "commercial": "Satış ya da tanıtım: İYS'de telefonla arama izni gerekir.",
-      "callback": "Son 7 günde arayan birine dönüş."
+      "service": "Zaten müşterin: senden satın almış, randevusu ya da teklifi var.",
+      "commercial": "Satış ya da tanıtım: kişinin aranmaya izin vermiş olması gerekir.",
+      "callback": "Son 7 günde seni arayan birine dönüş."
     },
     "states": {
       "planned": "Planlandı",
@@ -2948,7 +2950,8 @@
     },
     "modes": {
       "human": "Temsilci ({{ext}})",
-      "agent": "Ajan"
+      "agent": "Ajan",
+      "byHand": "Kendi telefonuyla"
     },
     "refusals": {
       "workspace_inactive": "çalışma alanı etkin değil",
@@ -2975,18 +2978,20 @@
     "place": {
       "open": "Arama yap",
       "title": "Arama yap",
-      "description": "Önce sizin telefonunuz çalar; açınca kişi aranır.",
-      "target": "Kişi ya da telefon",
-      "targetHint": "Kişinin kimliği ya da kişilerden birinin telefon numarası.",
-      "extension": "Dahiliniz ya da telefonunuz",
-      "extensionHint": "101 gibi bir dahili ya da 05xx ile cep numaranız.",
+      "description": "Önce senin telefonun çalar; açınca karşı taraf aranır.",
+      "target": "Kimi arayacaksın?",
+      "targetHint": "Adını ya da telefon numarasını yaz.",
+      "extension": "Senin telefonun",
+      "extensionHint": "Önce bu telefon çalar: cep numaran ya da 101 gibi bir dahili.",
       "purpose": "Aramanın amacı",
       "submit": "Ara",
       "placed": "Santral aramayı aldı: önce sizin telefonunuz çalacak.",
       "pickedUp": "Telefonunuzu açtınız, karşı taraf aranıyor.",
       "ringing": "Telefonunuz çalıyor",
       "failed": "Arama çıkmadı: {{reason}}.",
-      "refused": "Arama yapılamadı: {{reason}}."
+      "refused": "Arama yapılamadı: {{reason}}.",
+      "line": "Hangi hattan?",
+      "stranger": "Bu numara Kişiler'de yok. Adını yaz, ekleyip arayalım."
     },
     "detail": {
       "title": "Görüşme",
@@ -3448,6 +3453,84 @@
         "partly": "Kısmen",
         "missed": "Karşılamadı",
         "not_applicable": "Konu olmadı"
+      }
+    },
+    "dial": {
+      "qr": "Numaranın kare kodu",
+      "scan": "Telefonunun kamerasını tut",
+      "call": "Telefonumla ara",
+      "title": "Şimdi ara",
+      "how": "Nasıl geçti?"
+    },
+    "line": {
+      "setup": "Telefon kurulumu",
+      "ready": "Aramaya hazır",
+      "notReady": "Arama yapılamıyor",
+      "almost": "Bir adım kaldı",
+      "recheck": "Yeniden kontrol et",
+      "chooseTitle": "Nasıl arayacaksın?",
+      "ownPhone": "Kendi cep telefonum",
+      "free": "Ücretsiz",
+      "monthly": "Ayda {{price}}",
+      "monthlyNoVat": "Ayda {{price}} + KDV",
+      "haveOne": "Zaten hattım var",
+      "instant": "Hemen başla",
+      "useOwn": "Telefonumla başla",
+      "connect": "Hattımı bağla",
+      "openAccount": "Hesabımı aç",
+      "later": "Sonra",
+      "firstCall": "İlk aramanı yap",
+      "toCalls": "Aramalar'a geç",
+      "askManager": "Telefon hattı henüz bağlı değil. Bağlantıları yöneten kişi kurunca buradan arayabilirsin.",
+      "steps": {
+        "choose": "Yolunu seç",
+        "connect": "Bağla",
+        "ring": "Telefonunu çaldır",
+        "ready": "Hazır"
+      },
+      "gives": {
+        "outbound": "Müşteriyi ararsın",
+        "inbound": "Gelen aramalar Jeeta'ya düşer",
+        "recording": "Görüşme kaydedilir",
+        "business_number": "İşletme numaran görünür"
+      },
+      "checks": {
+        "account": "Hat",
+        "balance": "Bakiye",
+        "number": "Numara",
+        "inbound": "Gelen aramalar",
+        "strategy": "Bilgi bankası",
+        "phone": "Senin telefonun"
+      },
+      "states": {
+        "ok": "Tamam",
+        "missing": "Eksik",
+        "failing": "Çalışmıyor",
+        "unknown": "Bekleniyor"
+      },
+      "fixes": {
+        "open_connection": "Düzelt",
+        "top_up": "Yükle",
+        "inbound_address": "Bağla",
+        "open_strategy": "Doldur",
+        "test_call": "Çaldır"
+      },
+      "test": {
+        "title": "Telefonunu çaldır",
+        "phone": "Cep numaran",
+        "ring": "Telefonumu çaldır",
+        "again": "Yeniden dene",
+        "ringing": "Telefonun çalıyor",
+        "asks": "Telefonun çaldı mı?",
+        "rang": "Çaldı",
+        "silent": "Çalmadı",
+        "notRang": "Telefonun çalmadı. Numaranı ve hattının bakiyesini kontrol edip yeniden dene.",
+        "reasons": {
+          "no_line": "Bağlı bir telefon hattı yok.",
+          "own_phone": "Kendi telefonunla ararken denemeye gerek yok.",
+          "number_missing": "Hattının telefon numarası girilmemiş.",
+          "just_tested": "Az önce denedin. Yarım dakika sonra yeniden dene."
+        }
       }
     }
   },
@@ -6515,5 +6598,8 @@
       "consent": "Ticari ileti izni verdi",
       "save": "Ekle"
     }
+  },
+  "setup": {
+    "back": "Geri"
   }
 }

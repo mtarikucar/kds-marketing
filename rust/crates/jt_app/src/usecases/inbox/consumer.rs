@@ -2159,8 +2159,15 @@ async fn call(
             sender = text(&sibling.payload, "customer_num").map(str::to_owned);
         }
     }
+    let sender = sender.ok_or_else(malformed)?;
+    // A test of the line (`calls.line_test`) calls the line's own number: nobody called.
+    if crate::usecases::calls::line::line_number(cap)
+        .is_some_and(|own| crate::usecases::calls::line::same_number(&own, &sender))
+    {
+        return Ok("consumed");
+    }
     let content = Content {
-        sender: sender.ok_or_else(malformed)?,
+        sender,
         identity: IdentityChannel::Phone,
         user_id: None,
         body: String::new(),

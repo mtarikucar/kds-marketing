@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Phone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { isApiError } from '@/api/client';
 import {
   CALL_PURPOSES,
@@ -15,6 +15,8 @@ import {
   type CallView,
   type RefusalReason,
 } from '@/api/calls';
+import { OWN_PHONE, VOICE_BRIDGE, type LineOut } from '@/api/callLine';
+import { stops } from '@/api/readiness';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import {
@@ -52,6 +54,11 @@ import { CallsBoardView } from './calls/CallsBoard';
 import { CallsDesk, POLICY_KEY } from './calls/CallsDesk';
 import { CallsInbound } from './calls/CallsInbound';
 import { CallsQueues, WORKERS_KEY } from './calls/CallsQueues';
+import { LineLights } from './calls/LineLights';
+import { LineSetup } from './calls/LineSetup';
+import { needsLine, ownLine, useCallLine } from './calls/useCallLine';
+import { NewPerson } from './people/PeoplePicker';
+import { PersonSearch } from './people/PersonSearch';
 import { repLine } from './calls/repLine';
 import { selectClass } from './InboxShared';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -84,11 +91,19 @@ function refusalOf(err: unknown): RefusalReason | null {
     : null;
 }
 
-/** "Place a call": a rep's call through the PBX (the rep's extension or own phone rings first). */
-function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/** "Place a call": through the line the workspace has, or by hand with the caller's own phone. */
+function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenChange: (open: boolean) => void; out: LineOut | undefined }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState('');
+  const [person, setPerson] = useState<{ id: string; name: string } | null>(null);
+  const [lineId, setLineId] = useState('');
+  const usable = (out?.lines ?? []).filter((l) => l.kind !== VOICE_BRIDGE && l.ready);
+  const line = usable.find((l) => l.capability_id === lineId) ?? usable.find((l) => l.capability_id === out?.line);
+  const byHand = line?.kind === OWN_PHONE;
+  const own = ownLine(out);
+  const blocked = out !== undefined && own !== undefined && !line ? own : out && line && out.checks.some((c) => c.key !== 'phone' && stops(c)) ? line : null;
   const [typed, setTyped] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<CallPurpose>('service');
   const [scenario, setScenario] = useState('');
@@ -99,18 +114,25 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const scenarios = (policy.data?.desk.scenarios ?? []).filter((s) => s.active && (!s.purpose || s.purpose === purpose));
   const chosen = scenarios.some((s) => s.key === scenario) ? scenario : '';
   const place = useMutation({
-    mutationFn: () => {
-      const value = target.trim();
+    mutationFn: (to?: string) => {
+      const value = to ?? person?.id ?? target.trim();
       const byId = /^[0-9a-f-]{36}$/i.test(value);
       return placeCall({
         ...(byId ? { person_id: value } : { phone: value }),
         purpose,
         mode: 'human',
-        rep_extension: repLine(extension),
+        ...(byHand ? {} : { rep_extension: repLine(extension) }),
+        ...(line && usable.length > 1 ? { capability_id: line.capability_id } : {}),
         ...(chosen ? { scenario: chosen } : {}),
       });
     },
     onSuccess: async (out) => {
+      if (out.dial) {
+        // The call waits for the person to dial it: its own page has the number and the outcome.
+        onOpenChange(false);
+        navigate(`/calls/${encodeURIComponent(out.call.id)}`);
+        return;
+      }
       // A call the line refused comes back already over: the dialog stays, saying why.
       if (!callFailure(t, out.call)) {
         toast.success(t(out.call.pbx_unique_id ? 'calls.place.pickedUp' : 'calls.place.placed'));
@@ -123,31 +145,38 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     },
   });
   const refusal = refusalOf(place.error);
+  const stranger = !person && isApiError(place.error) && place.error.code === 'NOT_FOUND' && !/[a-z]/i.test(target);
   const failure = place.data ? callFailure(t, place.data.call) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!place.isPending) place.mutate();
+    if (!place.isPending) place.mutate(undefined);
   };
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!place.isPending) onOpenChange(value); }}>
       <DialogContent dismissible={!place.isPending}>
         <DialogHeader>
           <DialogTitle>{t('calls.place.title')}</DialogTitle>
-          <DialogDescription>{t('calls.place.description')}</DialogDescription>
+          {!byHand && !blocked && <DialogDescription>{t('calls.place.description')}</DialogDescription>}
         </DialogHeader>
-        <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
-          <Field label={t('calls.place.target')} hint={t('calls.place.targetHint')}>
-            {(ids) => (
-              <Input
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                required
-              />
-            )}
-          </Field>
-          <Field label={t('calls.place.extension')} hint={t('calls.place.extensionHint')}>
+        {blocked && out ? <LineLights out={out} line={blocked} onlyBlocking /> : <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+          <PersonSearch
+            label={t('calls.place.target')}
+            hint={t('calls.place.targetHint')}
+            value={target}
+            picked={person}
+            onType={(value) => { setTarget(value); setPerson(null); place.reset(); }}
+            onPick={(p) => { setPerson(p); setTarget(p.name); place.reset(); }}
+          />
+          {usable.length > 1 && (
+            <Field label={t('calls.place.line')}>
+              {(ids) => (
+                <select id={ids.id} className={selectClass} value={line?.capability_id ?? ''} onChange={(e) => setLineId(e.target.value)}>
+                  {usable.map((l) => <option key={l.capability_id} value={l.capability_id}>{l.number ? `${l.name} · ${l.number}` : l.name}</option>)}
+                </select>
+              )}
+            </Field>
+          )}
+          {!byHand && <Field label={t('calls.place.extension')} hint={t('calls.place.extensionHint')}>
             {(ids) => (
               <Input
                 id={ids.id}
@@ -158,7 +187,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 required
               />
             )}
-          </Field>
+          </Field>}
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">{t('calls.place.purpose')}</legend>
             {CALL_PURPOSES.map((p) => (
@@ -191,7 +220,13 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             </Field>
           )}
           {failure && <Callout tone="warning">{t('calls.place.failed', { reason: failure })}</Callout>}
-          {place.error && (
+          {stranger && (
+            <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+              <p className="text-sm font-medium">{t('calls.place.stranger')}</p>
+              <NewPerson bare asksConsent phone={target.trim()} onAdded={(p) => { setPerson({ id: p.id, name: p.display_name }); setTarget(p.display_name); place.mutate(p.id); }} />
+            </div>
+          )}
+          {place.error && !stranger && (
             <Callout tone="warning">
               {refusal
                 ? t('calls.place.refused', { reason: t(`calls.refusals.${refusal}`) })
@@ -202,11 +237,11 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             <Button type="button" variant="outline" disabled={place.isPending} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={place.isPending} disabled={!target.trim() || !repLine(extension)}>
-              {t(place.isPending ? 'calls.place.ringing' : 'calls.place.submit')}
+            <Button type="submit" loading={place.isPending} disabled={!target.trim() || (!byHand && !repLine(extension))}>
+              {t(place.isPending && !byHand ? 'calls.place.ringing' : 'calls.place.submit')}
             </Button>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );
@@ -244,7 +279,7 @@ function CallRow({ call, canManage }: { call: CallView; canManage: boolean }) {
       </TD>
       <TD className="whitespace-nowrap tabular-nums">{duration(call.duration_s)}</TD>
       <TD>{call.outcome ? t(`calls.outcomes.${call.outcome}`) : unrecorded ? <span className="text-warning">{t('calls.workbench.outcomeMissing', { defaultValue: 'Sonuç kaydedilmemiş' })}</span> : '—'}</TD>
-      <TD>{call.mode.kind === 'human' ? t('calls.modes.human', { ext: call.mode.rep_extension }) : t('calls.modes.agent')}</TD>
+      <TD>{call.mode.kind === 'human' ? (call.mode.rep_extension ? t('calls.modes.human', { ext: call.mode.rep_extension }) : t('calls.modes.byHand')) : t('calls.modes.agent')}</TD>
     </TR>
   );
 }
@@ -263,7 +298,15 @@ export function CallsPage() {
   const [view, setView] = useState('calls');
   const [settingsOpened, setSettingsOpened] = useState(false);
   const selectedView = canManage || (canCall && (view === 'board' || view === 'queues' || view === 'inbound')) ? view : 'calls';
-  const calls = useQuery({ queryKey: CALLS_KEY, queryFn: () => listCalls(), enabled: canCall });
+  const line = useCallLine(canCall);
+  // Set while the person is being led to a line, so that a step done does not take the page away.
+  const [setup, setSetup] = useState(false);
+  const missing = line.data !== undefined && needsLine(line.data);
+  useEffect(() => { if (missing) setSetup(true); }, [missing]);
+  const settingUp = missing || setup;
+  const mine = ownLine(line.data);
+  // Without a line the call log is refused: nothing to read until the setup is over.
+  const calls = useQuery({ queryKey: CALLS_KEY, queryFn: () => listCalls(), enabled: canCall && !line.isPending && !settingUp });
   const query = search.trim().toLocaleLowerCase(i18n.language);
   const matchingCalls = (calls.data ?? []).filter((call) => {
     if (direction !== 'all' && call.direction !== direction) return false;
@@ -292,6 +335,16 @@ export function CallsPage() {
   };
   const directionOnly = direction !== 'all' && queue === 'all' && !query;
   if (session.isPending) return <QueryState query={session} />;
+  if (canCall && line.data && settingUp) {
+    return (
+      <>
+        <PageHeader title={t('calls.title')} />
+        {can(session.data, 'capabilities.manage')
+          ? <LineSetup out={line.data} onDone={(call) => { setSetup(false); setPlacing(call); }} />
+          : <EmptyState icon={<Phone className="h-8 w-8" />} title={t('calls.line.askManager')} />}
+      </>
+    );
+  }
   return (
     <>
       {canCall && <TourHere tour="calls" {...pageShown(calls)} />}
@@ -300,13 +353,14 @@ export function CallsPage() {
         description={t('calls.description')}
         actions={
           canCall && selectedView === 'calls' ? (
-            <Button data-tour="calls-place" onClick={() => setPlacing(true)}>
+            <Button data-tour="calls-place" onClick={() => (line.data && !mine ? setSetup(true) : setPlacing(true))}>
               <Phone className="h-4 w-4" aria-hidden="true" />
               {t('calls.place.open')}
             </Button>
           ) : null
         }
       />
+      {canCall && line.data && mine && <LineLights out={line.data} line={mine} quiet className="mb-5" />}
       <Tabs value={selectedView} onValueChange={(value) => { setView(value); if (value === 'settings') setSettingsOpened(true); }}>
         <TabsList data-tour="calls-tabs" aria-label={t('calls.workbench.views', { defaultValue: 'Arama görünümleri' })}>
           {canCall && <TabsTrigger value="board">{t('calls.board.tab')}</TabsTrigger>}
@@ -402,7 +456,7 @@ export function CallsPage() {
         {canManage && <TabsContent value="desk" className="mt-0">{selectedView === 'desk' && <CallsDesk />}</TabsContent>}
         {canManage && <TabsContent value="settings" forceMount hidden={selectedView !== 'settings'} className="mt-0 [&>div]:mt-0 [&>div]:border-t-0">{settingsOpened && <CallsPolicy />}</TabsContent>}
       </Tabs>
-      {canCall && <PlaceCallDialog open={placing} onOpenChange={setPlacing} />}
+      {canCall && <PlaceCallDialog open={placing} onOpenChange={setPlacing} out={line.data} />}
     </>
   );
 }

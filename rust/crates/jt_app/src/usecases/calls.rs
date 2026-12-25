@@ -25,6 +25,7 @@ pub mod board;
 pub mod bridge;
 pub mod inbound;
 pub mod incall;
+pub mod line;
 pub mod listen;
 pub mod queue;
 pub mod recording;
@@ -34,6 +35,7 @@ pub mod session;
 
 use std::collections::BTreeSet;
 
+use jt_calls::line::{OWN_PHONE, REP_LINES};
 use jt_calls::{
     CallCommandId, CallDirection, CallId, CallMode, CallOutcome, CallPlan, CallPolicy, CallPurpose,
     CallSession, CallState, Command, Desk, DeskError, DialScript, EndCause, FenceInput,
@@ -43,7 +45,7 @@ use jt_calls::{
 use jt_capability::{
     Capability, CapabilityId, EffectiveStatus, StoredStatus, Unit, effective_status,
 };
-use jt_connector::Provider;
+use jt_connector::provider_for_kind;
 use jt_inbox::{
     AppointmentState, Channel, Consent, ConsentId, ConsentKind, ConsentSource, EventSource,
     IdentityChannel, Journey, JourneyEventKind, JourneyId, JourneyStatus, Note, NoteId, PersonId,
@@ -71,8 +73,6 @@ pub const MAX_WAIT_S: u32 = 25;
 /// The topic of the calls' signals ([`signal_key`]).
 const SIGNAL_TOPIC: &str = "calls";
 
-/// The kind of capability a rep's call goes through.
-const PBX_KIND: &str = "netgsm_pbx";
 /// The longest extension, in digits.
 const MAX_EXTENSION_DIGITS: usize = 16;
 /// How far back an appointment or a quote counts as an existing relationship (spec §8.4).
@@ -122,8 +122,8 @@ pub struct PlaceInput {
     /// Read strictly: a field the plan does not have is refused (``unknown field `plan.<key>` ``).
     #[serde(default, deserialize_with = "strict_plan")]
     pub plan: Option<CallPlan>,
-    /// The capability the call goes through: a `netgsm_pbx` for a rep's call, a `voice_bridge`
-    /// for an agent's; the workspace's only live one of the kind when left out.
+    /// The capability the call goes through: one of the rep lines (`jt_calls::line::REP_LINES`)
+    /// for a rep's call, a `voice_bridge` for an agent's; the workspace's own when left out.
     #[serde(default)]
     pub capability_id: Option<CapabilityId>,
     /// The key of the workspace's scenario the call follows. An agent's call that names one may
@@ -219,6 +219,10 @@ pub struct ListQuery {
 pub struct CallOut {
     pub call: Value,
     pub turns: Vec<Turn>,
+    /// The number to dial, for the person who makes this call from their own phone
+    /// (`own_phone`), while it is on. Never for an agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dial: Option<String>,
 }
 
 /// `calls.policy_set`'s body: a whole policy, read strictly (an unknown key is refused at any
@@ -707,13 +711,16 @@ enum Line<'a> {
     },
 }
 
-/// The workspace's capability of `kind` for the call: the one named (it must be of `kind`), or
-/// the only live one. `None` when there is none to use; for a voice bridge, several live ones and
-/// none named is `VALIDATION` naming `capability_id`.
+/// The workspace's line for the call: the one named (it must be of one of `kinds`), or the only
+/// live one. `None` when there is none to use. Several voice bridges and none named is
+/// `VALIDATION` naming `capability_id`; of several rep lines the verified one is taken, a
+/// provider's before one's own phone, and several of a provider's are `VALIDATION` too: which
+/// number the person sees is the caller's to say.
 async fn line_capability(
     r: &mut dyn TenantRepos,
-    kind: &'static str,
+    kinds: &[&str],
     named: Option<CapabilityId>,
+    now: OffsetDateTime,
 ) -> Result<Option<Capability>, AppError> {
     if let Some(id) = named {
         let c = r
@@ -721,33 +728,39 @@ async fn line_capability(
             .find(id)
             .await?
             .ok_or_else(|| AppError::not_found("no such capability"))?;
-        if c.kind_key != kind {
+        if !kinds.contains(&c.kind_key.as_str()) {
             return Err(invalid(
                 "capability_id",
-                if kind == PBX_KIND {
-                    "a rep's call goes through a netgsm_pbx capability"
-                } else {
-                    "an agent's call goes through a voice_bridge capability"
-                },
+                &format!(
+                    "this call goes through a capability of kind {}",
+                    kinds.join(" or ")
+                ),
             ));
         }
         return Ok(Some(c));
     }
     let live: Vec<Capability> = r
         .capabilities()
-        .list(CapabilityFilter {
-            kind: Some(kind),
-            ..CapabilityFilter::default()
-        })
+        .list(CapabilityFilter::default())
         .await?
         .into_iter()
-        .filter(|c| c.status != StoredStatus::Retired)
+        .filter(|c| c.status != StoredStatus::Retired && kinds.contains(&c.kind_key.as_str()))
         .collect();
-    if kind == VOICE_BRIDGE_KIND && live.len() > 1 {
-        return Err(invalid(
-            "capability_id",
-            "the workspace has several voice bridges: name capability_id",
-        ));
+    if live.len() > 1 {
+        if kinds == [VOICE_BRIDGE_KIND] {
+            return Err(invalid(
+                "capability_id",
+                "the workspace has several voice bridges: name capability_id",
+            ));
+        }
+        let mut usable = line::usable(live, now);
+        if usable.len() > 1 && usable[1].kind_key != OWN_PHONE {
+            return Err(invalid(
+                "capability_id",
+                "the workspace has several phone lines: name capability_id",
+            ));
+        }
+        return Ok((!usable.is_empty()).then(|| usable.swap_remove(0)));
     }
     Ok(match <[Capability; 1]>::try_from(live) {
         Ok([only]) => Some(only),
@@ -810,7 +823,7 @@ async fn agent_line_busy(
 }
 
 /// Gathers the fence's facts for a call to `person_id` (or `phone`) for `purpose` on `line`
-/// through `capability` (a `netgsm_pbx` for a rep, a `voice_bridge` for the agent), and decides.
+/// through `capability` (a rep line, a `voice_bridge` for the agent), and decides.
 /// `own` is the session being dialed: it is not counted against the day's cap and does not make
 /// its own line busy.
 #[allow(clippy::too_many_arguments)]
@@ -826,11 +839,11 @@ async fn facts(
     own: Option<CallId>,
 ) -> Result<Result<Facts, RefusalReason>, AppError> {
     let now = ctx.now;
-    let kind = match line {
-        Line::Rep { .. } => PBX_KIND,
-        Line::Agent { .. } => VOICE_BRIDGE_KIND,
+    let kinds: &[&str] = match line {
+        Line::Rep { .. } => REP_LINES,
+        Line::Agent { .. } => &[VOICE_BRIDGE_KIND],
     };
-    let Some(capability) = line_capability(r, kind, capability).await? else {
+    let Some(capability) = line_capability(r, kinds, capability, now).await? else {
         return Ok(Err(RefusalReason::BridgeOffline));
     };
     let person = person_of(r, person_id, phone).await?;
@@ -894,9 +907,18 @@ async fn facts(
         .calls()
         .count_started(capability.id, from, to, own)
         .await?;
-    let (remaining, per_minute) = budget_left(r, &capability, &policy, now).await?;
+    // One's own phone costs the workspace nothing, and rings nothing of its own first.
+    let own_phone = capability.kind_key == OWN_PHONE;
+    let (remaining, per_minute) = if own_phone {
+        (None, 0)
+    } else {
+        budget_left(r, &capability, &policy, now).await?
+    };
     let (busy, disclosure_present) = match line {
-        Line::Rep { extension } => (r.calls().extension_busy(extension, own).await?, true),
+        Line::Rep { extension } => (
+            !own_phone && r.calls().extension_busy(extension, own).await?,
+            true,
+        ),
         Line::Agent {
             opening, spoken, ..
         } => (
@@ -1129,8 +1151,9 @@ async fn first_fence(
 
 /// Places a call (see the module docs).
 ///
-/// A rep's call (`mode: "human"`) rings the rep's extension, then the person, through the
-/// workspace's verified `netgsm_pbx`. A provider failure ends the session `failed` with the
+/// A rep's call (`mode: "human"`) rings the rep's extension or own phone, then the person, through
+/// the workspace's verified line; on an `own_phone` line nothing rings: the person who placed it
+/// dials the number answered in [`CallOut::dial`] and writes how it went. A provider failure ends the session `failed` with the
 /// failure line and writes `calls.failed`; success keeps the PBX's correlation id (`crm_id`).
 ///
 /// An agent's call (`mode: "agent"`) brings its plan (`VALIDATION` naming the plan's field when a
@@ -1165,7 +1188,6 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
     if input.plan.is_some() {
         return Err(invalid("plan", "a rep's call has no plan"));
     }
-    let ext = extension(&input)?;
     let refused = |reason: RefusalReason, call: Option<CallId>| {
         refused_payload(reason, input.purpose, "human", call)
     };
@@ -1177,10 +1199,24 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         let policy = r.calls().policy().await?;
         scenario_of(&policy, &input)?.map(Scenario::reference)
     };
+    let line = line_capability(r.as_mut(), REP_LINES, input.capability_id, ctx.now).await?;
+    // A call from one's own phone rings no extension first: the person dials it.
+    let ext = if line.as_ref().is_some_and(|l| l.kind_key == OWN_PHONE) {
+        if !matches!(ctx.actor, Actor::Human { .. }) {
+            return Err(AppError {
+                code: ErrorCode::Forbidden,
+                message: "a call from a person's own phone is the person's to start".into(),
+                details: json!({ "reason": "person_only", "field": "capability_id" }),
+            });
+        }
+        String::new()
+    } else {
+        extension(&input)?
+    };
     let gathered = facts(
         r.as_mut(),
         ctx,
-        input.capability_id,
+        line.map(|l| l.id).or(input.capability_id),
         input.person_id,
         input.phone.as_deref(),
         input.journey_id,
@@ -1280,6 +1316,17 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         .find(session.capability_id)
         .await?
         .ok_or_else(|| AppError::internal("the call's capability vanished"))?;
+    if capability.kind_key == OWN_PHONE {
+        // The person dials it themselves: there is no line to ask.
+        queue::worker_state(r.as_mut(), ctx, WorkerState::OnCall).await?;
+        placed(r.as_mut(), ctx, &session).await?;
+        r.commit().await?;
+        return Ok(CallOut {
+            call: view(&session, reveals(ctx)),
+            turns: vec![],
+            dial: dial_of(ctx, &session, &capability),
+        });
+    }
     let sealed = r
         .capabilities()
         .read_sealed(capability.id)
@@ -1296,9 +1343,11 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
     r.commit().await?;
 
     // 3. The PBX, outside any transaction.
+    let provider = provider_for_kind(&capability.kind_key)
+        .ok_or_else(|| AppError::internal("a phone line without a provider"))?;
     let telephony = deps
         .connectors
-        .telephony(Provider::Netgsm)
+        .telephony(provider)
         .ok_or_else(|| AppError::conflict("no telephony adapter is configured"))?;
     let credential = open_credential(deps, ctx.workspace_id, &sealed)?;
     let answer = telephony
@@ -1323,22 +1372,10 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
             if session.state != CallState::Ended {
                 queue::worker_state(r.as_mut(), ctx, WorkerState::OnCall).await?;
             }
-            ledger(
-                r.as_mut(),
-                ctx,
-                "calls.placed",
-                id,
-                json!({
-                    "call_id": id,
-                    "purpose": session.purpose,
-                    "mode": "human",
-                    "capability_id": session.capability_id,
-                }),
-            )
-            .await?;
+            placed(r.as_mut(), ctx, &session).await?;
         }
         Err(e) => {
-            let line = failure_reason(Some(Provider::Netgsm), &e);
+            let line = failure_reason(Some(provider), &e);
             jt_calls::end(&mut session, EndCause::Failed(line), now);
             r.calls().update(session.clone(), now).await?;
             if let Some(item) = session.queue_item {
@@ -1358,7 +1395,35 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns: vec![],
+        dial: None,
     })
+}
+
+/// `calls.placed` of a rep's call.
+async fn placed(r: &mut dyn TenantRepos, ctx: &Ctx, session: &CallSession) -> Result<(), AppError> {
+    ledger(
+        r,
+        ctx,
+        "calls.placed",
+        session.id,
+        json!({
+            "call_id": session.id,
+            "purpose": session.purpose,
+            "mode": "human",
+            "capability_id": session.capability_id,
+        }),
+    )
+    .await
+}
+
+/// The number `ctx` dials for `session` on `line` (see [`CallOut::dial`]).
+fn dial_of(ctx: &Ctx, session: &CallSession, line: &Capability) -> Option<String> {
+    let mine = matches!(
+        (&ctx.actor, &session.placed_by),
+        (Actor::Human { user_id: me }, Actor::Human { user_id: by }) if me == by
+    );
+    (mine && line.kind_key == OWN_PHONE && session.state.is_live())
+        .then(|| session.counterpart_e164.clone())
 }
 
 /// Places an agent's call (see [`place`]).
@@ -1520,6 +1585,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         return Ok(CallOut {
             call: out,
             turns: vec![],
+            dial: None,
         });
     }
     r.calls().insert(session, ctx.now).await?;
@@ -1606,6 +1672,7 @@ pub async fn approve(
         return Ok(CallOut {
             call: view(&session, reveals(ctx)),
             turns: vec![],
+            dial: None,
         });
     }
     let policy = policy_of(r.as_mut()).await?;
@@ -1695,6 +1762,7 @@ async fn dial_agent(
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns: vec![],
+        dial: None,
     })
 }
 
@@ -1754,7 +1822,9 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: CallId) -> Result<CallOut, AppError
     let mut call = view(&session, reveals(ctx));
     // Whether there is a recording to listen to (`calls.recording`).
     call["recording_stored"] = r.calls().recording(id).await?.is_some().into();
-    Ok(CallOut { call, turns })
+    let line = r.capabilities().find(session.capability_id).await?;
+    let dial = line.and_then(|line| dial_of(ctx, &session, &line));
+    Ok(CallOut { call, turns, dial })
 }
 
 /// The workspace's calls, newest first, numbers masked. Needs `calls.work`.
@@ -1840,6 +1910,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
         return Ok(CallOut {
             call: view(&session, reveals(ctx)),
             turns,
+            dial: None,
         });
     }
     if matches!(session.end_cause, Some(EndCause::Refused(_))) {
@@ -1958,6 +2029,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
+        dial: None,
     })
 }
 

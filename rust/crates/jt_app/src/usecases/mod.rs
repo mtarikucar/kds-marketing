@@ -38,6 +38,7 @@ pub mod outreach;
 pub mod platform;
 pub mod platform_payments;
 pub mod prospects;
+pub mod readiness;
 pub mod research;
 pub mod results;
 pub mod roles;

@@ -38,7 +38,10 @@ const EXPECTED_KINDS: &[(KindGroup, &[&str])] = &[
             "webchat",
         ],
     ),
-    (KindGroup::Telephony, &["netgsm_pbx", "voice_bridge"]),
+    (
+        KindGroup::Telephony,
+        &["netgsm_pbx", "voice_bridge", "own_phone"],
+    ),
     (
         KindGroup::Community,
         &["discord", "reddit", "review_google", "review_facebook"],
@@ -223,11 +226,12 @@ fn default_reach_per_group() {
         assert_eq!(g.default_reach(), expected, "{}", g.key());
         // The voice bridge is the one kind reached otherwise than its group: like a device (a
         // phone, with a heartbeat too, is a device already).
-        for k in kinds_in_group(*g).filter(|k| k.key != "voice_bridge") {
+        for k in kinds_in_group(*g).filter(|k| !["voice_bridge", "own_phone"].contains(&k.key)) {
             assert_eq!(k.default_reach(), expected, "{}", k.key);
         }
     }
     assert_eq!(kind("voice_bridge").default_reach(), Reach::Device);
+    assert_eq!(kind("own_phone").default_reach(), Reach::Device);
     let count = |r: Reach| KINDS.iter().filter(|k| k.default_reach() == r).count();
     assert_eq!(count(Reach::Connector), 31);
     assert_eq!(count(Reach::Device), 10);
@@ -617,7 +621,7 @@ fn budget_link_rules() {
 
     // Across the whole list: how many kinds each budget kind can feed.
     let feeds = |b: BudgetKind| -> usize { KINDS.iter().filter(|k| can_link_budget(k, b)).count() };
-    assert_eq!(feeds(Cash), 52, "every kind but the agent connections");
+    assert_eq!(feeds(Cash), 53, "every kind but the agent connections");
     assert_eq!(feeds(AdBudget), 5);
     assert_eq!(feeds(SmsBudget), 1);
     assert_eq!(feeds(AgentQuota), 4);

@@ -11,6 +11,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::calls::board::{self as boards, MeasuresQuery};
 use jt_app::usecases::calls::inbound::{self as inbound_calls, ListInput, RouteInput};
 use jt_app::usecases::calls::incall;
+use jt_app::usecases::calls::line::{self as phone_line, SetupInput};
 use jt_app::usecases::calls::listen::{self, ListenQuery};
 use jt_app::usecases::calls::queue::{
     self as queues, AddInput, ItemsQuery, NextInput, ReleaseInput, WorkerInput,
@@ -219,6 +220,36 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsWork],
             schema: schema_for::<NoArgs>,
             run: workers_list,
+        },
+        ToolDef {
+            use_case: "calls.line_get",
+            description: "Whether a phone call can be made right now and what stands in the \
+                          way: ready, line (the capability a call goes through when none is \
+                          named), checks (what the workspace needs besides a line: strategy; \
+                          phone, a person's own), lines (each phone line with its number and \
+                          its checks: account, balance, number, inbound), setup (the way to a \
+                          line the workspace is on and its stage) and recipes (every way to a \
+                          line: kind, brand, gives, price, apply_url, account_url, topup_url, \
+                          papers, lines). A check has state (ok, missing, failing, unknown), \
+                          blocks, value and fix (action, url). Read it before you place a \
+                          call or when a person asks how to get a phone. [risk: READ]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<NoArgs>,
+            run: line_get,
+        },
+        ToolDef {
+            use_case: "calls.line_setup",
+            description: "Take the workspace on a way to a phone line: kind is one of the \
+                          recipes of jeeta_calls_line_get, stage chosen or applied (the \
+                          application is with the provider). own_phone is a line at once: \
+                          people then dial from their own mobile and write how it went. \
+                          Leave kind out to leave the way. The account itself is opened by \
+                          the person at the provider, and its keys go in with \
+                          jeeta_connector_set_credentials. Returns what \
+                          jeeta_calls_line_get returns. [risk: WRITE]",
+            permissions: &[Permission::CallsWork, Permission::CapabilitiesManage],
+            schema: schema_for::<LineSetupArgs>,
+            run: line_setup,
         },
         ToolDef {
             use_case: "calls.board",
@@ -717,6 +748,22 @@ struct MeasuresArgs {
     days: Option<u16>,
 }
 
+/// The schema of `jeeta_calls_line_setup`; read as [`SetupInput`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct LineSetupArgs {
+    /// The kind of a recipe; left out, the way is left.
+    kind: Option<String>,
+    #[serde(default)]
+    #[schemars(schema_with = "setup_stage_schema")]
+    stage: String,
+}
+
+fn setup_stage_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["chosen", "applied"], "default": "chosen" })
+}
+
 /// The schema of `jeeta_calls_worker_set`; read as [`WorkerInput`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -870,7 +917,7 @@ fn place_schema() -> Schema {
             "purpose": { "type": "string", "enum": ["service", "commercial", "callback"] },
             "mode": { "type": "string", "enum": ["human", "agent"] },
             "rep_extension": { "type": "string", "pattern": "^[0-9]{1,16}$", "description": "Mode human: what rings first, the rep's extension (such as 101) or their own phone number (10 digits or more)." },
-            "capability_id": { "type": "string", "format": "uuid", "description": "The netgsm_pbx (mode human) or voice_bridge (mode agent) capability; the only live one when left out." },
+            "capability_id": { "type": "string", "format": "uuid", "description": "The phone line (mode human) or voice_bridge (mode agent) capability; the only live one when left out." },
             "scenario": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The key of the workspace's scenario the call follows." },
             "queue_item": { "type": "string", "format": "uuid", "description": "The queue item this call is for, from jeeta_calls_next: the call takes the item's person (leave person_id and phone out) and its queue's scenario." },
             "plan": {
@@ -1389,6 +1436,20 @@ fn workers_list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let NoArgs {} = args(raw)?;
         listed("workers", &queues::workers_list(deps, ctx).await?)
+    })
+}
+
+fn line_get<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let NoArgs {} = args(raw)?;
+        to_json(&phone_line::get(deps, ctx).await?)
+    })
+}
+
+fn line_setup<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: SetupInput = args(raw)?;
+        to_json(&phone_line::setup(deps, ctx, input).await?)
     })
 }
 

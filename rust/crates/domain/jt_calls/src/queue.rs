@@ -350,6 +350,9 @@ pub struct Worker {
     /// empty. Outside it the worker is handed neither an item nor a call that came in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hours: Vec<OpenHours>,
+    /// The last time a line rang the worker's own phone to prove it can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested: Option<crate::line::LineTest>,
 }
 
 /// The days of a worker's time that are kept.
@@ -557,6 +560,7 @@ mod tests {
     fn a_worker_is_handed_only_what_their_skills_fit() {
         let now = datetime!(2026-12-20 10:00 UTC);
         let mut worker = Worker {
+            tested: None,
             key: "user:a".into(),
             kind: WorkerKind::Human,
             state: WorkerState::Available,

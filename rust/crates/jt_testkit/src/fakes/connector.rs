@@ -65,6 +65,25 @@ impl InboundEventRepo for MemTenant {
         Ok(rows)
     }
 
+    async fn call_pushed_at(
+        &mut self,
+        capability: CapabilityId,
+    ) -> Result<Option<OffsetDateTime>, AppError> {
+        Ok(self
+            .state()
+            .inbound_events
+            .iter()
+            .map(|s| &s.event)
+            .filter(|e| {
+                e.workspace_id == self.ws
+                    && e.capability_id == Some(capability)
+                    && e.kind == EventKind::CallEvent
+                    && e.payload["scenario"].as_str().is_some_and(|s| s != "cdr")
+            })
+            .map(|e| e.received_at)
+            .max())
+    }
+
     async fn find_external(
         &mut self,
         provider: Provider,

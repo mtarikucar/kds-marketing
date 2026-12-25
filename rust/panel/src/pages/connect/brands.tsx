@@ -1,4 +1,4 @@
-import { Mail, MessageSquareText, Phone, createLucideIcon, type LucideIcon } from 'lucide-react';
+import { Mail, MessageSquareText, Phone, Smartphone, createLucideIcon, type LucideIcon } from 'lucide-react';
 import { cn } from '@/components/ui';
 import { TelegramMark, TiktokMark } from '../inbox/platforms';
 
@@ -80,6 +80,7 @@ const BRANDS: Record<string, Brand> = {
   google_ads: { icon: GoogleMark, tone: 'bg-[#4285F4]' },
   sms_line: { icon: MessageSquareText, tone: 'bg-[#0F766E]' },
   netgsm_pbx: { icon: Phone, tone: 'bg-[#0F766E]' },
+  own_phone: { icon: Smartphone, tone: 'bg-brand-accent' },
   mailbox: { icon: Mail, tone: 'bg-[#475569]' },
 };
 

@@ -32,7 +32,7 @@
 //! **Who.** What a job writes to the ledger is written by `Actor::System` with the component
 //! `scheduler:<job name>`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use jt_capability::{Capability, CapabilityId, Reach, StoredStatus};
@@ -1130,7 +1130,8 @@ pub async fn run_netgsm_cdr_poll(deps: &Deps, now: OffsetDateTime) -> JobReport 
         };
         for pbx in pbxes {
             report.touched += 1;
-            match poll_call_records(deps, telephony.as_ref(), ws, pbx, now).await {
+            match poll_call_records(deps, telephony.as_ref(), Provider::Netgsm, ws, pbx, now).await
+            {
                 Ok(deliveries) => {
                     for delivery in deliveries {
                         match delivery {
@@ -1166,10 +1167,7 @@ const PBX: &str = "netgsm_pbx";
 pub async fn run_rep_calls_follow(deps: &Deps, now: OffsetDateTime) -> JobReport {
     let job = Job::RepCallsFollow;
     let mut report = JobReport::default();
-    let Some(telephony) = deps.connectors.telephony(Provider::Netgsm) else {
-        return finish(job, report);
-    };
-    for ws in netgsm_workspaces(deps, job, RECEIVING, PBX, &mut report).await {
+    for ws in workspaces(deps, job, RECEIVING, &mut report).await {
         let open = match open_rep_calls(deps, ws).await {
             Ok(open) => open,
             Err(e) => {
@@ -1178,20 +1176,31 @@ pub async fn run_rep_calls_follow(deps: &Deps, now: OffsetDateTime) -> JobReport
                 continue;
             }
         };
+        if open.is_empty() {
+            continue;
+        }
         report.touched += open.len() as u64;
-        let lines: BTreeSet<CapabilityId> = open.iter().map(|(_, line, _)| *line).collect();
-        for line in lines {
-            if let Err(e) = poll_call_records(deps, telephony.as_ref(), ws, line, now).await {
+        let lines: BTreeMap<CapabilityId, String> =
+            open.iter().map(|c| (c.line, c.kind.clone())).collect();
+        for (line, kind) in lines {
+            let Some(provider) = provider_for_kind(&kind) else {
+                continue;
+            };
+            let Some(telephony) = deps.connectors.telephony(provider) else {
+                continue;
+            };
+            let read = poll_call_records(deps, telephony.as_ref(), provider, ws, line, now).await;
+            if let Err(e) = read {
                 report.failed += 1;
                 step_failed(job, ws, Some(line), &e);
             }
         }
-        for (id, line, _) in open.iter().filter(|(_, _, at)| *at + CDR_WINDOW < now) {
-            match end_unrecorded(deps, ws, *id, now).await {
+        for call in open.iter().filter(|c| c.at + CDR_WINDOW < now) {
+            match end_unrecorded(deps, ws, call.id, &call.kind, now).await {
                 Ok(ended) => report.changed += u64::from(ended),
                 Err(e) => {
                     report.failed += 1;
-                    step_failed(job, ws, Some(*line), &Failure::App(e));
+                    step_failed(job, ws, Some(call.line), &Failure::App(e));
                 }
             }
         }
@@ -1199,26 +1208,43 @@ pub async fn run_rep_calls_follow(deps: &Deps, now: OffsetDateTime) -> JobReport
     finish(job, report)
 }
 
-/// The reps' calls on the line in `ws` that the PBX took: each call, its PBX and when it began.
-async fn open_rep_calls(
-    deps: &Deps,
-    ws: WorkspaceId,
-) -> Result<Vec<(jt_calls::CallId, CapabilityId, OffsetDateTime)>, AppError> {
-    let mut r = deps.uow.tenant(ws).await?;
-    Ok(r.calls()
-        .live()
-        .await?
-        .into_iter()
-        .filter(|s| matches!(s.mode, jt_calls::CallMode::Human { .. }))
-        .map(|s| (s.id, s.capability_id, s.started_at))
-        .collect())
+/// A rep's call that is on.
+struct OpenRepCall {
+    id: jt_calls::CallId,
+    line: CapabilityId,
+    /// The line's kind.
+    kind: String,
+    at: OffsetDateTime,
 }
 
-/// Ends the rep's call `id` that the PBX has no record of; `false` when it ended meanwhile.
+/// The reps' calls that are on in `ws`, each with its line.
+async fn open_rep_calls(deps: &Deps, ws: WorkspaceId) -> Result<Vec<OpenRepCall>, AppError> {
+    let mut r = deps.uow.tenant(ws).await?;
+    let live = r.calls().live().await?;
+    let mut open = Vec::new();
+    for s in live {
+        if !matches!(s.mode, jt_calls::CallMode::Human { .. }) {
+            continue;
+        }
+        if let Some(line) = r.capabilities().find(s.capability_id).await? {
+            open.push(OpenRepCall {
+                id: s.id,
+                line: line.id,
+                kind: line.kind_key,
+                at: s.started_at,
+            });
+        }
+    }
+    Ok(open)
+}
+
+/// Ends the rep's call `id` that the PBX has no record of; `false` when it ended meanwhile. A call
+/// from one's own phone has no record anywhere: it is over by now, and owes its outcome.
 async fn end_unrecorded(
     deps: &Deps,
     ws: WorkspaceId,
     id: jt_calls::CallId,
+    kind: &str,
     now: OffsetDateTime,
 ) -> Result<bool, AppError> {
     let mut r = deps.uow.tenant(ws).await?;
@@ -1229,11 +1255,14 @@ async fn end_unrecorded(
     if session.answered_at.is_some() {
         return Ok(false);
     }
-    jt_calls::end(
-        &mut session,
-        jt_calls::EndCause::Failed("unknown: netgsm: the PBX has no record of this call".into()),
-        now,
-    );
+    let cause = match provider_for_kind(kind) {
+        None => jt_calls::EndCause::AgentEnded,
+        Some(provider) => jt_calls::EndCause::Failed(format!(
+            "unknown: {}: the PBX has no record of this call",
+            provider.key()
+        )),
+    };
+    jt_calls::end(&mut session, cause, now);
     r.calls().update(session, now).await?;
     r.commit().await?;
     Ok(true)
@@ -1243,6 +1272,7 @@ async fn end_unrecorded(
 async fn poll_call_records(
     deps: &Deps,
     telephony: &dyn Telephony,
+    provider: Provider,
     ws: WorkspaceId,
     pbx: CapabilityId,
     now: OffsetDateTime,
@@ -1256,16 +1286,8 @@ async fn poll_call_records(
     drop(credential);
     let drafts = drafts.map_err(Failure::Provider)?;
     let mut repos = deps.uow.tenant(ws).await?;
-    let out = webhook::store_polled(
-        deps,
-        repos.as_mut(),
-        ws,
-        Provider::Netgsm,
-        Some(pbx),
-        drafts,
-        now,
-    )
-    .await?;
+    let out =
+        webhook::store_polled(deps, repos.as_mut(), ws, provider, Some(pbx), drafts, now).await?;
     repos.commit().await?;
     Ok(out)
 }

@@ -73,6 +73,21 @@ impl InboundEventRepo for PgTenantRepos {
         records.into_iter().map(EventRecord::into_event).collect()
     }
 
+    async fn call_pushed_at(
+        &mut self,
+        capability: CapabilityId,
+    ) -> Result<Option<OffsetDateTime>, AppError> {
+        sqlx::query_scalar(
+            "select max(received_at) from inbound_events where workspace_id=$1 \
+             and capability_id=$2 and kind='call_event' and payload->>'scenario' <> 'cdr'",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(capability.as_uuid())
+        .fetch_one(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read when a line last told of a call"))
+    }
+
     async fn mail_subject(
         &mut self,
         capability: CapabilityId,

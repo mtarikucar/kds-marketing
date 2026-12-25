@@ -1216,6 +1216,7 @@
       "webchat": "Web chat",
       "netgsm_pbx": "NetGSM PBX",
       "voice_bridge": "Voice bridge",
+      "own_phone": "My own phone",
       "discord": "Discord",
       "reddit": "Reddit",
       "review_google": "Google reviews",
@@ -1732,9 +1733,10 @@
       "msgheader": "Message header",
       "msgheaderHint": "The approved sender name at NetGSM.",
       "username": "Username",
-      "trunk": "Trunk (optional)",
-      "pbxnum": "PBX number (optional)",
-      "submit": "Save and probe"
+      "trunk": "Your phone number",
+      "pbxnum": "PBX number (if different)",
+      "submit": "Save and probe",
+      "trunkHint": "The number you got from NetGSM, such as 0850 000 00 00."
     },
     "advanced": "Advanced",
     "token": {
@@ -2875,9 +2877,9 @@
   },
   "calls": {
     "title": "Calls",
-    "description": "Calls reps place through the PBX, and how they went. Numbers are masked.",
+    "description": "Your calls and how they went.",
     "empty": "No calls yet",
-    "emptyBody": "When a rep calls, the call is listed here.",
+    "emptyBody": "Your first call shows up here.",
     "noPermission": "Seeing calls needs the calls permission.",
     "columns": {
       "started": "Started",
@@ -2899,9 +2901,9 @@
       "callback": "Callback"
     },
     "purposeHints": {
-      "service": "An existing customer: a won journey, an appointment or quote in the last 180 days, or an open appointment.",
-      "commercial": "Sales or promotion: needs İYS consent for phone calls.",
-      "callback": "Calling back someone who called in the last 7 days."
+      "service": "Already your customer: they bought from you, or have an appointment or a quote.",
+      "commercial": "Sales or promotion: the person must have agreed to be called.",
+      "callback": "Calling back someone who called you in the last 7 days."
     },
     "states": {
       "planned": "Planned",
@@ -2948,7 +2950,8 @@
     },
     "modes": {
       "human": "Rep ({{ext}})",
-      "agent": "Agent"
+      "agent": "Agent",
+      "byHand": "From their own phone"
     },
     "refusals": {
       "workspace_inactive": "the workspace is not active",
@@ -2975,18 +2978,20 @@
     "place": {
       "open": "Place a call",
       "title": "Place a call",
-      "description": "Your phone rings first; once you answer, the person is called.",
-      "target": "Person or phone",
-      "targetHint": "The person's id, or a phone number one of your people holds.",
-      "extension": "Your extension or phone",
-      "extensionHint": "An extension such as 101, or your own phone number.",
+      "description": "Your phone rings first; once you pick up, the other side is called.",
+      "target": "Who are you calling?",
+      "targetHint": "Type their name or phone number.",
+      "extension": "Your phone",
+      "extensionHint": "This rings first: your mobile number or an extension such as 101.",
       "purpose": "Purpose of the call",
       "submit": "Call",
       "placed": "The PBX took the call: your phone rings first.",
       "pickedUp": "You picked up, the other side is being called.",
       "ringing": "Your phone is ringing",
       "failed": "The call did not go out: {{reason}}.",
-      "refused": "The call could not be placed: {{reason}}."
+      "refused": "The call could not be placed: {{reason}}.",
+      "line": "From which line?",
+      "stranger": "This number is not in People. Type their name and we add them and call."
     },
     "detail": {
       "title": "Call",
@@ -3448,6 +3453,84 @@
         "partly": "Partly",
         "missed": "Missed",
         "not_applicable": "Did not come up"
+      }
+    },
+    "dial": {
+      "qr": "The number as a QR code",
+      "scan": "Point your phone's camera at it",
+      "call": "Call with my phone",
+      "title": "Call now",
+      "how": "How did it go?"
+    },
+    "line": {
+      "setup": "Phone setup",
+      "ready": "Ready to call",
+      "notReady": "Calls cannot go out",
+      "almost": "One step left",
+      "recheck": "Check again",
+      "chooseTitle": "How will you call?",
+      "ownPhone": "My own mobile phone",
+      "free": "Free",
+      "monthly": "{{price}} a month",
+      "monthlyNoVat": "{{price}} a month + VAT",
+      "haveOne": "I already have a line",
+      "instant": "Start now",
+      "useOwn": "Start with my phone",
+      "connect": "Connect my line",
+      "openAccount": "Open my account",
+      "later": "Later",
+      "firstCall": "Make your first call",
+      "toCalls": "Go to Calls",
+      "askManager": "No phone line is connected yet. Once whoever manages the connections sets it up, you can call from here.",
+      "steps": {
+        "choose": "Pick a way",
+        "connect": "Connect",
+        "ring": "Ring your phone",
+        "ready": "Ready"
+      },
+      "gives": {
+        "outbound": "You call customers",
+        "inbound": "Incoming calls reach Jeeta",
+        "recording": "Calls are recorded",
+        "business_number": "Your business number shows"
+      },
+      "checks": {
+        "account": "Line",
+        "balance": "Balance",
+        "number": "Number",
+        "inbound": "Incoming calls",
+        "strategy": "Knowledge base",
+        "phone": "Your phone"
+      },
+      "states": {
+        "ok": "Fine",
+        "missing": "Missing",
+        "failing": "Not working",
+        "unknown": "Waiting"
+      },
+      "fixes": {
+        "open_connection": "Fix",
+        "top_up": "Top up",
+        "inbound_address": "Connect",
+        "open_strategy": "Fill in",
+        "test_call": "Ring it"
+      },
+      "test": {
+        "title": "Ring your phone",
+        "phone": "Your mobile number",
+        "ring": "Ring my phone",
+        "again": "Try again",
+        "ringing": "Your phone is ringing",
+        "asks": "Did your phone ring?",
+        "rang": "It rang",
+        "silent": "It did not",
+        "notRang": "Your phone did not ring. Check your number and the balance of your line, then try again.",
+        "reasons": {
+          "no_line": "No phone line is connected.",
+          "own_phone": "Calling from your own phone needs no test.",
+          "number_missing": "Your line's phone number is not set.",
+          "just_tested": "You just tried. Try again in half a minute."
+        }
       }
     }
   },
@@ -6515,5 +6598,8 @@
       "consent": "Agreed to commercial messages",
       "save": "Add"
     }
+  },
+  "setup": {
+    "back": "Back"
   }
 }

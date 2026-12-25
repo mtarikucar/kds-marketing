@@ -152,6 +152,9 @@ pub struct Desk {
     pub inbound: crate::inbound::Inbound,
     /// The points a call is judged by.
     pub scorecard: Vec<crate::review::Criterion>,
+    /// The way to a phone line the workspace is on, until the line stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<crate::line::LineSetup>,
 }
 
 /// Why a desk, or a call's fields, are refused: `field` is the dotted path, `reason` a stable key.

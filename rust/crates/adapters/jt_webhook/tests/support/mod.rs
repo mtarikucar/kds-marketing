@@ -583,6 +583,13 @@ impl InboundEventRepo for FailingTenant {
         self.0.inbound_events().call_events(unique_id, until).await
     }
 
+    async fn call_pushed_at(
+        &mut self,
+        capability: CapabilityId,
+    ) -> Result<Option<OffsetDateTime>, AppError> {
+        self.0.inbound_events().call_pushed_at(capability).await
+    }
+
     async fn mail_subject(
         &mut self,
         capability: CapabilityId,

@@ -169,6 +169,10 @@ const VOICE_BRIDGE: &str = "voice_bridge";
 /// alive (spec 2026-10-28-device-bridge-design.md §5.2).
 const PHONE: &str = "phone";
 
+/// The key of the line that is the caller's own mobile phone: no provider, no credentials. Reached
+/// like a device; the person who sets it up vouches for it.
+const OWN_PHONE: &str = "own_phone";
+
 /// How the bridges' heartbeat holds (spec 2026-10-28-device-bridge-design.md §3): a bridge
 /// registers every 15 seconds, so a minute (four missed registrations) leaves what it keeps
 /// alive stale, and ten minutes unreachable.
@@ -221,6 +225,8 @@ pub const KINDS: &[CapabilityKind] = &[
     // The voice bridge (spec 2026-10-27-agent-voice-calls-design.md §6): reached like a device,
     // verified by its own heartbeat ([`CapabilityKind::heartbeat`]).
     k(KindGroup::Telephony, VOICE_BRIDGE),
+    // A person's own mobile phone as the line: they dial, nothing in between ([`OWN_PHONE`]).
+    k(KindGroup::Telephony, OWN_PHONE),
     k(KindGroup::Community, "discord"),
     k(KindGroup::Community, "reddit"),
     k(KindGroup::Community, "review_google"),
@@ -277,9 +283,10 @@ impl CapabilityKind {
 
     /// How a capability of this kind is reached: its group's [`KindGroup::default_reach`], except
     /// that a kind with a [`Heartbeat`] (the voice bridge, a phone) is reached like a device: no
-    /// connector adapter holds its credentials, and only its bridge's reports verify it.
+    /// connector adapter holds its credentials, and only its bridge's reports verify it. So is
+    /// a person's own phone ([`OWN_PHONE`]), which has neither.
     pub fn default_reach(&self) -> Reach {
-        if self.heartbeat().is_some() {
+        if self.heartbeat().is_some() || self.key == OWN_PHONE {
             Reach::Device
         } else {
             self.group.default_reach()

@@ -4,7 +4,7 @@
 //! sentence is the agent's own, played as it is: the server neither writes nor rewrites it.
 
 use jt_calls::{CallError, CallId, CallMode, CallSession, CallState, Turn, TurnKind, worker_of};
-use jt_connector::Provider;
+use jt_connector::provider_for_kind;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -237,6 +237,7 @@ pub async fn transfer(
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
+        dial: None,
     })
 }
 
@@ -266,6 +267,12 @@ async fn hand_over(
     let (CallState::Live, Some(line_id)) = (session.state, session.pbx_unique_id.clone()) else {
         return Err(conflict("not_live", "the call is not live"));
     };
+    let provider = r
+        .capabilities()
+        .find(session.capability_id)
+        .await?
+        .and_then(|line| provider_for_kind(&line.kind_key))
+        .ok_or_else(|| conflict("line_cannot", "this line hands no call over"))?;
     let sealed = r
         .capabilities()
         .read_sealed(session.capability_id)
@@ -274,7 +281,7 @@ async fn hand_over(
     drop(r);
     let telephony = deps
         .connectors
-        .telephony(Provider::Netgsm)
+        .telephony(provider)
         .ok_or_else(|| AppError::conflict("no telephony adapter is configured"))?;
     let credential = open_credential(deps, ctx.workspace_id, &sealed)?;
     let answer = telephony.transfer(&credential, &line_id, to).await;
@@ -296,5 +303,6 @@ async fn hand_over(
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
+        dial: None,
     })
 }

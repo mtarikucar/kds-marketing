@@ -157,6 +157,7 @@ pub async fn review(
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
+        dial: None,
     })
 }
 

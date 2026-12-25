@@ -4,6 +4,7 @@
 //! ([`next`]), places its call (`calls.place` with `queue_item`), and records how it went
 //! (`calls.end`), which settles the item by the queue's retry rule.
 
+use jt_calls::line::REP_LINES;
 use jt_calls::{
     CallDirection, CallId, CallOutcome, CallSession, ItemState, MAX_ADD, OpenHours, Queue,
     QueueItem, QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind,
@@ -65,7 +66,7 @@ pub(super) async fn extension_or_own(
 }
 
 /// The caller's worker record, made (available, without skills) on its first use.
-async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppError> {
+pub(super) async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppError> {
     let (key, kind) = own_key(ctx)?;
     Ok(match r.calls().worker(&key).await? {
         Some(worker) => worker,
@@ -78,6 +79,7 @@ async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppErr
             since: ctx.now,
             days: Default::default(),
             hours: vec![],
+            tested: None,
         },
     })
 }
@@ -94,7 +96,7 @@ pub async fn queue_set(deps: &Deps, ctx: &Ctx, input: Queue) -> Result<Queue, Ap
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     if let Some(line) = input.line {
         let known = r.capabilities().find(line).await?.is_some_and(|c| {
-            [super::PBX_KIND, super::VOICE_BRIDGE_KIND].contains(&c.kind_key.as_str())
+            REP_LINES.contains(&c.kind_key.as_str()) || c.kind_key == super::VOICE_BRIDGE_KIND
         });
         if !known {
             return Err(desk_invalid("line", "unknown_line"));
@@ -785,15 +787,13 @@ pub(super) async fn claim(
         input.scenario = queue.scenario.clone();
     }
     if let (None, Some(line)) = (input.capability_id, queue.line) {
-        let kind = match input.mode {
-            super::PlaceMode::Agent => super::VOICE_BRIDGE_KIND,
-            super::PlaceMode::Human => super::PBX_KIND,
+        let kinds: &[&str] = match input.mode {
+            super::PlaceMode::Agent => &[super::VOICE_BRIDGE_KIND],
+            super::PlaceMode::Human => REP_LINES,
         };
-        let fits = r
-            .capabilities()
-            .find(line)
-            .await?
-            .is_some_and(|c| c.kind_key == kind && c.status != StoredStatus::Retired);
+        let fits = r.capabilities().find(line).await?.is_some_and(|c| {
+            kinds.contains(&c.kind_key.as_str()) && c.status != StoredStatus::Retired
+        });
         if fits {
             input.capability_id = Some(line);
         }

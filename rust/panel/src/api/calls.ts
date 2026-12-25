@@ -365,6 +365,8 @@ export interface CallTurn {
 export interface CallOut {
   call: CallView;
   turns: CallTurn[];
+  /** The number to dial by hand: only for the person who placed a call over their own phone, while it lasts. */
+  dial?: string | null;
 }
 
 /** `jt_calls::BridgePhrases`: what the voice bridge may play on its own. */
@@ -458,7 +460,10 @@ export interface PlaceInput {
   queue_item?: string;
   purpose: CallPurpose;
   mode: 'human';
-  rep_extension: string;
+  /** What rings first; none on one's own phone. */
+  rep_extension?: string;
+  /** The line, when the workspace has several; its own when left out. */
+  capability_id?: string;
   scenario?: string;
 }
 
@@ -507,8 +512,9 @@ export function placeCall(input: PlaceInput): Promise<CallOut> {
   const body: Record<string, unknown> = {
     purpose: input.purpose,
     mode: input.mode,
-    rep_extension: input.rep_extension,
   };
+  if (input.rep_extension) body.rep_extension = input.rep_extension;
+  if (input.capability_id) body.capability_id = input.capability_id;
   if (input.person_id) body.person_id = input.person_id;
   if (input.phone) body.phone = input.phone;
   if (input.scenario) body.scenario = input.scenario;
