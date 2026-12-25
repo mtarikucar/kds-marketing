@@ -41,7 +41,7 @@ const TR = {
     learned: 'Öğrenilenler', empty: 'Henüz öğrenilen bir şey yok.',
     up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
-    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
+    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', reach: 'Erişim', engagements: 'Etkileşim', comments: 'Yorum', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
     noSources: 'Bu dönemde ölçülen kaynak yok.', untraced: 'kaynağı bilinmeyen satış', leader: 'Önde',
     smallSample: 'Örnek az', reported: 'Meta\'ya bildirildi', reportWaiting: 'Meta\'ya bildirilmeyi bekliyor', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
     kinds: { ad: 'Reklam', post: 'Paylaşım', channel: 'Kanal', unknown: 'Bilinmiyor' },
@@ -65,7 +65,7 @@ const EN: typeof TR = {
     learned: 'Learned', empty: 'Nothing learned yet.',
     up: 'rose', down: 'fell', same: 'held', chance: 'Chance of being picked', measured: 'Latest measurements', noMeasured: 'No measurement yet.',
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
-    sources: 'Sources', days: 'days', spent: 'Spend', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
+    sources: 'Sources', days: 'days', spent: 'Spend', reach: 'Reach', engagements: 'Engagement', comments: 'Comments', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
     noSources: 'No source measured in this period.', untraced: 'sales of unknown source', leader: 'Ahead',
     smallSample: 'Small sample', reported: 'Reported to Meta', reportWaiting: 'Waiting to be reported to Meta', goals: { revenue: 'Revenue', sales: 'Sales', leads: 'Leads', conversations: 'Conversations' },
     kinds: { ad: 'Ad', post: 'Post', channel: 'Channel', unknown: 'Unknown' },
@@ -391,7 +391,18 @@ function SourcesCompare() {
   });
   const c = compare.data;
   const current = goal.data?.goal ?? c?.goal;
-  const top = Math.max(1, ...(c?.sources ?? []).map((r) => r.value));
+  // Until something brings the goal, posts stand by how many people they reached.
+  const valued = (c?.sources ?? []).some((r) => r.value > 0);
+  const weight = (r: SourceRow) => (valued ? r.value : r.reach ?? 0);
+  const top = Math.max(1, ...(c?.sources ?? []).map(weight));
+  // Only the columns some source fills: a period of posts alone says nothing of money.
+  const has = (f: (r: SourceRow) => unknown) => (c?.sources ?? []).some((r) => !!f(r));
+  const cols = {
+    seen: has((r) => r.reach != null || r.engagements != null),
+    spent: has((r) => r.spent_minor),
+    results: has((r) => r.results),
+    sales: has((r) => r.sales),
+  };
   const window = days ?? goal.data?.window_days ?? 30;
   const row = (r: SourceRow) => {
     const leader = c?.leader === r.source;
@@ -401,20 +412,25 @@ function SourcesCompare() {
           <div className="flex items-center gap-2">
             {leader && <Trophy aria-label={copy.results.leader} className="h-4 w-4 shrink-0 text-success" />}
             <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium">{copy.results.kinds[r.kind] ?? r.kind}</span>
-            <span className="min-w-0 [overflow-wrap:anywhere]">{r.kind === 'channel' ? platformName(r.label) : r.label || r.source}</span>
+            {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 hover:underline [overflow-wrap:anywhere]">{r.label || r.source}</a>
+              : <span className="min-w-0 [overflow-wrap:anywhere]">{r.kind === 'channel' ? platformName(r.label) : r.label || r.source}</span>}
+            {r.published_at && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{dateWords(r.published_at, i18n.language)}</span>}
           </div>
-          <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((r.value / top) * 100)}%` }} /></div>
+          <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough || !valued ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((weight(r) / top) * 100)}%` }} /></div>
         </td>
-        <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency, i18n.language)}</td>
-        <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>
-        <td className="py-2 pr-3 text-right tabular-nums">
+        {cols.seen && <td className="py-2 pr-3 text-right font-medium tabular-nums">{r.reach ?? '—'}</td>}
+        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.engagements ?? '—'}</td>}
+        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.comments ?? '—'}</td>}
+        {cols.spent && <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency, i18n.language)}</td>}
+        {cols.results && <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>}
+        {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">
           <span className="inline-flex items-center justify-end gap-1.5">
             {!!r.sales_reported && <span title={copy.results.reported} aria-label={`${copy.results.reported}: ${r.sales_reported}`} className="inline-flex items-center gap-0.5 text-[11px] text-success"><Send className="h-3 w-3" />{r.sales_reported}</span>}
             {!!r.sales_report_waiting && <span title={copy.results.reportWaiting} aria-label={`${copy.results.reportWaiting}: ${r.sales_report_waiting}`} className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{r.sales_report_waiting}</span>}
             {r.sales}
           </span>
-        </td>
-        <td className="py-2 pr-3 text-right tabular-nums">{money(r.revenue_minor, r.currency, i18n.language)}</td>
+        </td>}
+        {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">{money(r.revenue_minor, r.currency, i18n.language)}</td>}
         <td className="py-2 text-right tabular-nums">
           <span className={cn('rounded-full px-2 py-0.5 text-xs', r.enough ? 'bg-success-subtle text-success' : 'bg-surface-muted text-muted-foreground')} title={r.enough ? undefined : copy.results.smallSample}>
             {r.sample}/{c?.min_sample}
@@ -448,10 +464,13 @@ function SourcesCompare() {
                 <thead>
                   <tr className="text-xs text-muted-foreground">
                     <th className="pb-2 text-left font-medium" />
-                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>
-                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>
-                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>
-                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>
+                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
+                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
+                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
+                    {cols.spent && <th className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>}
+                    {cols.results && <th className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>}
+                    {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>}
+                    {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>}
                     <th className="pb-2 text-right font-medium">{copy.results.sample}</th>
                   </tr>
                 </thead>
@@ -476,6 +495,12 @@ export function ResultsScreen() {
   const learned = useRecords('results', 'produced');
   const ideas = useInstalled('ideas');
   const measured = useRecords('results', 'arrived', 20);
+  const named = new Map((compare.data?.sources ?? []).map((r) => [r.source, r.label]));
+  const counts = (r: FlowRecord) => {
+    const m = (r.data.metrics ?? {}) as Record<string, unknown>;
+    return [[copy.results.reach, m.reach], [copy.results.engagements, m.engagements ?? m.total_interactions], [copy.results.comments, m.comments]]
+      .filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k} ${v}`).join(' · ');
+  };
   const records = learned.data?.records ?? [];
   const tally = records.reduce((acc, r) => {
     const b = num(r.data.weight_before); const a = num(r.data.weight_after);
@@ -512,8 +537,8 @@ export function ResultsScreen() {
               {measured.data!.records.map((r) => (
                 <li key={r.id} className="border-l-2 border-border pl-3">
                   <span className="block text-xs text-muted-foreground">{dateWords(r.created_at, i18n.language)}</span>
-                  <span className="[overflow-wrap:anywhere]">{r.title}</span>
-                  {r.summary && <span className="block text-xs text-muted-foreground">{r.summary}</span>}
+                  <span className="[overflow-wrap:anywhere]">{named.get(`post:${r.data.publication_id}`) || r.title}</span>
+                  {(r.data.publication_id ? counts(r) : r.summary) && <span className="block text-xs text-muted-foreground">{r.data.publication_id ? counts(r) : r.summary}</span>}
                 </li>
               ))}
             </ul>

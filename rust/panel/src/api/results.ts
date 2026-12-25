@@ -19,6 +19,11 @@ export interface SourceRow {
   measured_by: string[];
   spent_minor?: number;
   impressions?: number;
+  reach?: number;
+  engagements?: number;
+  comments?: number;
+  url?: string;
+  published_at?: string;
   clicks?: number;
   results?: number;
   sales: number;

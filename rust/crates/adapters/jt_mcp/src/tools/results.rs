@@ -50,10 +50,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Put every source side by side over the window (window_days, 7 to 180; \
                           the workspace's when left out): sources [{source (ad:<id>, post:<id>, \
                           channel:<name> or unknown), kind, label, measured_by, spent_minor, \
-                          impressions, clicks, results (the platform's own count), sales \
+                          impressions, a post's reach, engagements, comments (its last \
+                          measurement, never summed over windows), url and published_at, \
+                          clicks, results (the platform's own count), sales \
                           (traced to it by first touch), revenue_minor, currency, sample, enough \
                           (sample reached min_sample), value (the goal's), \
-                          value_per_100_spent}], most valuable first; totals (with \
+                          value_per_100_spent}], most valuable first, then most seen; totals (with \
                           untraced_sales); leader (most of the goal per spend among paid sources \
                           that each have enough; none with no_leader small_sample or \
                           nothing_to_compare). Read from the result and sale records the \

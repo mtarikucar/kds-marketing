@@ -17,12 +17,14 @@
 //! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal
 //! and writes what it learned.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use jt_studio::PublicationId;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 use super::flow::{self, RecordOut, kind};
 use super::{Deps, invalid, ledger_entry};
@@ -167,6 +169,24 @@ pub struct SourceRow {
     pub spent_minor: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub impressions: Option<i64>,
+    /// How many accounts saw a post, as its platform counted them last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reach: Option<i64>,
+    /// What people did with a post (likes, comments, saves, shares), as counted last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engagements: Option<i64>,
+    /// Of those, its comments.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments: Option<i64>,
+    /// Where a post can be seen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// When a post went out.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub published_at: Option<OffsetDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clicks: Option<i64>,
     /// The platform's own count of results (conversations started, leads: what the campaign
@@ -321,11 +341,45 @@ fn row<'a>(
     r
 }
 
+/// A post is measured again as it ages (24 hours, 72 hours, 7 days), each time its whole count so
+/// far: of each post only the last of those counts. Answers the records an older one of the same
+/// post repeats.
+fn outdated(records: &[RecordOut]) -> BTreeSet<Uuid> {
+    let mut last: BTreeMap<String, ((u8, OffsetDateTime), Uuid)> = BTreeMap::new();
+    let mut old = BTreeSet::new();
+    for r in records.iter().filter(|r| r.kind == kind::RESULT) {
+        let age = match txt(&r.data, "window") {
+            Some("hours24") => 1,
+            Some("hours72") => 2,
+            Some("days7") => 3,
+            _ => continue,
+        };
+        let Some((source, "post", _)) = result_source(r) else {
+            continue;
+        };
+        let new = ((age, r.created_at), r.id);
+        match last.get_mut(&source) {
+            Some(held) if held.0 >= new.0 => {
+                old.insert(r.id);
+            }
+            Some(held) => {
+                old.insert(held.1);
+                *held = new;
+            }
+            None => {
+                last.insert(source, new);
+            }
+        }
+    }
+    old
+}
+
 /// Puts `records` side by side per source and measures each by `goal`.
 pub fn tally(records: &[RecordOut], goal: &GoalRow) -> (Vec<SourceRow>, Totals) {
     let mut rows: BTreeMap<String, SourceRow> = BTreeMap::new();
     let mut totals = Totals::default();
-    for r in records {
+    let old = outdated(records);
+    for r in records.iter().filter(|r| !old.contains(&r.id)) {
         match r.kind.as_str() {
             kind::RESULT => {
                 let Some(src) = result_source(r) else {
@@ -338,6 +392,14 @@ pub fn tally(records: &[RecordOut], goal: &GoalRow) -> (Vec<SourceRow>, Totals) 
                     &mut row.impressions,
                     num(&m, "impressions").or(num(&m, "reach")),
                 );
+                if row.kind == "post" {
+                    add(&mut row.reach, num(&m, "reach"));
+                    add(
+                        &mut row.engagements,
+                        num(&m, "engagements").or(num(&m, "total_interactions")),
+                    );
+                    add(&mut row.comments, num(&m, "comments"));
+                }
                 add(&mut row.clicks, num(&m, "clicks"));
                 add(&mut row.results, num(&m, "results"));
                 if row.currency.is_none() {
@@ -386,7 +448,15 @@ pub fn tally(records: &[RecordOut], goal: &GoalRow) -> (Vec<SourceRow>, Totals) 
             r
         })
         .collect();
-    out.sort_by(|a, b| b.value.cmp(&a.value).then(a.source.cmp(&b.source)));
+    // Sources that brought as much of the goal (nothing yet, most often) stand by how many
+    // people they reached.
+    let seen = |r: &SourceRow| r.reach.or(r.impressions).unwrap_or(0);
+    out.sort_by(|a, b| {
+        b.value
+            .cmp(&a.value)
+            .then(seen(b).cmp(&seen(a)))
+            .then(a.source.cmp(&b.source))
+    });
     out.truncate(MAX_SOURCES);
     (out, totals)
 }
@@ -437,6 +507,7 @@ async fn compare_in(
     .await?;
     let (mut sources, totals) = tally(&records, &g);
     reported(repos, &records, &mut sources).await?;
+    named_posts(repos, &mut sources).await?;
     let (leader, no_leader) = leader(&sources);
     Ok(CompareOut {
         goal: g.goal,
@@ -467,6 +538,48 @@ pub(crate) async fn named_sources(
     .await?;
     let (rows, _) = tally(&records, &g);
     Ok(rows.iter().filter(|r| r.kind != "unknown").count() as u32)
+}
+
+/// Gives Jeeta's own posts among `rows` what a person knows them by: the first line of their
+/// caption, their page and their day.
+async fn named_posts(repos: &mut dyn TenantRepos, rows: &mut [SourceRow]) -> Result<(), AppError> {
+    let mut posts = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let Some(id) = r
+            .source
+            .strip_prefix("post:")
+            .and_then(|id| Uuid::parse_str(id).ok())
+        else {
+            continue;
+        };
+        if let Some(p) = repos.studio().get_publication(PublicationId(id)).await? {
+            posts.push((i, p));
+        }
+    }
+    if posts.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<_> = posts.iter().map(|(_, p)| p.slot_id).collect();
+    let slots: Vec<_> = repos
+        .studio()
+        .get_slots(&ids)
+        .await?
+        .iter()
+        .map(|s| (s.id, s.revision))
+        .collect();
+    let pieces = repos.studio().get_pieces(&slots).await?;
+    for (i, p) in posts {
+        let row = &mut rows[i];
+        if let Some(piece) = pieces.iter().find(|(_, x)| x.id == p.piece_id) {
+            let line = super::content::posts::first_line(&piece.1.text);
+            if !line.is_empty() {
+                row.label = line;
+            }
+        }
+        row.url = p.url.as_ref().map(ToString::to_string);
+        row.published_at = Some(p.published_at);
+    }
+    Ok(())
 }
 
 /// Marks on each ad's sales whether advertising reported them back to the platform
