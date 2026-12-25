@@ -1,12 +1,14 @@
 # Jeeta public home page
 
-What a visitor who is not signed in sees at `/` (Turkish) and `/en/` (English). Static HTML and CSS: no browser JavaScript, no dependency, no analytics, no request to another host.
+What a visitor who is not signed in sees at `/` (Turkish) and `/en/` (English). All words are in static HTML. One script draws a 3D mug behind the first six sections: it takes shape, the visitor picks its glaze, and scrolling takes it through photo, post, message, order and parcel. No analytics, no request to another host.
 
 ## Files
 
 - `content.tr.mjs`, `content.en.mjs`: every word of the two pages. Edit here.
 - `build.mjs`: the one template. `node site/landing/build.mjs` writes `index.html` and `en/index.html`; commit them with the source. The deploy rebuilds them and refuses if they differ.
-- `assets/landing.css`: the look. It follows the panel (IBM Plex Sans, white on light grey, one blue, amber only for work that waits). Its address carries a hash of its content, because Cloudflare keeps it.
+- `story/`: the 3D part. `mug.mjs` is the mug and its glaze, `scene.mjs` the light, the box and the camera for each section, `main.mjs` reads the scroll and runs the cards. After a change run `node site/landing/bundle.mjs` (three.js and esbuild come from `rust/panel`), then `build.mjs`, and commit `assets/story.js`. The deploy does not bundle; it only sends what is committed.
+- Without JavaScript or WebGL, with reduced motion, or on a phone lying on its side, the page is still: the same words and cards with `poster.webp`. A content security policy that blocks the script has the same effect.
+- `assets/landing.css`: the look. Same type and blue as the panel, amber only for work that waits. The address of the CSS and of the script carries a hash of its content, because Cloudflare keeps it.
 - `preview.mjs`: `node site/landing/preview.mjs`, then http://127.0.0.1:4173/ and http://127.0.0.1:4173/en/. Links to `/login`, `/register` and the legal pages are 404 there; the application serves them.
 - `rust/panel/public/robots.txt` and `sitemap.xml`: served by the panel at the root. When the page's text changes, change `updated` and `updatedISO` in both content files and `lastmod` in the sitemap.
 
@@ -16,7 +18,7 @@ The `Landing pages` step of `.github/workflows/rust.yml` sends `index.html`, `en
 
 ## Pictures
 
-`{inbox,studio,social,sales,results}-{tr,en}[-phone].webp` are the real panel, rendered on 25 December 2026 with the sample data of an invented pottery workshop. Nothing in them is a customer or a measured result, and the page says so above them. `mugs.webp`, `red-mugs.webp` are the same sample's product pictures. `share-{tr,en}.png` is what a shared link shows. `mark-*.png` come from `rust/panel/public/brand/jeeta-mark.png`; the fonts from `rust/panel/public/fonts/` (SIL OFL, license beside them). The line icons are Lucide's (ISC), as in the panel.
+`{inbox,studio,social,sales,results}-{tr,en}[-phone].webp` are the real panel, rendered on 25 December 2026 with the sample data of an invented pottery workshop. Nothing in them is a customer or a measured result, and the page says so above them. The cards in the story use the same invented workshop, and the page labels them as an example. `poster.webp`, `photo.webp` and `parcel.webp` are renders of `story/scene.mjs`. `share-{tr,en}.png` is what a shared link shows. `mark-*.png` come from `rust/panel/public/brand/jeeta-mark.png`; the fonts from `rust/panel/public/fonts/` (SIL OFL, license beside them). The line icons are Lucide's (ISC), as in the panel.
 
 ## What the page may say
 

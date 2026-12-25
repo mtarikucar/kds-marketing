@@ -8,7 +8,7 @@ import en from './content.en.mjs';
 const here = new URL('.', import.meta.url);
 const SITE = 'https://jeetagrowth.com';
 const A = '/landing/assets/';
-const cssVersion = createHash('sha256').update(readFileSync(new URL('assets/landing.css', here))).digest('hex').slice(0, 10);
+const version = file => createHash('sha256').update(readFileSync(new URL(`assets/${file}`, here))).digest('hex').slice(0, 10);
 
 // The panel's own module icons (lucide, ISC license).
 const ICONS = {
@@ -30,6 +30,18 @@ const shot = (k, alt, lang) => {
 const nb = s => s.replace(/e-posta\S*/g, w => `<span class="nb">${w}</span>`);
 
 const list = (title, items) => `<h3>${title}</h3><dl>${items.map(([n, d]) => `<div><dt>${n}</dt><dd>${d}</dd></div>`).join('')}</dl>`;
+
+// {g} and {G} are the glaze the visitor picks; the first one stands until then.
+const glazed = (t, c) => { const g = c.glaze.colors[0][0]; const up = g[0].toLocaleUpperCase(c.lang) + g.slice(1); return t.replace(/\{g\}/g, `<span data-g>${g}</span>`).replace(/\{G\}/g, `<span data-g="up">${up}</span>`); };
+const photo = '<img class="photo" data-photo src="' + A + 'photo.webp" width="480" height="480" alt="" decoding="async">';
+// The cards beside the stage. data-at is how far into the chapter a part appears; without the stage all of it is there.
+const cards = {
+  studio: (k, c) => `${photo}<div class="body"><h3>${glazed(k.head, c)}</h3><p class="by" data-at=".34">${k.by}</p><p data-at=".34">${glazed(k.body, c)}</p></div><div class="foot" data-at=".5"><span class="wait">${k.wait}</span><button type="button" class="ok">${k.button}</button><span class="done">${k.done}</span></div>`,
+  social: (k, c) => `<ol class="week">${k.days.map((d, i) => `<li${i === 5 ? ' class="on"' : ''}><span>${d}</span><b>${k.from + i}</b>${i === 5 ? `<span class="drop" data-at=".22">${photo}</span>` : i === 1 || i === 3 ? '<i></i>' : ''}</li>`).join('')}</ol><div class="line" data-at=".36"><div><h3>${glazed(k.head, c)}</h3><p>${k.when}</p></div><span class="state swap"><span class="wait">${k.wait}</span><span class="done" data-at=".62">${k.done}</span></span></div>`,
+  inbox: (k, c) => `<p class="who"><strong>${k.who}</strong> ${k.via}</p><ol class="chat">${k.items.map(([side, t, at], i) => `<li class="${side}" data-at="${[0.12, 0.36, 0.62][i]}"><p>${glazed(t, c)}</p><small>${at}</small></li>`).join('')}</ol>`,
+  sales: (k, c) => `<div class="body"><h3>${glazed(k.head, c)}</h3><p class="sum"><strong>${k.sum}</strong><span class="paid">${k.paid.map((p, i) => `<span${i ? ` data-at="${i === 1 ? 0.16 : 0.5}"` : ''}>${p}</span>`).join('')}</span></p><p class="bar"><i></i></p></div><ol class="stages">${k.stages.map((x, i) => `<li data-at="${[0.05, 0.22, 0.55, 0.88][i]}">${x}</li>`).join('')}</ol>`,
+  results: (k, c) => `<ol class="trail">${k.trail.map(([a, b], i) => `<li data-at="${0.12 + i * 0.14}"><strong>${glazed(a, c)}</strong><span>${b}</span></li>`).join('')}</ol><p class="line" data-at=".54"><span class="state count">${k.count}</span><span>${k.note}</span></p>`,
+};
 
 const page = c => {
   const url = SITE + c.path;
@@ -69,7 +81,8 @@ const page = c => {
   <link rel="icon" type="image/png" sizes="96x96" href="${A}mark-96.png">
   <link rel="apple-touch-icon" href="${A}mark-180.png">
   <link rel="preload" href="${A}ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="${A}landing.css?v=${cssVersion}">
+  <link rel="stylesheet" href="${A}landing.css?v=${version('landing.css')}">
+  <script type="module" src="${A}story.js?v=${version('story.js')}"></script>
   <script type="application/ld+json">${JSON.stringify(data)}</script>
 </head>
 <body>
@@ -77,39 +90,32 @@ const page = c => {
 <header class="top wrap">
   <a class="brand" href="${c.path}"><img src="${A}mark-96.png" width="32" height="32" alt="">Jeeta</a>
   <nav class="sections" aria-label="${c.navLabel}">${c.nav.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</nav>
-  <nav class="account" aria-label="${c.accountLabel}"><a href="${c.other.path}" lang="${c.other.lang}" hreflang="${c.other.lang}">${c.other.label}</a><a href="/login">${c.login}</a><a class="button small" href="/register">${c.register}</a></nav>
+  <nav class="account" aria-label="${c.accountLabel}"><a href="${c.other.path}" lang="${c.other.lang}" hreflang="${c.other.lang}">${c.other.label}</a><a href="/login">${c.login}</a><a class="button light small" href="/register">${c.register}</a></nav>
 </header>
 <main id="main">
-  <section class="hero wrap">
-    <div class="hero-text">
-      <h1>${c.h1}</h1>
-      <p class="lead">${c.lead}</p>
-      <p>${c.lead2}</p>
-      <p class="actions"><a class="button" href="/register">${c.registerLong}</a><a href="#${c.nav[0][0]}">${c.see}</a></p>
-    </div>
-    <figure class="loop">
-      <figcaption>${c.loopCaption}</figcaption>
-      <ol>
-${c.loop.map(([k, href, name, text, state, image]) => `        <li class="n-${k}"><a href="#${href}"><span class="name">${icon(k)}${name}</span>${image ? `<img src="${A}${image[0]}.webp" width="480" height="240" alt="${image[1]}">` : ''}<span class="what">${text}</span><span class="state${state[1] ? ' waits' : ''}">${state[0]}</span></a></li>`).join('\n')}
-      </ol>
-      <svg class="track" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><rect x="17.4" y="25" width="65.2" height="50"/><rect class="run" x="17.4" y="25" width="65.2" height="50" pathLength="100"/></svg>
-      <p class="back">${c.loopBack}</p>
-    </figure>
-  </section>
-
-  <div class="path" id="${c.nav[0][0]}">
-    <p class="wrap sample">${c.sample}</p>
-${c.steps.map(s => `    <section class="step wrap" id="${s.id}">
-      <div class="step-text">
-        <h2>${nb(s.title)}</h2>
-        ${s.text.map(p => `<p>${p}</p>`).join('\n        ')}
+  <div class="story" data-label="${c.label.join('|')}">
+    <div class="ground" aria-hidden="true"><div class="stage"><img class="poster" src="${A}poster.webp" width="1000" height="777" alt=""><canvas></canvas><div class="finder"></div><div class="flash"></div></div></div>
+    <section class="chapter hero"><div class="pin wrap">
+      <div class="say">
+        <h1>${c.h1}</h1>
+        <p class="lead">${c.lead}</p>
+        <p class="actions"><a class="button light" href="/register">${c.registerLong}</a><a href="#${c.nav[0][0]}">${c.see}</a></p>
       </div>
-${s.shots.map(([k, alt, cap]) => `      <figure class="shot">
-        ${shot(k, alt, c.lang)}
-        <figcaption>${icon(k)}<span>${cap}</span></figcaption>
-      </figure>`).join('\n')}
-    </section>`).join('\n')}
+      <fieldset class="glaze"><legend>${c.glaze.ask}</legend>${c.glaze.colors.map(([n, hex], i) => `<label><input type="radio" name="glaze" value="${n}" data-hex="${hex}"${i ? '' : ' checked'}><i style="background:${hex}"></i><span>${n}</span></label>`).join('')}</fieldset>
+    </div></section>
+${c.story.map(s => `    <section class="chapter" id="${s.id}"><div class="pin wrap">
+      <div class="say"><h2>${nb(s.title)}</h2><p>${s.text}</p></div>
+      <div class="card c-${s.kind}"><p class="module">${icon(s.kind)}${s.card.name}</p>${cards[s.kind](s.card, c)}</div>
+    </div></section>`).join('\n')}
+    <p class="sample wrap">${c.sample}</p>
   </div>
+
+  <section class="screens">
+    <div class="wrap head"><div><h2>${c.screensTitle}</h2><p>${c.screensText}</p></div><p class="turn"><button type="button" aria-label="${c.prev}">←</button><button type="button" aria-label="${c.next}">→</button></p></div>
+    <div class="reel" tabindex="0" role="group" aria-label="${c.screensTitle}">
+${c.screens.map(([k, name, text, alt]) => `      <figure>${shot(k, alt, c.lang)}<figcaption><h3>${icon(k)}${name}</h3><p>${text}</p></figcaption></figure>`).join('\n')}
+    </div>
+  </section>
 
   <section class="agent" id="${c.agent.id}">
     <div class="wrap agent-in">
@@ -117,13 +123,13 @@ ${s.shots.map(([k, alt, cap]) => `      <figure class="shot">
         <h2>${c.agent.title}</h2>
         ${c.agent.text.map(p => `<p>${p}</p>`).join('\n        ')}
       </div>
-      <table>
-        <caption>${c.agent.caption}</caption>
-        <thead><tr>${c.agent.head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
-        <tbody>
-${c.agent.rows.map(([a, b]) => `          <tr><th scope="row">${nb(a)}</th><td>${b}</td></tr>`).join('\n')}
-        </tbody>
-      </table>
+      <div class="rules">
+        <h3>${c.agent.caption}</h3>
+        <ul>
+${c.agent.rows.map(([name, mode, asks, free]) => `          <li><strong>${name}</strong><span class="says">${asks}</span>${mode === 2 ? `<span class="always">${c.agent.always}</span>` : `<label class="switch"><input type="checkbox" role="switch" checked data-asks="${asks}" data-free="${free}" data-start="${mode}"><i></i>${c.agent.ask}</label>`}</li>`).join('\n')}
+        </ul>
+        <p>${c.agent.note}</p>
+      </div>
     </div>
   </section>
 
@@ -150,6 +156,7 @@ ${c.faq.map(([q, a]) => `      <article><h3>${q}</h3><p>${a}</p></article>`).joi
   </section>
 
   <section class="start">
+    <img src="${A}parcel.webp" width="1101" height="860" alt="" loading="lazy" decoding="async">
     <div class="wrap">
       <h2>${c.startTitle}</h2>
       <ol>${c.start.map(([b, t]) => `<li><strong>${b}</strong> ${t}</li>`).join('')}</ol>

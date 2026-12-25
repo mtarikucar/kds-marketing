@@ -256,7 +256,7 @@ case "${args[0]:-}" in
     listing=$(tar -tvf "$stage/landing.tar") || die "not a complete tar archive" 65
     ! grep -qv '^-' <<<"$listing" || die "archive holds something other than plain files" 65
     names=$(tar -tf "$stage/landing.tar")
-    ! grep -qvE '^(index\.html|en/index\.html|assets/[A-Za-z0-9][A-Za-z0-9._-]*\.(css|webp|png|woff2|txt))$' <<<"$names" || die "archive holds a file the landing page does not use" 65
+    ! grep -qvE '^(index\.html|en/index\.html|assets/[A-Za-z0-9][A-Za-z0-9._-]*\.(css|js|webp|png|woff2|txt))$' <<<"$names" || die "archive holds a file the landing page does not use" 65
     mkdir "$stage/new"
     tar -xf "$stage/landing.tar" -C "$stage/new" --no-same-owner --no-same-permissions
     for page in index.html en/index.html; do
