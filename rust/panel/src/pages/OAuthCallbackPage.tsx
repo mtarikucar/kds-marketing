@@ -24,6 +24,7 @@ import {
 import { kindLabel } from '@/lib/capabilities';
 import { callbackErrorMessage, oauthProviderErrorMessage } from '@/lib/errors';
 import { forgetFlow, rememberedFlow, restartPath, type RememberedFlow } from '@/lib/oauthFlow';
+import { modulePath, useModules } from '@/lib/modules';
 import { invalidateCapabilities } from './capabilities/queries';
 import { accountsList } from '@/api/social';
 import { SOCIAL_KINDS, StopList } from './social/Stops';
@@ -33,10 +34,20 @@ import { SOCIAL_KINDS, StopList } from './social/Stops';
  * each account just connected, and what every post there will meet, said now, each with its one
  * action, before the person moves on.
  */
-function ConnectedChecks({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+function ConnectedChecks({ ids, goesOn, onDone }: {
+  ids: string[];
+  /** Something waits for the person: with nothing to say here they go on at once. */
+  goesOn: boolean;
+  onDone: () => void;
+}) {
   const { t } = useTranslation();
   const accounts = useQuery({ queryKey: ['oauth-connected', ...ids], queryFn: accountsList, retry: false });
   const connected = (accounts.data ?? []).filter((a) => ids.includes(a.capability_id) && (a.stops?.length ?? 0) > 0);
+  const nothing = goesOn && !accounts.isPending && connected.length === 0;
+  const leave = useRef(onDone);
+  leave.current = onDone;
+  useEffect(() => { if (nothing) leave.current(); }, [nothing]);
+  if (nothing) return null;
   return (
     <Card className="w-full max-w-3xl">
       <CardHeader>
@@ -235,6 +246,9 @@ export function OAuthCallbackPage() {
   }));
   // The flow this tab started, if it is the one coming back: its capability, if bound to one.
   const [flow] = useState(() => rememberedFlow());
+  // Where the person was when they left to sign in: the page itself, or the module's own.
+  const forModule = useModules().data?.modules.find((m) => m.installed && m.blueprint.id === flow?.module);
+  const back = flow?.back ?? (forModule ? modulePath(forModule) : null);
   const [completion, setCompletion] = useState<Completion>({ kind: 'waiting' });
   const pending = completion.kind === 'done' ? completion.out : null;
   const [selected, setSelected] = useState<string[]>([]);
@@ -273,6 +287,7 @@ export function OAuthCallbackPage() {
         .filter((c) => (SOCIAL_KINDS as readonly string[]).includes(c.capability.kind_key))
         .map((c) => c.capability.id);
       if (posting.length) setSocial(posting);
+      else if (back) navigate(back);
       else if (connected.length === 1) navigate(`/capabilities?open=${encodeURIComponent(connected[0].capability.id)}`);
       else navigate('/capabilities');
     },
@@ -292,7 +307,7 @@ export function OAuthCallbackPage() {
 
   let body;
   if (social) {
-    body = <ConnectedChecks ids={social} onDone={() => navigate('/capabilities')} />;
+    body = <ConnectedChecks ids={social} goesOn={!!back} onDone={() => navigate(back ?? '/capabilities')} />;
   } else if (!known) {
     body = <Failed message={t('oauthCallback.unknownCallback')} flow={flow} />;
   } else if (answer.error !== null) {

@@ -50,6 +50,11 @@ const TR = {
       titles: { goal: 'Başarıyı neyle ölçersin?', add: 'Son sonucun neydi?' },
       result: 'İlk kaynağın listede',
     },
+    social: {
+      steps: { connect: 'Hesap bağla', compose: 'Dosya ve metin', day: 'Gün seç' },
+      titles: { connect: 'Nerede paylaşacaksın?', compose: 'Ne paylaşacaksın?', day: 'Paylaşım zamanı' },
+      result: 'Paylaşımın yayında',
+    },
   } as Record<string, PathWords>,
   about: { label: 'Kendini anlat', hint: 'Ankara’da el yapımı seramik kupa yapıyorum. Siparişle çalışıyorum, bir haftada teslim ediyorum.' },
   products: { name: 'Ne', price: 'Fiyat', add: 'Bir tane daha', nameHint: 'El yapımı kupa', priceHint: '450 TL', remove: 'Sil' },
@@ -80,6 +85,11 @@ const TR = {
   results: {
     revenue: 'Kazandığım para', sales: 'Satış sayısı', leads: 'Form dolduranlar', conversations: 'Bana yazanlar',
   },
+  social: {
+    account: 'Hesap', noFormat: 'Bu hesap bu dosyayı kabul etmiyor. Başka bir dosya seç.', now: 'Şimdi paylaş', nowSub: 'Bir dakika içinde çıkar', later: 'Gün ve saat seç', laterSub: 'O zaman kendiliğinden çıkar',
+    when: 'Gün ve saat', plan: 'Planla', see: 'Paylaşımı aç', again: 'Yeniden hazırla',
+  },
+  connectTitle: '{{module}} için bir hesap bağla',
   start: {
     title: 'Ne yapmak istiyorsun?',
     inbox: 'Mesajlara tek yerden cevap ver', social: 'Paylaşım planla', prospects: 'Yeni müşteri bul', sales: 'Siparişleri takip et',
@@ -128,6 +138,11 @@ const EN: typeof TR = {
       titles: { goal: 'What do you measure success by?', add: 'What was your latest result?' },
       result: 'Your first source is listed',
     },
+    social: {
+      steps: { connect: 'Connect an account', compose: 'File and text', day: 'Pick a day' },
+      titles: { connect: 'Where will you post?', compose: 'What will you post?', day: 'When it goes out' },
+      result: 'Your post is out',
+    },
   },
   about: { label: 'About you', hint: 'I make ceramic mugs by hand in Ankara. I work to order and deliver in a week.' },
   products: { name: 'What', price: 'Price', add: 'One more', nameHint: 'Handmade mug', priceHint: '450 TL', remove: 'Remove' },
@@ -156,6 +171,11 @@ const EN: typeof TR = {
   },
   sales: { all: 'All of it', half: 'Half', amount: 'Paid', save: 'Record the payment' },
   results: { revenue: 'Money earned', sales: 'Number of sales', leads: 'Forms filled in', conversations: 'People who wrote' },
+  social: {
+    account: 'Account', noFormat: 'This account does not take this file. Pick another one.', now: 'Post it now', nowSub: 'Out within a minute', later: 'Pick a day and time', laterSub: 'It goes out by itself then',
+    when: 'Day and time', plan: 'Plan it', see: 'Open the post', again: 'Make it again',
+  },
+  connectTitle: 'Connect an account for {{module}}',
   start: {
     title: 'What do you want to do?',
     inbox: 'Answer messages in one place', social: 'Plan posts', prospects: 'Find new customers', sales: 'Follow orders',

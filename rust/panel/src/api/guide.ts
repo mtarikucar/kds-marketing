@@ -6,6 +6,8 @@ import { request, seg } from './client';
 export interface GuideStep { key: string; done: boolean }
 export interface ModuleGuide {
   module: string;
+  /** The account it works through, as a requirement line; absent for a module that needs none. */
+  account?: string;
   steps: GuideStep[];
   /** The step to take now; `null` once the first steps are over. */
   next: string | null;

@@ -859,6 +859,12 @@ pub struct GuideFacts {
     /// Sources the results module lists. Not a table's count: `usecases::guide` fills it from what
     /// arrived at the module.
     pub results: u32,
+    /// Whether the account the module asked about works through is connected, 1 or 0. Filled by
+    /// `usecases::guide`: a table's count does not tell it.
+    pub account: u32,
+    /// Posts given a time, and those that went out.
+    pub posts_planned: u32,
+    pub posts_published: u32,
 }
 
 impl GuideFacts {

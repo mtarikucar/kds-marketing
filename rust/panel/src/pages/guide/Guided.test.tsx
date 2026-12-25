@@ -110,3 +110,27 @@ describe('an empty workspace’s home', () => {
     expect(screen.queryByRole('heading', { name: 'Ne yapmak istiyorsun?' })).not.toBeInTheDocument();
   });
 });
+
+describe('a module that works through an account', () => {
+  const guideOf = (module: string, account: string, keys: string[], done: number): GuideOut => ({
+    modules: [{ module, account, closed: false, yours: true, steps: keys.map((key, i) => ({ key, done: i < done })), next: keys[done] ?? null }],
+  });
+  const installed = (id: string, missing: string[]): ModulesOut => {
+    const inbox = coreModules.modules.find((m) => m.blueprint.id === 'inbox')!;
+    return {
+      ...coreModules,
+      modules: [...coreModules.modules.filter((m) => m.blueprint.id !== id), { ...inbox, installed: true, blueprint: { ...inbox.blueprint, id, name: id, requirements: missing } }],
+      availability: { [id]: { ready: missing.length === 0, missing } },
+    };
+  };
+
+  it('asks for the account on its own page, offers no way around it, and moves on once it is there', async () => {
+    const answers = at(guideOf('social', 'social_account', ['connect', 'compose', 'day'], 0), { 'GET /api/workspace/modules': installed('social', ['social_account']), 'GET /api/capabilities': [] });
+    mockFetch(answers);
+    renderAt('/social');
+    expect(await screen.findByRole('heading', { name: 'Nerede paylaşacaksın?' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Instagram/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Modülü aç' })).not.toBeInTheDocument();
+  });
+});

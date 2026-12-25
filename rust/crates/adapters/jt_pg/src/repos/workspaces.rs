@@ -231,6 +231,8 @@ impl WorkspaceRepo for PgTenantRepos {
             ("orders", "sales_orders t where true"),
             ("orders_paid", "sales_orders t where t.paid_minor > 0"),
             ("results_goal", "results_settings t where true"),
+            ("posts_planned", "studio_posts t where t.retired_at is null"),
+            ("posts_published", "studio_publications t where true"),
         ];
         let columns: Vec<String> = COUNTS
             .iter()

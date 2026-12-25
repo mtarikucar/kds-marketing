@@ -1,12 +1,17 @@
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Layers, Lock } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Layers, Plug } from 'lucide-react';
+import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import { Button, EmptyState } from '@/components/ui';
 import { moduleMissing, modulePath, useModules } from '@/lib/modules';
+import { requirementLabel } from '@/lib/requirements';
+import { can } from '@/lib/roles';
+import { ConnectStep } from '@/pages/guide/ConnectStep';
 import { Guided } from '@/pages/guide/Guided';
-import { connectForModule, requirementLabel } from '@/lib/requirements';
+import { fill, useGuideWords } from '@/pages/guide/words';
 
 /**
  * Navigation availability: the module must be installed and its capability requirements met
@@ -23,8 +28,8 @@ export function ModuleGate({ moduleId, instead, children }: {
   children: ReactNode;
 }) {
   const query = useModules();
-  const { search, hash } = useLocation();
-  const { t, i18n } = useTranslation();
+  const { pathname, search, hash } = useLocation();
+  const { i18n } = useTranslation();
   const tr = i18n.language.startsWith('tr');
   if (!query.data) return <QueryState query={query} />;
   // Several ids: the page opens when any of them is installed and ready (their requirements are
@@ -33,7 +38,9 @@ export function ModuleGate({ moduleId, instead, children }: {
   const ids = Array.isArray(moduleId) ? moduleId : [moduleId];
   const installed = ids.map(id => query.data.modules.find(m => m.blueprint.id === id)).filter((m): m is NonNullable<typeof m> => !!m?.installed);
   const ready = installed.find(m => moduleMissing(query.data, m.blueprint.id).length === 0);
-  const module = ready ?? installed[0] ?? query.data.modules.find(m => m.blueprint.id === ids[0]);
+  // The page's own module is asked for its account first, though another could open the page.
+  const own = !search && !hash ? installed.find(m => m.blueprint.id === ids[0] && modulePath(m) === pathname) : undefined;
+  const module = own ?? ready ?? installed[0] ?? query.data.modules.find(m => m.blueprint.id === ids[0]);
   const gateId = module?.blueprint.id ?? ids[0];
   const other = !module?.installed && (search || hash)
     ? instead?.map(id => query.data.modules.find(m => m.blueprint.id === id)).find(m => m?.installed)
@@ -48,22 +55,27 @@ export function ModuleGate({ moduleId, instead, children }: {
   />;
   const missing = moduleMissing(query.data, gateId);
   // Aramalar opens on its own line setup, which is how its missing line gets there.
-  if (missing.length && gateId !== 'calls') {
-    const or = tr ? 'veya' : 'or';
-    return <EmptyState
-      headingLevel="h1"
-      icon={<Lock className="h-8 w-8" />}
-      title={tr ? `${module.blueprint.name} için bir hesap bağla` : `Connect an account for ${module.blueprint.name}`}
-      description={<span className="flex flex-col gap-2">
-        <span className="flex flex-col gap-1" data-testid="module-missing">
-          {missing.map(line => <span key={line} className="font-medium text-foreground">{requirementLabel(t, line, or)}</span>)}
-        </span>
-      </span>}
-      action={<div className="flex flex-wrap justify-center gap-2">
-        <Button asChild><Link to={connectForModule(gateId)}>{tr ? 'Hesap bağla' : 'Connect an account'}</Link></Button>
-        <Button asChild variant="outline"><Link to="/capabilities">{tr ? 'Bağlantılar' : 'Connections'}</Link></Button>
-      </div>}
-    />;
+  const shut = missing.length > 0 && gateId !== 'calls';
+  return <Guided moduleId={gateId}>{shut ? <ConnectFirst name={module.blueprint.name} missing={missing} /> : children}</Guided>;
+}
+
+/**
+ * A module without the account it works through, for whoever is past its first steps: the accounts
+ * it takes, connected right here. A member who may not connect one reads what is needed.
+ */
+function ConnectFirst({ name, missing }: { name: string; missing: string[] }) {
+  const { t, i18n } = useTranslation();
+  const copy = useGuideWords();
+  const client = useQueryClient();
+  const title = fill(copy.connectTitle, { module: name });
+  if (!can(useSession().data, 'capabilities.manage')) {
+    return <EmptyState headingLevel="h1" icon={<Plug className="h-8 w-8" />} title={title}
+      description={<span data-testid="module-missing">{missing.map((line) => requirementLabel(t, line, i18n.language.startsWith('tr') ? 'veya' : 'or')).join(' · ')}</span>} />;
   }
-  return <Guided moduleId={gateId}>{children}</Guided>;
+  return (
+    <section aria-label={title} className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 max-md:pt-14" data-testid="module-missing">
+      <h1 className="text-h2">{title}</h1>
+      <ConnectStep account={missing.length === 1 ? missing[0] : missing.join('|')} done={() => client.invalidateQueries()} />
+    </section>
+  );
 }

@@ -7,8 +7,9 @@ import { useSession } from '@/auth/useSession';
 import { SetupSteps } from '@/components/setup/SetupSteps';
 import { Button, PageFrameContext, Skeleton } from '@/components/ui';
 import { guideKey, guideOf, onTheWay, useGuide } from '@/lib/guide';
-import { modulePath, useModules } from '@/lib/modules';
+import { moduleMissing, modulePath, useModules } from '@/lib/modules';
 import { currentMembership } from '@/lib/roles';
+import { ConnectStep } from './ConnectStep';
 import { ContentResult, ContentStep } from './ContentPath';
 import { useGuideDraft } from './draft';
 import { IdeasResult, IdeasStep } from './IdeasPath';
@@ -17,6 +18,7 @@ import type { StepProps } from './parts';
 import { ProspectsResult, ProspectsStep } from './ProspectsPath';
 import { ResultsResult, ResultsStep } from './ResultsPath';
 import { SalesResult, SalesStep } from './SalesPath';
+import { SocialResult, SocialStep } from './SocialPath';
 import { StrategyResult, StrategyStep } from './StrategyPath';
 import { fill, useGuideWords } from './words';
 
@@ -34,6 +36,7 @@ const PATHS: Record<string, PathDef> = {
   prospects: { Step: ProspectsStep, Result: ProspectsResult },
   sales: { Step: SalesStep, Result: SalesResult },
   results: { Step: ResultsStep, Result: ResultsResult },
+  social: { Step: SocialStep, Result: SocialResult },
 };
 
 /**
@@ -65,7 +68,8 @@ export function Guided({ moduleId, skip = false, children }: { moduleId: string;
   if (!mine || !asked || !(walking ?? starts)) return <>{children}</>;
   const walk = <Walk key={moduleId} guide={mine} name={module!.blueprint.name} onOpen={() => setDecided({ module: moduleId, walking: false })} />;
   // A module whose own page fills the area edge to edge has no margins to stand in.
-  return framed ? walk : <div className="p-4">{walk}</div>;
+  // On a phone the menu button floats over the top corner.
+  return <div className={framed ? 'max-md:pt-10' : 'p-4 max-md:pt-14'}>{walk}</div>;
 }
 
 function Walk({ guide, name, onOpen }: { guide: ModuleGuide; name: string; onOpen: () => void }) {
@@ -74,6 +78,7 @@ function Walk({ guide, name, onOpen }: { guide: ModuleGuide; name: string; onOpe
   const { Step, Result } = PATHS[guide.module];
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
+  const modules = useModules();
   const draft = useGuideDraft(guide.module);
   const { clear } = draft;
   const finished = guide.next === null;
@@ -99,13 +104,16 @@ function Walk({ guide, name, onOpen }: { guide: ModuleGuide; name: string; onOpe
     );
   }
   const step = guide.steps[at].key;
+  // Without its account the module opens on nothing: there is no way around that step.
+  const shut = step === 'connect' && moduleMissing(modules.data, guide.module).length > 0;
+  const done = () => client.invalidateQueries();
   return (
     <SetupSteps
       label={fill(copy.steps, { module: name })} steps={steps} current={at} title={words.titles[step]}
       onBack={here > known ? () => draft.goTo(guide.steps[at - 1]?.key) : undefined}
-      aside={<Button variant="ghost" size="sm" loading={leave.isPending} onClick={() => leave.mutate()}>{copy.open}</Button>}
+      aside={!shut && <Button variant="ghost" size="sm" loading={leave.isPending} onClick={() => leave.mutate()}>{copy.open}</Button>}
     >
-      <Step key={step} step={step} draft={draft} done={() => client.invalidateQueries()} />
+      {step === 'connect' ? <ConnectStep account={guide.account ?? ''} done={done} /> : <Step key={step} step={step} draft={draft} account={guide.account} done={done} />}
     </SetupSteps>
   );
 }

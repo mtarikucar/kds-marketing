@@ -715,7 +715,7 @@ pub async fn installed(repos: &mut dyn TenantRepos, id: &str) -> Result<bool, Ap
     installed_in(repos.workspace().module_registry().await?.as_ref(), id)
 }
 /// The workspace's capabilities as (kind key, stored status), what requirements are judged by.
-async fn capability_states(
+pub(crate) async fn capability_states(
     repos: &mut dyn TenantRepos,
 ) -> Result<Vec<(String, StoredStatus)>, AppError> {
     Ok(repos

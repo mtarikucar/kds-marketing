@@ -27,8 +27,7 @@ describe('modular agent center', () => {
     const calls = mockFetch(answers({ 'GET /api/workspace/modules': locked }));
     renderAt('/inbox');
     expect(await screen.findByRole('heading', { name: 'Gelen kutusu için bir hesap bağla', level: 1 })).toBeInTheDocument();
-    expect(screen.getByTestId('module-missing')).toHaveTextContent('Mesajlaşma');
-    expect(screen.getByRole('link', { name: 'Hesap bağla' })).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
+    expect(await within(screen.getByTestId('module-missing')).findByRole('button', { name: /WhatsApp/ })).toBeInTheDocument();
     expect(screen.getAllByLabelText('Kilitli: gerekli yetenek bağlı değil').length).toBeGreaterThan(0);
     expect(calls.some(call => call.path.startsWith('/api/inbox/'))).toBe(false);
   });

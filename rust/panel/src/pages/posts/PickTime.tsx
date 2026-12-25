@@ -16,7 +16,7 @@ import { whenWords } from './words';
 /** The posting engine's refusal codes a person can read; any other shows as the server says it. */
 const REFUSALS = [
   'lead_too_short', 'beyond_horizon', 'quiet_hours', 'cap_per_day', 'spacing', 'format_unsupported', 'media_count', 'media_type',
-  'version_already_scheduled', 'area_redo_open', 'version_made_for_another_account', 'account_paused',
+  'version_already_scheduled', 'area_redo_open', 'version_made_for_another_account', 'account_paused', 'channel_unavailable',
 ] as const;
 
 /** Why the server refused a time: the first refused post's reason, in words when it is known. */

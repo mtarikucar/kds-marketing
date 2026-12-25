@@ -421,7 +421,8 @@
       "area_redo_open": "a change was asked for in the content",
       "too_many_hashtags": "this account takes at most 5 hashtags",
       "version_made_for_another_account": "the post was made for another account",
-      "account_paused": "posting is stopped on the account"
+      "account_paused": "posting is stopped on the account",
+      "channel_unavailable": "the account is not connected right now"
     },
     "rules": {
       "limits": "Daily limits",
