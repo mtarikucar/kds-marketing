@@ -43,4 +43,24 @@ describe('Results sources', () => {
     await userEvent.click(within(region).getByRole('radio', { name: 'Ciro' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/results/goal')).toBe(true));
   });
+
+  it('shows_posts_by_what_they_reached_with_their_own_words', async () => {
+    const post = (id: string, label: string, reach: number) => ({
+      source: `post:${id}`, kind: 'post' as const, label, measured_by: ['social'], reach, engagements: 8, comments: 1,
+      url: `https://example.com/${id}`, published_at: '2026-12-02T09:00:00Z', sales: 0, revenue_minor: 0, sample: 0, enough: false, value: 0,
+    });
+    mockFetch({
+      'GET /api/auth/me': active,
+      ...resultsRoutes,
+      'GET /api/results/goal': goal,
+      'GET /api/results/compare': { ...compare, leader: null, sources: [post('a', 'O figür kimin olsun?', 150), post('b', 'Yeni gelenler', 57)] },
+    });
+    renderAt('/results');
+    const region = await screen.findByRole('region', { name: 'Kaynaklar' }, LOADED);
+    const link = await within(region).findByRole('link', { name: 'O figür kimin olsun?' });
+    expect(link.getAttribute('href')).toBe('https://example.com/a');
+    expect(within(region).getByText('150')).toBeTruthy();
+    expect(within(region).getByRole('columnheader', { name: 'Erişim' })).toBeTruthy();
+    expect(within(region).queryByRole('columnheader', { name: 'Harcama' })).toBeNull();
+  });
 });

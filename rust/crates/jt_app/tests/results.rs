@@ -105,6 +105,47 @@ fn sales_are_put_beside_the_ad_that_brought_them() {
 }
 
 #[test]
+fn a_post_counts_once_by_its_last_measurement() {
+    let measured = |post: &str, window: &str, reach: i64, comments: i64| {
+        record(
+            flow::kind::RESULT,
+            "Sonuç: instagram",
+            json!({"publication_id": post, "window": window,
+                "metrics": {"reach": reach, "impressions": reach, "engagements": reach / 10,
+                    "comments": comments}}),
+        )
+    };
+    // Newest first, as the records are read; a post's counts are whole each time.
+    let records = vec![
+        measured("a", "days7", 148, 2),
+        measured("b", "hours24", 200, 0),
+        measured("a", "hours72", 140, 1),
+        measured("a", "hours24", 132, 1),
+    ];
+    let (rows, _) = results::tally(&records, &goal("sales", 3));
+    let read: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.source.as_str(),
+                r.reach,
+                r.impressions,
+                r.engagements,
+                r.comments,
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("post:b", Some(200), Some(200), Some(20), Some(0)),
+            ("post:a", Some(148), Some(148), Some(14), Some(2)),
+        ],
+        "none is summed over its windows, and the most seen stands first"
+    );
+}
+
+#[test]
 fn a_leader_is_named_only_among_sources_with_enough_results() {
     let mut records = vec![ad_day("A", 10_000, 30), ad_day("B", 10_000, 5)];
     let (rows, _) = results::tally(&records, &goal("conversations", 20));
