@@ -196,11 +196,17 @@ pub(crate) fn authorize_url(
             Ok(url)
         }
         OAuthApp::Instagram(instagram) => {
+            // The iPhone app claims every instagram.com address but those its association file
+            // (`/apple-app-site-association`) excludes: `/oauth/authorize/*`, with the slash, and
+            // any address with the fragment `weblink`. Browsers carry the fragment along the
+            // sign-in's redirects, whose `/consent/` the app would claim too ("the profile you're
+            // looking for doesn't exist").
             let mut url = join(
                 &connector.bases().instagram_dialog,
-                &["oauth", "authorize"],
+                &["oauth", "authorize", ""],
                 &[],
             );
+            url.set_fragment(Some("weblink"));
             url.query_pairs_mut()
                 .append_pair("client_id", &instagram.app_id)
                 .append_pair("redirect_uri", redirect.as_str())
