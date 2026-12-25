@@ -212,7 +212,9 @@ async fn authorize_urls_carry_scopes_or_config_id() {
         )
         .unwrap();
     assert_eq!(ig.host_str(), Some("www.instagram.com"));
-    assert_eq!(ig.path(), "/oauth/authorize");
+    // Kept in the phone's browser, out of the Instagram app, redirects included.
+    assert_eq!(ig.path(), "/oauth/authorize/");
+    assert_eq!(ig.fragment(), Some("weblink"));
     assert_eq!(
         pairs(&ig),
         vec![
@@ -4472,7 +4474,7 @@ async fn instagram_authorize_appends_the_message_scope_when_its_flag_is_on() {
     assert_eq!(
         url(instagram_app()).as_str(),
         format!(
-            "https://www.instagram.com/oauth/authorize?client_id={INSTAGRAM_APP_ID}&redirect_uri={}&response_type=code&scope={}&state=state-1",
+            "https://www.instagram.com/oauth/authorize/?client_id={INSTAGRAM_APP_ID}&redirect_uri={}&response_type=code&scope={}&state=state-1#weblink",
             url::form_urlencoded::byte_serialize(redirect().as_str().as_bytes())
                 .collect::<String>(),
             url::form_urlencoded::byte_serialize(INSTAGRAM_SCOPES.join(",").as_bytes())
