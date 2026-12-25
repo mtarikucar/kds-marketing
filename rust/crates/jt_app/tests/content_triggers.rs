@@ -12,7 +12,7 @@ use jt_app::{
         production_projects::*,
     },
     usecases::{
-        modules,
+        ideas, modules,
         studio::{library, planner, work as studio_work},
         work::{self, WorkKind},
     },
@@ -407,4 +407,169 @@ async fn a_mixed_batch_asks_for_its_new_images_and_an_archived_content_keeps_its
     // The request lists what it asked for: nothing more is asked later.
     plan(&w, minutes(300)).await;
     assert_eq!(opened(&w, AreaTrigger::Olay).len(), 1);
+}
+
+async fn planned(w: &World, v: serde_json::Value) -> Idea {
+    ideas::propose(&w.d, &w.ctx, serde_json::from_value(v).unwrap())
+        .await
+        .unwrap()
+        .idea
+}
+
+fn stored(w: &World, id: IdeaId) -> Idea {
+    w.uow
+        .snapshot()
+        .ideas
+        .into_iter()
+        .map(|(_, i)| i)
+        .find(|i| i.id == id)
+        .unwrap()
+}
+
+/// The çekim listesi's request of idea `id`.
+fn shoot_of(w: &World, id: IdeaId) -> ShootRequest {
+    w.uow
+        .snapshot()
+        .materials
+        .shoot_requests
+        .into_iter()
+        .find(|q| q.reason == ShootReason::Idea { idea_id: id })
+        .unwrap()
+}
+
+/// The plan (26 December 2026): an idea with a day and a shoot asks the owner for it, the file
+/// they upload is the idea's, and five days before its day its production opens by itself, once,
+/// with that file and that day. No other trigger takes the file meanwhile.
+#[tokio::test]
+async fn a_planned_idea_asks_for_its_shoot_and_is_made_for_its_day() {
+    let w = content_world().await;
+    let today = istanbul_day(FIXED_NOW);
+    let day = today + Duration::days(10);
+    let idea = planned(
+        &w,
+        json!({"title":"Boyama videosu","angle":"Fırça darbeleri","format":"feed_post",
+            "day":day.to_string(),"shoot":"Boyama yaparken 10 saniye, yandan"}),
+    )
+    .await;
+    let q = shoot_of(&w, idea.id);
+    assert_eq!(q.status, ShootStatus::Open);
+    assert_eq!(q.text, "Boyama yaparken 10 saniye, yandan");
+    assert!(q.week_start <= day && day < q.week_start + Duration::days(7));
+
+    // The owner's file: the request is done and the idea is made from it.
+    let o = workshop(&w).await;
+    let m = material(&w, &o, minutes(0)).await;
+    jt_app::usecases::content::compose::files_add(
+        &w.d,
+        &w.ctx,
+        serde_json::from_value(json!({"request_key":"cekim-1",
+            "target":{"kind":"need","shoot_request_id":q.id},"file_ids":[m.file_id]}))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(shoot_of(&w, idea.id).status, ShootStatus::Done);
+    assert_eq!(stored(&w, idea.id).material_ids, [m.id]);
+
+    // Too early, and the olay trigger leaves the file to the plan.
+    plan(&w, minutes(60)).await;
+    assert!(opened(&w, AreaTrigger::Plan).is_empty());
+    assert!(opened(&w, AreaTrigger::Olay).is_empty());
+
+    plan(&w, FIXED_NOW + Duration::days(5)).await;
+    plan(&w, FIXED_NOW + Duration::days(6)).await;
+    let areas = opened(&w, AreaTrigger::Plan);
+    assert_eq!(areas.len(), 1);
+    assert_eq!(sources(&areas[0]), [m.id]);
+    assert_eq!(areas[0].hints.publish_day, Some(day));
+    assert_eq!(areas[0].hints.formats, [PostFormat::FeedPost]);
+    assert_eq!(areas[0].brief, "Boyama videosu: Fırça darbeleri");
+    let made = stored(&w, idea.id);
+    assert_eq!(made.status, IdeaStatus::InProduction);
+    assert_eq!(made.area_id, Some(areas[0].id));
+
+    // In production only its day moves, and the production is told.
+    let later = (day + Duration::days(2)).to_string();
+    ideas::plan(
+        &w.d,
+        &w.ctx,
+        serde_json::from_value(json!({"idea_id":idea.id,"day":later})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        opened(&w, AreaTrigger::Plan)[0].hints.publish_day,
+        Some(day + Duration::days(2))
+    );
+    let e = ideas::plan(
+        &w.d,
+        &w.ctx,
+        serde_json::from_value(json!({"idea_id":idea.id,"material_ids":[]})).unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "status_change_not_allowed");
+}
+
+#[tokio::test]
+async fn a_plan_without_its_shoot_makes_nothing_and_a_shoot_nobody_will_do_frees_the_day() {
+    let w = content_world().await;
+    let today = istanbul_day(FIXED_NOW);
+    let idea = planned(
+        &w,
+        json!({"title":"Atölyeden kareler","day":(today + Duration::days(2)).to_string(),
+            "shoot":"Atölyeden 3 kare"}),
+    )
+    .await;
+    plan(&w, minutes(0)).await;
+    assert!(opened(&w, AreaTrigger::Plan).is_empty());
+    // Its account is not kept waiting for it: the quiet channel still gets its content.
+    assert_eq!(opened(&w, AreaTrigger::Floor).len(), 1);
+    // The words change with the plan, on the same request.
+    let first = shoot_of(&w, idea.id);
+    ideas::plan(
+        &w.d,
+        &w.ctx,
+        serde_json::from_value(json!({"idea_id":idea.id,"shoot":"Atölyeden 5 kare"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let q = shoot_of(&w, idea.id);
+    assert_eq!((q.id, q.text.as_str()), (first.id, "Atölyeden 5 kare"));
+    library::shoot_resolve(
+        &w.d,
+        &w.ctx,
+        serde_json::from_value(json!({"request_id":q.id,"status":"dismissed"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let parked = stored(&w, idea.id);
+    assert_eq!(parked.status, IdeaStatus::Parked);
+    assert!(parked.reason.is_some());
+
+    // A day that passed is not planned, and an idea whose day passed is not made by itself.
+    let e = ideas::propose(
+        &w.d,
+        &w.ctx,
+        serde_json::from_value(
+            json!({"title":"Geç kaldı","day":(today - Duration::days(1)).to_string()}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["field"], "day");
+    planned(&w, json!({"title":"Bugünün fikri","day":today.to_string()})).await;
+    plan(&w, FIXED_NOW + Duration::days(2)).await;
+    assert!(opened(&w, AreaTrigger::Plan).is_empty());
+}
+
+#[tokio::test]
+async fn a_channel_the_plan_reaches_soon_is_not_quiet() {
+    let w = content_world().await;
+    let day = istanbul_day(FIXED_NOW) + Duration::days(1);
+    planned(&w, json!({"title":"Yarının fikri","day":day.to_string()})).await;
+    plan(&w, minutes(0)).await;
+    assert_eq!(opened(&w, AreaTrigger::Plan).len(), 1);
+    assert!(opened(&w, AreaTrigger::Floor).is_empty());
 }

@@ -229,6 +229,10 @@ pub async fn shoot_resolve(
             json!({"status":status.key(),"system":request.reason.is_system()}),
         )?)
         .await?;
+    // Nobody will shoot for the idea: it is put aside, not left on its day.
+    if let (ShootReason::Idea { idea_id }, ShootStatus::Dismissed) = (&request.reason, status) {
+        crate::usecases::ideas::shoot_dismissed(r.as_mut(), ctx, *idea_id).await?;
+    }
     r.commit().await?;
     Ok(request)
 }

@@ -1,23 +1,23 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import type { Idea } from '@/api/ideas';
 import { stageOf, type PostRow } from '@/api/postsPage';
-import { Button, cn, Skeleton } from '@/components/ui';
+import { Button, cn, SegmentedControl, Skeleton } from '@/components/ui';
+import { IdeaChip, IdeaDialog, ShootList, usePlan, usePlanCopy, type PlannedIdea } from './Plan';
 import { ChannelBadge, StatusPill } from './PostsTable';
 import { failReason } from './words';
 
 const COPY = {
   tr: {
-    week: 'Hafta', today: 'Bugün', prev: 'Önceki hafta', next: 'Sonraki hafta',
-    approvals: 'Onayını bekleyenler', approvalsHint: 'Stüdyo\'dan gelen hazır içerikler. Onaylarsan gününe yerleşir.',
-    noApprovals: 'Onay bekleyen yok.',
+    view: 'Görünüm', week: 'Hafta', month: 'Ay', today: 'Bugün', prev: 'Önceki', next: 'Sonraki',
+    approvals: 'Onayını bekleyenler',
     problems: 'Paylaşılamayanlar', undated: 'Günü belli değil', nothing: 'Bu gün paylaşım yok.',
     days: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'],
   },
   en: {
-    week: 'Week', today: 'Today', prev: 'Previous week', next: 'Next week',
-    approvals: 'Waiting for your approval', approvalsHint: 'Finished contents from the Studio. Approved, they take their day.',
-    noApprovals: 'Nothing waiting.',
+    view: 'View', week: 'Week', month: 'Month', today: 'Today', prev: 'Previous', next: 'Next',
+    approvals: 'Waiting for your approval',
     problems: 'Could not post', undated: 'No day yet', nothing: 'Nothing posted this day.',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   },
@@ -50,12 +50,19 @@ function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRo
   );
 }
 
+type View = 'month' | 'week';
+/** The weeks the month view shows, from the week it stands on; its arrows move by four. */
+const MONTH_WEEKS = 6;
+
 /**
- * Takvim's own screen: the week, day by day, with what goes out on which account and when, and
- * beside it what waits for the owner's yes; a post opens its panel to approve, move or cancel.
+ * Takvim's own screen: six weeks (or one), day by day, with what went out, what goes out and what
+ * is planned; beside it what the owner has to shoot for the plan and what waits for their yes. A
+ * post opens its panel to approve, move or cancel; a planned idea opens to be moved or taken off.
  */
-export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
+export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, more }: {
   rows: PostRow[];
+  /** What the owner has to shoot or upload. */
+  needs: PostRow[];
   loading: boolean;
   onSelect: (row: PostRow) => void;
   selectedId?: string;
@@ -63,8 +70,13 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
 }) {
   const { i18n } = useTranslation();
   const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const [view, setView] = useState<View>('month');
+  const month = view === 'month';
   const [start, setStart] = useState(() => mondayOf(new Date()));
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; }), [start]);
+  const plan = usePlan(needs);
+  const planCopy = usePlanCopy();
+  const [idea, setIdea] = useState<{ idea?: Idea; day: string } | null>(null);
+  const days = useMemo(() => Array.from({ length: month ? MONTH_WEEKS * 7 : 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; }), [start, month]);
   const today = dayKey(new Date());
   const posting = useMemo(() => rows.filter((r) => r.kind !== 'content' && r.kind !== 'need' && (!!when(r) || ['onay', 'yayin', 'sonuc'].includes(stageOf(r)))), [rows]);
   const byDay = useMemo(() => {
@@ -78,19 +90,18 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
     for (const list of map.values()) list.sort((a, b) => (when(a) ?? '').localeCompare(when(b) ?? ''));
     return map;
   }, [posting]);
+  const ideasOn = new Map<string, PlannedIdea[]>();
+  for (const p of plan.planned) ideasOn.set(p.day, [...(ideasOn.get(p.day) ?? []), p]);
   const approvals = posting.filter((r) => r.waits.some((w) => w.code === 'approval' || w.code === 'posting_screen'));
   const failed = posting.filter((r) => r.status === 'failed');
   const undated = posting.filter((r) => !when(r) && !approvals.includes(r) && !failed.includes(r));
-  const shift = (n: number) => setStart((s) => { const d = new Date(s); d.setDate(d.getDate() + n * 7); return d; });
-  const range = `${days[0].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' })} – ${days[6].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const shift = (n: number) => setStart((s) => { const d = new Date(s); d.setDate(d.getDate() + n * (month ? 28 : 7)); return d; });
+  const range = `${days[0].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
-  const side = (title: string, list: PostRow[], hint?: string, none?: string, tone?: string) => (
+  const side = (title: string, list: PostRow[], tone?: string) => (
     <section className="rounded-lg border border-border bg-surface p-3">
       <h2 className={cn('flex items-center justify-between text-sm font-semibold', tone)}>{title}<span className="rounded-full bg-surface-muted px-2 text-xs text-muted-foreground">{list.length}</span></h2>
-      {hint && <p className="mb-2 text-xs text-muted-foreground">{hint}</p>}
-      {list.length === 0 ? <p className="text-xs text-muted-foreground">{none}</p> : (
-        <ul className="flex flex-col gap-2">{list.map((r) => <Entry key={r.id} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
-      )}
+      <ul className="mt-2 flex flex-col gap-2">{list.map((r) => <Entry key={r.id} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
     </section>
   );
 
@@ -99,23 +110,39 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
     <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start">
       <div className="min-w-0 lg:flex-[999_1_40rem]">
         <div className="mb-3 flex flex-wrap items-center gap-2">
+          <SegmentedControl<View> aria-label={copy.view} value={view} onChange={setView} options={[{ value: 'week', label: copy.week }, { value: 'month', label: copy.month }]} />
           <Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
           <Button size="sm" variant="outline" onClick={() => setStart(mondayOf(new Date()))}>{copy.today}</Button>
           <Button size="sm" variant="outline" aria-label={copy.next} onClick={() => shift(1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
           <span className="text-sm font-semibold">{range}</span>
         </div>
-        <ol data-tour="posts-list" aria-label={copy.week} className="grid grid-cols-1 gap-2 sm:grid-cols-7">
+        {month && (
+          <div aria-hidden="true" className="mb-1 hidden grid-cols-7 gap-1.5 sm:grid">
+            {copy.days.map((n) => <span key={n} className="px-1 text-xs font-semibold text-muted-foreground">{n}</span>)}
+          </div>
+        )}
+        <ol data-tour="posts-list" aria-label={month ? copy.month : copy.week} className={cn('grid grid-cols-1 sm:grid-cols-7', month ? 'gap-1.5' : 'gap-2')}>
           {days.map((d, i) => {
             const k = dayKey(d);
             const list = byDay.get(k) ?? [];
+            const ideas = ideasOn.get(k) ?? [];
+            const empty = list.length === 0 && ideas.length === 0;
+            const named = d.getDate() === 1 ? d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' }) : d.getDate();
             return (
-              <li key={k} className={cn('flex min-w-0 flex-col rounded-lg border p-2 sm:min-h-[8rem]', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
-                <p className="mb-2 flex items-baseline justify-between text-xs">
-                  <span className="font-semibold">{copy.days[i]}</span>
-                  <span className={cn('tabular-nums', k === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{d.getDate()}</span>
+              // On a phone the month is a list of the days that have something.
+              <li key={k} className={cn('group flex min-w-0 flex-col rounded-lg border', month ? 'p-1.5 sm:min-h-[7.5rem]' : 'p-2 sm:min-h-[8rem]', month && empty && k !== today && 'max-sm:hidden', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
+                <p className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className={cn('font-semibold', month && 'sm:sr-only')}>{copy.days[i % 7]}</span>
+                  {plan.on && k >= plan.today && (
+                    <button type="button" aria-label={`${planCopy.add}: ${d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' })}`} title={planCopy.add} onClick={() => setIdea({ day: k })} className="rounded p-0.5 text-muted-foreground opacity-0 hover:bg-surface-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  )}
+                  <span className={cn('ms-auto tabular-nums', k === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{named}</span>
                 </p>
-                {loading ? <Skeleton className="h-12 w-full" /> : list.length === 0 ? <p className="text-[0.6875rem] text-muted-foreground sm:sr-only">{copy.nothing}</p> : (
-                  <ul className="flex flex-col gap-1.5">{list.map((r) => <Entry key={r.id} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
+                {loading ? <Skeleton className={month ? 'h-6 w-full' : 'h-12 w-full'} /> : empty ? <p className="text-[0.6875rem] text-muted-foreground sm:sr-only">{copy.nothing}</p> : (
+                  <div className="flex flex-1 flex-col gap-1.5">
+                    {list.length > 0 && <ul className="flex flex-col gap-1.5">{list.map((r) => <Entry key={r.id} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>}
+                    {ideas.map((p) => <IdeaChip key={p.idea.id} plan={p} onOpen={(open) => setIdea({ idea: open, day: k })} />)}
+                  </div>
                 )}
               </li>
             );
@@ -123,11 +150,13 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
         </ol>
         {more && <div className="mt-3">{more}</div>}
       </div>
-      <div className="order-first flex w-full flex-col gap-3 lg:order-none lg:w-auto lg:flex-[1_1_16rem]">
-        {side(copy.approvals, approvals, copy.approvalsHint, copy.noApprovals)}
-        {failed.length > 0 && side(copy.problems, failed, undefined, undefined, 'text-danger')}
+      <div className="order-first flex w-full flex-col gap-3 empty:hidden lg:order-none lg:w-auto lg:flex-[1_1_16rem]">
+        <ShootList needs={needs} ideaOf={plan.ideaOf} onSelect={onSelect} />
+        {approvals.length > 0 && side(copy.approvals, approvals)}
+        {failed.length > 0 && side(copy.problems, failed, 'text-danger')}
         {undated.length > 0 && side(copy.undated, undated)}
       </div>
+      {idea && <IdeaDialog idea={idea.idea} day={idea.day} onClose={() => setIdea(null)} />}
     </div>
   );
 }

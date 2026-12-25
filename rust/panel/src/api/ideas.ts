@@ -23,6 +23,12 @@ export interface Idea {
   format?: PostFormat;
   channel?: string;
   goal_metric?: string;
+  /** The Istanbul day it is planned to go out on (`YYYY-MM-DD`). */
+  day?: string;
+  /** What the owner has to shoot or upload for it. */
+  shoot?: string;
+  /** The materials it is made from. */
+  material_ids?: string[];
   status: IdeaStatus;
   reason?: string;
   area_id?: string;
@@ -35,7 +41,7 @@ export interface Idea {
 
 export interface IdeasOut { ideas: Idea[]; counts: Partial<Record<IdeaStatus, number>> }
 
-export interface ProposeInput { title: string; angle?: string; format?: PostFormat; channel?: string; audience?: string }
+export interface ProposeInput { title: string; angle?: string; format?: PostFormat; channel?: string; audience?: string; day?: string; shoot?: string }
 
 /** `GET /api/ideas`: the newest ideas with their traces, and how many sit in each status. */
 export function listIdeas(status: IdeaStatus[] = [], limit = 100): Promise<IdeasOut> {
@@ -44,6 +50,10 @@ export function listIdeas(status: IdeaStatus[] = [], limit = 100): Promise<Ideas
 /** `POST /api/ideas`: a new idea; `409 idea_repeats` when the same idea was written lately. */
 export function proposeIdea(input: ProposeInput): Promise<Idea> {
   return request('POST', '/api/ideas', { body: input });
+}
+/** `POST /api/ideas/{id}/plan`: its day and what has to be shot for it; a field left out stays, null takes it off. */
+export function planIdea(id: string, change: { day?: string | null; shoot?: string | null }): Promise<Idea> {
+  return request('POST', `/api/ideas/${seg(id)}/plan`, { body: change });
 }
 /** `POST /api/ideas/{id}/decide`: accept, park, reject, or bring a parked one back. */
 export function decideIdea(id: string, status: IdeaStatus, reason?: string): Promise<Idea> {

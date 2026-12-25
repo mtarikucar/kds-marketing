@@ -315,7 +315,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
               )}
               {empty && <div className="mb-4 rounded-lg border border-border bg-surface">{empty}</div>}
               {scope === 'social'
-                ? <PublishCalendar rows={rows} loading={loading} onSelect={select} selectedId={selected?.id} more={more} />
+                ? <PublishCalendar rows={rows} needs={filter ? [] : listed.filter((r) => r.kind === 'need')} loading={loading} onSelect={select} selectedId={selected?.id} more={more} />
                 : <ProductionBoard ideas={!!ideas} rows={rows} loading={loading} onOpen={openProduction} selectedKey={selected ? groupKey(selected) : undefined} more={more} />}
             </div>
             {desk && (

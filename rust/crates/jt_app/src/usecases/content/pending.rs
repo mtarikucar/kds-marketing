@@ -22,7 +22,8 @@ use crate::{
 };
 use jt_ledger::Actor;
 use jt_studio::{
-    Material, PERSON_UPLOAD_RULE, Quality, ShareDecision, SharePermission, ShootStatus, UploadFor,
+    Material, PERSON_UPLOAD_RULE, Quality, ShareDecision, SharePermission, ShootReason,
+    ShootStatus, UploadFor,
 };
 use jt_tenancy::UserId;
 use serde_json::json;
@@ -173,9 +174,14 @@ pub(crate) async fn left(
     };
     if let Some(id) = upload.shoot_request_id
         && let Some(q) = r.studio_materials().get_shoot_request(id).await?
-        && q.status == ShootStatus::Open
     {
-        resolve_done(r, ctx, q, upload.by).await?;
+        // Every file uploaded for an idea is the idea's, the ones shared after the first too.
+        if let ShootReason::Idea { idea_id } = q.reason {
+            crate::usecases::ideas::material_arrived(r, ctx, idea_id, m.id).await?;
+        }
+        if q.status == ShootStatus::Open {
+            resolve_done(r, ctx, q, upload.by).await?;
+        }
     }
     if let Some(day) = &upload.day {
         let key = jt_studio::season_request_key(&day.key, day.year);

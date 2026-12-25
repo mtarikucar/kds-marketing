@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FlowRecord, GraphOut } from '@/api/flow';
+import { istanbulDay } from '@/api/materials';
 import { capabilities, me } from '@/test/fixtures';
 import { legacyModules } from '@/test/modules';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
@@ -69,8 +70,8 @@ describe('Takvim', () => {
     ];
     mockFetch({ ...postsAnswers(postsOut({ rows })), 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': registry });
     const { router } = renderAt('/social');
-    const week = await screen.findByRole('list', { name: 'Hafta' });
-    const entry = await within(week).findByRole('button', { name: /Bugünkü reel/ });
+    const month = await screen.findByRole('list', { name: 'Ay' });
+    const entry = await within(month).findByRole('button', { name: /Bugünkü reel/ });
     expect(entry).toHaveTextContent('15:30');
     expect(entry).toHaveTextContent('Instagram');
     expect(screen.getByRole('heading', { name: /Onayını bekleyenler/ })).toBeInTheDocument();
@@ -79,9 +80,57 @@ describe('Takvim', () => {
     expect(screen.queryByText('Üretimde')).not.toBeInTheDocument();
     await userEvent.click(entry);
     await waitFor(() => expect(router.state.location.search).toBe('?slot=s1'));
-    await userEvent.click(screen.getByRole('button', { name: 'Sonraki hafta' }));
+    await userEvent.click(within(screen.getByRole('group', { name: 'Görünüm' })).getByRole('button', { name: 'Hafta' }));
+    expect(within(screen.getByRole('list', { name: 'Hafta' })).getByText('Bugünkü reel')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki' }));
     expect(within(screen.getByRole('list', { name: 'Hafta' })).queryByText('Bugünkü reel')).not.toBeInTheDocument();
   });
+
+  it('shows the plan on its days and what has to be shot for it, moves an idea and takes a new one', async () => {
+    setViewport('desk');
+    const at = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return istanbulDay(d); };
+    const idea = (id: string, title: string, extra: Record<string, unknown>) => ({
+      id, title, angle: '', status: 'new', format: 'reel', created_by: { kind: 'system', component: 'planner' }, revision: 1,
+      created_at: '2026-12-12T09:00:00Z', updated_at: '2026-12-12T09:00:00Z', trace: { stage: 'idea', posts: [], results: [] }, ...extra,
+    });
+    const calls = mockFetch({
+      ...postsAnswers(postsOut({ rows: [postRow('need:r1', { kind: 'need', title: 'Kutudan çıkarma videosu', channel: null, publish_at: null, waits: [wait('need_photo')], status: 'waiting_you' })] })),
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/ideas?status=new%2Caccepted%2Cin_production&limit=200': {
+        ideas: [
+          idea('i1', 'Kutu açılışı', { day: at(5), shoot: 'Kutudan çıkarma videosu' }),
+          idea('i2', 'Çift figürü', { day: at(8), material_ids: ['m1'] }),
+          idea('i3', 'Çoktan çıktı', { day: at(9), trace: { stage: 'published', posts: [{ row_id: 'p', published_at: '2026-12-12T09:00:00Z', status: 'published', format: 'reel' }], results: [] } }),
+        ],
+        counts: {},
+      },
+      'GET /api/studio/shoot-requests': [{ id: 'r1', reason: { kind: 'idea', idea_id: 'i1' }, text: 'Kutudan çıkarma videosu', status: 'open', created_at: '2026-12-12T09:00:00Z' }],
+      'POST /api/ideas/i1/plan': idea('i1', 'Kutu açılışı', { day: at(6) }),
+      'POST /api/ideas': idea('i4', 'Yeni fikir', { day: at(3) }),
+    });
+    renderAt('/social');
+    const month = await screen.findByRole('list', { name: 'Ay' });
+    const planned = await within(month).findByRole('button', { name: /Kutu açılışı/ });
+    expect(planned).toHaveTextContent('Çekim gerek');
+    expect(within(month).getByRole('button', { name: /Çift figürü/ })).toHaveTextContent('Malzeme var');
+    expect(within(month).queryByText('Çoktan çıktı')).not.toBeInTheDocument();
+    const shoots = screen.getByRole('region', { name: 'Çekilecekler' });
+    expect(within(shoots).getByRole('button', { name: 'Kutudan çıkarma videosu' })).toBeInTheDocument();
+    await waitFor(() => expect(shoots).toHaveTextContent(String(Number(at(5).slice(8)))));
+
+    await userEvent.click(planned);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Yayın günü'), { target: { value: at(6) } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/ideas/i1/plan')?.body).toEqual({ day: at(6) }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole('button', { name: /Bu güne fikir ekle/ })[0]);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Ne paylaşılacak?' }), 'Yeni fikir');
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')?.body).toMatchObject({ title: 'Yeni fikir', day: at(0) }));
+  }, 20_000);
 });
 
 describe('the modules of the content chain', () => {

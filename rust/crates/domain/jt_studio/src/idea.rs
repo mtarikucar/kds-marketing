@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use jt_strategy::HypothesisId;
 use jt_tenancy::{AgentConnectionId, UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::{PostFormat, ids::IdeaId};
+use crate::{MAX_SHOOT_TEXT_CHARS, MaterialId, PostFormat, ids::IdeaId};
 
 /// The most characters of an idea's title.
 pub const MAX_IDEA_TITLE: usize = 160;
@@ -22,6 +22,11 @@ pub const MAX_IDEA_ANGLE: usize = 1_000;
 pub const MAX_IDEA_SHORT: usize = 300;
 /// The most records an idea names as its sources.
 pub const MAX_IDEA_SOURCES: usize = 20;
+/// The most materials an idea names to be made from.
+pub const MAX_IDEA_MATERIALS: usize = 20;
+/// How many days before its day a planned idea's production opens: time to make it, and the
+/// longest lead a format needs before it goes out.
+pub const IDEA_PREP_DAYS: i64 = 5;
 /// The most characters of a hook's pattern name.
 pub const MAX_HOOK_PATTERN: usize = 60;
 /// The most criteria a hook's score is split into.
@@ -147,6 +152,19 @@ pub struct Idea {
     /// Its hook, when it was written apart from the angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook: Option<IdeaHook>,
+    /// The Istanbul day it is planned to go out on: its place in the calendar's plan.
+    #[serde(
+        default,
+        with = "crate::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
+    /// What has to be shot or uploaded before it can be made, for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shoot: Option<String>,
+    /// The materials it is made from: named when it was planned, or uploaded for its shoot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material_ids: Vec<MaterialId>,
     pub status: IdeaStatus,
     /// Why it was parked or rejected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,6 +197,8 @@ pub enum IdeaRefusal {
     HookRequired,
     #[error("hook_score_out_of_range")]
     ScoreOutOfRange,
+    #[error("too_many_materials")]
+    TooManyMaterials,
 }
 
 impl IdeaRefusal {
@@ -191,6 +211,7 @@ impl IdeaRefusal {
             Self::NotAllowed => "status_change_not_allowed",
             Self::HookRequired => "hook_required",
             Self::ScoreOutOfRange => "hook_score_out_of_range",
+            Self::TooManyMaterials => "too_many_materials",
         }
     }
 }
@@ -222,6 +243,16 @@ impl Idea {
         }
         if self.sources.len() > MAX_IDEA_SOURCES {
             return Err(IdeaRefusal::TooManySources);
+        }
+        if self
+            .shoot
+            .as_deref()
+            .is_some_and(|s| chars(s) > MAX_SHOOT_TEXT_CHARS)
+        {
+            return Err(IdeaRefusal::TooLong);
+        }
+        if self.material_ids.len() > MAX_IDEA_MATERIALS {
+            return Err(IdeaRefusal::TooManyMaterials);
         }
         if let Some(h) = &self.hook {
             if h.text.trim().is_empty() {
@@ -296,6 +327,53 @@ impl Idea {
         let mut next = self.clone();
         next.status = to;
         next.reason = reason.filter(|r| !r.trim().is_empty());
+        next.updated_at = now;
+        next.revision += 1;
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Whether nothing was made of it yet and it may still be: a new or accepted idea.
+    pub fn is_open(&self) -> bool {
+        matches!(self.status, IdeaStatus::New | IdeaStatus::Accepted)
+    }
+
+    /// Whether it is meant for an account of `kind`: its channel names that kind (`facebook` names
+    /// a `facebook_page`), or it names none.
+    pub fn is_for(&self, kind: &str) -> bool {
+        let Some(channel) = self.channel.as_deref().map(fold).filter(|c| !c.is_empty()) else {
+            return true;
+        };
+        fold(kind)
+            .strip_prefix(&channel)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    }
+
+    /// Whether it waits for its shoot: something has to be shot, and nothing was uploaded yet.
+    pub fn awaits_shoot(&self) -> bool {
+        self.is_open() && self.shoot.is_some() && self.material_ids.is_empty()
+    }
+
+    /// Plans it: the day it goes out, what has to be shot for it, the materials it is made from.
+    /// Once its production is open only its day moves; a parked or rejected idea is not planned.
+    pub fn plan(
+        &mut self,
+        day: Option<Date>,
+        shoot: Option<String>,
+        material_ids: Vec<MaterialId>,
+        now: OffsetDateTime,
+    ) -> Result<(), IdeaRefusal> {
+        let made_of_changes = shoot != self.shoot || material_ids != self.material_ids;
+        let allowed =
+            self.is_open() || (self.status == IdeaStatus::InProduction && !made_of_changes);
+        if !allowed {
+            return Err(IdeaRefusal::NotAllowed);
+        }
+        let mut next = self.clone();
+        next.day = day;
+        next.shoot = shoot;
+        next.material_ids = material_ids;
         next.updated_at = now;
         next.revision += 1;
         next.validate()?;

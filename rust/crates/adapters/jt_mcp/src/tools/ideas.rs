@@ -50,13 +50,37 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           goal_metric (what would show it worked), hook (the opening words or \
                           seconds, apart from the angle; score it with jeeta_ideas_hook_score), \
                           hook_pattern (the kind of opening, in your own words), sources (ids of the records \
-                          it came from: a trend, a learning, a customer's question). It starts \
+                          it came from: a trend, a learning, a customer's question), day (the \
+                          day it goes out, YYYY-MM-DD in Istanbul), shoot (what the owner has to \
+                          shoot or upload for it, up to 500, in the owner's language), \
+                          material_ids (what it is made from): see jeeta_ideas_plan. It starts \
                           as new. Refused with idea_repeats (naming idea_id) when the same idea \
                           (same topic, same title's words) was written in the last 30 days and \
                           not rejected. [risk: WRITE]",
             permissions: READ,
             schema: propose_schema,
             run: propose,
+        },
+        ToolDef {
+            use_case: "ideas.plan",
+            description: "Plan an idea (idea_id): day (the day it goes out, YYYY-MM-DD in \
+                          Istanbul, today up to a year ahead; null takes it off the calendar), \
+                          shoot (what the owner has to shoot or upload for it: subject, angle, \
+                          how many, in the owner's language, up to 500; null: nothing), \
+                          material_ids (the materials it is made from, all of them, up to 20). \
+                          A field left out stays as it is. The plan is what the owner sees in \
+                          the calendar's month: write it weeks ahead, with varied formats and a \
+                          steady rhythm. An idea with shoot and no material is in the owner's \
+                          list of things to shoot; a file they upload for it becomes its \
+                          material. Five days before its day the idea's production opens by \
+                          itself once it has what it needs, and its versions are scheduled on \
+                          that day. An idea already in production only moves its day. A day \
+                          that passed with nothing made: give it a new day or park it. Refused \
+                          with status_change_not_allowed for a parked or rejected idea. \
+                          [risk: WRITE]",
+            permissions: READ,
+            schema: plan_schema,
+            run: plan,
         },
         ToolDef {
             use_case: "ideas.decide",
@@ -167,8 +191,25 @@ fn propose_schema() -> Schema {
             "sources": { "type": "array", "items": uuid("A record it came from."), "maxItems": 20 },
             "hook": { "type": "string", "maxLength": 300 },
             "hook_pattern": { "type": "string", "maxLength": 60 },
+            "day": { "type": "string", "format": "date" },
+            "shoot": { "type": "string", "maxLength": 500 },
+            "material_ids": { "type": "array", "items": uuid("A material."), "maxItems": 20 },
         },
         "required": ["title"],
+        "additionalProperties": false,
+    })
+}
+
+fn plan_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "idea_id": uuid("The idea."),
+            "day": { "type": ["string", "null"], "format": "date" },
+            "shoot": { "type": ["string", "null"], "maxLength": 500 },
+            "material_ids": { "type": "array", "items": uuid("A material."), "maxItems": 20 },
+        },
+        "required": ["idea_id"],
         "additionalProperties": false,
     })
 }
@@ -273,6 +314,10 @@ fn get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 
 fn propose<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&ideas::propose(d, c, args(v)?).await?) })
+}
+
+fn plan<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ideas::plan(d, c, args(v)?).await?) })
 }
 
 fn decide<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

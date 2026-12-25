@@ -104,6 +104,8 @@ pub enum AreaTrigger {
     Olay,
     Calendar,
     Floor,
+    /// A planned idea whose day comes near.
+    Plan,
 }
 
 /// What the person opening the area chose, if anything; empty: the agent decides by the strategy.
@@ -119,6 +121,13 @@ pub struct AreaHints {
     /// yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aspects: Vec<Aspect>,
+    /// The Istanbul day its idea is planned to go out on.
+    #[serde(
+        default,
+        with = "jt_studio::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub publish_day: Option<time::Date>,
     /// Fields a later release added, kept as they were read (D47).
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,

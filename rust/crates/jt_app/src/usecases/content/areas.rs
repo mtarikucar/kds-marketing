@@ -653,6 +653,7 @@ pub async fn open_by_system(
     start_at: OffsetDateTime,
     hints: AreaHints,
     olay_id: Option<OlayId>,
+    idea_id: Option<jt_studio::IdeaId>,
 ) -> Result<(ProductionProject, bool), AppError> {
     let goal = projects::text(goal, "brief", MAX_GOAL_CHARS, true)?;
     files::key(key)?;
@@ -718,7 +719,7 @@ pub async fn open_by_system(
         r,
         ctx,
         &p,
-        None,
+        idea_id,
         jt_studio::IdeaId(planner::stable_id(ctx.workspace_id, &format!("idea:{key}"))),
     )
     .await?;
