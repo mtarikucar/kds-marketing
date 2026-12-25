@@ -684,6 +684,13 @@ hariç) için modülün hazır olmasını ister; değilse panel ve MCP aynı
 kayıtları, stüdyo freni, kampanyayı duraklatma/durdurma, aramayı bitirme/aktarma (`jt_app::gate::CAPABILITY_EXEMPT`).
 Webhook'lar, gelen olay işleme ve zamanlanmış işler kapıdan geçmez.
 
+**İlk adımlar.** `GET /api/workspace/guide` (ve `jeeta_modules_guide`) kurulu her modülün ilk adımlarını döner:
+`steps` (`key`, `done`), sıradaki `next` (`null`: bitti), `closed` (kişi adımları atladı) ve `yours` (bu üye
+yapabilir mi). Adımlar `usecases::guide` içindeki `PATHS` tablosundadır; bir adımın yapıldığı modülün kendi
+kayıtlarından okunur (`GuideFacts`), elle işaretlenmez. `PUT /api/workspace/guide/{module_id}` (yalnız panel)
+`{closed}` ile modülü adımsız açar. Panelde her modülün soruları `panel/src/pages/guide` altındadır.
+`POST /api/content/own` (`content.own_make`, yalnız panel) kişinin kendi metni ve dosyalarıyla içeriği tek seferde bitirir.
+
 Strateji kayıtlı bir istişareyle kurulur; ajan ya da panel aynı adımları izler (`jeeta_strategy_get`
 açıklaması ajana bu sırayı söyler):
 

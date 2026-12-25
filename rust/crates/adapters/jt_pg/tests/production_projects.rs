@@ -327,7 +327,7 @@ async fn mirrored_area_columns_follow_the_stored_document() {
     p.packages.push(ContentPackage {
         revision: 1,
         delivered_at: FIXED_NOW + time::Duration::hours(1),
-        by: jt_tenancy::AgentConnectionId::new_v7(),
+        by: Some(jt_tenancy::AgentConnectionId::new_v7()),
         summary: "Ready".into(),
         versions: vec![],
         released: None,

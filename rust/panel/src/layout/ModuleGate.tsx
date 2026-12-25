@@ -65,5 +65,5 @@ export function ModuleGate({ moduleId, instead, children }: {
       </div>}
     />;
   }
-  return <Guided key={gateId} moduleId={gateId}>{children}</Guided>;
+  return <Guided moduleId={gateId}>{children}</Guided>;
 }

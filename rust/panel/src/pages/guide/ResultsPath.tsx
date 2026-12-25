@@ -42,7 +42,7 @@ export function ResultsStep({ step, done }: StepProps) {
 export function ResultsResult() {
   const { i18n } = useTranslation();
   const sources = useSources();
-  const rows = (sources.data?.sources ?? []).slice(0, 3);
+  const rows = (sources.data?.sources ?? []).filter((row) => row.kind !== 'unknown').slice(0, 3);
   return (
     <QueryState query={sources}>
       <ul className="flex flex-col gap-3">

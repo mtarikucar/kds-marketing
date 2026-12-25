@@ -460,7 +460,7 @@ async fn legacy_document_lists_opens_and_claims_and_state_precedence_is_exact() 
     p.packages.push(ContentPackage {
         revision: 1,
         delivered_at: w.ctx.now,
-        by: a.agent_connection_id.unwrap(),
+        by: Some(a.agent_connection_id.unwrap()),
         summary: "test".into(),
         versions: vec![],
         released: None,
@@ -678,7 +678,7 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
         out.packages[0].versions[0].text,
         "A new season begins.\nSee you soon."
     );
-    assert_eq!(out.packages[0].by, a.agent_connection_id.unwrap());
+    assert_eq!(out.packages[0].by, a.agent_connection_id);
     // Done: nothing left for the agent, and the person sees the package without having acted.
     assert!(
         !work::pending(&w.d, &a)
@@ -1012,7 +1012,7 @@ async fn a_person_sees_why_an_area_is_held_and_releases_what_only_the_text_holds
         (0, None, None)
     );
     let package = &out.packages[0];
-    assert_eq!(package.by, kept.by);
+    assert_eq!(package.by, Some(kept.by));
     assert_eq!(package.versions, kept.versions);
     let released = package.released.as_ref().expect("who released it");
     let Actor::Human { user_id } = w.ctx.actor else {
@@ -1135,4 +1135,45 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     assert_eq!(c.inputs.trends[0].summary, "Figür videoları yükselişte");
     assert_eq!(c.inputs.records.len(), 1);
     assert_eq!(c.inputs.records[0].title, "#figur iki katına çıktı");
+}
+
+#[tokio::test]
+async fn a_person_finishes_a_content_alone_once_and_an_agent_never_does() {
+    let (w, _) = publishing_world().await;
+    let m = jt_testkit::studio_contract::seed_material(&w.uow, w.f.ws).await;
+    let i = json!({"request_key":"own","text":"A moment from our workshop","material_ids":[m.id]});
+    let own = content::own::own_make(&w.d, &w.ctx, input(i.clone()))
+        .await
+        .unwrap()
+        .project;
+    assert_eq!(own.state(w.ctx.now), AreaState::Done);
+    assert_eq!(own.title, "A moment from our workshop");
+    let [package] = own.packages.as_slice() else {
+        panic!("one package")
+    };
+    // Nobody but the person made it.
+    assert_eq!(package.by, None);
+    assert_eq!(package.versions.len(), 1);
+    assert_eq!(package.versions[0].text, "A moment from our workshop");
+    assert_eq!(package.versions[0].material_ids, [m.id]);
+    // The same press twice is one content.
+    let again = content::own::own_make(&w.d, &w.ctx, input(i))
+        .await
+        .unwrap()
+        .project;
+    assert_eq!(again.id, own.id);
+    let refused = |v: Value, ctx: Ctx| {
+        let d = w.d.clone();
+        async move {
+            content::own::own_make(&d, &ctx, input(v))
+                .await
+                .unwrap_err()
+                .code
+        }
+    };
+    let other = json!({"request_key":"other","text":"Another","material_ids":[m.id]});
+    assert_eq!(refused(other, agent(&w)).await, ErrorCode::Forbidden);
+    // Words alone are not a content: it shows at least one file.
+    let bare = json!({"request_key":"bare","text":"Another","material_ids":[]});
+    assert_eq!(refused(bare, w.ctx.clone()).await, ErrorCode::Validation);
 }

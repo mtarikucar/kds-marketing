@@ -259,6 +259,7 @@ fn catalog_is_the_release_table() {
         ("content.posts", None, Some(("GET", "/api/content/posts")), true, Risk::Read),
         ("content.post_get", None, Some(("GET", "/api/content/posts/{row_id}")), true, Risk::Read),
         ("content.post_request", None, Some(("POST", "/api/content/post-requests")), true, Risk::Write),
+        ("content.own_make", None, Some(("POST", "/api/content/own")), true, Risk::Write),
         ("content.files_add", None, Some(("POST", "/api/content/files")), true, Risk::Write),
         ("content.special_day_skip", None, Some(("POST", "/api/content/special-days/{key}/{year}/skip")), true, Risk::Write),
         ("content.version_cancel", None, Some(("POST", "/api/content/areas/{project_id}/versions/{version_id}/cancel")), true, Risk::Write),
@@ -423,6 +424,8 @@ fn catalog_is_the_release_table() {
         ("billing.report_payment", Some("jeeta_billing_report_payment"), Some(("POST", "/api/billing/payments")), false, Risk::Write),
         ("modules.list", Some("jeeta_modules_list"), Some(("GET", "/api/workspace/modules")), false, Risk::Read),
         ("modules.install", Some("jeeta_modules_install"), Some(("PUT", "/api/workspace/modules/{module_id}")), false, Risk::Write),
+        ("modules.guide", Some("jeeta_modules_guide"), Some(("GET", "/api/workspace/guide")), false, Risk::Read),
+        ("modules.guide_close", None, Some(("PUT", "/api/workspace/guide/{module_id}")), true, Risk::Write),
         ("modules.update", Some("jeeta_modules_update"), Some(("PATCH", "/api/workspace/modules/{module_id}")), false, Risk::Write),
         ("modules.remove", Some("jeeta_modules_remove"), Some(("DELETE", "/api/workspace/modules/{module_id}")), false, Risk::Write),
         ("workspace.info", Some("jeeta_workspace_info"), Some(("GET", "/api/workspace")), false, Risk::Read),
@@ -663,9 +666,9 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 451);
+    assert_eq!(CATALOG.len(), 454);
     for uc in CATALOG {
-        assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
+        assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }
     let exempt = |e: StatusExemption| -> Vec<&str> {
         CATALOG

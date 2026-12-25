@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { GuideOut } from '@/api/guide';
+import type { ModulesOut } from '@/api/modules';
+import { me } from '@/test/fixtures';
+import { coreModules, ideasRoutes, resultsRoutes } from '@/test/modules';
+import { mockFetch, renderAt, withStatus, type FetchRoutes } from '@/test/render';
+
+// A module opens on its first steps until its first result is there, then as itself.
+
+const activeMe = {
+  ...me,
+  memberships: me.memberships.map((m) => ({
+    ...m,
+    workspace_status: 'active' as const,
+    permissions: [...new Set([...m.permissions, 'flow.work' as const, 'content.manage' as const, 'capabilities.manage' as const])],
+  })),
+};
+const ideas = (done: number, more: Partial<GuideOut['modules'][number]> = {}): GuideOut => ({
+  modules: [{
+    module: 'ideas', closed: false, yours: true,
+    steps: [{ key: 'write', done: done > 0 }, { key: 'start', done: done > 1 }],
+    next: ['write', 'start'][done] ?? null,
+    ...more,
+  }],
+});
+const idea = { id: 'i1', title: 'Kupanın yolculuğu', angle: '', status: 'new', created_by: { kind: 'person' }, revision: 1, created_at: '2026-12-25T08:00:00Z', updated_at: '2026-12-25T08:00:00Z', trace: { stage: 'idea', posts: [], results: [] } };
+const at = (guide: unknown, more: FetchRoutes = {}): FetchRoutes => ({
+  'GET /api/auth/me': activeMe, ...ideasRoutes, 'GET /api/workspace/guide': guide, 'GET /api/ideas': { ideas: [], counts: {} }, ...more,
+});
+
+describe('a module’s first steps', () => {
+  it('ask one question, go on when the record is there, and show the first result before the module', async () => {
+    const answers = at(ideas(0));
+    answers['POST /api/ideas'] = idea;
+    answers['POST /api/ideas/i1/start'] = { ...idea, status: 'in_production' };
+    const calls = mockFetch(answers);
+    renderAt('/ideas');
+    expect(await screen.findByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'Devam et' });
+    expect(next).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Fikrin'), 'Kupanın yolculuğu');
+    answers['GET /api/workspace/guide'] = ideas(1);
+    answers['GET /api/ideas'] = { ideas: [idea], counts: {} };
+    await userEvent.click(next);
+    expect(await screen.findByRole('heading', { name: 'Bu fikir üretilsin mi?' })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')!.body).toMatchObject({ title: 'Kupanın yolculuğu' });
+    answers['GET /api/workspace/guide'] = ideas(2);
+    answers['GET /api/ideas'] = { ideas: [{ ...idea, status: 'in_production' }], counts: {} };
+    await userEvent.click(await screen.findByRole('button', { name: 'Üretime al' }));
+    expect(await screen.findByRole('heading', { name: 'İlk fikrin üretimde' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Modülü aç' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+  });
+
+  it('are left with one button, which the server remembers', async () => {
+    const calls = mockFetch(at(ideas(0), { 'PUT /api/workspace/guide/ideas': ideas(0, { closed: true, next: null }) }));
+    renderAt('/ideas');
+    await userEvent.click(await screen.findByRole('button', { name: 'Modülü aç' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/workspace/guide/ideas', body: { closed: true } });
+  });
+
+  it.each([
+    ['are over', ideas(2), '/ideas'],
+    ['are somebody else’s to take', ideas(0, { yours: false }), '/ideas'],
+    ['cannot be read', withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }), '/ideas'],
+    ['are not what the address asks for', ideas(0), '/ideas?idea=i1'],
+  ])('stay out of the way when they %s', async (_, guide, path) => {
+    mockFetch(at(guide));
+    renderAt(path);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).not.toBeInTheDocument();
+  });
+
+  it('never show a sale of no known source as the first source', async () => {
+    const goal: GuideOut = { modules: [{ module: 'results', closed: false, yours: true, steps: [{ key: 'goal', done: true }, { key: 'add', done: false }], next: 'add' }] };
+    mockFetch({ 'GET /api/auth/me': activeMe, ...resultsRoutes, 'GET /api/workspace/guide': goal });
+    renderAt('/results');
+    expect(await screen.findByRole('heading', { name: 'Son sonucun neydi?' })).toBeInTheDocument();
+    expect(screen.queryByText('İlk kaynağın listede')).not.toBeInTheDocument();
+  });
+});
+
+describe('an empty workspace’s home', () => {
+  const inbox = coreModules.modules.find((m) => m.blueprint.id === 'inbox')!;
+  const ideasModule = { ...inbox, blueprint: { ...inbox.blueprint, id: 'ideas', name: 'Fikir ve kampanya' } };
+  const empty: ModulesOut = { ...coreModules, modules: [...coreModules.modules, ideasModule] };
+
+  it('asks what the person wants to do; the answer adds the module and opens it', async () => {
+    const added: ModulesOut = { ...empty, modules: empty.modules.map((m) => (m.blueprint.id === 'ideas' ? { ...m, installed: true } : m)) };
+    const answers = at({ modules: [] }, { 'GET /api/workspace/modules': empty, 'PUT /api/workspace/modules/ideas': added });
+    const calls = mockFetch(answers);
+    const { router } = renderAt('/');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ne yapmak istiyorsun?' })).toBeInTheDocument();
+    answers['GET /api/workspace/modules'] = added;
+    answers['GET /api/workspace/guide'] = ideas(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Ne paylaşacağını bul' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ideas'));
+    expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/workspace/modules/ideas')).toBe(true);
+    expect(await screen.findByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).toBeInTheDocument();
+  });
+
+  it('is the map for whoever may not add one', async () => {
+    const worker = { ...activeMe, memberships: activeMe.memberships.map((m) => ({ ...m, permissions: m.permissions.filter((p) => p !== 'capabilities.manage') })) };
+    const calls = mockFetch(at({ modules: [] }, { 'GET /api/auth/me': worker, 'GET /api/workspace/modules': empty }));
+    renderAt('/');
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/flow')).toBe(true));
+    expect(screen.queryByRole('heading', { name: 'Ne yapmak istiyorsun?' })).not.toBeInTheDocument();
+  });
+});

@@ -264,7 +264,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
     p.packages.push(ContentPackage {
         revision: 1,
         delivered_at: FIXED_NOW,
-        by: AgentConnectionId::new_v7(),
+        by: Some(AgentConnectionId::new_v7()),
         summary: "Hazır".into(),
         versions: vec![PackageVersion {
             id: Uuid::now_v7(),

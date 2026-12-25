@@ -291,6 +291,8 @@ describe('a module tour', () => {
 
   it('goes on to the next step there when the shown step’s element goes for good', async () => {
     harness('/');
+    // The first steps lead a person into Aramalar; its tour waits for the "?".
+    await userEvent.click(await screen.findByRole('button', { name: tr.tour.replay }));
     const first = await card(tr.tour.calls.place.title);
     expect(within(first).getByText('1 / 3')).toBeInTheDocument();
     act(() => dropAgents?.());

@@ -863,7 +863,7 @@ mod tests {
             packages: vec![ContentPackage {
                 revision: 1,
                 delivered_at: AT,
-                by: AgentConnectionId::new_v7(),
+                by: Some(AgentConnectionId::new_v7()),
                 summary: "Ready".into(),
                 versions: vec![PackageVersion {
                     id: Uuid::now_v7(),

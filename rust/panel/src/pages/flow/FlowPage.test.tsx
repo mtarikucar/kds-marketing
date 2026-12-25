@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GraphOut } from '@/api/flow';
 import { me } from '@/test/fixtures';
-import { coreModules } from '@/test/modules';
+import { legacyModules } from '@/test/modules';
 import { mockFetch, renderAt } from '@/test/render';
 
 const node = (id: string, name: string, consumes: string[], produces: string[], extra: Partial<GraphOut['nodes'][number]> = {}) => ({
@@ -27,7 +27,7 @@ const activeMe = { ...me, memberships: me.memberships.map(m => ({ ...m, workspac
 
 describe('the flow screen', () => {
   it('draws the modules, what waits, and what nothing feeds; a module opens its side and its screen', async () => {
-    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph });
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': graph });
     renderAt('/flow');
     expect(await screen.findByRole('heading', { level: 1, name: 'Akış' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Geri besleme okları' })).not.toBeInTheDocument();
@@ -50,7 +50,7 @@ describe('the flow screen', () => {
 
   it('gathers shift-picked boxes into a named group, folds it into one box and unfolds it', async () => {
     window.localStorage.clear();
-    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph, 'PUT /api/flow/canvas': null });
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': graph, 'PUT /api/flow/canvas': null });
     const user = userEvent.setup();
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -77,7 +77,7 @@ describe('the flow screen', () => {
 
   it('frames boxes with the mouse, takes them off with Del, brings them back with undo and keeps the map on the server', async () => {
     window.localStorage.clear();
-    const calls = mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph, 'PUT /api/flow/canvas': null });
+    const calls = mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': graph, 'PUT /api/flow/canvas': null });
     const user = userEvent.setup();
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -109,7 +109,7 @@ describe('the flow screen', () => {
       { id: 'o', name: 'Hepsi', color: '#6366f1', members: ['grp:i', 'prospects'], collapsed: false },
       { id: 'i', name: 'Üretim', color: '#10b981', members: ['content', 'trend-radar'], collapsed: false },
     ] };
-    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas }, 'PUT /api/flow/canvas': null });
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': { ...graph, canvas }, 'PUT /api/flow/canvas': null });
     const user = userEvent.setup();
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -128,7 +128,7 @@ describe('the flow screen', () => {
   it('groups a group together with another box', async () => {
     window.localStorage.clear();
     const canvas = { v: 1, pos: {}, hidden: [], bends: {}, route: 'square', groups: [{ id: 'i', name: 'Üretim', color: '#10b981', members: ['content', 'trend-radar'], collapsed: false }] };
-    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas }, 'PUT /api/flow/canvas': null });
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': { ...graph, canvas }, 'PUT /api/flow/canvas': null });
     const user = userEvent.setup();
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -150,7 +150,7 @@ describe('the flow screen', () => {
 
   it('shows a change made on another device or tab without a reload', async () => {
     window.localStorage.clear();
-    const answers: Record<string, unknown> = { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: {}, route: 'square' } }, 'PUT /api/flow/canvas': null };
+    const answers: Record<string, unknown> = { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: {}, route: 'square' } }, 'PUT /api/flow/canvas': null };
     mockFetch(answers as Parameters<typeof mockFetch>[0]);
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -164,7 +164,7 @@ describe('the flow screen', () => {
 
   it('switches between circuit and straight lines and opens the map menu on a right click', async () => {
     window.localStorage.clear();
-    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: { 'trend-radar>content': [{ x: 10, y: 10 }] }, route: 'square' } } });
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: { 'trend-radar>content': [{ x: 10, y: 10 }] }, route: 'square' } } });
     const user = userEvent.setup();
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -196,7 +196,7 @@ describe('the sources on the map', () => {
 
   it('makes an own module on the map that takes a kind Jeeta never named', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'PUT /api/workspace/modules/yorum-analizi-i': coreModules });
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'PUT /api/workspace/modules/yorum-analizi-i': legacyModules });
     const user = userEvent.setup();
     renderAt('/?add=module');
     await user.click(await screen.findByRole('button', { name: 'Yeni modül' }));
@@ -224,7 +224,7 @@ describe('the sources on the map', () => {
   });
 
   it('draws the scheduled agents and models that work the modules', async () => {
-    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources });
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources });
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
@@ -233,7 +233,7 @@ describe('the sources on the map', () => {
   });
 
   it('offers a module only the sources it can use, and links one to it', async () => {
-    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
@@ -250,7 +250,7 @@ describe('the sources on the map', () => {
       nodes: withSources.nodes.map(n => (n.id === 'outreach' ? { ...n, seat: ['agent:k1'] } : n)),
       workers: withSources.workers!.map(w => (w.id === 'agent:k1' ? { ...w, seats: ['outreach'] } : w)),
     };
-    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': seated });
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': seated });
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
@@ -265,7 +265,7 @@ describe('the sources on the map', () => {
       nodes: withSources.nodes.map(n => (n.id === 'outreach' ? { ...n, seat: ['agent:k1'] } : n)),
       workers: withSources.workers!.map(w => (w.id === 'agent:k1' ? { ...w, seats: ['outreach'] } : w)),
     };
-    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': seated, 'POST /api/flow/wires': withSources });
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': seated, 'POST /api/flow/wires': withSources });
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
@@ -276,7 +276,7 @@ describe('the sources on the map', () => {
   });
 
   it('opens the same picker for a module from its page link', async () => {
-    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
     renderAt('/?add=source&to=outreach');
     expect(await screen.findByRole('heading', { name: 'Kampanyalar: kaynak ekle' })).toBeInTheDocument();
     const offered = await screen.findByRole('list', { name: 'Bağlı kaynaklar' });
@@ -290,7 +290,7 @@ describe('a module screen’s records', () => {
     blueprint: { id: 'trend-radar', name: 'Trend radarı', description: 'Trendleri izler.', version: '1', requirements: [], workflow: ['Ara'], builtin: false, consumes: ['knowledge'], produces: ['trend'] },
     installed: true, required: false, revision: 1, config: { brief: '', agent_ids: [], capability_ids: [] },
   };
-  const registry = { modules: [...coreModules.modules, own], catalog: [...coreModules.modules.map(m => m.blueprint), own.blueprint] };
+  const registry = { modules: [...legacyModules.modules, own], catalog: [...legacyModules.modules.map(m => m.blueprint), own.blueprint] };
   const waiting = {
     id: 'r1', kind: 'knowledge', producer: 'strategy', title: 'Fiyat aralığı', summary: '2.750 ile 15.000 TL arası.', link: '/knowledge',
     data: {}, inputs: [], created_by: null, created_at: '2026-12-11T08:00:00Z',

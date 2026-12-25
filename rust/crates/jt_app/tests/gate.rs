@@ -717,6 +717,7 @@ fn the_content_pages_library_reads_are_gated_by_the_library() {
         "content.area_redo",
         "content.delivery_accept",
         "content.post_request",
+        "content.own_make",
         "content.version_cancel",
     ] {
         assert_eq!(gating_module(id), Some("content"), "{id}");
