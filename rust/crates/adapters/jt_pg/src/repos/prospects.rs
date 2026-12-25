@@ -17,8 +17,8 @@ use jt_app::ports::prospects::{
 use jt_inbox::{JourneyId, PersonId};
 use jt_prospects::{
     Bucket, ContactFields, Decision, EntityKind, Field, Key, KeyKind, Origin, Promotion, Prospect,
-    ProspectId, ProspectStatus, PurgeCutoffs, ResearchTaskId, ScoreSummary, Signal, SizeHint,
-    bucket,
+    ProspectId, ProspectStatus, PurgeCutoffs, ResearchTaskId, SEARCH_LETTERS, ScoreSummary, Signal,
+    SizeHint, bucket,
 };
 use jt_strategy::StrategyVersionId;
 use jt_tenancy::WorkspaceId;
@@ -44,7 +44,9 @@ const FILTERS: &str = "($2::text is null or status = $2) \
                        and ($4::text is null or city = $4) \
                        and ($5::text is null or segment_key = $5) \
                        and ($6::smallint is null or latest_score between $6 and $7) \
-                       and ($8::text is null or icp_key = $8)";
+                       and ($8::text is null or icp_key = $8) \
+                       and ($9::text is null or strpos(lower(translate(business_name, $10, $11) \
+                       collate \"C\"), $9) > 0)";
 
 /// The SQL of the value a prospect is counted under for `by` (`jt_app`'s `count_key`): the
 /// bucket's arms come from `Bucket::ALL`, so the two never drift.
@@ -490,8 +492,8 @@ impl ProspectRepo for PgTenantRepos {
         let range = q.bucket.map(|b| b.range());
         let sql = format!(
             "select {COLUMNS} from prospects where workspace_id = $1 and {FILTERS} \
-             and ($9::timestamptz is null or (created_at, id) < ($9, $10)) \
-             order by created_at desc, id desc limit $11"
+             and ($12::timestamptz is null or (created_at, id) < ($12, $13)) \
+             order by created_at desc, id desc limit $14"
         );
         let rows: Vec<Record> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
@@ -502,6 +504,9 @@ impl ProspectRepo for PgTenantRepos {
             .bind(range.map(|r| i16::from(r.0)))
             .bind(range.map(|r| i16::from(r.1)))
             .bind(&q.icp_key)
+            .bind(&q.name)
+            .bind(SEARCH_LETTERS.0)
+            .bind(SEARCH_LETTERS.1)
             .bind(q.after.map(|c| c.created_at))
             .bind(q.after.map(|c| c.id))
             .bind(i64::from(limit) + 1)
@@ -544,6 +549,9 @@ impl ProspectRepo for PgTenantRepos {
             .bind(range.map(|r| i16::from(r.0)))
             .bind(range.map(|r| i16::from(r.1)))
             .bind(&q.icp_key)
+            .bind(&q.name)
+            .bind(SEARCH_LETTERS.0)
+            .bind(SEARCH_LETTERS.1)
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "count prospects"))?;

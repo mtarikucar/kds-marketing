@@ -4,7 +4,7 @@
 use jt_prospects::{
     Bucket, CreateInput, Key, KeyKind, Prospect, ProspectError, ProspectId, ProspectStatus,
     ResearchTask, ResearchTaskId, TaskStatus, UpdateInput, derive_keys, name_city,
-    normalise_handle, normalise_key, purge_after, website_domain, website_handle,
+    normalise_handle, normalise_key, purge_after, search_fold, website_domain, website_handle,
 };
 use jt_strategy::Rubric;
 use jt_tenancy::Permission;
@@ -500,6 +500,9 @@ pub(crate) fn stale(current: u32) -> AppError {
     )
 }
 
+/// The longest name search.
+const MAX_SEARCH_CHARS: usize = 120;
+
 /// `jeeta_prospects_list`'s input: filters, a page size and the previous page's `next`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -517,6 +520,9 @@ pub struct ListInput {
     /// The ICP entry the prospects were sought for (their purpose).
     #[serde(default)]
     pub icp_key: Option<String>,
+    /// Part of the business name, letter case and Turkish letters aside; blank is no filter.
+    #[serde(default)]
+    pub q: Option<String>,
     /// `1..=200`, 50 unless given.
     #[serde(default)]
     pub limit: Option<u32>,
@@ -610,6 +616,16 @@ pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, A
     if !(1..=MAX_PROSPECT_PAGE).contains(&limit) {
         return Err(invalid("limit", "limit is 1..=200"));
     }
+    let name = input
+        .q
+        .map(|q| search_fold(q.trim()))
+        .filter(|q| !q.is_empty());
+    if name
+        .as_ref()
+        .is_some_and(|q| q.chars().count() > MAX_SEARCH_CHARS)
+    {
+        return Err(invalid("q", "q is at most 120 characters"));
+    }
     let after = keyset_cursor(input.before_at.as_deref(), input.before_id)?
         .map(|(created_at, id)| ListCursor { created_at, id });
     let mut r = bundle(deps, ctx).await?;
@@ -621,6 +637,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, A
         segment_key: input.segment_key,
         bucket: input.bucket,
         icp_key: input.icp_key.map(|k| k.trim().to_owned()),
+        name,
         limit,
         after,
     };

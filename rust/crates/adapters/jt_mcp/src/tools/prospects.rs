@@ -103,8 +103,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "List the pool, newest first: filters status (new, qualified, \
                           rejected, promoted, do_not_contact), research_task_id, city, \
                           segment_key, icp_key (the purpose: the ICP entry it was sought \
-                          for), bucket (0-24, 25-49, 50-74, 75-100: the latest score); limit 1 \
-                          to 200 (50). Rows carry the business facts, which fields are \
+                          for), bucket (0-24, 25-49, 50-74, 75-100: the latest score), q \
+                          (part of the business name); limit 1 to 200 (50). Rows carry the business facts, which fields are \
                           recorded (fields), the latest score and the purge time, never \
                           contact values. Answers {items, next}: pass next.before_at and \
                           next.before_id back for the following page. With counts: true also \
@@ -435,6 +435,7 @@ fn list_schema() -> Schema {
             "segment_key": text(32, "The segment."),
             "icp_key": text(32, "The purpose: the ICP entry the prospects were sought for."),
             "bucket": { "type": "string", "enum": ["0-24", "25-49", "50-74", "75-100"] },
+            "q": text(120, "Part of the business name, letter case and Turkish letters aside."),
             "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
             "counts": { "type": "boolean", "description": "Also answer how many prospects each value of every filter holds." },
             "before_at": { "type": "string", "format": "date-time", "description": "next.before_at of the previous page." },

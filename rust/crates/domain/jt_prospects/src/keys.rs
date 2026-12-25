@@ -472,6 +472,24 @@ fn fold(s: &str) -> String {
         .join(" ")
 }
 
+/// Turkish letters, dotted and dotless i included, and the plain letters a search reads them as,
+/// position by position. The SQL of the pool's search folds with the same two strings.
+pub const SEARCH_LETTERS: (&str, &str) = ("İIıŞşĞğÜüÖöÇçÂâÎîÛû", "iiissgguuooccaaiiuu");
+
+/// What a pool search compares: [`SEARCH_LETTERS`] as their plain letters, ASCII lower-cased, so
+/// `ISPARTA`, `ısparta` and `isparta` find each other. Everything else stays as written.
+pub fn search_fold(s: &str) -> String {
+    let (from, to) = SEARCH_LETTERS;
+    s.chars()
+        .map(|c| {
+            from.chars()
+                .zip(to.chars())
+                .find_map(|(f, t)| (f == c).then_some(t))
+                .unwrap_or_else(|| c.to_ascii_lowercase())
+        })
+        .collect()
+}
+
 /// The `name_city` key: `name|city`, both folded; `None` when either is empty after folding.
 pub fn name_city(name: &str, city: &str) -> Option<String> {
     let name = fold(name);

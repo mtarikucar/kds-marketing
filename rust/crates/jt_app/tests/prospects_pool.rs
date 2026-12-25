@@ -732,6 +732,24 @@ async fn list_filters_by_status_task_city_score_bucket() {
         .await,
         [ids[1]]
     );
+    assert_eq!(
+        list(ListInput {
+            q: Some(" KAFE 2 ".into()),
+            ..ListInput::default()
+        })
+        .await,
+        [ids[2]]
+    );
+    assert_eq!(
+        list(ListInput {
+            q: Some("  ".into()),
+            ..ListInput::default()
+        })
+        .await
+        .len(),
+        4,
+        "a blank search is no filter"
+    );
     let page = prospects::list(
         &w.deps,
         &w.owner_ctx,

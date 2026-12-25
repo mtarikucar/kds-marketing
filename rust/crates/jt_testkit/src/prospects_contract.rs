@@ -719,7 +719,8 @@ pub async fn the_purpose_filters_and_every_filter_counts(uow: Arc<dyn UnitOfWork
         (2, Some("kafeler_sahil"), "İstanbul", None),
         (3, None, "İstanbul", None),
     ] {
-        let mut i = input(&format!("Kafe {n}"), &format!("0500 000 00 1{n}"));
+        let label = if n == 3 { "Işık Kafe" } else { "Kafe" };
+        let mut i = input(&format!("{label} {n}"), &format!("0500 000 00 1{n}"));
         i.icp_key = purpose.map(str::to_owned);
         i.city = Some(city.into());
         i.research_task_id = from_task;
@@ -826,6 +827,27 @@ pub async fn the_purpose_filters_and_every_filter_counts(uow: Arc<dyn UnitOfWork
         sorted(p.count_by(&central, CountBy::Task).await.unwrap()),
         [(Some(t.id.to_string()), 2)]
     );
+    // A part of the name finds it in either letter case, the Turkish letters included, and every
+    // filter is counted under the search; a wildcard is an ordinary character.
+    for (name, found) in [
+        ("ışık", 1),
+        ("ISIK", 1),
+        ("İŞIK", 1),
+        ("kafe 2", 1),
+        ("kafe", 4),
+        ("kafe 7", 0),
+        ("%", 0),
+    ] {
+        let named = ProspectQuery {
+            name: Some(jt_prospects::search_fold(name)),
+            ..all.clone()
+        };
+        let page = tx.prospects().list(&named).await.unwrap();
+        assert_eq!(page.items.len(), found, "{name}");
+        let by_status = tx.prospects().count_by(&named, CountBy::Status).await;
+        let counted: u32 = by_status.unwrap().iter().map(|(_, n)| n).sum();
+        assert_eq!(counted as usize, found, "{name}");
+    }
     drop(tx);
     // Another workspace counts none of them.
     let mut o = uow.tenant(f.other).await.unwrap();

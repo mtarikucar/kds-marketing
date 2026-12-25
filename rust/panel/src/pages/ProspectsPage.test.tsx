@@ -62,6 +62,10 @@ const COUNTS = {
 };
 
 const tabs = () => within(screen.getByRole('group', { name: 'Durum' }));
+const openFilters = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /^Filtrele( |\d|$)/ }));
+/** One class of the open filter panel. */
+const facet = (name: string) => within(screen.getByRole('group', { name }));
+const chosen = () => within(screen.getByRole('group', { name: 'Seçili filtreler' }));
 
 describe('segmentOptions', () => {
   it('lists_the_workspaces_own_segments_by_name', () => {
@@ -92,20 +96,17 @@ describe('ProspectsPage', () => {
     renderAt('/prospects');
     expect(await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED)).toHaveAttribute('href', `/prospects/${prospectId(1)}`);
 
-    // The status is a tab; every other filter is a compact choice beside the tabs.
+    // The status is a tab; every other class is a choice in the one filter panel.
     await user.click(tabs().getByRole('button', { name: 'Nitelikli' }));
     expect(tabs().getByRole('button', { name: 'Nitelikli' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('button', { name: /More filters|Diğer filtreler/ })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox', { name: tr.leads.prospects.filters.bucket }), '75-100');
+    await openFilters(user);
+    await user.click(facet(tr.leads.prospects.filters.bucket).getByRole('button', { name: '75-100' }));
     // A task is named as the tasks page names it (its audience, never its key), with its day.
-    const taskFilter = screen.getByRole('combobox', { name: tr.leads.prospects.filters.task });
-    await within(taskFilter).findByRole('option', { name: /^Kafeler · / }, LOADED);
-    await user.selectOptions(taskFilter, task(1).id);
+    await user.click(await facet(tr.leads.prospects.filters.task).findByRole('button', { name: /^Kafeler · / }, LOADED));
     // The audience is chosen from the workspace's own segments, the purpose from its ICP entries.
-    await user.selectOptions(screen.getByRole('combobox', { name: tr.leads.prospects.filters.segment }), 'kafeler');
-    const purpose = screen.getByRole('combobox', { name: tr.leads.prospects.filters.purpose });
-    expect(within(purpose).getByRole('option', { name: 'Kafeler izmir' })).toBeInTheDocument();
-    await user.selectOptions(purpose, 'kafeler_izmir');
+    await user.click(facet(tr.leads.prospects.filters.segment).getByRole('button', { name: 'Kafeler' }));
+    await user.click(facet(tr.leads.prospects.filters.purpose).getByRole('button', { name: 'Kafeler izmir' }));
+    await user.keyboard('{Escape}');
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
       expect(q.get('status')).toBe('qualified');
@@ -159,8 +160,8 @@ describe('ProspectsPage', () => {
   it('keeps a task filter visible when opened from a research task', async () => {
     const calls = mockFetch(answers());
     renderAt(`/prospects?task=${task(1).id}`);
-    const taskFilter = await screen.findByRole('combobox', { name: tr.leads.prospects.filters.task }, LOADED);
-    expect(taskFilter).toHaveValue(task(1).id);
+    // Without opening the panel: what is chosen stands under the bar.
+    expect(await screen.findByRole('button', { name: /^Görev: .* filtresini kaldır$/ }, LOADED)).toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('research_task_id')).toBe(task(1).id));
   });
 
@@ -169,16 +170,17 @@ describe('ProspectsPage', () => {
     const calls = mockFetch(answers({ 'GET /api/prospects': { items: [], next: null } }));
     renderAt('/prospects');
     await screen.findByText(tr.leads.prospects.empty, {}, LOADED);
-    const bucket = screen.getByRole('combobox', { name: tr.leads.prospects.filters.bucket });
     await user.click(tabs().getByRole('button', { name: 'Nitelikli' }));
-    await user.selectOptions(bucket, '75-100');
+    await openFilters(user);
+    await user.click(facet(tr.leads.prospects.filters.bucket).getByRole('button', { name: '75-100' }));
+    await user.keyboard('{Escape}');
     const title = await screen.findByText(tr.leads.filteredEmpty.title);
     const empty = title.parentElement!.parentElement!;
     expect(within(empty).queryByRole('link', { name: tr.leads.prospects.tasksLink })).not.toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('bucket')).toBe('75-100'));
     await user.click(within(empty).getByRole('button', { name: tr.leads.filteredEmpty.clear }));
     expect(tabs().getByRole('button', { name: 'Tümü' })).toHaveAttribute('aria-pressed', 'true');
-    expect(bucket).toHaveValue('');
+    expect(screen.queryByRole('group', { name: 'Seçili filtreler' })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(listCalls(calls).at(-1)!.get('status')).toBeNull();
       expect(listCalls(calls).at(-1)!.get('bucket')).toBeNull();
@@ -215,19 +217,26 @@ describe('ProspectsPage', () => {
     expect(tabs().getByRole('button', { name: /^Yeni\s*1$/ })).toBeInTheDocument();
     expect(tabs().getByRole('button', { name: /^Reddedilen\s*0$/ })).toBeInTheDocument();
     // Each choice with its count; a closed task with prospects is still a choice.
-    const purpose = screen.getByRole('combobox', { name: tr.leads.prospects.filters.purpose });
-    expect(within(purpose).getByRole('option', { name: 'Kafeler izmir (2)' })).toBeInTheDocument();
-    const city = screen.getByRole('combobox', { name: tr.leads.prospects.filters.city });
-    expect(within(city).getAllByRole('option').map((o) => o.textContent)).toEqual(['Şehir', 'İzmir (2)', 'Manisa (1)']);
-    const taskFilter = screen.getByRole('combobox', { name: tr.leads.prospects.filters.task });
-    await within(taskFilter).findByRole('option', { name: /^kafe · .*\(1\)$/ });
-    // A row says what it is for: its purpose, else its segment.
+    expect(screen.getByRole('heading', { name: '3 aday' })).toBeInTheDocument();
+    await openFilters(user);
+    expect(facet(tr.leads.prospects.filters.purpose).getByRole('button', { name: /^Kafeler izmir\s*2$/ })).toBeInTheDocument();
+    const city = facet(tr.leads.prospects.filters.city);
+    expect(city.getAllByRole('button').map((o) => o.textContent)).toEqual(['İzmir 2', 'Manisa 1']);
+    await facet(tr.leads.prospects.filters.task).findByRole('button', { name: /^kafe · .*1$/ });
+    // A score band no prospect holds is not offered.
+    expect(facet(tr.leads.prospects.filters.bucket).getAllByRole('button')).toHaveLength(1);
+    await user.click(city.getByRole('button', { name: /^Manisa/ }));
+    expect(city.getByRole('button', { name: /^Manisa/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '3 adayı göster' }));
+    expect(chosen().getByRole('button', { name: 'Şehir: Manisa filtresini kaldır' })).toBeInTheDocument();
+    // A row says whom it belongs to: its audience by name.
     const rows = within(screen.getByRole('list', { name: 'Adaylar' })).getAllByTestId('prospect-row');
-    expect(rows[0]).toHaveTextContent('Kafeler izmir · kafe');
-    expect(rows[2]).toHaveTextContent('Kafeler · kafe');
+    expect(rows[0]).toHaveTextContent('Kafeler');
+    expect(rows[0]).not.toHaveTextContent('Kafeler izmir');
+    expect(rows[0]).toHaveTextContent('Nitelikli');
+    expect(rows[2]).toHaveTextContent('Yeni');
     // A city chosen narrows the list and the other counts, and "Temizle" lets every class go but the status.
     await user.click(tabs().getByRole('button', { name: /^Nitelikli/ }));
-    await user.selectOptions(city, 'Manisa');
     await waitFor(() => {
       expect(listCalls(calls).at(-1)!.get('city')).toBe('Manisa');
       expect(countCalls(calls).at(-1)!.get('city')).toBe('Manisa');
@@ -239,6 +248,23 @@ describe('ProspectsPage', () => {
       expect(q.get('status')).toBe('qualified');
     });
     expect(screen.queryByRole('button', { name: 'Temizle' })).not.toBeInTheDocument();
+  });
+
+  it('searches by name once typing rests, from the first page, and lets it go', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(answers());
+    renderAt('/prospects');
+    await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
+    await user.click(screen.getByRole('button', { name: tr.leads.prospects.next }));
+    const before = listCalls(calls).length;
+    await user.type(screen.getByRole('searchbox', { name: 'Aday ara' }), 'Kafe 2');
+    await waitFor(() => expect(listCalls(calls).at(-1)!.get('q')).toBe('Kafe 2'));
+    expect(listCalls(calls).at(-1)!.get('before_id')).toBeNull();
+    // One read for the whole word, not one a letter.
+    expect(listCalls(calls).length - before).toBeLessThanOrEqual(2);
+    await waitFor(() => expect(countCalls(calls).at(-1)!.get('q')).toBe('Kafe 2'));
+    await user.click(screen.getByRole('button', { name: 'Aramayı temizle' }));
+    await waitFor(() => expect(listCalls(calls).at(-1)!.get('q')).toBeNull());
   });
 
   it('sums this month’s funnel from the pool’s report', async () => {
@@ -285,7 +311,11 @@ describe('ProspectsPage', () => {
     mockFetch(answers());
     renderAt('/prospects');
     await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
-    await userEvent.setup().click(screen.getByRole('checkbox', { name: 'Örnek Kafe 1 seç' }));
+    const user = userEvent.setup();
+    // The boxes come with "Seç", so the list is plain until someone selects.
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Seç' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Örnek Kafe 1 seç' }));
     const bar = within(screen.getByRole('toolbar', { name: tr.leads.bulk.label }));
     expect(bar.getByRole('button', { name: tr.leads.bulk.reject })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /aktar/i })).not.toBeInTheDocument();
@@ -304,7 +334,8 @@ describe('ProspectsPage', () => {
       }),
     );
     renderAt('/prospects');
-    await user.click(await screen.findByRole('checkbox', { name: 'Örnek Kafe 1 seç' }, LOADED));
+    await user.click(await screen.findByRole('button', { name: 'Seç' }, LOADED));
+    await user.click(screen.getByRole('checkbox', { name: 'Örnek Kafe 1 seç' }));
     await user.click(screen.getByRole('checkbox', { name: 'Örnek Kafe 2 seç' }));
     const bar = screen.getByRole('toolbar', { name: tr.leads.bulk.label });
     await user.click(within(bar).getByRole('button', { name: tr.leads.bulk.reject }));

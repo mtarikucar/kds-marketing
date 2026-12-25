@@ -120,6 +120,8 @@ pub struct ProspectQuery {
     pub bucket: Option<Bucket>,
     /// The ICP entry the prospects were sought for (their purpose).
     pub icp_key: Option<String>,
+    /// Part of the business name, folded by `jt_prospects::search_fold`.
+    pub name: Option<String>,
     /// `1..=MAX_PROSPECT_PAGE`.
     pub limit: u32,
     pub after: Option<ListCursor>,
@@ -322,6 +324,9 @@ pub fn prospect_matches(p: &Prospect, q: &ProspectQuery) -> bool {
         && q.icp_key
             .as_ref()
             .is_none_or(|k| p.icp_key.as_ref() == Some(k))
+        && q.name
+            .as_ref()
+            .is_none_or(|n| jt_prospects::search_fold(&p.business_name).contains(n.as_str()))
 }
 
 /// The pool's prospects.

@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Aday havuzu baştan düzenlendi",
+    "body": "Adayı adıyla arayabilirsin. Kitle, amaç, puan, şehir ve görev tek \"Filtrele\" düğmesinde; seçtiklerin listenin üstünde durur, tek dokunuşla kalkar. Liste sütunlarla tüm sayfayı kullanıyor. Aday açılınca iletişim bilgileri en üstte: telefona, e-postaya ya da siteye dokunman yeter. Telefonda da rahat okunuyor."
+  },
+  "en": {
+    "title": "The prospect pool has a new layout",
+    "body": "Search a prospect by name. Audience, purpose, score, city and task now sit behind one \"Filter\" button; what you choose stays above the list and goes away with one tap. The list uses the whole page, in columns. A prospect opens with its contact details first: tap the phone, email or website to use it. It reads well on a phone too."
+  }
+}
