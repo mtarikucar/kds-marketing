@@ -5,7 +5,10 @@ use std::sync::Arc;
 use jt_app::{
     ctx::Ctx,
     ports::UnitOfWork,
-    usecases::modules::{self, Blueprint, InstallInput},
+    usecases::{
+        guide, ideas,
+        modules::{self, Blueprint, InstallInput},
+    },
 };
 use jt_ledger::Actor;
 use jt_pg::{PgUnitOfWork, TenantTx};
@@ -207,4 +210,52 @@ async fn simultaneous_first_installs_keep_every_blueprint_and_only_core_defaults
                 .any(|m| m.blueprint.id == id && m.installed)
         );
     }
+}
+
+#[tokio::test]
+async fn a_modules_first_steps_follow_its_records_and_stay_closed_once_a_person_opens_it() {
+    let db = TestDb::new().await;
+    let (ws, user) = db.seed_new_workspace("guide").await;
+    let (other, _) = db.seed_new_workspace("guide-other").await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let d = fakes::deps(uow.clone());
+    let ctx = Ctx {
+        workspace_id: ws,
+        actor: Actor::Human { user_id: user },
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: fakes::FIXED_NOW,
+        agent_connection_id: None,
+    };
+    for id in ["ideas", "results"] {
+        let input = serde_json::from_value::<InstallInput>(json!({})).unwrap();
+        modules::install(&d, &ctx, id, input).await.unwrap();
+    }
+    let next = |out: guide::GuideOut, id: &str| {
+        out.modules
+            .iter()
+            .find(|m| m.module == id)
+            .map(|m| (m.next, m.closed))
+    };
+    let read = guide::guide(&d, &ctx).await.unwrap();
+    assert_eq!(next(read, "ideas"), Some((Some("write"), false)));
+    // A module not added has no steps to walk.
+    assert_eq!(next(guide::guide(&d, &ctx).await.unwrap(), "sales"), None);
+
+    let idea = serde_json::from_value(json!({"title": "Behind the counter"})).unwrap();
+    ideas::propose(&d, &ctx, idea).await.unwrap();
+    let read = guide::guide(&d, &ctx).await.unwrap();
+    assert_eq!(next(read, "ideas"), Some((Some("start"), false)));
+    // Another workspace's count is its own.
+    let mut tx = uow.tenant(other).await.unwrap();
+    assert_eq!(tx.workspace().guide_facts().await.unwrap().ideas, 0);
+    drop(tx);
+
+    let close = guide::CloseInput { closed: true };
+    let read = guide::close(&d, &ctx, "ideas", close).await.unwrap();
+    assert_eq!(next(read, "ideas"), Some((None, true)));
+    assert_eq!(
+        next(guide::guide(&d, &ctx).await.unwrap(), "results"),
+        Some((Some("goal"), false))
+    );
 }

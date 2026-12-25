@@ -4,12 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { Button, Stepper, type StepperStep } from '@/components/ui';
 
 /** The frame of a module's setup: where the person is, one job at a time, and a way back. */
-export function SetupSteps({ label, steps, current, title, onBack, children }: {
+export function SetupSteps({ label, steps, current, title, onBack, mark, aside, children }: {
   label: string;
   steps: StepperStep[];
   current: number;
   title: string;
   onBack?: () => void;
+  /** Beside the title: what stands for the page (a finished setup). */
+  mark?: ReactNode;
+  /** At the far end of the title's row: the way out. */
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -24,7 +28,9 @@ export function SetupSteps({ label, steps, current, title, onBack, children }: {
               {t('setup.back')}
             </Button>
           )}
-          <h2 className="text-h2">{title}</h2>
+          {mark}
+          <h2 className="min-w-0 flex-1 text-h2">{title}</h2>
+          {aside}
         </div>
         {children}
       </div>

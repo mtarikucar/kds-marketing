@@ -133,3 +133,6 @@ export const projectSchedule = (
     `${path(id)}/outputs/${seg(outputId)}/schedule`,
     { body },
   );
+/** `content.own_make`: a content the person made themselves, finished at once. */
+export const contentOwn = (body: { request_key: string; text: string; material_ids: string[] }) =>
+  request<ProjectDetail>('POST', '/api/content/own', { body });

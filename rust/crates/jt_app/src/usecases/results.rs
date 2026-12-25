@@ -451,6 +451,24 @@ async fn compare_in(
     })
 }
 
+/// How many sources with a name the page lists now; none while the module is not installed.
+pub(crate) async fn named_sources(
+    repos: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+) -> Result<u32, AppError> {
+    let (g, _) = goal_of(repos).await?;
+    let records = flow::arrived(
+        repos,
+        RESULTS,
+        &[kind::RESULT, kind::SALE],
+        now - Duration::days(i64::from(g.window_days)),
+        MAX_FLOW_PAGE as usize,
+    )
+    .await?;
+    let (rows, _) = tally(&records, &g);
+    Ok(rows.iter().filter(|r| r.kind != "unknown").count() as u32)
+}
+
 /// Marks on each ad's sales whether advertising reported them back to the platform
 /// (`usecases::ads::conversions`): reported, or still waiting.
 async fn reported(

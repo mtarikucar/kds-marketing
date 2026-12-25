@@ -25,8 +25,9 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 236] = [
+const POST_M4_ADDED: [(&str, &str); 237] = [
     ("modules.list", "jeeta_modules_list"),
+    ("modules.guide", "jeeta_modules_guide"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
     ("modules.remove", "jeeta_modules_remove"),
@@ -385,7 +386,9 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 83] = [
+const POST_M4_PANEL_ONLY: [&str; 85] = [
+    // A person's choice to open a module without its first steps.
+    "modules.guide_close",
     // The caller's own phone rings, and only the person holding it says whether it did.
     "calls.line_test",
     "calls.line_confirm",
@@ -471,6 +474,8 @@ const POST_M4_PANEL_ONLY: [&str; 83] = [
     "content.posts",
     "content.post_get",
     "content.post_request",
+    // A person's own content, finished by them; an agent delivers through a claimed area.
+    "content.own_make",
     "content.files_add",
     "content.special_day_skip",
     "content.version_cancel",

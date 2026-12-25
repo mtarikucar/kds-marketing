@@ -64,7 +64,7 @@ fn invalid(field: &str, message: &str) -> AppError {
 
 /// One version's shape, before anything is read. A malformed version is the caller's mistake
 /// (`VALIDATION` naming `versions[n].field`) and does not count as a refused delivery.
-fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppError> {
+pub(super) fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppError> {
     let field = |name: &str| format!("versions[{index}].{name}");
     // Line ends as a platform shows them, whatever the agent's tools wrote.
     let text = v.text.replace("\r\n", "\n");
@@ -153,7 +153,7 @@ pub(crate) fn subject_of(materials: &[jt_studio::Material]) -> Subject {
 ///
 /// `assigned[n]` says the server gave version `n` the owner's request as its hypothesis (a
 /// person's content delivered without a topic, §3.5): that is never refused as reserved.
-async fn held_versions(
+pub(super) async fn held_versions(
     d: &Deps,
     r: &mut dyn crate::ports::TenantRepos,
     ctx: &Ctx,
@@ -287,7 +287,7 @@ async fn held_versions(
 
 /// The next package of `p`, appended; the document keeps the newest [`MAX_PACKAGES`] (the ledger
 /// keeps every delivery). The area is finished with it: no claim, no refusal, nothing counted.
-fn accept(p: &mut ProductionProject, mut package: ContentPackage) {
+pub(super) fn accept(p: &mut ProductionProject, mut package: ContentPackage) {
     // The package keeps the steps of the attempt that made it (design 2026-11-18 §4).
     package.steps = p.steps.clone();
     p.packages.push(package);
@@ -415,7 +415,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     let package = ContentPackage {
         revision: next_revision(&p)?,
         delivered_at: projects::whole_micros(ctx.now),
-        by,
+        by: Some(by),
         summary,
         versions,
         released: None,
@@ -524,7 +524,7 @@ pub async fn delivery_accept(
     let package = ContentPackage {
         revision: next_revision(&p)?,
         delivered_at: projects::whole_micros(ctx.now),
-        by: kept.by,
+        by: Some(kept.by),
         summary: kept.summary,
         versions: kept.versions,
         released: Some(PackageRelease {
@@ -553,7 +553,7 @@ pub async fn delivery_accept(
 
 /// What in `held` (`[{"index", "findings"}]`, as [`held_versions`] gives it) a person may not
 /// release: each version's findings other than the truth check's (`"kind":"text"`).
-fn blocking(held: &[Value]) -> Vec<Value> {
+pub(super) fn blocking(held: &[Value]) -> Vec<Value> {
     held.iter()
         .filter_map(|v| {
             let rest: Vec<&Value> = v["findings"]
@@ -576,7 +576,7 @@ pub(crate) fn releasable(findings: &Value) -> bool {
         .is_some_and(|held| !held.is_empty() && blocking(held).is_empty())
 }
 
-fn refusal(details: Value) -> AppError {
+pub(super) fn refusal(details: Value) -> AppError {
     AppError {
         code: ErrorCode::Conflict,
         message: "content package refused".into(),

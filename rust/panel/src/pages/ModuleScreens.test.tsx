@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FlowRecord, GraphOut } from '@/api/flow';
 import { capabilities, me } from '@/test/fixtures';
-import { coreModules, legacyModules } from '@/test/modules';
+import { legacyModules } from '@/test/modules';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { postRow, postsAnswers, postsOut, setViewport, wait, TIKTOK } from '@/test/postsPage';
 
@@ -177,7 +177,7 @@ describe('the home canvas', () => {
   it('is the home page, and a link comes off the map', async () => {
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': graph,
       'POST /api/flow/wires': { ...graph, edges: [], cuts: [{ from: 'social', to: 'ads' }] },
     });
@@ -191,7 +191,7 @@ describe('the home canvas', () => {
   it('lists the links taken off and puts one back', async () => {
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': { ...graph, edges: [], cuts: [{ from: 'social', to: 'ads' }] },
       'POST /api/flow/wires': graph,
     });
@@ -206,7 +206,7 @@ describe('the home canvas', () => {
     const g2: GraphOut = { ...graph, nodes: [...graph.nodes, node('daily', 'Günlük', [], ['brief'])] };
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': g2,
       'POST /api/flow/wires': g2,
     });
@@ -224,7 +224,7 @@ describe('the home canvas', () => {
   it('offers the kinds when the server needs one named', async () => {
     mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': graph,
       'POST /api/flow/wires': withStatus(422, { code: 'VALIDATION', message: 'name the kind the link carries', details: { field: 'wire', reason: 'kind_needed' } }),
     });
@@ -239,7 +239,7 @@ describe('the home canvas', () => {
   it('draws the connected accounts as sources, and connects what a module still needs right on the map', async () => {
     mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': {
         ...graph,
         sources: [{ capability_id: 'c1', name: 'Figurunica reklam', kind_key: 'meta_ads', group: 'ads', status: 'verified', feeds: ['ads'] }],
@@ -261,7 +261,7 @@ describe('the home canvas', () => {
   it('adds a source Jeeta reaches and attaches it to a module', async () => {
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': graph,
       'POST /api/connectors/credentials': { capability: { id: 'c9', kind_key: 'tool_mcp', name: 'Sipariş veritabanı' }, effective_status: 'verified' },
       'PATCH /api/capabilities/c9': { capability: { id: 'c9' }, verification_reset: false },
@@ -288,7 +288,7 @@ describe('the home canvas', () => {
   it('adds a source the agent holds itself, with no address', async () => {
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': coreModules,
+      'GET /api/workspace/modules': legacyModules,
       'GET /api/flow': graph,
       'POST /api/capabilities': { capability: { id: 'c8', kind_key: 'other', name: 'Şehir rehberi' }, effective_status: 'declared' },
       'POST /api/flow/wires': graph,

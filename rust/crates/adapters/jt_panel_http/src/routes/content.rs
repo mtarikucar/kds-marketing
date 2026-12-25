@@ -10,6 +10,7 @@ use jt_app::usecases::{
         self,
         areas::{AreaOut, ClaimOut, ProgressOut},
         compose::{FilesAddOut, PostDismissOut, PostRequestOut, VersionCancelOut},
+        own::OwnMakeInput,
         posts::{PostDetail, PostsOut, PostsQuery},
         studio::{
             self, StudioOut,
@@ -256,6 +257,14 @@ pub async fn post_request(
 ) -> Result<Json<PostRequestOut>, ApiError> {
     let i = super::studio::path_body(body, &[])?;
     Ok(Json(content::post_request(&s.deps, &ctx, i).await?))
+}
+/// A person's own finished content.
+pub async fn own_make(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<OwnMakeInput>,
+) -> Result<Json<ProjectDetail>, ApiError> {
+    Ok(Json(content::own::own_make(&s.deps, &ctx, body).await?))
 }
 /// A person's files for what waits for them (§3.7.1).
 pub async fn files_add(

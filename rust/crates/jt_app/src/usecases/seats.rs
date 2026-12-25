@@ -49,6 +49,7 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_work_checkin",
     "jeeta_work_set_checkin_interval",
     "jeeta_modules_list",
+    "jeeta_modules_guide",
     "jeeta_flow_graph",
     "jeeta_flow_module_context",
     "jeeta_flow_records",

@@ -30,6 +30,7 @@ import { EmailSettingsPage } from '@/pages/email/EmailSettingsPage';
 import { OutreachTemplates } from '@/pages/OutreachTemplates';
 import { InboxMerges } from '@/pages/InboxMerges';
 import { ModuleDetailPage } from '@/pages/modules/ModuleDetailPage';
+import { StartOr } from '@/pages/guide/StartScreen';
 import { FlowPage } from '@/pages/flow/FlowPage';
 import { ModuleGate } from '@/layout/ModuleGate';
 import { LoginPage } from '@/pages/LoginPage';
@@ -96,7 +97,8 @@ export const routes: RouteObject[] = [
         element: <Shell />,
         children: [
           // Akış is the home page (owner request 2026-12-11); the old summary is Özet.
-          { index: true, element: <FlowPage /> },
+          // A workspace with no module yet is asked what it is for.
+          { index: true, element: <StartOr><FlowPage /></StartOr> },
           { path: 'overview', element: <Navigate to="/" replace /> },
           { path: 'modules', element: <Navigate to="/?add=module" replace /> },
           { path: 'modules/:moduleId', element: <ModuleDetailPage /> },

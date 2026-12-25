@@ -47,7 +47,7 @@ fn delivered(mut p: ProductionProject, minutes: i64) -> ProductionProject {
     p.packages.push(ContentPackage {
         revision: 1,
         delivered_at: FIXED_NOW + Duration::minutes(minutes),
-        by: AgentConnectionId::new_v7(),
+        by: Some(AgentConnectionId::new_v7()),
         summary: "Ready".into(),
         versions: vec![],
         released: None,

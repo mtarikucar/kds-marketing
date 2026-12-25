@@ -1517,7 +1517,7 @@ async fn a_generated_source_is_ai_in_any_attempt() {
         area.packages.push(ContentPackage {
             revision: 1,
             delivered_at,
-            by,
+            by: Some(by),
             summary: "An earlier package".into(),
             versions: vec![],
             released: None,

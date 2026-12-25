@@ -831,6 +831,41 @@ pub struct ToolCallCount {
     pub calls: u64,
 }
 
+/// How far each module got, counted from the records it keeps. Every count stops at
+/// [`GuideFacts::ENOUGH`]: it only tells none from one from a module in use.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct GuideFacts {
+    /// Knowledge cards with a text, and the two a business is known by.
+    pub cards: u32,
+    pub card_about: u32,
+    pub card_products: u32,
+    pub ideas: u32,
+    pub ideas_started: u32,
+    /// Live files of the library, and those a post may show.
+    pub materials: u32,
+    pub materials_shareable: u32,
+    /// Productions of the Studio, and those that hold a finished content.
+    pub contents: u32,
+    pub contents_made: u32,
+    pub prospects: u32,
+    pub prospects_decided: u32,
+    /// Research tasks given to an agent.
+    pub research_tasks: u32,
+    pub sales_stages: u32,
+    pub orders: u32,
+    pub orders_paid: u32,
+    pub results_goal: u32,
+    /// Sources the results module lists. Not a table's count: `usecases::guide` fills it from what
+    /// arrived at the module.
+    pub results: u32,
+}
+
+impl GuideFacts {
+    /// Where counting stops.
+    pub const ENOUGH: u32 = 3;
+}
+
 /// The workspace's own row.
 #[async_trait]
 pub trait WorkspaceRepo: Send + Sync {
@@ -838,6 +873,11 @@ pub trait WorkspaceRepo: Send + Sync {
     async fn module_registry(&mut self) -> Result<Option<serde_json::Value>, AppError>;
     /// Caller holds the workspace lock for read/modify/write.
     async fn save_module_registry(&mut self, data: serde_json::Value) -> Result<(), AppError>;
+    /// What the workspace's records say about its modules' first steps (`usecases::guide`). A
+    /// store that keeps no records answers none.
+    async fn guide_facts(&mut self) -> Result<GuideFacts, AppError> {
+        Ok(GuideFacts::default())
+    }
     /// Serializes billing/status writers; held until transaction commit/drop.
     async fn lock(&mut self) -> Result<WorkspaceRow, AppError>;
     /// Writes status and its reason/actor audit atomically; refuses another workspace.

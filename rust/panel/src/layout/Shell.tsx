@@ -54,9 +54,11 @@ import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
 import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
-import { useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
+import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo } from '@/lib/modules';
 import { useFlowGraph } from '@/lib/flow';
-import { installModule } from '@/api/modules';
+import { installModule, type WorkspaceModule } from '@/api/modules';
+import { guideOf, onTheWay, useGuide } from '@/lib/guide';
+import { fill, useGuideWords } from '@/pages/guide/words';
 import { moduleGroups } from '@/pages/flow/flowLayout';
 
 const SIDEBAR_KEY = 'jeeta.sidebar';
@@ -64,7 +66,7 @@ function readSidebarCollapsed(): boolean {
   try { return window.localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; } catch { return false; }
 }
 
-type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[]; waiting?: string };
+type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[]; waiting?: string; way?: { done: number; of: number } };
 
 /** Pages with no menu entry of their own, and the entry each belongs to. */
 const PAGE_OWNERS: [string, string][] = [
@@ -97,14 +99,28 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const modules = useModules();
   const graph = useFlowGraph();
   const client = useQueryClient();
+  const guide = useGuide();
+  const copy = useGuideWords();
+  const navigate = useNavigate();
   const add = useMutation({
-    mutationFn: (id: string) => installModule(id),
-    onSuccess: () => { void client.invalidateQueries(); },
+    mutationFn: (m: WorkspaceModule) => installModule(m.blueprint.id),
+    // What was added opens: its first steps wait there.
+    onSuccess: (out, m) => {
+      client.setQueryData(modulesKey(me?.current_workspace), out);
+      navigate(modulePath(m));
+      onNavigate?.();
+      void client.invalidateQueries();
+    },
   });
   const location = useLocation();
+  /** How far the person is on the module's first steps; nothing once they are over. */
+  const wayOf = (id: string): NavItem['way'] => {
+    const g = guideOf(guide.data, id);
+    return onTheWay(g) ? { done: g.steps.filter((s) => s.done).length, of: g.steps.length } : undefined;
+  };
   const core: NavItem[] = [
     { to: '/', label: t('nav.flow'), Icon: Workflow },
-    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen },
+    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, way: wayOf('strategy') },
   ];
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },
@@ -121,12 +137,13 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       ? 'bg-primary text-primary-foreground [&_span]:text-primary-foreground'
       : 'text-foreground hover:bg-surface-muted [&_svg]:text-muted-foreground',
   );
-  const link = ({ to, label, Icon, locked, ids, waiting }: NavItem) => {
+  const link = ({ to, label, Icon, locked, ids, waiting, way }: NavItem) => {
     const body = <>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
-      {!!waiting && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
+      {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
       {locked && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
+      {way && !collapsed && <span role="img" aria-label={fill(copy.left, { n: way.of - way.done })} title={fill(copy.left, { n: way.of - way.done })} className="ms-auto shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{way.done}/{way.of}</span>}
     </>;
     // A page with no entry of its own lights the entry it belongs to.
     if (ownsPage(to, ids, location.pathname)) {
@@ -143,7 +160,9 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     to: modulePath(m),
     label: m.blueprint.name,
     Icon: (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
-    locked: !moduleReady(modules.data, m.blueprint.id),
+    // Aramalar leads to its own line: nothing about it is shut.
+    locked: m.blueprint.id !== 'calls' && !moduleReady(modules.data, m.blueprint.id),
+    way: wayOf(m.blueprint.id),
     ids: [m.blueprint.id],
     waiting: waitingWords(t, (graph.data?.nodes ?? []).filter(n => n.id === m.blueprint.id)),
   // Two modules on one screen are one entry: listed once, locked only when none opens.
@@ -176,7 +195,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     </div>
     {!collapsed && addable.length > 0 && <div className="space-y-0.5">
       <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.available')}</p>
-      {addable.map(m => <button key={m.blueprint.id} type="button" disabled={add.isPending} onClick={() => add.mutate(m.blueprint.id)}
+      {addable.map(m => <button key={m.blueprint.id} type="button" disabled={add.isPending} onClick={() => add.mutate(m)}
         title={m.blueprint.description}
         className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-8">
         <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />

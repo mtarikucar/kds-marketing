@@ -174,6 +174,8 @@ const EXEMPT_IDS: &[&str] = &[
     // Modules describe the work area and its assignments; configuration precedes strategy.
     // Explicit identities keep any future executable module action gated by default.
     "modules.list",
+    "modules.guide",
+    "modules.guide_close",
     "modules.install",
     "modules.update",
     "modules.remove",

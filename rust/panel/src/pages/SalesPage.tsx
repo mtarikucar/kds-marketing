@@ -16,7 +16,7 @@ import { formatDateTime, formatMoney, minorDigits, parseMinor } from '@/lib/form
 
 /** How often the board reads again: an order an agent moves shows up without a reload. */
 const REFRESH_MS = 5000;
-const ordersKey = (all: boolean) => ['sales-orders', all] as const;
+export const ordersKey = (all: boolean) => ['sales-orders', all] as const;
 
 const BLOCKER_ICON: Record<Blocker, typeof Wallet> = {
   needs_approval: ShieldCheck, needs_payment: Wallet, needs_full_payment: BadgeCheck,
@@ -44,7 +44,7 @@ function StageRules({ stage }: { stage: StageRow }) {
 }
 
 /** A refusal in the language of the page: the server names its rule in `details.reason`. */
-function useRefusal() {
+export function useRefusal() {
   const { t } = useTranslation();
   return (e: unknown) => {
     const reason = isApiError(e) ? (e.details as { reason?: string })?.reason : undefined;
@@ -53,13 +53,14 @@ function useRefusal() {
   };
 }
 
-function Templates({ stages }: { stages: StagesOut }) {
+/** The ready stage lists, one tap each; `onChosen` runs once the board has the choice. */
+export function Templates({ stages, onChosen }: { stages: StagesOut; onChosen?: () => Promise<unknown> }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const refused = useRefusal();
   const choose = useMutation({
     mutationFn: (template: string) => setStages({ template }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['sales-orders'] }),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['sales-orders'] }); await onChosen?.(); },
     onError: refused,
   });
   return (
@@ -85,7 +86,7 @@ function Templates({ stages }: { stages: StagesOut }) {
   );
 }
 
-function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: ListedStage[]; onOpen: () => void }) {
+export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: ListedStage[]; onOpen: () => void }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const refused = useRefusal();
@@ -254,18 +255,19 @@ const CURRENCY = 'TRY';
  * An order by hand (owner 2026-12-22: every module works without another): the customer is written
  * here, with no conversation behind the sale.
  */
-function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
+export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const refused = useRefusal();
-  const [open, setOpen] = useState(false);
   const [form, setForm] = useState(NEW_ORDER);
   // One key per form: a second press answers the same order.
   const key = useRef(crypto.randomUUID());
   const digits = minorDigits(CURRENCY);
   const amount = parseMinor(form.amount, digits, i18n.language);
   const paid = form.paid.trim() ? parseMinor(form.paid, digits, i18n.language) : 0;
-  const ready = !!form.name.trim() && !!form.product.trim() && !!amount && amount > 0 && paid !== null && paid <= amount;
+  // The server finds or opens the customer by one of the two.
+  const reachable = !!form.phone.trim() || !!form.email.trim();
+  const ready = !!form.name.trim() && reachable && !!form.product.trim() && !!amount && amount > 0 && paid !== null && paid <= amount;
   const save = useMutation({
     mutationFn: () => openOrder({
       customer: { name: form.name.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined },
@@ -274,9 +276,8 @@ function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
     onSuccess: async (out) => {
       key.current = crypto.randomUUID();
       setForm(NEW_ORDER);
-      setOpen(false);
       await client.invalidateQueries({ queryKey: ['sales-orders'] });
-      onOpened(out.order.id);
+      await onOpened(out.order.id);
     },
     onError: refused,
   });
@@ -287,24 +288,32 @@ function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
     </label>
   );
   return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); }}>
+      {field('name', { required: true, maxLength: 200, autoComplete: 'off' })}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {field('phone', { type: 'tel', autoComplete: 'off', required: !reachable, placeholder: t('sales.new.either') })}
+        {field('email', { type: 'email', autoComplete: 'off', required: !reachable, placeholder: t('sales.new.either') })}
+      </div>
+      {field('product', { required: true, maxLength: 200 })}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {field('amount', { required: true, inputMode: 'decimal' })}
+        {field('paid', { inputMode: 'decimal' })}
+      </div>
+      <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{t('sales.new.save')}</Button>
+    </form>
+  );
+}
+
+function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}><Plus aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.new.open')}</Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader><SheetTitle>{t('sales.new.open')}</SheetTitle></SheetHeader>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); }}>
-            {field('name', { required: true, maxLength: 200, autoComplete: 'off' })}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {field('phone', { type: 'tel', autoComplete: 'off' })}
-              {field('email', { type: 'email', autoComplete: 'off' })}
-            </div>
-            {field('product', { required: true, maxLength: 200 })}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {field('amount', { required: true, inputMode: 'decimal' })}
-              {field('paid', { inputMode: 'decimal' })}
-            </div>
-            <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{t('sales.new.save')}</Button>
-          </form>
+          <OrderForm onOpened={(id) => { setOpen(false); onOpened(id); }} />
         </SheetContent>
       </Sheet>
     </>

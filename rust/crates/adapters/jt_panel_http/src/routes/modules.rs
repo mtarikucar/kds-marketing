@@ -5,12 +5,27 @@ use crate::{
     state::AppState,
 };
 use axum::{Json, extract::State};
+use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, UpdateInput};
 pub async fn list(
     State(s): State<AppState>,
     WorkspaceCtx(c): WorkspaceCtx,
 ) -> Result<Json<ModulesOut>, ApiError> {
     Ok(Json(modules::list(&s.deps, &c).await?))
+}
+pub async fn guide(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+) -> Result<Json<GuideOut>, ApiError> {
+    Ok(Json(guide::guide(&s.deps, &c).await?))
+}
+pub async fn guide_close(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<CloseInput>,
+) -> Result<Json<GuideOut>, ApiError> {
+    Ok(Json(guide::close(&s.deps, &c, &id, body).await?))
 }
 pub async fn install(
     State(s): State<AppState>,

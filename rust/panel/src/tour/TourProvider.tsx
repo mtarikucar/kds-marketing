@@ -259,7 +259,7 @@ export function TourProvider({ person, children }: { person: string; children: R
 
   // The first visit: once the page has drawn its elements and no dialog is open (or just closed).
   useEffect(() => {
-    if (!content || !tourEnv.autoStart || isOff(person)) return undefined;
+    if (!content || !content.starts || !tourEnv.autoStart || isOff(person)) return undefined;
     const { key: tourKey, version } = content;
     const seen = seenOf(person, tourKey, version);
     if (seen === 'steps') return undefined;

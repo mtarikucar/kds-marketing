@@ -111,6 +111,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/content/posts"),
     ("GET", "/api/content/posts/{row_id}"),
     ("POST", "/api/content/post-requests"),
+    ("POST", "/api/content/own"),
     ("POST", "/api/content/files"),
     ("POST", "/api/content/special-days/{key}/{year}/skip"),
     (
@@ -273,6 +274,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/workspace"),
     ("GET", "/api/workspace/modules"),
     ("PUT", "/api/workspace/modules/{module_id}"),
+    ("GET", "/api/workspace/guide"),
+    ("PUT", "/api/workspace/guide/{module_id}"),
     ("PATCH", "/api/workspace/modules/{module_id}"),
     ("DELETE", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/team"),
@@ -809,6 +812,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/content/post-requests",
             "content.post_request",
             content::post_request,
+        ),
+        api_route(
+            "POST",
+            "/content/own",
+            "content.own_make",
+            content::own_make,
         ),
         api_route(
             "POST",
@@ -1592,6 +1601,13 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/workspace/modules/{module_id}",
             "modules.install",
             modules::install,
+        ),
+        api_route("GET", "/workspace/guide", "modules.guide", modules::guide),
+        api_route(
+            "PUT",
+            "/workspace/guide/{module_id}",
+            "modules.guide_close",
+            modules::guide_close,
         ),
         api_route(
             "PATCH",
