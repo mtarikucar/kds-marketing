@@ -179,8 +179,7 @@ async fn working(
         .into_iter()
         .find(|m| m.blueprint.id == id && m.installed)
         .ok_or_else(|| AppError::module_not_installed(id))?;
-    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
-    flow::assigned(&m, ctx, key)?;
+    flow::assigned(repos.as_mut(), &m, ctx).await?;
     let caps = repos
         .capabilities()
         .list(CapabilityFilter::default())

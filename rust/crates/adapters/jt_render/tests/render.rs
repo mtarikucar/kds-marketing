@@ -305,3 +305,29 @@ fn a_source_over_the_decoded_size_limit_is_refused_before_decoding() {
         Err(ComposeError::Image { .. })
     ));
 }
+
+/// A see-through PNG becomes a JPEG of the same size, drawn on white.
+#[tokio::test]
+async fn a_see_through_png_becomes_a_jpeg_on_white() {
+    let img = image::RgbaImage::from_fn(64, 32, |x, _| {
+        image::Rgba(if x < 32 {
+            [200, 10, 10, 255]
+        } else {
+            [0, 0, 0, 0]
+        })
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let r = jt_render::Renderer::new(jt_render::Limits::default());
+    let ticket = r.reserve().await.unwrap();
+    let jpeg = r
+        .as_jpeg(ticket, png.into_inner(), "image/png")
+        .await
+        .unwrap();
+    let out = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+        .unwrap()
+        .into_rgb8();
+    assert_eq!(out.dimensions(), (64, 32));
+    assert!(out.get_pixel(60, 16).0.iter().all(|c| *c > 245));
+    assert!(out.get_pixel(4, 16).0[0] > 170 && out.get_pixel(4, 16).0[1] < 50);
+}

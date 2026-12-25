@@ -1070,19 +1070,27 @@ fn installed<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppEr
     Ok(m)
 }
 
-/// An agent works a module only when it sits on it, or when nobody does (`usecases::seats`);
-/// `key` is the key behind the caller's connection.
-pub(crate) fn assigned(
+/// An agent works a module only when it sits on it, or when nobody does or everyone seated there
+/// stopped coming (`usecases::seats`).
+pub(crate) async fn assigned(
+    repos: &mut dyn TenantRepos,
     m: &WorkspaceModule,
     ctx: &Ctx,
-    key: Option<jt_tenancy::ApiKeyId>,
 ) -> Result<(), AppError> {
-    match ctx.agent_connection_id {
-        Some(a) if !super::seats::works(m, a, key) => Err(AppError {
+    let Some(agent) = ctx.agent_connection_id else {
+        return Ok(());
+    };
+    let key = super::seats::key_of(repos, ctx).await?;
+    let mut m = m.clone();
+    if !super::seats::works(&m, agent, key) {
+        super::seats::release_absent(repos, [&mut m], ctx.now).await?;
+    }
+    match super::seats::works(&m, agent, key) {
+        false => Err(AppError {
             details: json!({"reason":"module_not_assigned","module":m.blueprint.id}),
             ..AppError::forbidden("this agent is not assigned to the module")
         }),
-        _ => Ok(()),
+        true => Ok(()),
     }
 }
 
@@ -1348,9 +1356,8 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
     let (input, data) = judged(input)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
     let m = installed(&r, &input.module_id)?;
-    assigned(m, ctx, key)?;
+    assigned(repos.as_mut(), m, ctx).await?;
     if !m.blueprint.produces.contains(&input.kind) {
         return Err(AppError::validation(
             "the module does not produce this kind",
@@ -1415,9 +1422,8 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
     let m = installed(&r, &input.module_id)?;
-    assigned(m, ctx, key)?;
+    assigned(repos.as_mut(), m, ctx).await?;
     let (mut marked, mut already) = (0, 0);
     for id in &ids {
         let rec = repos

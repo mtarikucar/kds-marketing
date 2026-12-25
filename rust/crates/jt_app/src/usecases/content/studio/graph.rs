@@ -379,7 +379,7 @@ async fn read(d: &Deps, ctx: &Ctx, project_id: Uuid) -> Result<Read, AppError> {
     let facts = models::ModelFacts::read(r.as_mut()).await?;
     let effective = models::effective_in(&facts, &p);
     let reach = rows.content_agent;
-    let due = wake::pending_due(r.as_mut(), &wake::CONTENT).await?;
+    let due = wake::pending_due(r.as_mut(), ctx.now, &wake::CONTENT).await?;
     let has = |x: Permission| ctx.permissions.contains(&x);
     Ok(Read {
         viewer: Viewer {

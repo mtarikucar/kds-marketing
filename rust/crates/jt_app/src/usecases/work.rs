@@ -2022,12 +2022,16 @@ async fn module_work_offered(
         return Ok(true);
     };
     let key = super::seats::key_of(r, ctx).await?;
-    let registry = super::modules::resolve(r.workspace().module_registry().await?)?;
-    Ok(registry
+    let mut registry = super::modules::resolve(r.workspace().module_registry().await?)?;
+    let Some(m) = registry
         .modules
-        .iter()
+        .iter_mut()
         .find(|m| m.blueprint.id == module)
-        .is_some_and(|m| super::seats::works(m, agent, key)))
+    else {
+        return Ok(false);
+    };
+    super::seats::release_absent(r, [&mut *m], ctx.now).await?;
+    Ok(super::seats::works(m, agent, key))
 }
 /// The modules whose work `kind` is when it is offered (any one of them installed and offered is
 /// enough); empty when none decides. The files' work falls to whoever holds files when the

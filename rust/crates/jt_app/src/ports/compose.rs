@@ -132,6 +132,15 @@ pub trait Compositor: Send + Sync {
         ticket: RenderTicket,
         job: ComposeJob,
     ) -> Result<Composed, ComposeError>;
+    /// The image `bytes` of type `mime` (JPEG, PNG or WebP) as a JPEG of the same size, upright,
+    /// what is see-through drawn on white, in the turn `ticket`: for a platform that takes JPEG
+    /// only.
+    async fn as_jpeg(
+        &self,
+        ticket: RenderTicket,
+        bytes: Vec<u8>,
+        mime: &str,
+    ) -> Result<Vec<u8>, ComposeError>;
     /// The characters of `text` that no bundled font draws, each once, in order.
     fn uncovered(&self, text: &str) -> Vec<char>;
 }
@@ -147,6 +156,11 @@ impl Compositor for UnavailableCompositor {
         ))
     }
     async fn compose(&self, _: RenderTicket, _: ComposeJob) -> Result<Composed, ComposeError> {
+        Err(ComposeError::Internal(
+            "post rendering is not configured".into(),
+        ))
+    }
+    async fn as_jpeg(&self, _: RenderTicket, _: Vec<u8>, _: &str) -> Result<Vec<u8>, ComposeError> {
         Err(ComposeError::Internal(
             "post rendering is not configured".into(),
         ))

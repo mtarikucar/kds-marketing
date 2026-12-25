@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Gelmeyen görevli işi bekletmez",
+    "body": "Bir modülün başındaki yapay zekâ ajanı iki gündür uğramıyorsa bekleyen işi diğer ajanların alabilir. Döndüğünde yerine kaldığı yerden devam eder."
+  },
+  "en": {
+    "title": "An absent agent no longer holds up work",
+    "body": "When the AI agent in charge of a module has not shown up for two days, your other agents can take its waiting work. It gets its place back when it returns."
+  }
+}

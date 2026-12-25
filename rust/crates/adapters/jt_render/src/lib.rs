@@ -165,6 +165,22 @@ impl Compositor for Renderer {
         result
     }
 
+    async fn as_jpeg(
+        &self,
+        ticket: RenderTicket,
+        bytes: Vec<u8>,
+        mime: &str,
+    ) -> Result<Vec<u8>, ComposeError> {
+        let limits = self.limits.decode;
+        let mime = mime.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let _ticket = ticket;
+            raster::as_jpeg(&bytes, &mime, &limits)
+        })
+        .await
+        .map_err(|e| ComposeError::Internal(format!("render task failed: {e}")))?
+    }
+
     fn uncovered(&self, text: &str) -> Vec<char> {
         let Some(fonts) = &self.fonts else {
             return Vec::new();

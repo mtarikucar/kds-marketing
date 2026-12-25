@@ -1546,6 +1546,58 @@ pub async fn resolve_typed_media(
     resolve_as(d, ws, media, kind_key, d.apps.tiktok_video_pull()).await
 }
 
+const JPEG: &str = "image/jpeg";
+
+/// The JPEG copy of `f` a post on an account of `kind_key` shows, when `f` is an image the
+/// platform does not take as it is: Instagram's Content Publishing takes JPEG only, while a phone
+/// or an image tool often gives PNG or WebP. The copy is stored for this post and recorded
+/// nowhere, so [`cleanup_files`] takes it as an orphan a day later, long after the provider
+/// fetched it. `None`: `f` goes as it is (it is a JPEG or no image, the platform takes it, or it
+/// could not be drawn, which the platform then answers for). Too many renders at once is
+/// `UPSTREAM_UNAVAILABLE`: the post is tried again.
+async fn jpeg_copy(
+    d: &Deps,
+    ws: WorkspaceId,
+    f: &StoredFile,
+    kind_key: &str,
+) -> Result<Option<FileId>, AppError> {
+    use crate::ports::compose::ComposeError;
+    let mime = f.mime.trim().to_ascii_lowercase();
+    if kind_key != "instagram" || !matches!(mime.as_str(), "image/png" | "image/webp") {
+        return Ok(None);
+    }
+    let drawn = match d.compositor.reserve().await {
+        Ok(ticket) => {
+            let u = d.files.read(ws, f.id).await?;
+            validate_upload(&u)?;
+            d.compositor.as_jpeg(ticket, u.bytes, &mime).await
+        }
+        Err(e) => Err(e),
+    };
+    let bytes = match drawn {
+        Ok(bytes) => bytes,
+        Err(ComposeError::Busy) => {
+            return Err(AppError {
+                code: ErrorCode::UpstreamUnavailable,
+                message: "too many images are being prepared; try again shortly".into(),
+                details: json!({"reason":"render_busy"}),
+            });
+        }
+        Err(e) => {
+            tracing::warn!(workspace = %ws, file = %f.id.0, error = ?e, "no JPEG copy; the image goes as it is");
+            return Ok(None);
+        }
+    };
+    let id = FileId(d.ids.uuid());
+    let copy = MediaUpload {
+        bytes,
+        mime: JPEG.into(),
+        filename: "post.jpg".into(),
+    };
+    upload_bytes(d, ws, id, copy).await?;
+    Ok(Some(id))
+}
+
 /// [`resolve_typed_media`] with the switch `tiktok_video_pull` given.
 async fn resolve_as(
     d: &Deps,
@@ -1576,12 +1628,16 @@ async fn resolve_as(
                     validate_upload(&u)?;
                     bytes.push(u)
                 } else {
+                    let (id, mime) = match jpeg_copy(d, ws, &f, kind_key).await? {
+                        Some(copy) => (copy, JPEG.to_owned()),
+                        None => (*id, f.mime.trim().to_ascii_lowercase()),
+                    };
                     urls.push(
                         d.files
-                            .provider_url(ws, *id, d.clock.now() + PROVIDER_URL_LIFETIME)
+                            .provider_url(ws, id, d.clock.now() + PROVIDER_URL_LIFETIME)
                             .await?,
                     );
-                    mimes.push(f.mime.trim().to_ascii_lowercase());
+                    mimes.push(mime);
                 }
             }
             MediaAsset::HostedUrl {

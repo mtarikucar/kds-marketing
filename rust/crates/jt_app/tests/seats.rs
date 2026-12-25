@@ -309,6 +309,66 @@ async fn a_seated_agent_reads_its_modules_contract_and_sees_their_work_only() {
     );
 }
 
+/// The same agent asking `days` later.
+fn later(ctx: &Ctx, days: i64) -> Ctx {
+    let mut ctx = ctx.clone();
+    ctx.now = FIXED_NOW + Duration::days(days);
+    ctx
+}
+
+/// Figurunica, 20 to 25 December 2026: an agent seated for a trial never came back, and the
+/// module's work waited for it while the workspace's daily agent was told there was none.
+#[tokio::test]
+async fn work_of_a_seated_agent_that_stopped_coming_is_offered_to_others() {
+    let w = world().await;
+    let (key_a, a) = agent(&w, "trial").await;
+    let (_, b) = agent(&w, "daily").await;
+    flow::emit(
+        &w.deps,
+        &w.owner,
+        EmitInput {
+            module_id: "finder".into(),
+            kind: "lead".into(),
+            title: "Bir aday".into(),
+            summary: String::new(),
+            link: None,
+            data: Some(serde_json::json!({"name": "Atölye Kaya"})),
+            inputs: vec![],
+            request_key: "one".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let holder = format!("agent:{}", key_a.as_uuid());
+    wire(&w, holder.clone(), "taker", true, false).await;
+    let sees = async |ctx: Ctx| inbox_modules(&work::pending(&w.deps, &ctx).await.unwrap().items);
+    let reads = async |ctx: Ctx| {
+        flow_context::module_context(
+            &w.deps,
+            &ctx,
+            ContextInput {
+                module_id: "taker".into(),
+                tools: Some(false),
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.code)
+    };
+
+    // While the seated agent comes, the work is its alone.
+    assert!(sees(later(&b, 1)).await.is_empty());
+    assert_eq!(reads(later(&b, 1)).await, Err(ErrorCode::Forbidden));
+    assert_eq!(sees(later(&a, 1)).await, vec!["taker".to_owned()]);
+
+    // Unseen for longer than an agent may stay away: another takes the work, the seat stays.
+    assert_eq!(sees(later(&b, 5)).await, vec!["taker".to_owned()]);
+    assert_eq!(reads(later(&b, 5)).await, Ok(()));
+    let g = flow::graph(&w.deps, &later(&w.owner, 5)).await.unwrap();
+    let node = g.nodes.iter().find(|n| n.id == "taker").unwrap();
+    assert_eq!(node.seat, vec![holder]);
+}
+
 #[tokio::test]
 async fn a_source_takes_a_worker_place_the_same_way() {
     let w = world().await;

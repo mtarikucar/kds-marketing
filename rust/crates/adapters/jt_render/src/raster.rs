@@ -163,6 +163,38 @@ pub(crate) fn decode(
     })
 }
 
+/// The JPEG quality of every image this crate encodes.
+const JPEG_QUALITY: u8 = 92;
+
+/// `bytes` of type `mime` as a JPEG of the same size, decoded within `limits`: upright (its EXIF
+/// orientation applied, since the copy carries none), what is see-through drawn on white.
+pub(crate) fn as_jpeg(bytes: &[u8], mime: &str, limits: &Limits) -> Result<Vec<u8>, ComposeError> {
+    let source = decode(bytes, mime, "photo", limits)?;
+    let rgb = match source.pixels {
+        Pixels::Rgb(i) => i,
+        Pixels::Rgba(i) => {
+            let (w, h) = i.dimensions();
+            let mut out = RgbImage::new(w, h);
+            for (to, from) in out.pixels_mut().zip(i.pixels()) {
+                let [r, g, b, a] = from.0.map(u16::from);
+                let on_white = |c: u16| ((c * a + 255 * (255 - a) + 127) / 255) as u8;
+                to.0 = [on_white(r), on_white(g), on_white(b)];
+            }
+            out
+        }
+    };
+    let mut image = DynamicImage::ImageRgb8(rgb);
+    image.apply_orientation(source.orientation);
+    let mut out = Vec::new();
+    image
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut out,
+            JPEG_QUALITY,
+        ))
+        .map_err(|e| ComposeError::Internal(format!("cannot encode: {e}")))?;
+    Ok(out)
+}
+
 /// A tiny-skia colour of `c` at `alpha` (0 to 1).
 pub(crate) fn color(c: Color, alpha: f32) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba8(c.0, c.1, c.2, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -431,7 +463,8 @@ pub(crate) fn encode(pixmap: &Pixmap, format: OutputFormat) -> Result<Vec<u8>, C
     let failed = |e: image::ImageError| ComposeError::Internal(format!("cannot encode: {e}"));
     match format {
         OutputFormat::Jpeg => {
-            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92);
+            let encoder =
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY);
             image::ImageEncoder::write_image(encoder, &rgb, w, h, image::ExtendedColorType::Rgb8)
                 .map_err(failed)?;
         }
