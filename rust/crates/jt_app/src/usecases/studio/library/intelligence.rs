@@ -454,7 +454,7 @@ pub struct PreviewImage {
     pub mime_type: String,
 }
 
-/// The picture of a live image material of at most [`PREVIEW_IMAGE_MAX_BYTES`], for an agent whose
+/// The picture of a live image material of at most `PREVIEW_IMAGE_MAX_BYTES`, for an agent whose
 /// own network cannot open the preview address; `None` for a video or a larger file.
 pub async fn material_preview_image(
     d: &Deps,
