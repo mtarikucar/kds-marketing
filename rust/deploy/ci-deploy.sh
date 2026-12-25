@@ -11,6 +11,9 @@
 #   legal-pages                    read a tar of the static legal pages (privacy.html,
 #                                  terms.html, data-deletion.html) on stdin and install the
 #                                  changed ones where nginx serves /privacy, /terms, /data-deletion
+#   landing-pages                  read a tar of the public home page (site/landing: index.html,
+#                                  en/index.html, assets/) on stdin and install it where nginx
+#                                  already serves it for visitors who are not signed in
 #   provider-apps                  read NAME=value lines on stdin (provider app keys kept as
 #                                  repository secrets), write the allowed ones into the service
 #                                  env file, restart only if something changed
@@ -38,6 +41,11 @@ ENV_FILE=${JEETA_ENV_FILE:-/etc/jeeta/jeeta.env}
 LEGAL_DIR=${JEETA_LEGAL_DIR:-/var/www/jeeta-legal}
 LEGAL_PAGES="privacy.html terms.html data-deletion.html"
 LEGAL_MAX_BYTES=1048576
+# Where nginx serves the public home page from. Left empty, the one directory under /var/www that
+# holds index.html beside assets/landing.css is used; none or several refuses.
+LANDING_DIR=${JEETA_LANDING_DIR:-}
+LANDING_ROOT=${JEETA_LANDING_ROOT:-/var/www}
+LANDING_MAX_BYTES=16777216
 # The only names provider-apps may write: OAuth apps of the platform, never database, sealing or
 # deploy settings.
 # JEETA_SENTRY_DSN rides along: it is Sentry's client key (write-only, meant to sit in shipped
@@ -234,6 +242,42 @@ case "${args[0]:-}" in
     exit 0
     ;;
 
+  landing-pages)
+    [ "${#args[@]}" -eq 1 ] || die "usage: landing-pages (tar on stdin)" 64
+    if [ -z "$LANDING_DIR" ]; then
+      mapfile -t found < <(find "$LANDING_ROOT" -maxdepth 5 -path '*/assets/landing.css' -printf '%h\n' | sed 's|/assets$||' | while read -r d; do [ -f "$d/index.html" ] && echo "$d"; done)
+      [ "${#found[@]}" -eq 1 ] || die "expected one landing directory under $LANDING_ROOT, found ${#found[@]}: ${found[*]:-}" 66
+      LANDING_DIR=${found[0]}
+    fi
+    [ -d "$LANDING_DIR" ] || die "$LANDING_DIR does not exist" 66
+    stage=$(mktemp -d /tmp/jeeta-landing.XXXXXX)
+    trap 'rm -rf "$stage"' EXIT
+    head -c "$LANDING_MAX_BYTES" > "$stage/landing.tar"
+    listing=$(tar -tvf "$stage/landing.tar") || die "not a complete tar archive" 65
+    ! grep -qv '^-' <<<"$listing" || die "archive holds something other than plain files" 65
+    names=$(tar -tf "$stage/landing.tar")
+    ! grep -qvE '^(index\.html|en/index\.html|assets/[A-Za-z0-9][A-Za-z0-9._-]*\.(css|webp|png|woff2|txt))$' <<<"$names" || die "archive holds a file the landing page does not use" 65
+    mkdir "$stage/new"
+    tar -xf "$stage/landing.tar" -C "$stage/new" --no-same-owner --no-same-permissions
+    for page in index.html en/index.html; do
+      grep -qi '<html' "$stage/new/$page" 2>/dev/null || die "$page is missing or not an HTML page" 65
+    done
+    # Pictures and styles first, the pages that point at them last. Old assets stay: a page still
+    # open or cached somewhere may ask for them.
+    changed=0
+    while read -r f; do
+      cmp -s "$stage/new/$f" "$LANDING_DIR/$f" && continue
+      mkdir -p "$(dirname "$LANDING_DIR/$f")"
+      # Copied beside its place first, so that the swap is one rename.
+      install -m 0644 "$stage/new/$f" "$LANDING_DIR/$f.new"
+      mv -f "$LANDING_DIR/$f.new" "$LANDING_DIR/$f"
+      changed=$((changed + 1))
+    done < <(grep '^assets/' <<<"$names"; printf '%s\n' en/index.html index.html)
+    chmod 0755 "$LANDING_DIR/assets" "$LANDING_DIR/en"
+    log "landing pages: $changed files installed in $LANDING_DIR"
+    exit 0
+    ;;
+
   provider-apps)
     [ "${#args[@]}" -eq 1 ] || die "usage: provider-apps (NAME=value lines on stdin)" 64
     exec 9>"$LOCK"
@@ -293,6 +337,6 @@ PY
     ;;
 
   *)
-    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | legal-pages | provider-apps)" 64
+    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | legal-pages | landing-pages | provider-apps)" 64
     ;;
 esac
