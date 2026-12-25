@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::{WorkspaceRepo, WorkspaceRow};
+use jt_app::ports::{GuideFacts, WorkspaceRepo, WorkspaceRow};
 use jt_tenancy::{Email, SystemRole, WorkspaceId, WorkspaceStatus};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -192,6 +192,44 @@ impl WorkspaceRepo for PgTenantRepos {
         sqlx::query("insert into workspace_modules (workspace_id,data) values ($1,$2) on conflict (workspace_id) do update set data=excluded.data")
             .bind(ws.as_uuid()).bind(data).execute(self.tx.conn()).await.map_err(|e| map_sqlx(e, "write module registry"))?;
         Ok(())
+    }
+
+    async fn guide_facts(&mut self) -> Result<GuideFacts, AppError> {
+        // Each count reads at most as many rows as it can tell apart.
+        const COUNTS: &[(&str, &str)] = &[
+            ("cards", "knowledge_cards t where t.body <> '' and t.archived_at is null"),
+            ("card_about", "knowledge_cards t where t.key = 'who_we_are' and (t.body <> '' or t.archived_at is not null)"),
+            ("card_products", "knowledge_cards t where t.key = 'products_prices' and (t.body <> '' or t.archived_at is not null)"),
+            ("ideas", "ideas t where true"),
+            ("ideas_started", "ideas t where t.status = 'in_production'"),
+            ("materials", "studio_materials t where t.erased_at is null"),
+            ("materials_shareable", "studio_materials t where t.erased_at is null and t.share in ('shareable', 'product_only')"),
+            ("contents", "studio_production_projects t where not t.archived"),
+            ("contents_made", "studio_production_projects t where jsonb_array_length(coalesce(nullif(t.data->'packages', 'null'), '[]')) > 0"),
+            ("prospects", "prospects t where true"),
+            ("prospects_decided", "prospects t where t.status <> 'new'"),
+            ("research_tasks", "research_tasks t where true"),
+            ("sales_stages", "sales_settings t where true"),
+            ("orders", "sales_orders t where true"),
+            ("orders_paid", "sales_orders t where t.paid_minor > 0"),
+            ("results_goal", "results_settings t where true"),
+        ];
+        let columns: Vec<String> = COUNTS
+            .iter()
+            .map(|(name, from)| {
+                format!(
+                    "'{name}', (select count(*) from (select 1 from {from} and t.workspace_id = $1 limit {}) x)",
+                    GuideFacts::ENOUGH
+                )
+            })
+            .collect();
+        let facts: sqlx::types::Json<GuideFacts> =
+            sqlx::query_scalar(&format!("select jsonb_build_object({})", columns.join(", ")))
+                .bind(self.workspace_id().as_uuid())
+                .fetch_one(self.tx.conn())
+                .await
+                .map_err(|e| map_sqlx(e, "read the modules' first steps"))?;
+        Ok(facts.0)
     }
 
     async fn lock(&mut self) -> Result<WorkspaceRow, AppError> {

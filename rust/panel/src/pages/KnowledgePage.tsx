@@ -6,6 +6,7 @@ import { useSession } from '@/auth/useSession';
 import { AgentWakeLine } from '@/components/AgentWakeLine';
 import { Button, Callout, PageHeader, Skeleton } from '@/components/ui';
 import { can } from '@/lib/roles';
+import { Guided } from './guide/Guided';
 import { Cards } from './knowledge/Cards';
 import { GoalsBox } from './knowledge/GoalsBox';
 import { NoteComposer } from './knowledge/NoteComposer';
@@ -73,6 +74,12 @@ function useHashTarget(ready: boolean) {
  * `#oneriler` scroll to their box.
  */
 export function KnowledgePage() {
+  // Texts already waiting to be taken are quicker than writing: the page itself offers them.
+  const knowledge = useKnowledge();
+  return <Guided moduleId="strategy" skip={!!knowledge.data?.proposals.length}><KnowledgeScreen /></Guided>;
+}
+
+function KnowledgeScreen() {
   const { t } = useTranslation();
   const session = useSession();
   const editable = can(session.data, 'team.manage');

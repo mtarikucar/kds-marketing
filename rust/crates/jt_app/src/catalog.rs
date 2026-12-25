@@ -302,6 +302,8 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("content.posts", Exempt, ("GET", "/api/content/posts"), Read),
     panel_only("content.post_get", Exempt, ("GET", "/api/content/posts/{row_id}"), Read),
     panel_only("content.post_request", Exempt, ("POST", "/api/content/post-requests"), Write),
+    // A person's own finished content: their words and files, no agent in between.
+    panel_only("content.own_make", GateMode::Gated, ("POST", "/api/content/own"), Write),
     panel_only("content.files_add", Exempt, ("POST", "/api/content/files"), Write),
     panel_only("content.special_day_skip", Exempt, ("POST", "/api/content/special-days/{key}/{year}/skip"), Write),
     panel_only("content.version_cancel", Exempt, ("POST", "/api/content/areas/{project_id}/versions/{version_id}/cancel"), Write),
@@ -500,6 +502,10 @@ pub static CATALOG: &[UseCase] = &[
     twin("billing.report_payment", Exempt, "jeeta_billing_report_payment", ("POST", "/api/billing/payments"), Write),
     twin("modules.list", Exempt, "jeeta_modules_list", ("GET", "/api/workspace/modules"), Read),
     twin("modules.install", Exempt, "jeeta_modules_install", ("PUT", "/api/workspace/modules/{module_id}"), Write),
+    // Each module's first steps, read from its records (`usecases::guide`), and a person's choice
+    // to open the module without them.
+    twin("modules.guide", Exempt, "jeeta_modules_guide", ("GET", "/api/workspace/guide"), Read),
+    panel_only("modules.guide_close", Exempt, ("PUT", "/api/workspace/guide/{module_id}"), Write),
     twin("modules.update", Exempt, "jeeta_modules_update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
     twin("workspace.info", Exempt, "jeeta_workspace_info", ("GET", "/api/workspace"), Read),

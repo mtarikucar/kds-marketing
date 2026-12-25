@@ -5,6 +5,7 @@ import { Layers, Lock } from 'lucide-react';
 import { QueryState } from '@/components/QueryState';
 import { Button, EmptyState } from '@/components/ui';
 import { moduleMissing, modulePath, useModules } from '@/lib/modules';
+import { Guided } from '@/pages/guide/Guided';
 import { connectForModule, requirementLabel } from '@/lib/requirements';
 
 /**
@@ -46,7 +47,8 @@ export function ModuleGate({ moduleId, instead, children }: {
     action={<Button asChild><Link to={`/modules/${encodeURIComponent(gateId)}`}>{tr ? 'Modülü incele' : 'View module'}</Link></Button>}
   />;
   const missing = moduleMissing(query.data, gateId);
-  if (missing.length) {
+  // Aramalar opens on its own line setup, which is how its missing line gets there.
+  if (missing.length && gateId !== 'calls') {
     const or = tr ? 'veya' : 'or';
     return <EmptyState
       headingLevel="h1"
@@ -63,5 +65,5 @@ export function ModuleGate({ moduleId, instead, children }: {
       </div>}
     />;
   }
-  return <>{children}</>;
+  return <Guided key={gateId} moduleId={gateId}>{children}</Guided>;
 }

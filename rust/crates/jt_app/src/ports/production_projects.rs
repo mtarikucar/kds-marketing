@@ -304,7 +304,10 @@ pub struct ContentPackage {
     pub revision: u32,
     #[serde(with = "jt_studio::time_compat")]
     pub delivered_at: OffsetDateTime,
-    pub by: AgentConnectionId,
+    /// The agent that delivered it; none for a content a person made themselves
+    /// (`content.own_make`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<AgentConnectionId>,
     pub summary: String,
     pub versions: Vec<PackageVersion>,
     /// The person who released it from a hold, and the text findings released (design B9).

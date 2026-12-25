@@ -40,16 +40,19 @@ export interface TourStepDef {
 /** A tour's steps, in the order they are shown. A new version shows a rewritten tour again. */
 export interface TourDef {
   version: number;
+  /** Its module opens on its own first steps, so the tour only answers the "?": it never starts itself. */
+  led?: true;
   steps: readonly TourStepDef[];
 }
 
 export const TOURS: Record<TourId, TourDef> = {
-  knowledge: { version: 1, steps: [{ name: 'composer' }, { name: 'rules' }, { name: 'cards' }, { name: 'proposals' }] },
+  knowledge: { version: 1, led: true, steps: [{ name: 'composer' }, { name: 'rules' }, { name: 'cards' }, { name: 'proposals' }] },
   flow: { version: 1, steps: [{ name: 'map' }, { name: 'side' }, { name: 'add' }] },
   inbox: { version: 2, steps: [{ name: 'platforms' }, { name: 'list' }, { name: 'search' }] },
-  posts: { version: 1, steps: [{ name: 'composer' }, { name: 'filters' }, { name: 'list' }, { name: 'tools' }] },
+  posts: { version: 1, led: true, steps: [{ name: 'composer' }, { name: 'filters' }, { name: 'list' }, { name: 'tools' }] },
   studio: {
     version: 1,
+    led: true,
     steps: [
       { name: 'line' },
       // Opening a step: one that is not the person's to approve, when there is one.
@@ -60,9 +63,9 @@ export const TOURS: Record<TourId, TourDef> = {
     ],
   },
   ads: { version: 1, steps: [{ name: 'tabs' }, { name: 'tools' }, { name: 'budget' }] },
-  prospects: { version: 1, steps: [{ name: 'list' }, { name: 'status' }, { name: 'add' }] },
+  prospects: { version: 1, led: true, steps: [{ name: 'list' }, { name: 'status' }, { name: 'add' }] },
   outreach: { version: 1, steps: [{ name: 'list' }, { name: 'new' }, { name: 'templates' }] },
-  calls: { version: 1, steps: [{ name: 'place' }, { name: 'tabs' }, { name: 'list' }] },
+  calls: { version: 1, led: true, steps: [{ name: 'place' }, { name: 'tabs' }, { name: 'list' }] },
   budget: { version: 1, steps: [{ name: 'create' }, { name: 'items' }, { name: 'period' }] },
   users: { version: 1, steps: [{ name: 'invite' }, { name: 'team' }, { name: 'roles' }] },
   capabilities: { version: 1, steps: [{ name: 'goal' }, { name: 'inventory' }, { name: 'connect' }] },
@@ -81,6 +84,8 @@ export interface TourContent {
   /** The key its seen state is kept under (`home`, `module:<id>`). */
   key: string;
   version: string;
+  /** Whether it starts by itself on a person's first visit. */
+  starts: boolean;
   /** The card shown alone when no step's element is on the screen. */
   purpose: { title: string; body: string };
   steps: { anchors: readonly string[]; title: string; body: string }[];
@@ -93,6 +98,7 @@ export function builtinTour(t: TFunction, id: TourId): TourContent {
   return {
     key: id,
     version: String(def.version),
+    starts: !def.led,
     purpose: { title: word('name'), body: word('purpose') },
     steps: def.steps.map((step) => ({
       anchors: stepAnchors(id, step),
@@ -131,6 +137,7 @@ export function moduleTour(t: TFunction, module: WorkspaceModule): TourContent {
   return {
     key: `module:${id}`,
     version,
+    starts: true,
     purpose: { title: short(name, 40), body: about },
     steps: [
       { anchors: ['module-head'], title: short(name, 40), body: about },

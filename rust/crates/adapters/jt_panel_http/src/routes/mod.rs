@@ -812,6 +812,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
         ),
         api_route(
             "POST",
+            "/content/own",
+            "content.own_make",
+            content::own_make,
+        ),
+        api_route(
+            "POST",
             "/content/files",
             "content.files_add",
             content::files_add,
@@ -1592,6 +1598,18 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/workspace/modules/{module_id}",
             "modules.install",
             modules::install,
+        ),
+        api_route(
+            "GET",
+            "/workspace/guide",
+            "modules.guide",
+            modules::guide,
+        ),
+        api_route(
+            "PUT",
+            "/workspace/guide/{module_id}",
+            "modules.guide_close",
+            modules::guide_close,
         ),
         api_route(
             "PATCH",

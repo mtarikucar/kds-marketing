@@ -3,7 +3,7 @@ use super::{NoArgs, ToolDef, args, to_json};
 use crate::registry::{ToolFuture, schema_for};
 use jt_app::{
     ctx::Ctx,
-    usecases::{Deps, modules},
+    usecases::{Deps, guide, modules},
 };
 use jt_capability::CapabilityId;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -26,6 +26,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<InstallArgs>,
             run: install,
+        },
+        ToolDef {
+            use_case: "modules.guide",
+            description: "Read how far each installed module is on its way to its first result: its first steps in order with done (proved by the module's own records), next (the step to take now, null once the module is in use), closed (a person chose to work without them) and yours (whether your permissions cover the steps). Doing a step's work with the module's own tools completes it; there is nothing to tick. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<NoArgs>,
+            run: read_guide,
         },
         ToolDef {
             use_case: "modules.update",
@@ -210,6 +217,12 @@ fn list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(v)?;
         to_json(&modules::list(d, c).await?)
+    })
+}
+fn read_guide<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let NoArgs {} = args(v)?;
+        to_json(&guide::guide(d, c).await?)
     })
 }
 fn install<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

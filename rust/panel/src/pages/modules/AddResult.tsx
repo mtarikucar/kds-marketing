@@ -32,13 +32,12 @@ function sameSource(typed: string, sources: readonly SourceRow[]): string {
  * (owner 2026-12-22: every module works without another). It lands beside the measured ones, under
  * the source it names.
  */
-export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
+export function ResultForm({ sources, onAdded }: { sources: readonly SourceRow[]; onAdded: () => unknown }) {
   const { i18n } = useTranslation();
   const copy = i18n.language?.startsWith('en') ? EN : TR;
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const list = useId();
-  const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<'sale' | 'spend'>('sale');
   const [source, setSource] = useState('');
   const [amount, setAmount] = useState('');
@@ -62,13 +61,14 @@ export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
     },
     onSuccess: async () => {
       key.current = crypto.randomUUID();
-      setAmount(''); setProduct(''); setResults(''); setOpen(false);
+      setAmount(''); setProduct(''); setResults('');
       toast.success(copy.saved);
       await Promise.all([
         client.invalidateQueries({ queryKey: ['results-compare', workspaceId] }),
         client.invalidateQueries({ queryKey: ['flow-records', workspaceId] }),
         client.invalidateQueries({ queryKey: flowKey(workspaceId) }),
       ]);
+      await onAdded();
     },
   });
   const submit = (e: FormEvent) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); };
@@ -79,30 +79,40 @@ export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
     </label>
   );
   return (
+    <form className="space-y-4" onSubmit={submit}>
+      <div role="radiogroup" aria-label={copy.what} className="flex gap-1">
+        {(['sale', 'spend'] as const).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+            className={cn('rounded-full px-4 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              kind === k ? 'bg-primary text-primary-foreground' : 'bg-surface-muted text-muted-foreground hover:text-foreground')}>
+            {copy[k]}
+          </button>
+        ))}
+      </div>
+      {field(kind === 'sale' ? copy.source : copy.spentOn, source, setSource, { required: true, maxLength: 80, list })}
+      <datalist id={list}>{sources.filter((s) => s.kind === 'channel').map((s) => <option key={s.source} value={platformName(s.label)} />)}</datalist>
+      {field(`${kind === 'sale' ? copy.amount : copy.spent} (${currency})`, amount, setAmount, { required: true, inputMode: 'decimal' })}
+      {kind === 'sale'
+        ? field(copy.product, product, setProduct, { maxLength: 200 })
+        : field(copy.results, results, setResults, { inputMode: 'numeric' })}
+      <ErrorCallout error={save.error} />
+      <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{copy.save}</Button>
+    </form>
+  );
+}
+
+/** The form behind the page's own button. */
+export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
+  const { i18n } = useTranslation();
+  const copy = i18n.language?.startsWith('en') ? EN : TR;
+  const [open, setOpen] = useState(false);
+  return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}><Plus aria-hidden="true" className="h-4 w-4" />{copy.open}</Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader><SheetTitle>{copy.open}</SheetTitle></SheetHeader>
-          <form className="space-y-4" onSubmit={submit}>
-            <div role="radiogroup" aria-label={copy.what} className="flex gap-1">
-              {(['sale', 'spend'] as const).map((k) => (
-                <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                  className={cn('rounded-full px-4 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    kind === k ? 'bg-primary text-primary-foreground' : 'bg-surface-muted text-muted-foreground hover:text-foreground')}>
-                  {copy[k]}
-                </button>
-              ))}
-            </div>
-            {field(kind === 'sale' ? copy.source : copy.spentOn, source, setSource, { required: true, maxLength: 80, list })}
-            <datalist id={list}>{sources.filter((s) => s.kind === 'channel').map((s) => <option key={s.source} value={platformName(s.label)} />)}</datalist>
-            {field(`${kind === 'sale' ? copy.amount : copy.spent} (${currency})`, amount, setAmount, { required: true, inputMode: 'decimal' })}
-            {kind === 'sale'
-              ? field(copy.product, product, setProduct, { maxLength: 200 })
-              : field(copy.results, results, setResults, { inputMode: 'numeric' })}
-            <ErrorCallout error={save.error} />
-            <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{copy.save}</Button>
-          </form>
+          <ResultForm sources={sources} onAdded={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
     </>

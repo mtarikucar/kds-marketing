@@ -6580,6 +6580,7 @@
       "open": "New order",
       "name": "Customer",
       "phone": "Phone",
+      "either": "Either one is enough",
       "email": "Email",
       "product": "Product",
       "amount": "Amount (₺)",

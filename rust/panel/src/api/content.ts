@@ -39,7 +39,8 @@ export interface AreaStep {
 export interface ContentPackage {
   revision: number;
   delivered_at: string;
-  by: string;
+  /** The agent that delivered it; left out when a person made it themselves. */
+  by?: string;
   summary: string;
   versions: PackageVersion[];
   /** Set when a person accepted what the text check alone held. */

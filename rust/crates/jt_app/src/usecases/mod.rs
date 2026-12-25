@@ -26,6 +26,7 @@ pub mod flow_context;
 pub mod flow_run;
 pub mod formats;
 pub mod groups;
+pub mod guide;
 pub mod hours;
 pub mod ideas;
 pub mod inbox;
