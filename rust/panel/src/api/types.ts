@@ -1937,6 +1937,8 @@ export interface ProspectListQuery {
   bucket?: ScoreBucket;
   /** The purpose: an ICP entry key. */
   icp_key?: string;
+  /** Part of the business name. */
+  q?: string;
   /** `1..=200`, 50 unless given. */
   limit?: number;
   before_at?: string;

@@ -7,7 +7,7 @@ import {
   AtSign,
   Building2,
   Check,
-  ChevronLeft,
+  ArrowLeft,
   Globe,
   Instagram,
   Mail,
@@ -18,11 +18,12 @@ import {
   Plus,
   Send,
   User,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { addNote, getJourney, getPerson } from '@/api/inbox';
 import { decideProspect, eraseProspect, getPlaybook, getProspect, updateProspect } from '@/api/prospects';
-import type { ContactPerson, InboxJourneyOut, Prospect, ProspectField, ProspectGetOut, Rubric, SizeHint } from '@/api/types';
+import type { ContactPerson, InboxJourneyOut, Prospect, ProspectField, ProspectGetOut, Rubric, ScoreBucket, SizeHint } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
@@ -47,7 +48,7 @@ import {
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatMoney, formatWhen } from '@/lib/format';
-import { useInFlight } from '@/lib/leads';
+import { useInFlight, webUrl } from '@/lib/leads';
 import { can } from '@/lib/roles';
 import {
   DncDialog,
@@ -61,6 +62,7 @@ import {
   type BulkOutcome,
 } from './LeadsShared';
 import { usePoolCopy, type PoolCopyKey } from './prospects/copy';
+import { ScoreMark } from './prospects/PoolRow';
 import { MessageDialog } from './prospects/MessageDialog';
 import { ProspectFormDialog } from './prospects/ProspectFormDialog';
 import { keyWords, shortDate, verdictOf } from './prospects/purpose';
@@ -87,6 +89,31 @@ const MAX_NOTES = 2000;
 /** Timeline entries shown before "show all". */
 const TIMELINE_SHOWN = 8;
 
+/** The score band of a score, as the server draws them. */
+function bucketOf(score: number): ScoreBucket {
+  return score >= 75 ? '75-100' : score >= 50 ? '50-74' : score >= 25 ? '25-49' : '0-24';
+}
+
+/** Where a press on a contact value leads: a call, an email or the page itself; an unusable one nowhere. */
+function contactHref(key: ContactKey, field: ProspectField<string>): string | undefined {
+  if (!field.deliverable) return undefined;
+  const { value } = field;
+  switch (key) {
+    case 'phone':
+      return `tel:${value.replace(/[^+\d]/g, '')}`;
+    case 'email':
+      return `mailto:${encodeURIComponent(value).replace('%40', '@')}`;
+    case 'website':
+      return webUrl(value) ?? webUrl(`https://${value}`) ?? undefined;
+    case 'instagram':
+      return webUrl(value) ?? `https://www.instagram.com/${encodeURIComponent(value.replace(/^@/, ''))}/`;
+    case 'tiktok':
+      return webUrl(value) ?? `https://www.tiktok.com/@${encodeURIComponent(value.replace(/^@/, ''))}`;
+    case 'address':
+      return undefined;
+  }
+}
+
 /** How a size hint reads: branches, an employee band, a note. */
 function sizeText(t: TFunction, s: SizeHint): string {
   return [
@@ -98,12 +125,12 @@ function sizeText(t: TFunction, s: SizeHint): string {
     .join(' · ');
 }
 
-/** A side or main card: a small heading over its content. */
+/** A named box: its heading over its content. */
 function Card({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('flex min-w-0 flex-col gap-2', className)} aria-label={title}>
+    <section className={cn('flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-surface p-4', className)} aria-label={title}>
       <header className="flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+        <h3 className="text-sm font-semibold">{title}</h3>
         {action}
       </header>
       {children}
@@ -111,34 +138,51 @@ function Card({ title, action, children, className }: { title: string; action?: 
   );
 }
 
-/** One contact value with its evidence: the sources, when it was seen, who recorded it. */
-function FieldRow<T>({ icon: Icon, label, field, text }: { icon: LucideIcon; label: string; field: ProspectField<T>; text: string }) {
+/**
+ * One contact value, a press away from being used, with its evidence folded under it: the sources,
+ * when it was seen, who recorded it.
+ */
+function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIcon; label: string; field: ProspectField<T>; text: string; href?: string }) {
   const { t, i18n } = useTranslation();
+  const copy = usePoolCopy();
   const names = useLeadsNames();
   return (
-    <li className="flex gap-2.5 border-b border-border/60 py-2 last:border-b-0" data-testid="prospect-field">
+    <li className="flex min-w-0 gap-2.5 py-1.5" data-testid="prospect-field">
       <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-muted-foreground" title={label}>
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="sr-only">{label}</span>
-          <span className="break-all text-sm font-medium">{text}</span>
+          {href ? (
+            <a
+              href={href}
+              className="break-all text-sm font-medium text-primary underline-offset-2 hover:underline"
+              {...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+            >
+              {text}
+            </a>
+          ) : (
+            <span className="break-words text-sm font-medium">{text}</span>
+          )}
           {!field.deliverable && <Badge tone="warning">{t('leads.prospect.undeliverable')}</Badge>}
         </div>
-        <ul className="flex flex-col text-xs" aria-label={t('leads.prospect.sourcesOf', { field: label })}>
-          {field.evidence.sources.map((s, i) => (
-            <li key={i}>
-              <SourceView source={s} />
-            </li>
-          ))}
-        </ul>
-        <span className="text-xs text-muted-foreground">
-          {t('leads.prospect.evidence', {
-            at: formatDateTime(field.evidence.captured_at, i18n.language),
-            by: recorderText(t, names, field.evidence.recorder),
-          })}
-        </span>
+        <details className="text-xs">
+          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">{copy('source')}</summary>
+          <ul className="flex flex-col pt-1" aria-label={t('leads.prospect.sourcesOf', { field: label })}>
+            {field.evidence.sources.map((s, i) => (
+              <li key={i}>
+                <SourceView source={s} />
+              </li>
+            ))}
+          </ul>
+          <span className="text-xs text-muted-foreground">
+            {t('leads.prospect.evidence', {
+              at: formatDateTime(field.evidence.captured_at, i18n.language),
+              by: recorderText(t, names, field.evidence.recorder),
+            })}
+          </span>
+        </details>
       </div>
     </li>
   );
@@ -229,7 +273,7 @@ function Actions({ data, conversationHref }: { data: ProspectGetOut; conversatio
   const canBlock = p.status !== 'promoted' && p.status !== 'do_not_contact';
   const canErase = manage && p.status !== 'promoted';
   return (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       {canMessage && (
         <Button size="sm" onClick={() => setDialog('message')}>
           <Send className="h-4 w-4" aria-hidden="true" />
@@ -242,10 +286,9 @@ function Actions({ data, conversationHref }: { data: ProspectGetOut; conversatio
         </Button>
       )}
       {canEdit && (
-        <Button size="sm" variant="outline" onClick={() => setDialog('edit')}>
-          <Pencil className="h-4 w-4" aria-hidden="true" />
-          {copy('editDetails')}
-        </Button>
+        <IconButton size="sm" variant="outline" aria-label={copy('editDetails')} title={copy('editDetails')} onClick={() => setDialog('edit')}>
+          <Pencil className="h-4 w-4" />
+        </IconButton>
       )}
       {p.status === 'new' && (
         <Button size="sm" variant="outline" loading={decide.isPending && decide.variables === 'qualify'} disabled={decide.isPending} onClick={() => decide.mutate('qualify')}>
@@ -322,10 +365,10 @@ function StageSteps({ data, journey }: { data: ProspectGetOut; journey: InboxJou
             ? copy('closedBlocked')
             : null;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface-muted/40 px-4 py-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-2.5 md:px-6">
       <ol className={cn('flex min-w-0 flex-1 items-center text-xs', stage.closed && 'opacity-60')} aria-label={copy('steps')}>
         {stage.steps.map(({ key, state }, i) => (
-          <li key={key} className="flex min-w-0 flex-1 items-center gap-1.5 last:flex-none" aria-current={state === 'now' ? 'step' : undefined} data-state={state}>
+          <li key={key} className={cn('flex min-w-0 flex-1 items-center gap-1.5 last:flex-none', state === 'now' && 'max-xl:flex-none')} aria-current={state === 'now' ? 'step' : undefined} data-state={state}>
             <span
               className={cn(
                 'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[9px] font-semibold',
@@ -337,11 +380,11 @@ function StageSteps({ data, journey }: { data: ProspectGetOut; journey: InboxJou
             >
               {state === 'done' ? <Check className="h-2.5 w-2.5" /> : i + 1}
             </span>
-            <span className={cn('truncate', state === 'done' && 'text-success', state === 'now' && 'font-semibold text-foreground', state === 'todo' && 'text-muted-foreground')}>
+            <span className={cn('truncate', state !== 'now' && 'max-xl:sr-only', state === 'done' && 'text-success', state === 'now' && 'font-semibold text-foreground', state === 'todo' && 'text-muted-foreground')}>
               {copy(STEP_LABEL[key])}
               <span className="sr-only"> ({copy(state === 'done' ? 'stepDone' : state === 'now' ? 'stepNow' : 'stepNext')})</span>
             </span>
-            {i < stage.steps.length - 1 && <span className="mx-1 h-px min-w-3 flex-1 bg-border" aria-hidden="true" />}
+            {i < stage.steps.length - 1 && <span className="mx-1 h-px min-w-1.5 flex-1 bg-border xl:min-w-3" aria-hidden="true" />}
           </li>
         ))}
       </ol>
@@ -407,14 +450,12 @@ function NotesCard({ p }: { p: Prospect }) {
       }
     >
       {p.notes ? (
-        <p className="whitespace-pre-wrap rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm leading-6 dark:border-amber-500/30 dark:bg-amber-500/10" data-testid="prospect-notes">
+        <p className="whitespace-pre-wrap text-sm leading-6" data-testid="prospect-notes">
           {p.notes}
         </p>
       ) : (
         !editing && (
-          <p className="rounded-lg border border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{copy('noNotes')}</span> {canEdit && copy('noNotesBody')}
-          </p>
+          <p className="text-sm text-muted-foreground">{copy('noNotes')}</p>
         )
       )}
       {!inPool && p.promoted && !editing && <p className="text-xs text-muted-foreground">{copy('notesLocked')}</p>}
@@ -775,28 +816,62 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
   const place = [p.district, p.city].filter(Boolean).join(', ');
   const purposes = usePoolPurposes([p.icp_key]);
   const purposeName = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, i18n.language)) : null;
+  const segments = usePoolSegments([p.segment_key]);
+  const audience = segments.find((x) => x.key === p.segment_key)?.name ?? purposeName;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5">
-        <Link to="/prospects" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:hidden">
-          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+      <header className="flex flex-col gap-2.5 border-b border-border bg-surface px-4 py-3 max-lg:pt-0 md:px-6">
+        {/* On a phone the menu button stands at the start of this line (`Shell`). */}
+        <Link to="/prospects" className="flex min-h-14 items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground max-md:ms-10 lg:hidden">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           {copy('back')}
         </Link>
-        <h2 className="font-display text-lg font-medium leading-7">{p.business_name}</h2>
-        <ProspectStatusBadge status={p.status} />
-        {p.latest_score && <Badge tone="neutral">{t('leads.prospect.score', { score: p.latest_score.score })}</Badge>}
-        <span className="min-w-0 truncate text-sm text-muted-foreground">{[purposeName, p.sector, place].filter(Boolean).join(' · ')}</span>
-        <div className="ms-auto">
-          <Actions data={data} conversationHref={conversationHref} />
+        <div className="flex min-w-0 items-start gap-3">
+          <ScoreMark score={p.latest_score?.score} bucket={p.latest_score ? bucketOf(p.latest_score.score) : null} className="h-11 w-11 text-base" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h2 className="min-w-0 break-words font-display text-lg font-semibold leading-6">{p.business_name}</h2>
+              <ProspectStatusBadge status={p.status} />
+            </div>
+            <p className="text-sm text-muted-foreground">{[p.sector, place, audience].filter(Boolean).join(' · ')}</p>
+          </div>
+          <Link
+            to="/prospects"
+            aria-label={copy('close')}
+            title={copy('close')}
+            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </Link>
         </div>
+        <Actions data={data} conversationHref={conversationHref} />
       </header>
       <StageSteps data={data} journey={journey.data} />
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:overflow-hidden">
-        <div className="flex min-w-0 flex-col gap-5 p-4 xl:min-h-0 xl:overflow-y-auto">
+      <div className="grid min-h-0 flex-1 grid-cols-1 content-start items-start gap-4 overflow-y-auto p-4 md:px-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card title={copy('contact')}>
+            {/* The list stays in the page even when empty: it is what tells a reader the prospect has loaded. */}
+            <ul aria-label={t('leads.prospect.fields')} className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
+              {CONTACT_KEYS.map((k) => {
+                const field = p.contact[k];
+                return field ? <FieldRow key={k} icon={CONTACT_ICON[k]} label={t(`leads.fields.${k}`)} field={field} text={field.value} href={contactHref(k, field)} /> : null;
+              })}
+              {contactPerson && (
+                <FieldRow
+                  icon={CONTACT_ICON.contact_person}
+                  label={t('leads.fields.contact_person')}
+                  field={contactPerson}
+                  text={contactPerson.value.role ? `${contactPerson.value.name} (${contactPerson.value.role})` : contactPerson.value.name}
+                />
+              )}
+              {p.size && <FieldRow icon={CONTACT_ICON.size} label={t('leads.fields.size')} field={p.size} text={sizeText(t, p.size.value)} />}
+            </ul>
+            {!hasContact && <p className="text-sm text-muted-foreground">{copy('noContact')}</p>}
+          </Card>
           <NotesCard p={p} />
           <TimelineCard entries={entries} />
         </div>
-        <div className="flex min-w-0 flex-col gap-5 border-t border-border bg-surface-muted/40 p-4 xl:min-h-0 xl:overflow-y-auto xl:border-s xl:border-t-0">
+        <div className="flex min-w-0 flex-col gap-4">
           <WhyCard data={data} />
           <ScoreCard data={data} />
           {p.signals.length > 0 && (
@@ -813,25 +888,6 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
               </ul>
             </Card>
           )}
-          <Card title={copy('contact')}>
-            {/* The list stays in the page even when empty: it is what tells a reader the prospect has loaded. */}
-            <ul aria-label={t('leads.prospect.fields')}>
-              {CONTACT_KEYS.map((k) => {
-                const field = p.contact[k];
-                return field ? <FieldRow key={k} icon={CONTACT_ICON[k]} label={t(`leads.fields.${k}`)} field={field} text={field.value} /> : null;
-              })}
-              {contactPerson && (
-                <FieldRow
-                  icon={CONTACT_ICON.contact_person}
-                  label={t('leads.fields.contact_person')}
-                  field={contactPerson}
-                  text={contactPerson.value.role ? `${contactPerson.value.name} (${contactPerson.value.role})` : contactPerson.value.name}
-                />
-              )}
-              {p.size && <FieldRow icon={CONTACT_ICON.size} label={t('leads.fields.size')} field={p.size} text={sizeText(t, p.size.value)} />}
-            </ul>
-            {!hasContact && <p className="text-sm text-muted-foreground">{copy('noContact')}</p>}
-          </Card>
           <Card title={copy('business')}>
             <Facts
               rows={[

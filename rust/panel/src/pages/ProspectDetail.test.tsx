@@ -48,6 +48,13 @@ describe('ProspectDetail', () => {
     );
   });
 
+  it('a contact value is one press away from being used', async () => {
+    await open();
+    const fields = within(screen.getByRole('list', { name: tr.leads.prospect.fields }));
+    expect(fields.getByRole('link', { name: '+905000000000' })).toHaveAttribute('href', 'tel:+905000000000');
+    expect(fields.getByRole('link', { name: 'merhaba@ornek-kafe.example.invalid' })).toHaveAttribute('href', 'mailto:merhaba@ornek-kafe.example.invalid');
+  });
+
   it('score_history_shows_reasons', async () => {
     await open();
     await userEvent.setup().click(screen.getByText(tr.leads.prospect.scores));
