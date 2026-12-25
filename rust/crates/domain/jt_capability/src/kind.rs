@@ -284,7 +284,7 @@ impl CapabilityKind {
     /// How a capability of this kind is reached: its group's [`KindGroup::default_reach`], except
     /// that a kind with a [`Heartbeat`] (the voice bridge, a phone) is reached like a device: no
     /// connector adapter holds its credentials, and only its bridge's reports verify it. So is
-    /// a person's own phone ([`OWN_PHONE`]), which has neither.
+    /// a person's own phone (`own_phone`), which has neither.
     pub fn default_reach(&self) -> Reach {
         if self.heartbeat().is_some() || self.key == OWN_PHONE {
             Reach::Device

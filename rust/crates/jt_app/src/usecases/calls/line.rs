@@ -1,7 +1,7 @@
 //! The phone line's setup: whether a call can be made right now and, when not, the one next thing
 //! to do ([`get`], the same answer for the screen, the call button and an agent), the way to a line
 //! the workspace is on ([`setup`]), and the proof that a line rings the caller's own phone
-//! ([`test`], [`confirm`]).
+//! ([`test()`], [`confirm`]).
 //!
 //! None of it needs the calls module's capability (`gate::SETUP`): it is how the module gets one.
 
