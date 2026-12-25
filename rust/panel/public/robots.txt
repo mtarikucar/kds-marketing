@@ -1,0 +1,6 @@
+# Search engines and AI assistants may read the public pages.
+User-agent: *
+Disallow: /api/
+Disallow: /files/
+
+Sitemap: https://jeetagrowth.com/sitemap.xml

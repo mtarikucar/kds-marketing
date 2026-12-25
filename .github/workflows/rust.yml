@@ -861,3 +861,13 @@ jobs:
             echo "No provider app secrets set; nothing to write"; exit 0
           fi
           printf '%s' "$lines" | remote provider-apps
+
+      # The public home page (site/landing). Checked against its source first, so what goes out is
+      # what the template says.
+      - name: Landing pages
+        if: steps.tip.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          node site/landing/build.mjs
+          git diff --exit-code -- site/landing
+          (cd site/landing && tar -cf - index.html en/index.html assets/*) | remote landing-pages

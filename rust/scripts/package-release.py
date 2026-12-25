@@ -27,12 +27,14 @@ def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-# Only index.html and these browser asset types belong in the generated panel.
+# Only the root files below and these browser asset types belong in the generated panel.
 # Configuration, source maps, arbitrary text/JSON and dotfiles are not release assets.
 PANEL_ASSET_SUFFIXES = frozenset({
     ".js", ".css", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif",
     ".ico", ".woff", ".woff2", ".ttf", ".otf", ".wasm",
 })
+# Search engines ask for these two at the root of the site, by these exact names.
+PANEL_ROOT_FILES = frozenset({"index.html", "robots.txt", "sitemap.xml"})
 
 
 def regular_tree(path):
@@ -63,7 +65,7 @@ def panel_inventory(panel):
                for part in relative.parts):
             raise SystemExit("prohibited generated panel path")
         if path.is_file():
-            if relative.as_posix() != "index.html" and path.suffix.lower() not in PANEL_ASSET_SUFFIXES:
+            if relative.as_posix() not in PANEL_ROOT_FILES and path.suffix.lower() not in PANEL_ASSET_SUFFIXES:
                 raise SystemExit("prohibited generated panel file type")
             files.append(path)
     if panel / "index.html" not in files:
