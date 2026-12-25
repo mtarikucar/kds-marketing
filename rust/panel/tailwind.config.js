@@ -2,6 +2,15 @@ import animate from 'tailwindcss-animate';
 
 // Jeeta's workbench scale. The legacy marketing application has its own theme.
 
+/**
+ * A colour of the theme (a CSS variable), that also takes an opacity: `bg-primary/10`. Given as a
+ * plain `var(--…)`, Tailwind drops such a class from the build without a word.
+ */
+const token = (name) => ({ opacityValue }) =>
+  opacityValue === undefined || String(opacityValue).startsWith('var(')
+    ? `var(${name})`
+    : `color-mix(in srgb, var(${name}) calc(${opacityValue} * 100%), transparent)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: 'class',
@@ -27,24 +36,24 @@ export default {
       },
       colors: {
         border: {
-          DEFAULT: 'var(--border)',
-          strong: 'var(--border-strong)',
+          DEFAULT: token('--border'),
+          strong: token('--border-strong'),
         },
-        input: 'var(--input)',
-        ring: 'var(--ring)',
-        background: 'var(--background)',
-        foreground: 'var(--foreground)',
+        input: token('--input'),
+        ring: token('--ring'),
+        background: token('--background'),
+        foreground: token('--foreground'),
 
         surface: {
-          DEFAULT: 'var(--surface)',
-          muted: 'var(--surface-muted)',
-          raised: 'var(--surface-raised)',
+          DEFAULT: token('--surface'),
+          muted: token('--surface-muted'),
+          raised: token('--surface-raised'),
         },
 
         primary: {
-          DEFAULT: 'var(--primary)',
-          foreground: 'var(--primary-foreground)',
-          hover: 'var(--primary-hover)',
+          DEFAULT: token('--primary'),
+          foreground: token('--primary-foreground'),
+          hover: token('--primary-hover'),
           50: '#eff4ff',
           100: '#dbe6ff',
           200: '#bdd0ff',
@@ -60,20 +69,20 @@ export default {
 
         brand: {
           navy: {
-            DEFAULT: 'var(--brand-navy)',
-            foreground: 'var(--brand-navy-foreground)',
+            DEFAULT: token('--brand-navy'),
+            foreground: token('--brand-navy-foreground'),
           },
           accent: {
-            DEFAULT: 'var(--brand-accent)',
-            foreground: 'var(--brand-accent-foreground)',
-            hover: 'var(--brand-accent-hover)',
-            subtle: 'var(--brand-accent-subtle)',
+            DEFAULT: token('--brand-accent'),
+            foreground: token('--brand-accent-foreground'),
+            hover: token('--brand-accent-hover'),
+            subtle: token('--brand-accent-subtle'),
           },
         },
 
         secondary: {
-          DEFAULT: 'var(--secondary)',
-          foreground: 'var(--secondary-foreground)',
+          DEFAULT: token('--secondary'),
+          foreground: token('--secondary-foreground'),
         },
 
         slate: {
@@ -91,26 +100,26 @@ export default {
         },
 
         destructive: {
-          DEFAULT: 'var(--destructive)',
-          foreground: 'var(--destructive-foreground)',
+          DEFAULT: token('--destructive'),
+          foreground: token('--destructive-foreground'),
         },
 
         danger: {
-          DEFAULT: 'var(--danger)',
-          subtle: 'var(--danger-subtle)',
-          foreground: 'var(--danger-foreground)',
+          DEFAULT: token('--danger'),
+          subtle: token('--danger-subtle'),
+          foreground: token('--danger-foreground'),
         },
 
         info: {
-          DEFAULT: 'var(--info)',
-          subtle: 'var(--info-subtle)',
-          foreground: 'var(--info-foreground)',
+          DEFAULT: token('--info'),
+          subtle: token('--info-subtle'),
+          foreground: token('--info-foreground'),
         },
 
         success: {
-          DEFAULT: 'var(--success)',
-          subtle: 'var(--success-subtle)',
-          foreground: 'var(--success-foreground)',
+          DEFAULT: token('--success'),
+          subtle: token('--success-subtle'),
+          foreground: token('--success-foreground'),
           50: '#f0fdf4',
           100: '#dcfce7',
           200: '#bbf7d0',
@@ -124,9 +133,9 @@ export default {
         },
 
         warning: {
-          DEFAULT: 'var(--warning)',
-          subtle: 'var(--warning-subtle)',
-          foreground: 'var(--warning-foreground)',
+          DEFAULT: token('--warning'),
+          subtle: token('--warning-subtle'),
+          foreground: token('--warning-foreground'),
           50: '#fefce8',
           100: '#fef9c3',
           200: '#fef08a',
@@ -140,34 +149,34 @@ export default {
         },
 
         muted: {
-          DEFAULT: 'var(--muted)',
-          foreground: 'var(--muted-foreground)',
+          DEFAULT: token('--muted'),
+          foreground: token('--muted-foreground'),
         },
 
         accent: {
-          DEFAULT: 'var(--accent)',
-          foreground: 'var(--accent-foreground)',
+          DEFAULT: token('--accent'),
+          foreground: token('--accent-foreground'),
         },
 
         popover: {
-          DEFAULT: 'var(--popover)',
-          foreground: 'var(--popover-foreground)',
+          DEFAULT: token('--popover'),
+          foreground: token('--popover-foreground'),
         },
 
         card: {
-          DEFAULT: 'var(--card)',
-          foreground: 'var(--card-foreground)',
+          DEFAULT: token('--card'),
+          foreground: token('--card-foreground'),
         },
 
         chart: {
-          1: 'var(--chart-1)',
-          2: 'var(--chart-2)',
-          3: 'var(--chart-3)',
-          4: 'var(--chart-4)',
-          5: 'var(--chart-5)',
-          6: 'var(--chart-6)',
-          7: 'var(--chart-7)',
-          8: 'var(--chart-8)',
+          1: token('--chart-1'),
+          2: token('--chart-2'),
+          3: token('--chart-3'),
+          4: token('--chart-4'),
+          5: token('--chart-5'),
+          6: token('--chart-6'),
+          7: token('--chart-7'),
+          8: token('--chart-8'),
         },
       },
 
