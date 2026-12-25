@@ -449,3 +449,37 @@ async fn first_analysis_of_legacy_material_preserves_populated_fields_without_in
         Some("Product photography")
     );
 }
+
+/// A maker's own grade never publishes an AI visual: it stays without a quality, no tag edit gives
+/// it one, and the analysis that looks at the file must say what it saw.
+#[tokio::test]
+async fn an_ai_visual_is_publishable_only_after_someone_looked_at_it() {
+    let (w, ctx, _) = setup().await;
+    let file = files::file_upload(&w.d, &ctx, input(json!({"request_key":"made-upload","filename":"made.png","mime":"image/png","content":{"kind":"bytes_base64","data":"iVBORw0KGgptYWRl"}}))).await.unwrap();
+    let made = library::material_add(&w.d, &ctx, input(json!({"request_key":"made","file_id":file.id,"origin":{"kind":"ai_generated","generator":"tool"},"genel":true,"depicts":[],"share":"shareable","quality":"publishable"}))).await.unwrap().material;
+    assert_eq!(made.tags.quality, None);
+    let e = library::material_tag(
+        &w.d,
+        &ctx,
+        input(json!({"material_id":made.id,"expected_revision":made.revision,"quality":"publishable"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "analysis_required");
+    let c = claim(&w, &ctx, &made).await;
+    let mut silent = complete(&c);
+    silent.quality = None;
+    let e = library::material_analysis_complete(&w.d, &ctx, silent)
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "quality_required");
+    let mut poor = complete(&c);
+    poor.quality = Some(jt_studio::Quality::Unusable);
+    let out = library::material_analysis_complete(&w.d, &ctx, poor)
+        .await
+        .unwrap();
+    assert_eq!(
+        out.material.tags.quality,
+        Some(jt_studio::Quality::Unusable)
+    );
+}

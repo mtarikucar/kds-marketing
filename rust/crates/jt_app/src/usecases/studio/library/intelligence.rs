@@ -786,6 +786,12 @@ pub async fn material_analysis_complete(
     {
         material.tags.quality = Some(quality);
     }
+    if material.is_ai() && material.tags.quality.is_none() {
+        return Err(AppError::validation(
+            "an AI visual needs its quality verdict: publishable, needs_crop or unusable",
+            json!({"field":"quality","reason":"quality_required"}),
+        ));
+    }
     let mut share_cleared = false;
     let mut marked = false;
     if let Some(depicts) = i.depicts {

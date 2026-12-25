@@ -166,7 +166,7 @@ async fn claim(w: &World, a: &Ctx, m: &Material) -> library::MaterialAnalysisCla
 fn complete(c: &library::MaterialAnalysisClaimOut, filing: Option<Value>) -> Value {
     let mut v = json!({"material_id":c.material.id,"expected_revision":c.expected_revision,
         "claim_token":c.claim_token,"description":"Figures on a workshop table","labels":["atölye"],
-        "date_source":"unknown"});
+        "date_source":"unknown","quality":"publishable"});
     if let Some(f) = filing {
         v["filing"] = f;
     }
