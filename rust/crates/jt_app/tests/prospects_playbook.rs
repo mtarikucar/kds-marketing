@@ -24,6 +24,7 @@ fn rubric() -> Rubric {
     Rubric {
         criteria: vec![Criterion {
             key: "fit".into(),
+            name: "Ad".into(),
             description: "serves coffee".into(),
             weight: 100,
         }],
@@ -34,6 +35,7 @@ fn rubric() -> Rubric {
 fn entry(backlog_target: u16) -> IcpEntry {
     IcpEntry {
         key: "kafeler".into(),
+        name: "Ad".into(),
         segment_key: "kafeler".into(),
         sectors: vec!["kafe".into()],
         areas: vec![Area {

@@ -24,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jt_strategy::{
     ANY_CHANNEL, Cadence, ChannelChoice, ContentTypeShare, Gap, Hypothesis, HypothesisCadence,
-    HypothesisId, HypothesisState, IcpEntry, Identity, Kpi, Lane, LaneKind, Period, Rubric,
-    Sections, Segment, validate_sections, validate_segment_key,
+    HypothesisId, HypothesisState, IcpEntry, Identity, Kpi, Lane, LaneKind, Period, Prospecting,
+    Rubric, Sections, Segment, validate_sections, validate_segment_key,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -739,6 +739,11 @@ pub fn merge(
         if let Some(p) = &next.prospecting {
             sections.prospecting.icp = p.icp.clone();
             sections.prospecting.rubric = p.rubric.clone();
+            name_prospecting(
+                &mut sections.prospecting,
+                base_sections.map(|s| &s.prospecting),
+                &mut gaps,
+            );
         }
     }
 
@@ -798,6 +803,42 @@ pub fn merge(
         closing,
         kept_segments,
     })
+}
+
+/// Gives every entry and criterion of `next` the name the owner reads: the one sent, else the
+/// one the frame in force (`base`) has for its key. A key new to the frame needs one: its key
+/// alone holds no letter beyond ASCII, so it cannot stand in for a name. A frame older than
+/// names keeps its unnamed ones until a derivation names them.
+fn name_prospecting(next: &mut Prospecting, base: Option<&Prospecting>, gaps: &mut Vec<Gap>) {
+    let entries = base.map_or(&[][..], |b| &b.icp);
+    let criteria = base.map_or(&[][..], |b| &b.rubric.criteria);
+    let mut fill = |name: &mut String, before: Option<&String>, at: String| {
+        *name = one_line(name);
+        if !name.is_empty() {
+            return;
+        }
+        match before {
+            Some(before) => name.clone_from(before),
+            None => gaps.push(Gap {
+                field: format!("{at}.name"),
+                message: "a new key needs a short name the owner reads, in the workspace's \
+                          language with all its letters"
+                    .into(),
+            }),
+        }
+    };
+    for (i, e) in next.icp.iter_mut().enumerate() {
+        let before = entries.iter().find(|b| b.key == e.key).map(|b| &b.name);
+        fill(&mut e.name, before, format!("prospecting.icp[{i}]"));
+    }
+    for (i, c) in next.rubric.criteria.iter_mut().enumerate() {
+        let before = criteria.iter().find(|b| b.key == c.key).map(|b| &b.name);
+        fill(
+            &mut c.name,
+            before,
+            format!("prospecting.rubric.criteria[{i}]"),
+        );
+    }
 }
 
 /// `value` with every string's whitespace collapsed and trimmed, for comparing.

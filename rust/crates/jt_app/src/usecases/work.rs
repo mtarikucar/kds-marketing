@@ -1651,7 +1651,9 @@ const DERIVE_PROSPECTING_HINT: &str = "The owner changed whom the business looks
     (frame.prospecting is the ICP and rubric in force, frame.audience the segment keys) and \
     jeeta_prospects_playbook, and derive the ICP entries and the rubric. Send an entry that \
     stays exactly as frame.prospecting.icp has it (same key, same text: its standing research \
-    task and today's count carry over); a new or changed entry gets a new key. segment_key is a \
+    task and today's count carry over); a new or changed entry gets a new key. Every \
+    entry and criterion has a name the owner reads, in the workspace's language with all its \
+    letters: name those that have none (a name changes no task and no score). segment_key is a \
     key of frame.audience; for a kind of business no segment covers, add the segment in \
     prospecting.segments (key, name, description). Change the rubric only when a card asks for \
     it: scores of the old rubric become stale (rubric_mismatch). Apply with \

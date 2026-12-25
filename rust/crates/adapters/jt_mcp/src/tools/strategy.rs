@@ -349,7 +349,7 @@ fn frame_apply_schema() -> Schema {
             "prospecting": {
                 "type": "object",
                 "required": ["icp", "rubric"],
-                "description": "prospecting: icp (entries {key, segment_key, sectors, areas, signals, exclusions, size_hint, language?, daily_cap, backlog_target}), rubric ({criteria: [{key, description, weight}] summing to 100, qualify_at}) and segments (new audience segments the entries name).",
+                "description": "prospecting: icp (entries {key, name, segment_key, sectors, areas, signals, exclusions, size_hint, language?, daily_cap, backlog_target}), rubric ({criteria: [{key, name, description, weight}] summing to 100, qualify_at}) and segments (new audience segments the entries name). name is what the owner reads for an entry or a criterion: two to four words in the workspace's language with all its letters (Turkish: ç ğ ı İ ö ş ü); a new key needs one, a kept key without one keeps its own.",
                 "properties": {
                     "icp": { "type": "array", "items": { "type": "object" } },
                     "rubric": { "type": "object" },

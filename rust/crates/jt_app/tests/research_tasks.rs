@@ -28,6 +28,7 @@ use time::macros::datetime;
 fn entry(key: &str, daily_cap: u16, backlog_target: u16) -> IcpEntry {
     IcpEntry {
         key: key.into(),
+        name: "Ad".into(),
         segment_key: "kafeler".into(),
         sectors: vec!["kafe".into()],
         areas: vec![Area {
@@ -47,6 +48,7 @@ fn rubric() -> Rubric {
     Rubric {
         criteria: vec![Criterion {
             key: "fit".into(),
+            name: "Ad".into(),
             description: "serves coffee".into(),
             weight: 100,
         }],

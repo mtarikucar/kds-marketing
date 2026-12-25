@@ -2129,6 +2129,8 @@ export interface Area {
 /** `jt_strategy::IcpEntry`. */
 export interface IcpEntry {
   key: string;
+  /** What the owner reads for it; absent in a frame older than names. */
+  name?: string;
   segment_key: string;
   sectors: string[];
   areas: Area[];
@@ -2143,6 +2145,8 @@ export interface IcpEntry {
 /** `jt_strategy::Criterion`. */
 export interface Criterion {
   key: string;
+  /** What the owner reads for it; absent in a frame older than names. */
+  name?: string;
   description: string;
   weight: number;
 }

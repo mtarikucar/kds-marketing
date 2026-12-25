@@ -22,9 +22,14 @@ use crate::usecases::prospects::pool::{ProspectOut, stale};
 use crate::usecases::{Deps, invalid};
 
 /// The rubric's digest: lowercase hex SHA-256 of its JSON (fields in declared order, criteria in
-/// order). Two strategy versions with the same rubric share it, so their scores compare.
+/// order), the criteria's names left out: what a criterion is called changes no score. Two
+/// strategy versions with the same rubric share it, so their scores compare.
 pub fn rubric_digest(rubric: &Rubric) -> String {
-    let bytes = serde_json::to_vec(rubric).unwrap_or_default();
+    let mut rubric = rubric.clone();
+    for c in &mut rubric.criteria {
+        c.name.clear();
+    }
+    let bytes = serde_json::to_vec(&rubric).unwrap_or_default();
     let mut out = String::with_capacity(64);
     for byte in Sha256::digest(&bytes) {
         use std::fmt::Write as _;

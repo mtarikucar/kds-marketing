@@ -160,6 +160,7 @@ const ICP_ENTRY: Shape = Shape::Object {
     required: &[],
     fields: &[
         ("key", NAME),
+        ("name", NAME),
         ("segment_key", NAME),
         ("sectors", Shape::List(&NAME)),
         ("areas", Shape::List(&AREA)),
@@ -172,7 +173,7 @@ const ICP_ENTRY: Shape = Shape::Object {
 const CRITERION: Shape = Shape::Object {
     keys: Criterion::KEYS,
     required: &[],
-    fields: &[("key", NAME), ("description", TEXT)],
+    fields: &[("key", NAME), ("name", NAME), ("description", TEXT)],
 };
 const RUBRIC: Shape = Shape::Object {
     keys: Rubric::KEYS,

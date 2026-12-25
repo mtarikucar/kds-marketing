@@ -61,10 +61,10 @@ describe('ProspectDetail', () => {
     const history = within(screen.getByRole('list', { name: tr.leads.prospect.scores }));
     const [score] = history.getAllByTestId('score');
     expect(within(score).getByText('72')).toBeInTheDocument();
-    expect(within(score).getByText('sube_sayisi')).toBeInTheDocument();
+    expect(within(score).getByText('Şube sayısı')).toBeInTheDocument();
     expect(within(score).getByText('30')).toBeInTheDocument();
     expect(within(score).getByText('İki şubesi var')).toBeInTheDocument();
-    expect(within(score).getByText('aktif_sosyal')).toBeInTheDocument();
+    expect(within(score).getByText('Aktif sosyal')).toBeInTheDocument();
     expect(within(score).getByRole('link', { name: 'https://sosyal.example.invalid/ornekkafe' })).toBeInTheDocument();
     expect(within(score).getByText('Ölçüt sürümü abc123def456')).toBeInTheDocument();
   });
@@ -203,7 +203,7 @@ describe('ProspectDetail', () => {
     expect(timeline[0]).toHaveTextContent('Nitelikli sayıldı');
     expect(timeline[0]).toHaveTextContent('otomatik · puan 72');
     expect(timeline[1]).toHaveTextContent('Puanlandı: 72');
-    expect(timeline[1]).toHaveTextContent('sube_sayisi 30 · aktif_sosyal 42');
+    expect(timeline[1]).toHaveTextContent('Şube sayısı 30 · Aktif sosyal 42');
     await waitFor(() => expect(timeline[2]).toHaveTextContent('arastirma-ajani kaydetti'));
     // A new record is summed up by its contact fields and where it came from.
     expect(timeline[2]).toHaveTextContent('Telefon, E-posta · Araştırma görevi');
@@ -360,7 +360,7 @@ describe('ProspectDetail: why it is here', () => {
     expect(screen.getByTestId('prospect-verdict')).toHaveTextContent('Eşiği geçti · 72/60');
     const score = within(screen.getByRole('list', { name: 'Puan' }));
     expect(score.getByText('30/40')).toBeInTheDocument();
-    expect(score.getByText('Sube sayisi')).toHaveAttribute('title', 'Birden fazla şubesi var mı');
+    expect(score.getByText('Şube sayısı')).toHaveAttribute('title', 'Birden fazla şubesi var mı');
   });
 
   it('says where a low score fell short', async () => {
@@ -375,7 +375,7 @@ describe('ProspectDetail: why it is here', () => {
     };
     await open({ [`GET /api/prospects/${ID}`]: { ...out, scores: [low] } });
     expect(screen.getByTestId('prospect-verdict')).toHaveTextContent(
-      'Eşiğin altında · 30/60 · Eksik: Aktif sosyal 20/60, Sube sayisi 10/40',
+      'Eşiğin altında · 30/60 · Eksik: Aktif sosyal 20/60, Şube sayısı 10/40',
     );
   });
 

@@ -8,6 +8,7 @@ use time::Duration;
 fn entry() -> IcpEntry {
     IcpEntry {
         key: "kafeler".into(),
+        name: "Ad".into(),
         segment_key: "kafeler".into(),
         sectors: vec![" kafe ".into(), "pastane".into()],
         areas: vec![Area {

@@ -186,7 +186,7 @@ export function prospectOut(n: number, extra: Partial<Prospect> = {}): ProspectG
     research_task: task(1),
     scored_under: {
       criteria: [
-        { key: 'sube_sayisi', description: 'Birden fazla şubesi var mı', weight: 40 },
+        { key: 'sube_sayisi', name: 'Şube sayısı', description: 'Birden fazla şubesi var mı', weight: 40 },
         { key: 'aktif_sosyal', description: 'Sosyal medyada düzenli paylaşım yapıyor mu', weight: 60 },
       ],
       qualify_at: 60,

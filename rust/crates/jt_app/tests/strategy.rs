@@ -2545,6 +2545,7 @@ fn rubric_digest_is_stable_and_order_sensitive() {
     use jt_strategy::{Criterion, Rubric};
     let c = |key: &str, weight: u8| Criterion {
         key: key.into(),
+        name: "Ad".into(),
         description: format!("{key} fits"),
         weight,
     };
@@ -2560,6 +2561,11 @@ fn rubric_digest_is_stable_and_order_sensitive() {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     );
     assert_eq!(rubric_digest(&rubric.clone()), digest);
+    // What a criterion is called is not part of it: scores made before names still compare.
+    assert_eq!(
+        digest,
+        "32a9557df949ab7dc6639387ba419522292343abaa252fca6e9538c5de7cb063"
+    );
     let reordered = Rubric {
         criteria: vec![c("size", 40), c("fit", 60)],
         ..rubric.clone()

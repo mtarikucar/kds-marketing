@@ -34,6 +34,8 @@ export interface TimelineWords {
   field: (name: string) => string | null;
   /** The label of a contact field only (`phone`, `email`, …): what a new record is summed up by. */
   contactField: (name: string) => string | null;
+  /** A rubric criterion's name. */
+  criterion: (key: string) => string;
   rejectReason: (key: string) => string;
   dncReason: (key: string) => string;
   via: (key: string) => string;
@@ -90,7 +92,7 @@ function fromLedger(w: TimelineWords, data: ProspectGetOut, row: LedgerEntryOut,
         ...base,
         tone: 'system',
         title: copy('tlScored', { score: score ?? '—' }),
-        detail: match?.reasons.map((r) => `${r.criterion} ${r.points}`).join(' · ') || undefined,
+        detail: match?.reasons.map((r) => `${w.criterion(r.criterion)} ${r.points}`).join(' · ') || undefined,
       };
     }
     case 'prospects.qualified':
