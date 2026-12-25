@@ -79,7 +79,7 @@ impl InboundEventRepo for PgTenantRepos {
     ) -> Result<Option<OffsetDateTime>, AppError> {
         sqlx::query_scalar(
             "select max(received_at) from inbound_events where workspace_id=$1 \
-             and capability_id=$2 and kind='call_event' and payload->>'scenario' <> 'cdr'",
+             and capability_id=$2 and kind='call_event' and payload->>'scenario' is distinct from 'cdr'",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(capability.as_uuid())
