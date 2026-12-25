@@ -149,16 +149,8 @@ pub async fn own_make(
         unknown: Default::default(),
     }];
     let loaded = super::studio::load(r.as_mut(), &p).await?;
-    let held = delivery::held_versions(
-        d,
-        r.as_mut(),
-        ctx,
-        frame.id,
-        &loaded,
-        &versions,
-        &[true],
-    )
-    .await?;
+    let held =
+        delivery::held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &[true]).await?;
     let blocking = delivery::blocking(&held);
     if !blocking.is_empty() {
         return Err(delivery::refusal(

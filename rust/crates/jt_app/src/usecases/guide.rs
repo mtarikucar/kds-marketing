@@ -267,7 +267,10 @@ mod tests {
             prospects: 1,
             ..Default::default()
         };
-        assert_eq!(walk(path("prospects"), &f, false, true).next, Some("decide"));
+        assert_eq!(
+            walk(path("prospects"), &f, false, true).next,
+            Some("decide")
+        );
         // The last is done, the first is not: the first is still asked.
         let f = GuideFacts {
             card_products: 1,

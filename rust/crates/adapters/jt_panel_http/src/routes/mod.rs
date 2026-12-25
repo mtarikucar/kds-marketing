@@ -1599,12 +1599,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "modules.install",
             modules::install,
         ),
-        api_route(
-            "GET",
-            "/workspace/guide",
-            "modules.guide",
-            modules::guide,
-        ),
+        api_route("GET", "/workspace/guide", "modules.guide", modules::guide),
         api_route(
             "PUT",
             "/workspace/guide/{module_id}",

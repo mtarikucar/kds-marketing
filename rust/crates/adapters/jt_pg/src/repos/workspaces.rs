@@ -197,15 +197,33 @@ impl WorkspaceRepo for PgTenantRepos {
     async fn guide_facts(&mut self) -> Result<GuideFacts, AppError> {
         // Each count reads at most as many rows as it can tell apart.
         const COUNTS: &[(&str, &str)] = &[
-            ("cards", "knowledge_cards t where t.body <> '' and t.archived_at is null"),
-            ("card_about", "knowledge_cards t where t.key = 'who_we_are' and (t.body <> '' or t.archived_at is not null)"),
-            ("card_products", "knowledge_cards t where t.key = 'products_prices' and (t.body <> '' or t.archived_at is not null)"),
+            (
+                "cards",
+                "knowledge_cards t where t.body <> '' and t.archived_at is null",
+            ),
+            (
+                "card_about",
+                "knowledge_cards t where t.key = 'who_we_are' and (t.body <> '' or t.archived_at is not null)",
+            ),
+            (
+                "card_products",
+                "knowledge_cards t where t.key = 'products_prices' and (t.body <> '' or t.archived_at is not null)",
+            ),
             ("ideas", "ideas t where true"),
             ("ideas_started", "ideas t where t.status = 'in_production'"),
             ("materials", "studio_materials t where t.erased_at is null"),
-            ("materials_shareable", "studio_materials t where t.erased_at is null and t.share in ('shareable', 'product_only')"),
-            ("contents", "studio_production_projects t where not t.archived"),
-            ("contents_made", "studio_production_projects t where jsonb_array_length(coalesce(nullif(t.data->'packages', 'null'), '[]')) > 0"),
+            (
+                "materials_shareable",
+                "studio_materials t where t.erased_at is null and t.share in ('shareable', 'product_only')",
+            ),
+            (
+                "contents",
+                "studio_production_projects t where not t.archived",
+            ),
+            (
+                "contents_made",
+                "studio_production_projects t where jsonb_array_length(coalesce(nullif(t.data->'packages', 'null'), '[]')) > 0",
+            ),
             ("prospects", "prospects t where true"),
             ("prospects_decided", "prospects t where t.status <> 'new'"),
             ("research_tasks", "research_tasks t where true"),
@@ -223,12 +241,14 @@ impl WorkspaceRepo for PgTenantRepos {
                 )
             })
             .collect();
-        let facts: sqlx::types::Json<GuideFacts> =
-            sqlx::query_scalar(&format!("select jsonb_build_object({})", columns.join(", ")))
-                .bind(self.workspace_id().as_uuid())
-                .fetch_one(self.tx.conn())
-                .await
-                .map_err(|e| map_sqlx(e, "read the modules' first steps"))?;
+        let facts: sqlx::types::Json<GuideFacts> = sqlx::query_scalar(&format!(
+            "select jsonb_build_object({})",
+            columns.join(", ")
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .fetch_one(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read the modules' first steps"))?;
         Ok(facts.0)
     }
 
