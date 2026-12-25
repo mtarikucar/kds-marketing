@@ -18,6 +18,7 @@ jt_meta.workspace = true
 jt_netgsm.workspace = true
 jt_tiktok.workspace = true
 jt_telegram.workspace = true
+jt_verimor.workspace = true
 axum.workspace = true
 # `LengthLimitError`: telling a body over its limit (413) from one that failed to arrive.
 http-body-util.workspace = true

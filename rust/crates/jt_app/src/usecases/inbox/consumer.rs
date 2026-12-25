@@ -466,7 +466,10 @@ async fn route(
             }
             status(r, event, &cap).await
         }
-        EventKind::CallEvent if event.provider == Provider::Netgsm && channel == Channel::Phone => {
+        EventKind::CallEvent
+            if matches!(event.provider, Provider::Netgsm | Provider::Verimor)
+                && channel == Channel::Phone =>
+        {
             call(deps, ctx, r, event, &cap).await
         }
         // Voice-message and auto-call reports: read, ledgered, no journey effect (V0-T3).
@@ -2138,9 +2141,17 @@ async fn call(
     if scenario == "hangup" && session.as_ref().is_some_and(|s| s.outcome.is_some()) {
         return Ok("consumed");
     }
-    let mut sender = text(&event.payload, "customer_num").map(str::to_owned);
-    let mut answered = false;
-    let mut answered_at: Option<OffsetDateTime> = None;
+    // The call Jeeta placed names its customer; the PBX may name the rep's phone it rang first.
+    let mut sender = session
+        .as_ref()
+        .map(|s| s.counterpart_e164.clone())
+        .or_else(|| text(&event.payload, "customer_num").map(str::to_owned));
+    // Verimor's hangup itself says whether the call was answered.
+    let mut answered = event.payload["answered"] == true;
+    let mut answered_at: Option<OffsetDateTime> = answered.then(|| {
+        let talked = event.payload["duration_sec"].as_i64().unwrap_or(0);
+        activity_at(event) - Duration::seconds(talked.clamp(0, 86_400))
+    });
     // A call that came in says so itself, or began with the PBX's inbound event.
     let mut came_in = text(&event.payload, "direction") == Some("inbound");
     for sibling in r
@@ -2163,6 +2174,17 @@ async fn call(
     // A test of the line (`calls.line_test`) calls the line's own number: nobody called.
     if crate::usecases::calls::line::line_number(cap)
         .is_some_and(|own| crate::usecases::calls::line::same_number(&own, &sender))
+    {
+        return Ok("consumed");
+    }
+    // The PBX rang a rep's own phone: no customer.
+    if !came_in
+        && session.is_none()
+        && r.calls().workers().await?.iter().any(|w| {
+            w.extension
+                .as_deref()
+                .is_some_and(|phone| crate::usecases::calls::line::same_number(phone, &sender))
+        })
     {
         return Ok("consumed");
     }
@@ -2248,7 +2270,7 @@ async fn call(
     Ok("consumed")
 }
 
-/// The call session a NetGSM call event belongs to (by the `crm_id` the PBX was given when the
+/// The call session a PBX's call event belongs to (by the `crm_id` the PBX was given when the
 /// call was placed, else by the PBX's call id it learned from an earlier event), brought up to
 /// date: answered, hung up (the PBX's status word as the cause), or, from a call record, ended
 /// with its duration and recording and charged ([`crate::usecases::calls::charge`]). `None` for a
@@ -2298,9 +2320,9 @@ async fn follow_session(
             let cause = text(&event.payload, "status")
                 .unwrap_or("normal")
                 .to_owned();
-            if scenario == "cdr" && session.answered_at.is_none() && duration.is_some_and(|d| d > 0)
-            {
-                // The call record says it was talked through: answered that long before its end.
+            let said = scenario == "cdr" || event.payload["answered"] == true;
+            if said && session.answered_at.is_none() && duration.is_some_and(|d| d > 0) {
+                // The PBX says it was talked through: answered that long before its end.
                 jt_calls::reduce(
                     &mut session,
                     &jt_calls::BridgeEvent::Answered,

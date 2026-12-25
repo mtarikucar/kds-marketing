@@ -222,6 +222,7 @@ pub const KINDS: &[CapabilityKind] = &[
     k(KindGroup::Messaging, "mailbox"),
     k(KindGroup::Messaging, "webchat"),
     k(KindGroup::Telephony, "netgsm_pbx"),
+    k(KindGroup::Telephony, "verimor_pbx"),
     // The voice bridge (spec 2026-10-27-agent-voice-calls-design.md §6): reached like a device,
     // verified by its own heartbeat ([`CapabilityKind::heartbeat`]).
     k(KindGroup::Telephony, VOICE_BRIDGE),

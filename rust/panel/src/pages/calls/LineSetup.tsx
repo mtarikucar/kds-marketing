@@ -12,6 +12,7 @@ import { formatMoney } from '@/lib/format';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { KindMark } from '@/pages/connect/brands';
 import { ConnectKind } from '@/pages/connections/forms';
+import { LineApply } from './LineApply';
 import { LineForm, LineLights } from './LineLights';
 import { LineTest } from './LineTest';
 import { LINE_KEY, keepLine, needsLine, ownLine } from './useCallLine';
@@ -29,7 +30,8 @@ function usePrice() {
   return ({ price }: LineRecipe): string | undefined => {
     if (!price) return undefined;
     if (price.monthly_minor === 0) return t('calls.line.free');
-    return t(price.vat_included ? 'calls.line.monthly' : 'calls.line.monthlyNoVat', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
+    const month = t(price.vat_included ? 'calls.line.monthly' : 'calls.line.monthlyNoVat', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
+    return price.paid_yearly ? t('calls.line.paidYearly', { price: month }) : month;
   };
 }
 
@@ -73,7 +75,7 @@ export function LineSetup({ out, onDone }: { out: LineOut; /** The setup is over
                 price={price(way) ?? (own ? undefined : t('calls.line.haveOne'))}
                 badge={own ? t('calls.line.instant') : undefined}
                 gives={LINE_GIVES.map((key) => ({ key, label: t(`calls.line.gives.${key}`), icon: GIVES_ICON[key], has: way.gives.includes(key) }))}
-                action={t(own ? 'calls.line.useOwn' : 'calls.line.connect')}
+                action={t(own ? 'calls.line.useOwn' : way.apply_url ? 'calls.line.start' : 'calls.line.connect')}
                 loading={choose.isPending && choose.variables === way.kind}
                 disabled={choose.isPending}
                 onChoose={() => choose.mutate(way.kind)}
@@ -89,21 +91,24 @@ export function LineSetup({ out, onDone }: { out: LineOut; /** The setup is over
       <SetupSteps {...frame} title={line?.name ?? recipe?.brand ?? ''} onBack={line ? undefined : () => choose.mutate(null)}>
         <ErrorCallout error={choose.error} />
         {line && <LineLights out={out} line={line} />}
-        {recipe?.account_url && !line && (
+        {recipe?.account_url && !recipe.apply_url && !line && (
           <Button asChild variant="outline" className="self-start">
             <a href={recipe.account_url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="h-4 w-4" />{t('calls.line.openAccount')}</a>
           </Button>
         )}
-        {!line && recipe && (
-          <ConnectKind
-            kind={recipe.kind}
-            capability={null}
-            name={recipe.brand}
-            onDone={() => {
-              void invalidateCapabilities(client);
-              void client.invalidateQueries({ queryKey: LINE_KEY });
-            }}
-          />
+        {!line && recipe && out.setup && (
+          <div className={recipe.apply_url ? 'grid items-start gap-5 md:grid-cols-2' : undefined}>
+            {recipe.apply_url && <LineApply recipe={recipe} setup={out.setup} />}
+            <ConnectKind
+              kind={recipe.kind}
+              capability={null}
+              name={recipe.brand}
+              onDone={() => {
+                void invalidateCapabilities(client);
+                void client.invalidateQueries({ queryKey: LINE_KEY });
+              }}
+            />
+          </div>
         )}
         {line && needsLine(out) && line.kind !== OWN_PHONE && <LineForm line={line} onDone={() => undefined} />}
         {line && !needsLine(out) && <Button variant="ghost" className="self-start" onClick={() => onDone(false)}>{t('calls.line.later')}</Button>}

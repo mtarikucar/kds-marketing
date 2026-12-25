@@ -14,6 +14,7 @@
 //! | LinkedIn | ✓ | ✓ | — | ✓ | — | — |
 //! | Google | ✓ | ✓ | — | — | — | ✓ |
 //! | Telegram | ✓ | — (a bot's token by hand) | — | — | messaging (a workspace's own bot) | — |
+//! | Verimor | ✓ | — (an API key by hand) | calls | — | — | — |
 //!
 //! Mail additionally offers `MailSender` and `MailboxPoller`, each scoped by the call's workspace.
 //! A workspace's own shop over MCP (`jt_mcp_client`, `Provider::Mcp`) is a connector (its probe)
@@ -50,6 +51,7 @@ use jt_netgsm::{NetgsmBases, NetgsmConnector};
 use jt_outbound::Egress;
 use jt_telegram::{TelegramBases, TelegramConnector};
 use jt_tiktok::{TiktokBases, TiktokConnector};
+use jt_verimor::{VerimorBases, VerimorConnector};
 use jt_wake::{EgressWaker, WakeBases};
 use jt_x::{XBases, XConnector};
 
@@ -107,6 +109,11 @@ pub fn registry(
             TelegramBases::production(),
             Arc::clone(&apps),
         )),
+        verimor: Arc::new(VerimorConnector::new(
+            Arc::clone(&egress),
+            VerimorBases::production(),
+            Arc::clone(&apps),
+        )),
         google: Arc::new(GoogleConnector::new(
             Arc::clone(&egress),
             GoogleBases::production(),
@@ -129,6 +136,7 @@ struct ProviderRegistry {
     linkedin: Arc<LinkedinConnector>,
     google: Arc<GoogleConnector>,
     telegram: Arc<TelegramConnector>,
+    verimor: Arc<VerimorConnector>,
     waker: Arc<EgressWaker>,
     reply_model: Option<Arc<ClaudeModel>>,
 }
@@ -145,6 +153,7 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::Google => self.google.clone(),
             Provider::Mcp => self.mcp.clone(),
             Provider::Telegram => self.telegram.clone(),
+            Provider::Verimor => self.verimor.clone(),
         })
     }
 
@@ -157,7 +166,7 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::Google => Some(self.google.clone()),
             // A mailbox signs in with Google or Microsoft through its flow; by hand otherwise.
             Provider::Mail => Some(self.mail.clone()),
-            Provider::Netgsm | Provider::Mcp | Provider::Telegram => None,
+            Provider::Netgsm | Provider::Mcp | Provider::Telegram | Provider::Verimor => None,
         }
     }
 
@@ -183,7 +192,8 @@ impl ConnectorRegistry for ProviderRegistry {
             | Provider::Mail
             | Provider::Google
             | Provider::Mcp
-            | Provider::Telegram => None,
+            | Provider::Telegram
+            | Provider::Verimor => None,
         }
     }
 
@@ -197,7 +207,8 @@ impl ConnectorRegistry for ProviderRegistry {
             | Provider::Mail
             | Provider::Google
             | Provider::Mcp
-            | Provider::Telegram => None,
+            | Provider::Telegram
+            | Provider::Verimor => None,
         }
     }
 
@@ -247,7 +258,11 @@ impl ConnectorRegistry for ProviderRegistry {
     }
 
     fn telephony(&self, provider: Provider) -> Option<Arc<dyn Telephony>> {
-        (provider == Provider::Netgsm).then(|| self.netgsm.clone() as Arc<dyn Telephony>)
+        match provider {
+            Provider::Netgsm => Some(self.netgsm.clone()),
+            Provider::Verimor => Some(self.verimor.clone()),
+            _ => None,
+        }
     }
 
     fn consent(&self, provider: Provider) -> Option<Arc<dyn ConsentSync>> {
@@ -448,6 +463,7 @@ mod tests {
             ),
             (Provider::Mcp, vec!["connector"]),
             (Provider::Telegram, vec!["connector", "messaging"]),
+            (Provider::Verimor, vec!["connector", "telephony"]),
         ];
         assert_eq!(expected.len(), Provider::all().len());
         assert_eq!(

@@ -9,6 +9,7 @@ export const OWN_PHONE = 'own_phone';
 export const VOICE_BRIDGE = 'voice_bridge';
 
 export const LINE_GIVES = ['outbound', 'inbound', 'recording', 'business_number'] as const;
+export type LinePaper = 'id_card' | 'tax_certificate' | 'signature_circular' | 'e_devlet';
 export type LineGives = (typeof LINE_GIVES)[number];
 
 /** `jt_calls::line::LineRecipe`: one way to a phone line. */
@@ -21,7 +22,7 @@ export interface LineRecipe {
   apply_url?: string;
   account_url?: string;
   topup_url?: string;
-  papers: string[];
+  papers: LinePaper[];
   lines?: number;
 }
 

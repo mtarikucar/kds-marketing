@@ -89,6 +89,8 @@ function credentialBody(credential: CredentialInput): Record<string, string | nu
       if (credential.pbxnum) body.pbxnum = credential.pbxnum;
       return body;
     }
+    case 'verimor_pbx':
+      return credential.number ? { kind: credential.kind, key: credential.key, number: credential.number } : { kind: credential.kind, key: credential.key };
     case 'meta_token':
       return { kind: credential.kind, access_token: credential.access_token };
     case 'mcp_bearer':

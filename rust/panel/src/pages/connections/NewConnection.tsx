@@ -19,7 +19,7 @@ import { OwnSourceForm } from './OwnSourceForm';
 const GROUPS: { key: 'messages' | 'ads' | 'phone'; kinds: readonly string[] }[] = [
   { key: 'messages', kinds: ['instagram', 'instagram_dm', 'facebook_page', 'messenger', 'whatsapp_cloud', 'tiktok', 'tiktok_dm', 'telegram', 'x', 'linkedin_page', 'linkedin_member'] },
   { key: 'ads', kinds: ['meta_ads', 'google_ads', 'tiktok_ads', 'linkedin_ads', 'x_ads'] },
-  { key: 'phone', kinds: ['sms_line', 'netgsm_pbx', 'mailbox'] },
+  { key: 'phone', kinds: ['sms_line', 'netgsm_pbx', 'verimor_pbx', 'mailbox'] },
 ];
 
 /** Every kind the page offers, in its sections. */

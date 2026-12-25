@@ -54,7 +54,7 @@ impl InboundEventRepo for MemTenant {
             .map(|s| &s.event)
             .filter(|e| {
                 e.workspace_id == self.ws
-                    && e.provider == Provider::Netgsm
+                    && matches!(e.provider, Provider::Netgsm | Provider::Verimor)
                     && e.kind == EventKind::CallEvent
                     && e.payload["unique_id"].as_str() == Some(unique_id)
                     && e.received_at <= until

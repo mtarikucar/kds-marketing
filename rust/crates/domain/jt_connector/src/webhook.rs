@@ -239,6 +239,41 @@ pub fn telegram_secret_ok(expected: &str, given: &str) -> bool {
     !expected.is_empty() && ct_eq(expected.as_bytes(), given.as_bytes())
 }
 
+/// The token in the address a workspace's Verimor PBX tells its calls to: the 64 lowercase hex
+/// digits of HMAC-SHA256 under the PBX's API key over `"verimor-hook:<workspace uuid>"`. Computed
+/// again from the sealed key to check a delivery, never stored; a new key gives a new address.
+pub fn verimor_hook_token(key: &str, workspace: WorkspaceId) -> String {
+    let message = format!("verimor-hook:{workspace}");
+    to_hex(&hmac_sha256(key.as_bytes(), message.as_bytes()))
+}
+
+/// Whether the token `given` in a Verimor delivery's address equals `expected`, in constant time.
+/// An empty `expected` matches nothing.
+pub fn verimor_token_ok(expected: &str, given: &str) -> bool {
+    !expected.is_empty() && ct_eq(expected.as_bytes(), given.as_bytes())
+}
+
+#[cfg(test)]
+mod verimor_tests {
+    use super::*;
+
+    #[test]
+    fn the_verimor_address_is_the_keys_and_the_workspaces() {
+        let ws = WorkspaceId(uuid::Uuid::nil());
+        let token = verimor_hook_token("K1", ws);
+        assert_eq!(token.len(), 64);
+        assert_eq!(token, verimor_hook_token("K1", ws));
+        assert_ne!(token, verimor_hook_token("K2", ws));
+        assert_ne!(
+            token,
+            verimor_hook_token("K1", WorkspaceId(uuid::Uuid::max()))
+        );
+        assert!(verimor_token_ok(&token, &token));
+        assert!(!verimor_token_ok(&token, ""));
+        assert!(!verimor_token_ok("", ""));
+    }
+}
+
 #[cfg(test)]
 mod telegram_tests {
     use super::*;

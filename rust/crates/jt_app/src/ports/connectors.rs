@@ -482,7 +482,11 @@ impl OAuthCallback {
             Provider::Tiktok => Some(OAuthCallback::Tiktok),
             Provider::Linkedin => Some(OAuthCallback::Linkedin),
             Provider::Google => Some(OAuthCallback::Google),
-            Provider::Netgsm | Provider::Mail | Provider::Mcp | Provider::Telegram => None,
+            Provider::Netgsm
+            | Provider::Mail
+            | Provider::Mcp
+            | Provider::Telegram
+            | Provider::Verimor => None,
         }
     }
 }
@@ -2585,6 +2589,13 @@ pub trait Telephony: Send + Sync {
         from: OffsetDateTime,
         to: OffsetDateTime,
     ) -> Result<Vec<InboundEventDraft>, ConnectorError>;
+    /// The phone numbers the account of `cred` calls from, for a person to pick the line's own
+    /// (`cred` names none yet). The default refuses (`Permanent`): only a PBX that lists them
+    /// implements it.
+    async fn numbers(&self, cred: &Credential) -> Result<Vec<String>, ConnectorError> {
+        let _ = cred;
+        Err(ConnectorError::permanent("this PBX lists no numbers"))
+    }
 }
 
 /// Records consent changes in the consent registry (İYS).

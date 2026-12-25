@@ -60,7 +60,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           is approved for organizations) or google_ads (the Google Ads accounts \
                           the signed-in user reaches directly) (review_facebook cannot be connected \
                           yet: no sign-in finds Facebook comments); NetGSM kinds (sms_line, \
-                          netgsm_pbx) and a Telegram bot (telegram) take credentials instead \
+                          netgsm_pbx), a Verimor PBX (verimor_pbx) and a Telegram bot (telegram) take \
+                          credentials instead \
                           (jeeta_connector_set_credentials). \
                           instagram_dm signs in through Instagram Login (no Facebook Page needed) \
                           when the workspace's Instagram account was connected that way and the \
@@ -108,7 +109,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           capability (capability_id) or a new one (kind_key and name): a NetGSM \
                           SMS line (kind_key sms_line, credential {kind: netgsm_sms, usercode, \
                           password, msgheader}), the NetGSM PBX (netgsm_pbx, {kind: netgsm_pbx, \
-                          username, password, trunk?, pbxnum?}) or a pasted Meta token ({kind: \
+                          username, password, trunk?, pbxnum?}), a Verimor cloud PBX (verimor_pbx, \
+                          {kind: verimor_pbx, key, number?}: without number the account's only one \
+                          is taken, and several are VALIDATION number_needed with \
+                          details.numbers to let the owner choose from; Jeeta writes the address of \
+                          the call events at the PBX itself) or a pasted Meta token ({kind: \
                           meta_token, access_token}; a Page or WhatsApp token needs external_id). \
                           IYS attaches to an existing SMS line only (capability_id required), using credential {kind: netgsm_iys, usercode, password, brand_code}; its usercode must match the SMS line and it never replaces SMS credentials. A mailbox takes kind mailbox, smtp_host, smtp_port, imap_host, imap_port, username, password, from_address, tls (implicit or start_tls). The workspace's shop (kind_key shop_mcp) takes {kind: mcp_bearer, endpoint (its https MCP URL), token}; its external id is the endpoint. A Telegram bot (kind_key telegram) takes {kind: telegram_bot, bot_token} (the token BotFather gave); its external id is the bot's id, and Jeeta sets the bot's webhook itself so customers' private chats arrive in the inbox. X, TikTok and LinkedIn connect through OAuth only. The credentials are sealed and probed \
                           at once; they are never shown again, and the ledger notes that you \
@@ -176,7 +181,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "connector.set_pbx_policy",
-            description: "Set the call policy of the NetGSM PBX capability (kind netgsm_pbx): \
+            description: "Set the call policy of a PBX capability (kind netgsm_pbx or verimor_pbx): \
                           call_mode originate (ring the rep's extension, then the customer) or \
                           linkup (ring the rep's own phone number first), which decides only when \
                           what the caller gave could be either (7 to 9 digits), and recording_allowed \
@@ -241,7 +246,7 @@ fn shop_order_schema(_: &mut SchemaGenerator) -> Schema {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PbxPolicyArgs {
-    /// The netgsm_pbx capability.
+    /// The PBX capability (netgsm_pbx or verimor_pbx).
     capability_id: Uuid,
     /// originate or linkup.
     #[serde(default)]
@@ -299,7 +304,8 @@ struct ConfirmArgs {
 struct SetCredentialsArgs {
     /// An existing connector capability; or give kind_key and name for a new one.
     capability_id: Option<Uuid>,
-    /// The kind of a new capability: sms_line, netgsm_pbx, mailbox, telegram, shop_mcp or a Meta kind.
+    /// The kind of a new capability: sms_line, netgsm_pbx, verimor_pbx, mailbox, telegram, shop_mcp or a Meta
+    /// kind.
     kind_key: Option<String>,
     /// The name of a new capability.
     name: Option<String>,
@@ -403,6 +409,16 @@ fn credential_schema(_: &mut SchemaGenerator) -> Schema {
                     "pbxnum": field("The PBX number, when the account has several."),
                 },
                 "required": ["kind", "username", "password"],
+                "additionalProperties": false,
+            },
+            {
+                "type": "object",
+                "properties": {
+                    "kind": { "const": "verimor_pbx" },
+                    "key": field("The PBX's API key (OIM > Bulut Santralim > Santral Ayarlarim)."),
+                    "number": field("Which of the account's numbers this line calls from."),
+                },
+                "required": ["kind", "key"],
                 "additionalProperties": false,
             },
             {

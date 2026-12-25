@@ -37,13 +37,15 @@ pub use health::{ProbeResult, status_after_probe};
 pub use oauth::{
     OAuthError, OAuthState, STATE_CLOCK_SKEW, STATE_TTL, pkce_challenge_s256, pkce_pair,
 };
-pub use provider::{Provider, UNSUPPORTED_CONNECTOR_KINDS, provider_for_kind};
+pub use provider::{
+    CALL_SCENARIOS, PBX_KINDS, Provider, UNSUPPORTED_CONNECTOR_KINDS, provider_for_kind,
+};
 pub use redact::redact_reason;
 pub use webhook::{
     META_SIGNATURE_HEADER, NetgsmPurpose, TELEGRAM_SECRET_HEADER, TIKTOK_SIGNATURE_HEADER,
     TIKTOK_SIGNATURE_TOLERANCE, TiktokSignatureError, meta_signature_ok, meta_verify_token_ok,
     netgsm_hook_token, netgsm_token_ok, telegram_hook_secret, telegram_secret_ok,
-    tiktok_signature_check, tiktok_signature_ok,
+    tiktok_signature_check, tiktok_signature_ok, verimor_hook_token, verimor_token_ok,
 };
 
 /// Stands in for a secret in `Debug` output.

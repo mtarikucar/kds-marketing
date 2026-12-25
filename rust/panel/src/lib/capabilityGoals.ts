@@ -27,7 +27,7 @@ export const GOAL_CONNECTIONS: Record<CapabilityGoal, readonly string[]> = {
   all: [],
   messages: ['whatsapp_cloud', 'instagram_dm', 'messenger', 'tiktok_dm', 'telegram', 'mailbox', 'sms_line'],
   publishing: ['instagram', 'facebook_page', 'linkedin_page', 'linkedin_member', 'x', 'tiktok'],
-  calls: ['netgsm_pbx'],
+  calls: ['netgsm_pbx', 'verimor_pbx'],
   devices: [],
   growth: ['meta_ads', 'google_ads', 'linkedin_ads', 'tiktok_ads', 'x_ads'],
   tools: [],
