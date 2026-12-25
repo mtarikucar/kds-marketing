@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AtSign,
   Building2,
@@ -193,6 +193,7 @@ function EraseDialog({ prospect, onClose }: { prospect: Prospect; onClose: () =>
   const { t } = useTranslation();
   const navigate = useNavigate();
   const refresh = useLeadsRefresh();
+  const { search } = useLocation();
   const guard = useInFlight();
   const [phrase, setPhrase] = useState('');
   const erase = useMutation({
@@ -200,7 +201,7 @@ function EraseDialog({ prospect, onClose }: { prospect: Prospect; onClose: () =>
     onSuccess: async () => {
       toast.success(t('leads.erase.done'));
       await refresh();
-      navigate('/prospects', { replace: true });
+      navigate({ pathname: '/prospects', search }, { replace: true });
     },
   });
   const valid = phrase.trim() === t('leads.erase.phrase');
@@ -823,11 +824,13 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
   const purposeName = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, i18n.resolvedLanguage ?? i18n.language)) : null;
   const segments = usePoolSegments([p.segment_key]);
   const audience = segments.find((x) => x.key === p.segment_key)?.name ?? purposeName;
+  // Back to the list as it was left: its filters, order and page are in the address.
+  const list = { pathname: '/prospects', search: useLocation().search };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-2.5 border-b border-border bg-surface px-4 py-3 max-lg:pt-0 md:px-6">
         {/* On a phone the menu button stands at the start of this line (`Shell`). */}
-        <Link to="/prospects" className="flex min-h-14 items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground max-md:ms-10 lg:hidden">
+        <Link to={list} className="flex min-h-14 items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground max-md:ms-10 lg:hidden">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           {copy('back')}
         </Link>
@@ -841,7 +844,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
             <p className="text-sm text-muted-foreground">{[p.sector, place, audience].filter(Boolean).join(' · ')}</p>
           </div>
           <Link
-            to="/prospects"
+            to={list}
             aria-label={copy('close')}
             title={copy('close')}
             className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"

@@ -7,8 +7,6 @@ import { LOADED, agentsList, leadsMe, playbook, prospect, prospectId, prospectOu
 import { approvedVersion, sections } from '@/test/fixtures';
 import { segmentOptions } from './ProspectsPage';
 
-const NEXT = { before_at: '2026-11-01T09:02:00Z', before_id: prospectId(2) };
-
 function answers(extra: Record<string, unknown> = {}) {
   return {
     'GET /api/auth/me': leadsMe,
@@ -16,7 +14,7 @@ function answers(extra: Record<string, unknown> = {}) {
     'GET /api/team': team,
     'GET /api/research/tasks': { items: [{ task: task(1), remaining_today: 8, found: 0, qualified: 0, found_today: 0, last_found_at: null }], next: null },
     'GET /api/strategy': { approved: { ...approvedVersion, sections: { ...sections, audience: [{ key: 'kafeler', name: 'Kafeler', description: '' }] } }, draft: null, gaps: [] },
-    'GET /api/prospects': { items: [row(1), row(2), row(3, { status: 'new', latest_score: null, bucket: null })], next: NEXT },
+    'GET /api/prospects': { items: [row(1), row(2), row(3, { status: 'new', latest_score: null, bucket: null })], next: null, next_offset: 50 },
     ...extra,
   };
 }
@@ -55,17 +53,25 @@ const COUNTS = {
     { key: 'İzmir', count: 2 },
     { key: 'Manisa', count: 1 },
   ],
+  sector: [{ key: 'kafe', count: 3 }],
   research_task_id: [
     { key: taskId(1), count: 2 },
     { key: taskId(2), count: 1 },
   ],
 };
 
-const tabs = () => within(screen.getByRole('group', { name: 'Durum' }));
-const openFilters = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /^Filtrele( |\d|$)/ }));
-/** One class of the open filter panel. */
-const facet = (name: string) => within(screen.getByRole('group', { name }));
-const chosen = () => within(screen.getByRole('group', { name: 'Seçili filtreler' }));
+const strip = () => within(screen.getByRole('group', { name: 'Filtre ve sıralama' }));
+/** Opens one field's menu; `name` is the field's, whatever is chosen of it. */
+const openField = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(strip().getByRole('button', { name: new RegExp(`^${name}(:|,|$)`) }));
+  return within(await screen.findByRole('dialog', { name }));
+};
+/** The menus stay open while values are chosen; Escape shuts the one that is. */
+const pick = async (user: ReturnType<typeof userEvent.setup>, name: string, ...values: RegExp[]) => {
+  const menu = await openField(user, name);
+  for (const value of values) await user.click(await menu.findByRole('checkbox', { name: value }));
+  await user.keyboard('{Escape}');
+};
 
 describe('segmentOptions', () => {
   it('lists_the_workspaces_own_segments_by_name', () => {
@@ -80,9 +86,9 @@ describe('segmentOptions', () => {
       { key: 'toplu', name: 'Toplu sipariş' },
       { key: 'atolye', name: 'Atölye ortakları' },
     ]);
-    // A segment a listed prospect carries, and the filter's own value, stay selectable; without
+    // A segment a listed prospect or the filter carries stays selectable; without
     // the strategy the key stands in for the name.
-    expect(segmentOptions([], [], ['bayi', null, 'bayi'], 'eski')).toEqual([
+    expect(segmentOptions([], [], ['bayi', null, 'bayi', 'eski'])).toEqual([
       { key: 'bayi', name: 'bayi' },
       { key: 'eski', name: 'eski' },
     ]);
@@ -93,60 +99,89 @@ describe('ProspectsPage', () => {
   it('filters_and_paging', async () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers());
-    renderAt('/prospects');
+    const { router } = renderAt('/prospects');
     expect(await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED)).toHaveAttribute('href', `/prospects/${prospectId(1)}`);
 
-    // The status is a tab; every other class is a choice in the one filter panel.
-    await user.click(tabs().getByRole('button', { name: 'Nitelikli' }));
-    expect(tabs().getByRole('button', { name: 'Nitelikli' })).toHaveAttribute('aria-pressed', 'true');
-    await openFilters(user);
-    await user.click(facet(tr.leads.prospects.filters.bucket).getByRole('button', { name: '75-100' }));
+    // Every class is a field of its own, any number of its values at once.
+    await pick(user, 'Durum', /^Nitelikli/, /^Yeni/);
+    await pick(user, 'Puan', /^75-100/);
     // A task is named as the tasks page names it (its audience, never its key), with its day.
-    await user.click(await facet(tr.leads.prospects.filters.task).findByRole('button', { name: /^Kafeler · / }, LOADED));
+    await pick(user, 'Görev', /^Kafeler · /);
     // The audience is chosen from the workspace's own segments, the purpose from its ICP entries.
-    await user.click(facet(tr.leads.prospects.filters.segment).getByRole('button', { name: 'Kafeler' }));
-    await user.click(facet(tr.leads.prospects.filters.purpose).getByRole('button', { name: 'Kafeler izmir' }));
-    await user.keyboard('{Escape}');
+    await pick(user, 'Kitle', /^Kafeler/);
+    await pick(user, 'Amaç', /^Kafeler izmir/);
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
-      expect(q.get('status')).toBe('qualified');
+      expect(q.get('status')).toBe('qualified|new');
       expect(q.get('bucket')).toBe('75-100');
       expect(q.get('research_task_id')).toBe(task(1).id);
       expect(q.get('segment_key')).toBe('kafeler');
       expect(q.get('icp_key')).toBe('kafeler_izmir');
       expect(q.get('limit')).toBe('50');
-      expect(q.get('before_id')).toBeNull();
+      expect(q.get('offset')).toBe('0');
     });
+    expect(strip().getByRole('button', { name: /^Durum: Nitelikli \+1/ })).toBeInTheDocument();
     // The counts are read under the same filters, one row at a time.
     await waitFor(() => {
       const q = countCalls(calls).at(-1)!;
       expect(q.get('icp_key')).toBe('kafeler_izmir');
-      expect(q.get('status')).toBe('qualified');
+      expect(q.get('status')).toBe('qualified|new');
       expect(q.get('limit')).toBe('1');
     });
 
-    // The next page continues from the previous page's cursor, keeping the filters.
+    // The next page keeps the filters, and is where a reload would be.
     expect(screen.getByRole('button', { name: tr.leads.prospects.previous })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: tr.leads.prospects.next }));
-    await waitFor(() => {
-      const q = listCalls(calls).at(-1)!;
-      expect(q.get('before_id')).toBe(NEXT.before_id);
-      expect(q.get('before_at')).toBe(NEXT.before_at);
-      expect(q.get('status')).toBe('qualified');
-    });
-    // Back to the first page, and a changed filter starts from the first page again.
+    await waitFor(() => expect(listCalls(calls).at(-1)!.get('offset')).toBe('50'));
+    expect(listCalls(calls).at(-1)!.get('status')).toBe('qualified|new');
+    expect(new URLSearchParams(router.state.location.search).get('page')).toBe('2');
     await user.click(screen.getByRole('button', { name: tr.leads.prospects.previous }));
-    await waitFor(() => expect(listCalls(calls).at(-1)!.get('before_id')).toBeNull());
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('page')).toBeNull());
+    // A changed filter starts from the first page again.
     await user.click(screen.getByRole('button', { name: tr.leads.prospects.next }));
-    await waitFor(() => expect(listCalls(calls).at(-1)!.get('before_id')).toBe(NEXT.before_id));
-    await user.click(tabs().getByRole('button', { name: 'Yeni' }));
+    await waitFor(() => expect(listCalls(calls).at(-1)!.get('offset')).toBe('50'));
+    await user.click(strip().getByRole('button', { name: 'Durum filtresini kaldır' }));
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
-      expect(q.get('status')).toBe('new');
-      expect(q.get('before_id')).toBeNull();
+      expect(q.get('status')).toBeNull();
+      expect(q.get('offset')).toBe('0');
     });
     // Many steps, each a render of the list: more time than one interaction needs.
+  }, 30_000);
+
+  it('orders the list by any field, either way', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(answers());
+    renderAt('/prospects');
+    await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
+    const order = () => [listCalls(calls).at(-1)!.get('sort'), listCalls(calls).at(-1)!.get('order')];
+    expect(order()).toEqual(['created', 'desc']);
+    await user.click((await openField(user, 'Puan')).getByRole('button', { name: 'En yüksek önce' }));
+    await waitFor(() => expect(order()).toEqual(['score', 'desc']));
+    // The field in force says so on its button, the others do not.
+    expect(strip().getByRole('button', { name: /^Puan\s*, En yüksek önce$/ })).toBeInTheDocument();
+    expect(strip().getByRole('button', { name: 'Kaydedildi' })).toBeInTheDocument();
+    await user.click((await openField(user, 'Şehir')).getByRole('button', { name: 'Z’den A’ya' }));
+    await waitFor(() => expect(order()).toEqual(['city', 'desc']));
+    // Only how recent and how ordered, one time at a time.
+    const recent = await openField(user, 'Kaydedildi');
+    await user.click(recent.getByRole('checkbox', { name: 'Bugün' }));
+    await user.click(recent.getByRole('checkbox', { name: 'Son 7 gün' }));
+    expect(recent.getByRole('checkbox', { name: 'Bugün' })).not.toBeChecked();
+    await waitFor(() => {
+      const now = new Date();
+      expect(listCalls(calls).at(-1)!.get('created_from')).toBe(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).toISOString());
+    });
+    expect(order()).toEqual(['city', 'desc']);
   }, 15_000);
+
+  it('goes to the last page when the address names one past it', async () => {
+    const calls = mockFetch(answers({ 'GET /api/prospects': { items: [row(1), row(2), row(3)], next: null, counts: COUNTS } }));
+    const { router } = renderAt('/prospects?page=9&sort=score&order=desc');
+    await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
+    await waitFor(() => expect(router.state.location.search).toBe('?sort=score&order=desc'));
+    await waitFor(() => expect(listCalls(calls).at(-1)!.get('offset')).toBe('0'));
+  });
 
   it('switches_to_the_research_tasks_from_its_own_header', async () => {
     mockFetch(answers());
@@ -160,8 +195,7 @@ describe('ProspectsPage', () => {
   it('keeps a task filter visible when opened from a research task', async () => {
     const calls = mockFetch(answers());
     renderAt(`/prospects?task=${task(1).id}`);
-    // Without opening the panel: what is chosen stands under the bar.
-    expect(await screen.findByRole('button', { name: /^Görev: .* filtresini kaldır$/ }, LOADED)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Görev: / }, LOADED)).toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('research_task_id')).toBe(task(1).id));
   });
 
@@ -170,17 +204,14 @@ describe('ProspectsPage', () => {
     const calls = mockFetch(answers({ 'GET /api/prospects': { items: [], next: null } }));
     renderAt('/prospects');
     await screen.findByText(tr.leads.prospects.empty, {}, LOADED);
-    await user.click(tabs().getByRole('button', { name: 'Nitelikli' }));
-    await openFilters(user);
-    await user.click(facet(tr.leads.prospects.filters.bucket).getByRole('button', { name: '75-100' }));
-    await user.keyboard('{Escape}');
+    await pick(user, 'Durum', /^Nitelikli/);
+    await pick(user, 'Puan', /^75-100/);
     const title = await screen.findByText(tr.leads.filteredEmpty.title);
     const empty = title.parentElement!.parentElement!;
     expect(within(empty).queryByRole('link', { name: tr.leads.prospects.tasksLink })).not.toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('bucket')).toBe('75-100'));
     await user.click(within(empty).getByRole('button', { name: tr.leads.filteredEmpty.clear }));
-    expect(tabs().getByRole('button', { name: 'Tümü' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('group', { name: 'Seçili filtreler' })).not.toBeInTheDocument();
+    expect(strip().queryByRole('button', { name: /filtresini kaldır$/ })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(listCalls(calls).at(-1)!.get('status')).toBeNull();
       expect(listCalls(calls).at(-1)!.get('bucket')).toBeNull();
@@ -211,43 +242,39 @@ describe('ProspectsPage', () => {
     );
     renderAt('/prospects');
     await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
-    // Each tab says how many it holds; "all" is every status together.
-    expect(await tabs().findByRole('button', { name: /^Nitelikli\s*2$/ })).toBeInTheDocument();
-    expect(tabs().getByRole('button', { name: /^Tümü\s*3$/ })).toBeInTheDocument();
-    expect(tabs().getByRole('button', { name: /^Yeni\s*1$/ })).toBeInTheDocument();
-    expect(tabs().getByRole('button', { name: /^Reddedilen\s*0$/ })).toBeInTheDocument();
-    // Each choice with its count; a closed task with prospects is still a choice.
-    expect(screen.getByRole('heading', { name: '3 aday' })).toBeInTheDocument();
-    await openFilters(user);
-    expect(facet(tr.leads.prospects.filters.purpose).getByRole('button', { name: /^Kafeler izmir\s*2$/ })).toBeInTheDocument();
-    const city = facet(tr.leads.prospects.filters.city);
-    expect(city.getAllByRole('button').map((o) => o.textContent)).toEqual(['İzmir 2', 'Manisa 1']);
-    await facet(tr.leads.prospects.filters.task).findByRole('button', { name: /^kafe · .*1$/ });
-    // A score band no prospect holds is not offered.
-    expect(facet(tr.leads.prospects.filters.bucket).getAllByRole('button')).toHaveLength(1);
-    await user.click(city.getByRole('button', { name: /^Manisa/ }));
-    expect(city.getByRole('button', { name: /^Manisa/ })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: '3 adayı göster' }));
-    expect(chosen().getByRole('button', { name: 'Şehir: Manisa filtresini kaldır' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '3 aday' })).toBeInTheDocument();
+    // Each value with its count; one no prospect holds is not offered, "without one" stands last.
+    const values = (menu: { getAllByRole: (role: string) => HTMLElement[] }) => menu.getAllByRole('checkbox').map((o) => o.closest('label')!.textContent);
+    expect(values(await openField(user, 'Durum'))).toEqual(['Yeni1', 'Nitelikli2']);
+    await user.keyboard('{Escape}');
+    expect(values(await openField(user, 'Amaç'))).toEqual(['Kafeler izmir2', 'Belirtilmemiş1']);
+    await user.keyboard('{Escape}');
+    expect(values(await openField(user, 'Puan'))).toEqual(['50-742', 'Puansız1']);
+    await user.keyboard('{Escape}');
+    // A closed task with prospects is still a choice.
+    await (await openField(user, 'Görev')).findByRole('checkbox', { name: /^kafe · .*1$/ });
+    await user.keyboard('{Escape}');
+    await pick(user, 'Şehir', /^Manisa/);
+    expect(strip().getByRole('button', { name: 'Şehir: Manisa' })).toBeInTheDocument();
     // A row says whom it belongs to: its audience by name.
     const rows = within(screen.getByRole('list', { name: 'Adaylar' })).getAllByTestId('prospect-row');
     expect(rows[0]).toHaveTextContent('Kafeler');
     expect(rows[0]).not.toHaveTextContent('Kafeler izmir');
     expect(rows[0]).toHaveTextContent('Nitelikli');
     expect(rows[2]).toHaveTextContent('Yeni');
-    // A city chosen narrows the list and the other counts, and "Temizle" lets every class go but the status.
-    await user.click(tabs().getByRole('button', { name: /^Nitelikli/ }));
+    // A city chosen narrows the list and the other counts, and "Tümünü temizle" lets every field go.
+    await pick(user, 'Durum', /^Nitelikli/);
     await waitFor(() => {
       expect(listCalls(calls).at(-1)!.get('city')).toBe('Manisa');
       expect(countCalls(calls).at(-1)!.get('city')).toBe('Manisa');
     });
-    await user.click(screen.getByRole('button', { name: 'Temizle' }));
+    await user.click(screen.getByRole('button', { name: 'Tümünü temizle' }));
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
       expect(q.get('city')).toBeNull();
-      expect(q.get('status')).toBe('qualified');
+      expect(q.get('status')).toBeNull();
     });
-    expect(screen.queryByRole('button', { name: 'Temizle' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tümünü temizle' })).not.toBeInTheDocument();
   });
 
   it('searches by name once typing rests, from the first page, and lets it go', async () => {
@@ -259,7 +286,7 @@ describe('ProspectsPage', () => {
     const before = listCalls(calls).length;
     await user.type(screen.getByRole('searchbox', { name: 'Aday ara' }), 'Kafe 2');
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('q')).toBe('Kafe 2'));
-    expect(listCalls(calls).at(-1)!.get('before_id')).toBeNull();
+    expect(listCalls(calls).at(-1)!.get('offset')).toBe('0');
     // One read for the whole word, not one a letter.
     expect(listCalls(calls).length - before).toBeLessThanOrEqual(2);
     await waitFor(() => expect(countCalls(calls).at(-1)!.get('q')).toBe('Kafe 2'));
@@ -295,7 +322,8 @@ describe('ProspectsPage', () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers({ [`GET /api/prospects/${prospectId(1)}`]: prospectOut(1) }));
     const { router } = renderAt('/prospects');
-    await user.click(await screen.findByRole('button', { name: 'Nitelikli' }, LOADED));
+    await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
+    await pick(user, 'Durum', /^Nitelikli/);
     await user.click(await screen.findByRole('link', { name: 'Örnek Kafe 1' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/prospects/${prospectId(1)}`));
     expect(await screen.findByRole('heading', { name: 'Örnek Kafe 1', level: 2 }, LOADED)).toBeInTheDocument();
@@ -303,8 +331,11 @@ describe('ProspectsPage', () => {
     const rows = within(screen.getByRole('list', { name: 'Adaylar' }));
     expect(rows.getByRole('link', { name: 'Örnek Kafe 1' })).toHaveAttribute('aria-current', 'page');
     expect(rows.getByRole('link', { name: 'Örnek Kafe 2' })).not.toHaveAttribute('aria-current');
-    expect(tabs().getByRole('button', { name: 'Nitelikli' })).toHaveAttribute('aria-pressed', 'true');
+    expect(strip().getByRole('button', { name: 'Durum: Nitelikli' })).toBeInTheDocument();
     expect(listCalls(calls).at(-1)!.get('status')).toBe('qualified');
+    // Closing it goes back to that same list.
+    await user.click(screen.getByRole('link', { name: 'Listeye dön' }));
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe('/prospects?status=qualified'));
   });
 
   it('there is no "promote to inbox" action in the pool any more', async () => {

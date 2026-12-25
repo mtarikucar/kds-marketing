@@ -28,9 +28,9 @@ pub use evidence::{Evidence, Recorder, SourceRef, SourceRefInput};
 pub use ids::{ProspectId, ResearchTaskId};
 pub use keys::{
     FREE_MAIL_DOMAINS, Key, KeyKind, MAX_HOST_CHARS, PLATFORM_HOSTS, PLATFORM_NAMES, PlatformKind,
-    SEARCH_LETTERS, TR444_PREFIX, WebsiteHost, blocklist_material, classify_website, derive_keys,
-    name_city, normalise_handle, normalise_key, normalise_phone, phone_is_dialable, search_fold,
-    website_domain, website_handle,
+    SEARCH_LETTERS, SORT_LETTERS, TR444_PREFIX, WebsiteHost, blocklist_material, classify_website,
+    derive_keys, name_city, normalise_handle, normalise_key, normalise_phone, phone_is_dialable,
+    search_fold, sort_fold, website_domain, website_handle,
 };
 pub use policy::{MAX_DAILY_PROSPECTS, ProspectsPolicy, PurgeCutoffs, purge_after, purge_cutoffs};
 pub use prospect::{

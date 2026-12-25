@@ -31,7 +31,7 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::outreach::{CampaignRow, EnrollmentQuery, EnrollmentRow, MAX_OUTREACH_PAGE};
-use crate::ports::prospects::ProspectQuery;
+use crate::ports::prospects::{CountBy, ProspectQuery};
 use crate::usecases::Deps;
 
 /// How soon a step's send makes a missing personalization due.
@@ -146,9 +146,8 @@ async fn promoted_not_contacted(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<u3
     let page = r
         .prospects()
         .list(&ProspectQuery {
-            status: Some(ProspectStatus::Promoted),
             limit: PROMOTED_READ,
-            ..ProspectQuery::default()
+            ..ProspectQuery::default().only(CountBy::Status, ProspectStatus::Promoted.key())
         })
         .await?;
     let mut count = 0;

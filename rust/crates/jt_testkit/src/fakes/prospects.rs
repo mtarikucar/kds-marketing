@@ -16,6 +16,7 @@ use jt_app::ports::prospects::{
     BlockReason, BlocklistRepo, CountBy, Inserted, ListCursor, MAX_PROSPECT_PAGE, Page, Promoted,
     ProspectQuery, ProspectRepo, ProspectRow, ResearchTaskQuery, ResearchTaskRepo, ScoreRow,
     TaskTally, Updated, count_key, is_key_fingerprint, is_key_hash, prospect_matches,
+    prospect_order,
 };
 use jt_inbox::PersonId;
 use jt_prospects::{
@@ -275,9 +276,10 @@ impl ProspectRepo for MemTenant {
                     .is_none_or(|c| (p.created_at, p.id.as_uuid()) < (c.created_at, c.id))
             })
             .collect();
-        rows.sort_by_key(|p| std::cmp::Reverse((p.created_at, p.id)));
+        rows.sort_by(|a, b| prospect_order(a, b, &q.sort));
         let mut items: Vec<ProspectRow> = rows
             .iter()
+            .skip(q.offset as usize)
             .take(limit + 1)
             .map(|p| ProspectRow::of(p))
             .collect();

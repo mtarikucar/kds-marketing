@@ -6,24 +6,28 @@
 //! caught by the `prospect_keys_hard` unique index.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::prospects::{
     BlockReason, BlocklistRepo, CountBy, Inserted, ListCursor, MAX_PROSPECT_PAGE, MAX_REPORT_ROWS,
-    Page, Promoted, ProspectQuery, ProspectRepo, ProspectRow, ScoreRow, TaskTally, Updated,
-    is_key_fingerprint, is_key_hash,
+    NO_VALUE, Page, Promoted, ProspectQuery, ProspectRepo, ProspectRow, ScoreRow, SortBy,
+    TaskTally, Updated, is_key_fingerprint, is_key_hash,
 };
 use jt_inbox::{JourneyId, PersonId};
 use jt_prospects::{
     Bucket, ContactFields, Decision, EntityKind, Field, Key, KeyKind, Origin, Promotion, Prospect,
-    ProspectId, ProspectStatus, PurgeCutoffs, ResearchTaskId, SEARCH_LETTERS, ScoreSummary, Signal,
-    SizeHint, bucket,
+    ProspectId, ProspectStatus, PurgeCutoffs, ResearchTaskId, SEARCH_LETTERS, SORT_LETTERS,
+    ScoreSummary, Signal, SizeHint, bucket,
 };
 use jt_strategy::StrategyVersionId;
 use jt_tenancy::WorkspaceId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::Postgres;
+use sqlx::postgres::PgArguments;
+use sqlx::query::QueryAs;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -37,16 +41,72 @@ const COLUMNS: &str = "workspace_id, id, status, business_name, entity_kind, sec
                        promoted_person_id, promoted_journey_id, promoted_at, promoted_score, \
                        revision, created_at, updated_at";
 
-/// The list's filters over `prospects`, binding `$2` to `$8`: status, research task, city,
-/// segment, the latest score's range (`$6`, `$7`) and purpose. `$1` is the workspace.
-const FILTERS: &str = "($2::text is null or status = $2) \
-                       and ($3::uuid is null or research_task_id = $3) \
-                       and ($4::text is null or city = $4) \
-                       and ($5::text is null or segment_key = $5) \
-                       and ($6::smallint is null or latest_score between $6 and $7) \
-                       and ($8::text is null or icp_key = $8) \
-                       and ($9::text is null or strpos(lower(translate(business_name, $10, $11) \
-                       collate \"C\"), $9) > 0)";
+/// The list's conditions over `prospects` ([`conditions`] binds them): from `$2` the values each
+/// class of `CountBy::ALL` is narrowed to, then the name, the letters it is folded by, and the
+/// earliest time. `$1` is the workspace.
+static FILTERS: LazyLock<String> = LazyLock::new(|| {
+    let classes: String = CountBy::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, &by)| {
+            let (n, value) = (i + 2, count_expression(by));
+            format!(
+                "(${n}::text[] is null or coalesce({value}, '{NO_VALUE}') = any(${n}::text[])) and "
+            )
+        })
+        .collect();
+    let n = CountBy::ALL.len() + 2;
+    format!(
+        "{classes}(${n}::text is null or strpos(lower(translate(business_name, ${}, ${}) \
+         collate \"C\"), ${n}) > 0) and (${}::timestamptz is null or created_at >= ${})",
+        n + 1,
+        n + 2,
+        n + 3,
+        n + 3,
+    )
+});
+
+/// The first parameter after [`FILTERS`]'s.
+const AFTER_FILTERS: usize = CountBy::ALL.len() + 6;
+
+/// `query` with `$1` and [`FILTERS`]'s parameters bound for `q`.
+fn conditions<'q, T>(
+    mut query: QueryAs<'q, Postgres, T, PgArguments>,
+    workspace: WorkspaceId,
+    q: &'q ProspectQuery,
+) -> QueryAs<'q, Postgres, T, PgArguments> {
+    query = query.bind(workspace.as_uuid());
+    for by in CountBy::ALL {
+        query = query.bind(q.among.get(by).filter(|values| !values.is_empty()));
+    }
+    query
+        .bind(&q.name)
+        .bind(SEARCH_LETTERS.0)
+        .bind(SEARCH_LETTERS.1)
+        .bind(q.created_from)
+}
+
+/// The SQL of the value the list is put in order by (`jt_app`'s `prospect_order`), over the
+/// letters `$from` and `$to` of `SORT_LETTERS` and the keys `$ranks`.
+fn sort_expression(by: SortBy, from: usize, to: usize, ranks: usize) -> String {
+    let text = |c: &str| format!("translate({c}, ${from}, ${to}) collate \"C\"");
+    let rank = |c: &str| {
+        format!(
+            "coalesce(array_position(${ranks}::text[], {c}), \
+             case when {c} is not null then cardinality(${ranks}::text[]) + 1 end)"
+        )
+    };
+    match by {
+        SortBy::Created => "created_at".to_owned(),
+        SortBy::Score => "latest_score".to_owned(),
+        SortBy::Name => text("business_name"),
+        SortBy::Sector => text("sector"),
+        SortBy::City => text("city"),
+        SortBy::Status => rank("status"),
+        SortBy::Segment => rank("segment_key"),
+        SortBy::Purpose => rank("icp_key"),
+    }
+}
 
 /// The SQL of the value a prospect is counted under for `by` (`jt_app`'s `count_key`): the
 /// bucket's arms come from `Bucket::ALL`, so the two never drift.
@@ -69,6 +129,7 @@ fn count_expression(by: CountBy) -> String {
             format!("case{arms} end")
         }
         CountBy::City => "city".to_owned(),
+        CountBy::Sector => "sector".to_owned(),
         CountBy::Task => "research_task_id::text".to_owned(),
     }
 }
@@ -489,27 +550,24 @@ impl ProspectRepo for PgTenantRepos {
 
     async fn list(&mut self, q: &ProspectQuery) -> Result<Page<ProspectRow>, AppError> {
         let limit = q.limit.clamp(1, MAX_PROSPECT_PAGE);
-        let range = q.bucket.map(|b| b.range());
+        let filters = &*FILTERS;
+        let [at, id, from, to, ranks, rows, skip] = std::array::from_fn(|i| AFTER_FILTERS + i);
+        let value = sort_expression(q.sort.by, from, to, ranks);
+        let direction = if q.sort.descending { "desc" } else { "asc" };
         let sql = format!(
-            "select {COLUMNS} from prospects where workspace_id = $1 and {FILTERS} \
-             and ($12::timestamptz is null or (created_at, id) < ($12, $13)) \
-             order by created_at desc, id desc limit $14"
+            "select {COLUMNS} from prospects where workspace_id = $1 and {filters} \
+             and (${at}::timestamptz is null or (created_at, id) < (${at}, ${id})) \
+             order by {value} {direction} nulls last, created_at desc, id desc \
+             limit ${rows} offset ${skip}"
         );
-        let rows: Vec<Record> = sqlx::query_as(&sql)
-            .bind(self.workspace_id().as_uuid())
-            .bind(q.status.map(|s| s.key()))
-            .bind(q.research_task_id.map(|t| t.as_uuid()))
-            .bind(&q.city)
-            .bind(&q.segment_key)
-            .bind(range.map(|r| i16::from(r.0)))
-            .bind(range.map(|r| i16::from(r.1)))
-            .bind(&q.icp_key)
-            .bind(&q.name)
-            .bind(SEARCH_LETTERS.0)
-            .bind(SEARCH_LETTERS.1)
+        let rows: Vec<Record> = conditions(sqlx::query_as(&sql), self.workspace_id(), q)
             .bind(q.after.map(|c| c.created_at))
             .bind(q.after.map(|c| c.id))
+            .bind(SORT_LETTERS.0)
+            .bind(SORT_LETTERS.1)
+            .bind(&q.sort.ranks)
             .bind(i64::from(limit) + 1)
+            .bind(i64::from(q.offset))
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list prospects"))?;
@@ -534,27 +592,16 @@ impl ProspectRepo for PgTenantRepos {
         q: &ProspectQuery,
         by: CountBy,
     ) -> Result<Vec<(Option<String>, u32)>, AppError> {
-        let range = q.bucket.map(|b| b.range());
-        let key = count_expression(by);
+        let (key, filters) = (count_expression(by), &*FILTERS);
         let sql = format!(
             "select {key} as value, count(*) from prospects \
-             where workspace_id = $1 and {FILTERS} group by 1"
+             where workspace_id = $1 and {filters} group by 1"
         );
-        let rows: Vec<(Option<String>, i64)> = sqlx::query_as(&sql)
-            .bind(self.workspace_id().as_uuid())
-            .bind(q.status.map(|s| s.key()))
-            .bind(q.research_task_id.map(|t| t.as_uuid()))
-            .bind(&q.city)
-            .bind(&q.segment_key)
-            .bind(range.map(|r| i16::from(r.0)))
-            .bind(range.map(|r| i16::from(r.1)))
-            .bind(&q.icp_key)
-            .bind(&q.name)
-            .bind(SEARCH_LETTERS.0)
-            .bind(SEARCH_LETTERS.1)
-            .fetch_all(self.tx.conn())
-            .await
-            .map_err(|e| map_sqlx(e, "count prospects"))?;
+        let rows: Vec<(Option<String>, i64)> =
+            conditions(sqlx::query_as(&sql), self.workspace_id(), q)
+                .fetch_all(self.tx.conn())
+                .await
+                .map_err(|e| map_sqlx(e, "count prospects"))?;
         Ok(rows
             .into_iter()
             .map(|(value, n)| (value, u32::try_from(n).unwrap_or(u32::MAX)))

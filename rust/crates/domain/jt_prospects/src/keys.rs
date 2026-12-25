@@ -479,13 +479,31 @@ pub const SEARCH_LETTERS: (&str, &str) = ("İIıŞşĞğÜüÖöÇçÂâÎîÛû
 /// What a pool search compares: [`SEARCH_LETTERS`] as their plain letters, ASCII lower-cased, so
 /// `ISPARTA`, `ısparta` and `isparta` find each other. Everything else stays as written.
 pub fn search_fold(s: &str) -> String {
-    let (from, to) = SEARCH_LETTERS;
+    translate(s, SEARCH_LETTERS).to_ascii_lowercase()
+}
+
+/// The letters of the Turkish alphabet with q, w and x in their places, small then capital, and
+/// what stands for each when names are put in order: thirty-two characters in a row of ASCII, so
+/// plain byte order is alphabetical (`Çınar` after `Cumba`, `Işık` before `İnci`) in the pool's
+/// SQL and in memory alike, whatever collations a database has.
+pub const SORT_LETTERS: (&str, &str) = (
+    "abcçdefgğhıijklmnoöpqrsştuüvwxyzABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZâîûÂÎÛ",
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`ALZALZ",
+);
+
+/// What two names are put in order by ([`SORT_LETTERS`]).
+pub fn sort_fold(s: &str) -> String {
+    translate(s, SORT_LETTERS)
+}
+
+/// SQL's `translate`: each character of `s` that `from` holds becomes the one at its place in `to`.
+fn translate(s: &str, (from, to): (&str, &str)) -> String {
     s.chars()
         .map(|c| {
             from.chars()
                 .zip(to.chars())
                 .find_map(|(f, t)| (f == c).then_some(t))
-                .unwrap_or_else(|| c.to_ascii_lowercase())
+                .unwrap_or(c)
         })
         .collect()
 }

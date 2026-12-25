@@ -7,6 +7,7 @@ mod support;
 use jt_app::ctx::Ctx;
 use jt_app::error::{AppError, ErrorCode};
 use jt_app::ports::UnitOfWork;
+use jt_app::ports::prospects::SortBy;
 use jt_app::usecases::inbox::{erasure, people};
 use jt_app::usecases::prospects::{self, CheckInput, Flag, ListInput};
 use jt_inbox::{IdentityChannel, Source};
@@ -702,7 +703,7 @@ async fn list_filters_by_status_task_city_score_bucket() {
     );
     assert_eq!(
         list(ListInput {
-            status: Some(ProspectStatus::Qualified),
+            status: Some("qualified".into()),
             ..ListInput::default()
         })
         .await,
@@ -710,7 +711,7 @@ async fn list_filters_by_status_task_city_score_bucket() {
     );
     assert_eq!(
         list(ListInput {
-            research_task_id: Some(task),
+            research_task_id: Some(task.to_string()),
             ..ListInput::default()
         })
         .await,
@@ -726,7 +727,7 @@ async fn list_filters_by_status_task_city_score_bucket() {
     );
     assert_eq!(
         list(ListInput {
-            bucket: Some(Bucket::B75To100),
+            bucket: Some("75-100".into()),
             ..ListInput::default()
         })
         .await,
@@ -791,6 +792,59 @@ async fn list_filters_by_status_task_city_score_bucket() {
     )
     .await);
     assert_invalid(&e, "limit");
+    // Several values at once, the unscored among them, best score first, page by page.
+    let sorted = |offset| ListInput {
+        bucket: Some("75-100| - ".into()),
+        sort: Some(SortBy::Score),
+        limit: Some(2),
+        offset: Some(offset),
+        ..ListInput::default()
+    };
+    let page = prospects::list(&w.deps, &w.owner_ctx, sorted(0))
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].id, ids[1]);
+    assert_eq!((page.next, page.next_offset), (None, Some(2)));
+    let last = prospects::list(&w.deps, &w.owner_ctx, sorted(2))
+        .await
+        .unwrap();
+    assert_eq!(last.next_offset, None);
+    for (field, input) in [
+        (
+            "status",
+            ListInput {
+                status: Some("new|nope".into()),
+                ..ListInput::default()
+            },
+        ),
+        (
+            "research_task_id",
+            ListInput {
+                research_task_id: Some("x".into()),
+                ..ListInput::default()
+            },
+        ),
+        (
+            "created_from",
+            ListInput {
+                created_from: Some("dün".into()),
+                ..ListInput::default()
+            },
+        ),
+        (
+            "before_at",
+            ListInput {
+                before_at: Some("2026-12-25T00:00:00Z".into()),
+                before_id: Some(ids[0].as_uuid()),
+                ..sorted(0)
+            },
+        ),
+    ] {
+        assert_invalid(
+            &err(prospects::list(&w.deps, &w.owner_ctx, input).await),
+            field,
+        );
+    }
 }
 
 #[tokio::test]
