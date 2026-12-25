@@ -5,7 +5,7 @@
 use std::fmt;
 
 use jt_connector::ConnectorError;
-use jt_outbound::{EgressError, EgressScope, Method, Response, StatusCode, header};
+use jt_outbound::{EgressError, EgressScope, Method, Prepared, Response, StatusCode, header};
 use serde_json::Value;
 use time::Duration;
 use url::Url;
@@ -47,6 +47,8 @@ pub(crate) enum Retry {
 pub(crate) enum Auth<'a> {
     /// HTTP basic authentication as `user:password` (the SMS API, İYS).
     Basic { user: &'a str, password: &'a str },
+    /// A bearer token (Netsipp).
+    Bearer(&'a str),
     /// None in the request's headers: the credentials travel in the query string (Netsantral)
     /// or in the body (the balance, the call records).
     InRequest,
@@ -60,6 +62,7 @@ impl fmt::Debug for Auth<'_> {
                 .field("user", user)
                 .field("password", &Masked)
                 .finish(),
+            Auth::Bearer(_) => f.debug_tuple("Bearer").field(&Masked).finish(),
             Auth::InRequest => f.write_str("InRequest"),
         }
     }
@@ -313,14 +316,43 @@ impl NetgsmConnector {
         join(&self.bases.pbx, segments, query)
     }
 
-    /// Sends a call-placing `GET` once and waits up to `wait` for its answer; `None` when the
+    /// The Netsipp URL of `segments` with `query`.
+    pub(crate) fn netsipp_url(&self, segments: &[&str], query: &[(&str, &str)]) -> Url {
+        join(&self.bases.netsipp, segments, query)
+    }
+
+    /// `method` on `url` with `auth` and `body`, giving it `timeout`; not sent yet.
+    fn request(
+        &self,
+        method: Method,
+        url: Url,
+        auth: Auth<'_>,
+        body: &Body,
+        timeout: std::time::Duration,
+    ) -> Prepared {
+        let mut request = self.egress.prepare(method, url).timeout(timeout);
+        match auth {
+            Auth::Basic { user, password } => request = request.basic_auth(user, Some(password)),
+            Auth::Bearer(token) => request = request.bearer(token),
+            Auth::InRequest => {}
+        }
+        match body {
+            Body::Json(json) => request.json(json),
+            Body::Empty => request,
+        }
+    }
+
+    /// Sends a call-placing request once and waits up to `wait` for its answer; `None` when the
     /// request went out and the time passed: the call may be ringing.
     pub(crate) async fn place(
         &self,
+        method: Method,
         url: Url,
+        auth: Auth<'_>,
+        body: &Body,
         wait: std::time::Duration,
     ) -> Result<Option<Answer>, ConnectorError> {
-        let request = self.egress.prepare(Method::GET, url).timeout(wait);
+        let request = self.request(method, url, auth, body, wait);
         match request.send(SCOPE).await {
             Ok(response) => read(response, Retry::Never).await.map(Some),
             Err(EgressError::Transport(err)) if err.is_timeout() && !err.is_connect() => Ok(None),
@@ -347,16 +379,13 @@ impl NetgsmConnector {
         let mut delay = self.retry.base_delay;
         let mut attempt = 1;
         loop {
-            let mut request = self
-                .egress
-                .prepare(method.clone(), url.clone())
-                .timeout(self.attempt_timeout);
-            if let Auth::Basic { user, password } = auth {
-                request = request.basic_auth(user, Some(password));
-            }
-            if let Body::Json(json) = body {
-                request = request.json(json);
-            }
+            let request = self.request(
+                method.clone(),
+                url.clone(),
+                auth,
+                body,
+                self.attempt_timeout,
+            );
             match request.send(SCOPE).await {
                 Ok(response) => return read(response, retry).await,
                 Err(EgressError::Transport(err)) if attempt < attempts => {

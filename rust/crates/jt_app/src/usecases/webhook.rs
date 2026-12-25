@@ -69,10 +69,10 @@
 
 use std::collections::BTreeMap;
 
-use jt_capability::{CapabilityId, StoredStatus};
+use jt_capability::{Capability, CapabilityId, StoredStatus};
 use jt_connector::{
-    Credential, EventKind, InboundEvent, InboundEventId, NetgsmPurpose, Provider, netgsm_token_ok,
-    verimor_hook_token, verimor_token_ok,
+    Credential, EventKind, InboundEvent, InboundEventId, NETGSM_PBX_KINDS, NetgsmPurpose, Provider,
+    netgsm_token_ok, verimor_hook_token, verimor_token_ok,
 };
 use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 use serde_json::Value;
@@ -713,8 +713,8 @@ pub async fn netgsm_hook_open(
 /// Stores NetGSM's `drafts` for `purpose` in workspace `ws` (whose hook must have opened, see
 /// [`netgsm_hook_open`]), with the raw body `raw`, in one transaction, and answers what became of
 /// each, in order. Each event is attached to the workspace's single live (not retired) capability
-/// of the purpose's kind ([`netgsm_purpose_kind`]); with none, or several, it is attached to
-/// none.
+/// of the purpose's kinds ([`netgsm_purpose_kinds`]), or, of several, to the one line it names;
+/// with none it is attached to none.
 pub async fn receive_netgsm(
     deps: &Deps,
     ws: WorkspaceId,
@@ -724,26 +724,16 @@ pub async fn receive_netgsm(
 ) -> Result<Vec<Delivery>, AppError> {
     let received_at = deps.clock.now();
     let mut repos = deps.uow.tenant(ws).await?;
-    let live: Vec<CapabilityId> = repos
-        .capabilities()
-        .list(CapabilityFilter {
-            kind: Some(netgsm_purpose_kind(purpose)),
-            ..CapabilityFilter::default()
-        })
-        .await?
-        .into_iter()
-        .filter(|c| c.status != StoredStatus::Retired)
-        .map(|c| c.id)
+    let live = live_of(repos.as_mut(), netgsm_purpose_kinds(purpose)).await?;
+    let lines: Vec<Option<CapabilityId>> = drafts
+        .iter()
+        .map(|draft| super::calls::line::line_told(&live, &draft.payload))
         .collect();
-    let capability = match live[..] {
-        [only] => Some(only),
-        _ => None,
-    };
     let mut out = vec![Delivery::Duplicate; drafts.len()];
     let items = drafts
         .into_iter()
         .enumerate()
-        .map(|(i, draft)| (i, capability, draft))
+        .map(|(i, draft)| (i, lines[i], draft))
         .collect();
     let at = Stamp {
         ws,
@@ -754,10 +744,10 @@ pub async fn receive_netgsm(
     let whole = || Some(raw.to_vec());
     store_all(deps, repos.as_mut(), at, items, Some(&whole), &mut out).await?;
     repos.commit().await?;
-    for _ in &out {
+    for line in &lines {
         deps.ops_signals
             .webhook(crate::ports::ops::WebhookOutcome::Accepted);
-        if capability.is_none() {
+        if line.is_none() {
             deps.ops_signals
                 .webhook(crate::ports::ops::WebhookOutcome::Unresolved);
         }
@@ -988,15 +978,38 @@ pub async fn netgsm_ivr(
     Ok(out)
 }
 
-/// The capability kind a NetGSM callback purpose belongs to: incoming SMS and İYS consent to the
-/// SMS line (`sms_line`), call events, voice and auto-call reports and the menu's question to the PBX (`netgsm_pbx`).
-pub fn netgsm_purpose_kind(purpose: NetgsmPurpose) -> &'static str {
+/// The live (not retired) capabilities of `kinds`.
+pub(crate) async fn live_of(
+    repos: &mut dyn TenantRepos,
+    kinds: &[&'static str],
+) -> Result<Vec<Capability>, AppError> {
+    let mut live = Vec::new();
+    for kind in kinds {
+        let held = repos
+            .capabilities()
+            .list(CapabilityFilter {
+                kind: Some(kind),
+                ..CapabilityFilter::default()
+            })
+            .await?;
+        live.extend(
+            held.into_iter()
+                .filter(|c| c.status != StoredStatus::Retired),
+        );
+    }
+    Ok(live)
+}
+
+/// The capability kinds a NetGSM callback purpose belongs to: incoming SMS and İYS consent to the
+/// SMS line (`sms_line`), call events, voice and auto-call reports and the menu's question to the
+/// PBX, Netsantral or Netsipp ([`NETGSM_PBX_KINDS`]).
+pub fn netgsm_purpose_kinds(purpose: NetgsmPurpose) -> &'static [&'static str] {
     match purpose {
-        NetgsmPurpose::Mo | NetgsmPurpose::Iys => "sms_line",
+        NetgsmPurpose::Mo | NetgsmPurpose::Iys => &["sms_line"],
         NetgsmPurpose::Events
         | NetgsmPurpose::VoiceReport
         | NetgsmPurpose::AutocallReport
-        | NetgsmPurpose::Ivr => "netgsm_pbx",
+        | NetgsmPurpose::Ivr => NETGSM_PBX_KINDS,
     }
 }
 

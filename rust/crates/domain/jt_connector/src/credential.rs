@@ -147,6 +147,15 @@ pub enum Credential {
         password: String,
         brand_code: String,
     },
+    /// The key of an API user at Netsipp (NetGSM's cloud PBX), the account's service number and the
+    /// one of its outside lines this line calls through, by name. The key opens the whole PBX.
+    #[serde(rename = "netsipp_pbx")]
+    NetsippPbx {
+        service: String,
+        key: String,
+        /// As the PBX lists it.
+        trunk: String,
+    },
     /// The API key of a Verimor cloud PBX and the one of its numbers this line calls from. The key
     /// opens the whole PBX; several lines may hold it, each with a number of its own.
     #[serde(rename = "verimor_pbx")]
@@ -164,7 +173,7 @@ pub enum Credential {
 impl Credential {
     /// The stable key of the variant, which is also the `kind` tag of the sealed form:
     /// `"mailbox"`, `"oauth"`, `"page_token"`, `"whatsapp_cloud"`, `"netgsm_sms"`,
-    /// `"netgsm_pbx"`, `"netgsm_iys"`, `"verimor_pbx"` or `"bearer"`.
+    /// `"netgsm_pbx"`, `"netgsm_iys"`, `"netsipp_pbx"`, `"verimor_pbx"` or `"bearer"`.
     pub fn kind(&self) -> &'static str {
         match self {
             Credential::Mailbox { .. } => "mailbox",
@@ -174,6 +183,7 @@ impl Credential {
             Credential::NetgsmSms { .. } => "netgsm_sms",
             Credential::NetgsmPbx { .. } => "netgsm_pbx",
             Credential::NetgsmIys { .. } => "netgsm_iys",
+            Credential::NetsippPbx { .. } => "netsipp_pbx",
             Credential::VerimorPbx { .. } => "verimor_pbx",
             Credential::Bearer { .. } => "bearer",
         }
@@ -205,6 +215,7 @@ impl Credential {
     /// - `NetgsmSms`: `usercode` and `msgheader`;
     /// - `NetgsmPbx`: `username`, and `trunk` and `pbxnum` when known;
     /// - `NetgsmIys`: `usercode` and `brand_code`;
+    /// - `NetsippPbx`: `service` and `trunk`;
     /// - `VerimorPbx`: `number`;
     /// - `Bearer`: nothing but its kind.
     ///
@@ -288,11 +299,21 @@ impl Credential {
                 put("usercode", json!(usercode));
                 put("brand_code", json!(brand_code));
             }
+            Credential::NetsippPbx { service, trunk, .. } => {
+                put("service", json!(service));
+                put("trunk", json!(trunk));
+            }
             Credential::VerimorPbx { number, .. } => put("number", json!(number)),
             Credential::Bearer { .. } => {}
         }
         Value::Object(facts)
     }
+}
+
+/// The account a Netsipp line is held by: the PBX's service number and the line's name there, since
+/// a name is the PBX's own and several lines may be of one PBX.
+pub fn netsipp_account(service: &str, trunk: &str) -> String {
+    format!("{service}/{trunk}")
 }
 
 /// `Some(***)` for a present secret, `None` for an absent one.
@@ -386,6 +407,16 @@ impl fmt::Debug for Credential {
                 .field("usercode", usercode)
                 .field("password", &Masked)
                 .field("brand_code", brand_code)
+                .finish(),
+            Credential::NetsippPbx {
+                service,
+                key: _,
+                trunk,
+            } => f
+                .debug_struct("NetsippPbx")
+                .field("service", service)
+                .field("key", &Masked)
+                .field("trunk", trunk)
                 .finish(),
             Credential::VerimorPbx { key: _, number } => f
                 .debug_struct("VerimorPbx")

@@ -26,6 +26,15 @@ pub(crate) struct PbxCred<'a> {
     pub(crate) pbxnum: Option<&'a str>,
 }
 
+/// A Netsipp API user's key, the account's service number and the name of the outside line calls go
+/// out through. `Debug` masks the key.
+#[derive(Clone, Copy)]
+pub(crate) struct NetsippCred<'a> {
+    pub(crate) service: &'a str,
+    pub(crate) key: &'a str,
+    trunk: &'a str,
+}
+
 /// An İYS user and its brand code. `Debug` masks the password.
 #[derive(Clone, Copy)]
 pub(crate) struct IysCred<'a> {
@@ -94,6 +103,30 @@ impl<'a> PbxCred<'a> {
     }
 }
 
+impl<'a> NetsippCred<'a> {
+    /// `cred` as a Netsipp credential, else `Permanent` (it cannot `what`). Its line may not be
+    /// picked yet ([`NetsippCred::trunk`]).
+    pub(crate) fn of(cred: &'a Credential, what: &str) -> Result<NetsippCred<'a>, ConnectorError> {
+        match cred {
+            Credential::NetsippPbx {
+                service,
+                key,
+                trunk,
+            } => Ok(NetsippCred {
+                service: present(service, "service number")?.trim(),
+                key: present(key, "API key")?.trim(),
+                trunk: trunk.trim(),
+            }),
+            other => Err(wrong_credential(other, what)),
+        }
+    }
+
+    /// The name of the outside line, once picked.
+    pub(crate) fn trunk(&self) -> Result<&'a str, ConnectorError> {
+        present(self.trunk, "outside line")
+    }
+}
+
 impl<'a> IysCred<'a> {
     /// `cred` as an İYS credential, else `Permanent` (it cannot `what`; an SMS credential carries
     /// no brand code).
@@ -134,6 +167,16 @@ impl fmt::Debug for PbxCred<'_> {
     }
 }
 
+impl fmt::Debug for NetsippCred<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NetsippCred")
+            .field("service", &self.service)
+            .field("key", &Masked)
+            .field("trunk", &self.trunk)
+            .finish()
+    }
+}
+
 impl fmt::Debug for IysCred<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IysCred")
@@ -148,7 +191,7 @@ impl fmt::Debug for IysCred<'_> {
 pub(crate) const KIND_MISSING: &str = "kind_key missing";
 
 /// The capability's kind, as the use cases hand it in `public["kind_key"]`: one of the kinds
-/// NetGSM serves (`sms_line`, `netgsm_pbx`), else `Permanent` ([`KIND_MISSING`]). Never guessed
+/// NetGSM serves (`sms_line`, `netgsm_pbx`, `netsipp_pbx`), else `Permanent` ([`KIND_MISSING`]). Never guessed
 /// from the credential.
 pub(crate) fn kind_of(public: &Value) -> Result<&str, ConnectorError> {
     public["kind_key"]

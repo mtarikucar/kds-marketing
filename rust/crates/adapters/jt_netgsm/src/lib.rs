@@ -1,5 +1,6 @@
 //! The NetGSM adapter (spec §4.2 rule 1, §6.1, §6.4): SMS over REST v2, delivery reports and the
-//! inbox backup, the balance and sender-name probes, Netsantral (the cloud PBX), İYS consent
+//! inbox backup, the balance and sender-name probes, Netsantral (the cloud PBX) and Netsipp (its
+//! successor, sold to new customers), İYS consent
 //! records, and NetGSM's callback bodies.
 //!
 //! [`NetgsmConnector`] implements the connector ports of `jt_app` ([`Connector`],
@@ -55,7 +56,8 @@
 //! İYS 10, the blacklist 120, statistics 2 per minute) and refuses a call over it with `Throttle`
 //! before anything is sent.
 //!
-//! **Kinds.** The probe chooses its call by `public["kind_key"]` (`sms_line` or `netgsm_pbx`, as
+//! **Kinds.** The probe chooses its call by `public["kind_key"]` (`sms_line`, `netgsm_pbx` or
+//! `netsipp_pbx`; calls go to the PBX of the credential's own kind), as
 //! the use cases hand it from the capability); without a NetGSM kind it fails `Permanent`
 //! ("kind_key missing") and calls nothing.
 //!
@@ -74,6 +76,7 @@ mod client;
 mod credential;
 mod iys;
 mod json;
+mod netsipp;
 mod ports;
 mod probe;
 mod santral;
@@ -96,12 +99,13 @@ pub use tr_time::{TR_OFFSET, fmt_tr, parse_tr};
 /// The hosts the adapter reaches, exactly the `netgsm` entries of `jt_outbound::FIXED_HOSTS`: the
 /// API (SMS, balance, İYS, call records), WhatsApp and the voice files (not used in M1b; listed
 /// so a capability names every host its connector may reach) and Netsantral's click-to-call
-/// endpoint, with its port.
+/// endpoint, with its port, and Netsipp (the cloud PBX sold to new customers).
 pub const NETGSM_HOSTS: &[&str] = &[
     "api.netgsm.com.tr",
     "whatsappapi.netgsm.com.tr",
     "sesdosya.netgsm.com.tr",
     "crmsntrl.netgsm.com.tr:9111",
+    "api.netsipp.com",
 ];
 
 /// How many times a call is tried in all, by default, when no answer arrives.
@@ -123,6 +127,8 @@ pub struct NetgsmBases {
     /// Netsantral's click-to-call endpoint, `http://crmsntrl.netgsm.com.tr:9111` (plain http:
     /// the provider serves it no other way).
     pub pbx: Url,
+    /// Netsipp, `https://api.netsipp.com`.
+    pub netsipp: Url,
 }
 
 impl NetgsmBases {
@@ -132,6 +138,7 @@ impl NetgsmBases {
         NetgsmBases {
             api: url("https://api.netgsm.com.tr"),
             pbx: url("http://crmsntrl.netgsm.com.tr:9111"),
+            netsipp: url("https://api.netsipp.com"),
         }
     }
 }

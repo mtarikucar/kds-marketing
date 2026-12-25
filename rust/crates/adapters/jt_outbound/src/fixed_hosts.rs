@@ -30,7 +30,8 @@ const fn host(connector: &'static str, host: &'static str) -> AllowedHost {
 ///   entries; read without a token, their addresses being signed);
 /// - `netgsm`: SMS and the account API (`api.netgsm.com.tr`), WhatsApp
 ///   (`whatsappapi.netgsm.com.tr`), voice files (`sesdosya.netgsm.com.tr`) and the Netsantral
-///   click-to-call endpoint (`crmsntrl.netgsm.com.tr:9111`, plain http: see the module docs);
+///   click-to-call endpoint (`crmsntrl.netgsm.com.tr:9111`, plain http: see the module docs) and
+///   its successor Netsipp (`api.netsipp.com`);
 /// - `x`: the X API under both its names (`api.twitter.com`, `api.x.com`);
 /// - `tiktok`: the Open API and its token endpoint (`open.tiktokapis.com`) and the video upload
 ///   (the host of the `upload_url` the Content Posting API returns: `open-upload.tiktokapis.com`,
@@ -62,6 +63,7 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("netgsm", "whatsappapi.netgsm.com.tr"),
     host("netgsm", "sesdosya.netgsm.com.tr"),
     host("netgsm", "crmsntrl.netgsm.com.tr:9111"),
+    host("netgsm", "api.netsipp.com"),
     host("x", "api.twitter.com"),
     host("x", "api.x.com"),
     host("x", "ads-api.x.com"),
@@ -130,6 +132,7 @@ mod tests {
                 ("netgsm", "whatsappapi.netgsm.com.tr"),
                 ("netgsm", "sesdosya.netgsm.com.tr"),
                 ("netgsm", "crmsntrl.netgsm.com.tr:9111"),
+                ("netgsm", "api.netsipp.com"),
                 ("x", "api.twitter.com"),
                 ("x", "api.x.com"),
                 ("x", "ads-api.x.com"),

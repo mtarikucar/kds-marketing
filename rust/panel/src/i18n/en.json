@@ -1215,6 +1215,7 @@
       "mailbox": "Mailbox",
       "webchat": "Web chat",
       "netgsm_pbx": "NetGSM PBX",
+      "netsipp_pbx": "Netsipp PBX",
       "verimor_pbx": "Verimor PBX",
       "voice_bridge": "Voice bridge",
       "own_phone": "My own phone",
@@ -1785,6 +1786,7 @@
       "x_ads": "Promoted posts",
       "sms_line": "SMS through NetGSM",
       "netgsm_pbx": "Calls through NetGSM",
+      "netsipp_pbx": "Calls through NetGSM Netsipp",
       "verimor_pbx": "Calls through Verimor",
       "mailbox": "Your own mailbox (SMTP/IMAP)"
     },
@@ -1831,6 +1833,19 @@
       "module": "Attached to",
       "noModule": "None for now",
       "submit": "Add"
+    },
+    "netsipp": {
+      "service": "Service number (Hizmet No)",
+      "pick": "Which line will you call from?",
+      "useLine": "Use this line",
+      "noNumber": "This account has no phone line yet. Try again once your line opens at Netsipp.",
+      "where": "Make the key in Ayarlar › API Kullanıcıları",
+      "permissions": "Give the key these permissions",
+      "permission": {
+        "crm": "CRM Erişimi",
+        "lines": "Telefon Hattı Görüntüleme",
+        "records": "Call detail report"
+      }
     },
     "verimor": {
       "title": "If you have a line",
@@ -3548,6 +3563,7 @@
       "inboundTake": "Connect Jeeta",
       "apply": {
         "title": "If you have no number",
+        "twoLines": "To call from your own mobile, add a 2nd outside line to the plan",
         "papers": "What you need",
         "open": "Open the application",
         "done": "I have applied",

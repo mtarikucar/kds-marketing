@@ -14,12 +14,15 @@ pub const OWN_PHONE: &str = "own_phone";
 /// The PBX of NetGSM.
 pub const NETGSM_PBX: &str = "netgsm_pbx";
 
+/// The cloud PBX NetGSM sells to new customers.
+pub const NETSIPP_PBX: &str = "netsipp_pbx";
+
 /// The cloud PBX of Verimor.
 pub const VERIMOR_PBX: &str = "verimor_pbx";
 
 /// The kinds a rep's call goes through, the preferred ones first: a provider's line, which
 /// records and takes calls that come in, before one's own phone.
-pub const REP_LINES: &[&str] = &[NETGSM_PBX, VERIMOR_PBX, OWN_PHONE];
+pub const REP_LINES: &[&str] = &[NETGSM_PBX, NETSIPP_PBX, VERIMOR_PBX, OWN_PHONE];
 
 /// What a line brings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +50,9 @@ pub enum Paper {
 pub struct Price {
     /// In kurus, a month; 0 is free.
     pub monthly_minor: i64,
-    pub vat_included: bool,
+    /// `None` when its page does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vat_included: Option<bool>,
     /// Paid for the whole year at once.
     pub paid_yearly: bool,
     /// The day the price was read, `YYYY-MM-DD`.
@@ -89,7 +94,7 @@ pub const RECIPES: &[LineRecipe] = &[
         gives: &[Gives::Outbound],
         price: Some(Price {
             monthly_minor: 0,
-            vat_included: true,
+            vat_included: Some(true),
             paid_yearly: false,
             as_of: "2026-12-25",
         }),
@@ -116,6 +121,23 @@ pub const RECIPES: &[LineRecipe] = &[
         lines: None,
     },
     LineRecipe {
+        kind: NETSIPP_PBX,
+        brand: "NetGSM Netsipp",
+        // Netsipp records only as a product of its own.
+        gives: &[Gives::Outbound, Gives::Inbound, Gives::BusinessNumber],
+        price: Some(Price {
+            monthly_minor: 48_300,
+            vat_included: None,
+            paid_yearly: false,
+            as_of: "2026-12-25",
+        }),
+        apply_url: Some("https://portal.netsipp.com/register"),
+        account_url: Some("https://portal.netsipp.com"),
+        topup_url: None,
+        papers: &[Paper::EDevlet],
+        lines: Some(1),
+    },
+    LineRecipe {
         kind: VERIMOR_PBX,
         brand: "Verimor Bulut Santral",
         gives: &[
@@ -126,7 +148,7 @@ pub const RECIPES: &[LineRecipe] = &[
         ],
         price: Some(Price {
             monthly_minor: 47_800,
-            vat_included: false,
+            vat_included: Some(false),
             paid_yearly: true,
             as_of: "2026-12-25",
         }),

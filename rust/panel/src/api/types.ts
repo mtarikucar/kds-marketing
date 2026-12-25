@@ -639,6 +639,7 @@ export const KINDS = [
   { group: 'messaging', key: 'mailbox' },
   { group: 'messaging', key: 'webchat' },
   { group: 'telephony', key: 'netgsm_pbx' },
+  { group: 'telephony', key: 'netsipp_pbx' },
   { group: 'telephony', key: 'verimor_pbx' },
   { group: 'telephony', key: 'voice_bridge' },
   { group: 'telephony', key: 'own_phone' },
@@ -1057,6 +1058,7 @@ export type CredentialInput =
   | { kind: 'netgsm_iys'; usercode: string; password: string; brand_code: string }
   | { kind: 'netgsm_sms'; usercode: string; password: string; msgheader: string }
   | { kind: 'netgsm_pbx'; username: string; password: string; trunk?: string; pbxnum?: string }
+  | { kind: 'netsipp_pbx'; service: string; key: string; trunk?: string }
   | { kind: 'verimor_pbx'; key: string; number?: string }
   | { kind: 'meta_token'; access_token: string }
   | { kind: 'mcp_bearer'; endpoint: string; token: string }

@@ -6,8 +6,8 @@
 //! None of it needs the calls module's capability (`gate::SETUP`): it is how the module gets one.
 
 use jt_calls::line::{
-    LineRecipe, LineSetup, LineTest, NETGSM_PBX, OWN_PHONE, RECIPES, REP_LINES, SetupStage,
-    TEST_GAP_S, VERIMOR_PBX, recipe,
+    LineRecipe, LineSetup, LineTest, NETGSM_PBX, NETSIPP_PBX, OWN_PHONE, RECIPES, REP_LINES,
+    SetupStage, TEST_GAP_S, VERIMOR_PBX, recipe,
 };
 use jt_capability::{
     Capability, CapabilityId, EffectiveStatus, Evidence, NewCapability, Policy, StoredStatus,
@@ -123,9 +123,49 @@ pub(crate) fn line_number(line: &Capability) -> Option<String> {
     };
     match line.kind_key.as_str() {
         NETGSM_PBX => number("trunk").or_else(|| number("pbxnum")),
+        // Its line is held by a name, which is most often the number itself.
+        NETSIPP_PBX => number("trunk").or_else(|| number("service")),
         VERIMOR_PBX => number("number"),
         _ => None,
     }
+}
+
+/// The one of `lines` the event `payload` tells of: the only one there is; of several, the one whose
+/// outside line, or whose number, the event names (`None` when none or more than one fits).
+pub(crate) fn line_told(lines: &[Capability], payload: &Value) -> Option<CapabilityId> {
+    if let [only] = lines {
+        return Some(only.id);
+    }
+    let raw = &payload["raw"];
+    let one = |fits: &dyn Fn(&Capability) -> bool| {
+        let mut found = lines.iter().filter(|l| fits(l));
+        found.next().filter(|_| found.next().is_none())
+    };
+    let named = raw["trunk"].as_str().map(str::trim).unwrap_or_default();
+    let by_name = one(&|line| {
+        !named.is_empty() && line.connector_public["access"]["trunk"].as_str() == Some(named)
+    });
+    let by_number = || {
+        ["trunk", "incoming_number", "pbx_num"]
+            .iter()
+            .find_map(|key| {
+                let told = raw[*key].as_str()?;
+                one(&|line| line_number(line).is_some_and(|own| same_number(&own, told)))
+            })
+    };
+    by_name.or_else(by_number).map(|l| l.id)
+}
+
+/// How the line calls out, as people read it: its number, a Netsipp line by its name there.
+fn line_label(line: &Capability) -> Option<String> {
+    let held = if line.kind_key == NETSIPP_PBX {
+        line.connector_public["access"]["trunk"]
+            .as_str()
+            .map(str::to_owned)
+    } else {
+        line_number(line)
+    };
+    held.map(|l| spoken(&l))
 }
 
 /// Whether two numbers are one, however each is written (`0850…`, `90850…`, `850…`).
@@ -151,7 +191,22 @@ fn amount(text: &str) -> Option<f64> {
     plain.parse().ok()
 }
 
-/// What the line's account has left to call with, from its last successful probe.
+/// Whether a package of the account is talk time. The list also names app seats (`Netsipp+
+/// Mobil`) and message packages, and neither pays for a call.
+fn talk_time(name: &str) -> bool {
+    // `İ` lowers to an `i` and a dot of its own.
+    name.to_lowercase()
+        .replace('\u{307}', "")
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| {
+            matches!(word, "dk" | "ses" | "heryöne")
+                || word.starts_with("dakika")
+                || word.starts_with("konuşma")
+        })
+}
+
+/// What the line's account has left to call with, from its last successful probe: its credit,
+/// else a package of talk time.
 fn balance(facts: &Value) -> (CheckState, Option<String>) {
     let found = &facts["balance"];
     if !found.is_object() {
@@ -171,8 +226,8 @@ fn balance(facts: &Value) -> (CheckState, Option<String>) {
     let package = found["packages"].as_array().and_then(|all| {
         all.iter().find_map(|p| {
             let left = p["remaining"].as_str()?;
-            (amount(left)? > 0.0).then(|| {
-                let name = p["name"].as_str().unwrap_or_default().trim();
+            let name = p["name"].as_str().unwrap_or_default().trim();
+            (talk_time(name) && amount(left)? > 0.0).then(|| {
                 format!("{} {name}", left.trim()).trim().to_owned()
             })
         })
@@ -221,7 +276,7 @@ fn checks(line: &Capability, heard: Option<OffsetDateTime>, now: OffsetDateTime)
         CheckState::Missing
     };
     let (money, left) = balance(&public["facts"]);
-    let number = line_number(line);
+    let number = line_label(line);
     let mut checks = vec![Check::new("account", account, true).fix("open_connection", None)];
     // A plan paid by the month tells no balance.
     if line.kind_key == NETGSM_PBX {
@@ -241,7 +296,7 @@ fn checks(line: &Capability, heard: Option<OffsetDateTime>, now: OffsetDateTime)
             },
             true,
         )
-        .value(number.map(|n| spoken(&n)))
+        .value(number)
         .fix("open_connection", None),
         Check::new("inbound", inbound(line, heard.is_some()), false)
             .fix("inbound_address", page.and_then(|r| r.account_url)),
@@ -257,7 +312,8 @@ fn spoken(number: &str) -> String {
         10 => Some(number),
         _ => None,
     };
-    national.filter(|n| n.is_ascii()).map_or_else(
+    let digits = |n: &&str| n.bytes().all(|b| b.is_ascii_digit());
+    national.filter(digits).map_or_else(
         || number.to_owned(),
         |n| format!("0{} {} {} {}", &n[..3], &n[3..6], &n[6..8], &n[8..]),
     )
@@ -309,7 +365,7 @@ async fn read(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<LineOut, AppError> {
             capability_id: c.id,
             kind: c.kind_key.clone(),
             name: c.name.clone(),
-            number: line_number(c).map(|n| spoken(&n)),
+            number: line_label(c),
             ready: ready(&checks),
             checks,
             checked_at: c.connector_public["health"]["at"].as_str().and_then(|at| {
@@ -636,8 +692,18 @@ mod tests {
             (CheckState::Ok, Some("1.050,25 TL".into()))
         );
         assert_eq!(
-            of(json!({"credit":"0","packages":[{"name":"Dakika","remaining":"500"}]})),
-            (CheckState::Ok, Some("500 Dakika".into()))
+            of(json!({"credit":"0","packages":[{"name":"HER YÖNE DAKİKA","remaining":"500"}]})),
+            (CheckState::Ok, Some("500 HER YÖNE DAKİKA".into()))
+        );
+        // App seats and messages left do not pay for a call.
+        assert_eq!(
+            of(json!({"credit":"0,000","packages":[
+                {"name":"Netsipp+ Mobil","remaining":"1"},
+                {"name":"Netsipp+ Desktop","remaining":"1"},
+                {"name":"Adet SMS","remaining":"643"},
+                {"name":"Kredi Bakiye","remaining":"0,000"}
+            ]})),
+            (CheckState::Missing, Some("0 TL".into()))
         );
         assert_eq!(
             balance(&json!({"balance_note":"no_package"})).0,

@@ -62,6 +62,7 @@ const EXPECTED_PROVIDERS: &[(&str, Provider)] = &[
     ("shop_mcp", Provider::Mcp),
     ("tool_mcp", Provider::Mcp),
     ("telegram", Provider::Telegram),
+    ("netsipp_pbx", Provider::Netgsm),
     ("verimor_pbx", Provider::Verimor),
 ];
 
@@ -851,6 +852,15 @@ fn every_credential() -> Vec<(Credential, Vec<&'static str>, Vec<&'static str>)>
             vec![],
         ),
         (
+            Credential::NetsippPbx {
+                service: "8500000009".to_owned(),
+                key: "K-netsipp-SECRET".to_owned(),
+                trunk: "Ana hat".to_owned(),
+            },
+            vec!["K-netsipp-SECRET"],
+            vec!["8500000009", "Ana hat"],
+        ),
+        (
             Credential::VerimorPbx {
                 key: "K-verimor-SECRET".to_owned(),
                 number: "908501234567".to_owned(),
@@ -875,6 +885,7 @@ fn credential_debug_is_masked() {
             "netgsm_pbx",
             "netgsm_iys",
             "bearer",
+            "netsipp_pbx",
             "verimor_pbx"
         ]),
         "one credential of each variant"

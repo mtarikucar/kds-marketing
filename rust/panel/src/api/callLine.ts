@@ -18,7 +18,7 @@ export interface LineRecipe {
   /** The provider's name; empty for one's own phone. */
   brand: string;
   gives: LineGives[];
-  price?: { monthly_minor: number; vat_included: boolean; paid_yearly: boolean; as_of: string };
+  price?: { monthly_minor: number; /** Absent when the provider's page does not say. */ vat_included?: boolean; paid_yearly: boolean; as_of: string };
   apply_url?: string;
   account_url?: string;
   topup_url?: string;
