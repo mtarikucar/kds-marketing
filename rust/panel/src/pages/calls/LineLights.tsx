@@ -25,6 +25,9 @@ const FIXES = ['open_connection', 'top_up', 'inbound_address', 'open_strategy', 
 /** What only whoever manages the connections can repair. */
 const MANAGED = new Set<string>(['open_connection', 'top_up', 'inbound_address', 'open_strategy']);
 
+/** Where Netsipp takes the address, as its menus name it. */
+const NETSIPP_WEBHOOK = 'Ürün Mağazası › Netsipp Webhook › Ayarlar › Webhook Ekle';
+
 /** The line's saved account, corrected in place. */
 export function LineForm({ line, onDone }: { line: LineView; onDone: () => void }) {
   const client = useQueryClient();
@@ -48,7 +51,7 @@ export function LineForm({ line, onDone }: { line: LineView; onDone: () => void 
 }
 
 /** Where the provider tells Jeeta of the calls that come in: the address to give it. */
-function InboundAddress({ url }: { url?: string }) {
+function InboundAddress({ url, where }: { url?: string; /** The way to its field on the provider's page. */ where?: string }) {
   const { t } = useTranslation();
   // The address carries the workspace's key: never kept in the cache.
   const hooks = useQuery({ queryKey: HOOKS_KEY, queryFn: ({ signal }) => connectorHooks(signal), staleTime: 0, gcTime: 0 });
@@ -57,6 +60,7 @@ function InboundAddress({ url }: { url?: string }) {
     <QueryState query={hooks}>
       <div className="flex flex-col gap-4">
         {address && <CopyField label={t('capabilities.hooks.purposes.events')} value={address} />}
+        {where && <p className="text-sm font-medium">{where}</p>}
         {url && (
           <Button asChild variant="outline" className="self-start">
             <a href={url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="h-4 w-4" />{t('calls.line.openAccount')}</a>
@@ -167,7 +171,7 @@ export function LineLights({ out, line, onlyBlocking = false, quiet = false, cla
             <DialogTitle>{t(open === 'inbound' ? 'calls.line.checks.inbound' : open === 'test' ? 'calls.line.test.title' : 'calls.line.checks.account')}</DialogTitle>
           </DialogHeader>
           {open === 'form' && <LineForm line={line} onDone={() => setOpen(null)} />}
-          {open === 'inbound' && (line.kind === 'verimor_pbx' ? <InboundTaken line={line} url={page} onDone={() => setOpen(null)} /> : <InboundAddress url={page} />)}
+          {open === 'inbound' && (line.kind === 'verimor_pbx' ? <InboundTaken line={line} url={page} onDone={() => setOpen(null)} /> : <InboundAddress url={page} where={line.kind === 'netsipp_pbx' ? NETSIPP_WEBHOOK : undefined} />)}
           {open === 'test' && <LineTest out={out} line={line} onRang={() => setOpen(null)} />}
         </DialogContent>
       </Dialog>

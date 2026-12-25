@@ -400,6 +400,7 @@ pub fn bases(mock: &Mock) -> NetgsmBases {
     NetgsmBases {
         api: mock.base("/api"),
         pbx: mock.base("/pbx"),
+        netsipp: mock.base("/sipp"),
     }
 }
 
@@ -430,6 +431,7 @@ pub fn connector_at(
         NetgsmBases {
             api: base("/api"),
             pbx: base("/pbx"),
+            netsipp: base("/sipp"),
         },
     )
     .with_budgeter(RateBudgeter::new(Arc::new(ManualClock::new())))

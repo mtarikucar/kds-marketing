@@ -1216,6 +1216,7 @@
       "mailbox": "E-posta kutusu",
       "webchat": "Web sohbeti",
       "netgsm_pbx": "NetGSM santrali",
+      "netsipp_pbx": "Netsipp santrali",
       "verimor_pbx": "Verimor santrali",
       "voice_bridge": "Ses köprüsü",
       "own_phone": "Kendi telefonum",
@@ -1786,6 +1787,7 @@
       "x_ads": "Tanıtılan gönderiler",
       "sms_line": "NetGSM ile SMS",
       "netgsm_pbx": "NetGSM ile aramalar",
+      "netsipp_pbx": "NetGSM Netsipp ile aramalar",
       "verimor_pbx": "Verimor ile aramalar",
       "mailbox": "Kendi posta kutun (SMTP/IMAP)"
     },
@@ -1832,6 +1834,19 @@
       "module": "Bağlandığı modül",
       "noModule": "Şimdilik hiçbiri",
       "submit": "Ekle"
+    },
+    "netsipp": {
+      "service": "Hizmet numarası",
+      "pick": "Hangi hattan arayacaksın?",
+      "useLine": "Bu hattı kullan",
+      "noNumber": "Bu hesapta henüz telefon hattı yok. Hattın Netsipp'te açılınca yeniden dene.",
+      "where": "Anahtarı Ayarlar › API Kullanıcıları'nda aç",
+      "permissions": "Anahtara bu izinleri ver",
+      "permission": {
+        "crm": "CRM Erişimi",
+        "lines": "Telefon Hattı Görüntüleme",
+        "records": "Görüşme detayı raporu"
+      }
     },
     "verimor": {
       "title": "Hattın varsa",
@@ -3551,6 +3566,7 @@
       "inboundTake": "Jeeta'yı bağla",
       "apply": {
         "title": "Numaran yoksa",
+        "twoLines": "Kendi cebinden arayacaksan pakete 2. dış hattı ekle",
         "papers": "Gerekenler",
         "open": "Başvuruyu aç",
         "done": "Başvurdum",

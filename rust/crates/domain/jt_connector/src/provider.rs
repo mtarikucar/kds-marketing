@@ -59,11 +59,15 @@ const META_KINDS: &[&str] = &[
 ];
 
 /// The capability kinds NetGSM serves.
-const NETGSM_KINDS: &[&str] = &["sms_line", "netgsm_pbx"];
+const NETGSM_KINDS: &[&str] = &["sms_line", "netgsm_pbx", "netsipp_pbx"];
+
+/// NetGSM's cloud PBXs: Netsantral, and Netsipp, which it sells to new customers. Both tell of
+/// their calls at the same address, in the same words.
+pub const NETGSM_PBX_KINDS: &[&str] = &["netgsm_pbx", "netsipp_pbx"];
 
 /// The kinds of a phone exchange a person's calls go through: what is true of one PBX (its call
 /// policy, its call records, its events) is true of each.
-pub const PBX_KINDS: &[&str] = &["netgsm_pbx", "verimor_pbx"];
+pub const PBX_KINDS: &[&str] = &["netgsm_pbx", "netsipp_pbx", "verimor_pbx"];
 
 /// What a PBX tells of a call, as its call events name it (`scenario`): it rings in or out, it is
 /// answered, it ends, and its record.

@@ -1,7 +1,7 @@
 import { isApiError } from '@/api/client';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Eye, EyeOff, Hash, LogIn } from 'lucide-react';
+import { Check, CheckCircle2, Eye, EyeOff, Hash, LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { reconnectConnector, setCredentials, startOAuth } from '@/api/connectors';
@@ -713,47 +713,73 @@ function numbersOffered(error: unknown): string[] {
   return error.details.numbers.filter((n): n is string => typeof n === 'string');
 }
 
+const NETSIPP_KEY_PAGE = 'https://portal.netsipp.com';
+/** What the API user must be allowed at Netsipp, as its page names it. */
+const NETSIPP_PERMISSIONS = ['crm', 'lines', 'records'] as const;
+
 /**
- * A Verimor cloud PBX: its API key, and the number to call with. Jeeta reads the account's numbers
- * with the key, so the number is chosen, never typed, and only when there are several. Editing, the
- * line keeps its number: another number is another line.
+ * A cloud PBX taken by its API key (Verimor; Netsipp with the account's service number too), and
+ * the number to call with. Jeeta reads the account's numbers with the key, so the number (at
+ * Netsipp the outside line, by name) is chosen, never typed, and only when there are several.
+ * Editing, the line keeps its number: another number is another line.
  */
-function VerimorForm({ capability, name, onDone }: { capability: Capability | null; name?: string; onDone: (out: CapabilityOut) => void }) {
+function PbxKeyForm({ kind, capability, name, onDone }: { kind: 'verimor_pbx' | 'netsipp_pbx'; capability: Capability | null; name?: string; onDone: (out: CapabilityOut) => void }) {
   const { t } = useTranslation();
   const id = useId();
   const editing = isEditing(capability);
   const held = accessOf(capability);
-  const [form, setForm] = useState({ name: name ?? '', key: '' });
+  const netsipp = kind === 'netsipp_pbx';
+  const [form, setForm] = useState({ name: name ?? '', key: '', service: held.service ?? '' });
   const [number, setNumber] = useState('');
   const [numbers, setNumbers] = useState<string[]>([]);
   const save = useCredentialsMutation((out) => { setForm({ ...form, key: '' }); setNumbers([]); onDone(out); });
-  const complete = (capability !== null || form.name.trim() !== '') && form.key.trim() !== '' && (numbers.length === 0 || number !== '');
+  const service = form.service.replace(/\s/g, '');
+  const retyped = netsipp && editing && service !== '' && service !== held.service;
+  const complete = (capability !== null || form.name.trim() !== '') && (form.key.trim() !== '' || retyped) && (!netsipp || service !== '') && (numbers.length === 0 || number !== '');
   const submit = () => {
     if (!complete) return;
+    const key = form.key.trim();
     save.mutate(
-      { ...target('verimor_pbx', capability, form.name), credential: { kind: 'verimor_pbx', key: form.key.trim(), ...(number ? { number } : {}) } },
+      {
+        ...target(kind, capability, form.name),
+        credential: netsipp ? { kind: 'netsipp_pbx', service, key, ...(number ? { trunk: number } : {}) } : { kind: 'verimor_pbx', key, ...(number ? { number } : {}) },
+      },
       (error) => { const offered = numbersOffered(error); if (offered.length) { setNumbers(offered); setNumber(''); } },
     );
   };
+  const type = (field: 'key' | 'service') => (value: string) => { setForm((f) => ({ ...f, [field]: value })); setNumbers([]); setNumber(''); };
   const noNumber = isApiError(save.error) && save.error.details.reason === 'no_number';
+  const line = netsipp ? held.trunk : held.number;
+  const pick = t(netsipp ? 'connect.netsipp.pick' : 'connect.verimor.pick');
   return <Card>
     {name !== undefined && <CardHeader><CardTitle>{t('connect.verimor.title')}</CardTitle></CardHeader>}
     <CardContent className={name === undefined ? 'pt-4 sm:pt-6' : undefined}>
     <CredentialForm label={t('connect.verimor.title')} className="flex flex-col gap-4" onSubmit={submit}>
-      {noNumber ? <Callout tone="warning">{t('connect.verimor.noNumber')}</Callout> : numbersOffered(save.error).length === 0 && <SaveError error={save.error} />}
+      {noNumber ? <Callout tone="warning">{t(netsipp ? 'connect.netsipp.noNumber' : 'connect.verimor.noNumber')}</Callout> : numbersOffered(save.error).length === 0 && <SaveError error={save.error} />}
       {capability === null && name === undefined && <TextField label={t('connect.credentials.name')} value={form.name} onChange={(value) => setForm((f) => ({ ...f, name: value }))} />}
-      {editing && held.number && <p className="flex items-center gap-2 text-body"><Hash aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{phoneLabel(held.number)}</p>}
+      {editing && line && <p className="flex items-center gap-2 text-body"><Hash aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{phoneLabel(line)}</p>}
+      {netsipp && <TextField label={t('connect.netsipp.service')} value={form.service} onChange={type('service')} placeholder="850…" />}
       <TextField
         label={t('connect.verimor.key')}
         secret
         value={form.key}
-        onChange={(value) => { setForm((f) => ({ ...f, key: value })); setNumbers([]); setNumber(''); }}
-        placeholder={editing ? t('connect.edit.keep') : 'K12345678-…'}
+        onChange={type('key')}
+        placeholder={editing ? t('connect.edit.keep') : netsipp ? undefined : 'K12345678-…'}
       />
+      {netsipp && !editing && (
+        <div className="flex flex-col gap-2">
+        <p className="text-sm font-medium">{t('connect.netsipp.permissions')}</p>
+        <ul aria-label={t('connect.netsipp.permissions')} className="flex flex-wrap gap-2">
+          {NETSIPP_PERMISSIONS.map((p) => (
+            <li key={p} className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-sm"><Check aria-hidden="true" className="h-3.5 w-3.5 text-success" />{t(`connect.netsipp.permission.${p}`)}</li>
+          ))}
+        </ul>
+        </div>
+      )}
       {numbers.length > 0 && (
         <fieldset className="flex flex-col gap-3">
-          <legend className="mb-3 text-sm font-medium">{t('connect.verimor.pick')}</legend>
-          <RadioGroup value={number} onValueChange={setNumber} aria-label={t('connect.verimor.pick')} className="grid gap-2 sm:grid-cols-2">
+          <legend className="mb-3 text-sm font-medium">{pick}</legend>
+          <RadioGroup value={number} onValueChange={setNumber} aria-label={pick} className="grid gap-2 sm:grid-cols-2">
             {numbers.map((n) => (
               <Label key={n} htmlFor={`${id}-${n}`} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-body font-medium has-[[data-state=checked]]:border-brand-accent has-[[data-state=checked]]:bg-brand-accent-subtle">
                 <RadioGroupItem id={`${id}-${n}`} value={n} />
@@ -764,8 +790,8 @@ function VerimorForm({ capability, name, onDone }: { capability: Capability | nu
         </fieldset>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : numbers.length ? 'connect.verimor.useNumber' : 'connect.verimor.submit')}</Button>
-        <a className="text-sm text-primary underline-offset-4 hover:underline" href={VERIMOR_KEY_PAGE} target="_blank" rel="noreferrer">{t('connect.verimor.where')}</a>
+        <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : numbers.length ? (netsipp ? 'connect.netsipp.useLine' : 'connect.verimor.useNumber') : 'connect.verimor.submit')}</Button>
+        <a className="text-sm text-primary underline-offset-4 hover:underline" href={netsipp ? NETSIPP_KEY_PAGE : VERIMOR_KEY_PAGE} target="_blank" rel="noreferrer">{t(netsipp ? 'connect.netsipp.where' : 'connect.verimor.where')}</a>
       </div>
     </CredentialForm>
     </CardContent>
@@ -834,7 +860,7 @@ function TokenForm({
   );
 }
 
-/** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM, Verimor, a mailbox, MCP, a Telegram bot). */
+/** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM, Netsipp, Verimor, a mailbox, MCP, a Telegram bot). */
 export function ConnectKind({
   kind,
   capability,
@@ -855,7 +881,7 @@ export function ConnectKind({
   }
   if (isMcpKind(kind)) return <McpForm kind={kind} capability={capability} onDone={onDone} />;
   if (kind === 'telegram') return <TelegramForm capability={capability} onDone={onDone} />;
-  if (kind === 'verimor_pbx') return <VerimorForm capability={capability} name={name} onDone={onDone} />;
+  if (kind === 'verimor_pbx' || kind === 'netsipp_pbx') return <PbxKeyForm kind={kind} capability={capability} name={name} onDone={onDone} />;
   if (netgsmCredentialKind(kind)) return <NetgsmForm kind={kind} capability={capability} name={name} onDone={onDone} />;
   if (!connectsByOAuth(kind)) return <Callout tone="info">{t('connect.unsupported')}</Callout>;
   return (

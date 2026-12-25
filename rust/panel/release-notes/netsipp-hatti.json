@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "NetGSM'in yeni santrali Netsipp'i bağlayabilirsin",
+    "body": "Aramalar'da NetGSM Netsipp'i seç, hizmet numaranı ve anahtarını yapıştır, hattını seç. Hattın yoksa başvuru aynı ekranda başlıyor."
+  },
+  "en": {
+    "title": "You can connect Netsipp, NetGSM's new PBX",
+    "body": "Pick NetGSM Netsipp in Calls, paste your service number and key, and choose your line. If you have no line yet, you can apply from the same screen."
+  }
+}

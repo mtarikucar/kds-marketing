@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Contact, ExternalLink, FileSignature, FileText, Landmark, Receipt, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, Contact, ExternalLink, FileSignature, FileText, Landmark, PhoneCall, Receipt, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { setCallLine, type LineOut, type LinePaper, type LineRecipe } from '@/api/callLine';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -47,6 +47,8 @@ export function LineApply({ recipe, setup }: { recipe: LineRecipe; setup: NonNul
               return <li key={paper} className="flex items-center gap-2.5 text-sm"><Icon aria-hidden="true" className="h-4 w-4 shrink-0" />{t(`calls.line.papers.${paper}`)}</li>;
             })}
           </ul>
+          {/* A call from one's own mobile rings it first, then the customer: two lines at once. */}
+          {recipe.lines === 1 && <p className="flex items-center gap-2.5 text-sm font-medium"><PhoneCall aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />{t('calls.line.apply.twoLines')}</p>}
           <div className="flex flex-wrap gap-3">
             <Button asChild>
               <a href={recipe.apply_url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="h-4 w-4" />{t('calls.line.apply.open')}</a>

@@ -10,7 +10,8 @@ use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use serde_json::Value;
 use time::OffsetDateTime;
 
-use crate::{NETGSM_HOSTS, NetgsmConnector, iys, probe, santral, sms};
+use crate::credential::NetsippCred;
+use crate::{NETGSM_HOSTS, NetgsmConnector, iys, netsipp, probe, santral, sms};
 
 #[async_trait]
 impl Connector for NetgsmConnector {
@@ -66,6 +67,11 @@ impl DeliveryReports for NetgsmConnector {
     }
 }
 
+/// Whether `cred` is a Netsipp account's; Netsantral's otherwise.
+fn is_netsipp(cred: &Credential) -> bool {
+    matches!(cred, Credential::NetsippPbx { .. })
+}
+
 #[async_trait]
 impl Telephony for NetgsmConnector {
     async fn click_to_call(
@@ -75,10 +81,16 @@ impl Telephony for NetgsmConnector {
         from_ext: &str,
         to: &str,
     ) -> Result<CallReceipt, ConnectorError> {
+        if is_netsipp(cred) {
+            return netsipp::click_to_call(self, cred, public, from_ext, to).await;
+        }
         santral::click_to_call(self, cred, public, from_ext, to).await
     }
 
     async fn hangup(&self, cred: &Credential, call_id: &str) -> Result<(), ConnectorError> {
+        if is_netsipp(cred) {
+            return netsipp::hangup(self, cred, call_id).await;
+        }
         santral::hangup(self, cred, call_id).await
     }
 
@@ -88,6 +100,9 @@ impl Telephony for NetgsmConnector {
         call_id: &str,
         to_ext: &str,
     ) -> Result<(), ConnectorError> {
+        if is_netsipp(cred) {
+            return netsipp::transfer(self, cred, call_id, to_ext).await;
+        }
         santral::transfer(self, cred, call_id, to_ext).await
     }
 
@@ -98,6 +113,12 @@ impl Telephony for NetgsmConnector {
         to: OffsetDateTime,
     ) -> Result<Vec<InboundEventDraft>, ConnectorError> {
         NetgsmConnector::call_records(self, cred, from, to).await
+    }
+
+    /// The names of a Netsipp account's outside lines; Netsantral lists none.
+    async fn numbers(&self, cred: &Credential) -> Result<Vec<String>, ConnectorError> {
+        let held = NetsippCred::of(cred, "list its lines")?;
+        netsipp::trunks(self, &held).await
     }
 }
 

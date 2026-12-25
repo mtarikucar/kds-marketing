@@ -40,7 +40,13 @@ const EXPECTED_KINDS: &[(KindGroup, &[&str])] = &[
     ),
     (
         KindGroup::Telephony,
-        &["netgsm_pbx", "verimor_pbx", "voice_bridge", "own_phone"],
+        &[
+            "netgsm_pbx",
+            "netsipp_pbx",
+            "verimor_pbx",
+            "voice_bridge",
+            "own_phone",
+        ],
     ),
     (
         KindGroup::Community,
@@ -132,7 +138,7 @@ fn every_kind_key_is_unique_and_parses() {
         .collect();
     let actual: Vec<(KindGroup, &str)> = KINDS.iter().map(|k| (k.group, k.key)).collect();
     assert_eq!(actual, expected);
-    assert_eq!(KINDS.len(), 58);
+    assert_eq!(KINDS.len(), 59);
 
     let keys: BTreeSet<&str> = KINDS.iter().map(|k| k.key).collect();
     assert_eq!(keys.len(), KINDS.len(), "kind keys must be unique");
@@ -233,7 +239,7 @@ fn default_reach_per_group() {
     assert_eq!(kind("voice_bridge").default_reach(), Reach::Device);
     assert_eq!(kind("own_phone").default_reach(), Reach::Device);
     let count = |r: Reach| KINDS.iter().filter(|k| k.default_reach() == r).count();
-    assert_eq!(count(Reach::Connector), 32);
+    assert_eq!(count(Reach::Connector), 33);
     assert_eq!(count(Reach::Device), 11);
     assert_eq!(count(Reach::Agent), 15);
 
@@ -606,6 +612,7 @@ fn budget_link_rules() {
         "whatsapp_cloud",
         "mailbox",
         "netgsm_pbx",
+        "netsipp_pbx",
         "verimor_pbx",
         "voice_bridge",
         "review_google",
@@ -622,7 +629,7 @@ fn budget_link_rules() {
 
     // Across the whole list: how many kinds each budget kind can feed.
     let feeds = |b: BudgetKind| -> usize { KINDS.iter().filter(|k| can_link_budget(k, b)).count() };
-    assert_eq!(feeds(Cash), 54, "every kind but the agent connections");
+    assert_eq!(feeds(Cash), 55, "every kind but the agent connections");
     assert_eq!(feeds(AdBudget), 5);
     assert_eq!(feeds(SmsBudget), 1);
     assert_eq!(feeds(AgentQuota), 4);

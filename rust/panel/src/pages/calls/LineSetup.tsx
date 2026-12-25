@@ -30,7 +30,7 @@ function usePrice() {
   return ({ price }: LineRecipe): string | undefined => {
     if (!price) return undefined;
     if (price.monthly_minor === 0) return t('calls.line.free');
-    const month = t(price.vat_included ? 'calls.line.monthly' : 'calls.line.monthlyNoVat', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
+    const month = t(price.vat_included === false ? 'calls.line.monthlyNoVat' : 'calls.line.monthly', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
     return price.paid_yearly ? t('calls.line.paidYearly', { price: month }) : month;
   };
 }

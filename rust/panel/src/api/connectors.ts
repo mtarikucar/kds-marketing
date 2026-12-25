@@ -89,6 +89,11 @@ function credentialBody(credential: CredentialInput): Record<string, string | nu
       if (credential.pbxnum) body.pbxnum = credential.pbxnum;
       return body;
     }
+    case 'netsipp_pbx': {
+      const body: Record<string, string> = { kind: credential.kind, service: credential.service, key: credential.key };
+      if (credential.trunk) body.trunk = credential.trunk;
+      return body;
+    }
     case 'verimor_pbx':
       return credential.number ? { kind: credential.kind, key: credential.key, number: credential.number } : { kind: credential.kind, key: credential.key };
     case 'meta_token':
