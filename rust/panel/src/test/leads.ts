@@ -413,7 +413,7 @@ export function campaignRow(extra: Partial<CampaignRow> = {}): CampaignRow {
 }
 
 export function campaignOut(extra: Partial<CampaignRow> = {}, out: Partial<CampaignOut> = {}): CampaignOut {
-  return { campaign: campaignRow(extra), approval_required: false, active_enrollments: 0, ...out };
+  return { campaign: campaignRow(extra), approval_required: false, active_enrollments: 0, nobody_reached: false, waiting_for: null, ...out };
 }
 
 export const outreachSettings: OutreachSettingsOut = {

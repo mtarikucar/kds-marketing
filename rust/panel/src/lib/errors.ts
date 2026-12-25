@@ -204,6 +204,7 @@ export function errorMessage(t: TFunction, err: unknown): string {
     case 'rubric_mismatch':
     case 'outreach_disabled_on_platform':
     case 'sender_identity_missing':
+    case 'iys_lookup_unavailable':
     case 'approval_required':
     case 'human_required':
     case 'owner_required':

@@ -7,6 +7,8 @@
 //!   policy says so, or the mailbox requires human approval) the campaign waits in
 //!   `awaiting_approval`, unless the caller is a person with `outreach.manage`, whose launch
 //!   approves the revision it launches.
+//!   A launch (or the approval that starts it) that could reach nobody because the İYS lookup
+//!   has no connection is refused too (`iys_lookup_unavailable`, `reach::launch_check`).
 //! - **Snapshots**: launch and resume copy each step's template (revision, subject, body,
 //!   links, language) into the step, where it has none; a save clears them (the definition is
 //!   replaced), so later template edits never reach a running campaign and an edited campaign
@@ -27,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::format_description::well_known::Rfc3339;
 
+use super::reach::{Reach, launch_check, reach_of};
 use super::templates::page_limit;
 use super::{campaign_error, fenced, outreach_policy, record, refused, request_key, stale};
 use crate::ctx::Ctx;
@@ -64,6 +67,8 @@ pub struct CampaignOut {
     pub campaign: CampaignRow,
     pub approval_required: bool,
     pub active_enrollments: u32,
+    #[serde(flatten)]
+    pub reach: Reach,
     /// What enrolling the audience did, when this call started the campaign (a launch, or the
     /// approval that let it start).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -156,6 +161,8 @@ pub(crate) async fn approval_needed(
 }
 
 async fn campaign_out(
+    deps: &Deps,
+    ctx: &Ctx,
     r: &mut dyn TenantRepos,
     campaign: CampaignRow,
 ) -> Result<CampaignOut, AppError> {
@@ -165,10 +172,15 @@ async fn campaign_out(
         None => outreach_policy(r).await?.requires_approval,
     };
     let active_enrollments = r.outreach_enrollments().count_active(campaign.id).await?;
+    let reach = reach_of(deps, ctx, r, std::slice::from_ref(&campaign))
+        .await?
+        .pop()
+        .unwrap_or_default();
     Ok(CampaignOut {
         campaign,
         approval_required,
         active_enrollments,
+        reach,
         enrollment: None,
     })
 }
@@ -186,6 +198,10 @@ async fn enroll_started(
         .outreach_enrollments()
         .count_active(out.campaign.id)
         .await?;
+    out.reach = reach_of(deps, ctx, r.as_mut(), std::slice::from_ref(&out.campaign))
+        .await?
+        .pop()
+        .unwrap_or_default();
     out.enrollment = Some(enrolled);
     Ok(out)
 }
@@ -226,7 +242,7 @@ pub async fn campaigns_save(
                 .get(id)
                 .await?
                 .ok_or_else(no_such_campaign)?;
-            return campaign_out(r.as_mut(), row).await;
+            return campaign_out(deps, ctx, r.as_mut(), row).await;
         }
         mailbox(r.as_mut(), input.mailbox_id).await?;
         check_templates(r.as_mut(), &definition).await?;
@@ -264,7 +280,7 @@ pub async fn campaigns_save(
         {
             return Err(AppError::conflict("request key changed while recording"));
         }
-        let out = campaign_out(r.as_mut(), row).await?;
+        let out = campaign_out(deps, ctx, r.as_mut(), row).await?;
         r.commit().await?;
         return Ok(out);
     };
@@ -308,7 +324,7 @@ pub async fn campaigns_save(
         return Err(stale(expected));
     }
     saved(r.as_mut(), ctx, &row).await?;
-    let out = campaign_out(r.as_mut(), row).await?;
+    let out = campaign_out(deps, ctx, r.as_mut(), row).await?;
     r.commit().await?;
     Ok(out)
 }
@@ -338,7 +354,7 @@ pub async fn campaigns_get(
         .get(id)
         .await?
         .ok_or_else(no_such_campaign)?;
-    campaign_out(r.as_mut(), row).await
+    campaign_out(deps, ctx, r.as_mut(), row).await
 }
 
 /// `jeeta_outreach_campaigns_list`'s input: a page, newest first.
@@ -363,10 +379,19 @@ pub struct CampaignNext {
     pub before_id: CampaignId,
 }
 
+/// A campaign of a page, and how it stands beyond its status.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CampaignListItem {
+    #[serde(flatten)]
+    pub campaign: CampaignRow,
+    #[serde(flatten)]
+    pub reach: Reach,
+}
+
 /// A page of campaigns.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CampaignListOut {
-    pub items: Vec<CampaignRow>,
+    pub items: Vec<CampaignListItem>,
     pub next: Option<CampaignNext>,
 }
 
@@ -399,8 +424,14 @@ pub async fn campaigns_list(
         }),
         None => None,
     };
+    let reach = reach_of(deps, ctx, r.as_mut(), &page.items).await?;
     Ok(CampaignListOut {
-        items: page.items,
+        items: page
+            .items
+            .into_iter()
+            .zip(reach)
+            .map(|(campaign, reach)| CampaignListItem { campaign, reach })
+            .collect(),
         next,
     })
 }
@@ -475,6 +506,9 @@ async fn go(
         &event,
     )
     .map_err(campaign_error)?;
+    if !resume {
+        launch_check(deps, ctx, r, row).await?;
+    }
     snapshot(r, &mut row.definition).await?;
     if change == ApprovalChange::Void {
         row.approval = None;
@@ -534,7 +568,7 @@ pub async fn campaigns_launch(
         row.status,
         CampaignStatus::Scheduled | CampaignStatus::Running
     );
-    let out = campaign_out(r.as_mut(), row).await?;
+    let out = campaign_out(deps, ctx, r.as_mut(), row).await?;
     r.commit().await?;
     if starts {
         return enroll_started(deps, ctx, out).await;
@@ -607,6 +641,7 @@ pub async fn campaigns_approve(
             policy.sender_identity_complete(),
         )
         .map_err(fenced)?;
+        launch_check(deps, ctx, r.as_mut(), &row).await?;
         if row.launched_at.is_none() {
             row.launched_at = Some(ctx.now);
         }
@@ -625,7 +660,7 @@ pub async fn campaigns_approve(
         return Err(stale(expected));
     }
     approved_entry(r.as_mut(), ctx, &row).await?;
-    let out = campaign_out(r.as_mut(), row).await?;
+    let out = campaign_out(deps, ctx, r.as_mut(), row).await?;
     r.commit().await?;
     if starts {
         return enroll_started(deps, ctx, out).await;
@@ -733,7 +768,7 @@ pub async fn campaigns_control(
         return Err(stale(expected));
     }
     record(r.as_mut(), ctx, action, "outreach_campaign", id, payload).await?;
-    let out = campaign_out(r.as_mut(), row).await?;
+    let out = campaign_out(deps, ctx, r.as_mut(), row).await?;
     r.commit().await?;
     Ok(out)
 }

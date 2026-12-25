@@ -468,6 +468,10 @@ pub struct PreviewOut {
     /// counsel confirmation recorded, email). While it does not, outreach reaches only consented
     /// people.
     pub business_basis_in_force: bool,
+    /// Whether the business recipients among the eligible cannot be reached yet: the İYS lookup is
+    /// required and no İYS connection is set up. With no consented person beside them a launch is
+    /// refused (`iys_lookup_unavailable`).
+    pub iys_missing: bool,
     /// More matched than a campaign enrolls.
     pub truncated: bool,
 }
@@ -480,6 +484,7 @@ pub(crate) fn count(resolved: &Resolved, business_basis_in_force: bool) -> Previ
         basis: BasisCounts::default(),
         promotions_needed: 0,
         business_basis_in_force,
+        iys_missing: false,
         truncated: resolved.truncated,
     };
     let verdicts = resolved
@@ -522,5 +527,8 @@ pub async fn audience_preview(
     mailbox(r.as_mut(), input.mailbox_id).await?;
     let resolved = resolve(deps, ctx, r.as_mut(), &input.audience, None).await?;
     let basis = Basis::read(deps, r.as_mut(), ctx.now).await?;
-    Ok(count(&resolved, basis.business_email()))
+    let mut out = count(&resolved, basis.business_email());
+    out.iys_missing = out.basis.business_recipient > 0
+        && super::reach::iys_missing(deps, r.as_mut(), ctx).await?;
+    Ok(out)
 }

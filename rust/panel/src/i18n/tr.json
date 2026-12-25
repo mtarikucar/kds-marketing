@@ -4042,8 +4042,10 @@
       },
       "blocked": {
         "platform": "Soğuk e-posta platformda kapalı.",
-        "identity": "Gönderen bilgileri eksik: şirket adı, adres ve aydınlatma metni bağlantısı."
-      }
+        "identity": "Gönderen bilgileri eksik: şirket adı, adres ve aydınlatma metni bağlantısı.",
+        "iys": "İYS bağlı değil: kitledeki işletmelerin hiçbirine gönderilemez."
+      },
+      "connectIys": "İYS'yi bağla"
     },
     "bulk": {
       "label": "Seçilenler için işlemler",
@@ -4233,7 +4235,8 @@
       "not_enrollable": "Bu durumdaki bir kampanyaya alıcı eklenemez.",
       "enrollment_not_active": "Bu alıcı için kampanya zaten sürmüyor.",
       "archived": "Şablon arşivde.",
-      "campaign_not_running": "Kampanya şu an gönderim yapmıyor."
+      "campaign_not_running": "Kampanya şu an gönderim yapmıyor.",
+      "iys_lookup_unavailable": "Kitledeki kimseye gönderilemez: işletmelere yazmadan önce İYS sorgusu gerekiyor ama İYS bağlı değil. Bağlantılardan İYS'yi bağlayın."
     },
     "teamTabs": {
       "label": "Ekip bölümleri",
@@ -4377,7 +4380,9 @@
       "running": "Gönderiliyor",
       "paused": "Duraklatıldı",
       "completed": "Tamamlandı",
-      "canceled": "İptal edildi"
+      "canceled": "İptal edildi",
+      "nobodyReached": "Kimseye ulaşmadı",
+      "waitingIys": "İYS bağlantısı bekliyor"
     },
     "pauseReasons": {
       "manual": "elle duraklatıldı",
@@ -4408,7 +4413,8 @@
       "campaign_canceled": "Kampanya iptal edildi",
       "manual": "Elle durduruldu",
       "refused": "Gönderim reddedildi ({{reason}})",
-      "missingVariable": "Kişiselleştirme eksik: {{name}}"
+      "missingVariable": "Kişiselleştirme eksik: {{name}}",
+      "iysMissing": "İYS bağlı olmadığı için gönderilmedi"
     },
     "skip": {
       "no_deliverable_email": "Teslim edilebilir e-postası yok",
@@ -4464,7 +4470,8 @@
         "noB2b": "İşletme alıcısı dayanağı kapalı: izni olmayan işletmeler atlanır.",
         "skipped": "Atlananlar",
         "skip": "{{reason}}: {{n}}",
-        "truncated": "Kitle üst sınırı aşıyor; ilk kısmı sayıldı."
+        "truncated": "Kitle üst sınırı aşıyor; ilk kısmı sayıldı.",
+        "iysMissing": "İYS bağlı değil: {{n}} işletme alıcısına bağlanana kadar gönderilemez."
       },
       "deliverability": {
         "title": "Teslim edilebilirlik",
@@ -4487,7 +4494,8 @@
       "resume": "Sürdür",
       "cancel": "İptal et",
       "done": "Kaydedildi.",
-      "active": "Süren kayıt: {{n}}"
+      "active": "Süren kayıt: {{n}}",
+      "waitingIys": "İşletme alıcıları İYS bağlantısını bekliyor; bağlanınca kendiliğinden devam eder."
     },
     "enrollments": {
       "title": "Alıcılar",

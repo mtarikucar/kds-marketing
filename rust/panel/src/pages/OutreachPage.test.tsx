@@ -12,7 +12,7 @@ describe('OutreachPage', () => {
       'GET /api/auth/me': leadsMe,
       'GET /api/outreach/settings': { ...outreachSettings, platform_enabled: false },
       'GET /api/outreach/campaigns': {
-        items: [campaignRow({ status: 'paused', pause_reason: 'bounce_rate', launched_at: '2026-11-04T09:00:00Z' })],
+        items: [{ ...campaignRow({ status: 'paused', pause_reason: 'bounce_rate', launched_at: '2026-11-04T09:00:00Z' }), nobody_reached: false, waiting_for: null }],
         next: null,
       },
     });
@@ -29,6 +29,26 @@ describe('OutreachPage', () => {
         'running',
       ),
     );
+  });
+
+  it('a_campaign_that_reached_nobody_does_not_read_completed', async () => {
+    mockFetch({
+      'GET /api/auth/me': leadsMe,
+      'GET /api/outreach/settings': outreachSettings,
+      'GET /api/outreach/campaigns': {
+        items: [
+          { ...campaignRow({ status: 'completed', completed_at: '2026-11-04T09:00:00Z' }), nobody_reached: true, waiting_for: null },
+          { ...campaignRow({ id: 'c2', name: 'Bekleyen', status: 'running' }), nobody_reached: false, waiting_for: 'iys_lookup_unavailable' },
+        ],
+        next: null,
+      },
+    });
+    renderAt('/outreach');
+    const row = (await screen.findByRole('link', { name: 'İzmir kafeleri tanışma' }, LOADED)).closest('tr')!;
+    expect(within(row).getByText(tr.leads.campaignStatus.nobodyReached)).toBeInTheDocument();
+    expect(within(row).queryByText(tr.leads.campaignStatus.completed)).not.toBeInTheDocument();
+    const waiting = screen.getByRole('link', { name: 'Bekleyen' }).closest('tr')!;
+    expect(within(waiting).getByText(tr.leads.campaignStatus.waitingIys)).toBeInTheDocument();
   });
 
   it('clears an empty status filter and returns to the unfiltered campaigns', async () => {

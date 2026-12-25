@@ -45,7 +45,7 @@ import { can } from '@/lib/roles';
 import { selectClass } from './InboxShared';
 import { HoursFields, ListInput, useLeadsKey, useLeadsNames, useLeadsRefresh } from './LeadsShared';
 import { PeoplePicker } from './people/PeoplePicker';
-import { CampaignStatusBadge, LockNotice, launchBlockers, skipText, stopText, useOutreachSettings } from './OutreachShared';
+import { CampaignStatusBadge, IysMissing, LockNotice, launchBlockers, skipText, stopText, useOutreachSettings } from './OutreachShared';
 
 /** The open journey stages a people filter offers. */
 const OPEN_STAGES = ['new', 'contacted', 'unreachable', 'appointment', 'met', 'quoted', 'pending'] as const satisfies readonly JourneyStatus[];
@@ -108,6 +108,11 @@ function AudiencePreview({ audience, mailboxId }: { audience: Audience; mailboxI
             <p>
               {t('leads.campaign.preview.basis', { consent: p.basis.consent, business: p.basis.business_recipient })}
             </p>
+            {p.iys_missing && (
+              <p className="font-medium text-warning">
+                <IysMissing text={t('leads.campaign.preview.iysMissing', { n: p.basis.business_recipient })} />
+              </p>
+            )}
             {p.promotions_needed > 0 && <p>{t('leads.campaign.preview.promotions', { n: p.promotions_needed })}</p>}
             {!p.business_basis_in_force && <p className="text-muted-foreground">{t('leads.campaign.preview.noB2b')}</p>}
             {Object.keys(p.by_skip_reason).length > 0 && (
@@ -522,6 +527,15 @@ function RunControls({ out }: { out: CampaignOut }) {
   const c = out.campaign;
   const manager = can(session.data, 'outreach.manage');
   const blockers = launchBlockers(t, settings.data);
+  const key = useLeadsKey();
+  const audience = useQuery({
+    queryKey: [...key, 'outreach', 'preview', { audience: c.definition.audience, mailboxId: c.mailbox_id }],
+    queryFn: () => previewAudience({ audience: c.definition.audience, mailbox_id: c.mailbox_id }),
+    enabled: c.status === 'draft',
+  });
+  // Nobody in the audience can be reached without İYS: the server refuses the launch.
+  const needsIys = c.status === 'draft' && audience.data?.iys_missing === true && audience.data.basis.consent === 0;
+  const blocked = blockers.length > 0 || needsIys;
   const control = (action: ControlAction) => () => controlCampaign(c.id, action);
   const final = c.status === 'completed' || c.status === 'canceled';
   return (
@@ -530,15 +544,25 @@ function RunControls({ out }: { out: CampaignOut }) {
         <h2 className="text-base font-medium">{t('leads.campaign.run')}</h2>
       </header>
       <div className="flex flex-col gap-3">
-        {(c.status === 'draft' || c.status === 'paused') && blockers.length > 0 && (
+        {(c.status === 'draft' || c.status === 'paused') && blocked && (
           <section aria-label={t('leads.campaign.blockedTitle')}>
             <p className="text-sm font-medium">{t('leads.campaign.blockedTitle')}</p>
             <ul className="list-disc ps-5 text-sm" aria-label={t('leads.campaign.blockedTitle')}>
               {blockers.map((b) => (
                 <li key={b}>{b}</li>
               ))}
+              {needsIys && (
+                <li>
+                  <IysMissing text={t('leads.outreach.blocked.iys')} />
+                </li>
+              )}
             </ul>
           </section>
+        )}
+        {out.waiting_for && (
+          <p className="text-sm">
+            <IysMissing text={t('leads.campaign.waitingIys')} />
+          </p>
         )}
         {c.pause_reason && <p className="text-sm">{t('leads.campaign.pausedFor', { reason: t(`leads.pauseReasons.${c.pause_reason}`) })}</p>}
         {out.approval_required && c.status === 'draft' && (
@@ -551,7 +575,7 @@ function RunControls({ out }: { out: CampaignOut }) {
             <ControlButton
               label={t('leads.campaign.launch')}
               variant="primary"
-              disabled={blockers.length > 0 || c.definition.steps.length === 0}
+              disabled={blocked || c.definition.steps.length === 0}
               run={() => launchCampaign(c.id, c.revision)}
             />
           )}
@@ -694,7 +718,7 @@ export function OutreachCampaign() {
           {out && c && (
             <div className="flex min-w-0 flex-col rounded-lg border border-border bg-surface px-4 py-5 sm:px-6">
               <div className="flex flex-wrap items-center gap-3 pb-4">
-                <CampaignStatusBadge status={c.status} />
+                <CampaignStatusBadge status={c.status} reach={out} />
                 <span className="text-sm text-muted-foreground">{t('leads.campaign.revision', { revision: c.revision })}</span>
               </div>
               {c.status === 'awaiting_approval' && <ApprovalCard out={out} />}

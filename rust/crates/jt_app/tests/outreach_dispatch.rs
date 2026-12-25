@@ -1103,20 +1103,120 @@ async fn iys_lookup_caches_and_refuses_ret() {
     );
 }
 
+fn reason_of(e: &jt_app::error::AppError) -> &str {
+    e.details["reason"].as_str().unwrap_or_default()
+}
+
 #[tokio::test]
-async fn iys_lookup_unavailable_without_capability() {
+async fn a_launch_that_could_reach_nobody_without_iys_is_refused() {
     let o = outreach_world().await;
     let w = &o.w;
     open_b2b(w, true).await;
     let firm = business_as(w, "Firma").await;
     let t = hello(w).await;
-    let c = running(&o, definition(t, json!({"explicit": [firm]}))).await;
+    let d = definition(t, json!({"explicit": [firm]}));
+    // The preview says it first.
+    let preview = || {
+        outreach::audience_preview(
+            &w.deps,
+            &w.owner_ctx,
+            outreach::PreviewInput {
+                audience: d.audience.clone(),
+                mailbox_id: o.mailbox,
+            },
+        )
+    };
+    let p = preview().await.unwrap();
+    assert_eq!((p.eligible, p.iys_missing), (1, true));
+    let c = campaign(w, &w.owner_ctx, o.mailbox, d.clone()).await;
+    let e = launch(w, &w.owner_ctx, c.campaign.id, 1).await.unwrap_err();
+    assert_eq!(reason_of(&e), "iys_lookup_unavailable");
+    let after = outreach::campaigns_get(&w.deps, &w.owner_ctx, c.campaign.id)
+        .await
+        .unwrap();
+    assert_eq!(after.campaign.status, CampaignStatus::Draft);
+    assert!(enrollments(w, c.campaign.id).is_empty());
+    // Connected: it starts.
+    add_iys(&o).await;
+    assert!(!preview().await.unwrap().iys_missing);
+    let c = launch(w, &w.owner_ctx, c.campaign.id, 1).await.unwrap();
+    assert_eq!(c.campaign.status, CampaignStatus::Running);
+}
+
+#[tokio::test]
+async fn business_recipients_wait_for_an_iys_connection() {
+    use jt_app::usecases::work::{PendingOut, WorkKind, pending};
+    let o = outreach_world().await;
+    let w = &o.w;
+    open_b2b(w, true).await;
+    let ada = consented(w).await;
+    let firm = business_as(w, "Firma").await;
+    let t = hello(w).await;
+    let c = running(&o, definition(t, json!({"explicit": [ada, firm]}))).await;
+    assert_eq!(c.reach.waiting_for, Some("iys_lookup_unavailable"));
+    o.mail.push_mail(accepted("w1"));
+    dispatch(w, FIXED_NOW).await;
+    assert_eq!(sent_mail(&o.mail).len(), 1, "the consented one");
+    assert_eq!(
+        enrollment_of(w, c.campaign.id, firm).status,
+        EnrollmentStatus::Active
+    );
+    let blocked = |out: PendingOut| {
+        out.items.iter().any(|i| {
+            i.kind
+                == WorkKind::CampaignBlocked {
+                    campaign_id: c.campaign.id,
+                    reason: "iys_lookup_unavailable",
+                }
+        })
+    };
+    assert!(blocked(pending(&w.deps, &w.owner_ctx).await.unwrap()));
+    // Connected: it goes on by itself, and ends having reached both.
+    add_iys(&o).await;
+    assert!(!blocked(pending(&w.deps, &w.owner_ctx).await.unwrap()));
+    o.netgsm.push_consent_search(Ok(IysAnswer::Absent));
+    o.mail.push_mail(accepted("w2"));
+    dispatch(w, minutes(61)).await;
+    dispatch(w, minutes(62)).await;
+    assert_eq!(sent_mail(&o.mail).len(), 2);
+    let mut later = w.owner_ctx.clone();
+    later.now = minutes(63);
+    let after = outreach::campaigns_get(&w.deps, &later, c.campaign.id)
+        .await
+        .unwrap();
+    assert_eq!(after.campaign.status, CampaignStatus::Completed);
+    assert_eq!(after.reach, outreach::Reach::default());
+}
+
+#[tokio::test]
+async fn a_completed_campaign_that_reached_nobody_says_so() {
+    let o = outreach_world().await;
+    let w = &o.w;
+    let ada = consented(w).await;
+    let t = hello(w).await;
+    let c = running(&o, definition(t, json!({"explicit": [ada]}))).await;
+    // Ada withdraws before the first email leaves.
+    jt_app::usecases::inbox::consent::add_suppression(
+        &w.deps,
+        &w.owner_ctx,
+        ada,
+        serde_json::from_value(json!({"channel": "email", "reason": "manual"})).unwrap(),
+    )
+    .await
+    .unwrap();
     dispatch(w, FIXED_NOW).await;
     assert!(sent_mail(&o.mail).is_empty());
-    assert_eq!(
-        enrollment_of(w, c.campaign.id, firm).stop,
-        Some(StopReason::Refused("iys_lookup_unavailable".into()))
-    );
+    let after = outreach::campaigns_get(&w.deps, &w.owner_ctx, c.campaign.id)
+        .await
+        .unwrap();
+    assert_eq!(after.campaign.status, CampaignStatus::Completed);
+    assert!(after.reach.nobody_reached);
+    let list = outreach::campaigns_list(&w.deps, &w.owner_ctx, Default::default())
+        .await
+        .unwrap();
+    let json = serde_json::to_value(&list).unwrap();
+    assert_eq!(json["items"][0]["id"], json!(c.campaign.id));
+    assert_eq!(json["items"][0]["nobody_reached"], json!(true));
 }
 
 #[tokio::test]
@@ -1455,7 +1555,7 @@ async fn the_outreach_work_items_name_who_clears_them() {
     });
     assert_eq!(
         blocked(pending(&w.deps, &agent).await.unwrap()),
-        [(c.campaign.id, PauseReason::BounceRate)]
+        [(c.campaign.id, PauseReason::BounceRate.key())]
     );
 }
 
@@ -1464,6 +1564,7 @@ async fn promoted_not_contacted_counts_prospects_nobody_wrote_to() {
     use jt_app::usecases::work::{WorkKind, pending};
     let o = outreach_world().await;
     let w = &o.w;
+    open_b2b(w, false).await;
     let id = qualified_prospect(w, "Örnek Kafe", "info@ornek-kafe.example.invalid").await;
     prospects::promote(
         &w.deps,
