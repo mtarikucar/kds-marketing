@@ -69,11 +69,13 @@ fn rubric() -> Rubric {
         criteria: vec![
             Criterion {
                 key: "fit".into(),
+                name: "Ad".into(),
                 description: "serves coffee".into(),
                 weight: 60,
             },
             Criterion {
                 key: "size".into(),
+                name: "Ad".into(),
                 description: "two branches".into(),
                 weight: 40,
             },
@@ -95,6 +97,7 @@ async fn approve(w: &World) {
                 prospecting: Prospecting {
                     icp: vec![IcpEntry {
                         key: "kafeler".into(),
+                        name: "Ad".into(),
                         segment_key: "kafeler".into(),
                         sectors: vec!["kafe".into()],
                         areas: vec![Area {

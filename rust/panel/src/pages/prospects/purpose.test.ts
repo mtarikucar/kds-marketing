@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Rubric, ScoreRow } from '@/api/types';
 import { prospectOut } from '@/test/leads';
-import { countOf, filterChoices, keyWords, shortfalls, verdictOf } from './purpose';
+import { countOf, filterChoices, keyWords, nameOf, shortfalls, verdictOf } from './purpose';
 
 const rubric: Rubric = {
   criteria: [
@@ -26,6 +26,12 @@ describe('purpose words', () => {
     expect(keyWords('izmir__merkez', 'tr')).toBe('İzmir merkez');
     expect(keyWords('okul', 'en')).toBe('Okul');
     expect(keyWords('_', 'tr')).toBe('_');
+  });
+
+  it('prefers the first name the knowledge base gives a key', () => {
+    const now = [{ key: 'satis_ortagi', name: 'Satış ortağı' }];
+    expect(nameOf('satis_ortagi', 'tr', [{ key: 'satis_ortagi' }], now)).toBe('Satış ortağı');
+    expect(nameOf('okul_isbirligi', 'tr', undefined, now)).toBe('Okul isbirligi');
   });
 
   it('offers_the_workspaces_values_then_what_the_pool_holds_with_counts', () => {

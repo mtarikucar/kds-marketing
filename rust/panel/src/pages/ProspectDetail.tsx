@@ -65,7 +65,7 @@ import { usePoolCopy, type PoolCopyKey } from './prospects/copy';
 import { ScoreMark } from './prospects/PoolRow';
 import { MessageDialog } from './prospects/MessageDialog';
 import { ProspectFormDialog } from './prospects/ProspectFormDialog';
-import { keyWords, shortDate, verdictOf } from './prospects/purpose';
+import { keyWords, nameOf, shortDate, verdictOf } from './prospects/purpose';
 import { usePoolPurposes, usePoolSegments } from './prospects/segments';
 import { buildTimeline, stageOf, type StepKey, type TimelineEntry, type TimelineTone } from './prospects/timeline';
 import { useTaskCopy } from './research/copy';
@@ -535,14 +535,18 @@ function TimelineCard({ entries }: { entries: TimelineEntry[] }) {
  * The rubric the latest score was made under: the one the server read for it (`scored_under`),
  * else the current one when the score's digest is the current digest; `null` when neither.
  */
-function useScoringRubric(data: ProspectGetOut): { rubric: Rubric | null; older: boolean } {
+function useScoringRubric(data: ProspectGetOut): { rubric: Rubric | null; older: boolean; nameOfCriterion: (key: string) => string } {
+  const { i18n } = useTranslation();
   const key = useLeadsKey();
   const playbook = useQuery({ queryKey: [...key, 'prospects', 'playbook'], queryFn: getPlaybook, retry: false });
   const latest = data.scores[0];
   const digest = playbook.data?.workspace.rubric_digest;
   const current = !!latest && !!digest && digest === latest.rubric_digest;
   const rubric = data.scored_under ?? (current ? (playbook.data?.workspace.rubric ?? null) : null);
-  return { rubric, older: !!latest && !!digest && !current };
+  // A score made before criteria had names reads under the names they have now.
+  const nameOfCriterion = (k: string) =>
+    nameOf(k, i18n.resolvedLanguage ?? i18n.language, rubric?.criteria, playbook.data?.workspace.rubric?.criteria);
+  return { rubric, older: !!latest && !!digest && !current, nameOfCriterion };
 }
 
 /** The latest score criterion by criterion, and every score below it. */
@@ -551,8 +555,7 @@ function ScoreCard({ data }: { data: ProspectGetOut }) {
   const copy = usePoolCopy();
   const names = useLeadsNames();
   const latest = data.scores[0];
-  const { rubric, older } = useScoringRubric(data);
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { rubric, older, nameOfCriterion } = useScoringRubric(data);
   // Bars need the weights, which are those of the rubric the score was made under.
   const criterion = (key: string) => rubric?.criteria.find((c) => c.key === key);
   return (
@@ -573,8 +576,8 @@ function ScoreCard({ data }: { data: ProspectGetOut }) {
               return (
                 <li key={r.criterion} className="flex flex-col gap-0.5 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="w-24 shrink-0 truncate font-medium" title={c?.description || r.criterion}>
-                      {keyWords(r.criterion, language)}
+                    <span className="w-24 shrink-0 truncate font-medium" title={c?.description || nameOfCriterion(r.criterion)}>
+                      {nameOfCriterion(r.criterion)}
                     </span>
                     <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted" aria-hidden="true">
                       {w ? (
@@ -622,7 +625,7 @@ function ScoreCard({ data }: { data: ProspectGetOut }) {
                     <tbody>
                       {s.reasons.map((r) => (
                         <tr key={r.criterion} className="align-top">
-                          <td className="pe-2 font-mono">{r.criterion}</td>
+                          <td className="pe-2">{nameOfCriterion(r.criterion)}</td>
                           <td className="pe-2 tabular-nums">{r.points}</td>
                           <td>
                             {r.evidence}
@@ -662,7 +665,7 @@ function WhyCard({ data }: { data: ProspectGetOut }) {
   const language = i18n.resolvedLanguage ?? i18n.language;
   const purposes = usePoolPurposes([p.icp_key]);
   const segments = usePoolSegments([p.segment_key]);
-  const { rubric } = useScoringRubric(data);
+  const { rubric, nameOfCriterion } = useScoringRubric(data);
   const unknown = <span className="text-muted-foreground">{copy('unknown')}</span>;
   const purpose = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, language)) : null;
   const segment = p.segment_key ? (segments.find((x) => x.key === p.segment_key)?.name ?? p.segment_key) : null;
@@ -702,7 +705,7 @@ function WhyCard({ data }: { data: ProspectGetOut }) {
           : [
               copy('verdictBelow', { score: verdict.score, n: verdict.threshold }),
               verdict.short.length > 0
-                ? copy('verdictShort', { list: verdict.short.map((x) => `${keyWords(x.criterion, language)} ${x.points}/${x.weight}`).join(', ') })
+                ? copy('verdictShort', { list: verdict.short.map((x) => `${nameOfCriterion(x.criterion)} ${x.points}/${x.weight}`).join(', ') })
                 : null,
             ]
               .filter(Boolean)
@@ -795,6 +798,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
       signals: t('leads.prospect.signals'),
     } as Record<string, string>)[name] ??
     null;
+  const { nameOfCriterion } = useScoringRubric(data);
   const entries = buildTimeline(
     {
       copy,
@@ -802,6 +806,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
       agent: names.agent,
       field: fieldLabel,
       contactField: contactLabel,
+      criterion: nameOfCriterion,
       rejectReason: (reason) => t(`leads.rejectReasons.${reason}` as never),
       dncReason: (reason) => t(`leads.dncReasons.${reason}` as never),
       via: (via) => t(`leads.originVia.${via}` as never),
@@ -815,7 +820,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
   const hasContact = CONTACT_KEYS.some((k) => p.contact[k]) || !!contactPerson || !!p.size;
   const place = [p.district, p.city].filter(Boolean).join(', ');
   const purposes = usePoolPurposes([p.icp_key]);
-  const purposeName = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, i18n.language)) : null;
+  const purposeName = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, i18n.resolvedLanguage ?? i18n.language)) : null;
   const segments = usePoolSegments([p.segment_key]);
   const audience = segments.find((x) => x.key === p.segment_key)?.name ?? purposeName;
   return (

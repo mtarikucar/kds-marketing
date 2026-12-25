@@ -4456,7 +4456,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
 async fn approve_prospecting_strategy(deps: &Deps, app: &Router, cookie: &str) {
     let prospecting = json!({
         "icp": [{
-            "key": "local", "segment_key": "all", "sectors": ["kafe"],
+            "key": "local", "name": "Kafeler", "segment_key": "all", "sectors": ["kafe"],
             "areas": [{"city": "İstanbul"}], "signals": [], "exclusions": [], "size_hint": "",
             "daily_cap": 20, "backlog_target": 0,
         }],

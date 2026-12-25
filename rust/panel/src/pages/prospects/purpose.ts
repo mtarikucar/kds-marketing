@@ -5,13 +5,22 @@ import type { PoolCountRow, Rubric, ScoreRow } from '@/api/types';
 // file's.
 
 /**
- * A workspace key as words: `toplu_etkinlik` → `Toplu etkinlik`. ICP entries and rubric criteria
- * carry no display name of their own, so their keys stand in for one.
+ * A workspace key as words: `toplu_etkinlik` → `Toplu etkinlik`. For an ICP entry or a rubric
+ * criterion without a name of its own (one the knowledge base held before names, or holds no more).
  */
 export function keyWords(key: string, language: string): string {
   const words = key.replace(/_+/g, ' ').trim();
   if (!words) return key;
   return words.charAt(0).toLocaleUpperCase(language) + words.slice(1);
+}
+
+/** What the owner reads for `key`: the first name `sources` give it, else its words. */
+export function nameOf(key: string, language: string, ...sources: (readonly { key: string; name?: string }[] | undefined)[]): string {
+  for (const source of sources) {
+    const name = source?.find((x) => x.key === key)?.name;
+    if (name) return name;
+  }
+  return keyWords(key, language);
 }
 
 /** A date as day and month (`12 Kas`), for telling apart tasks of one name. */

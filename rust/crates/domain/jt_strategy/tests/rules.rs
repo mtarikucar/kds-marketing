@@ -808,11 +808,22 @@ fn every_written_struct_lists_exactly_its_serialised_keys() {
         serialised_keys(Prospecting::default()),
         sorted(Prospecting::KEYS)
     );
-    assert_eq!(serialised_keys(IcpEntry::default()), sorted(IcpEntry::KEYS));
+    // A name is left out while empty, as in a row older than names.
+    let name = || "Ad".to_owned();
+    assert_eq!(
+        serialised_keys(IcpEntry {
+            name: name(),
+            ..IcpEntry::default()
+        }),
+        sorted(IcpEntry::KEYS)
+    );
     assert_eq!(serialised_keys(Area::default()), sorted(Area::KEYS));
     assert_eq!(serialised_keys(Rubric::default()), sorted(Rubric::KEYS));
     assert_eq!(
-        serialised_keys(Criterion::default()),
+        serialised_keys(Criterion {
+            name: name(),
+            ..Criterion::default()
+        }),
         sorted(Criterion::KEYS)
     );
 }
@@ -824,6 +835,7 @@ fn every_written_struct_lists_exactly_its_serialised_keys() {
 fn icp_entry(key: &str, segment: &str) -> IcpEntry {
     IcpEntry {
         key: key.to_owned(),
+        name: "Ad".into(),
         segment_key: segment.to_owned(),
         sectors: vec!["kafe".to_owned()],
         areas: vec![Area {
@@ -842,6 +854,7 @@ fn icp_entry(key: &str, segment: &str) -> IcpEntry {
 fn criterion(key: &str, weight: u8) -> Criterion {
     Criterion {
         key: key.to_owned(),
+        name: "Ad".into(),
         description: format!("{key} fits"),
         weight,
     }

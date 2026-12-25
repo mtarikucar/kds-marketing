@@ -5,7 +5,7 @@ import { getPlaybook } from '@/api/prospects';
 import { getStrategy } from '@/api/strategy';
 import type { IcpEntry, Segment } from '@/api/types';
 import { useLeadsKey } from '../LeadsShared';
-import { keyWords } from './purpose';
+import { nameOf } from './purpose';
 
 /** One choice of the audience filter. */
 export interface SegmentOption {
@@ -36,8 +36,8 @@ export function segmentOptions(
 
 /**
  * This workspace's purposes for the pool: one per ICP entry (the "sales door" a candidate is
- * sought for), in the entries' order, then any a prospect in view carries, then `current`. An ICP
- * entry has no name of its own: its key is shown as words.
+ * sought for), in the entries' order, then any a prospect in view carries, then `current`. Each is
+ * shown under the entry's name, or its key as words when it has none.
  */
 export function usePoolPurposes(carried: readonly (string | null)[] = [], current = ''): SegmentOption[] {
   const key = useLeadsKey();
@@ -50,7 +50,7 @@ export function usePoolPurposes(carried: readonly (string | null)[] = [], curren
     for (const k of [...(book.data?.workspace.icp ?? []).map((e) => e.key), ...(carriedKey ? carriedKey.split('|') : []), current]) {
       if (k && !keys.includes(k)) keys.push(k);
     }
-    return keys.map((k) => ({ key: k, name: keyWords(k, language) }));
+    return keys.map((k) => ({ key: k, name: nameOf(k, language, book.data?.workspace.icp) }));
   }, [book.data, carriedKey, current, language]);
 }
 

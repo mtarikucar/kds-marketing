@@ -876,6 +876,7 @@ async fn ledger_payloads_hold_no_values() {
     let rubric = jt_strategy::Rubric {
         criteria: vec![jt_strategy::Criterion {
             key: "fit".into(),
+            name: "Ad".into(),
             description: "serves coffee".into(),
             weight: 100,
         }],
@@ -1031,6 +1032,7 @@ fn fit_rubric() -> jt_strategy::Rubric {
     jt_strategy::Rubric {
         criteria: vec![jt_strategy::Criterion {
             key: "fit".into(),
+            name: "Ad".into(),
             description: "serves coffee".into(),
             weight: 100,
         }],
@@ -1265,6 +1267,7 @@ async fn approve_prospecting(w: &World, rubric: jt_strategy::Rubric) {
 fn icp_entry() -> jt_strategy::IcpEntry {
     jt_strategy::IcpEntry {
         key: "kafeler".into(),
+        name: "Ad".into(),
         segment_key: "kafeler".into(),
         sectors: vec!["kafe".into()],
         areas: vec![jt_strategy::Area {

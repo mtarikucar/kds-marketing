@@ -8,11 +8,13 @@ fn rubric() -> Rubric {
         criteria: vec![
             Criterion {
                 key: "fit".into(),
+                name: "Ad".into(),
                 description: "sells what we serve".into(),
                 weight: 60,
             },
             Criterion {
                 key: "size".into(),
+                name: "Ad".into(),
                 description: "two branches or more".into(),
                 weight: 40,
             },

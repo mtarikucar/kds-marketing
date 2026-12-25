@@ -1973,6 +1973,7 @@ async fn archiving_the_frame_is_refused_once_the_knowledge_base_is_seeded() {
 fn entry(key: &str, sector: &str) -> IcpEntry {
     IcpEntry {
         key: key.into(),
+        name: "Ad".into(),
         segment_key: "kafeler".into(),
         sectors: vec![sector.into()],
         areas: vec![Area {
@@ -2004,6 +2005,7 @@ fn prospecting(icp: Vec<IcpEntry>) -> Sections {
             rubric: Rubric {
                 criteria: vec![Criterion {
                     key: "fit".into(),
+                    name: "Ad".into(),
                     description: "kahve sunuyor".into(),
                     weight: 100,
                 }],

@@ -263,6 +263,10 @@ impl Prospecting {
 pub struct IcpEntry {
     /// `[a-z0-9_]{2,32}`, unique within the profile.
     pub key: String,
+    /// What the owner reads for it, in the workspace's language. Empty in a frame older than
+    /// names; a new entry has one (`jt_knowledge::merge`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// An audience segment key of the same version.
     pub segment_key: String,
     /// `1..=10`.
@@ -286,6 +290,7 @@ impl IcpEntry {
     /// The serialised field names, for the strict write-time check.
     pub const KEYS: &'static [&'static str] = &[
         "key",
+        "name",
         "segment_key",
         "sectors",
         "areas",
@@ -328,17 +333,24 @@ impl Rubric {
     /// business fits what was asked for, whether something seen shows a need, and whether it can
     /// be reached. In the bootstrap frame's language.
     pub fn basic() -> Rubric {
-        let c = |key: &str, description: &str, weight: u8| Criterion {
+        let c = |key: &str, name: &str, description: &str, weight: u8| Criterion {
             key: key.into(),
+            name: name.into(),
             description: description.into(),
             weight,
         };
         Rubric {
             criteria: vec![
-                c("fit", "Aranan işletme tarifine uyuyor", 40),
-                c("need", "İhtiyacı olduğunu gösteren bir işaret var", 35),
+                c("fit", "Uygunluk", "Aranan işletme tarifine uyuyor", 40),
+                c(
+                    "need",
+                    "İhtiyaç",
+                    "İhtiyacı olduğunu gösteren bir işaret var",
+                    35,
+                ),
                 c(
                     "reachable",
+                    "Ulaşılabilirlik",
                     "Yayımlanmış bir telefonu ya da e-postası var",
                     25,
                 ),
@@ -357,6 +369,9 @@ impl Rubric {
 pub struct Criterion {
     /// `[a-z0-9_]{2,32}`, unique within the rubric.
     pub key: String,
+    /// What the owner reads for it, as [`IcpEntry::name`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// `1..=300` characters.
     pub description: String,
     pub weight: u8,
@@ -364,5 +379,5 @@ pub struct Criterion {
 
 impl Criterion {
     /// The serialised field names, for the strict write-time check.
-    pub const KEYS: &'static [&'static str] = &["key", "description", "weight"];
+    pub const KEYS: &'static [&'static str] = &["key", "name", "description", "weight"];
 }

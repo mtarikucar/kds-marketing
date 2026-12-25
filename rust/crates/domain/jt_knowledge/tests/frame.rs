@@ -842,6 +842,52 @@ fn segments_a_live_row_still_names_are_carried() {
 }
 
 #[test]
+fn an_entry_and_a_criterion_keep_their_name_and_a_new_one_needs_one() {
+    let f = Facts::new();
+    let (mut s, h) = v5();
+    s.prospecting.icp[0].name = "Satış ortağı".into();
+    let sent = |icp: Vec<jt_strategy::IcpEntry>, rubric: jt_strategy::Rubric| FrameParts {
+        kb_revision: 1,
+        parts: vec![DerivePart::Prospecting],
+        prospecting: Some(ProspectingInput {
+            icp,
+            rubric,
+            segments: vec![],
+        }),
+        ..FrameParts::default()
+    };
+    // Sent without a name: the frame's stays, and one older than names may stay unnamed.
+    let (mut icp, mut rubric) = (
+        s.prospecting.icp[..1].to_vec(),
+        s.prospecting.rubric.clone(),
+    );
+    icp[0].name = String::new();
+    rubric.criteria[0].name = "  Bölge  uyumu ".into();
+    let m = f
+        .merge(
+            FrameCause::Derive,
+            Some((&s, &h)),
+            &sent(icp.clone(), rubric.clone()),
+        )
+        .unwrap();
+    assert_eq!(m.sections.prospecting.icp[0].name, "Satış ortağı");
+    let criteria = &m.sections.prospecting.rubric.criteria;
+    assert_eq!(criteria[0].name, "Bölge uyumu");
+    assert!(criteria[1..].iter().all(|c| c.name.is_empty()));
+    // A key the frame does not have needs a name.
+    icp[0].key = "yeni_kapi".into();
+    rubric.criteria[0].key = "yeni_olcut".into();
+    rubric.criteria[0].name = " ".into();
+    assert_eq!(
+        gap_fields(f.merge(FrameCause::Derive, Some((&s, &h)), &sent(icp, rubric))),
+        [
+            "prospecting.icp[0].name",
+            "prospecting.rubric.criteria[0].name"
+        ]
+    );
+}
+
+#[test]
 fn the_owners_request_is_carried_and_outside_every_check() {
     let mut f = Facts::new();
     let (s, mut h) = v5();
