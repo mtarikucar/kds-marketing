@@ -1299,6 +1299,36 @@ fn module_agent(w: &support::World) -> jt_app::ctx::Ctx {
     c.agent_connection_id = Some(connection_id);
     c
 }
+/// [`module_agent`] with a live key that connected just now, as every agent a seat holds has:
+/// a seat whose agents are gone holds no work (`usecases::seats`).
+async fn connected_module_agent(w: &support::World) -> jt_app::ctx::Ctx {
+    let c = module_agent(w);
+    let Actor::Agent {
+        user_id,
+        connection_id,
+    } = c.actor
+    else {
+        panic!()
+    };
+    let key = jt_testkit::studio_edit_contract::api_key(&w.uow, w.f.ws, user_id).await;
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    r.agent_connections()
+        .upsert_on_initialize(jt_app::ports::AgentConnectionRow {
+            id: connection_id,
+            workspace_id: w.f.ws,
+            api_key_id: key,
+            client_name: "seated".into(),
+            client_version: "1".into(),
+            protocol_version: "2025-06-18".into(),
+            first_seen_at: w.ctx.now,
+            last_seen_at: w.ctx.now,
+            tool_calls: 0,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    c
+}
 async fn configure_module_work(
     w: &support::World,
     assigned: Option<AgentConnectionId>,
@@ -1342,10 +1372,12 @@ async fn module_work_kinds(
 #[tokio::test]
 async fn assigned_agent_gets_the_module_work_and_others_do_not() {
     let (w, _) = module_work_world().await;
-    let a = module_agent(&w);
+    let a = connected_module_agent(&w).await;
     let b = module_agent(&w);
     let before = module_work_kinds(&w, &a).await;
-    assert_eq!(before.len(), 7);
+    // Every kind of module work, and declaring its models, asked of an agent with a key.
+    assert_eq!(before.len(), 8);
+    assert!(before.contains("studio_models_declare"));
     let human = module_work_kinds(&w, &w.ctx).await;
     configure_module_work(&w, a.agent_connection_id, true).await;
     assert_eq!(module_work_kinds(&w, &a).await, before);
