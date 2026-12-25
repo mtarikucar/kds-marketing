@@ -1819,6 +1819,7 @@ dependencies = [
  "jt_tenancy",
  "jt_testkit",
  "jt_tiktok",
+ "jt_verimor",
  "jt_wake",
  "jt_webhook",
  "jt_x",
@@ -1920,6 +1921,7 @@ dependencies = [
  "jt_studio",
  "jt_tenancy",
  "jt_testkit",
+ "jt_verimor",
  "rand 0.10.3",
  "serde",
  "serde_json",
@@ -2541,6 +2543,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "jt_verimor"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "jt_app",
+ "jt_connector",
+ "jt_outbound",
+ "jt_tenancy",
+ "jt_testkit",
+ "serde_json",
+ "time",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "jt_wake"
 version = "0.1.0"
 dependencies = [
@@ -2580,6 +2600,7 @@ dependencies = [
  "jt_tenancy",
  "jt_testkit",
  "jt_tiktok",
+ "jt_verimor",
  "serde",
  "serde_json",
  "sha2 0.11.1",

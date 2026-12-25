@@ -23,6 +23,15 @@ use crate::uow::PgTenantRepos;
 const COLUMNS: &str = "id, workspace_id, provider, capability_id, external_id, kind, payload, received_at, \
      processed_at";
 
+/// The provider ids every event of Verimor's call `unique_id` is stored under
+/// (`verimor-call:<call uuid>:<scenario>`, `jt_verimor`).
+fn verimor_call_ids(unique_id: &str) -> Vec<String> {
+    jt_connector::CALL_SCENARIOS
+        .iter()
+        .map(|scenario| format!("verimor-call:{unique_id}:{scenario}"))
+        .collect()
+}
+
 #[derive(sqlx::FromRow)]
 struct EventRecord {
     id: Uuid,
@@ -59,14 +68,20 @@ impl InboundEventRepo for PgTenantRepos {
         unique_id: &str,
         until: OffsetDateTime,
     ) -> Result<Vec<InboundEvent>, AppError> {
+        // Each branch names an index: NetGSM's calls the generated column, Verimor's (whose every
+        // event has an id made of the call's) the unique provider id.
         let records: Vec<EventRecord> = sqlx::query_as(&format!(
             "select {COLUMNS} from inbound_events where workspace_id=$1 and provider='netgsm' \
              and kind='call_event' and call_unique_id=$2 and received_at<=$3 \
+             union all \
+             select {COLUMNS} from inbound_events where workspace_id=$1 and provider='verimor' \
+             and kind='call_event' and external_id=any($4) and received_at<=$3 \
              order by received_at,id"
         ))
         .bind(self.workspace_id().as_uuid())
         .bind(unique_id)
         .bind(until)
+        .bind(verimor_call_ids(unique_id))
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list call events"))?;

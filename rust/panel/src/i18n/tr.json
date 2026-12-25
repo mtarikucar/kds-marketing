@@ -1215,6 +1215,7 @@
       "mailbox": "E-posta kutusu",
       "webchat": "Web sohbeti",
       "netgsm_pbx": "NetGSM santrali",
+      "verimor_pbx": "Verimor santrali",
       "voice_bridge": "Ses köprüsü",
       "own_phone": "Kendi telefonum",
       "discord": "Discord",
@@ -1784,6 +1785,7 @@
       "x_ads": "Tanıtılan gönderiler",
       "sms_line": "NetGSM ile SMS",
       "netgsm_pbx": "NetGSM ile aramalar",
+      "verimor_pbx": "Verimor ile aramalar",
       "mailbox": "Kendi posta kutun (SMTP/IMAP)"
     },
     "via": "{{provider}} ile",
@@ -1829,6 +1831,15 @@
       "module": "Bağlandığı modül",
       "noModule": "Şimdilik hiçbiri",
       "submit": "Ekle"
+    },
+    "verimor": {
+      "title": "Hattın varsa",
+      "key": "API anahtarı",
+      "where": "Anahtarım nerede?",
+      "pick": "Hangi numaradan arayacaksın?",
+      "useNumber": "Bu numarayı kullan",
+      "noNumber": "Bu hesapta henüz telefon numarası yok. Numaran Verimor'da açılınca yeniden dene.",
+      "submit": "Bağla"
     }
   },
   "oauthCallback": {
@@ -3531,7 +3542,26 @@
           "number_missing": "Hattının telefon numarası girilmemiş.",
           "just_tested": "Az önce denedin. Yarım dakika sonra yeniden dene."
         }
-      }
+      },
+      "paidYearly": "{{price}}, yıllık ödenir",
+      "inboundTaken": "Verimor gelen aramaları şu an başka bir programa bildiriyor. Oradaki adresi sil, sonra Jeeta'yı bağla.",
+      "inboundTake": "Jeeta'yı bağla",
+      "apply": {
+        "title": "Numaran yoksa",
+        "papers": "Gerekenler",
+        "open": "Başvuruyu aç",
+        "done": "Başvurdum",
+        "waiting": "Başvurunu yaptın ({{when}}). Numaran açılınca buraya dön.",
+        "undo": "Henüz başvurmadım",
+        "made": "Başvurun"
+      },
+      "papers": {
+        "id_card": "Kimliğin",
+        "tax_certificate": "Vergi levhan",
+        "signature_circular": "İmza sirkülerin (şirketse)",
+        "e_devlet": "e-Devlet onayı"
+      },
+      "start": "Bununla kur"
     }
   },
   "materials": {

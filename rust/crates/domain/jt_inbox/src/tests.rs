@@ -169,7 +169,7 @@ fn a_whatsapp_user_id_is_its_own_shared_identity() {
 fn channel_for_every_messaging_kind() {
     for kind in KINDS
         .iter()
-        .filter(|kind| kind.group == KindGroup::Messaging || kind.key == "netgsm_pbx")
+        .filter(|kind| kind.group == KindGroup::Messaging || kind.key.ends_with("_pbx"))
     {
         let expected = match kind.key {
             "whatsapp_cloud" => Channel::WhatsApp,
@@ -180,14 +180,14 @@ fn channel_for_every_messaging_kind() {
             "sms_line" => Channel::Sms,
             "mailbox" => Channel::Email,
             "webchat" => Channel::Webchat,
-            "netgsm_pbx" => Channel::Phone,
+            "netgsm_pbx" | "verimor_pbx" => Channel::Phone,
             other => panic!("add an expected contact channel for {other}"),
         };
         assert_eq!(channel_for_kind(kind.key), Some(expected));
     }
     for kind in KINDS
         .iter()
-        .filter(|kind| kind.group != KindGroup::Messaging && kind.key != "netgsm_pbx")
+        .filter(|kind| kind.group != KindGroup::Messaging && !kind.key.ends_with("_pbx"))
     {
         assert_eq!(channel_for_kind(kind.key), None);
     }

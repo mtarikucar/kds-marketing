@@ -1215,6 +1215,7 @@
       "mailbox": "Mailbox",
       "webchat": "Web chat",
       "netgsm_pbx": "NetGSM PBX",
+      "verimor_pbx": "Verimor PBX",
       "voice_bridge": "Voice bridge",
       "own_phone": "My own phone",
       "discord": "Discord",
@@ -1784,6 +1785,7 @@
       "x_ads": "Promoted posts",
       "sms_line": "SMS through NetGSM",
       "netgsm_pbx": "Calls through NetGSM",
+      "verimor_pbx": "Calls through Verimor",
       "mailbox": "Your own mailbox (SMTP/IMAP)"
     },
     "via": "via {{provider}}",
@@ -1829,6 +1831,15 @@
       "module": "Attached to",
       "noModule": "None for now",
       "submit": "Add"
+    },
+    "verimor": {
+      "title": "If you have a line",
+      "key": "API key",
+      "where": "Where is my key?",
+      "pick": "Which number will you call from?",
+      "useNumber": "Use this number",
+      "noNumber": "This account has no phone number yet. Try again once your number opens at Verimor.",
+      "submit": "Connect"
     }
   },
   "oauthCallback": {
@@ -3531,7 +3542,26 @@
           "number_missing": "Your line's phone number is not set.",
           "just_tested": "You just tried. Try again in half a minute."
         }
-      }
+      },
+      "paidYearly": "{{price}}, paid yearly",
+      "inboundTaken": "Verimor is reporting incoming calls to another program. Remove the address there, then connect Jeeta.",
+      "inboundTake": "Connect Jeeta",
+      "apply": {
+        "title": "If you have no number",
+        "papers": "What you need",
+        "open": "Open the application",
+        "done": "I have applied",
+        "waiting": "You applied ({{when}}). Come back here when your number opens.",
+        "undo": "I have not applied yet",
+        "made": "Your application"
+      },
+      "papers": {
+        "id_card": "Your ID card",
+        "tax_certificate": "Your tax certificate",
+        "signature_circular": "Signature circular (for a company)",
+        "e_devlet": "e-Devlet approval"
+      },
+      "start": "Set up with this"
     }
   },
   "materials": {

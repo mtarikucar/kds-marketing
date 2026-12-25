@@ -46,6 +46,7 @@ const fn host(connector: &'static str, host: &'static str) -> AllowedHost {
 ///   the workspace's own, from its credential;
 /// - `telegram`: the Bot API and the download of a file a person sent to a bot
 ///   (`api.telegram.org`, both under it);
+/// - `verimor`: the cloud PBX's API (`api.bulutsantralim.com`);
 /// - `anthropic`: a Claude Code routine's API trigger, which wakes an agent (`api.anthropic.com`,
 ///   `jt_wake`).
 pub const FIXED_HOSTS: &[AllowedHost] = &[
@@ -75,6 +76,7 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("mail", "oauth2.googleapis.com"),
     host("mail", "login.microsoftonline.com"),
     host("telegram", "api.telegram.org"),
+    host("verimor", "api.bulutsantralim.com"),
     host("anthropic", "api.anthropic.com"),
     // The server's own error reports (`JEETA_SENTRY_DSN`), to Sentry's ingest hosts.
     host("sentry", "*.ingest.sentry.io"),
@@ -142,6 +144,7 @@ mod tests {
                 ("mail", "oauth2.googleapis.com"),
                 ("mail", "login.microsoftonline.com"),
                 ("telegram", "api.telegram.org"),
+                ("verimor", "api.bulutsantralim.com"),
                 ("anthropic", "api.anthropic.com"),
                 ("sentry", "*.ingest.sentry.io"),
                 ("sentry", "*.ingest.de.sentry.io"),

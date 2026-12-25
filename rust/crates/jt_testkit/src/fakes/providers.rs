@@ -676,6 +676,7 @@ pub struct ScriptedConnector {
     hangup: Script<Result<(), ConnectorError>>,
     transfer: Script<Result<(), ConnectorError>>,
     call_records: Script<Result<Vec<InboundEventDraft>, ConnectorError>>,
+    numbers: Script<Result<Vec<String>, ConnectorError>>,
     consent_add: Script<Result<SendReceipt, ConnectorError>>,
     consent_search: Script<Result<IysAnswer, ConnectorError>>,
     report: Script<Result<Vec<DeliveryStatus>, ConnectorError>>,
@@ -830,6 +831,7 @@ impl ScriptedConnector {
             hangup: Script::default(),
             transfer: Script::default(),
             call_records: Script::default(),
+            numbers: Script::default(),
             consent_add: Script::default(),
             consent_search: Script::default(),
             report: Script::default(),
@@ -1235,6 +1237,10 @@ impl ScriptedConnector {
 
     pub fn push_call_records(&self, result: Result<Vec<InboundEventDraft>, ConnectorError>) {
         self.call_records.push(result);
+    }
+
+    pub fn push_numbers(&self, result: Result<Vec<String>, ConnectorError>) {
+        self.numbers.push(result);
     }
 
     pub fn push_transfer(&self, result: Result<(), ConnectorError>) {
@@ -1980,6 +1986,10 @@ impl Telephony for ScriptedConnector {
         });
         self.next(&self.call_records, "call_records result")
     }
+
+    async fn numbers(&self, _cred: &Credential) -> Result<Vec<String>, ConnectorError> {
+        self.next(&self.numbers, "numbers result")
+    }
 }
 
 #[async_trait]
@@ -2562,9 +2572,12 @@ const AD_PLATFORMS: &[Provider] = &[
     Provider::Tiktok,
     Provider::X,
 ];
-/// The providers whose adapters send SMS, place calls, record consent and answer delivery-report
+/// The providers whose adapters send SMS, record consent and answer delivery-report
 /// and inbox polls (NetGSM).
 const NETGSM_ONLY: &[Provider] = &[Provider::Netgsm];
+
+/// The providers whose adapters place calls through a PBX.
+const PBXES: &[Provider] = &[Provider::Netgsm, Provider::Verimor];
 
 /// A registry over scripted adapters. It starts empty (every getter `None`, like
 /// `jt_app::std_impls::EmptyConnectorRegistry`); [`with_connector`](Self::with_connector) and
@@ -2721,7 +2734,7 @@ impl ConnectorRegistry for ScriptedRegistry {
     }
 
     fn telephony(&self, provider: Provider) -> Option<Arc<dyn Telephony>> {
-        self.offered(provider, NETGSM_ONLY)
+        self.offered(provider, PBXES)
             .map(|c| c as Arc<dyn Telephony>)
     }
 

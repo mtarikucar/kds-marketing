@@ -13,6 +13,7 @@ export const PROVIDER_KINDS: Record<Provider, readonly KindKey[]> = {
   linkedin: ['linkedin_member', 'linkedin_page', 'linkedin_ads'],
   google: ['google_ads'],
   telegram: ['telegram'],
+  verimor: ['verimor_pbx'],
 };
 
 /**
@@ -42,6 +43,7 @@ export const PROVIDER_NAMES: Record<Provider, string> = {
   linkedin: 'LinkedIn',
   google: 'Google',
   telegram: 'Telegram',
+  verimor: 'Verimor',
 };
 
 /** The provider that serves `kind`, or `null` for a kind none serves yet. */
@@ -56,6 +58,13 @@ export function providerOf(kind: string): Provider | null {
 export function connectsByOAuth(kind: string): boolean {
   const provider = providerOf(kind);
   return provider !== null && ['meta', 'x', 'tiktok', 'linkedin', 'google'].includes(provider);
+}
+
+/** The cloud PBX kinds a rep's calls go over (`jt_connector::PBX_KINDS`). */
+export const PBX_KINDS = ['netgsm_pbx', 'verimor_pbx'] as const satisfies readonly KindKey[];
+
+export function isPbx(kind: string): boolean {
+  return (PBX_KINDS as readonly string[]).includes(kind);
 }
 
 /** The credentials a NetGSM kind takes by hand, or `null` for any other kind. */

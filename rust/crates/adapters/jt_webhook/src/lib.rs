@@ -13,6 +13,7 @@
 //! | `POST /hooks/tiktok` | `200` once the event is stored or dropped; see **TikTok** below |
 //! | `POST /hooks/tiktok_dm` | `200` once the delivery is routed or dropped; see **TikTok direct messages** below |
 //! | `POST /hooks/telegram/{workspace_id}/{bot_id}` | `200` once the update is stored or dropped; see **Telegram** below |
+//! | `POST /hooks/verimor/{workspace_id}/{token}` | `200` once the event is stored or dropped; see **Verimor** below |
 //! | `GET`, `POST /u/{workspace_id}/{token}/{mac}` | a commercial email's one-click unsubscribe; see [`links`] |
 //! | `GET`, `HEAD /c/{workspace_id}/{token}/{link}/{mac}` | an outreach email's click redirect; see [`links`] |
 //!
@@ -113,6 +114,17 @@
 //! (`jt_telegram::update`, `webhook::receive_telegram`). A database failure is `503`: Telegram
 //! redelivers.
 //!
+//! **Verimor** (a workspace's cloud PBX; the connection writes the address there): the URL names
+//! the workspace and holds the token of the PBX's key (`jt_connector::verimor_hook_token`,
+//! computed from the sealed key, constant time; `webhook::verimor_hook_open`). An empty delivery,
+//! which Verimor tries every address with before it takes it, is `200` with nothing looked up or
+//! stored. A body over [`VERIMOR_BODY_LIMIT`] is `413`. A malformed address, a wrong token, a
+//! workspace that does not exist or is suspended and a line it does not hold connected are all a
+//! bare `404`. An event the inbox does not take (`jt_verimor::event`) is `200`, counted
+//! ([`counters`]`().dropped_verimor`). Any other is stored once, attached to the line it names. A
+//! database failure is `503`; the call's record, read every hour and while a rep's call is on,
+//! tells of what was not delivered.
+//!
 //! Replays store nothing new (Review Focus 2): events are unique per workspace, provider and
 //! provider id (TikTok's: the event's identity, `jt_tiktok::webhook`). No answer, log line or
 //! counter carries a body, an account id, a signature or a secret.
@@ -124,6 +136,7 @@ mod raw;
 mod telegram;
 mod tiktok;
 mod tiktok_dm;
+mod verimor;
 
 pub use tiktok_dm::TIKTOK_DM_REQUIRE_SIGNATURE;
 
@@ -135,6 +148,7 @@ use axum::routing::{get, post};
 use jt_app::usecases::Deps;
 use jt_app::usecases::webhook::{
     META_HOOK_PATH, NETGSM_HOOK_PATH, TELEGRAM_HOOK_PATH, TIKTOK_DM_HOOK_PATH, TIKTOK_HOOK_PATH,
+    VERIMOR_HOOK_PATH,
 };
 
 /// The largest Meta delivery read (WhatsApp Cloud API payloads reach 3 MB); a larger one is
@@ -146,6 +160,8 @@ pub const NETGSM_BODY_LIMIT: usize = 256 * 1024;
 pub const TIKTOK_BODY_LIMIT: usize = 64 * 1024;
 /// The largest Telegram update read (one message, a few kilobytes); a larger one is `413`.
 pub const TELEGRAM_BODY_LIMIT: usize = 256 * 1024;
+/// The largest Verimor event read (a form of some twenty fields); a larger one is `413`.
+pub const VERIMOR_BODY_LIMIT: usize = 64 * 1024;
 
 /// Meta events dropped because no workspace holds their account connected, or because the one
 /// that does is suspended.
@@ -182,6 +198,9 @@ static THROTTLED_TIKTOK_DM: AtomicU64 = AtomicU64::new(0);
 /// Telegram updates acknowledged and dropped: not a private message the inbox takes, or one the
 /// parser cannot read.
 static DROPPED_TELEGRAM: AtomicU64 = AtomicU64::new(0);
+/// Verimor events acknowledged and dropped: not a call the inbox takes, or one the parser cannot
+/// read.
+static DROPPED_VERIMOR: AtomicU64 = AtomicU64::new(0);
 
 /// What the gate has dropped since the process started (process metrics: they reset at every
 /// start and are never stored).
@@ -221,6 +240,9 @@ pub struct Counters {
     /// Telegram updates acknowledged and dropped (not a private message the inbox takes, or one
     /// the parser cannot read).
     pub dropped_telegram: u64,
+    /// Verimor events acknowledged and dropped (not a call the inbox takes, or one the parser
+    /// cannot read).
+    pub dropped_verimor: u64,
 }
 
 /// The counters now.
@@ -239,6 +261,7 @@ pub fn counters() -> Counters {
         dropped_tiktok_dm: DROPPED_TIKTOK_DM.load(Ordering::Relaxed),
         throttled_tiktok_dm: THROTTLED_TIKTOK_DM.load(Ordering::Relaxed),
         dropped_telegram: DROPPED_TELEGRAM.load(Ordering::Relaxed),
+        dropped_verimor: DROPPED_VERIMOR.load(Ordering::Relaxed),
     }
 }
 
@@ -262,6 +285,10 @@ pub fn router(state: WebhookState) -> Router {
         .route(
             &format!("{TELEGRAM_HOOK_PATH}/{{workspace_id}}/{{bot_id}}"),
             post(telegram::receive),
+        )
+        .route(
+            &format!("{VERIMOR_HOOK_PATH}/{{workspace_id}}/{{token}}"),
+            post(verimor::receive),
         )
         .route(
             links::UNSUBSCRIBE_ROUTE,

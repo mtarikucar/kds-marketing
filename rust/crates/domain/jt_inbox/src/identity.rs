@@ -87,7 +87,7 @@ pub const fn kinds_for_channel(channel: Channel) -> &'static [&'static str] {
         Channel::Sms => &["sms_line"],
         Channel::Email => &["mailbox"],
         Channel::Webchat => &["webchat"],
-        Channel::Phone => &["netgsm_pbx"],
+        Channel::Phone => &["netgsm_pbx", "verimor_pbx"],
         Channel::InstagramComment => &["instagram"],
         Channel::FacebookComment => &["facebook_page"],
     }
@@ -146,7 +146,7 @@ pub fn channel_for_kind(kind_key: &str) -> Option<Channel> {
         "sms_line" => Some(Channel::Sms),
         "mailbox" => Some(Channel::Email),
         "webchat" => Some(Channel::Webchat),
-        "netgsm_pbx" => Some(Channel::Phone),
+        "netgsm_pbx" | "verimor_pbx" => Some(Channel::Phone),
         _ => None,
     }
 }

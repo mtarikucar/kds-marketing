@@ -14,9 +14,12 @@ pub const OWN_PHONE: &str = "own_phone";
 /// The PBX of NetGSM.
 pub const NETGSM_PBX: &str = "netgsm_pbx";
 
+/// The cloud PBX of Verimor.
+pub const VERIMOR_PBX: &str = "verimor_pbx";
+
 /// The kinds a rep's call goes through, the preferred ones first: a provider's line, which
 /// records and takes calls that come in, before one's own phone.
-pub const REP_LINES: &[&str] = &[NETGSM_PBX, OWN_PHONE];
+pub const REP_LINES: &[&str] = &[NETGSM_PBX, VERIMOR_PBX, OWN_PHONE];
 
 /// What a line brings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +114,32 @@ pub const RECIPES: &[LineRecipe] = &[
         topup_url: Some("https://portal.netgsm.com.tr"),
         papers: &[],
         lines: None,
+    },
+    LineRecipe {
+        kind: VERIMOR_PBX,
+        brand: "Verimor Bulut Santral",
+        gives: &[
+            Gives::Outbound,
+            Gives::Inbound,
+            Gives::Recording,
+            Gives::BusinessNumber,
+        ],
+        price: Some(Price {
+            monthly_minor: 47_800,
+            vat_included: false,
+            paid_yearly: true,
+            as_of: "2026-12-25",
+        }),
+        apply_url: Some("https://oim.verimor.com.tr/abonelik-basvurusu"),
+        account_url: Some("https://oim.verimor.com.tr/switch/domain/edit"),
+        topup_url: None,
+        papers: &[
+            Paper::IdCard,
+            Paper::TaxCertificate,
+            Paper::SignatureCircular,
+            Paper::EDevlet,
+        ],
+        lines: Some(2),
     },
 ];
 

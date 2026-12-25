@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, Clock, Phone, PhoneForwarded, Plus, UserPlus, X } from 'lucide-react';
 import { isApiError } from '@/api/client';
+import { PBX_KINDS } from '@/lib/connectors';
 import {
   CALL_PURPOSES,
   REFUSAL_REASONS,
@@ -78,7 +79,7 @@ function refusalText(t: TFunction, err: unknown): string {
 }
 
 /** The capabilities a call goes over: a rep's PBX, an agent's voice bridge. */
-const LINE_KINDS = ['netgsm_pbx', 'voice_bridge'] as const;
+const LINE_KINDS = [...PBX_KINDS, 'voice_bridge'] as const;
 const blankQueue: CallQueue = { key: '', name: '', purpose: 'service', scenario: null, skill: null, priority: 0, max_attempts: 3, retry_minutes: 240, active: true };
 
 /** One queue's editor. */

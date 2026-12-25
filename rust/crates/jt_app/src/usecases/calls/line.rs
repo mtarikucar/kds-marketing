@@ -7,7 +7,7 @@
 
 use jt_calls::line::{
     LineRecipe, LineSetup, LineTest, NETGSM_PBX, OWN_PHONE, RECIPES, REP_LINES, SetupStage,
-    TEST_GAP_S, recipe,
+    TEST_GAP_S, VERIMOR_PBX, recipe,
 };
 use jt_capability::{
     Capability, CapabilityId, EffectiveStatus, Evidence, NewCapability, Policy, StoredStatus,
@@ -123,6 +123,7 @@ pub(crate) fn line_number(line: &Capability) -> Option<String> {
     };
     match line.kind_key.as_str() {
         NETGSM_PBX => number("trunk").or_else(|| number("pbxnum")),
+        VERIMOR_PBX => number("number"),
         _ => None,
     }
 }
@@ -183,8 +184,23 @@ fn balance(facts: &Value) -> (CheckState, Option<String>) {
     }
 }
 
-/// The checks of `line`: its account answers, it has something to call with, it has a number,
-/// and it tells Jeeta of the calls that come in (which stops nobody from calling out).
+/// Whether `line` tells Jeeta of the calls that come in: it was heard to; else what its
+/// connection says of the address its events go to, when the adapter writes it (`events_address`:
+/// `taken` when the business gave the PBX's only one to another system).
+fn inbound(line: &Capability, heard: bool) -> CheckState {
+    let public = &line.connector_public;
+    if heard {
+        CheckState::Ok
+    } else if public["events_address"] == "taken" {
+        CheckState::Missing
+    } else {
+        CheckState::Unknown
+    }
+}
+
+/// The checks of `line`: its account answers, it has something to call with (when the provider
+/// tells its balance), it has a number, and it tells Jeeta of the calls that come in (which stops
+/// nobody from calling out).
 fn checks(line: &Capability, heard: Option<OffsetDateTime>, now: OffsetDateTime) -> Vec<Check> {
     let public = &line.connector_public;
     let verified = effective_status(line, now) == EffectiveStatus::Verified;
@@ -206,11 +222,16 @@ fn checks(line: &Capability, heard: Option<OffsetDateTime>, now: OffsetDateTime)
     };
     let (money, left) = balance(&public["facts"]);
     let number = line_number(line);
-    vec![
-        Check::new("account", account, true).fix("open_connection", None),
-        Check::new("balance", money, true)
-            .value(left)
-            .fix("top_up", page.and_then(|r| r.topup_url)),
+    let mut checks = vec![Check::new("account", account, true).fix("open_connection", None)];
+    // A plan paid by the month tells no balance.
+    if line.kind_key == NETGSM_PBX {
+        checks.push(
+            Check::new("balance", money, true)
+                .value(left)
+                .fix("top_up", page.and_then(|r| r.topup_url)),
+        );
+    }
+    checks.extend([
         Check::new(
             "number",
             if number.is_some() {
@@ -222,17 +243,10 @@ fn checks(line: &Capability, heard: Option<OffsetDateTime>, now: OffsetDateTime)
         )
         .value(number.map(|n| spoken(&n)))
         .fix("open_connection", None),
-        Check::new(
-            "inbound",
-            if heard.is_some() {
-                CheckState::Ok
-            } else {
-                CheckState::Unknown
-            },
-            false,
-        )
-        .fix("inbound_address", page.and_then(|r| r.account_url)),
-    ]
+        Check::new("inbound", inbound(line, heard.is_some()), false)
+            .fix("inbound_address", page.and_then(|r| r.account_url)),
+    ]);
+    checks
 }
 
 /// A line's number as people write it: a Turkish one `0850 840 73 03`, another as it is.

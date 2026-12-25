@@ -7,7 +7,7 @@ import { Label, Switch, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { invalidateCapabilities } from './queries';
 
-/** The call policy a `netgsm_pbx` capability carries, read as its adapter reads it. */
+/** The call policy a cloud PBX capability carries, read as its adapter reads it. */
 export function pbxPolicyOf(capability: Capability): {
   recording_allowed: boolean;
   recording_announced: boolean;
@@ -20,7 +20,7 @@ export function pbxPolicyOf(capability: Capability): {
 }
 
 /**
- * The NetGSM PBX's call policy on its capability card: whether calls are recorded at the PBX (the
+ * A cloud PBX's call policy on its capability card: whether calls are recorded at the PBX (the
  * owner turns it on only with the KVKK recording announcement in place). Each change is saved at
  * once (`PUT /api/connectors/{id}/pbx-policy`). What rings first is what the caller typed: an
  * extension or their own phone.
