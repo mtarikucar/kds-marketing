@@ -27,6 +27,7 @@ pub mod enroll;
 pub mod enrollments;
 pub(crate) mod hooks;
 pub mod links;
+pub mod reach;
 pub mod report;
 pub mod settings;
 pub mod templates;
@@ -35,9 +36,9 @@ pub(crate) mod work;
 
 pub use audience::{BasisCounts, PreviewInput, PreviewOut, audience_preview};
 pub use campaigns::{
-    ApproveInput, CampaignListInput, CampaignListOut, CampaignOut, CampaignSaveInput,
-    ControlAction, ControlInput, LaunchInput, campaigns_approve, campaigns_control, campaigns_get,
-    campaigns_launch, campaigns_list, campaigns_save,
+    ApproveInput, CampaignListInput, CampaignListItem, CampaignListOut, CampaignOut,
+    CampaignSaveInput, ControlAction, ControlInput, LaunchInput, campaigns_approve,
+    campaigns_control, campaigns_get, campaigns_launch, campaigns_list, campaigns_save,
 };
 pub use dispatch::Dispatched;
 pub use enroll::{
@@ -46,6 +47,7 @@ pub use enroll::{
 pub use enrollments::{
     EnrollmentListInput, EnrollmentListOut, StopInput, enrollments_list, enrollments_stop,
 };
+pub use reach::Reach;
 pub use settings::{LegalAckInput, SettingsInput, SettingsOut, settings_get, settings_set};
 pub use templates::{
     TemplateListInput, TemplateListOut, TemplateOut, TemplateSaveInput, templates_archive,

@@ -84,7 +84,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "outreach.campaigns_list",
             description: "Read the campaigns, newest first: status (draft, awaiting_approval, \
                           scheduled, running, paused, completed, canceled), limit 1 to 200 (50), \
-                          before_at and before_id (the previous page's next). [risk: READ]",
+                          before_at and before_id (the previous page's next). nobody_reached: \
+                          completed with no email arrived; waiting_for iys_lookup_unavailable: \
+                          business recipients wait for an IYS connection. [risk: READ]",
             permissions: &[Permission::OutreachWork],
             schema: campaigns_list_schema,
             run: campaigns_list,
@@ -93,7 +95,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "outreach.campaigns_get",
             description: "Read a campaign (campaign_id): its definition, status, revision, \
                           approval and pause reason, whether a launch or resume now needs a \
-                          person's approval, and its active enrollments. [risk: READ]",
+                          person's approval, its active enrollments, nobody_reached (completed \
+                          with no email arrived) and waiting_for (iys_lookup_unavailable: \
+                          business recipients wait for an IYS connection). [risk: READ]",
             permissions: &[Permission::OutreachWork],
             schema: campaign_id_schema,
             run: campaigns_get,
@@ -124,7 +128,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           (person_gone, journey_closed, no_deliverable_email, suppressed, \
                           do_not_contact, no_basis, active_elsewhere, promotion_cap), basis \
                           {consent, business_recipient}, promotions_needed, \
-                          business_basis_in_force, truncated}. While the business-recipient \
+                          business_basis_in_force, iys_missing (business recipients cannot be \
+                          reached: the IYS lookup is required and not connected), truncated}. While the business-recipient \
                           basis is not in force, people without consent are no_basis. \
                           [risk: READ]",
             permissions: &[Permission::OutreachWork],
@@ -137,7 +142,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                 "Launch a draft campaign (campaign_id) at the expected_revision you read: \
                  needs the sender identity (sender_company, sender_address, \
                  privacy_notice_url in jeeta_outreach_settings_set, else FORBIDDEN \
-                 sender_identity_missing). When the outreach settings or the mailbox require \
+                 sender_identity_missing). FORBIDDEN iys_lookup_unavailable when the whole \
+                 reachable audience is business recipients and the required IYS lookup has no \
+                 connection. When the outreach settings or the mailbox require \
                  approval, the campaign waits in awaiting_approval for a person with \
                  outreach.manage (a person with outreach.manage launching approves it); else it \
                  is scheduled (a future start_at) or running, its audience enrolled and its \

@@ -2603,6 +2603,17 @@ export interface CampaignRow {
   completed_at: Rfc3339 | null;
 }
 
+/** `jt_app::usecases::outreach::Reach`: how a campaign stands beyond its status. */
+export interface CampaignReach {
+  /** Completed, and no email of it arrived. */
+  nobody_reached: boolean;
+  /** What its enrollments wait for: an İYS connection, or nothing. */
+  waiting_for: 'iys_lookup_unavailable' | null;
+}
+
+/** `jt_app::usecases::outreach::CampaignListItem`. */
+export type CampaignListItem = CampaignRow & CampaignReach;
+
 /** `jt_app::usecases::outreach::EnrollOut`. */
 export interface EnrollOut {
   campaign_id: Uuid | null;
@@ -2616,7 +2627,7 @@ export interface EnrollOut {
 }
 
 /** `jt_app::usecases::outreach::CampaignOut`. */
-export interface CampaignOut {
+export interface CampaignOut extends CampaignReach {
   campaign: CampaignRow;
   approval_required: boolean;
   active_enrollments: number;
@@ -2626,7 +2637,7 @@ export interface CampaignOut {
 
 /** `jt_app::usecases::outreach::CampaignListOut`. */
 export interface CampaignListOut {
-  items: CampaignRow[];
+  items: CampaignListItem[];
   next: { before_at: string; before_id: Uuid } | null;
 }
 
@@ -2661,6 +2672,8 @@ export interface PreviewOut {
   basis: { consent: number; business_recipient: number };
   promotions_needed: number;
   business_basis_in_force: boolean;
+  /** Business recipients cannot be reached yet: the İYS lookup is required and not connected. */
+  iys_missing: boolean;
   truncated: boolean;
 }
 

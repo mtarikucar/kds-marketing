@@ -12,7 +12,8 @@
 //! - **Per enrollment**, each authoritative (D16): the person gone or the journey closed stops;
 //!   the frequency cap and the domain pacing postpone; a business-basis send to an address not
 //!   looked up in the last 30 days waits for an İYS lookup (at most [`IYS_LOOKUPS_PER_RUN`] a run,
-//!   before any transaction; a `RET` is recorded as a withdrawal); the step is rendered (a missing
+//!   before any transaction; a `RET` is recorded as a withdrawal; with no İYS connection it waits
+//!   until there is one); the step is rendered (a missing
 //!   `custom.*` value waits up to [`PERSONALIZATION_WAIT`], any other missing value stops); then
 //!   one transaction under the inbox lock re-runs the outreach fence (F3, F7, F9), queues the
 //!   email through `replies::enqueue_in` (`Target::PersonVia`, `Purpose::Outreach`: the inbox
@@ -45,6 +46,7 @@ use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
 
 use super::audience::{Basis, Verdict, person_keys, person_verdict};
+use super::reach::reach_of;
 use super::{outreach_policy, record};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -62,7 +64,7 @@ pub const IYS_CACHE: Duration = Duration::days(30);
 /// How long a step waits for a missing `custom.*` value before it stops
 /// (`missing_variable:custom.<key>`).
 pub const PERSONALIZATION_WAIT: Duration = Duration::hours(72);
-/// How long a send waiting for something (a personalization, an İYS answer) is put off.
+/// How long a send waiting for something (a personalization, an İYS connection) is put off.
 const RETRY_LATER: Duration = Duration::hours(1);
 /// How long a send whose İYS lookup failed is put off.
 const IYS_RETRY: Duration = Duration::minutes(15);
@@ -264,13 +266,17 @@ async fn settle(
         row.completed_at = Some(ctx.now);
         row.updated_at = ctx.now;
         if r.outreach_campaigns().update(&row, expected).await? {
+            let nobody_reached = reach_of(deps, ctx, r.as_mut(), std::slice::from_ref(&row))
+                .await?
+                .pop()
+                .is_some_and(|reach| reach.nobody_reached);
             record(
                 r.as_mut(),
                 ctx,
                 "outreach.campaign_completed",
                 "outreach_campaign",
                 id,
-                json!({ "campaign_id": id }),
+                json!({ "campaign_id": id, "nobody_reached": nobody_reached }),
             )
             .await?;
             r.commit().await?;
@@ -536,7 +542,7 @@ enum Iys {
 /// up in İYS unless an İYS answer of the last 30 days is recorded or an outreach email reached
 /// the person in that time (a lookup preceded it). The lookup runs outside any transaction; `RET`
 /// is recorded as a withdrawal (the fence then refuses), `ONAY` as an explicit consent, `YOK`
-/// leaves nothing. No İYS capability: `iys_lookup_unavailable`.
+/// leaves nothing. No İYS connection: the send waits for one (`reach::Reach::waiting_for`).
 async fn iys(
     deps: &Deps,
     ctx: &Ctx,
@@ -572,17 +578,11 @@ async fn iys(
         }
         match crate::usecases::jobs::iys_credential(deps, r.as_mut(), ctx.workspace_id).await? {
             Some(cred) => cred,
-            None => {
-                return Ok(Iys::Stop(StopReason::Refused(
-                    "iys_lookup_unavailable".into(),
-                )));
-            }
+            None => return Ok(Iys::Wait(ctx.now + RETRY_LATER)),
         }
     };
     let Some(sync) = deps.connectors.consent(jt_connector::Provider::Netgsm) else {
-        return Ok(Iys::Stop(StopReason::Refused(
-            "iys_lookup_unavailable".into(),
-        )));
+        return Ok(Iys::Wait(ctx.now + RETRY_LATER));
     };
     *budget_left -= 1;
     out.iys_lookups += 1;

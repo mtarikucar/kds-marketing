@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Kampanya kimseye ulaşmadıysa artık görüyorsun",
+    "body": "Hiç e-posta gitmeyen kampanya \"Tamamlandı\" yerine \"Kimseye ulaşmadı\" diye görünür. İşletmelere yazmak için gereken İYS bağlantısı yoksa kampanya başlamadan önce uyarır ve seni bağlantıya götürür."
+  },
+  "en": {
+    "title": "You now see when a campaign reached nobody",
+    "body": "A campaign that sent no email shows \"Reached nobody\" instead of \"Completed\". If the İYS connection needed to write to businesses is missing, you are warned before the campaign starts and taken to the connection."
+  }
+}

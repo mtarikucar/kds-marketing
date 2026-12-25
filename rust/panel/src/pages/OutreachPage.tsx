@@ -4,7 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { listCampaigns } from '@/api/outreach';
-import { CAMPAIGN_STATUSES, type CampaignRow, type CampaignStatus } from '@/api/types';
+import { CAMPAIGN_STATUSES, type CampaignListItem, type CampaignStatus } from '@/api/types';
 import { QueryState } from '@/components/QueryState';
 import { Button, DataTable, EmptyState, PageHeader } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
@@ -23,7 +23,7 @@ export function OutreachPage() {
     queryKey: [...key, 'outreach', 'campaigns', status || 'all'],
     queryFn: () => listCampaigns({ status: status || undefined }),
   });
-  const columns = useMemo<ColumnDef<CampaignRow, unknown>[]>(
+  const columns = useMemo<ColumnDef<CampaignListItem, unknown>[]>(
     () => [
       {
         id: 'name',
@@ -41,7 +41,7 @@ export function OutreachPage() {
         accessorFn: (c) => c.status,
         cell: ({ row }) => (
           <span className="flex flex-wrap items-center gap-1">
-            <CampaignStatusBadge status={row.original.status} />
+            <CampaignStatusBadge status={row.original.status} reach={row.original} />
             {row.original.pause_reason && (
               <span className="text-caption text-muted-foreground">{t(`leads.pauseReasons.${row.original.pause_reason}`)}</span>
             )}

@@ -71,6 +71,7 @@ describe('OutreachCampaign', () => {
           basis: { consent: 4, business_recipient: 8 },
           promotions_needed: 5,
           business_basis_in_force: true,
+          iys_missing: false,
           truncated: false,
         },
       }),
@@ -176,6 +177,29 @@ describe('OutreachCampaign', () => {
     expect(within(first).getByText(tr.leads.basis.business_recipient)).toBeInTheDocument();
   });
 
+  it('a_launch_that_needs_iys_is_blocked_with_the_way_to_connect_it', async () => {
+    const preview = {
+      eligible: 30,
+      by_skip_reason: {},
+      basis: { consent: 0, business_recipient: 30 },
+      promotions_needed: 0,
+      business_basis_in_force: true,
+      iys_missing: true,
+      truncated: false,
+    };
+    mockFetch(
+      answers({
+        [`GET /api/outreach/campaigns/${CAMPAIGN_ID}`]: campaignOut(),
+        'POST /api/outreach/audience-preview': preview,
+      }),
+    );
+    renderAt(`/outreach/${CAMPAIGN_ID}`);
+    const blocked = within(await screen.findByRole('list', { name: tr.leads.campaign.blockedTitle }, LOADED));
+    expect(blocked.getByText(tr.leads.outreach.blocked.iys, { exact: false })).toBeInTheDocument();
+    expect(blocked.getByRole('link', { name: tr.leads.outreach.connectIys })).toHaveAttribute('href', '/capabilities');
+    expect(screen.getByRole('button', { name: tr.leads.campaign.launch })).toBeDisabled();
+  });
+
   it('a_new_campaign_is_saved_with_its_steps_and_one_request_key', async () => {
     const user = userEvent.setup();
     const calls = mockFetch(
@@ -186,6 +210,7 @@ describe('OutreachCampaign', () => {
           basis: { consent: 0, business_recipient: 0 },
           promotions_needed: 0,
           business_basis_in_force: false,
+          iys_missing: false,
           truncated: false,
         },
         'POST /api/outreach/campaigns': delayed(300, campaignOut()),

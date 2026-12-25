@@ -475,7 +475,7 @@ async fn a_workspace_awaiting_payment_lists_only_what_it_can_act_on() {
         },
         WorkKind::CampaignBlocked {
             campaign_id: jt_outreach::CampaignId::new_v7(),
-            reason: jt_outreach::PauseReason::BounceRate,
+            reason: jt_outreach::PauseReason::BounceRate.key(),
         },
         WorkKind::CampaignApproval {
             campaign_id: jt_outreach::CampaignId::new_v7(),

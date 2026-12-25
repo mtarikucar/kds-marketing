@@ -57,7 +57,7 @@
 //!   only for a caller holding `inbox.manage` (spec §3.9: no journey is silently ownerless);
 //! - `PersonalizationDue` (2): a campaign's enrollments due within a day whose next step misses
 //!   a `custom.*` value, `CampaignBlocked` (2): a campaign paused for its bounces, complaints,
-//!   mailbox or the knowledge gate, `CampaignApproval` (2): a campaign waiting for approval (a person with
+//!   mailbox or the knowledge gate, or waiting for an İYS connection, `CampaignApproval` (2): a campaign waiting for approval (a person with
 //!   `outreach.manage` only), and `PromotedNotContacted` (3): promoted prospects nobody wrote to
 //!   in two days, for a caller holding `outreach.work` (leads spec §3.17, D69;
 //!   `usecases::outreach::work`).
@@ -400,10 +400,11 @@ pub enum WorkKind {
         count: u32,
     },
     /// A campaign was paused for `reason` (its bounces, its complaints, its mailbox, the
-    /// strategy), not by hand.
+    /// strategy), not by hand, or its enrollments wait for an İYS connection
+    /// (`iys_lookup_unavailable`).
     CampaignBlocked {
         campaign_id: jt_outreach::CampaignId,
-        reason: jt_outreach::PauseReason,
+        reason: &'static str,
     },
     /// A campaign's `revision` waits for a person's approval.
     CampaignApproval {
@@ -719,7 +720,7 @@ async fn pending_as_seen(
     let outreach = if ctx.permissions.contains(&Permission::OutreachWork)
         && status_exemption("outreach.enroll").allows(status)
     {
-        Some(super::outreach::work::pending_in(repos.as_mut(), ctx).await?)
+        Some(super::outreach::work::pending_in(deps, repos.as_mut(), ctx).await?)
     } else {
         None
     };
@@ -1300,11 +1301,16 @@ async fn pending_as_seen(
                     reason,
                 },
                 priority: 2,
-                hint: "The campaign was paused for its bounces, complaints or mailbox: \
-                       read jeeta_outreach_report and the campaign, fix the cause (the audience, \
-                       the mailbox), then resume or cancel it with \
-                       jeeta_outreach_campaigns_control."
-                    .into(),
+                hint: if reason == super::outreach::reach::IYS_LOOKUP_UNAVAILABLE {
+                    "The campaign's business recipients wait: the İYS lookup is required and no \
+                     İYS connection is set up. A person connects İYS on the workspace's SMS \
+                     line; the campaign then goes on by itself."
+                } else {
+                    "The campaign was paused for its bounces, complaints or mailbox: read \
+                     jeeta_outreach_report and the campaign, fix the cause (the audience, the \
+                     mailbox), then resume or cancel it with jeeta_outreach_campaigns_control."
+                }
+                .into(),
             }
         }));
         items.extend(

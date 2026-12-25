@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { getOutreachSettings } from '@/api/outreach';
-import type { CampaignStatus, OutreachSettingsOut } from '@/api/types';
+import type { CampaignReach, CampaignStatus, OutreachSettingsOut } from '@/api/types';
 import { Badge, Callout } from '@/components/ui';
 import { useLeadsKey } from './LeadsShared';
 
@@ -58,9 +58,25 @@ const TONE: Record<CampaignStatus, 'neutral' | 'warning' | 'info' | 'success' | 
   canceled: 'neutral',
 };
 
-export function CampaignStatusBadge({ status }: { status: CampaignStatus }) {
+/** The campaign's status, or what it hides: completed with nobody reached, or waiting for İYS. */
+export function CampaignStatusBadge({ status, reach }: { status: CampaignStatus; reach: CampaignReach }) {
   const { t } = useTranslation();
+  if (reach.nobody_reached) return <Badge tone="danger">{t('leads.campaignStatus.nobodyReached')}</Badge>;
+  if (reach.waiting_for) return <Badge tone="warning">{t('leads.campaignStatus.waitingIys')}</Badge>;
   return <Badge tone={TONE[status]}>{t(`leads.campaignStatus.${status}`)}</Badge>;
+}
+
+/** That İYS has to be connected, with the way there. */
+export function IysMissing({ text }: { text: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {text}{' '}
+      <Link className="text-primary underline" to="/capabilities">
+        {t('leads.outreach.connectIys')}
+      </Link>
+    </>
+  );
 }
 
 const STOP_REASONS = [
@@ -93,6 +109,7 @@ const SKIP_REASONS = [
 
 /** A stop reason key (`replied`, `refused:<key>`, `missing_variable:<name>`) in the panel's words. */
 export function stopText(t: TFunction, key: string): string {
+  if (key === 'refused:iys_lookup_unavailable') return t('leads.stop.iysMissing');
   if (key.startsWith('refused:')) return t('leads.stop.refused', { reason: key.slice('refused:'.length) });
   if (key.startsWith('missing_variable:')) return t('leads.stop.missingVariable', { name: key.slice('missing_variable:'.length) });
   return (STOP_REASONS as readonly string[]).includes(key)

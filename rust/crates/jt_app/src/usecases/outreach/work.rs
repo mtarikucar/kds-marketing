@@ -5,7 +5,9 @@
 //!   enrollments due within 24 hours whose next step uses a `custom.*` variable without a
 //!   fallback that their personalization lacks (cleared by `outreach.personalize`);
 //! - `campaign_blocked {campaign_id, reason}`: a campaign paused for its bounces, its complaints,
-//!   its mailbox or the strategy, not by hand (cleared by `outreach.campaigns_control`);
+//!   its mailbox or the strategy, not by hand (cleared by `outreach.campaigns_control`), or a
+//!   started one whose enrollments wait for an İYS connection (`iys_lookup_unavailable`, cleared
+//!   by connecting it);
 //! - `campaign_approval {campaign_id, revision}`: a campaign waiting for approval, for a person
 //!   with `outreach.manage` only (cleared by `outreach.campaigns_approve`);
 //! - `promoted_not_contacted {count}`: prospects promoted two to thirty days ago whose journey is
@@ -30,6 +32,7 @@ use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::outreach::{CampaignRow, EnrollmentQuery, EnrollmentRow, MAX_OUTREACH_PAGE};
 use crate::ports::prospects::ProspectQuery;
+use crate::usecases::Deps;
 
 /// How soon a step's send makes a missing personalization due.
 pub const PERSONALIZATION_HORIZON: Duration = Duration::hours(24);
@@ -49,7 +52,7 @@ const EVENTS_READ: u32 = 200;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct OutreachPending {
     pub personalization_due: Vec<(CampaignId, u32)>,
-    pub blocked: Vec<(CampaignId, PauseReason)>,
+    pub blocked: Vec<(CampaignId, &'static str)>,
     pub approvals: Vec<(CampaignId, u32)>,
     pub promoted_not_contacted: u32,
 }
@@ -188,19 +191,24 @@ async fn promoted_not_contacted(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<u3
 
 /// Outreach's pending work for `ctx` (see the module docs), read in `r`.
 pub(crate) async fn pending_in(
+    deps: &Deps,
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
 ) -> Result<OutreachPending, AppError> {
     let mut out = OutreachPending::default();
     for status in [CampaignStatus::Running, CampaignStatus::Scheduled] {
-        for c in r
+        let campaigns = r
             .outreach_campaigns()
             .by_status(status, CAMPAIGNS_READ)
-            .await?
-        {
-            let due = personalization_due(r, ctx, &c).await?;
+            .await?;
+        let reach = super::reach::reach_of(deps, ctx, r, &campaigns).await?;
+        for (c, reach) in campaigns.iter().zip(reach) {
+            let due = personalization_due(r, ctx, c).await?;
             if due > 0 {
                 out.personalization_due.push((c.id, due));
+            }
+            if let Some(reason) = reach.waiting_for {
+                out.blocked.push((c.id, reason));
             }
         }
     }
@@ -210,7 +218,7 @@ pub(crate) async fn pending_in(
         .await?
     {
         if let Some(reason) = c.pause_reason.filter(|r| *r != PauseReason::Manual) {
-            out.blocked.push((c.id, reason));
+            out.blocked.push((c.id, reason.key()));
         }
     }
     if matches!(ctx.actor, Actor::Human { .. })
