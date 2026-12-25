@@ -542,7 +542,10 @@ pub(crate) async fn named_sources(
 
 /// Gives Jeeta's own posts among `rows` what a person knows them by: the first line of their
 /// caption, their page and their day.
-async fn named_posts(repos: &mut dyn TenantRepos, rows: &mut [SourceRow]) -> Result<(), AppError> {
+pub async fn named_posts(
+    repos: &mut dyn TenantRepos,
+    rows: &mut [SourceRow],
+) -> Result<(), AppError> {
     let mut posts = Vec::new();
     for (i, r) in rows.iter().enumerate() {
         let Some(id) = r
@@ -559,19 +562,14 @@ async fn named_posts(repos: &mut dyn TenantRepos, rows: &mut [SourceRow]) -> Res
     if posts.is_empty() {
         return Ok(());
     }
+    // The words that went out, not the slot's own: a slot moves on to a new revision when it is
+    // published, and that one has no piece.
     let ids: Vec<_> = posts.iter().map(|(_, p)| p.slot_id).collect();
-    let slots: Vec<_> = repos
-        .studio()
-        .get_slots(&ids)
-        .await?
-        .iter()
-        .map(|s| (s.id, s.revision))
-        .collect();
-    let pieces = repos.studio().get_pieces(&slots).await?;
+    let (attempts, _) = repos.studio().slots_evidence(&ids).await?;
     for (i, p) in posts {
         let row = &mut rows[i];
-        if let Some(piece) = pieces.iter().find(|(_, x)| x.id == p.piece_id) {
-            let line = super::content::posts::first_line(&piece.1.text);
+        if let Some(a) = attempts.iter().find(|a| a.piece().id == p.piece_id) {
+            let line = super::content::posts::first_line(&a.piece().text);
             if !line.is_empty() {
                 row.label = line;
             }

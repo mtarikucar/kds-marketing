@@ -1560,11 +1560,12 @@ fn post_row(
             package_revision: p.packages.last().map(|k| k.revision),
         });
     }
-    // The caption that goes out: the slot's piece, else the version's.
+    // The caption that goes out: the slot's piece, else the one that went out, else the version's.
     let text = f
         .pieces
         .get(&slot_id)
         .map(|x| x.text.clone())
+        .or_else(|| f.reads.sent_text(slot_id).map(str::to_owned))
         .or_else(|| version.map(caption))
         .unwrap_or_default();
     let format = post.map(|p| p.format).or(version.map(|v| v.format));
@@ -2562,6 +2563,7 @@ async fn gone_row(
                     .get_piece(s.id, s.revision)
                     .await?
                     .map(|x| x.text)
+                    .or_else(|| reads.sent_text(slot).map(str::to_owned))
                     .or_else(|| version.as_ref().map(caption))
                     .unwrap_or_default(),
                 None => String::new(),

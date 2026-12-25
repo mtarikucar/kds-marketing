@@ -14,7 +14,7 @@
 //!
 //! An idea may be planned ([`plan`]): the day it goes out, what has to be shot for it, the
 //! materials it is made from. What has to be shot is asked of the owner in the çekim listesi
-//! ([`sync_shoot`]); a file uploaded for it becomes the idea's material ([`material_arrived`]).
+//! (`sync_shoot`); a file uploaded for it becomes the idea's material (`material_arrived`).
 //! [`jt_studio::IDEA_PREP_DAYS`] days before its day the planner opens the production of an idea
 //! that has what it needs (`planner`).
 //!

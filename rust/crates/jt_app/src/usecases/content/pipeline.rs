@@ -470,6 +470,16 @@ pub struct PostReads {
 }
 
 impl PostReads {
+    /// The text the post `slot` went out with. Its own piece is no longer found by then: a slot
+    /// moves on to a new revision when it is published, and again when it is measured.
+    pub fn sent_text(&self, slot: SlotId) -> Option<&str> {
+        let sent = self.publications.get(&slot)?.piece_id;
+        self.attempts
+            .get(&slot)?
+            .iter()
+            .find(|a| a.piece().id == sent)
+            .map(|a| a.piece().text.as_str())
+    }
     /// Reads what [`PostReads::facts`] needs of the planned posts `slots`.
     pub async fn load(r: &mut dyn TenantRepos, slots: &[SlotId]) -> Result<Self, AppError> {
         let mut ids = slots.to_vec();
