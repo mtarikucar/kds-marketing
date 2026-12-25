@@ -227,9 +227,8 @@ fn balance(facts: &Value) -> (CheckState, Option<String>) {
         all.iter().find_map(|p| {
             let left = p["remaining"].as_str()?;
             let name = p["name"].as_str().unwrap_or_default().trim();
-            (talk_time(name) && amount(left)? > 0.0).then(|| {
-                format!("{} {name}", left.trim()).trim().to_owned()
-            })
+            (talk_time(name) && amount(left)? > 0.0)
+                .then(|| format!("{} {name}", left.trim()).trim().to_owned())
         })
     });
     match (package, credit) {
