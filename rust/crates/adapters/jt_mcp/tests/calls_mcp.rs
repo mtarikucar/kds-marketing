@@ -91,7 +91,15 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
         ),
         (
             "jeeta_calls_line_get",
+            &[Permission::CallsWork][..],
+            Risk::Read,
+        ),
+        (
             "jeeta_calls_line_setup",
+            &[Permission::CallsWork, Permission::CapabilitiesManage][..],
+            Risk::Write,
+        ),
+        (
             "jeeta_calls_board",
             &[Permission::CallsWork][..],
             Risk::Read,

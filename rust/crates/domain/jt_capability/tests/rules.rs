@@ -132,7 +132,7 @@ fn every_kind_key_is_unique_and_parses() {
         .collect();
     let actual: Vec<(KindGroup, &str)> = KINDS.iter().map(|k| (k.group, k.key)).collect();
     assert_eq!(actual, expected);
-    assert_eq!(KINDS.len(), 56);
+    assert_eq!(KINDS.len(), 57);
 
     let keys: BTreeSet<&str> = KINDS.iter().map(|k| k.key).collect();
     assert_eq!(keys.len(), KINDS.len(), "kind keys must be unique");
@@ -224,7 +224,7 @@ fn default_reach_per_group() {
             }
         };
         assert_eq!(g.default_reach(), expected, "{}", g.key());
-        // The voice bridge is the one kind reached otherwise than its group: like a device (a
+        // The voice bridge and one's own phone are reached otherwise than their group: like a device (a
         // phone, with a heartbeat too, is a device already).
         for k in kinds_in_group(*g).filter(|k| !["voice_bridge", "own_phone"].contains(&k.key)) {
             assert_eq!(k.default_reach(), expected, "{}", k.key);
@@ -234,7 +234,7 @@ fn default_reach_per_group() {
     assert_eq!(kind("own_phone").default_reach(), Reach::Device);
     let count = |r: Reach| KINDS.iter().filter(|k| k.default_reach() == r).count();
     assert_eq!(count(Reach::Connector), 31);
-    assert_eq!(count(Reach::Device), 10);
+    assert_eq!(count(Reach::Device), 11);
     assert_eq!(count(Reach::Agent), 15);
 
     // A new capability takes its kind's reach, starts declared and unverified.
