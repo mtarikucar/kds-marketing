@@ -42,7 +42,7 @@ use crate::ports::production_projects::ProductionProject;
 /// The most ideas a list answers.
 pub const MAX_IDEAS_PAGE: usize = 200;
 
-const READ: &[Permission] = &[
+pub(crate) const READ: &[Permission] = &[
     Permission::ContentWork,
     Permission::ContentManage,
     Permission::SocialWork,

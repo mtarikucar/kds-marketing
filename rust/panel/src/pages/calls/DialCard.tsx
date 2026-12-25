@@ -13,7 +13,7 @@ export function DialCard({ number }: { number: string }) {
   return (
     <div className="flex flex-col items-center gap-5 text-center">
       <div className="flex flex-col items-center gap-3 [@media(pointer:coarse)]:hidden">
-        <QrCode value={href} label={t('calls.dial.qr')} className="h-48 w-48 rounded-2xl border border-border" />
+        <QrCode value={href} label={t('calls.dial.qr')} className="h-48 w-48 rounded-lg border border-border" />
         <p className="text-sm text-muted-foreground">{t('calls.dial.scan')}</p>
       </div>
       <Button asChild size="lg" className="w-full max-w-xs">

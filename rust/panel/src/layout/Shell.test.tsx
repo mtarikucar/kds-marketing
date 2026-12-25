@@ -75,7 +75,7 @@ describe('Shell', () => {
       'GET /api/workspace': workspace,
     });
     renderAt('/');
-    // Not a dead end: the page says to choose, and the header offers the choice.
+    // Not a dead end: the page says to choose, and offers the choice under it.
     expect(await screen.findByText(tr.shell.chooseWorkspace)).toBeInTheDocument();
     const switcher = screen.getByRole('combobox', { name: tr.shell.switchWorkspace });
     await user.click(switcher);
@@ -190,7 +190,7 @@ it('orders core, installed modules including inbox, then management without remo
   await within(nav).findByRole('link', { name: tr.nav.inbox });
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls', '/?add=module',
+    '/', '/knowledge', '/?add=module', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls',
     '/budget', '/users', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();
@@ -231,7 +231,8 @@ it('narrows the side menu to its icons and keeps the choice', async () => {
   const user = userEvent.setup();
   const sidebar = await screen.findByTestId('sidebar');
   expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-  await user.click(screen.getByRole('button', { name: tr.nav.collapse }));
+  await user.click(screen.getByRole('button', { name: tr.shell.account }));
+  await user.click(await screen.findByRole('menuitem', { name: tr.nav.collapse }));
   expect(sidebar).toHaveAttribute('data-collapsed', 'true');
   // Icons only, each still named for a screen reader and as a tooltip.
   const home = within(sidebar).getByRole('link', { name: tr.nav.flow });
@@ -240,7 +241,8 @@ it('narrows the side menu to its icons and keeps the choice', async () => {
   mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
   renderAt('/');
   expect(await screen.findByTestId('sidebar')).toHaveAttribute('data-collapsed', 'true');
-  await user.click(screen.getByRole('button', { name: tr.nav.expand }));
+  await user.click(screen.getByRole('button', { name: tr.shell.account }));
+  await user.click(await screen.findByRole('menuitem', { name: tr.nav.expand }));
   expect(screen.getByTestId('sidebar')).toHaveAttribute('data-collapsed', 'false');
   window.localStorage.removeItem('jeeta.sidebar');
 });

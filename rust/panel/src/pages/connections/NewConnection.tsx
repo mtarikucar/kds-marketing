@@ -117,7 +117,7 @@ export function KindPicker({ connected, onChoose, onOpen, kinds, compact = false
                   aria-describedby={status}
                   onClick={() => attention ? onOpen(attention.out.capability.id) : onChoose(kind)}
                   className={cn(
-                    'group flex min-h-[5.25rem] items-center gap-3 rounded-2xl border bg-surface p-3.5 text-start transition',
+                    'group flex min-h-[5.25rem] items-center gap-3 rounded-lg border bg-surface p-3.5 text-start transition',
                     'hover:-translate-y-px hover:border-foreground/20 hover:shadow-md motion-reduce:transform-none',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     standing === 'connected' ? 'border-success/40' : standing === 'attention' ? 'border-warning/60' : 'border-border',
@@ -171,7 +171,7 @@ function OwnSourceTile({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   return (
     <button type="button" onClick={onClick}
-      className="flex w-full min-h-14 items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface p-3 text-start transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className="flex w-full min-h-14 items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface p-3 text-start transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-foreground text-background"><Server className="h-4 w-4" aria-hidden="true" /></span>
       <span className="flex min-w-0 flex-col"><span className="text-sm font-semibold">{t('connect.own.title')}</span>
         <span className="truncate text-caption text-muted-foreground">{t('connect.own.hint')}</span></span>

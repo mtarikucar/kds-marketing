@@ -375,13 +375,13 @@ export function TourProvider({ person, children }: { person: string; children: R
   );
 }
 
-/** The quiet entry point in the header: replays the current page's tour (only where it is open). */
-export function TourButton() {
+/** The quiet entry point beside the account: replays the current page's tour (only where it is open). */
+export function TourButton({ onOpen, className }: { onOpen?: () => void; className?: string }) {
   const { t } = useTranslation();
   const api = useContext(TourContext);
   if (!api?.available) return null;
   return (
-    <IconButton aria-label={t('tour.replay')} title={t('tour.replay')} onClick={api.replay}>
+    <IconButton aria-label={t('tour.replay')} title={t('tour.replay')} className={className} onClick={() => { onOpen?.(); api.replay(); }}>
       <HelpCircle className="h-4 w-4" />
     </IconButton>
   );

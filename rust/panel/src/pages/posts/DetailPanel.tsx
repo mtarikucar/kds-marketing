@@ -32,7 +32,7 @@ function RunNow() {
 export function PanelSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-hidden="true">
-      <Skeleton className="aspect-[4/3] w-full rounded-xl" />
+      <Skeleton className="aspect-[4/3] w-full rounded-lg" />
       <div className="space-y-2"><Skeleton className="h-4 w-4/5" /><Skeleton className="h-3 w-1/2" /></div>
       <Skeleton className="h-16 w-full" />
     </div>
@@ -116,7 +116,7 @@ function VersionBlock({ view, current, brake, onResumeAll, onAccounts, onTiktok,
     </>
   );
   return (
-    <li data-version={view.id} aria-current={current || undefined} className={cn('min-w-0 space-y-2.5 rounded-xl border p-3', current ? 'border-primary bg-primary/5' : 'border-border')}>
+    <li data-version={view.id} aria-current={current || undefined} className={cn('min-w-0 space-y-2.5 rounded-lg border p-3', current ? 'border-primary bg-primary/5' : 'border-border')}>
       {current ? (
         <div className="flex flex-wrap items-center gap-2">{head}</div>
       ) : (

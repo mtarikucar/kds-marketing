@@ -176,8 +176,8 @@ function StudioSkeleton() {
   return (
     <div role="status" aria-label={t('postsStudio.loading')} className="space-y-4">
       <Skeleton className="h-10 w-72 max-w-full" />
-      <div className="flex gap-3 overflow-hidden rounded-2xl border border-border bg-background p-6 max-sm:flex-col">
-        {Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-[72px] w-[184px] shrink-0 rounded-xl" />)}
+      <div className="flex gap-3 overflow-hidden rounded-lg border border-border bg-background p-6 max-sm:flex-col">
+        {Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-[72px] w-[184px] shrink-0 rounded-lg" />)}
       </div>
     </div>
   );
@@ -268,7 +268,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
     <>
       <TourHere tour="studio" />
       <Where projectId={projectId} />
-      <PageHeader title={data.title} actions={actions} />
+      <PageHeader up={{ name: t('postsStudio.title'), to: placeHref({}) }} title={data.title} actions={actions} />
       <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
         {top}
         {/* An archived production (§11.7): said, with the way back; its line stays to read. */}
@@ -288,7 +288,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
             <StudioCanvas nodes={data.nodes} kind={data.kind} selected={node?.id} onSelect={select} orientation={phone ? 'phone' : 'desk'} rows={rows} />
           </section>
           {desk && panel && (
-            <aside aria-label={t('postsStudio.panel.label')} className="w-[min(420px,34vw)] min-w-[360px] shrink-0 rounded-2xl border border-border bg-surface p-5">
+            <aside aria-label={t('postsStudio.panel.label')} className="w-[min(420px,34vw)] min-w-[360px] shrink-0 rounded-lg border border-border bg-surface p-5">
               {panel}
             </aside>
           )}

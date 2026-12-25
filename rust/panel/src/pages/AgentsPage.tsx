@@ -9,7 +9,7 @@ import { listLedger } from '@/api/ledger';
 import { getPending } from '@/api/work';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
-import { Button, ConfirmDialog, EmptyState, PageHeader, toast } from '@/components/ui';
+import { Button, ConfirmDialog, EmptyState, filterChip, PageHeader, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useModules } from '@/lib/modules';
 import { can } from '@/lib/roles';
@@ -18,7 +18,6 @@ import { AgentRow } from './agents/AgentRow';
 import { useAgentCopy } from './agents/copy';
 import { ConnectAgentDialog, KEYS_KEY } from './agents/keys';
 import { agentsOf, groupCounts, type Agent, type Group } from './agents/model';
-import { tabClass } from './prospects/PoolHeader';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** How many of the agents' latest ledger entries an opened row looks through for its actions. */
@@ -141,7 +140,7 @@ export function AgentsPage() {
       {chips.length > 0 && (
         <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-0.5">
           {chips.map((chip) => (
-            <button key={chip.group} type="button" aria-pressed={active === chip.group} onClick={() => setFilter((f) => (f === chip.group ? null : chip.group))} className={tabClass(active === chip.group)}>
+            <button key={chip.group} type="button" aria-pressed={active === chip.group} onClick={() => setFilter((f) => (f === chip.group ? null : chip.group))} className={filterChip(active === chip.group)}>
               {copy(chip.label)} <span className="ms-0.5 font-mono text-xs tabular-nums">{counts[chip.group]}</span>
             </button>
           ))}

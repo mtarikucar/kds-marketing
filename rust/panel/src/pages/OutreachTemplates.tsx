@@ -235,11 +235,6 @@ export function OutreachTemplates() {
       <PageHeader
         title={t('leads.templates.title')}
         description={t('leads.templates.description')}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/outreach">{t('leads.outreach.title')}</Link>
-          </Button>
-        }
       />
       <LockNotice settings={settings.data} />
       <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">

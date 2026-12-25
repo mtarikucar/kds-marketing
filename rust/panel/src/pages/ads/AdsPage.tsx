@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { CampaignQueue } from './CampaignQueue';
 import { CampaignPage } from './CampaignPage';
@@ -15,10 +17,13 @@ import { StudioReadStatus, useOverviewWindow, useStudioKey } from '../StudioShar
 import { PaidActions } from './PaidActions';
 import { PendingBudgetMoves } from './PendingBudgetMoves';
 
+const TAB = (on: boolean) => `-mb-px min-h-10 border-b-2 text-sm font-medium ${on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`;
+
 export function AdsPage() {
   const { t } = useTranslation();
   const session = useSession();
   const [params, setParams] = useSearchParams();
+  const [creating, setCreating] = useState(false);
   const legacy = params.get('tab') === 'external';
   const campaign = params.get('campaign');
   const key = useStudioKey();
@@ -28,15 +33,15 @@ export function AdsPage() {
   const overview = useQuery({ queryKey: [...key, 'overview', query], queryFn: () => api.overview(query), enabled: allowed && legacy, refetchInterval: 60_000 });
   const data = overview.data;
   return <div className="space-y-6">
-    <WorkspaceHeader title={t('modulePages.ads')} />
+    <WorkspaceHeader title={t('modulePages.ads')} actions={allowed && manage && !legacy && !campaign ? <Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />{t('adCampaigns.open')}</Button> : undefined} />
     {!allowed ? <p role="alert">{t('studio.forbidden')}</p> : <>
       <ModuleStatusLine module="ads" />
       {campaign ? <CampaignPage key={campaign} id={campaign} manage={manage} /> : <>
-      <nav data-tour="ads-tabs" className="flex flex-wrap gap-2" aria-label={t('modulePages.ads')}>
-        <Button variant={legacy ? 'ghost' : 'secondary'} aria-pressed={!legacy} onClick={() => setParams({})}>{t('adCampaigns.queue')}</Button>
-        <Button variant={legacy ? 'secondary' : 'ghost'} aria-pressed={legacy} className="h-auto min-h-9 whitespace-normal py-2 text-start" onClick={() => setParams({ tab: 'external' })}>{t('adCampaigns.legacy')}</Button>
+      <nav data-tour="ads-tabs" className="flex flex-wrap gap-5 border-b border-border" aria-label={t('modulePages.ads')}>
+        <button type="button" className={TAB(!legacy)} aria-pressed={!legacy} onClick={() => setParams({})}>{t('adCampaigns.queue')}</button>
+        <button type="button" className={TAB(legacy)} aria-pressed={legacy} onClick={() => setParams({ tab: 'external' })}>{t('adCampaigns.legacy')}</button>
       </nav>
-      {!legacy ? <><CampaignQueue manage={manage} /><FormLeads /></> : <>
+      {!legacy ? <><CampaignQueue creating={creating} setCreating={setCreating} /><FormLeads /></> : <>
       <StudioReadStatus query={overview} />
       {data && <>
         {data.lane_support.paid.visible ? <>

@@ -29,9 +29,11 @@ import { KindMark } from '@/pages/connect/brands';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
-import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
+import { aligned, bendIndex, cutAt, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { NewModule } from './NewModule';
-import { flowPlan, islandTone, flowRoutes, type Attachment, type FlowPlan } from './flowLayout';
+import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
+import { useMedia } from '../posts/queries';
+import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
 import { ModuleRunner } from './ModuleRecords';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -46,11 +48,6 @@ const R_DOCKED = 16;
 /** How far an arrow key moves the picked boxes. */
 const GRID_STEP = 10;
 
-const ICONS: Record<string, LucideIcon> = {
-  strategy: BookOpen, inbox: Inbox, replies: MessagesSquare, calls: Phone, prospects: UserSearch, outreach: Send,
-  ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays, ads: Megaphone, results: BarChart3,
-  daily: BookText, design: PenTool, sales: ShoppingBag,
-};
 
 /** One line per pair of boxes, with every kind that flows between them. */
 export interface DrawnEdge {
@@ -94,7 +91,6 @@ export function grouped(edges: FlowEdge[]): DrawnEdge[] {
 function clip(text: string, max: number) { return text.length > max ? `${text.slice(0, max - 1)}…` : text; }
 /** A line whose records wait untaken while its producer put none down in the window: they have waited longer than it. Only this is drawn as trouble; a quiet line is not. */
 function stuck(e: { moved?: number | null; waiting?: number | null; feedback?: boolean; maybe?: boolean }) { return !e.maybe && !e.feedback && e.moved === 0 && (e.waiting ?? 0) > 0; }
-function waitingAt(n: FlowNode) { return n.inputs.reduce((sum, i) => sum + i.waiting, 0); }
 const srcId = (s: FlowSource) => `src:${s.capability_id}`;
 const wantId = (w: FlowWant) => `want:${w.module}:${w.requirement}`;
 const wkId = (w: FlowWorker) => `wk:${w.id}`;
@@ -131,10 +127,24 @@ function wireReason(e: unknown): string | undefined {
 const GENERIC_SOURCE = ['tool_mcp', 'shop_mcp', 'other'];
 
 /** A round icon button of the map's bar: the icon only, its name as a tooltip. */
+/** The longest straight stretch of a line: where its count reads best. */
+const longest = (pts: Point[]) => pts.slice(1).map((p, i) => [pts[i], p]).sort((a, b) => Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) - Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y))[0] ?? pts;
+/** A square line with its corners eased. */
+function roundPath(pts: Point[], r = 6) {
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+    const la = Math.hypot(a.x - p.x, a.y - p.y) || 1, lb = Math.hypot(b.x - p.x, b.y - p.y) || 1, q = Math.min(r, la / 2, lb / 2);
+    d += ` L${p.x + (a.x - p.x) * q / la},${p.y + (a.y - p.y) * q / la} Q${p.x},${p.y} ${p.x + (b.x - p.x) * q / lb},${p.y + (b.y - p.y) * q / lb}`;
+  }
+  const e = pts[pts.length - 1];
+  return `${d} L${e.x},${e.y}`;
+}
+
 function IconButton({ label, pressed, onClick, children, badge, tour, disabled }: { label: string; pressed?: boolean; onClick: () => void; children: React.ReactNode; badge?: number; tour?: string; disabled?: boolean }) {
   return <button type="button" data-tour={tour} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick} disabled={disabled}
-    className={cn('relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-      pressed ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background/95 text-foreground hover:bg-surface-muted')}>
+    className={cn('relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md [&_svg]:h-[18px] [&_svg]:w-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
+      pressed ? 'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-primary' : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground')}>
     {children}
     {!!badge && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-semibold leading-5 text-white">{badge}</span>}
   </button>;
@@ -170,6 +180,8 @@ export function FlowPage() {
   const registry = useModules();
   const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const phone = useMedia('(max-width: 767px)');
+  const narrow = useMedia('(max-width: 1023px)');
   const [linking, setLinking] = useState<false | { from: string | null; seat?: boolean }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
   // A tapped box shows its actions on the map; its details open only when asked for.
@@ -340,15 +352,15 @@ export function FlowPage() {
       }),
     ];
     const flowLinks = [...g.edges.map(e => ({ from: e.from, to: e.to, feedback: !!e.feedback })), ...edges.filter(e => e.maybe).map(e => ({ from: e.from, to: e.to }))];
-    const plan: FlowPlan = flowPlan(nodes.map(n => n.id), flowLinks, attachments);
+    const plan: FlowPlan = flowPlan(nodes.map(n => n.id), flowLinks, attachments, phone);
     const base0 = flowMode ? plan.pos : graphLayout(ids, [...edges, ...links], CENTER, small);
     return { nodes, edges, sources, wants, workers, links, base: base0, plan };
-  }, [g, showAll, flowMode, modelReply, modelDraft]);
+  }, [g, showAll, flowMode, modelReply, modelDraft, phone]);
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;
   /** Every module link routed at once, each on its own lanes. */
-  const routes = useMemo(() => (plan && drawn ? flowRoutes(plan, drawn.edges.filter(e => !gone.has(e.from) && !gone.has(e.to)), R) : null), [plan, drawn, gone]);
+  const routes = useMemo(() => (plan && drawn ? flowRoutes(plan, drawn.edges.filter(e => !gone.has(e.from) && !gone.has(e.to))) : null), [plan, drawn, gone]);
   const plain = useCallback((id: string) => doc.pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [doc.pos, drawn]);
   // What is on the map (not taken off it), and where a folded group's boxes are drawn: as the group's one box.
   const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base).filter(id => !gone.has(id)) : []), [drawn, gone]);
@@ -380,21 +392,31 @@ export function FlowPage() {
     const ids = shownIds;
     if (ids.length === 0) return;
     const ps = ids.map(id => at(id));
-    const pad = 70;
+    const pad = plan?.upright ? HW + 14 : plan ? HW + 58 : HW + 14;
     // In the flow layout the ends where the work stops stick out to the right of the last modules.
-    const minX = Math.min(...ps.map(p => p.x)) - pad, maxX = Math.max(...ps.map(p => p.x)) + pad + (docRef.current.mode === 'free' ? 0 : 90);
+    const minX = Math.min(...ps.map(p => p.x)) - pad, maxX = Math.max(...ps.map(p => p.x)) + pad ;
     const minY = Math.min(...ps.map(p => p.y)) - pad, maxY = Math.max(...ps.map(p => p.y)) + pad + 20;
     const { clientWidth: cw, clientHeight: ch } = box.current;
     const wide = cw >= 768;
-    const top = 64;
+    const top = 60;
     const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12) };
-    const k = Math.min(1.2, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
+    // Down a phone the map is as wide as the screen and read by scrolling, from its first step.
+    if (plan?.upright) {
+      // The lines that run beside the cards count too, so none is cut off at the edge.
+      const xs = [minX, maxX, ...plan.islands.flatMap(i => [i.left, i.right]), ...[...(routes?.values() ?? [])].flat().flatMap(p => [p.x - 12, p.x + 12])];
+      const left = Math.min(...xs), right = Math.max(...xs);
+      const k = Math.min(1.1, Math.max(0.25, room.w / (right - left)));
+      const tall = (maxY - minY) * k;
+      setView({ k, x: 8 + (room.w - (right - left) * k) / 2 - left * k, y: top + Math.max(0, (room.h - tall) / 2) - minY * k });
+      return;
+    }
+    const k = Math.min(1.25, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
     setView({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
-  }, [drawn, at, shownIds]);
+  }, [drawn, at, shownIds, plan, routes]);
   const fitted = useRef(false);
   // A new layout is fitted to the screen at once.
-  const lastMode = useRef(flowMode);
-  useEffect(() => { if (lastMode.current !== flowMode) { lastMode.current = flowMode; window.setTimeout(fit, 0); } }, [flowMode, fit]);
+  const lastMode = useRef(`${flowMode}${phone}`);
+  useEffect(() => { if (lastMode.current !== `${flowMode}${phone}`) { lastMode.current = `${flowMode}${phone}`; window.setTimeout(fit, 0); } }, [flowMode, phone, fit]);
   const setMode = (mode: 'flow' | 'free') => { edit(d => ({ ...d, mode: mode === 'free' ? 'free' : undefined })); clearSel(); };
   useEffect(() => {
     if (drawn && !fitted.current && box.current?.clientWidth) { fitted.current = true; fit(); }
@@ -738,7 +760,7 @@ export function FlowPage() {
     </div>
     <ul aria-label={copy('groupMembers')} className="flex flex-wrap gap-2">{membersOn(group).map(m => {
       const n = g.nodes.find(x => x.id === m);
-      const Icon = n ? ICONS[n.id] ?? Boxes : m.startsWith('want:') ? Plug : Server;
+      const Icon = n ? MODULE_ICONS[n.id] ?? Boxes : m.startsWith('want:') ? Plug : Server;
       return <li key={m}><button type="button" onClick={() => { if (group.collapsed) updateGroup(group.id, { collapsed: false }); choose(m); }}
         className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-sm hover:bg-surface-muted"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{clip(nameOfAny(m), 22)}</button></li>;
     })}</ul>
@@ -945,9 +967,14 @@ export function FlowPage() {
   };
   const edgesV = drawn ? merge(drawn.edges) : [];
   const linksV = drawn ? merge(drawn.links) : [];
-  const countOf = (n: FlowNode) => waitingAt(n) || n.work;
   const keyAct = (f: () => void) => (ev: React.KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } };
   const picked = (id: string) => sel.includes(id);
+  const card = (id: string) => !!drawn?.nodes.some(n => n.id === id);
+  /** A line starts and ends at the edge of a module's card, not under it. */
+  const cut = (pts: Point[], from: string, to: string) => {
+    const left = card(from) ? cutAt(pts, at(from), HW + 1, HH + 1, 'start') : pts;
+    return card(to) ? cutAt(left, at(to), HW + 5, HH + 5, 'end') : left;
+  };
   /** A line through its bends, square or straight as the map is set; its count sits halfway along. */
   const line = (from: string, to: string, bendable = true) => {
     if (plan && !from.startsWith('grp:') && !to.startsWith('grp:')) {
@@ -955,11 +982,14 @@ export function FlowPage() {
       const a = at(from), b = at(to);
       let pts: Point[];
       pts = routes?.get(key) ?? routePoints(a, b, [], 'straight', radius(from) + 3, radius(to) + 5);
-      const mid = midOf(pts);
-      return { key, d: pathOf(pts), mx: mid.x, my: mid.y };
+      const seg = longest(pts);
+      // On a short gap between two cards the count sits near the giver, clear of the lines that run down the gap.
+      const short = seg.length === 2 && Math.abs(seg[1].x - seg[0].x) <= COL - HW * 2;
+      const mid = short && seg[0].y === seg[1].y ? { x: seg[0].x + 15, y: seg[0].y } : midOf(seg);
+      return { key, d: roundPath(routes?.get(key) ? pts : cut(pts, from, to)), mx: mid.x, my: mid.y };
     }
     const key = `${from}>${to}`;
-    const pts = routePoints(at(from), at(to), bendable ? bendsOf(key) : [], doc.route, radius(from) + 3, radius(to) + 7);
+    const pts = cut(routePoints(at(from), at(to), bendable ? bendsOf(key) : [], doc.route, radius(from) + 3, radius(to) + 7), from, to);
     const mid = midOf(pts);
     return { key, d: pathOf(pts), mx: mid.x, my: mid.y };
   };
@@ -1011,14 +1041,14 @@ export function FlowPage() {
     openMenu(local(e), target);
   };
 
-  return <div ref={box} className="relative h-[calc(100dvh-3.75rem)] min-h-[420px] w-full overflow-hidden bg-surface-muted/30">
+  return <div ref={box} className="relative h-dvh min-h-[420px] w-full overflow-hidden bg-background">
     <TourHere tour="flow" {...pageShown(graph)} />
     <QueryState query={graph}>{g && drawn && <>
       <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
         style={{ cursor: tool === 'hand' ? 'grab' : 'default' }}
         onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onContextMenu={e => onMenu(e, null)}>
         <defs>
-          <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" /></marker>
+          <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-[#8b93a0]" /></marker>
           <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-primary" /></marker>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
@@ -1044,40 +1074,39 @@ export function FlowPage() {
           {plan && (() => {
             // The rail every module reads along the top, the lane what feeds back runs along, the
             // tray of what has no place in a module yet, and the ends where the work stops.
-            const railed = drawn.edges.filter(e => plan.rails.includes(e.from) && !hidden(e.to) && !plan.islandOf[e.to]).map(e => at(e.to).x);
+            const railed = drawn.edges.filter(e => plan.rails.includes(e.from) && !hidden(e.to) && (plan.upright ? plan.row[e.to] === 0 : !plan.islandOf[e.to])).map(e => (plan.upright ? at(e.to).y : at(e.to).x));
             const trayed = plan.tray.filter(id => !hidden(id));
             const ty = Math.min(...trayed.map(id => at(id).y), Number.POSITIVE_INFINITY);
             const tx = Math.max(...trayed.map(id => at(id).x), 0);
             return <g className="pointer-events-none">
               {plan.rails.filter(id => !hidden(id)).map(id => {
                 const p = at(id);
-                return <path key={id} d={`M${p.x + R},${p.y} L${Math.max(p.x + R, ...railed)},${plan.railY}`} fill="none" strokeWidth={3} strokeLinecap="round" className="stroke-primary" opacity={0.35} />;
+                return <path key={id} d={plan.upright ? `M${plan.railY},${p.y + HH} L${plan.railY},${Math.max(p.y + HH, ...railed)}` : `M${p.x + HW},${p.y} L${Math.max(p.x + HW, ...railed)},${plan.railY}`} fill="none" strokeWidth={3} strokeLinecap="round" className="stroke-primary" opacity={0.35} />;
               })}
-              {plan.islands.length > 1 && plan.islands.map((isl, i) => <rect key={`isl${i}`} x={isl.left} y={isl.top} width={isl.right - isl.left} height={isl.bottom - isl.top} rx={28} fillOpacity={0.04} strokeOpacity={0.45} strokeWidth={1} className={islandTone(i).frame} />)}
-              {plan.islands.map((isl, i) => isl.backY !== null && <line key={`back${i}`} x1={isl.left + 40} x2={isl.right - 40} y1={isl.backY} y2={isl.backY} strokeWidth={1} strokeDasharray="2 6" className="stroke-border-strong" />)}
+              {plan.islands.length > 1 && plan.islands.map((isl, i) => <rect key={`isl${i}`} x={isl.left} y={isl.top} width={isl.right - isl.left} height={isl.bottom - isl.top} rx={12} fillOpacity={0.55} strokeWidth={1} className="fill-surface-muted stroke-border" />)}
               {trayed.length > 0 && <>
                 <rect x={-40} y={ty - 58} width={tx + 80} height={Math.max(...trayed.map(id => at(id).y)) - ty + 118} rx={20} strokeDasharray="5 5" strokeWidth={1.25} fillOpacity={0.6} className="fill-background stroke-border-strong" />
                 <Armchair x={-26} y={ty - 50} width={14} height={14} className="text-muted-foreground" aria-hidden="true" />
                 <text x={-8} y={ty - 39} className="fill-muted-foreground text-[11px] font-medium">{copy('tray')}</text>
               </>}
               {drawn.nodes.filter(n => n.installed && !hidden(n.id)).flatMap(n => {
-                const p = at(n.id), r = radius(n.id);
+                const p = at(n.id);
                 const outs = untaken(n.id), ins = unfed(n.id);
                 return [
                   ...outs.map((k, i) => {
-                    const y = p.y + 18 + i * 16, x0 = p.x + Math.sqrt(Math.max(0, r * r - (y - p.y) ** 2));
+                    const y = p.y + 18 + i * 16, x0 = p.x + HW;
                     return <g key={`${n.id}>${k}`} aria-label={copy('looseOut', words.name(k))}>
-                      <path d={`M${x0 + 2},${y} L${p.x + r + 46},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" />
-                      <circle cx={p.x + r + 50} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
-                      <text x={p.x + r + 58} y={y + 4} className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
+                      <path d={`M${x0 + 2},${y} L${x0 + 22},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" />
+                      <circle cx={x0 + 26} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
+                      <text x={x0 + 34} y={y + 4} className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
                     </g>;
                   }),
                   ...ins.map((k, i) => {
-                    const y = p.y - 18 - i * 16, x0 = p.x - Math.sqrt(Math.max(0, r * r - (y - p.y) ** 2));
+                    const y = p.y - 18 - i * 16, x0 = p.x - HW;
                     return <g key={`${k}>${n.id}`} aria-label={copy('looseIn', words.name(k))}>
-                      <path d={`M${p.x - r - 46},${y} L${x0 - 4},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" markerEnd="url(#flow-arrow)" />
-                      <circle cx={p.x - r - 50} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
-                      <text x={p.x - r - 58} y={y + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
+                      <path d={`M${x0 - 22},${y} L${x0 - 4},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" markerEnd="url(#flow-arrow)" />
+                      <circle cx={x0 - 26} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
+                      <text x={x0 - 34} y={y + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
                     </g>;
                   }),
                 ];
@@ -1108,8 +1137,8 @@ export function FlowPage() {
             const label = e.moved === null || railLine ? '' : String(e.moved);
             const fromLink = linking && linking.from === e.from;
             return <g key={`${key}${e.maybe ? '?' : ''}`} opacity={dim ? 0.25 : railLine && !on ? 0.45 : 1}>
-              <path d={l.d} fill="none" strokeLinejoin="round" strokeWidth={on || fromLink ? 2.5 : railLine || quiet ? 1.25 : 1.6} strokeDasharray={e.maybe ? '5 5' : stalledLine || quiet ? '2 4' : e.approval ? '6 4' : undefined}
-                className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : railLine ? 'stroke-primary' : 'stroke-muted-foreground'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
+              <path d={l.d} fill="none" strokeLinejoin="round" strokeWidth={on || fromLink ? 2.25 : railLine || quiet ? 1.25 : 1.5} strokeDasharray={e.maybe ? '5 5' : stalledLine || quiet ? '2 4' : e.approval ? '6 4' : undefined}
+                className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : railLine ? 'stroke-primary' : 'stroke-[#8b93a0]'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
               {!e.maybe && <path d={l.d} fill="none" stroke="transparent" strokeWidth={18} className={viaGroup ? 'cursor-move' : 'cursor-pointer'} role="button" tabIndex={-1}
                 aria-label={copy('linkTitle', nameOfAny(e.from), nameOfAny(e.to))}
                 onPointerDown={ev => onDown(ev, { edge: e })} onContextMenu={ev => onMenu(ev, { edge: key })}><title>{formatOfKinds(e.kinds, '\n')}</title></path>}
@@ -1117,8 +1146,8 @@ export function FlowPage() {
               {pick && 'edge' in pick && pick.edge === key && bendsOf(key).map((q, i) => <rect key={i} x={q.x - 6} y={q.y - 6} width={12} height={12} rx={2} role="button" tabIndex={-1}
                 aria-label={copy('bend')} className="cursor-move fill-background stroke-primary" strokeWidth={2}
                 onPointerDown={ev => onDown(ev, { bend: [key, i] })} onDoubleClick={ev => { ev.stopPropagation(); edit(d => ({ ...d, bends: { ...d.bends, [key]: (d.bends[key] ?? []).filter((_, j) => j !== i) } })); }} />)}
-              {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{label}</text>}
-              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-warning" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-white text-[11px] font-semibold">{e.waiting}</text></g>}
+              {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{label}</text>}
+              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-warning" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-warning-foreground text-[11px] font-semibold">{e.waiting}</text></g>}
             </g>;
           })}
           {drawn.sources.map(s => {
@@ -1168,22 +1197,21 @@ export function FlowPage() {
             const r = radius(n.id);
             const from = !!linking && linking.from === n.id;
             const target = !!linking && !!linking.from && linking.from !== n.id && n.installed;
-            const waiting = waitingAt(n), missing = g.edges.filter(e => e.to === n.id && stuck(e)).length;
-            const sub = !n.installed ? copy('notInstalled') : waiting ? copy('waitingN', waiting) : n.work ? copy('workN', n.work) : !n.ready ? copy('needsConnection') : '';
-            const Icon = ICONS[n.id] ?? Boxes;
-            const count = waiting || n.work;
+            const waiting = waitingWords(t, [n]), missing = g.edges.filter(e => e.to === n.id && stuck(e)).length;
+            const sub = !n.installed ? copy('notInstalled') : waiting ? t('place.waits', { what: waiting }) : !n.ready ? copy('needsConnection') : '';
+            const Icon = MODULE_ICONS[n.id] ?? Boxes;
             return <g key={n.id} role="button" tabIndex={0} aria-pressed={on} aria-label={sub ? `${n.name}: ${sub}` : n.name} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: n.id })} onContextMenu={e => onMenu(e, { node: n.id })} onDoubleClick={() => { if (!linking) open(n); }}
               onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (on) open(n); else choose(n.id); } }}>
-              {(target || from) && <circle cx={p.x} cy={p.y} r={r + 9} className={cn('fill-none', 'stroke-primary')} strokeOpacity={from ? 1 : 0.5} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
-              <circle cx={p.x} cy={p.y} r={r} strokeWidth={on || from ? 3 : 1.5} strokeDasharray={n.installed ? undefined : '5 4'}
-                className={cn(on || from ? 'stroke-primary' : n.id === CENTER ? 'stroke-primary' : 'stroke-border-strong', n.installed ? 'fill-background' : 'fill-surface')} opacity={n.installed ? 1 : 0.7} />
-              <Icon x={p.x - r * 0.45} y={p.y - r * 0.45} width={r * 0.9} height={r * 0.9} className={cn('pointer-events-none', n.installed ? (n.id === CENTER ? 'text-primary' : 'text-foreground') : 'text-muted-foreground')} aria-hidden="true" />
-              <text x={p.x} y={p.y + r + 17} textAnchor="middle" className={cn('pointer-events-none text-[15px] font-semibold', n.installed ? 'fill-foreground' : 'fill-muted-foreground')} style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{clip(n.name, 22)}</text>
-              {!!count && <g className="pointer-events-none"><circle cx={p.x + r * 0.72} cy={p.y - r * 0.72} r={11} className="fill-warning" /><text x={p.x + r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
-              {n.installed && missing > 0 && <g className="pointer-events-none"><circle cx={p.x - r * 0.72} cy={p.y - r * 0.72} r={8} className="fill-danger" /><text x={p.x - r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
-              {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="pointer-events-none fill-primary text-[10px] font-semibold">{copy('ownShort')}</text>}
-              {picked(n.id) && sel.length > 1 && ring(p.x, p.y, r + 9)}
+              {(target || from) && <rect x={p.x - HW - 5} y={p.y - HH - 5} width={HW * 2 + 10} height={HH * 2 + 10} rx={12} className="fill-none stroke-primary" strokeOpacity={from ? 1 : 0.5} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
+              <rect x={p.x - HW} y={p.y - HH} width={HW * 2} height={HH * 2} rx={8} strokeWidth={on || from ? 2 : 1} strokeDasharray={n.installed ? undefined : '5 4'}
+                className={cn('fill-surface', on || from ? 'stroke-primary' : 'stroke-border-strong')} style={{ filter: 'drop-shadow(0 1px 1px rgb(20 24 31 / .06))' }} />
+              <Icon x={p.x - HW + 12} y={p.y - HH + 11} width={17} height={17} className="pointer-events-none text-primary" aria-hidden="true" />
+              <text x={p.x - HW + 12} y={p.y + HH - 13} className={cn('pointer-events-none text-[14px] font-semibold', n.installed ? 'fill-foreground' : 'fill-muted-foreground')}>{clip(n.name, 18)}</text>
+              {waiting && <text x={p.x + HW - 12} y={p.y - HH + 24} textAnchor="end" className="pointer-events-none fill-warning text-[12px] font-semibold">{waiting}</text>}
+              {n.installed && missing > 0 && <circle cx={p.x + HW - 2} cy={p.y - HH + 2} r={6} className="pointer-events-none fill-danger" />}
+              {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="hidden">{copy('ownShort')}</text>}
+              {picked(n.id) && sel.length > 1 && <rect x={p.x - HW - 6} y={p.y - HH - 6} width={HW * 2 + 12} height={HH * 2 + 12} rx={12} fill="var(--primary)" fillOpacity={0.1} stroke="var(--primary)" strokeOpacity={0.7} strokeWidth={1.5} className="pointer-events-none" />}
               {on && n.installed && !linking && sel.length <= 1 && !gesture.current?.moved && (() => {
                 // The box's own actions, right under it: its screen, a link from it, its settings.
                 const acts: { label: string; icon: LucideIcon; run: () => void }[] = [
@@ -1212,19 +1240,19 @@ export function FlowPage() {
             const id = groupNodeId(grp), p = at(id), on = hot(id);
             const inside = membersOn(grp);
             const mods = inside.map(m => g.nodes.find(n => n.id === m)).filter((n): n is FlowNode => !!n);
-            const count = mods.reduce((sum, n) => sum + countOf(n), 0);
+            const { count } = waitingIn(mods);
             const trouble = mods.some(n => n.installed && g.edges.some(e => e.to === n.id && stuck(e))) || inside.some(m => m.startsWith('want:'));
             return <g key={id} role="button" tabIndex={0} aria-pressed={on} aria-label={grp.name} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onDoubleClick={() => updateGroup(grp.id, { collapsed: false })} onKeyDown={keyAct(() => selectOnly(id))}>
               <rect x={p.x - R_GROUP} y={p.y - R_GROUP} width={R_GROUP * 2} height={R_GROUP * 2} rx={20} fill={grp.color} fillOpacity={0.16} stroke={grp.color} strokeWidth={on ? 3.5 : 2} />
               {mods.slice(0, 4).map((n, i) => {
-                const Icon = ICONS[n.id] ?? Boxes;
+                const Icon = MODULE_ICONS[n.id] ?? Boxes;
                 return <Icon key={n.id} x={p.x - 22 + (i % 2) * 26} y={p.y - 22 + Math.floor(i / 2) * 26} width={18} height={18} className="pointer-events-none text-foreground" aria-hidden="true" />;
               })}
               {mods.length === 0 && <Group x={p.x - 12} y={p.y - 12} width={24} height={24} className="pointer-events-none text-foreground" aria-hidden="true" />}
               <text x={p.x} y={p.y + R_GROUP + 18} textAnchor="middle" className="pointer-events-none fill-foreground text-[15px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{clip(grp.name, 22)}</text>
               {inside.length > 4 && <text x={p.x + R_GROUP - 10} y={p.y + R_GROUP - 8} textAnchor="end" className="pointer-events-none fill-muted-foreground text-[11px] font-semibold">+{inside.length - 4}</text>}
-              {!!count && <g className="pointer-events-none"><circle cx={p.x + R_GROUP - 4} cy={p.y - R_GROUP + 4} r={11} className="fill-warning" /><text x={p.x + R_GROUP - 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
+              {!!count && <g className="pointer-events-none"><circle cx={p.x + R_GROUP - 4} cy={p.y - R_GROUP + 4} r={11} className="fill-warning" /><text x={p.x + R_GROUP - 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-warning-foreground text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
               {trouble && <g className="pointer-events-none"><circle cx={p.x - R_GROUP + 4} cy={p.y - R_GROUP + 4} r={8} className="fill-danger" /><text x={p.x - R_GROUP + 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
             </g>;
           })}
@@ -1233,21 +1261,24 @@ export function FlowPage() {
           fill="var(--primary)" fillOpacity={0.06} stroke="var(--primary)" strokeOpacity={0.55} strokeWidth={1} rx={2} className="pointer-events-none" />}
       </svg>
 
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start gap-2">
-        <h1 className="sr-only">{copy('title')}</h1>
-        <div data-tour="flow-add" role="toolbar" aria-label={copy('toolbar')} className="pointer-events-auto flex flex-wrap gap-2">
-          <IconButton label={tool === 'select' ? copy('toolSelect') : copy('toolHand')} pressed={tool === 'hand'} onClick={() => setTool(v => (v === 'select' ? 'hand' : 'select'))}>{tool === 'select' ? <MousePointer2 className="h-5 w-5" aria-hidden="true" /> : <Hand className="h-5 w-5" aria-hidden="true" />}</IconButton>
-          {manage && <IconButton label={linking ? copy('linkingDone') : copy('linkStart')} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-5 w-5" aria-hidden="true" /></IconButton>}
-          <IconButton label={flowMode ? copy('layoutFree') : copy('layoutFlow')} pressed={flowMode} onClick={() => setMode(flowMode ? 'free' : 'flow')}><Workflow className="h-5 w-5" aria-hidden="true" /></IconButton>
+      <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface pl-14 pr-3 md:px-6">
+        <PlaceMark />
+        <div className="min-w-0 shrink-0"><h1 className="font-display text-lg font-semibold leading-6">{copy('title')}</h1><PlaceSummary /></div>
+        <div role="toolbar" aria-label={copy('toolbar')} className="ms-3 hidden items-center gap-0.5 border-s border-border ps-3 lg:flex">
+          <Button size="sm" variant="ghost" title={tool === 'select' ? copy('toolSelect') : copy('toolHand')} aria-pressed={tool === 'hand'} className={cn('px-2.5 text-foreground', tool === 'hand' && 'bg-surface-muted text-primary')} onClick={() => setTool(v => (v === 'select' ? 'hand' : 'select'))}>{tool === 'select' ? <MousePointer2 className="h-4 w-4" aria-hidden="true" /> : <Hand className="h-4 w-4" aria-hidden="true" />}{tool === 'select' ? copy('toolSelectShort') : copy('toolHandShort')}</Button>
+          {manage && <Button size="sm" variant="ghost" title={linking ? copy('linkingDone') : copy('linkStart')} aria-pressed={!!linking} className={cn('px-2.5 text-foreground', !!linking && 'bg-surface-muted text-primary')} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-4 w-4" aria-hidden="true" />{linking ? copy('linkingDone') : copy('linkStart')}</Button>}
+          <Button size="sm" variant="ghost" title={flowMode ? copy('layoutFree') : copy('layoutFlow')} aria-pressed={flowMode} className={cn('px-2.5 text-foreground', flowMode && 'bg-surface-muted text-primary')} onClick={() => setMode(flowMode ? 'free' : 'flow')}><Workflow className="h-4 w-4" aria-hidden="true" />{copy('layoutShort')}</Button>
           {!flowMode && <IconButton label={copy('group')} disabled={sel.length === 0} onClick={groupSel}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>}
           {!flowMode && <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>}
-          {manage && <IconButton label={copy('addModule')} pressed={panel === 'addModule'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addModule' ? null : 'addModule')); }}><Plus className="h-5 w-5" aria-hidden="true" /></IconButton>}
-          {manage && <IconButton label={copy('addSource')} pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-5 w-5" aria-hidden="true" /></IconButton>}
-          <IconButton label={showAll ? copy('hideOthers') : copy('showOthers')} pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}</IconButton>
-          <IconButton label={copy('stateButton')} pressed={panel === 'state'} badge={problems} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-5 w-5" aria-hidden="true" /></IconButton>
+          <Button size="sm" variant="ghost" title={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} className={cn('px-2.5 text-foreground', showAll && 'bg-surface-muted text-primary')} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}{copy('showShort')}</Button>
+          <Button size="sm" variant="ghost" title={copy('stateButton')} aria-pressed={panel === 'state'} className={cn('px-2.5 text-foreground', panel === 'state' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" />{copy('stateButton')}</Button>
         </div>
-      </div>
-      {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-xl border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
+        {manage && <div data-tour="flow-add" className="ms-auto flex items-center gap-2">
+          <Button size="sm" variant="outline" aria-pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">{copy('addSource')}</span></Button>
+          <Button size="sm" aria-pressed={panel === 'addModule'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addModule' ? null : 'addModule')); }}><Plus className="h-4 w-4" aria-hidden="true" />{copy('addModule')}</Button>
+        </div>}
+      </header>
+      {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-lg border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 text-sm">{askKind ? copy('pickKind', nameOf(askKind.from), nameOf(askKind.to)) : linking.from ? copy('linkingTo', nameOfAny(linking.from)) : copy('linkingFrom')}</p>
           <button type="button" aria-label={copy('cancel')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={stopLink}><X className="h-4 w-4" aria-hidden="true" /></button>
@@ -1258,7 +1289,7 @@ export function FlowPage() {
         {wire.isPending && !askKind && <p className="text-sm text-muted-foreground">{copy('linking')}</p>}
         {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
       </div>}
-      {sel.length > 1 && !linking && <div role="toolbar" aria-label={copy('selection')} className="absolute left-1/2 top-16 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-md">
+      {sel.length > 1 && !linking && <div role="toolbar" aria-label={copy('selection')} className="absolute left-1/2 top-16 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-background/95 p-1.5 shadow-md">
         <span role="status" aria-label={copy('groupPicked', sel.length)} className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground">{sel.length}</span>
         {[...(flowMode ? [] : [{ label: copy('group'), icon: Group, run: groupSel }, ...(sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []), ...ALIGNS.map(a => ({ label: a.label, icon: a.icon, run: () => alignSel(a.how) }))]), { label: copy('hide'), icon: EyeOff, run: removeSel }, { label: copy('cancel'), icon: X, run: clearSel }].map(b => {
           const B = b.icon;
@@ -1266,7 +1297,7 @@ export function FlowPage() {
         })}
       </div>}
       {menu && menuItems.length > 0 && <div role="menu" aria-label={copy('menu')} onContextMenu={e => e.preventDefault()}
-        className="absolute z-30 min-w-[13rem] overflow-hidden rounded-xl border border-border bg-background py-1 shadow-lg"
+        className="absolute z-30 min-w-[13rem] overflow-hidden rounded-lg border border-border bg-background py-1 shadow-lg"
         style={{ left: Math.min(menu.x, (box.current?.clientWidth ?? 9999) - 220), top: Math.min(menu.y, (box.current?.clientHeight ?? 9999) - 40 * menuItems.length - 60) }}>
         {sel.length > 1 && menuBox && <div className="flex flex-wrap gap-0.5 border-b border-border px-1.5 pb-1">{ALIGNS.map(a => {
           const A = a.icon;
@@ -1279,17 +1310,23 @@ export function FlowPage() {
             <I className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{it.label}</span></button>;
         })}
       </div>}
-      <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-full border border-border bg-background/95 p-1 shadow-xs">
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('undo')} title={copy('undo')} disabled={past.current.length === 0} onClick={undo}><Undo2 className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('redo')} title={copy('redo')} disabled={future.current.length === 0} onClick={redo}><Redo2 className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomMid(1.2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomOut')} title={copy('zoomOut')} onClick={() => zoomMid(1 / 1.2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('fit')} title={copy('fit')} onClick={fit}><Maximize2 className="h-4 w-4" aria-hidden="true" /></Button>
-        {doc.hidden.length > 0 && <Button size="sm" variant="ghost" className="relative h-9 w-9 rounded-full px-0" aria-label={copy('showHidden', doc.hidden.length)} title={copy('showHidden', doc.hidden.length)} onClick={restoreHidden}><Eye className="h-4 w-4" aria-hidden="true" /><span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-muted-foreground px-1 text-center text-[10px] font-semibold leading-4 text-background">{doc.hidden.length}</span></Button>}
+      <div className="absolute bottom-4 left-4 flex gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
+        {narrow && <>
+          {manage && <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', !!linking && 'bg-surface-muted text-primary')} aria-label={linking ? copy('linkingDone') : copy('linkStart')} aria-pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-4 w-4" aria-hidden="true" /></Button>}
+          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', showAll && 'bg-surface-muted text-primary')} aria-label={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</Button>
+          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'state' && 'bg-surface-muted text-primary')} aria-label={copy('stateButton')} aria-pressed={panel === 'state'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" /></Button>
+          <span aria-hidden="true" className="mx-0.5 w-px self-stretch bg-border" />
+        </>}
+        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('undo')} title={copy('undo')} disabled={past.current.length === 0} onClick={undo}><Undo2 className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('redo')} title={copy('redo')} disabled={future.current.length === 0} onClick={redo}><Redo2 className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomMid(1.2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('zoomOut')} title={copy('zoomOut')} onClick={() => zoomMid(1 / 1.2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('fit')} title={copy('fit')} onClick={fit}><Maximize2 className="h-4 w-4" aria-hidden="true" /></Button>
+        {doc.hidden.length > 0 && <Button size="sm" variant="ghost" className="relative h-8 w-8 rounded-md px-0" aria-label={copy('showHidden', doc.hidden.length)} title={copy('showHidden', doc.hidden.length)} onClick={restoreHidden}><Eye className="h-4 w-4" aria-hidden="true" /><span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-muted-foreground px-1 text-center text-[10px] font-semibold leading-4 text-background">{doc.hidden.length}</span></Button>}
       </div>
       <aside data-tour="flow-side" aria-live="polite" className={cn(
         'absolute z-20 flex min-w-0 flex-col gap-4 overflow-y-auto border border-border bg-background/95 p-4 shadow-md backdrop-blur [overflow-wrap:anywhere]',
-        'inset-x-0 bottom-0 max-h-[60%] rounded-t-xl md:inset-x-auto md:bottom-3 md:right-3 md:top-3 md:max-h-none md:w-80 md:rounded-xl',
+        'inset-x-0 bottom-0 max-h-[60%] rounded-t-lg md:inset-x-auto md:bottom-3 md:right-3 md:top-[4.25rem] md:max-h-none md:w-80 md:rounded-lg',
         !sideOpen && 'hidden',
       )}>{side}</aside>
     </>}</QueryState>

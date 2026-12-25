@@ -111,7 +111,7 @@ describe('Inbox', () => {
       'GET /api/inbox/conversations/conv-1/messages': { items: [...listed.items, failed], next_cursor: null },
     });
     const messages = await screen.findByRole('list', { name: 'Mesajlar' });
-    expect(within(messages).getByText(/^Gönderilemedi: alıcı, Meta test numarasının izinli alıcıları/)).toBeInTheDocument();
+    expect(within(messages).getByText(/Gönderilemedi: alıcı, Meta test numarasının izinli alıcıları/)).toBeInTheDocument();
   });
 
   it('approves or discards a held automatic reply in the thread', async () => {
@@ -143,7 +143,7 @@ describe('Inbox', () => {
     const user = userEvent.setup();
     const messages = await screen.findByRole('list', { name: 'Mesajlar' });
     const first = within(messages).getByText('Taslak bir').closest('li')!;
-    expect(within(first).getByText('otomatik')).toBeInTheDocument();
+    expect(within(first).getByText(/otomatik/)).toBeInTheDocument();
     expect(within(first).getByText('Onay bekliyor')).toBeInTheDocument();
     await user.click(within(first).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/inbox/replies/outbox-3/approve')).toBe(true));
@@ -410,21 +410,13 @@ it('keeps existing follow-up work visible while secondary forms open on demand a
   expect(screen.getByLabelText('Görev başlığı')).toHaveValue('Taslak takip işi');
 });
 
-it('lets the compact platform browser retain search text and resets it closed after selecting another record', async () => {
+it('leads from an open conversation back to the list it came from, search kept', async () => {
   mockFetch(inboxAnswers);
-  const { router } = renderAt('/inbox/conv-1');
+  const { router } = renderAt('/inbox/conv-1?platform=whats_app');
   await screen.findByRole('textbox', { name: 'Yanıtınız' });
-  const browser = screen.getByRole('button', { name: 'Konuşma listesi ve kişi araması' });
-  expect(browser).toHaveAttribute('aria-expanded', 'false');
-  const user = userEvent.setup();
-  await user.click(browser);
-  expect(browser).toHaveAttribute('aria-expanded', 'true');
-  await user.type(screen.getByRole('searchbox', { name: 'Kişi ara' }), 'Deniz');
-  await user.click(browser);
-  await user.click(browser);
-  expect(screen.getByRole('searchbox', { name: 'Kişi ara' })).toHaveValue('Deniz');
-  await act(async () => { await router.navigate('/inbox?person=person-1'); });
-  await waitFor(() => expect(browser).toHaveAttribute('aria-expanded', 'false'));
+  // On a phone the conversation covers the list: its arrow is the way back.
+  await userEvent.setup().click(screen.getAllByRole('link', { name: 'Gelen kutusu' }).find((a) => !a.closest('aside'))!);
+  expect(router.state.location.pathname + router.state.location.search).toBe('/inbox?platform=whats_app');
 });
 
 it('Inbox merges page refuses suggestions and reports guarded undo conflicts', async () => {

@@ -94,6 +94,23 @@ export function routePoints(a: Point, b: Point, bends: Point[], route: Route, ra
   return pts;
 }
 
+/** The line cut where it meets a card's edge (`w`, `h`: half its size with the air around it), at its start or its end. */
+export function cutAt(pts: Point[], card: Point, w: number, h: number, end: 'start' | 'end'): Point[] {
+  const line = end === 'start' ? [...pts].reverse() : [...pts];
+  const inside = (p: Point) => Math.abs(p.x - card.x) < w && Math.abs(p.y - card.y) < h;
+  while (line.length > 1 && inside(line[line.length - 1])) {
+    const last = line[line.length - 1], before = line[line.length - 2];
+    if (inside(before)) { line.pop(); continue; }
+    // How far back along the last stretch the edge is.
+    const dx = before.x - last.x, dy = before.y - last.y;
+    const t = Math.min(dx ? (w - Math.sign(dx) * (last.x - card.x)) / Math.abs(dx) : Infinity, dy ? (h - Math.sign(dy) * (last.y - card.y)) / Math.abs(dy) : Infinity);
+    line[line.length - 1] = { x: last.x + dx * t, y: last.y + dy * t };
+    break;
+  }
+  if (line.length < 2) return pts;
+  return end === 'start' ? line.reverse() : line;
+}
+
 export const pathOf = (pts: Point[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
 /** The point halfway along a line, where its count is written. */

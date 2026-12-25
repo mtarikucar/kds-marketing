@@ -286,7 +286,7 @@ export function Composer({
     <section data-tour="posts-composer" aria-label={t('postsPage.composer.region')} className="mx-auto w-full min-w-0 max-w-3xl space-y-2">
       {notices}
       <form
-        className="min-w-0 rounded-2xl border border-border bg-surface shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring/60"
+        className="min-w-0 rounded-lg border border-border bg-surface shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring/60"
         onSubmit={(e) => { e.preventDefault(); submit(); }}
         onClick={(e) => { if (e.target === e.currentTarget) area.current?.focus(); }}
       >
@@ -364,7 +364,7 @@ export function Composer({
       </form>
       {dragging && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 bg-background/60 p-4">
-          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-info bg-info-subtle/80 p-4 text-center text-info">
+          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-info bg-info-subtle/80 p-4 text-center text-info">
             <Paperclip className="h-8 w-8" />
             <p className="text-xl font-medium">{t('postsPage.composer.drop')}</p>
           </div>

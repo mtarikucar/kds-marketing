@@ -76,7 +76,7 @@ export function ReadinessLights({
           const said = text(check);
           const value = check.value ?? said.value;
           return (
-            <li key={check.key} data-check={check.key} data-state={check.state} className={cn('flex min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5', box)}>
+            <li key={check.key} data-check={check.key} data-state={check.state} className={cn('flex min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5', box)}>
               <span aria-hidden="true" className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-full', dot)}>
                 <Icon className="h-3.5 w-3.5" strokeWidth={3} />
               </span>

@@ -609,7 +609,7 @@ export function RulesBox({ rules, editable }: { rules: RulesOut; editable: boole
   const first = rules.prohibitions.slice(0, SHOWN);
   const rest = rules.prohibitions.slice(SHOWN);
   return (
-    <section id="kurallar" aria-labelledby="knowledge-rules" className="flex min-w-0 flex-[1_1_22rem] scroll-mt-6 flex-col gap-3 rounded-xl border border-border bg-surface px-4 py-4 sm:px-5">
+    <section id="kurallar" aria-labelledby="knowledge-rules" className="flex min-w-0 flex-[1_1_22rem] scroll-mt-6 flex-col gap-3 rounded-lg border border-border bg-surface px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="knowledge-rules" className="flex-1 text-base font-semibold">{t('knowledge.rules.title')}</h2>
         <span className="text-caption text-muted-foreground">{t('knowledge.rules.aside')}</span>

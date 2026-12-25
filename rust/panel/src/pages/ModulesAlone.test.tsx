@@ -112,7 +112,7 @@ describe('Satış alone, an order that needs the customer', () => {
     });
     renderAt('/sales');
     const column = await screen.findByRole('region', { name: 'Önizleme onayı' }, LOADED);
-    await userEvent.click(within(column).getByRole('button', { name: tr.sales.blocked.needs_approval }));
+    await userEvent.click(within(column).getByRole('button', { name: new RegExp(tr.sales.blocked.needs_approval) }));
     await userEvent.click(await screen.findByRole('button', { name: tr.sales.customerApproved }));
     await waitFor(() => expect(sent(calls, 'POST', '/api/approvals/a1/answer')).toMatchObject({ answer: 'approved', by: 'customer' }));
     expect(sent(calls, 'POST', '/api/approvals')).toMatchObject({ subject_kind: 'order', subject_id: 'o1', version: 'v1' });
@@ -252,7 +252,7 @@ describe('Gelen kutusu alone', () => {
       [`POST /api/inbox/people/${person.id}/consents`]: {},
     });
     const { router } = renderAt('/inbox');
-    await userEvent.click(await screen.findByRole('button', { name: tr.peoplePicker.new.title }, LOADED));
+    await userEvent.click(await screen.findByRole('button', { name: tr.inbox.addPerson }, LOADED));
     const group = await screen.findByRole('group', { name: tr.peoplePicker.new.title });
     await userEvent.type(within(group).getByLabelText(tr.peoplePicker.new.name), 'Ada Yılmaz');
     await userEvent.type(within(group).getByLabelText(tr.peoplePicker.new.email), 'ada@example.com');

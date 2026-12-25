@@ -3,12 +3,13 @@ import { ChunkBoundary } from '@/components/ChunkBoundary';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useLocation } from 'react-router-dom';
-import { AtSign, ChevronLeft, Image as ImageIcon, PauseCircle, Settings } from 'lucide-react';
+import { AtSign, ChevronLeft, Image as ImageIcon, PauseCircle, Plus, Settings } from 'lucide-react';
 import { stageOf, type PostRow, type PostsFilter } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
 import { brake as brakeWrite } from '@/api/studio';
 import { useSession } from '@/auth/useSession';
 import { Button, Callout, cn, IconButton, PageHeader, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui';
+import { Link } from 'react-router-dom';
 import { errorMessage } from '@/lib/errors';
 import { useInstalled, useModules } from '@/lib/modules';
 import { can, canAny } from '@/lib/roles';
@@ -165,9 +166,10 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
           <span className="max-sm:sr-only">{t('postsPage.header.accounts')}</span>
         </Button>
       )}
-      <IconButton variant="outline" aria-label={t('postsPage.header.settings')} title={t('postsPage.header.settings')} onClick={() => go({ ...closedPlace(place), settings: true, section: OWN_SETTINGS[scope ?? 'social'] })}>
-        <Settings className="h-4 w-4" />
-      </IconButton>
+      <Button variant="outline" onClick={() => go({ ...closedPlace(place), settings: true, section: OWN_SETTINGS[scope ?? 'social'] })}>
+        <Settings className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{t('postsPage.header.settings')}</span>
+      </Button>
+      {scope === 'content' && ideas !== false && <Button asChild><Link to="/ideas"><Plus className="h-4 w-4" aria-hidden="true" />{t('postsPage.header.newIdea')}</Link></Button>}
       {scope !== 'content' && <PlanPost />}
     </div>
   );
@@ -288,7 +290,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   return (
     <>
       <TourHere tour="posts" {...pageShown(posts)} />
-      <PageHeader title={scopeTitle ?? t('postsPage.title')} description={scopeSubtitle ?? t('postsPage.subtitle')} actions={header} />
+      <PageHeader title={scopeTitle ?? t('postsPage.title')} description={scopeSubtitle ?? t('postsPage.subtitle')} summary={scope === 'content' ? t('postsPage.making', { count: listed.length }) : undefined} actions={header} />
       <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />
         {brakeLine}
@@ -311,13 +313,13 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
                   />
                 </div>
               )}
-              {empty && <div className="mb-4 rounded-2xl border border-border bg-surface">{empty}</div>}
+              {empty && <div className="mb-4 rounded-lg border border-border bg-surface">{empty}</div>}
               {scope === 'social'
                 ? <PublishCalendar rows={rows} loading={loading} onSelect={select} selectedId={selected?.id} more={more} />
                 : <ProductionBoard ideas={!!ideas} rows={rows} loading={loading} onOpen={openProduction} selectedKey={selected ? groupKey(selected) : undefined} more={more} />}
             </div>
             {desk && (
-              <aside aria-label={t('postsPage.panel.label')} className={cn('min-w-0 max-w-[400px] flex-[1_1_340px] rounded-2xl border border-border bg-surface p-5', !panel && !loading && 'hidden', !named && 'hidden')}>
+              <aside aria-label={t('postsPage.panel.label')} className={cn('min-w-0 max-w-[400px] flex-[1_1_340px] rounded-lg border border-border bg-surface p-5', !panel && !loading && 'hidden', !named && 'hidden')}>
                 {loading ? <PanelSkeleton /> : panel}
               </aside>
             )}

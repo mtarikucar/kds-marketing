@@ -113,7 +113,7 @@ function AccountBlock({ account, capability, place, go, manage }: {
   const stops = account.stops ?? [];
   const replies = capability?.capability.policy.requires_human_approval;
   return (
-    <li className="min-w-0 space-y-3 rounded-xl border border-border bg-surface p-4">
+    <li className="min-w-0 space-y-3 rounded-lg border border-border bg-surface p-4">
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="break-words font-semibold">{account.name}</h3>

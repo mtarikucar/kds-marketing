@@ -211,7 +211,7 @@ function CardRow({ group, selected, onSelect }: { group: PostGroup; selected: bo
         data-row={lead.id}
         data-group={group.key}
         onClick={onSelect}
-        className={cn('flex w-full gap-3 rounded-xl border bg-surface p-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}
+        className={cn('flex w-full gap-3 rounded-lg border bg-surface p-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}
       >
         <Thumb cover={pic.cover} format={pic.format} seconds={pic.media?.video_seconds} size="h-14 w-14" />
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -228,7 +228,7 @@ function CardRow({ group, selected, onSelect }: { group: PostGroup; selected: bo
 export function TableSkeleton() {
   const { t } = useTranslation();
   return (
-    <div role="status" aria-label={t('common.loading')} className="space-y-px overflow-hidden rounded-xl border border-border bg-surface">
+    <div role="status" aria-label={t('common.loading')} className="space-y-px overflow-hidden rounded-lg border border-border bg-surface">
       {Array.from({ length: 5 }, (_, i) => (
         <div key={i} className="flex items-center gap-3 px-4 py-2.5">
           <Skeleton className="h-12 w-12 rounded-lg" />
@@ -266,7 +266,7 @@ export function PostsTable({ rows, selectedKey, onSelect, phone, empty, more }: 
       {phone ? (
         groups.length ? <ul className="space-y-2">{groups.map((g) => line(g, CardRow))}</ul> : empty
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <div className="overflow-x-auto">
             <div className="min-w-[42rem]">
               <div aria-hidden="true" className={cn(GRID, 'border-b border-border bg-surface-muted/50 px-4 py-2.5 text-xs font-semibold text-muted-foreground')}>

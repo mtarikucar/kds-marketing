@@ -21,7 +21,7 @@ function Item({ cover, title, index, count, onOpen }: { cover: Cover; title: str
   const label = count > 1 ? t('postsPage.media.slide', { n: index + 1, count }) : undefined;
   if (!url || failed) {
     return (
-      <span aria-label={label} className="flex aspect-square w-full items-center justify-center rounded-xl border border-border bg-surface-muted">
+      <span aria-label={label} className="flex aspect-square w-full items-center justify-center rounded-lg border border-border bg-surface-muted">
         <Thumb cover={null} format={isVideo(cover) ? 'reel' : 'feed_post'} size="h-12 w-12" />
       </span>
     );
@@ -35,17 +35,17 @@ function Item({ cover, title, index, count, onOpen }: { cover: Cover; title: str
           controls
           playsInline
           preload="metadata"
-          className="block max-h-[70vh] w-full rounded-xl bg-black object-contain"
+          className="block max-h-[70vh] w-full rounded-lg bg-black object-contain"
           onError={() => setFailedUrl(url)}
         />
       ) : (
         <button
           type="button"
-          className="group block w-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group block w-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={label ? `${label} · ${t('postsPage.media.full')}` : t('postsPage.media.full')}
           onClick={() => onOpen(index)}
         >
-          <img src={url} alt={title} className="block max-h-[70vh] w-full rounded-xl bg-surface-muted object-contain" onError={() => setFailedUrl(url)} />
+          <img src={url} alt={title} className="block max-h-[70vh] w-full rounded-lg bg-surface-muted object-contain" onError={() => setFailedUrl(url)} />
           <span aria-hidden="true" className="absolute end-2 top-2 rounded-md bg-black/55 p-1 text-white opacity-80 group-hover:opacity-100">
             <Maximize2 className="h-3.5 w-3.5" />
           </span>
@@ -71,7 +71,7 @@ export function PostMedia({ row, materials, loading }: { row: PostRow; materials
   const full = fullAt != null ? shown[fullAt] ?? null : null;
   const fullUrl = full && !isVideo(full) ? full.preview_url : null;
   if (!shown.some((c) => c.preview_url)) {
-    if (loading && !materials) return <Skeleton className="aspect-square w-full rounded-xl" />;
+    if (loading && !materials) return <Skeleton className="aspect-square w-full rounded-lg" />;
     return <Thumb cover={null} format={row.format} size="h-[92px] w-[92px]" />;
   }
   const many = shown.length > 1;
