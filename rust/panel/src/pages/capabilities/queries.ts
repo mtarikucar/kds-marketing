@@ -5,6 +5,8 @@ export const CAPABILITIES_KEY = ['capabilities'] as const;
 export const GROUPS_KEY = ['capability-groups'] as const;
 export const BUDGET_ITEMS_KEY = ['budget', 'items'] as const;
 export const CONNECTOR_HEALTH_KEY = ['connectors', 'health'] as const;
+/** Which sign-ins the platform has open: it changes only with the server's setup. */
+export const SIGN_INS_KEY = ['connectors', 'sign-ins'] as const;
 export const HOOKS_KEY = ['connectors', 'hooks'] as const;
 /** Every phone query key starts with `devices`. */
 export const DEVICES_KEY = ['devices'] as const;

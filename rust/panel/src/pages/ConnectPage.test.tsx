@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import i18n from '@/i18n/config';
 import tr from '@/i18n/tr.json';
 import { browser } from '@/lib/browser';
-import { PAGE_ID, PENDING_ID, SMS_LINE_ID, capabilities, lostPage, me, repMe, smsLine } from '@/test/fixtures';
+import { PAGE_ID, PENDING_ID, SMS_LINE_ID, capabilities, connectorHealth, lostPage, me, repMe, smsLine } from '@/test/fixtures';
 import { delayed, mockFetch, renderAt, withStatus } from '@/test/render';
 
 const started = {
@@ -39,6 +39,39 @@ it('shows every platform as a tile in its section, and one chosen platform alone
   await user.click(screen.getByRole('button',{name:tr.connect.back}));
   expect(screen.queryByRole('button',{name:i18n.t('connect.oauth.submit',{provider:'Meta'})})).not.toBeInTheDocument();
   expect(await screen.findByRole('region',{name:tr.connect.picker})).toBeInTheDocument();
+});
+
+it('shows a sign-in the platform has not opened as closed, and offers no way into it', async()=>{
+  const calls=mockFetch({'GET /api/auth/me':me,'GET /api/connectors/sign-ins':[
+    {kind_key:'tiktok_dm',flow:null,available:false},{kind_key:'instagram',flow:null,available:true},{kind_key:'mailbox',flow:'microsoft_mail',available:false},
+  ]});
+  const {unmount}=renderAt('/connect');
+  const picker=await screen.findByRole('region',{name:tr.connect.picker});
+  const closed=within(picker).getByRole('button',{name:tr.capabilities.kinds.tiktok_dm});
+  await waitFor(()=>expect(closed).toBeDisabled());
+  expect(closed).toHaveAccessibleDescription(tr.connect.state.closed);
+  expect(within(picker).getByRole('button',{name:'Instagram'})).toBeEnabled();
+  unmount();
+  // Asked for by link: said, with no button that could only fail.
+  renderAt('/connect?kind=tiktok_dm');
+  expect(await screen.findByText(i18n.t('providerSetup.notOpen',{provider:'TikTok'}))).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:i18n.t('connect.oauth.submit',{provider:'TikTok'})})).not.toBeInTheDocument();
+  expect(calls.some((c)=>c.method==='POST')).toBe(false);
+});
+
+it('marks a connection whose grant lacks its messages as one to reconnect, whatever its probe says', async()=>{
+  const base=capabilities[0];
+  const dm={effective_status:'verified' as const,capability:{...base.capability,id:'cap-dm',name:'atolye mesaj',kind_key:'instagram_dm',status:'verified' as const,connector_public:{}}};
+  mockFetch({'GET /api/auth/me':me,'GET /api/capabilities':[dm],'GET /api/capabilities/cap-dm':dm,
+    'GET /api/connectors/health':[{...connectorHealth[0],capability_id:'cap-dm',kind_key:'instagram_dm',ok:true,reconnect_required:false,messages:'reconnect'}]});
+  renderAt('/connect');
+  const picker=await screen.findByRole('region',{name:tr.connect.picker});
+  const tile=within(picker).getByRole('button',{name:tr.capabilities.kinds.instagram_dm});
+  await waitFor(()=>expect(tile).toHaveAccessibleDescription(new RegExp(tr.connect.state.attention)));
+  await userEvent.setup().click(tile);
+  expect(await screen.findByTestId('message-status')).toBeInTheDocument();
+  expect(screen.getAllByText(tr.connections.standing.attention).length).toBeGreaterThan(0);
+  expect(await screen.findByRole('button',{name:tr.connect.oauth.reconnectSubmit})).toBeInTheDocument();
 });
 
 it('marks the platforms already connected, and sends one that needs it to its reconnection', async()=>{
@@ -457,7 +490,7 @@ it('says a LinkedIn page needs the provider product before it can connect', asyn
   });
   renderAt('/connect?kind=linkedin_page');
   await user.click(await screen.findByRole('button', { name: i18n.t('connect.oauth.submit', { provider: 'LinkedIn' }) }));
-  expect(await screen.findByText(tr.providerSetup.productNotEnabled)).toBeInTheDocument();
+  expect(await screen.findByText(i18n.t('providerSetup.notOpen', { provider: 'LinkedIn' }))).toBeInTheDocument();
   expect(assign).not.toHaveBeenCalled();
 });
 

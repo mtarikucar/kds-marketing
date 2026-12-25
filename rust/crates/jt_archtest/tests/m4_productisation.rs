@@ -386,7 +386,9 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 85] = [
+const POST_M4_PANEL_ONLY: [&str; 86] = [
+    // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
+    "connector.sign_ins",
     // A person's choice to open a module without its first steps.
     "modules.guide_close",
     // The caller's own phone rings, and only the person holding it says whether it did.

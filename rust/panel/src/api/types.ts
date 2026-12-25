@@ -1185,9 +1185,22 @@ export interface ConnectorHealth {
   comments?: CommentStatus | null;
   /**
    * Whether Studio can read its counters with its grant (`MeasureStatus`), for a kind Studio
-   * publishes to: `reconnect` when the grant lacks the read scope; `null` for another kind.
+   * publishes to: `reconnect` when the grant lacks the read scope, or a Page's its post
+   * views'; `null` for another kind.
    */
   measure?: 'on' | 'reconnect' | null;
+  /**
+   * Whether its grant brings its direct messages (`MessageStatus`), whatever its probe says;
+   * `null` for a kind without them. Absent from a server older than it.
+   */
+  messages?: 'on' | 'reconnect' | null;
+}
+
+/** `jt_app::usecases::connector::SignInOut`: a sign-in, and whether the platform has it open. */
+export interface SignInOut {
+  kind_key: string;
+  flow: OAuthFlow | null;
+  available: boolean;
 }
 
 export type CommentStatus = 'off' | 'reconnect' | 'on';

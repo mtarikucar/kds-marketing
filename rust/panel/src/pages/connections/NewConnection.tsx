@@ -3,14 +3,17 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Server } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { listCapabilities } from '@/api/capabilities';
-import { PROVIDERS, type CapabilityOut, type Provider } from '@/api/types';
+import { connectorHealth } from '@/api/connectors';
+import { PROVIDERS, type CapabilityOut, type ConnectorHealth, type Provider } from '@/api/types';
 import { Button, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_NAMES, connectableKinds, connectsByOAuth, isConnectable, providerOf } from '@/lib/connectors';
-import { CAPABILITIES_KEY } from '@/pages/capabilities/queries';
+import { CAPABILITIES_KEY, CONNECTOR_HEALTH_KEY } from '@/pages/capabilities/queries';
 import { KindMark } from '@/pages/connect/brands';
 import { ConnectKind } from './forms';
 import { OwnSourceForm } from './OwnSourceForm';
+import { standingOf as savedStanding } from './ConnectionDetail';
+import { useSignIns } from './signIns';
 
 // Starting a new connection, the same wherever it starts (the connect page, the canvas): the
 // platforms as tiles, then the chosen one's sign-in or form.
@@ -36,22 +39,21 @@ function sections(): { key: GroupKey; kinds: string[] }[] {
 /** Where a connected account stands, as the page shows it. */
 type Standing = 'connected' | 'attention' | 'pending';
 
-function standingOf(out: CapabilityOut): Standing | null {
-  if (out.effective_status === 'retired') return null;
-  if (out.capability.connector_public.reconnect_required === true || out.effective_status === 'unreachable' || out.effective_status === 'stale') return 'attention';
-  if (out.effective_status === 'verified') return 'connected';
-  return 'pending';
+function standingOf(out: CapabilityOut, health?: ConnectorHealth): Standing | null {
+  const standing = savedStanding(out, health);
+  return standing === 'retired' ? null : standing === 'ok' ? 'connected' : standing;
 }
 
 /** The workspace's accounts of the kinds this page connects, each with where it stands. */
 export function useConnected(enabled: boolean) {
+  const healths = useQuery({ queryKey: CONNECTOR_HEALTH_KEY, queryFn: connectorHealth, enabled });
   return useQuery({
     queryKey: [...CAPABILITIES_KEY, 'connect-page'],
     queryFn: () => listCapabilities(),
     enabled,
     select: (list) => list
       .filter((out) => isConnectable(out.capability.kind_key))
-      .map((out) => ({ out, standing: standingOf(out) }))
+      .map((out) => ({ out, standing: standingOf(out, healths.data?.find((h) => h.capability_id === out.capability.id)) }))
       .filter((x): x is { out: CapabilityOut; standing: Standing } => x.standing !== null),
   });
 }
@@ -92,6 +94,7 @@ export function KindPicker({ connected, onChoose, onOpen, kinds, compact = false
   own?: () => void;
 }) {
   const { t } = useTranslation();
+  const open = useSignIns();
   const shown = sections().map((g) => ({ ...g, kinds: kinds ? g.kinds.filter((k) => kinds.includes(k)) : g.kinds })).filter((g) => g.kinds.length > 0);
   return (
     <section aria-label={t('connect.picker')} className={compact ? 'space-y-5' : 'space-y-7'}>
@@ -109,16 +112,19 @@ export function KindPicker({ connected, onChoose, onOpen, kinds, compact = false
               const standing: Standing | null = attention ? 'attention' : live > 0 ? 'connected' : mine.length > 0 ? 'pending' : null;
               const provider = providerOf(kind) as Provider;
               const status = `connect-tile-${kind}`;
+              // Nothing to do on it until the platform has its sign-in open.
+              const closed = standing === null && !open(kind);
               return (
                 <button
                   key={kind}
                   type="button"
                   aria-label={kindLabel(t, kind)}
                   aria-describedby={status}
+                  disabled={closed}
                   onClick={() => attention ? onOpen(attention.out.capability.id) : onChoose(kind)}
                   className={cn(
                     'group flex min-h-[5.25rem] items-center gap-3 rounded-lg border bg-surface p-3.5 text-start transition',
-                    'hover:-translate-y-px hover:border-foreground/20 hover:shadow-md motion-reduce:transform-none',
+                    closed ? 'cursor-default opacity-60' : 'hover:-translate-y-px hover:border-foreground/20 hover:shadow-md motion-reduce:transform-none',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     standing === 'connected' ? 'border-success/40' : standing === 'attention' ? 'border-warning/60' : 'border-border',
                   )}
@@ -131,7 +137,8 @@ export function KindPicker({ connected, onChoose, onOpen, kinds, compact = false
                     </span>
                     <span id={status} className="mt-1 flex items-center gap-2">
                       {standing && <StandingPill standing={standing} count={live} />}
-                      {standing !== 'attention' && (
+                      {closed && <span className="inline-flex items-center gap-1 text-caption font-medium text-muted-foreground"><Clock aria-hidden="true" className="h-3.5 w-3.5" />{t('connect.state.closed')}</span>}
+                      {!closed && standing !== 'attention' && (
                         <span className={cn('inline-flex items-center gap-0.5 text-caption font-medium', standing === 'connected' ? 'text-muted-foreground group-hover:text-primary' : 'text-primary')}>
                           {standing === 'connected' ? t('connect.action.another') : t('connect.action.connect')}
                           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />

@@ -379,6 +379,7 @@ fn connection_and_event_use_cases_are_strategy_exempt_but_status_checked() {
             "connector.health",
             "connector.reconnect",
             "connector.hooks",
+            "connector.sign_ins",
             "connector.set_pbx_policy",
             "connector.set_shop_order",
             "events.pending",

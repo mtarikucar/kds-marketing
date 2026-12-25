@@ -601,6 +601,9 @@ pub static CATALOG: &[UseCase] = &[
     // The webhook addresses to register at the providers; the NetGSM ones carry the workspace's
     // hook tokens, so `capabilities.manage` reads them.
     twin("connector.hooks", Exempt, "jeeta_connector_hooks", ("GET", "/api/connectors/hooks"), Read),
+    // Which sign-ins the platform has open, for the connect page's tiles; an agent learns it from
+    // the refusal of `connector.start_oauth`.
+    panel_only("connector.sign_ins", Exempt, ("GET", "/api/connectors/sign-ins"), Read),
     // A PBX's call policy (call mode, whether calls are recorded): reserved public keys only this
     // writes, with a ledger entry.
     twin("connector.set_pbx_policy", Exempt, "jeeta_connector_set_pbx_policy", ("PUT", "/api/connectors/{capability_id}/pbx-policy"), Write),

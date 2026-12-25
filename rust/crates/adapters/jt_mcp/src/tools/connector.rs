@@ -64,8 +64,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           credentials instead \
                           (jeeta_connector_set_credentials). \
                           instagram_dm signs in through Instagram Login (no Facebook Page needed) \
-                          when the workspace's Instagram account was connected that way and the \
-                          platform enabled Instagram messages, else through Facebook Login. \
+                          when the platform enabled Instagram messages, else through Facebook Login. \
                           flow whatsapp_business_app (with whatsapp_cloud only) connects a number \
                           the business already uses in the WhatsApp Business app on its phone, \
                           which keeps working beside the inbox (Meta's coexistence onboarding; \
@@ -144,7 +143,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Read the health of every connector capability that is not retired: \
                           its status, its last probe (when, ok, error_kind, and for a failure its \
                           reason line `kind: provider: reason`), when its token expires and \
-                          whether it must be reconnected. Returns {connectors: [...]}. \
+                          whether it must be reconnected, and whether its grant brings its \
+                          direct messages (messages) and its measures (measure). Returns \
+                          {connectors: [...]}. \
                           [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
