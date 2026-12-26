@@ -3,14 +3,14 @@
 //! path from a post to an order, the strategy, the knowledge base, its own work).
 //!
 //! **One shape for all.** A review has a [`Kind`]: how often it is due, the sections its words
-//! have and what to look at. The system reads the numbers ([`super::facts`]) and keeps them with
+//! have and what to look at. The system reads the numbers (`super::facts`) and keeps them with
 //! the words, so a report never shows a number its writer typed. Adding a review is adding a
 //! [`KINDS`] entry; the work list, the form, the checks, the page, the email and the link follow.
 //!
 //! **Who writes.** An agent (or a person) with `flow.work`: `work.pending` offers a due one
 //! (`review_due`), [`review_open`] answers its numbers and its form, [`review_write`] keeps it. The
 //! system then mails the reports among them to the people who run the workspace
-//! ([`super::mail`]), who answer in Jeeta ([`review_answer`]): the answer is a note in the
+//! (`super::mail`), who answer in Jeeta ([`review_answer`]): the answer is a note in the
 //! knowledge base, dated, which the agents file.
 use std::collections::BTreeSet;
 

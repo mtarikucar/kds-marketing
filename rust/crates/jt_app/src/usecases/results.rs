@@ -15,7 +15,7 @@
 //! ideas by it).
 //!
 //! [`reviews`] are what is written of it on fixed days (the monthly report, the account audit, …),
-//! [`facts`] the numbers they stand on, [`mail`] and [`share`] how they reach people, [`watch`]
+//! `facts` the numbers they stand on, `mail` and [`share`] how they reach people, `watch`
 //! what those people should know the same day.
 //!
 //! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal

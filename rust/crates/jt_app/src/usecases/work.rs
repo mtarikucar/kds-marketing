@@ -253,7 +253,7 @@ pub enum WorkKind {
     /// (`studio::outlook`): an agent plans what is missing.
     IdeasPlanAhead(super::studio::outlook::Outlook),
     /// A review is due (`results::reviews`): a report on its day, or one of the checks an agency
-    /// repeats. At most [`MAX_REVIEWS_DUE`] at a time.
+    /// repeats. At most `MAX_REVIEWS_DUE` at a time.
     ReviewDue(super::results::reviews::DueOut),
     /// A platform version of a finished content package has no time yet (design 2026-11-10
     /// §7.2): the social module's agent gives it one.
