@@ -2132,3 +2132,65 @@ async fn legacy_tag_tool_cannot_bypass_human_analysis_field_locks() {
     assert_eq!(same.tags, corrected.tags);
     assert_eq!(same.captured_at, corrected.captured_at);
 }
+
+/// An agent plans no idea on a file another post or idea shows within three weeks, nor on a poor
+/// one; a person plans what they like.
+#[tokio::test]
+async fn an_agent_plans_no_post_on_a_file_shown_lately_or_on_a_poor_one() {
+    use jt_app::usecases::ideas;
+    let (w, _) = publishing_world().await;
+    let shown = w.material();
+    let a = agent(&w);
+    let on =
+        |days: i64| (istanbul_day(w.f.slot.scheduled_at) + time::Duration::days(days)).to_string();
+    let propose = |ctx: Ctx, title: &'static str, day: String, id: MaterialId| {
+        let d = w.d.clone();
+        async move {
+            ideas::propose(
+                &d,
+                &ctx,
+                input(json!({"title":title,"day":day,"material_ids":[id]})),
+            )
+            .await
+        }
+    };
+    // The fixture's slot shows it.
+    let e = propose(a.clone(), "Yakın", on(20), shown.id)
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "material_used_near");
+    assert_eq!(e.details["day"], json!(on(0)));
+    propose(w.ctx.clone(), "Sahibin kararı", on(20), shown.id)
+        .await
+        .unwrap();
+    // The owner's idea shows it on day 20, so the next free day is 21 days after that.
+    let e = propose(a.clone(), "Araya", on(30), shown.id)
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["day"], json!(on(20)));
+    let far = propose(a.clone(), "Uzak", on(41), shown.id).await.unwrap();
+    // Its own plan does not stand in its way; another day too near does.
+    let plan = |day: String| {
+        ideas::plan(
+            &w.d,
+            &a,
+            input(json!({"idea_id":far.idea.id,"day":day,"material_ids":[shown.id]})),
+        )
+    };
+    plan(on(43)).await.unwrap();
+    assert_eq!(
+        reason(&plan(on(25)).await.unwrap_err()),
+        "material_used_near"
+    );
+    let file = upload(&w, "poor", "image/png", &png(9)).await;
+    let poor = add(
+        &w,
+        &a,
+        "poor",
+        file,
+        json!({"olay_id":shown.olay_id().unwrap(),"quality":"needs_crop"}),
+    )
+    .await;
+    let e = propose(a, "Karanlık", on(10), poor.id).await.unwrap_err();
+    assert_eq!(reason(&e), "material_not_publishable");
+}

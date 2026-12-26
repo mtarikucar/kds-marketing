@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Plan aynı fotoğrafı üst üste kullanmaz",
+    "body": "Ajanlar takvimi doldururken zayıf bir fotoğrafı, eski bir gönderinin sayfasını ya da üç hafta içinde gösterilmiş bir fotoğrafı seçemez. Elde uygun fotoğraf kalmadıysa Çekilecekler'e yenisini ister."
+  },
+  "en": {
+    "title": "The plan no longer repeats the same photo",
+    "body": "When agents fill the calendar they cannot pick a poor photo, a slide from an old post or a photo shown within three weeks. When no fitting photo is left, they ask for a new one in the shoot list."
+  }
+}

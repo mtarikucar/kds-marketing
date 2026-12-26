@@ -1759,3 +1759,43 @@ async fn a_composition_a_later_release_made_follows_every_rule() {
     files::cleanup_files(&w.d, w.f.ws).await.unwrap();
     assert!(material(&w, g1.id).erased_at.is_some());
 }
+
+/// A slide drawn for a post is that post: an agent plans the next idea on its photo instead.
+#[tokio::test]
+async fn an_agent_plans_no_idea_on_a_slide_of_an_earlier_post() {
+    use jt_app::usecases::ideas;
+    let w = world().await;
+    let o = olay(&w).await;
+    let photo = real_photo(&w, "p1", 1, o).await;
+    let slide = render::post_render(&w.d, &w.ctx, cover("r1", "full_bottom", photo.id))
+        .await
+        .unwrap()
+        .material;
+    let connection_id = jt_tenancy::AgentConnectionId::new_v7();
+    let jt_ledger::Actor::Human { user_id } = w.ctx.actor else {
+        unreachable!("the world's caller is its owner")
+    };
+    let agent = Ctx {
+        actor: jt_ledger::Actor::Agent {
+            connection_id,
+            user_id,
+        },
+        agent_connection_id: Some(connection_id),
+        ..w.ctx.clone()
+    };
+    let e = ideas::propose(
+        &w.d,
+        &agent,
+        input(json!({"title":"Beş hikâye","material_ids":[slide.id]})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "material_is_a_post");
+    ideas::propose(
+        &w.d,
+        &agent,
+        input(json!({"title":"Beş hikâye","material_ids":[photo.id]})),
+    )
+    .await
+    .unwrap();
+}

@@ -2052,13 +2052,17 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     jeeta_ideas_propose: day (spread the days over the week, none next to another where you \
     can), format, a hook, an angle that says what is seen and said, hypothesis_id, channel only \
     when it is for one. At least half of a week's ideas name material_ids of good files already \
-    in the library, so the week goes out even when nothing is shot; a file posted lately needs a \
-    new idea around it, never the same post again. The others say in shoot, in one or two plain \
+    in the library, so the week goes out even when nothing is shot, as far as there are such \
+    files: look at each one first, name the photo and never a slide drawn for an earlier post, \
+    and only one whose season fits the day; a file is shown once in three weeks at most, and \
+    then with a new idea around it. When no good file is left, ask for a shoot instead of \
+    planning on a poor one. The others say in shoot, in one or two plain \
     sentences in the owner's language, what to film with a phone, where from and how long: a \
     thing that happens at the business anyway. One reel a week at least where the accounts take \
     reels, special days the audience cares about, and no two alike in a row: vary the product, \
-    the subject and the format. Never plan what the files or the business cannot show, and \
-    invent no offer, price, date or customer. The production opens by itself days before.";
+    the subject and the format. Never plan what the files or the business cannot show (five stories \
+    need five different subjects), and \
+    invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";
 
 /// What the agent that plans posts needs to give a finished version its time.
 const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content package has no \
