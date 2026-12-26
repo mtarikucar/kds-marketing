@@ -826,7 +826,7 @@ async fn pending_as_seen(
                 analyses.push(WorkItem {
                     kind: WorkKind::StudioMaterialAnalysis { material_id: material.id, expected_revision: material.revision, unfiled },
                     priority: 2,
-                    hint: if unfiled { UNFILED_ANALYSIS_HINT.into() } else { "Claim this material with jeeta_studio_material_analysis_claim at expected_revision and inspect the actual short-lived preview with your own tools. Read jeeta_strategy_knowledge_get (products_prices, who_we_are) and jeeta_studio_material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Judge the quality of what you see, not of what was intended: publishable only for a sharp, natural file the owner would be proud to show, unusable for deformed or melted shapes, garbled text, a blurry or stuttering picture or an artificial look, needs_crop for empty or blurred bars around the picture. Never infer capture or event dates from upload time; leave uncertain facts unknown. Complete or fail with your claim_token; never infer share permission or overwrite manual edits. A person's upload may wake you; otherwise poll jeeta_work_checkin on your own schedule.".into() },
+                    hint: if unfiled { UNFILED_ANALYSIS_HINT.into() } else { "Claim this material with jeeta_studio_material_analysis_claim at expected_revision and inspect the actual short-lived preview with your own tools. Read jeeta_strategy_knowledge_get (products_prices, who_we_are) and jeeta_studio_material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a person's own upload becomes shareable by itself only when you checked and found none. Judge the quality of what you see, not of what was intended: publishable only for a sharp, natural file the owner would be proud to show, unusable for deformed or melted shapes, garbled text, a blurry or stuttering picture or an artificial look, needs_crop for empty or blurred bars around the picture. Never infer capture or event dates from upload time; leave uncertain facts unknown. Complete or fail with your claim_token; never infer share permission or overwrite manual edits. A person's upload may wake you; otherwise poll jeeta_work_checkin on your own schedule.".into() },
                 });
             }
         }
@@ -1980,12 +1980,15 @@ const UNFILED_ANALYSIS_HINT: &str = "A person uploaded this material with no ola
     the short-lived preview with your own tools; read jeeta_studio_olays_list for the olays it may \
     belong to (their kinds and dates) and jeeta_studio_material_intelligence_list to reuse groups \
     and labels. Look for every face, name, child, client logo and corporate reference and mark \
-    each in depicts, then send sensitive_checked true. Complete with \
+    each in depicts, then send sensitive_checked true: the owner's own photo becomes shareable by \
+    itself only when you checked and found none. Send quality, your verdict on what you see: \
+    publishable only for a sharp, natural file the owner would be proud to show, else needs_crop \
+    or unusable. Complete with \
     jeeta_studio_material_analysis_complete and a filing: olay_id of the \
     existing olay it comes from, or new_olay (kind, title, starts_on, ends_on, and place, occasion \
     or notes when known) when none fits, or genel only for an AI image. Never infer event dates \
     from upload time; when you cannot tell where it belongs, complete without a filing and a \
-    person files it. Never set its share permission. A person's upload may wake you; otherwise \
+    person files it. Never infer its share permission. A person's upload may wake you; otherwise \
     poll jeeta_work_checkin.";
 
 /// What an agent that has never seen the system needs to plan an ad campaign.

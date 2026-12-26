@@ -213,7 +213,8 @@ pub struct UploadDay {
 
 /// Why a person attached a file to work (design 2026-11-19 §3.4.4): the content it is for (the
 /// composer, a capture answer), the çekim listesi request it answers, or the special day, and who
-/// attached it. Such a file is shared by rule once its analysis finds no person and no mark
+/// attached it; none of the three for an owner's or manager's own upload to the library. Such a file
+/// is shared by rule once its analysis finds no person and no mark
 /// ([`PERSON_UPLOAD_RULE`]); until then the work waits for it. Absent on every other material.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadFor {
