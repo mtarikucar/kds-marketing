@@ -3,6 +3,7 @@
 use super::{
     MaterialIdInput, conflict, invalid, is_agent, nullable, open, person, person_required,
 };
+use crate::ports::files::StoredFile;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -473,13 +474,22 @@ pub async fn material_preview_image(
         .filter(|f| f.workspace_id == ctx.workspace_id && f.deleted_at.is_none())
         .ok_or_else(|| AppError::not_found("file"))?;
     drop(r);
+    shown_image(d, ctx, &file).await
+}
+
+/// `file`'s picture as an agent sees it in an answer; `None` for a video or a larger file.
+pub(in crate::usecases::studio) async fn shown_image(
+    d: &Deps,
+    ctx: &Ctx,
+    file: &StoredFile,
+) -> Result<Option<PreviewImage>, AppError> {
     if !file.mime.starts_with("image/") || file.size_bytes > PREVIEW_IMAGE_MAX_BYTES {
         return Ok(None);
     }
-    let upload = d.files.read(ctx.workspace_id, material.file_id).await?;
+    let upload = d.files.read(ctx.workspace_id, file.id).await?;
     Ok(Some(PreviewImage {
         data: base64::engine::general_purpose::STANDARD.encode(&upload.bytes),
-        mime_type: file.mime,
+        mime_type: file.mime.clone(),
     }))
 }
 

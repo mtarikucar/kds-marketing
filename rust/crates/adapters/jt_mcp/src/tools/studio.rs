@@ -184,7 +184,9 @@ fn render_definitions() -> Vec<ToolDef> {
              fit is VALIDATION text_overflow naming the slot, max_chars and max_lines: shorten \
              it. A cover in the variant of the workspace's last rendered cover is CONFLICT \
              cover_variant_repeats (details.next_variant) unless allow_repeat. The image is \
-             stored and added to the library at once: returns {file, material, ai_generated, \
+             stored and added to the library at once, and comes back as image content: look at \
+             it, and render again (another variant, or focus_x/focus_y) when the text covers a \
+             face or the product or an edge cuts it. Returns {file, material, ai_generated, \
              sticker_area, brand_fallbacks, reused, next}; file.id goes in \
              jeeta_studio_piece_submit, material.id in jeeta_studio_posts_propose. The material \
              is composed by the server: its composition names the template and the sources, it \
@@ -224,7 +226,13 @@ fn post_templates<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 fn post_render<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
-        to_json(&jt_app::usecases::studio::render::post_render(d, c, args(v)?).await?)
+        let out = jt_app::usecases::studio::render::post_render(d, c, args(v)?).await?;
+        let image = jt_app::usecases::studio::render::rendered_image(d, c, &out).await;
+        let facts = to_json(&out)?;
+        Ok(match image {
+            Some(i) => super::with_image(facts, i.data, &i.mime_type),
+            None => facts,
+        })
     })
 }
 fn brand_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

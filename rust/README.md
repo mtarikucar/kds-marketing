@@ -218,7 +218,7 @@ hiçbir günlük satırında görünmez.
 | `JEETA_INSTAGRAM_APP_ID` | — | Platformun Instagram uygulamasının kimliği (Instagram Login); sırla birlikte verilir |
 | `JEETA_INSTAGRAM_APP_SECRET` | — | Instagram uygulamasının sırrı; kimlikle birlikte verilir |
 | `JEETA_META_COMMENT_SCOPES` | kapalı | `1`/`true`: Facebook Login akışları yorum izinlerini de ister. Yalnız Meta App Review bu izinleri onayladıktan sonra açılır; kapalıyken Meta'ya giden her istek bugünkü gibidir. Meta uygulaması olmadan verilemez |
-| `JEETA_INSTAGRAM_COMMENT_SCOPES` | kapalı | `1`/`true`: Instagram Login akışları yorum izinlerini de ister (onaydan sonra). Instagram uygulaması olmadan verilemez |
+| `JEETA_INSTAGRAM_COMMENT_SCOPES` | kapalı | `1`/`true`: Instagram Login akışları yorum izinlerini de ister. İzin Meta uygulamasında ekli olmalı; Standard Access yalnız uygulamada rolü olan hesaplara yeter. Canlıda açık (CI yazar). Instagram uygulaması olmadan verilemez |
 | `JEETA_INSTAGRAM_MESSAGE_SCOPES` | kapalı | `1`/`true`: Instagram Login akışları mesaj iznini (`instagram_business_manage_messages`) de ister; Instagram Login ile bağlı bir hesabın mesajları (`instagram_dm`) Facebook sayfası olmadan Instagram Login ile bağlanır. Yalnız Meta panelinde Instagram ürünü bu izni sunduktan sonra açılır (Instagram, uygulamanın kurulu olmadığı bir izni isteyen girişi bütünüyle reddeder); kapalıyken Instagram'a giden her istek bugünkü gibidir. Instagram uygulaması olmadan verilemez |
 | `JEETA_X_CLIENT_ID` | — | Platformun X uygulamasının (OAuth 2.0 gizli istemci) kimliği; sırla birlikte verilir |
 | `JEETA_X_CLIENT_SECRET` | — | X uygulamasının istemci sırrı; kimlikle birlikte verilir |

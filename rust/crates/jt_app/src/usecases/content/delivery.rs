@@ -46,6 +46,10 @@ pub struct VersionInput {
     pub hypothesis_id: Option<HypothesisId>,
     #[serde(default)]
     pub content_type: Option<String>,
+    /// The agent looked at every picture of the version as it goes out. Required (`true`) when the
+    /// version shows a composed one: its text sits where nobody has seen it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -285,6 +289,47 @@ pub(super) async fn held_versions(
     Ok(held)
 }
 
+/// A version that shows a picture `studio.post_render` drew is delivered only by an agent that says
+/// it looked at it: what the server drew over a photo (a text card on a face, a crop through the subject) is
+/// seen by nobody else before it goes out. `VALIDATION` `look_required`, naming the pictures;
+/// not a refused delivery.
+async fn looked_at(
+    r: &mut dyn crate::ports::TenantRepos,
+    versions: &[(Vec<MaterialId>, bool)],
+) -> Result<(), AppError> {
+    for (index, (material_ids, looked)) in versions.iter().enumerate() {
+        if *looked {
+            continue;
+        }
+        let mut composed = Vec::new();
+        for id in material_ids {
+            if r.studio_materials()
+                .get_material(*id)
+                .await?
+                .and_then(|m| m.composition)
+                .is_some_and(|c| c.studio.is_none())
+            {
+                composed.push(*id);
+            }
+        }
+        if !composed.is_empty() {
+            return Err(AppError::validation(
+                LOOK_FIRST,
+                json!({"field": format!("versions[{index}].looked"),
+                       "reason": "look_required", "material_ids": composed}),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What an agent is told when it has not looked at what it delivers.
+const LOOK_FIRST: &str = concat!(
+    "look at every picture of this version first (jeeta_studio_material_preview shows it): no ",
+    "face or product covered by the text or cut at an edge, the text readable, the pictures one ",
+    "series; render again what is not right, then deliver with looked true"
+);
+
 /// The next package of `p`, appended; the document keeps the newest [`MAX_PACKAGES`] (the ledger
 /// keeps every delivery). The area is finished with it: no claim, no refusal, nothing counted.
 pub(super) fn accept(p: &mut ProductionProject, mut package: ContentPackage) {
@@ -366,6 +411,10 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         }
         assigned.push(v.hypothesis_id.is_none());
     }
+    let seen_pictures: Vec<(Vec<MaterialId>, bool)> = versions
+        .iter()
+        .map(|v| (v.material_ids.clone(), v.looked == Some(true)))
+        .collect();
     let versions: Vec<PackageVersion> = versions
         .into_iter()
         .map(|v| PackageVersion {
@@ -388,6 +437,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     // as a refused delivery.
     let loaded = studio::load(r.as_mut(), &p).await?;
     studio::deliver::check(r.as_mut(), &p, &loaded, &versions, ctx.now).await?;
+    looked_at(r.as_mut(), &seen_pictures).await?;
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);

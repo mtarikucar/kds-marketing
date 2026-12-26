@@ -766,10 +766,10 @@ fn answer(
 ) -> PostRenderOut {
     let next = match t.frame {
         Frame::Slide => {
-            "Name file.id among the piece's media in order (jeeta_studio_piece_submit, a carousel of 2-10 slides) or material.id in a post proposal (jeeta_studio_posts_propose, format carousel or feed_post)."
+            "Look at the picture in this answer before you use it: if the text covers a face or the product, or an edge cuts it, render again with another variant or focus_x/focus_y. Then name file.id among the piece's media in order (jeeta_studio_piece_submit, a carousel of 2-10 slides) or material.id in a post proposal (jeeta_studio_posts_propose, format carousel or feed_post)."
         }
         Frame::Story => {
-            "Name file.id as the piece's one medium (jeeta_studio_piece_submit) or material.id in a story proposal (jeeta_studio_posts_propose, format story); leave sticker_area for the platform's sticker."
+            "Look at the picture in this answer before you use it: if the text covers a face or the product, or an edge cuts it, render again with another variant or focus_x/focus_y. Then name file.id as the piece's one medium (jeeta_studio_piece_submit) or material.id in a story proposal (jeeta_studio_posts_propose, format story); leave sticker_area for the platform's sticker."
         }
     };
     PostRenderOut {
@@ -869,6 +869,19 @@ pub async fn post_render(
     .await;
     stage.compensate(d, ctx.workspace_id).await;
     result
+}
+
+/// The picture `out` describes, for the agent to look at in the same answer; `None` for one too
+/// large to show there, or whose bytes cannot be read now (the render itself stands).
+pub async fn rendered_image(
+    d: &Deps,
+    ctx: &Ctx,
+    out: &PostRenderOut,
+) -> Option<super::library::PreviewImage> {
+    super::library::shown_image(d, ctx, &out.file)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// With `project_id`: every photo is one of the area's materials (`CONFLICT` `source_not_in_area`
