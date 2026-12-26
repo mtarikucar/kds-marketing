@@ -156,13 +156,19 @@ pub async fn work_ages(uow: Arc<dyn UnitOfWork>) {
         [(a.clone(), FIXED_NOW), (b.clone(), later)]
     );
     assert_eq!(
-        r.results().work_seen(&[b.clone()], later).await.unwrap(),
+        r.results()
+            .work_seen(std::slice::from_ref(&b), later)
+            .await
+            .unwrap(),
         [(b, later)]
     );
     assert_eq!(r.results().work_seen(&[], later).await.unwrap(), []);
     // Seen again after it was done, it waits from then on.
     assert_eq!(
-        r.results().work_seen(&[a.clone()], later).await.unwrap(),
+        r.results()
+            .work_seen(std::slice::from_ref(&a), later)
+            .await
+            .unwrap(),
         [(a, later)]
     );
 }
