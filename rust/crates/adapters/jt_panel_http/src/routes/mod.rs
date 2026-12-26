@@ -475,6 +475,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sales/orders/{order_id}/move"),
     ("POST", "/api/sales/orders/{order_id}/payments"),
     ("POST", "/api/sales/orders/{order_id}/cancel"),
+    ("PUT", "/api/sales/orders/{order_id}/thanks"),
     ("POST", "/api/approvals"),
     ("POST", "/api/approvals/{approval_id}/answer"),
     ("GET", "/api/approvals"),

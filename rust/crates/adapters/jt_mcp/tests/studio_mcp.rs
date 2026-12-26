@@ -4,7 +4,7 @@ fn studio_tools_publish_shared_strict_schemas_and_manage_permission() {
         .into_iter()
         .filter(|t| t.name.starts_with("jeeta_studio_"))
         .collect();
-    assert_eq!(tools.len(), 59);
+    assert_eq!(tools.len(), 61);
     for tool in tools {
         let action = tool.name.strip_prefix("jeeta_studio_").unwrap();
         assert_eq!(
