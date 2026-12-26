@@ -19,6 +19,8 @@ mod items;
 mod kvkk;
 mod olays;
 mod productions;
+mod rights;
+mod search;
 mod shoots;
 
 pub use calendar::*;
@@ -29,6 +31,8 @@ pub(crate) use kvkk::erase_person;
 pub use olays::*;
 pub(crate) use productions::request_production_in;
 pub use productions::*;
+pub(crate) use rights::mail_ending;
+pub use rights::{MaterialRightsInput, material_rights};
 pub use shoots::*;
 
 use super::chain::active;

@@ -98,6 +98,7 @@ const TWINS: &[(&str, Risk, &[&str])] = &[
     ),
     (
         "material_tag",
+        "material_rights",
         Risk::Write,
         &["material_id", "expected_revision"],
     ),
@@ -106,6 +107,7 @@ const TWINS: &[(&str, Risk, &[&str])] = &[
     ("shoot_list", Risk::Read, &[]),
     ("shoot_request", Risk::Write, &["request_key", "text"]),
     ("shoot_resolve", Risk::Write, &["request_id", "status"]),
+    ("shoot_plan", Risk::Write, &[]),
 ];
 
 /// A human's decisions (D4): panel routes, never a tool.
@@ -255,6 +257,7 @@ async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
     );
     says(
         "jeeta_studio_material_tag",
+        "jeeta_studio_material_rights",
         &[
             "never remove them",
             "human_required",
@@ -350,6 +353,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert_eq!(listed["materials"][0]["id"], material["id"]);
     let tagged = run(
         "jeeta_studio_material_tag",
+        "jeeta_studio_material_rights",
         json!({"material_id":material["id"],"expected_revision":1,"product_groups":["figur"]}),
     )
     .await
@@ -386,6 +390,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert_eq!(list["requests"][0]["id"], asked["id"]);
     let done = run(
         "jeeta_studio_shoot_resolve",
+        "jeeta_studio_shoot_plan",
         json!({"request_id":asked["id"],"status":"done"}),
     )
     .await

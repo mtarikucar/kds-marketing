@@ -10,7 +10,7 @@ use crate::{
         studio::files::{decode, encode, key},
     },
 };
-use jt_studio::istanbul_day;
+use jt_studio::{IDEA_SHOOT_DAYS, IdeaStatus, ShootPerson, istanbul_day};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::{Date, Duration};
@@ -46,6 +46,50 @@ pub struct ShootRequestInput {
     pub week_start: Option<Date>,
 }
 
+/// A request with what follows from its idea and its plan.
+#[derive(Clone, Debug, Serialize)]
+pub struct ShootRow {
+    #[serde(flatten)]
+    pub request: ShootRequest,
+    /// The last Istanbul day it can be filmed: the chosen day, else what its post leaves time
+    /// for; absent when nothing waits for it on a day.
+    #[serde(with = "jt_studio::time_compat::date_option")]
+    pub by: Option<Date>,
+    /// Who films it: named for it, or whoever films for the business.
+    pub person: Option<ShootPerson>,
+}
+
+impl std::ops::Deref for ShootRow {
+    type Target = ShootRequest;
+    fn deref(&self) -> &ShootRequest {
+        &self.request
+    }
+}
+
+/// `studio.shoot_plan`'s input: who films, and on which day.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShootPlanInput {
+    /// The open requests it is about; all of them when left out.
+    #[serde(default)]
+    pub request_ids: Vec<ShootRequestId>,
+    /// The one day they are filmed on; null takes the day back.
+    #[serde(default, deserialize_with = "crate::usecases::ideas::nullable_day")]
+    pub day: Option<Option<Date>>,
+    /// Who films; null: whoever films for the business.
+    #[serde(default, deserialize_with = "nullable_person")]
+    pub person: Option<Option<ShootPerson>>,
+    /// `person` also films whatever is asked for later.
+    #[serde(default)]
+    pub from_now_on: bool,
+}
+
+fn nullable_person<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<ShootPerson>>, D::Error> {
+    Option::<ShootPerson>::deserialize(d).map(Some)
+}
+
 /// How a request ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -75,12 +119,13 @@ fn monday(day: Date) -> Date {
 }
 
 /// The çekim listesi: open requests unless `status` says otherwise, newest week first.
-pub async fn shoot_list(d: &Deps, ctx: &Ctx, q: ShootQuery) -> Result<Vec<ShootRequest>, AppError> {
+pub async fn shoot_list(d: &Deps, ctx: &Ctx, q: ShootQuery) -> Result<Vec<ShootRow>, AppError> {
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.shoot_list",
     ))?;
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
-    Ok(r.studio_materials()
+    let shown = r
+        .studio_materials()
         .list_shoot_requests()
         .await?
         .into_iter()
@@ -90,7 +135,179 @@ pub async fn shoot_list(d: &Deps, ctx: &Ctx, q: ShootQuery) -> Result<Vec<ShootR
             ShootFilter::Dismissed => s.status == ShootStatus::Dismissed,
             ShootFilter::All => true,
         })
-        .collect())
+        .collect();
+    rows(r.as_mut(), shown).await
+}
+
+/// `requests` with their last day and who films them.
+async fn rows(
+    r: &mut dyn crate::ports::TenantRepos,
+    requests: Vec<ShootRequest>,
+) -> Result<Vec<ShootRow>, AppError> {
+    let shooter = r.studio_control().read_control().await?.shooter;
+    let mut out = Vec::with_capacity(requests.len());
+    for request in requests {
+        let idea = match &request.reason {
+            ShootReason::Idea { idea_id } if request.status == ShootStatus::Open => {
+                r.ideas().get_idea(*idea_id).await?
+            }
+            _ => None,
+        };
+        out.push(ShootRow {
+            by: last_day(&request, idea.as_ref()),
+            person: request.plan.person.clone().or_else(|| shooter.clone()),
+            request,
+        });
+    }
+    Ok(out)
+}
+
+/// The last day `request` can be filmed on; `idea` is the one it is asked for.
+pub(crate) fn last_day(request: &ShootRequest, idea: Option<&jt_studio::Idea>) -> Option<Date> {
+    request.plan.day.or_else(|| {
+        idea.and_then(|i| i.day)
+            .map(|day| day - Duration::days(IDEA_SHOOT_DAYS))
+    })
+}
+
+/// What still has to be filmed, each with its last day and who films it: the open requests whose
+/// idea was not put aside meanwhile.
+pub(crate) async fn to_film(
+    r: &mut dyn crate::ports::TenantRepos,
+) -> Result<Vec<(ShootRow, Option<jt_studio::Idea>)>, AppError> {
+    let shooter = r.studio_control().read_control().await?.shooter;
+    let mut out = Vec::new();
+    for request in r.studio_materials().list_shoot_requests().await? {
+        if request.status != ShootStatus::Open {
+            continue;
+        }
+        let idea = match &request.reason {
+            ShootReason::Idea { idea_id } => r.ideas().get_idea(*idea_id).await?,
+            _ => None,
+        };
+        if idea
+            .as_ref()
+            .is_some_and(|i| matches!(i.status, IdeaStatus::Parked | IdeaStatus::Rejected))
+        {
+            continue;
+        }
+        out.push((
+            ShootRow {
+                by: last_day(&request, idea.as_ref()),
+                person: request.plan.person.clone().or_else(|| shooter.clone()),
+                request,
+            },
+            idea,
+        ));
+    }
+    Ok(out)
+}
+
+/// `studio.shoot_plan`: names who films and gathers requests on one filming day. The last day a
+/// request's own post leaves is kept: a later day is `CONFLICT` `day_too_late`, naming it. An
+/// agent names an address only when it is a team member's or the one a person already gave
+/// (`email_needs_person`): reminders are sent there.
+pub async fn shoot_plan(
+    d: &Deps,
+    ctx: &Ctx,
+    i: ShootPlanInput,
+) -> Result<Vec<ShootRow>, AppError> {
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.shoot_plan",
+    ))?;
+    if i.request_ids.len() > 200 {
+        return Err(refused("request_ids", "too_many", "at most 200 requests"));
+    }
+    let today = istanbul_day(ctx.now);
+    if i.day.flatten().is_some_and(|day| day < today) {
+        return Err(refused("day", "past", "a day that is still to come"));
+    }
+    let mut person = i.person;
+    if let Some(Some(p)) = &mut person {
+        p.name = p.name.trim().to_owned();
+        p.email = match p.email.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(raw) => Some(
+                jt_tenancy::Email::parse(raw)
+                    .map_err(|_| refused("person", "email", "not an email address"))?
+                    .as_str()
+                    .to_owned(),
+            ),
+        };
+    }
+    let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
+    let control = r.studio_control().lock_control().await?;
+    if is_agent(ctx)
+        && let Some(Some(ShootPerson {
+            email: Some(email), ..
+        })) = &person
+    {
+        let known = control.shooter.as_ref().and_then(|p| p.email.as_ref()) == Some(email)
+            || r.memberships()
+                .list()
+                .await?
+                .iter()
+                .any(|m| m.email.as_str() == email);
+        if !known {
+            return Err(conflict("email_needs_person"));
+        }
+    }
+    let wanted: std::collections::BTreeSet<_> = i.request_ids.iter().copied().collect();
+    let mut planned = Vec::new();
+    for (row, idea) in to_film(r.as_mut()).await? {
+        if !wanted.is_empty() && !wanted.contains(&row.request.id) {
+            continue;
+        }
+        let mut request = row.request;
+        if let Some(day) = i.day {
+            let last = idea
+                .as_ref()
+                .and_then(|i| i.day)
+                .map(|day| day - Duration::days(IDEA_SHOOT_DAYS));
+            if let (Some(day), Some(last)) = (day, last)
+                && day > last
+            {
+                // Asked for by name: said. Gathered with the rest: left on its own day.
+                if wanted.is_empty() {
+                    continue;
+                }
+                return Err(AppError {
+                    code: crate::error::ErrorCode::Conflict,
+                    message: "one of them has to be filmed earlier".into(),
+                    details: json!({"reason": "day_too_late", "request_id": request.id,
+                        "by": last.to_string()}),
+                });
+            }
+            request.plan.day = day;
+        }
+        if let Some(p) = &person {
+            request.plan.person = p.clone();
+        }
+        request.validate().map_err(invalid)?;
+        r.studio_materials()
+            .update_shoot_request(request.clone())
+            .await?;
+        planned.push(request);
+    }
+    if !wanted.is_empty() && planned.len() != wanted.len() {
+        return Err(AppError::not_found("open shoot request"));
+    }
+    if let (true, Some(p)) = (i.from_now_on, &person) {
+        r.studio_control().set_shooter(p.clone()).await?;
+    }
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "studio.shoot.planned",
+            "workspace",
+            ctx.workspace_id,
+            json!({"requests": planned.len(), "day": i.day.flatten().map(|d| d.to_string()),
+                "person": person.is_some(), "from_now_on": i.from_now_on}),
+        )?)
+        .await?;
+    let out = rows(r.as_mut(), planned).await?;
+    r.commit().await?;
+    Ok(out)
 }
 
 /// Adds a request to the çekim listesi, keyed `agent:{request_key}` or `human:{request_key}`;
@@ -146,6 +363,7 @@ pub async fn shoot_request(
         created_at: ctx.now,
         resolved_by: None,
         resolved_at: None,
+        plan: Default::default(),
     };
     request.validate().map_err(invalid)?;
     if !r

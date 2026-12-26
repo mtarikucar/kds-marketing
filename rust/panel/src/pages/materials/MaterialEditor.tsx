@@ -21,6 +21,7 @@ import {
   useMaterialsMutation,
 } from './MaterialsShared';
 import { MaterialProduction } from './MaterialProduction';
+import { MaterialRights } from './MaterialRights';
 import { UsedInList } from './MaterialsUsedIn';
 
 /**
@@ -156,6 +157,7 @@ export function MaterialEditor({
                   })}
                 </p>
                 <PermissionSection key={`share-${material.id}`} material={material} decider={decider} />
+                {material.origin.kind === 'real' && <MaterialRights key={`rights-${material.id}-${material.rights?.at ?? ''}`} detail={detail.data!} />}
                 {decider && material.origin.kind === 'real' && <FreeSection material={material} />}
                 {decider && (
                   <BindSection

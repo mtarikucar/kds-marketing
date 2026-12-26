@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use jt_ledger::Actor;
 use jt_studio::{
     HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, MaterialId, PostFormat,
-    Quality, SharePermission, ShootReason, ShootRequest, ShootRequestId, ShootStatus, SlotState,
+    Quality, SharePermission, IDEA_SHOOT_DAYS, ShootReason, ShootRequest, ShootRequestId, ShootStatus, SlotState,
     idea_request_key, istanbul_day,
 };
 use jt_tenancy::Permission;
@@ -452,6 +452,15 @@ async fn fresh_for(
         .map(|p| p.piece_id)
         .collect();
     for id in ids {
+        // A long video holds several posts: each may show another part of it.
+        if r.studio_materials()
+            .get_intelligence(*id)
+            .await?
+            .and_then(|row| row.intelligence.length_ms)
+            .is_some_and(|ms| ms >= crate::ports::materials::LONG_VIDEO_MS)
+        {
+            continue;
+        }
         let mut shown = planned
             .iter()
             .find(|o| o.material_ids.contains(id))
@@ -532,9 +541,13 @@ async fn sync_shoot(
             created_by: current
                 .as_ref()
                 .map_or_else(|| ctx.actor.clone(), |q| q.created_by.clone()),
-            created_at: current.map_or(ctx.now, |q| q.created_at),
+            created_at: current.as_ref().map_or(ctx.now, |q| q.created_at),
             resolved_by: None,
             resolved_at: None,
+            // A filming day chosen for another day of the idea may come too late for this one.
+            plan: current.map(|q| q.plan).unwrap_or_default().fitting(
+                day - Duration::days(IDEA_SHOOT_DAYS),
+            ),
         };
         request
             .validate()
@@ -657,7 +670,7 @@ pub(crate) async fn shoot_dismissed(
 }
 
 /// Reads an explicit null apart from a field left out.
-fn nullable_day<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Date>>, D::Error> {
+pub(crate) fn nullable_day<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Date>>, D::Error> {
     jt_studio::time_compat::date_option::deserialize(d).map(Some)
 }
 

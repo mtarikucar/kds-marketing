@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Camera, Check, Clapperboard, Clock } from 'lucide-react';
 import { decideIdea, listIdeas, planIdea, proposeIdea, type Idea } from '@/api/ideas';
-import { istanbulDay, shootList } from '@/api/materials';
+import { istanbulDay, shootList, type ShootRequest } from '@/api/materials';
 import { POST_FORMATS, type PostFormat } from '@/api/posts';
 import type { PostRow } from '@/api/postsPage';
 import { useSession } from '@/auth/useSession';
@@ -13,6 +13,7 @@ import { can, canAny } from '@/lib/roles';
 import { StudioError } from '../StudioShared';
 import { usePostsMutation } from './queries';
 import { SHOOT_LIMITS } from '../content/uploads';
+import { ShootDay } from './ShootDay';
 import { ShootLinkButton } from './ShootLink';
 import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { formatName, statusLine } from './words';
@@ -20,13 +21,13 @@ import { formatName, statusLine } from './words';
 const COPY = {
   tr: {
     state: { shoot: 'Çekim gerek', checking: 'Dosyaya bakılıyor', ready: 'Malzeme var', planned: 'Planlandı', making: 'Hazırlanıyor', late: 'Günü geçti' },
-    shoots: 'Çekilecekler', upload: 'Yükle',
+    shoots: 'Çekilecekler', upload: 'Yükle', by: (d: string) => `En geç ${d}`,
     add: 'Bu güne fikir ekle', newIdea: 'Yeni fikir', title: 'Ne paylaşılacak?', angle: 'Nasıl anlatılacak?', shoot: 'Çekilecek bir şey var mı?', day: 'Yayın günü', format: 'Biçim',
     save: 'Kaydet', close: 'Vazgeç', drop: 'Plandan çıkar',
   },
   en: {
     state: { shoot: 'To shoot', checking: 'Checking the file', ready: 'Material ready', planned: 'Planned', making: 'Being made', late: 'Day has passed' },
-    shoots: 'To shoot', upload: 'Upload',
+    shoots: 'To shoot', upload: 'Upload', by: (d: string) => `By ${d}`,
     add: 'Add an idea to this day', newIdea: 'New idea', title: 'What will be posted?', angle: 'How will it be told?', shoot: 'Anything to shoot?', day: 'Posting day', format: 'Format',
     save: 'Save', close: 'Cancel', drop: 'Take off the plan',
   },
@@ -75,6 +76,7 @@ export function usePlan(needs: PostRow[]) {
     const idea = q.reason.kind === 'idea' ? byId.get(q.reason.idea_id) : undefined;
     if (idea) ideaOf.set(`need:${q.id}`, idea);
   }
+  const askOf = new Map((shoots.data ?? []).map((q) => [`need:${q.id}`, q]));
   const checking = new Set(needs.filter((n) => !n.waits.some((w) => w.code === 'need_photo')).map((n) => ideaOf.get(n.id)?.id));
   const planned: PlannedIdea[] = [];
   for (const idea of byId.values()) {
@@ -87,7 +89,7 @@ export function usePlan(needs: PostRow[]) {
             : checking.has(idea.id) ? 'checking' : 'shoot';
     planned.push({ idea, day: idea.day, state });
   }
-  return { on: !!installed && reads, planned, ideaOf, today };
+  return { on: !!installed && reads, planned, ideaOf, askOf, today };
 }
 
 /** One planned idea on its day; it opens to be read, moved or taken off. */
@@ -104,7 +106,7 @@ export function IdeaChip({ plan, onOpen }: { plan: PlannedIdea; onOpen: (idea: I
   );
 }
 
-function ShootItem({ row, idea, onSelect }: { row: PostRow; idea?: Idea; onSelect: (row: PostRow) => void }) {
+function ShootItem({ row, idea, ask, onSelect }: { row: PostRow; idea?: Idea; ask?: ShootRequest; onSelect: (row: PostRow) => void }) {
   const { t, i18n } = useTranslation();
   const copy = useCopy();
   const sending = useSendProgress();
@@ -117,12 +119,13 @@ function ShootItem({ row, idea, onSelect }: { row: PostRow; idea?: Idea; onSelec
     }
   });
   const waitsFile = row.waits.some((w) => w.code === 'need_photo');
-  const when = idea?.day ? new Date(`${idea.day}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' }) : '';
+  const by = ask?.by ?? null;
+  const when = by ? copy.by(new Date(`${by}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' })) : '';
   return (
     <li className="rounded-lg border border-border bg-background p-2 text-xs">
       <button type="button" onClick={() => onSelect(row)} className="block w-full text-left text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere] hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{row.title}</button>
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-        <span>{waitsFile ? [when, formatName(t, idea?.format)].filter(Boolean).join(' · ') : statusLine(t, row, i18n.language)}</span>
+        <span>{waitsFile ? [when, ask?.person?.name, formatName(t, idea?.format)].filter(Boolean).join(' · ') : statusLine(t, row, i18n.language)}</span>
         {target && waitsFile && <PickFiles label={copy.upload} loading={add.isPending} onFiles={(f) => add.mutate(f)} limits={SHOOT_LIMITS} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />}
       </div>
       <StudioError error={add.error} />
@@ -131,17 +134,18 @@ function ShootItem({ row, idea, onSelect }: { row: PostRow; idea?: Idea; onSelec
 }
 
 /** Everything the owner has to shoot, the nearest day first. */
-export function ShootList({ needs, ideaOf, onSelect }: { needs: PostRow[]; ideaOf: Map<string, Idea>; onSelect: (row: PostRow) => void }) {
+export function ShootList({ needs, ideaOf, askOf, onSelect }: { needs: PostRow[]; ideaOf: Map<string, Idea>; askOf: Map<string, ShootRequest>; onSelect: (row: PostRow) => void }) {
   const copy = useCopy();
   if (needs.length === 0) return null;
-  const day = (r: PostRow) => ideaOf.get(r.id)?.day ?? '9999';
+  const day = (r: PostRow) => askOf.get(r.id)?.by ?? '9999';
   const sorted = [...needs].sort((a, b) => day(a).localeCompare(day(b)));
   return (
     <section aria-label={copy.shoots} className="rounded-lg border border-border bg-surface p-3">
       <h2 className="flex items-center justify-between text-sm font-semibold">{copy.shoots}<span className="rounded-full bg-warning-subtle px-2 text-xs text-warning">{needs.length}</span></h2>
+      <ShootDay asks={[...askOf.values()]} />
       <ShootLinkButton />
       <ul className="mt-2 flex max-h-[32rem] flex-col gap-2 overflow-y-auto">
-        {sorted.map((r) => <ShootItem key={r.id} row={r} idea={ideaOf.get(r.id)} onSelect={onSelect} />)}
+        {sorted.map((r) => <ShootItem key={r.id} row={r} idea={ideaOf.get(r.id)} ask={askOf.get(r.id)} onSelect={onSelect} />)}
       </ul>
     </section>
   );

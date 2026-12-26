@@ -237,6 +237,86 @@ pub struct HumanMark {
     pub at: OffsetDateTime,
 }
 
+/// The longest of a right's words, in characters.
+pub const MAX_RIGHTS_CHARS: usize = 500;
+/// How many days before a right ends the workspace is told.
+pub const RIGHTS_WARNING_DAYS: i64 = 30;
+
+/// The permission behind a file: who gave it, for what, in which words or on which paper, and
+/// until when. It proves a share permission, it never is one: whether the file may be posted is
+/// [`ShareDecision`], and once `until` has passed nothing may use it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageRights {
+    /// Who gave it: the person it shows, the customer who sent it, the photographer.
+    pub given_by: String,
+    /// What it covers, in their terms ("Instagram ve web sitesi", "reklam hariç").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Their own words, when they agreed in writing (a chat reply, an email).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// The signed paper: a stored PDF or picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<FileId>,
+    /// The last Istanbul day it holds; without one it has no end.
+    #[serde(
+        default,
+        with = "crate::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub until: Option<Date>,
+    pub by: Actor,
+    #[serde(with = "crate::time_compat")]
+    pub at: OffsetDateTime,
+    /// The end the workspace was already told of.
+    #[serde(
+        default,
+        with = "crate::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub warned: Option<Date>,
+}
+
+impl UsageRights {
+    /// Whether it still holds on `day`.
+    pub fn holds(&self, day: Date) -> bool {
+        self.until.is_none_or(|until| day <= until)
+    }
+
+    /// Whether the workspace is to be told on `day` that it ends (or has ended).
+    pub fn warning_due(&self, day: Date) -> bool {
+        self.until.is_some_and(|until| {
+            (until - day).whole_days() <= RIGHTS_WARNING_DAYS && self.warned != Some(until)
+        })
+    }
+
+    /// What a picture or video made from `sources` carries: the permission that ends first.
+    pub fn of_sources<'a>(sources: impl IntoIterator<Item = &'a Material>) -> Option<UsageRights> {
+        sources
+            .into_iter()
+            .filter_map(|m| m.rights.as_ref())
+            .filter(|r| r.until.is_some())
+            .min_by_key(|r| r.until)
+            .map(|r| UsageRights {
+                document: None,
+                warned: r.until,
+                ..r.clone()
+            })
+    }
+
+    fn validate(&self) -> Result<(), StudioError> {
+        let words = [Some(&self.given_by), self.scope.as_ref(), self.said.as_ref()];
+        if words
+            .into_iter()
+            .flatten()
+            .any(|w| w.trim().is_empty() || w.chars().count() > MAX_RIGHTS_CHARS)
+        {
+            return Err(StudioError::InvalidMaterial("rights"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Material {
     pub id: MaterialId,
@@ -269,6 +349,9 @@ pub struct Material {
     /// on every other material. Fixed when it is created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composition: Option<crate::compose::Composition>,
+    /// What was agreed with whoever the file shows or belongs to, and until when it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rights: Option<UsageRights>,
     /// Fields a later release added that this build does not know, as they were read: written
     /// back unchanged, so saving the material here never drops them. Empty for every material
     /// this build writes (and then not serialized at all).
@@ -278,7 +361,7 @@ pub struct Material {
 
 /// The fields a [`Material`] serializes (its `unknown` map aside): an unknown field may not
 /// carry one of these names.
-pub const MATERIAL_FIELDS: [&str; 19] = [
+pub const MATERIAL_FIELDS: [&str; 20] = [
     "id",
     "workspace_id",
     "file_id",
@@ -298,6 +381,7 @@ pub const MATERIAL_FIELDS: [&str; 19] = [
     "erased_at",
     "upload_for",
     "composition",
+    "rights",
 ];
 
 /// A generator name: 1–40 of `[a-z0-9_.-]`.
@@ -313,6 +397,9 @@ impl Material {
         require_id(self.id.0, "material_id")?;
         require_id(self.workspace_id.0, "workspace_id")?;
         require_id(self.file_id.0, "file_id")?;
+        if let Some(rights) = &self.rights {
+            rights.validate()?;
+        }
         if self.revision == 0 {
             return Err(StudioError::RevisionConflict);
         }
@@ -451,6 +538,7 @@ impl Material {
                     ..c
                 }),
             title: String::new(),
+            rights: None,
             share: None,
             tags: Tags::default(),
             tags_reviewed_by: None,

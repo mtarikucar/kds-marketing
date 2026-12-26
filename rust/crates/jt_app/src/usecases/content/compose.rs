@@ -262,6 +262,7 @@ async fn attach(
             erased_at: None,
             upload_for: Some(upload.clone()),
             composition: None,
+            rights: None,
             unknown: Default::default(),
         };
         material.validate().map_err(library::invalid)?;

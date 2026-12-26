@@ -13,14 +13,14 @@ import { formatName } from './posts/words';
 
 const COPY = {
   tr: {
-    title: 'Çekilecekler', pick: 'Çek ya da seç', more: 'Bir tane daha ekle', cancel: 'Vazgeç', sending: 'Gönderiliyor', sent: (n: number) => `${n} dosya ulaştı`,
+    title: 'Çekilecekler', opening: 'İlk 3 saniye:', pick: 'Çek ya da seç', more: 'Bir tane daha ekle', cancel: 'Vazgeç', sending: 'Gönderiliyor', sent: (n: number) => `${n} dosya ulaştı`,
     none: 'Şu an çekilecek bir şey yok', gone: 'Bu bağlantı artık açık değil', goneNext: 'Yenisini sana gönderen kişiden iste.', retry: 'Yeniden dene',
     failed: 'Gönderilemedi. İnternetini kontrol edip yeniden dene.', type: 'Yalnızca fotoğraf ve video gönderilebilir (en çok 200 MB).', many: 'Bunun için yeterince dosya geldi.', answered: 'Bu çekim tamamlandı.',
     by: (d: string) => `En geç ${d}`,
     use: (b: string) => `Gönderdiklerin ${b} hesaplarında paylaşılabilir.`,
   },
   en: {
-    title: 'To shoot', pick: 'Film or choose', more: 'Add another', cancel: 'Cancel', sending: 'Sending', sent: (n: number) => (n === 1 ? '1 file arrived' : `${n} files arrived`),
+    title: 'To shoot', opening: 'First 3 seconds:', pick: 'Film or choose', more: 'Add another', cancel: 'Cancel', sending: 'Sending', sent: (n: number) => (n === 1 ? '1 file arrived' : `${n} files arrived`),
     none: 'Nothing to shoot right now', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', retry: 'Try again',
     failed: 'It could not be sent. Check your connection and try again.', type: 'Only photos and videos can be sent (200 MB at most).', many: 'Enough files have arrived for this one.', answered: 'This shoot is done.',
     by: (d: string) => `By ${d}`,
@@ -29,14 +29,8 @@ const COPY = {
 };
 type Copy = typeof COPY.tr;
 
-/** Days between the film arriving and the post going out: a reel is made two days ahead. */
-const MAKING_DAYS = 3;
-/** The last day to film for a post of `day`; today once that has gone by. */
-function filmBy(day: string): Date {
-  const by = new Date(`${day}T12:00:00`);
-  by.setDate(by.getDate() - MAKING_DAYS);
-  return new Date(Math.max(by.getTime(), Date.now()));
-}
+/** The last day to film; today once that has gone by. */
+const filmBy = (by: string) => new Date(Math.max(new Date(`${by}T12:00:00`).getTime(), Date.now()));
 
 /** Why files could not go, in the words of whoever films. */
 function refusal(copy: Copy, err: unknown, t: ReturnType<typeof useTranslation>['t']): string {
@@ -80,13 +74,14 @@ function Item({ token, item, copy }: { token: string; item: ShootPageItem; copy:
     },
     onSuccess: (page) => { if (page) client.setQueryData(['shoot-page', token], page); },
   });
-  const when = item.day ? copy.by(filmBy(item.day).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' })) : '';
-  const line = [when, formatName(t, item.format)].filter(Boolean).join(' · ');
+  const when = item.by ? copy.by(filmBy(item.by).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' })) : '';
+  const line = [when, formatName(t, item.format), item.person].filter(Boolean).join(' · ');
   return (
     <li className="rounded-2xl border border-border bg-surface p-5">
       {line && <p className="text-sm font-medium text-muted-foreground">{line}</p>}
       <h2 className="mt-1 whitespace-pre-line text-lg font-semibold leading-snug [overflow-wrap:anywhere]">{item.text}</h2>
       {item.title && item.title !== item.text && <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{item.title}</p>}
+      {item.hook && <p className="mt-3 rounded-lg bg-surface-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"><span className="font-semibold">{copy.opening}</span> {item.hook}</p>}
       {item.files > 0 && <p role="status" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-success-subtle px-3 py-1 text-sm font-medium text-success"><Check aria-hidden="true" className="h-4 w-4" />{copy.sent(item.files)}</p>}
       {send.error && <Callout tone="danger" className="mt-3">{refusal(copy, send.error, t)}</Callout>}
       {send.isPending ? (

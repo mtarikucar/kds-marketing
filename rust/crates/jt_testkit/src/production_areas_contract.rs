@@ -142,6 +142,7 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
         material_ids: vec![],
         hypothesis_id: jt_strategy::HypothesisId::new_v7(),
         content_type: None,
+        trial: false,
         slot_id,
         cancelled: None,
         unknown: Default::default(),

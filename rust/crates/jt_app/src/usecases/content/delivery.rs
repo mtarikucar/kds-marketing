@@ -50,6 +50,10 @@ pub struct VersionInput {
     /// version shows a composed one: its text sits where nobody has seen it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looked: Option<bool>,
+    /// An Instagram reel tried on people who do not follow the account first; Instagram shows it
+    /// to the followers by itself when it does well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trial: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -191,6 +195,10 @@ pub(super) async fn held_versions(
                 Err(e) => return Err(e),
             }
         }
+        if v.trial && !trial_ok(r, v, channel.as_deref()).await? {
+            findings.push(json!({"code":"trial_not_available",
+                "min_followers":TRIAL_MIN_FOLLOWERS}));
+        }
         if !jt_studio::media_count_ok(v.format, v.material_ids.len()) {
             findings.push(json!({"code":"media_count"}));
         }
@@ -287,6 +295,29 @@ pub(super) async fn held_versions(
         }
     }
     Ok(held)
+}
+
+/// The followers a professional Instagram account needs for a trial reel
+/// (help.instagram.com/1013292530224018, read 26 Dec 2026).
+const TRIAL_MIN_FOLLOWERS: i64 = 200;
+
+/// Whether `v` may go out as a trial reel: a reel for a named Instagram account whose last known
+/// follower count reaches [`TRIAL_MIN_FOLLOWERS`].
+async fn trial_ok(
+    r: &mut dyn crate::ports::TenantRepos,
+    v: &PackageVersion,
+    channel: Option<&str>,
+) -> Result<bool, AppError> {
+    if v.format != PostFormat::Reel || channel != Some("instagram") {
+        return Ok(false);
+    }
+    Ok(r.studio_posts()
+        .latest_account_days()
+        .await?
+        .iter()
+        .find(|day| Some(day.capability_id) == v.capability_id)
+        .and_then(|day| day.numbers.followers)
+        .is_some_and(|n| n >= TRIAL_MIN_FOLLOWERS))
 }
 
 /// A version that shows a picture `studio.post_render` drew is delivered only by an agent that says
@@ -428,6 +459,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             material_ids: v.material_ids,
             hypothesis_id: v.hypothesis_id.unwrap_or(owner),
             content_type: v.content_type,
+            trial: v.trial,
             slot_id: None,
             cancelled: None,
             unknown: Default::default(),

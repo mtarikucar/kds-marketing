@@ -83,7 +83,9 @@ pub fn schema(name: &str) -> Value {
                 "content_type":{"type":["string","null"],"maxLength":MAX_CONTENT_TYPE_CHARS,
                     "description":"One of the hypothesis's organic content types, when it names any; otherwise leave out."},
                 "looked":{"type":["boolean","null"],
-                    "description":"True once you have looked at every picture of this version as it goes out: no face or product covered by the text or cut at an edge, the text readable, the pictures one series. Required true when the version shows a rendered slide or frame (VALIDATION look_required)."}
+                    "description":"True once you have looked at every picture of this version as it goes out: no face or product covered by the text or cut at an edge, the text readable, the pictures one series. Required true when the version shows a rendered slide or frame (VALIDATION look_required)."},
+                "trial":{"type":"boolean",
+                    "description":"An Instagram reel only: Instagram tries it on people who do not follow the account, and shows it to the followers by itself when it does well. For a new kind of opening or subject you are not sure of. The account needs at least 200 followers (finding trial_not_available)."}
             },"required":["format","text","material_ids"]});
             (
                 json!({"claim_token":token,

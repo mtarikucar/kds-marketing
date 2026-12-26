@@ -21,6 +21,12 @@ export interface ShootPageItem {
   format: PostFormat | null;
   /** The Istanbul day the post goes out (`YYYY-MM-DD`). */
   day: string | null;
+  /** The last day it can be filmed. */
+  by: string | null;
+  /** Who films it, when someone was named. */
+  person: string | null;
+  /** How the post opens. */
+  hook: string | null;
   files: number;
 }
 export interface ShootPage {

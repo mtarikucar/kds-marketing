@@ -682,6 +682,8 @@ async fn no_appsecret_proof_on_instagram_graph() {
                 tiktok: None,
                 format: None,
                 media_mimes: vec![],
+                cover: None,
+                trial: false,
             },
         )
         .await
@@ -1583,6 +1585,8 @@ fn post(text: &str, media: &[&str], link: Option<&str>) -> PublishRequest {
         tiktok: None,
         format: None,
         media_mimes: vec![],
+        cover: None,
+        trial: false,
     }
 }
 

@@ -187,7 +187,7 @@ pub(crate) async fn mail_published_problem(
 
 /// One email of `subject` and `text` to each of `to` from the platform's account mailbox, its
 /// `Message-ID` naming `about`: `true` when one went out, or may have.
-async fn mail_all(
+pub(super) async fn mail_all(
     d: &Deps,
     ws: WorkspaceId,
     to: Vec<String>,

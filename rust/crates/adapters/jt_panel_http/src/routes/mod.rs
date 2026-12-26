@@ -179,6 +179,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/studio/shoot-requests"),
     ("POST", "/api/studio/shoot-requests"),
     ("POST", "/api/studio/shoot-requests/{request_id}/resolve"),
+    ("POST", "/api/studio/shoot-plan"),
     ("GET", "/api/studio/shoot-link"),
     ("POST", "/api/studio/shoot-link"),
     ("DELETE", "/api/studio/shoot-link"),
@@ -187,6 +188,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/api/shoot/{token}/files"),
     ("POST", "/api/shoot/{token}/requests/{request_id}"),
     ("POST", "/api/studio/olays/{olay_id}/confirm"),
+    ("PUT", "/api/studio/materials/{material_id}/rights"),
     ("PUT", "/api/studio/materials/{material_id}/permission"),
     ("POST", "/api/studio/materials/{material_id}/free"),
     ("POST", "/api/studio/materials/{material_id}/bind"),
@@ -1154,6 +1156,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             studio::shoot_resolve,
         ),
         api_route(
+            "POST",
+            "/studio/shoot-plan",
+            "studio.shoot_plan",
+            studio::shoot_plan,
+        ),
+        api_route(
             "GET",
             "/studio/shoot-link",
             "studio.shoot_link_get",
@@ -1190,6 +1198,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/studio/olays/{olay_id}/confirm",
             "studio.olay_confirm",
             studio::olay_confirm,
+        ),
+        api_route(
+            "PUT",
+            "/studio/materials/{material_id}/rights",
+            "studio.material_rights",
+            studio::material_rights,
         ),
         api_route(
             "PUT",

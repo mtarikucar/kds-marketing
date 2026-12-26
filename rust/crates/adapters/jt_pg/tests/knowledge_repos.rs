@@ -277,6 +277,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
             material_ids: vec![],
             hypothesis_id: jt_strategy::HypothesisId::new_v7(),
             content_type: None,
+            trial: false,
             slot_id: slot,
             cancelled: Some(VersionCancel {
                 by: UserId::new_v7(),

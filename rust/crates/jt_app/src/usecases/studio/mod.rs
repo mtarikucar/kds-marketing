@@ -11,6 +11,7 @@ pub mod pieces;
 pub mod render;
 pub mod schema;
 pub mod shoot_page;
+pub mod shoot_reminders;
 pub mod upload_links;
 pub mod weekly_report;
 

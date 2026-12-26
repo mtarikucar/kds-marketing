@@ -183,6 +183,9 @@ pub struct MaterialsQuery {
     pub olay_id: Option<OlayId>,
     #[serde(default)]
     pub state: MaterialState,
+    /// Words to find in its name, labels, collection, description, speech or shoot request.
+    #[serde(default)]
+    pub q: Option<String>,
 }
 
 /// `studio.material_permission`'s input.
@@ -252,6 +255,9 @@ pub struct UsedIn {
 pub struct MaterialDetail {
     pub material: Material,
     pub used_in: Vec<UsedIn>,
+    /// Where the paper behind its permission opens, for a few minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rights_document_url: Option<String>,
 }
 
 /// One material a slot's piece may show (`studio.slot_materials`).
@@ -318,7 +324,7 @@ fn summary(m: &Material) -> Value {
     })
 }
 
-async fn append(
+pub(super) async fn append(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     action: &str,
@@ -344,7 +350,7 @@ async fn load(r: &mut dyn TenantRepos, id: MaterialId) -> Result<Material, AppEr
 }
 
 /// The live material of `id` at `expected_revision`, for a change.
-async fn live(
+pub(super) async fn live(
     r: &mut dyn TenantRepos,
     id: MaterialId,
     expected_revision: u64,
@@ -360,7 +366,7 @@ async fn live(
 }
 
 /// `m` at its next revision.
-fn next(mut m: Material) -> Result<Material, AppError> {
+pub(super) fn next(mut m: Material) -> Result<Material, AppError> {
     m.revision = m
         .revision
         .checked_add(1)
@@ -402,7 +408,11 @@ pub(crate) async fn detail(
                 .collect(),
         });
     }
-    Ok(MaterialDetail { material, used_in })
+    Ok(MaterialDetail {
+        material,
+        used_in,
+        rights_document_url: None,
+    })
 }
 
 /// Whether a person still has to look at `m` (`MaterialState::NeedsReview`).
@@ -414,7 +424,8 @@ fn needs_review(m: &Material) -> bool {
             || m.tags_reviewed_by.is_none())
 }
 
-/// The workspace's materials, newest first: `state` (live unless said) and `olay_id` filter.
+/// The workspace's materials, newest first: `state` (live unless said) and `olay_id` filter, `q`
+/// searches (the closest first).
 pub async fn materials_list(
     d: &Deps,
     ctx: &Ctx,
@@ -423,8 +434,10 @@ pub async fn materials_list(
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.materials_list",
     ))?;
+    let terms = super::search::terms(q.q.as_deref().unwrap_or(""));
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
-    Ok(r.studio_materials()
+    let found: Vec<Material> = r
+        .studio_materials()
         .list_materials()
         .await?
         .into_iter()
@@ -435,7 +448,35 @@ pub async fn materials_list(
             MaterialState::NeedsReview => needs_review(m),
             MaterialState::All => true,
         })
-        .collect())
+        .collect();
+    if terms.is_empty() {
+        return Ok(found);
+    }
+    let seen: std::collections::HashMap<MaterialId, _> = r
+        .studio_materials()
+        .list_intelligence()
+        .await?
+        .into_iter()
+        .map(|row| (row.material_id, row.intelligence))
+        .collect();
+    let asked: std::collections::HashMap<_, String> = r
+        .studio_materials()
+        .list_shoot_requests()
+        .await?
+        .into_iter()
+        .map(|s| (s.id, s.text))
+        .collect();
+    let mut fits: Vec<(u32, Material)> = found
+        .into_iter()
+        .filter_map(|m| {
+            let shoot = m.upload_for.as_ref().and_then(|u| u.shoot_request_id);
+            let text = shoot.and_then(|id| asked.get(&id)).map(String::as_str);
+            Some((super::search::fit(&terms, &m, seen.get(&m.id), text)?, m))
+        })
+        .collect();
+    // The closest first; the newest first among equals, as they came.
+    fits.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    Ok(fits.into_iter().map(|(_, m)| m).collect())
 }
 
 /// One material with where it was used.
@@ -449,11 +490,27 @@ pub async fn material_get(
     ))?;
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     let m = load(r.as_mut(), i.material_id).await?;
-    detail(r.as_mut(), m).await
+    let document = m
+        .rights
+        .as_ref()
+        .and_then(|x| x.document)
+        .filter(|_| m.erased_at.is_none());
+    let mut out = detail(r.as_mut(), m).await?;
+    drop(r);
+    if let Some(file) = document {
+        let until = ctx.now + time::Duration::minutes(15);
+        out.rights_document_url = Some(
+            d.files
+                .device_url(ctx.workspace_id, file, until)
+                .await?
+                .to_string(),
+        );
+    }
+    Ok(out)
 }
 
 /// The file `file` names, a live Studio file of the workspace (`NOT_FOUND`).
-async fn stored_file(
+pub(super) async fn stored_file(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     file: FileId,
@@ -705,6 +762,7 @@ pub async fn material_add(
         erased_at: None,
         upload_for,
         composition: None,
+        rights: None,
         unknown: Default::default(),
     };
     material.validate().map_err(invalid)?;
