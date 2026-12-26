@@ -43,6 +43,24 @@ describe('the plan page', () => {
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/change'))?.body).toEqual({ revision: 3, note: 'İlk görsel daha aydınlık olsun' }));
   });
 
+  it('a change names the slides it is about', async () => {
+    const user = userEvent.setup();
+    const media = [1, 2, 3].map((n) => ({ url: `https://dosya.ornek/${n}.jpg`, mime: 'image/jpeg' }));
+    const calls = mockFetch({
+      [`GET /api/plan/${TOKEN}`]: page,
+      [`GET /api/plan/${TOKEN}/posts/slot%3A1`]: { ...post, media },
+      [`POST /api/plan/${TOKEN}/posts/slot%3A1/change`]: { ...page, items: [planned] },
+    });
+    renderAt(`/plan/${TOKEN}`);
+    await user.click(await screen.findByRole('button', { name: /Gri figür renk alıyor/ }));
+    await user.click(await screen.findByRole('button', { name: 'Değişiklik iste' }));
+    await user.click(screen.getByRole('button', { name: '3. görsel / 3' }));
+    await user.click(screen.getByRole('button', { name: '1. görsel / 3' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ne değişsin?' }), 'Yazı küçülsün');
+    await user.click(screen.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/change'))?.body).toEqual({ revision: 3, note: 'Görsel 1, 3: Yazı küçülsün' }));
+  });
+
   it('a link that only shows offers no answer', async () => {
     const user = userEvent.setup();
     mockFetch({

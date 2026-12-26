@@ -5858,6 +5858,7 @@
     "redo": {
       "title": "Ne değişsin?",
       "placeholder": "Örn. Daha kısa olsun, fiyat yazma",
+      "slide": "Görsel",
       "siblings_one": "Bu içerikten {{count}} paylaşım daha var ({{list}}); o da yeniden hazırlanır.",
       "siblings_other": "Bu içerikten {{count}} paylaşım daha var ({{list}}); onlar da yeniden hazırlanır.",
       "published": "Yayınlanmış paylaşımlar yerinde kalır.",

@@ -6,18 +6,19 @@ import { CalendarDays, Check, Clock, Link2Off, PencilLine } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import { planApprove, planChange, planPage, planPost, type PlanPage as Page, type PlanPageItem } from '@/api/planPage';
 import { Button, Callout, cn, Dialog, DialogContent, DialogDescription, DialogTitle, LanguageSwitcher, Skeleton, Textarea } from '@/components/ui';
+import { aboutSlides, SlidePicker } from './posts/SlidePicker';
 import { formatName } from './posts/words';
 
 const COPY = {
   tr: {
     title: 'Paylaşım planı', none: 'Şu an planda paylaşım yok', gone: 'Bu bağlantı artık açık değil', goneNext: 'Yenisini sana gönderen kişiden iste.', failed: 'Açılamadı', retry: 'Yeniden dene',
     waitingList: 'Onayını bekliyor', state: { planned: 'Planlandı', ready: 'Hazır', waiting: 'Onay bekliyor' }, until: (d: string) => `En geç ${d}`,
-    approve: 'Onayla', change: 'Değişiklik iste', what: 'Ne değişsin?', send: 'Gönder', back: 'Vazgeç', changed: 'Bu paylaşım az önce değişti. Yeniden aç.', refused: 'Gönderilemedi. Yeniden dene.',
+    approve: 'Onayla', change: 'Değişiklik iste', what: 'Ne değişsin?', slide: 'Görsel', send: 'Gönder', back: 'Vazgeç', changed: 'Bu paylaşım az önce değişti. Yeniden aç.', refused: 'Gönderilemedi. Yeniden dene.',
   },
   en: {
     title: 'Posting plan', none: 'No posts are planned right now', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', failed: 'It could not be opened', retry: 'Try again',
     waitingList: 'Waiting for your approval', state: { planned: 'Planned', ready: 'Ready', waiting: 'Waiting for approval' }, until: (d: string) => `By ${d}`,
-    approve: 'Approve', change: 'Ask for a change', what: 'What should change?', send: 'Send', back: 'Cancel', changed: 'This post has just changed. Open it again.', refused: 'It could not be sent. Try again.',
+    approve: 'Approve', change: 'Ask for a change', what: 'What should change?', slide: 'Image', send: 'Send', back: 'Cancel', changed: 'This post has just changed. Open it again.', refused: 'It could not be sent. Try again.',
   },
 };
 type Copy = typeof COPY.tr;
@@ -60,6 +61,7 @@ function PostView({ token, row, copy, onClose }: { token: string; row: string; c
   const post = useQuery({ queryKey: ['plan-post', token, row], queryFn: () => planPost(token, row), retry: false, gcTime: 0 });
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
+  const [slides, setSlides] = useState<number[]>([]);
   const done = (page: Page) => { client.setQueryData(['plan-page', token], page); onClose(); };
   const answer = useMutation({
     mutationFn: (words: string | null) => (words === null ? planApprove(token, row, post.data!.revision!) : planChange(token, row, post.data!.revision!, words)),
@@ -87,9 +89,10 @@ function PostView({ token, row, copy, onClose }: { token: string; row: string; c
             {answer.error && <Callout tone="danger">{stale ? copy.changed : copy.refused}</Callout>}
             {p.revision !== null && (asking ? (
               <div className="flex flex-col gap-2">
-                <Textarea aria-label={copy.what} placeholder={copy.what} value={note} maxLength={1000} rows={3} autoFocus onChange={(e) => setNote(e.target.value)} />
+                <SlidePicker slides={p.media.map((m) => ({ url: m.url, video: m.mime.startsWith('video/') }))} picked={slides} onPick={setSlides} />
+                <Textarea aria-label={copy.what} placeholder={copy.what} value={note} maxLength={950} rows={3} autoFocus onChange={(e) => setNote(e.target.value)} />
                 <div className="flex gap-2">
-                  <Button className="flex-1" disabled={!note.trim()} loading={answer.isPending} onClick={() => answer.mutate(note.trim())}>{copy.send}</Button>
+                  <Button className="flex-1" disabled={!note.trim()} loading={answer.isPending} onClick={() => answer.mutate(aboutSlides(note.trim(), slides, copy.slide))}>{copy.send}</Button>
                   <Button variant="ghost" onClick={() => setAsking(false)}>{copy.back}</Button>
                 </div>
               </div>

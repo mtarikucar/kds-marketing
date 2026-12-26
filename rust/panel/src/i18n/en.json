@@ -5858,6 +5858,7 @@
     "redo": {
       "title": "What should change?",
       "placeholder": "E.g. Make it shorter, leave out the price",
+      "slide": "Image",
       "siblings_one": "This content has {{count}} more post ({{list}}); it is prepared again too.",
       "siblings_other": "This content has {{count}} more posts ({{list}}); they are prepared again too.",
       "published": "Posts already live stay as they are.",
