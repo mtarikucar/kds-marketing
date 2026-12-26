@@ -1157,19 +1157,19 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "GET",
             "/studio/shoot-link",
             "studio.shoot_link_get",
-            shoot::link,
+            studio::shoot_link_get,
         ),
         api_route(
             "POST",
             "/studio/shoot-link",
             "studio.shoot_link_open",
-            shoot::open,
+            studio::shoot_link_open,
         ),
         api_route(
             "DELETE",
             "/studio/shoot-link",
             "studio.shoot_link_close",
-            shoot::close,
+            studio::shoot_link_close,
         ),
         api_route("GET", "/shoot/{token}", "shoot.page", shoot::page),
         api_route("POST", "/shoot/{token}/files", "shoot.file", shoot::file),
@@ -2868,7 +2868,20 @@ mod tests {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from("{}"))
                 .unwrap();
-            let status = app.clone().oneshot(req).await.unwrap().status();
+            let response = app.clone().oneshot(req).await.unwrap();
+            let status = response.status();
+            // The shoot page's handler answers any token but an open link's as one not found: it
+            // was reached when the answer is its own.
+            if path.starts_with("/api/shoot/") && status == StatusCode::NOT_FOUND {
+                let body = axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap();
+                assert!(
+                    method == "HEAD" || String::from_utf8_lossy(&body).contains("shoot link"),
+                    "{method} {path}"
+                );
+                continue;
+            }
             assert!(
                 status != StatusCode::NOT_FOUND && status != StatusCode::METHOD_NOT_ALLOWED,
                 "{method} {path} answered {status}"

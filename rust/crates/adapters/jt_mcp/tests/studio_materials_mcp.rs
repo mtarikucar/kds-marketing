@@ -126,6 +126,10 @@ const HUMAN_ONLY: &[&str] = &[
     // A person's streamed upload (design 2026-11-29 §5.6.5); agents upload with `file_upload`.
     "file_stream",
     "file_stream_abort",
+    // The link to the shoot page: an owner's or a manager's to give away.
+    "shoot_link_get",
+    "shoot_link_open",
+    "shoot_link_close",
 ];
 
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {

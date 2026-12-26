@@ -582,6 +582,39 @@ pub async fn shoot_resolve(
     Ok(Json(library::shoot_resolve(&s.deps, &ctx, input).await?))
 }
 
+use super::shoot::no_store;
+use jt_app::usecases::studio::shoot_page::{self, ShootLinkOpenInput};
+/// `200 {path, opened_at}`: the open link, both `null` when none is.
+pub async fn shoot_link_get(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<axum::response::Response, ApiError> {
+    Ok(no_store(Json(
+        shoot_page::shoot_link_get(&s.deps, &ctx).await?,
+    )))
+}
+
+/// `200` with the link, opened when none was or when the body asks for a new one (`{renew}`).
+pub async fn shoot_link_open(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(i): ApiJson<ShootLinkOpenInput>,
+) -> Result<axum::response::Response, ApiError> {
+    Ok(no_store(Json(
+        shoot_page::shoot_link_open(&s.deps, &ctx, i).await?,
+    )))
+}
+
+/// `200` once no link is open.
+pub async fn shoot_link_close(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<axum::response::Response, ApiError> {
+    Ok(no_store(Json(
+        shoot_page::shoot_link_close(&s.deps, &ctx).await?,
+    )))
+}
+
 use jt_app::ports::posts::{PackageRequest, PackageRequestId, PostingSettings};
 use jt_app::usecases::studio::posts;
 pub async fn post_requests(

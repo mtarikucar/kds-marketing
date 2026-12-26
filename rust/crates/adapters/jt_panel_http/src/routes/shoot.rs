@@ -1,6 +1,5 @@
-//! The shoot page (`jt_app::usecases::studio::shoot_page`): `/api/studio/shoot-link` opens, reads
-//! and closes its link for a signed-in owner or manager; `/api/shoot/{token}` is the page itself,
-//! for whoever holds the link, and reads no session. Every answer is `Cache-Control: no-store`.
+//! The shoot page (`jt_app::usecases::studio::shoot_page`), `/api/shoot/{token}`: for whoever
+//! holds the link (`/api/studio/shoot-link` opens it), and it reads no session. Every answer is `Cache-Control: no-store`.
 
 use axum::Json;
 use axum::extract::State;
@@ -8,51 +7,19 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use jt_app::ports::materials::ShootRequestId;
 use jt_app::usecases::studio::files::StreamOut;
-use jt_app::usecases::studio::shoot_page::{self, ShootLinkOpenInput, ShootPageSendInput};
+use jt_app::usecases::studio::shoot_page::{self, ShootPageSendInput};
 
 use serde_json::json;
 
 use super::studio::{stream_input, upload_key};
 use crate::error::{ApiError, ApiJson, ApiPath};
-use crate::session::WorkspaceCtx;
 use crate::state::AppState;
 
-fn no_store(body: impl IntoResponse) -> Response {
+pub(super) fn no_store(body: impl IntoResponse) -> Response {
     let mut resp = body.into_response();
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
-}
-
-/// `200 {path, opened_at}`: the open link, both `null` when none is.
-pub async fn link(
-    State(s): State<AppState>,
-    WorkspaceCtx(ctx): WorkspaceCtx,
-) -> Result<Response, ApiError> {
-    Ok(no_store(Json(
-        shoot_page::shoot_link_get(&s.deps, &ctx).await?,
-    )))
-}
-
-/// `200` with the link, opened when none was or when the body asks for a new one (`{renew}`).
-pub async fn open(
-    State(s): State<AppState>,
-    WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiJson(i): ApiJson<ShootLinkOpenInput>,
-) -> Result<Response, ApiError> {
-    Ok(no_store(Json(
-        shoot_page::shoot_link_open(&s.deps, &ctx, i).await?,
-    )))
-}
-
-/// `200` once no link is open.
-pub async fn close(
-    State(s): State<AppState>,
-    WorkspaceCtx(ctx): WorkspaceCtx,
-) -> Result<Response, ApiError> {
-    Ok(no_store(Json(
-        shoot_page::shoot_link_close(&s.deps, &ctx).await?,
-    )))
 }
 
 /// `200` with the business's name and what is to be shot.
