@@ -2599,7 +2599,8 @@
     "inactive": "The workspace is inactive.",
     "forbidden": "You do not have permission for this action.",
     "appNotAudited": "TikTok has not audited Jeeta's app yet, so it cannot post directly to a public account; try sending it to TikTok as a draft.",
-    "mediaUnfetched": "TikTok could not download the media from Jeeta.",
+    "mediaUnfetched": "The platform could not download the media from Jeeta.",
+    "accountRestricted": "The platform has restricted this account. Open its app and do what it asks.",
     "save": "Save",
     "refresh": "Refresh",
     "close": "Close",
@@ -5824,7 +5825,8 @@
       "missed_grace": "its time passed",
       "app_not_audited": "TikTok has not audited Jeeta's app yet, so it cannot post directly to a public account; have it prepared again and try sending it to TikTok as a draft",
       "app_not_audited_reconnect": "TikTok has not audited Jeeta's app yet, so it cannot post directly to a public account; reconnect TikTok so drafts are allowed, then have it prepared again and try sending it as a draft",
-      "media_unfetched": "the platform could not download the media from Jeeta"
+      "media_unfetched": "the platform could not download the media from Jeeta",
+      "account_restricted": "the platform has restricted the account; open the platform's own app and do what it asks"
     },
     "panel": {
       "label": "Selected post",

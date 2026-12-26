@@ -9,19 +9,19 @@ use jt_app::{
     ports::{
         UnitOfWork,
         connectors::{
-            AccountMailbox, AccountMetrics, OwnPost, OwnPostKind, OwnPostsPage, PublishReceipt,
-            SendReceipt,
+            AccountMailbox, AccountMetrics, MailMessage, OwnPost, OwnPostKind, OwnPostsPage,
+            PublishReceipt, SendReceipt,
         },
         files::StoredFile,
         production_projects::*,
     },
     usecases::{
-        content, social,
+        content, jobs, social,
         studio::{projects, publish},
         work::{self, WorkKind},
     },
 };
-use jt_connector::{MailTls, Provider};
+use jt_connector::{Cause, ConnectorError, MailTls, Provider};
 use jt_ledger::Actor;
 use jt_studio::*;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -1981,6 +1981,117 @@ async fn what_a_picture_shows_goes_out_with_the_post() {
     assert_eq!(request.alt_texts, ["Boyanmış bir figür, ahşap masada"]);
 }
 
+/// The platform's account mailbox, and an owner its emails go to.
+fn mailbox(w: &mut World) -> Arc<ScriptedConnector> {
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
+    w.d.apps = Arc::new(FakeAppConfig {
+        account_mailbox: Some(AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }),
+        ..FakeAppConfig::default()
+    });
+    seat_owner(w);
+    mail
+}
+
+/// The emails sent, oldest first.
+fn mails(mail: &ScriptedConnector) -> Vec<MailMessage> {
+    mail.calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            ConnectorCall::SendMail { message, .. } => Some(message),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The same day the people who run the workspace hear of a post that did not go out and why, and
+/// of an account that needs a new sign-in: once each, an account again when it is lost anew.
+#[tokio::test]
+async fn a_post_that_did_not_go_out_and_a_lost_account_are_told_the_same_day() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "told", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let slot = social::version_schedule(
+        &w.d,
+        &agent(&w),
+        input(schedule_input(&p, 0, &w, WHEN, "t")),
+    )
+    .await
+    .unwrap()
+    .publication
+    .slot;
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Err(ConnectorError::permanent_because(
+        Cause::AccountRestricted,
+        "HTTP 400 OAuthException (#25/2207050)",
+    )));
+    publish::publish_due(&w.d, w.f.ws).await.unwrap();
+    let mail = mailbox(&mut w);
+    let run = async |w: &World, minutes: i64| {
+        let now = WHEN + time::Duration::minutes(minutes);
+        let _ = jobs::run_studio_plan(&w.d, now).await;
+        mails(&mail)
+            .into_iter()
+            .filter(|m| m.message_id.contains(".alert."))
+            .collect::<Vec<_>>()
+    };
+    let received = || {
+        Ok(SendReceipt {
+            provider_id: "smtp-1".into(),
+            cost_minor: None,
+        })
+    };
+    // An email that could not go out is tried again.
+    mail.push_mail(Err(ConnectorError::permanent("550")));
+    assert_eq!(run(&w, 1).await.len(), 1);
+    mail.push_mail(received());
+    let told = run(&w, 11).await;
+    assert_eq!(told.len(), 2);
+    assert!(
+        told[1].subject.ends_with("planlanan bir paylaşım çıkmadı")
+            && told[1].text.contains("platform bu hesabı kısıtlamış")
+            && told[1].text.contains("Yeni sezon başlıyor"),
+        "{:?}",
+        told[1]
+    );
+    assert_eq!(run(&w, 21).await.len(), 2);
+
+    let lose = |w: &World, verified: time::OffsetDateTime| {
+        w.uow.edit(|s| {
+            for c in &mut s.capabilities {
+                if c.capability.id == slot.capability_id {
+                    c.capability.last_verified_at = Some(verified);
+                    c.capability.connector_public["reconnect_required"] = json!(true);
+                }
+            }
+        });
+    };
+    lose(&w, WHEN);
+    mail.push_mail(received());
+    let told = run(&w, 31).await;
+    assert_eq!(told.len(), 3);
+    assert!(
+        told[2]
+            .subject
+            .ends_with("bir hesaba yeniden giriş yapmanız gerekiyor"),
+        "{:?}",
+        told[2]
+    );
+    assert_eq!(run(&w, 41).await.len(), 3);
+    // It worked again and was lost again.
+    lose(&w, WHEN + time::Duration::minutes(45));
+    mail.push_mail(received());
+    assert_eq!(run(&w, 51).await.len(), 4);
+}
+
 /// A post that is out is looked at once, as it stands; what is wrong goes to the people who run
 /// the workspace, and nothing is taken down.
 #[tokio::test]
@@ -2007,21 +2118,7 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
             }
         }
     });
-    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
-    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
-    w.d.apps = Arc::new(FakeAppConfig {
-        account_mailbox: Some(AccountMailbox {
-            smtp_host: "smtp.example.com".into(),
-            smtp_port: 465,
-            tls: MailTls::Implicit,
-            username: "noreply@jeeta.example".into(),
-            password: "app-password".into(),
-            from_address: "noreply@jeeta.example".into(),
-            from_name: "Jeeta".into(),
-        }),
-        ..FakeAppConfig::default()
-    });
-    seat_owner(&w);
+    let mail = mailbox(&mut w);
     let due = checks(&w, &a, later).await;
     assert_eq!(due.len(), 1);
     assert!(due[0].2.contains("this post is out"));
@@ -2362,6 +2459,9 @@ async fn the_plan_is_shown_and_answered_by_its_link_alone() {
     let (w, _) = social_world().await;
     seat_owner(&w);
     w.approval(true).await;
+    // The world's own ready post would be on the plan too.
+    let own = w.f.slot.id;
+    w.uow.edit(|s| s.studio.slots.retain(|x| x.id != own));
     let (m, other) = (material(&w, true).await, material(&w, true).await);
     let p = finished(
         &w,

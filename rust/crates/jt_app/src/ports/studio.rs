@@ -76,6 +76,7 @@ fn publish_error_category(e: &AppError) -> jt_studio::RedactedPublishError {
     match e.details["provider_cause"].as_str() {
         Some("app_not_audited") => return E::AppNotAudited,
         Some("media_unfetched") => return E::MediaUnfetched,
+        Some("account_restricted") => return E::AccountRestricted,
         _ => {}
     }
     match e.details["provider_error"].as_str() {

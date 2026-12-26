@@ -2,6 +2,7 @@
 //! The module's agent gives each platform version of a content package a time; the existing
 //! posting engine plans it, checks it and publishes it. Nothing here publishes by itself.
 pub mod accounts;
+pub mod alerts;
 pub mod approval;
 pub mod final_check;
 pub mod good_hours;

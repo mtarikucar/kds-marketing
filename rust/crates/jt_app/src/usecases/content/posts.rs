@@ -1315,6 +1315,7 @@ fn failure(f: &Facts, fact: &VersionFact) -> (&'static str, bool) {
                     // Before the kinds: reconnecting fixes neither (the account is not at fault).
                     RedactedPublishError::AppNotAudited => "app_not_audited",
                     RedactedPublishError::MediaUnfetched => "media_unfetched",
+                    RedactedPublishError::AccountRestricted => "account_restricted",
                     RedactedPublishError::Auth => "auth",
                     RedactedPublishError::Permission => "permission",
                     RedactedPublishError::Throttle => "rate_limited",

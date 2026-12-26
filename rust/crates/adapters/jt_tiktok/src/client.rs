@@ -40,7 +40,6 @@ const PERMISSION_CODES: &[&str] = &[
     "scope_not_authorized",
     "scope_permission_missed",
     "privacy_level_option_mismatch",
-    "spam_risk_user_banned_from_posting",
 ];
 
 /// The `error.code` of a direct post TikTok refuses because it has not audited the app: an
@@ -54,6 +53,10 @@ pub(crate) const UNAUDITED_CODE: &str = "unaudited_client_can_only_post_to_priva
 /// the app (<https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide>):
 /// `Permanent` with [`Cause::MediaUnfetched`]. Nothing was posted.
 pub(crate) const URL_UNVERIFIED_CODE: &str = "url_ownership_unverified";
+
+/// The `error.code` of a creator TikTok bars from posting: the account is limited, not the grant
+/// (reconnecting does not help): `Permanent` with [`Cause::AccountRestricted`].
+const BANNED_CODE: &str = "spam_risk_user_banned_from_posting";
 
 /// `error.code`s that ask to slow down: the API's rate limit, the creator's daily post cap
 /// (`creator_info` answers it with HTTP 200), the client's daily publishing users: `Throttle`.
@@ -580,6 +583,9 @@ pub(crate) fn classify(
     if code == Some(URL_UNVERIFIED_CODE) {
         return ConnectorError::permanent_because(Cause::MediaUnfetched, reason());
     }
+    if code == Some(BANNED_CODE) {
+        return ConnectorError::permanent_because(Cause::AccountRestricted, reason());
+    }
     if is(PERMISSION_CODES) {
         return ConnectorError::permission(reason());
     }
@@ -680,7 +686,7 @@ mod tests {
                 403,
                 api("spam_risk_user_banned_from_posting"),
                 a,
-                "permission",
+                "permanent",
             ),
             (429, api("rate_limit_exceeded"), a, "throttle"),
             (200, api("spam_risk_too_many_posts"), a, "throttle"),
@@ -735,6 +741,7 @@ mod tests {
         };
         assert_eq!(cause(UNAUDITED_CODE), Some(Cause::AppNotAudited));
         assert_eq!(cause(URL_UNVERIFIED_CODE), Some(Cause::MediaUnfetched));
+        assert_eq!(cause(BANNED_CODE), Some(Cause::AccountRestricted));
         // A real permission failure stays one, and names no cause.
         for code in ["scope_not_authorized", "privacy_level_option_mismatch"] {
             let e = classify(

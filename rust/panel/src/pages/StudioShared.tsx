@@ -147,6 +147,8 @@ export function Reason({ reason }: { reason: string }) {
           ? 'appNotAudited'
           : reason === 'publish_media_unfetched'
             ? 'mediaUnfetched'
+            : reason === 'publish_account_restricted'
+            ? 'accountRestricted'
             : reason === 'publish_unknown'
           ? 'unknown'
           : /brake/.test(reason)

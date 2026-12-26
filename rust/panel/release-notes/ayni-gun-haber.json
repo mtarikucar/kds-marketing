@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Çıkmayan paylaşımı aynı gün öğrenirsin",
+    "body": "Planlanan bir paylaşım çıkmazsa ya da bir hesap yeniden giriş isterse, nedeniyle birlikte aynı gün e-posta gelir. Platformun kısıtladığı hesaba tekrar tekrar gönderilmez."
+  },
+  "en": {
+    "title": "You hear the same day when a post does not go out",
+    "body": "When a planned post does not go out or an account needs a new sign-in, an email says so the same day, with the reason. Nothing is sent again and again to an account its platform has restricted."
+  }
+}

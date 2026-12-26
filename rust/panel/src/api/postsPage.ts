@@ -85,7 +85,7 @@ export type FoundMark = 'face' | 'name' | 'child' | 'logo' | 'company';
 export const FOUND_MARKS: readonly FoundMark[] = ['face', 'name', 'child', 'logo', 'company'];
 
 /** Why a post did not go out (`RedactedPublishError` class, §2.6 "Reasons in words"). */
-export type FailReason = 'auth' | 'permission' | 'rate_limited' | 'validation' | 'refused' | 'unreachable' | 'missed_grace' | 'app_not_audited' | 'media_unfetched';
+export type FailReason = 'auth' | 'permission' | 'rate_limited' | 'validation' | 'refused' | 'unreachable' | 'missed_grace' | 'app_not_audited' | 'media_unfetched' | 'account_restricted';
 
 /** An `app_not_audited` failure on a connection without the draft grant: reconnect first. */
 export const needsDraftGrant = (f: WaitFacts): boolean => f.reason === 'app_not_audited' && f.drafts === false;

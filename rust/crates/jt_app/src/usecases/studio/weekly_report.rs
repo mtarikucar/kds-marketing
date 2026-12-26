@@ -220,7 +220,7 @@ pub(crate) async fn mail_published_removed(
     mail_about_post(d, ws, "bir paylaşım yayından kalkmış", &text, &about).await
 }
 
-async fn mail_about_post(
+pub(crate) async fn mail_about_post(
     d: &Deps,
     ws: WorkspaceId,
     what: &str,
@@ -520,7 +520,7 @@ impl Report {
 }
 
 /// `day` as "25 Aralık Cuma".
-fn long_day(day: Date) -> String {
+pub(crate) fn long_day(day: Date) -> String {
     let weekday = match day.weekday() {
         Weekday::Monday => "Pazartesi",
         Weekday::Tuesday => "Salı",

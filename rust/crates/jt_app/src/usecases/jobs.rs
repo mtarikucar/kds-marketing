@@ -3019,6 +3019,13 @@ pub async fn run_studio_plan(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 step_failed(Job::StudioPlan, w.id, None, &Failure::App(e));
             }
         }
+        match super::social::alerts::tell(deps, w.id, now).await {
+            Ok(told) => report.changed += u64::from(told),
+            Err(e) => {
+                report.failed += 1;
+                step_failed(Job::StudioPlan, w.id, None, &Failure::App(e));
+            }
+        }
         match super::studio::weekly_report::mail_week(deps, w.id, now).await {
             Ok(sent) => report.changed += u64::from(sent),
             Err(e) => {
