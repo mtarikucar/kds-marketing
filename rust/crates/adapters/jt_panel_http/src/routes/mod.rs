@@ -40,6 +40,7 @@ pub mod research;
 pub mod results;
 pub mod roles;
 pub mod sales;
+pub mod shoot;
 pub mod social;
 pub mod strategy;
 pub mod studio;
@@ -178,6 +179,13 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/studio/shoot-requests"),
     ("POST", "/api/studio/shoot-requests"),
     ("POST", "/api/studio/shoot-requests/{request_id}/resolve"),
+    ("GET", "/api/studio/shoot-link"),
+    ("POST", "/api/studio/shoot-link"),
+    ("DELETE", "/api/studio/shoot-link"),
+    ("GET", "/api/shoot/{token}"),
+    ("POST", "/api/shoot/{token}/files"),
+    ("DELETE", "/api/shoot/{token}/files"),
+    ("POST", "/api/shoot/{token}/requests/{request_id}"),
     ("POST", "/api/studio/olays/{olay_id}/confirm"),
     ("PUT", "/api/studio/materials/{material_id}/permission"),
     ("POST", "/api/studio/materials/{material_id}/free"),
@@ -1144,6 +1152,38 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/studio/shoot-requests/{request_id}/resolve",
             "studio.shoot_resolve",
             studio::shoot_resolve,
+        ),
+        api_route(
+            "GET",
+            "/studio/shoot-link",
+            "studio.shoot_link_get",
+            shoot::link,
+        ),
+        api_route(
+            "POST",
+            "/studio/shoot-link",
+            "studio.shoot_link_open",
+            shoot::open,
+        ),
+        api_route(
+            "DELETE",
+            "/studio/shoot-link",
+            "studio.shoot_link_close",
+            shoot::close,
+        ),
+        api_route("GET", "/shoot/{token}", "shoot.page", shoot::page),
+        api_route("POST", "/shoot/{token}/files", "shoot.file", shoot::file),
+        api_route(
+            "DELETE",
+            "/shoot/{token}/files",
+            "shoot.file_abort",
+            shoot::file_abort,
+        ),
+        api_route(
+            "POST",
+            "/shoot/{token}/requests/{request_id}",
+            "shoot.send",
+            shoot::send,
         ),
         api_route(
             "POST",

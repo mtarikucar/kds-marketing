@@ -417,6 +417,14 @@ const POST_M4_PANEL_ONLY: [&str; 86] = [
     // A person's streamed upload (design 2026-11-29 §5.6.5).
     "studio.file_stream",
     "studio.file_stream_abort",
+    // The shoot page's link is an owner's to give away; the page is for whoever holds it.
+    "studio.shoot_link_get",
+    "studio.shoot_link_open",
+    "studio.shoot_link_close",
+    "shoot.page",
+    "shoot.file",
+    "shoot.file_abort",
+    "shoot.send",
     "studio.project_production",
     "studio.tiktok_posting",
     "studio.tiktok_post",

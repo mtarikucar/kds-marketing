@@ -351,6 +351,9 @@ fn expected_permissions(action: &str) -> &'static [Permission] {
         "shoot_list" => &[MaterialsWork],
         "shoot_request" => &[MaterialsWork],
         "shoot_resolve" => &[MaterialsWork],
+        "shoot_link_get" => &[MaterialsWork],
+        "shoot_link_open" => &[MaterialsWork],
+        "shoot_link_close" => &[MaterialsWork],
         "piece_submit" => &[MaterialsWork],
         "slot_materials" => &[MaterialsWork],
         "material_check_release" => &[MaterialsWork],
@@ -944,6 +947,13 @@ async fn call_studio(
         )
         .await
         .map(|_| ()),
+        "shoot_link_get" => studio::shoot_page::shoot_link_get(d, ctx).await.map(|_| ()),
+        "shoot_link_open" => studio::shoot_page::shoot_link_open(d, ctx, Default::default())
+            .await
+            .map(|_| ()),
+        "shoot_link_close" => studio::shoot_page::shoot_link_close(d, ctx)
+            .await
+            .map(|_| ()),
         "calendar_list" => studio::library::calendar_list(
             d,
             ctx,
@@ -1026,6 +1036,7 @@ async fn every_studio_use_case_asks_its_module_permission() {
                 json!({"request_key":"test","filename":"a.png","content_type":"image/png"})
             }
             "file_stream_abort" => json!({"request_key":"test"}),
+            "shoot_link_get" | "shoot_link_open" | "shoot_link_close" => json!({}),
             "brand_set" => {
                 json!({"tokens":jt_studio::compose::BrandTokens::default(),"expected_revision":0})
             }

@@ -160,7 +160,7 @@ function PlanForm({ onDone }: { onDone: () => void }) {
               </button>
               <input
                 ref={input} type="file" accept={ACCEPT} multiple className="hidden" aria-label={t('postsPage.plan.upload')}
-                onChange={(e) => { const list = Array.from(e.target.files ?? []).filter(fileAccepted); e.target.value = ''; if (list.length) upload.mutate(list); }}
+                onChange={(e) => { const list = Array.from(e.target.files ?? []).filter((f) => fileAccepted(f)); e.target.value = ''; if (list.length) upload.mutate(list); }}
               />
             </li>
           )}

@@ -87,7 +87,7 @@ function Drop({ onAdded }: { onAdded: () => Promise<unknown> }) {
   const [over, setOver] = useState(false);
   const upload = useMutation({ mutationFn: (file: File) => addOwnFile(file, 'not_shareable'), onSuccess: onAdded });
   const take = (list: FileList | null) => {
-    const file = Array.from(list ?? []).find(fileAccepted);
+    const file = Array.from(list ?? []).find((f) => fileAccepted(f));
     if (file && !upload.isPending) upload.mutate(file);
   };
   return (
@@ -135,7 +135,7 @@ export function FilePicker({ picked, onPick }: { picked: m.Material[]; onPick: (
             {upload.isPending ? <Spinner className="h-5 w-5" /> : <ImagePlus aria-hidden="true" className="h-6 w-6 text-primary" />}
             {copy.content.upload}
           </button>
-          <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" aria-label={copy.content.upload} onChange={(e) => { const list = Array.from(e.target.files ?? []).filter(fileAccepted).slice(0, 10); e.target.value = ''; if (list.length) upload.mutate(list); }} />
+          <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" aria-label={copy.content.upload} onChange={(e) => { const list = Array.from(e.target.files ?? []).filter((f) => fileAccepted(f)).slice(0, 10); e.target.value = ''; if (list.length) upload.mutate(list); }} />
         </li>
         {shown.map((file) => {
           const on = picked.some((p) => p.id === file.id);

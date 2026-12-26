@@ -189,6 +189,13 @@ const STUDIO_LIBRARY: &[&str] = &[
     "studio.shoot_list",
     "studio.shoot_request",
     "studio.shoot_resolve",
+    "studio.shoot_link_get",
+    "studio.shoot_link_open",
+    "studio.shoot_link_close",
+    "shoot.page",
+    "shoot.file",
+    "shoot.file_abort",
+    "shoot.send",
     "studio.olay_confirm",
     "studio.material_permission",
     "studio.material_free",
@@ -334,6 +341,13 @@ fn catalog_is_the_release_table() {
         ("studio.shoot_list", Some("jeeta_studio_shoot_list"), Some(("GET", "/api/studio/shoot-requests")), false, Risk::Read),
         ("studio.shoot_request", Some("jeeta_studio_shoot_request"), Some(("POST", "/api/studio/shoot-requests")), false, Risk::Write),
         ("studio.shoot_resolve", Some("jeeta_studio_shoot_resolve"), Some(("POST", "/api/studio/shoot-requests/{request_id}/resolve")), false, Risk::Write),
+        ("studio.shoot_link_get", None, Some(("GET", "/api/studio/shoot-link")), true, Risk::Read),
+        ("studio.shoot_link_open", None, Some(("POST", "/api/studio/shoot-link")), true, Risk::Write),
+        ("studio.shoot_link_close", None, Some(("DELETE", "/api/studio/shoot-link")), true, Risk::Write),
+        ("shoot.page", None, Some(("GET", "/api/shoot/{token}")), true, Risk::Read),
+        ("shoot.file", None, Some(("POST", "/api/shoot/{token}/files")), true, Risk::Write),
+        ("shoot.file_abort", None, Some(("DELETE", "/api/shoot/{token}/files")), true, Risk::Write),
+        ("shoot.send", None, Some(("POST", "/api/shoot/{token}/requests/{request_id}")), true, Risk::Write),
         ("studio.olay_confirm", None, Some(("POST", "/api/studio/olays/{olay_id}/confirm")), true, Risk::Write),
         ("studio.material_permission", None, Some(("PUT", "/api/studio/materials/{material_id}/permission")), true, Risk::Write),
         ("studio.material_free", None, Some(("POST", "/api/studio/materials/{material_id}/free")), true, Risk::Write),
@@ -668,7 +682,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 456);
+    assert_eq!(CATALOG.len(), 463);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

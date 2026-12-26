@@ -23,6 +23,8 @@ export const LIMITS: Record<string, number> = {
   'video/mp4': 200_000_000,
 };
 export const ACCEPT = Object.keys(LIMITS).join(',');
+/** What answers a shoot request: an iPhone's own video (QuickTime) too, as a production's source. */
+export const SHOOT_LIMITS: Record<string, number> = { ...LIMITS, 'video/quicktime': LIMITS['video/mp4'] };
 
 type Status = 'refused' | 'waiting' | 'uploading' | 'added' | 'failed';
 interface Item {
@@ -39,8 +41,8 @@ interface Item {
 }
 
 /** Whether the file store takes `file` (its type, or what its name says it is, and its size). */
-export function fileAccepted(file: File): boolean {
-  const limit = LIMITS[fileType(file)];
+export function fileAccepted(file: File, limits = LIMITS): boolean {
+  const limit = limits[fileType(file)];
   return !!limit && file.size > 0 && file.size <= limit;
 }
 
@@ -52,7 +54,7 @@ export function fileAccepted(file: File): boolean {
  */
 export async function streamFile(
   file: File,
-  options: { onProgress?: (held: number, total: number) => void; signal?: AbortSignal } = {},
+  options: { onProgress?: (held: number, total: number) => void; signal?: AbortSignal; route?: string } = {},
 ): Promise<string> {
   const out = await streamUpload(file, { requestKey: uploadKeyFor(file), ...options, onKey: (k) => renewUploadKey(file, k) });
   forgetUploadKey(file);

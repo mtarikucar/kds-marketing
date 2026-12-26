@@ -389,6 +389,9 @@ pub trait StudioControlRepo: Send + Sync {
         paid_brake: Option<bool>,
         release_workspace_brake: bool,
     ) -> Result<StudioControl, AppError>;
+    /// Stores the shoot page's link, `None` closing it. It is no brake: the control's revision
+    /// stays, so a brake being set meanwhile is not refused for it.
+    async fn set_shoot_link(&mut self, link: Option<jt_studio::ShootLink>) -> Result<(), AppError>;
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StrategyChange {

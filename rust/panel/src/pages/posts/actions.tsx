@@ -21,6 +21,7 @@ import { StudioError } from '../StudioShared';
 import { studioHref } from './location';
 import { PickTime } from './PickTime';
 import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
+import { SHOOT_LIMITS } from '../content/uploads';
 import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { channelAndTime, failNeedsRedo, whenWords } from './words';
 
@@ -232,7 +233,7 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
     node: <Button key={key} size="sm" variant={primary ? 'primary' : 'outline'} asChild><Link to={to}>{label}</Link></Button>,
   });
   const pick = (key: string, label: string, primary = false, variant: 'quiet' | 'button' = 'button'): Act => {
-    const node = <PickFiles key={key} label={label} variant={variant === 'quiet' ? 'ghost' : primary ? 'primary' : 'outline'} loading={add.isPending} onFiles={(f) => add.mutate(f)} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />;
+    const node = <PickFiles key={key} label={label} variant={variant === 'quiet' ? 'ghost' : primary ? 'primary' : 'outline'} loading={add.isPending} onFiles={(f) => add.mutate(f)} limits={a.add_files?.kind === 'need' ? SHOOT_LIMITS : undefined} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />;
     return { key, node };
   };
   const redoAct = (primary: boolean, prefill?: string, label = t('postsPage.actions.redo')): Act | null =>

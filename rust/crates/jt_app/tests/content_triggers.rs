@@ -573,3 +573,192 @@ async fn a_channel_the_plan_reaches_soon_is_not_quiet() {
     assert_eq!(opened(&w, AreaTrigger::Plan).len(), 1);
     assert!(opened(&w, AreaTrigger::Floor).is_empty());
 }
+
+/// The shoot page (26 December 2026): the owner's one link shows whoever holds it what is to be
+/// shot, the nearest day first, takes an iPhone's video for it with no account, and ends when it
+/// is closed, replaced, or its opener loses the role.
+#[tokio::test]
+async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
+    use jt_app::usecases::studio::{
+        files::{FileStreamInput, QUICKTIME, StreamOut},
+        shoot_page::*,
+    };
+    let w = content_world().await;
+    let gate = jt_app::gate::NoStrategyYet;
+    let Actor::Human { user_id: owner } = w.ctx.actor else {
+        panic!("the owner in person")
+    };
+    let role = jt_tenancy::RoleDef {
+        id: jt_tenancy::RoleId::new_v7(),
+        key: "owner".into(),
+        name: "Owner".into(),
+        permissions: w.ctx.permissions.clone(),
+        is_system: false,
+    };
+    w.uow.edit(|s| {
+        s.memberships.push(jt_app::ports::MembershipRow {
+            id: jt_tenancy::MembershipId::new_v7(),
+            workspace_id: w.f.ws,
+            user_id: Some(owner),
+            role_id: role.id,
+            status: jt_tenancy::MembershipStatus::Active,
+            invited_email: None,
+            invite_token_hash: None,
+            invite_expires_at: None,
+            invited_by: None,
+            created_at: FIXED_NOW,
+        });
+        s.roles.push(jt_testkit::fakes::StoredRole {
+            workspace_id: w.f.ws,
+            role: role.clone(),
+        });
+    });
+    let today = istanbul_day(FIXED_NOW);
+    let day = |n| (today + Duration::days(n)).to_string();
+    let later = planned(
+        &w,
+        json!({"title":"Kutu açılışı","day":day(14),"shoot":"Kutuyu açarken 10 saniye"}),
+    )
+    .await;
+    let first = planned(
+        &w,
+        json!({"title":"Boyama videosu","format":"reel","day":day(10),
+            "shoot":"Boyama yaparken 10 saniye, yandan"}),
+    )
+    .await;
+
+    assert_eq!(shoot_link_get(&w.d, &w.ctx).await.unwrap().path, None);
+    let mut rep = w.ctx.clone();
+    rep.role_key = Some("rep".into());
+    assert!(
+        shoot_link_open(&w.d, &rep, Default::default())
+            .await
+            .is_err()
+    );
+    let open = shoot_link_open(&w.d, &w.ctx, Default::default())
+        .await
+        .unwrap();
+    let again = shoot_link_open(&w.d, &w.ctx, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(open, again);
+    assert_eq!(shoot_link_get(&w.d, &w.ctx).await.unwrap(), open);
+    let token = open
+        .path
+        .unwrap()
+        .strip_prefix(PAGE_PATH)
+        .unwrap()
+        .to_owned();
+
+    let page = shoot_page(&w.d, &gate, &token).await.unwrap();
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|i| (i.title.as_deref(), i.format, i.files))
+            .collect::<Vec<_>>(),
+        [
+            (Some("Boyama videosu"), Some(PostFormat::Reel), 0),
+            (Some("Kutu açılışı"), None, 0)
+        ]
+    );
+    // Another address of the same workspace, and one of nobody's, are told alike.
+    let mut forged = token.clone().into_bytes();
+    forged[63] = if forged[63] == b'0' { b'1' } else { b'0' };
+    for bad in [
+        String::from_utf8(forged).unwrap(),
+        "x".into(),
+        "0".repeat(64),
+    ] {
+        assert_eq!(
+            shoot_page(&w.d, &gate, &bad).await.unwrap_err().message,
+            gone().message
+        );
+    }
+
+    let request = shoot_of(&w, first.id).id;
+    let input = |key: &str, mime: &str| FileStreamInput {
+        request_key: key.into(),
+        filename: "IMG_0001.MOV".into(),
+        content_type: Some(mime.into()),
+        declared_len: None,
+        content_range: None,
+    };
+    let mut movie = 16u32.to_be_bytes().to_vec();
+    movie.extend(b"ftypqt  \0\0\0\0");
+    movie.extend(72u32.to_be_bytes());
+    movie.extend(b"mdat");
+    movie.extend([7u8; 64]);
+    let mut body = jt_testkit::fakes::files::Chunks::of(&movie);
+    let e = shoot_page_file(
+        &w.d,
+        &gate,
+        &token,
+        input("pdf", "application/pdf"),
+        &mut body,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "type");
+    let StreamOut::Stored(file) =
+        shoot_page_file(&w.d, &gate, &token, input("mov", QUICKTIME), &mut body)
+            .await
+            .unwrap()
+    else {
+        panic!("sent whole")
+    };
+    let send = |key: &str| ShootPageSendInput {
+        request_key: key.into(),
+        file_ids: vec![file.id],
+    };
+    let page = shoot_page_send(&w.d, &gate, &token, request, send("s1"))
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].files, 1);
+    // It is the owner's file for that request: their analysis and share decide as ever.
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    let m = r
+        .studio_materials()
+        .material_by_file(file.id)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(r);
+    let upload = m.upload_for.unwrap();
+    assert_eq!(upload.shoot_request_id, Some(request));
+    assert_eq!(Actor::Human { user_id: upload.by }, w.ctx.actor);
+    assert!(m.share.is_none());
+    assert_eq!(shoot_of(&w, first.id).status, ShootStatus::Open);
+    assert_eq!(shoot_of(&w, later.id).status, ShootStatus::Open);
+
+    // Whoever opened it may no longer open one: it stops with them.
+    w.uow
+        .edit(|s| s.memberships[0].status = jt_tenancy::MembershipStatus::Removed);
+    assert_eq!(
+        shoot_page(&w.d, &gate, &token).await.unwrap_err().message,
+        gone().message
+    );
+    w.uow
+        .edit(|s| s.memberships[0].status = jt_tenancy::MembershipStatus::Active);
+
+    // A new address ends the old one; closing ends them all.
+    let renewed = shoot_link_open(&w.d, &w.ctx, ShootLinkOpenInput { renew: true })
+        .await
+        .unwrap()
+        .path
+        .unwrap();
+    let fresh = renewed.strip_prefix(PAGE_PATH).unwrap();
+    assert_ne!(fresh, token);
+    assert_eq!(
+        shoot_page(&w.d, &gate, &token).await.unwrap_err().message,
+        gone().message
+    );
+    shoot_page(&w.d, &gate, fresh).await.unwrap();
+    assert_eq!(
+        shoot_link_close(&w.d, &w.ctx).await.unwrap(),
+        shoot_link_get(&w.d, &w.ctx).await.unwrap()
+    );
+    assert_eq!(
+        shoot_page(&w.d, &gate, fresh).await.unwrap_err().message,
+        gone().message
+    );
+}

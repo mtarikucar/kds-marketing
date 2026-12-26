@@ -153,6 +153,45 @@ fn decoded_filename(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// The file a streamed upload's headers name ([`file_stream`]); a missing or undecodable header is
+/// `422` naming it.
+pub(super) fn stream_input(
+    headers: &axum::http::HeaderMap,
+) -> Result<jt_app::usecases::studio::files::FileStreamInput, jt_app::error::AppError> {
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let missing = |field: &str| {
+        jt_app::error::AppError::validation(
+            format!("the request names its file's {field} in a header"),
+            serde_json::json!({ "field": field }),
+        )
+    };
+    Ok(jt_app::usecases::studio::files::FileStreamInput {
+        filename: header("x-jeeta-filename")
+            .and_then(decoded_filename)
+            .ok_or_else(|| missing("filename"))?,
+        request_key: header("x-jeeta-request-key")
+            .map(str::to_owned)
+            .ok_or_else(|| missing("request_key"))?,
+        content_type: header(axum::http::header::CONTENT_TYPE.as_str()).map(str::to_owned),
+        declared_len: header(axum::http::header::CONTENT_LENGTH.as_str())
+            .and_then(|v| v.parse().ok()),
+        content_range: header(axum::http::header::CONTENT_RANGE.as_str()).map(str::to_owned),
+    })
+}
+
+/// The upload an abort's header names ([`file_stream_abort`]).
+pub(super) fn upload_key(headers: &axum::http::HeaderMap) -> Result<&str, jt_app::error::AppError> {
+    headers
+        .get("x-jeeta-request-key")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| {
+            jt_app::error::AppError::validation(
+                "the request names its upload's request_key in a header",
+                serde_json::json!({ "field": "request_key" }),
+            )
+        })
+}
+
 /// `studio.file_stream` (design 2026-11-29 §5.6.5): `200` with the stored file, as
 /// `POST /api/studio/files` answers it, for the file that is the request's whole body: its type
 /// as `Content-Type`, its name URL-encoded as `X-Jeeta-Filename`, the retry key as
@@ -166,29 +205,8 @@ pub async fn file_stream(
     headers: axum::http::HeaderMap,
     body: axum::body::Body,
 ) -> Result<Json<jt_app::usecases::studio::files::StreamOut>, ApiError> {
-    use jt_app::error::AppError;
-    use jt_app::usecases::studio::files::{FileStreamInput, file_stream};
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    let missing = |field: &str| {
-        AppError::validation(
-            format!("the request names its file's {field} in a header"),
-            serde_json::json!({ "field": field }),
-        )
-    };
-    let filename = header("x-jeeta-filename")
-        .and_then(decoded_filename)
-        .ok_or_else(|| missing("filename"))?;
-    let request_key = header("x-jeeta-request-key")
-        .map(str::to_owned)
-        .ok_or_else(|| missing("request_key"))?;
-    let input = FileStreamInput {
-        request_key,
-        filename,
-        content_type: header(axum::http::header::CONTENT_TYPE.as_str()).map(str::to_owned),
-        declared_len: header(axum::http::header::CONTENT_LENGTH.as_str())
-            .and_then(|v| v.parse().ok()),
-        content_range: header(axum::http::header::CONTENT_RANGE.as_str()).map(str::to_owned),
-    };
+    use jt_app::usecases::studio::files::file_stream;
+    let input = stream_input(&headers)?;
     let mut source = super::device_bridge::BodySource(body.into_data_stream());
     Ok(Json(file_stream(&s.deps, &ctx, input, &mut source).await?))
 }
@@ -200,15 +218,7 @@ pub async fn file_stream_abort(
     headers: axum::http::HeaderMap,
 ) -> Result<Json<jt_app::usecases::studio::files::AbortOut>, ApiError> {
     use jt_app::usecases::studio::files::file_stream_abort;
-    let key = headers
-        .get("x-jeeta-request-key")
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| {
-            jt_app::error::AppError::validation(
-                "the request names its upload's request_key in a header",
-                serde_json::json!({ "field": "request_key" }),
-            )
-        })?;
+    let key = upload_key(&headers)?;
     Ok(Json(file_stream_abort(&s.deps, &ctx, key).await?))
 }
 pub async fn piece_submit(
