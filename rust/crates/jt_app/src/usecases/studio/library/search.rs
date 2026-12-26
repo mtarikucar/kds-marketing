@@ -66,6 +66,8 @@ pub(super) fn fit(
     }
     rest.push(' ');
     rest.push_str(asked_for.unwrap_or(""));
+    rest.push(' ');
+    rest.push_str(m.reference.as_deref().unwrap_or(""));
     if let Some(x) = &m.rights {
         rest.push(' ');
         rest.push_str(&x.given_by);

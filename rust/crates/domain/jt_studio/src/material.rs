@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 /// The longest title of a material, in characters.
 pub const MAX_MATERIAL_TITLE_CHARS: usize = 120;
+/// The longest name of what a reference picture shows.
+pub const MAX_REFERENCE_CHARS: usize = 80;
 /// The most people a material may name.
 pub const MAX_MATERIAL_PEOPLE: usize = 50;
 /// Maximum number of labels on a material or in one label request.
@@ -356,6 +358,10 @@ pub struct Material {
     /// What was agreed with whoever the file shows or belongs to, and until when it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rights: Option<UsageRights>,
+    /// The product or character this picture is the fixed example of: every new picture of it is
+    /// made from this one, so it looks the same each time. At most [`MAX_REFERENCE_CHARS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
     /// Fields a later release added that this build does not know, as they were read: written
     /// back unchanged, so saving the material here never drops them. Empty for every material
     /// this build writes (and then not serialized at all).
@@ -365,7 +371,7 @@ pub struct Material {
 
 /// The fields a [`Material`] serializes (its `unknown` map aside): an unknown field may not
 /// carry one of these names.
-pub const MATERIAL_FIELDS: [&str; 20] = [
+pub const MATERIAL_FIELDS: [&str; 21] = [
     "id",
     "workspace_id",
     "file_id",
@@ -386,6 +392,7 @@ pub const MATERIAL_FIELDS: [&str; 20] = [
     "upload_for",
     "composition",
     "rights",
+    "reference",
 ];
 
 /// A generator name: 1–40 of `[a-z0-9_.-]`.
@@ -403,6 +410,11 @@ impl Material {
         require_id(self.file_id.0, "file_id")?;
         if let Some(rights) = &self.rights {
             rights.validate()?;
+        }
+        if let Some(of) = &self.reference
+            && !(label_ok(of, MAX_REFERENCE_CHARS, true) && self.mime.starts_with("image/"))
+        {
+            return Err(invalid("reference"));
         }
         if self.revision == 0 {
             return Err(StudioError::RevisionConflict);

@@ -82,6 +82,7 @@ fn material(n: u128, o: &Olay, permission: SharePermission) -> Material {
         upload_for: None,
         composition: None,
         rights: None,
+        reference: None,
         unknown: Default::default(),
     }
 }

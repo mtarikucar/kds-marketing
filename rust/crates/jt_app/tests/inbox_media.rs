@@ -786,6 +786,7 @@ async fn material(
         upload_for: None,
         composition: None,
         rights: None,
+        reference: None,
         unknown: Default::default(),
     };
     let mut r = t.w.uow.tenant(t.w.ws).await.unwrap();

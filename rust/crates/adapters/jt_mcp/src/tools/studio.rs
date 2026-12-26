@@ -393,7 +393,8 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.materials_list",
-            "List the materials, newest first: state live (the default), erased, needs_review or \
+            "List the materials, newest first: state live (the default), erased, needs_review, \
+             reference (the fixed example of a product or character) or \
              all; olay_id filters; q finds words in a file's name, labels, collection, \
              description, what is said in it and what was asked to be filmed, the closest first \
              (ask in the words of what you look for: \"boyanan kedi\"). Each names its file_id, origin, binding (olay or genel), \

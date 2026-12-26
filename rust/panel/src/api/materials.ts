@@ -132,6 +132,8 @@ export interface Material {
   composition?: Composition | null;
   /** The permission behind it; absent while none is recorded. */
   rights?: UsageRights | null;
+  /** The product or character this picture is the fixed example of. */
+  reference?: string | null;
 }
 /** Who gave the permission, for what, on which paper, and its last day (`YYYY-MM-DD`). */
 export interface UsageRights {
@@ -210,6 +212,8 @@ export interface MaterialTagInput {
   content_types?: ContentType[];
   quality?: Quality | null;
   depicts?: Depicts[];
+  /** The product or character the picture is the fixed example of; `null` takes it back. */
+  reference?: string | null;
   people?: string[];
 }
 export type MaterialState = 'live' | 'erased' | 'needs_review' | 'all';

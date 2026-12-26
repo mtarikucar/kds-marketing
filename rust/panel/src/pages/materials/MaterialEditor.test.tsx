@@ -166,6 +166,32 @@ describe('Materyaller · Materyal', () => {
     );
   });
 
+  it('makes a picture the fixed example of a product and takes it back', async () => {
+    let latest: typeof suggested & { reference?: string | null } = suggested;
+    const calls = mockFetch({
+      ...answers,
+      get ['GET /api/studio/materials/m1']() {
+        return { material: latest, used_in: [] };
+      },
+      get ['PATCH /api/studio/materials/m1/tags']() {
+        latest = { ...suggested, revision: latest.revision + 1, reference: latest.reference ? null : 'Çift figürü' };
+        return latest;
+      },
+    });
+    open();
+    const card = () => screen.findByRole('form', { name: 'Sabit örnek' });
+    await userEvent.type(within(await card()).getByLabelText(/ürün ya da karakter/), 'Çift figürü');
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Örnek yap' }));
+    expect(await screen.findByText('Yeni görseller buna göre yapılır')).toBeInTheDocument();
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+        { expected_revision: 2, reference: 'Çift figürü' },
+        { expected_revision: 3, reference: null },
+      ]),
+    );
+  });
+
   it('deletes only after a confirmation that explains what KVKK keeps', async () => {
     const calls = mockFetch({
       ...answers,

@@ -635,6 +635,58 @@ async fn an_area_keeps_one_report_per_step_for_its_attempt_and_a_redo_starts_ano
             .iter()
             .all(|s| s.state == StageState::Todo && s.steps.is_empty())
     );
+    // The new delivery stands beside the first one, newest first, each with its text and files.
+    let token = content::area_claim(
+        &w.d,
+        &a,
+        input(json!({"project_id":p.id,"expected_revision":redone.revision})),
+    )
+    .await
+    .unwrap()
+    .claim_token;
+    content::area_deliver(
+        &w.d,
+        &a,
+        input(
+            json!({"project_id":p.id,"claim_token":token,"request_key":"d2",
+            "summary":"Closer","versions":[{"format":"feed_post","text":"The brush up close",
+            "material_ids":[m.id]}]}),
+        ),
+    )
+    .await
+    .unwrap();
+    let graph =
+        content::studio::graph::studio_graph(&w.d, &w.ctx, input(json!({"project_id":p.id})))
+            .await
+            .unwrap();
+    let graph = serde_json::to_value(graph).unwrap();
+    let last = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap())
+        .find(|id| id.starts_with("publish"))
+        .unwrap()
+        .to_owned();
+    let read = |node: String| {
+        content::studio::graph::studio_node(
+            &w.d,
+            &w.ctx,
+            input(json!({"project_id":p.id,"node_id":node})),
+        )
+    };
+    let shown = read(last).await.unwrap();
+    let kept: Vec<_> = shown
+        .deliveries
+        .iter()
+        .map(|k| (k.revision, k.text.as_str()))
+        .collect();
+    assert_eq!(
+        kept,
+        [(2, "The brush up close"), (1, "A moment from our workshop")]
+    );
+    assert!(shown.media.contains_key(&m.id));
+    assert!(read("idea".into()).await.unwrap().deliveries.is_empty());
 }
 
 #[tokio::test]

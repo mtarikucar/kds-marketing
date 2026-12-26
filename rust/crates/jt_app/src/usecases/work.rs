@@ -2066,7 +2066,11 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     and keep the claim_token; the claim lasts 30 minutes from your last report, and the area \
     leaves your check-in while you hold it. (3) Follow the 14 steps of the content module's \
     workflow (jeeta_modules_list) and report where you are with jeeta_content_area_progress. (4) \
-    Use the area's materials, or make a visual with your own tools: upload it with \
+    Use the area's materials, or make a visual with your own tools. A product or character that \
+    jeeta_studio_materials_list names with state reference is always made from that picture (jeeta_studio_material_preview, \
+    given to your tool as the image to start from), so it looks the same in every post; compare \
+    the two before you deliver. When one the business shows again and again has no reference, \
+    name its best clean photo with jeeta_studio_material_tag (reference). Upload the visual with \
     jeeta_studio_file_upload, add it with jeeta_studio_material_add (genel true, origin \
     ai_generated with the name of the tool that made it, depicts [] and \
     share shareable; a visual showing a person, a name or a logo takes a person's permission \
@@ -2118,6 +2122,9 @@ const UNFILED_ANALYSIS_HINT: &str = "A person uploaded this material with no ola
     or unusable. For a video also send its transcript (who speaks when, in milliseconds, in \
     their own words; no segment when nobody speaks), its length_ms, and the watermark of any \
     app or platform burned into it: search, captions and the shorts cut from it live on these. \
+    Name it so a person finds it a year later: title says what is seen in three to six words of \
+    the owner's language, never a camera's file name, and group_name is the same for everything \
+    of one shoot, product or customer (reuse a name you find). \
     Complete with \
     jeeta_studio_material_analysis_complete and a filing: olay_id of the \
     existing olay it comes from, or new_olay (kind, title, starts_on, ends_on, and place, occasion \
@@ -2205,7 +2212,11 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
     `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
     photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left; \
-    fewer than the coming days need means asking for a shoot now. With `reel_missing`, make one of the \
+    when fewer than the coming days need, first take new ones in from what is attached to the \
+    materials module (jeeta_flow_module_context for it: a shared folder, the shop's product photos, \
+    the business's own site): only the business's own pictures, each once, added with \
+    jeeta_studio_material_add under a request_key made of the file's address there, so a file taken \
+    before is not taken again; then ask for a shoot for what is still missing. With `reel_missing`, make one of the \
     week's posts a reel: write its angle as a script, scene by scene with its seconds (0-3 s what stops \
     the thumb, then what is seen and said, and how it ends), and ask in shoot for those scenes. A \
     video of a minute or more in the library gives 3 to 5 short reels, each on one thing said or \

@@ -86,6 +86,48 @@ async fn generation_keeps_originals_and_requires_new_output_approval() {
     assert!(derived.tags.depicts.contains(&Depicts::Face));
     assert!(derived.captured_at.is_none());
 }
+/// The picture a product is always made from reaches the agent with the claim, until it is taken
+/// back or its file goes; a video is no example.
+#[tokio::test]
+async fn a_claim_names_the_fixed_picture_of_each_product() {
+    let (w, _) = publishing_world().await;
+    let source = material(&w, "source", false).await;
+    let tag = async |m: &Material, reference: Value| {
+        library::material_tag(
+            &w.d,
+            &w.ctx,
+            input(json!({"material_id":m.id,"expected_revision":m.revision,"reference":reference})),
+        )
+        .await
+    };
+    let kept = tag(&source, json!("  Çift figürü ")).await.unwrap();
+    assert_eq!(kept.reference.as_deref(), Some("Çift figürü"));
+    assert!(tag(&kept, json!("x".repeat(81))).await.is_err());
+    let p = request(&w, &kept).await;
+    let claim = library::material_production_claim(
+        &w.d,
+        &agent(&w),
+        input(json!({"production_id":p.id,"expected_revision":p.revision})),
+    )
+    .await
+    .unwrap();
+    let named: Vec<_> = claim
+        .references
+        .iter()
+        .map(|x| (x.name.as_str(), x.material_id))
+        .collect();
+    assert_eq!(named, [("Çift figürü", source.id)]);
+    let list = async || {
+        library::materials_list(&w.d, &w.ctx, input(json!({"state":"reference"})))
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!(list().await, 1);
+    let none = tag(&kept, Value::Null).await.unwrap();
+    assert_eq!(none.reference, None);
+    assert_eq!(list().await, 0);
+}
 #[tokio::test]
 async fn stale_sources_and_human_claims_are_refused() {
     let (w, _) = publishing_world().await;
