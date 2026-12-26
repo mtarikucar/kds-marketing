@@ -69,11 +69,11 @@ pub fn schema(name: &str) -> Value {
                 "capability_id":{"type":["string","null"],"format":"uuid",
                     "description":"The connected social account it is made for; leave out when none is connected or any account may take it."},
                 "text":{"type":"string","maxLength":MAX_VERSION_TEXT_CHARS,
-                    "description":"The caption as it goes out, without the tags, asking the reader for one thing only. A discount or an environmental benefit only as the knowledge cards state it (VALIDATION discount_not_in_cards, green_claim_not_in_cards); an advertisement or a paid collaboration is marked on the first line (ad_mark_not_first). A story's text never goes out."},
+                    "description":"The caption as it goes out, without the tags, asking the reader for one thing only. A discount or an environmental benefit only as the knowledge cards state it (VALIDATION discount_not_in_cards, green_claim_not_in_cards), nor a price or a stock running out (price_not_in_cards, stock_not_in_cards); a post that shows a picture AI made says so in its text (ai_not_said); an advertisement or a paid collaboration is marked on the first line (ad_mark_not_first). A story's text never goes out."},
                 "title":{"type":["string","null"],"maxLength":MAX_VERSION_TITLE_CHARS,
                     "description":"A headline for the owner's preview and for ads; not part of a post's text."},
                 "tags":{"type":"array","maxItems":MAX_TAGS,"items":{"type":"string","minLength":1,"maxLength":MAX_TAG_CHARS},
-                    "description":"Hashtags without '#', each word of a several-word tag with a capital (YerliÜretim), so a screen reader reads it; appended to the text on a line of their own when the post goes out."},
+                    "description":"Hashtags without '#', each word of a several-word tag with a capital (YerliÜretim), so a screen reader reads it (VALIDATION tag_not_readable); appended to the text on a line of their own when the post goes out."},
                 "link":{"type":["string","null"],"format":"uri","maxLength":MAX_LINK_CHARS,
                     "description":"A public http(s) address the post links to, on platforms that take one."},
                 "material_ids":{"type":"array","minItems":1,"maxItems":jt_studio::MAX_POST_MATERIALS,"uniqueItems":true,"items":uuid,
@@ -83,7 +83,13 @@ pub fn schema(name: &str) -> Value {
                 "content_type":{"type":["string","null"],"maxLength":MAX_CONTENT_TYPE_CHARS,
                     "description":"One of the hypothesis's organic content types, when it names any; otherwise leave out."},
                 "looked":{"type":["boolean","null"],
-                    "description":"True once you have looked at every picture of this version as it goes out: no face or product covered by the text or cut at an edge, the text readable, the pictures one series. Required true when the version shows a rendered slide or frame (VALIDATION look_required)."}
+                    "description":"True once you have looked at every picture of this version as it goes out: no face or product covered by the text or cut at an edge, the text readable, the pictures one series. Required true when the version shows a rendered slide or frame (VALIDATION look_required)."},
+                "first_comment":{"type":["string","null"],"maxLength":jt_studio::MAX_FIRST_COMMENT_CHARS,
+                    "description":"The account's own first comment under the post, only when it adds something: a question that opens the talk, or a detail that would crowd the text. It goes out where the platform and the connection take one. Not for a story."},
+                "tagged":{"type":"array","maxItems":jt_studio::MAX_TAGGED,"items":{"type":"string","minLength":1,"maxLength":31},
+                    "description":"Usernames to tag on the post (Instagram): only accounts really in it or behind it, and never a customer who has not agreed."},
+                "collaborators":{"type":"array","maxItems":jt_studio::MAX_COLLABORATORS,"items":{"type":"string","minLength":1,"maxLength":31},
+                    "description":"Usernames invited to share the post as theirs too (Instagram; not a story): only a partner the owner's cards or brief name."}
             },"required":["format","text","material_ids"]});
             (
                 json!({"claim_token":token,

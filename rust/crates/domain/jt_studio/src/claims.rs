@@ -2,7 +2,7 @@
 //! Etiketi Yönetmeliği art. 11: the price before it is the lowest of the ten days before) and an
 //! environmental benefit (Ticari Reklam Yönetmeliği art. 17: it has to be provable). A writer that
 //! is not the business may say either only as the business itself wrote it: in its knowledge
-//! cards, or in what it asked for. A post marked as an advertisement carries the mark where it is
+//! cards, or in what it asked for. So is a price, and that a stock runs out. A post marked as an advertisement carries the mark where it is
 //! seen first, never among the hashtags at its end.
 use crate::truth::{turkish_fold, words};
 
@@ -13,6 +13,10 @@ pub enum ClaimRefusal {
     Discount(String),
     /// An environmental claim the business did not write.
     Green(String),
+    /// A price the business did not write, as the text states it.
+    Price(String),
+    /// The stock is said to run out and the business did not write so.
+    Stock(String),
     /// The advertisement mark stands below the first line.
     AdMarkLate(String),
 }
@@ -22,6 +26,8 @@ impl ClaimRefusal {
         match self {
             Self::Discount(_) => "discount_not_in_cards",
             Self::Green(_) => "green_claim_not_in_cards",
+            Self::Price(_) => "price_not_in_cards",
+            Self::Stock(_) => "stock_not_in_cards",
             Self::AdMarkLate(_) => "ad_mark_not_first",
         }
     }
@@ -29,7 +35,11 @@ impl ClaimRefusal {
     /// The words that made it.
     pub fn matched(&self) -> &str {
         match self {
-            Self::Discount(m) | Self::Green(m) | Self::AdMarkLate(m) => m,
+            Self::Discount(m)
+            | Self::Green(m)
+            | Self::Price(m)
+            | Self::Stock(m)
+            | Self::AdMarkLate(m) => m,
         }
     }
 }
@@ -51,6 +61,22 @@ const GREEN: &[&str] = &[
     "sustainable",
     "carbon neutral",
 ];
+/// That a stock runs out, folded: whole words, the last one with any ending.
+const STOCK: &[&str] = &[
+    "stoklarla sinirli",
+    "stoklar tuken",
+    "tukenmek uzere",
+    "son adet",
+    "son parca",
+    "sinirli stok",
+    "sinirli sayida",
+    "selling out",
+    "limited stock",
+];
+/// What is counted when stock runs out ("son 3 adet"), folded.
+const PIECES: &[&str] = &["adet", "parca", "tane", "urun"];
+/// How a price's currency is written, folded.
+const CURRENCIES: &[&str] = &["tl", "try", "lira", "liraya", "liradan", "₺"];
 /// The marks of an advertisement, folded, as a hashtag of its own.
 const AD_MARKS: &[&str] = &[
     "reklam",
@@ -68,6 +94,17 @@ fn stands(text: &[String], phrase: &str) -> Option<String> {
     let (last, before) = phrase.split_last()?;
     text.windows(phrase.len())
         .find(|w| w.iter().zip(before).all(|(a, b)| a == b) && w[before.len()].starts_with(last))
+        .map(|w| w.join(" "))
+}
+
+/// The last pieces `text` counts down ("son 3 adet").
+fn last_pieces(text: &[String]) -> Option<String> {
+    text.windows(3)
+        .find(|w| {
+            w[0] == "son"
+                && w[1].chars().all(|c| c.is_ascii_digit())
+                && PIECES.iter().any(|p| w[2].starts_with(p))
+        })
         .map(|w| w.join(" "))
 }
 
@@ -89,6 +126,66 @@ fn percentages(text: &str) -> Vec<String> {
         .filter(|(_, p)| matches!(**p, "%" | "yuzde"))
         .filter_map(|(i, _)| number(i + 1).or_else(|| number(i.checked_sub(1)?)))
         .collect()
+}
+
+/// A number as it is compared: its digits, the thousands' marks and the decimals left out.
+fn amount(part: &str) -> Option<String> {
+    let part = part.trim_matches(|c: char| !c.is_ascii_digit());
+    let whole = match part.rfind([',', '.']) {
+        Some(at) if part.len() - at - 1 != 3 => &part[..at],
+        _ => part,
+    };
+    let digits: String = whole.chars().filter(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then_some(digits)
+}
+
+/// The words of `text`, folded, a number apart from the currency written on it.
+fn priced_words(text: &str) -> Vec<String> {
+    let mut out = String::new();
+    let mut before = ' ';
+    for c in turkish_fold(text).chars() {
+        if c == '₺' || (before.is_ascii_digit() && c.is_alphabetic()) {
+            out.push(' ');
+        }
+        out.push(if matches!(c, '\'' | '’') { ' ' } else { c });
+        if c == '₺' {
+            out.push(' ');
+        }
+        before = c;
+    }
+    out.split_whitespace().map(str::to_owned).collect()
+}
+
+/// The prices `text` states ("2.750 TL", "₺2750", "2750 liraya").
+fn prices(text: &str) -> Vec<String> {
+    let parts = priced_words(text);
+    let currency = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '₺');
+        CURRENCIES.contains(&w)
+    };
+    parts
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| currency(w))
+        .filter_map(|(i, w)| {
+            let before = i.checked_sub(1).and_then(|b| amount(&parts[b]));
+            let after = || parts.get(i + 1).and_then(|p| amount(p));
+            match w.as_str() {
+                "₺" => after().or(before),
+                _ => before,
+            }
+        })
+        .collect()
+}
+
+/// Whether a post says that AI made what it shows ("yapay zekâ ile hazırlandı", `#AI`).
+pub fn says_ai_made(text: &str, tags: &[String]) -> bool {
+    let all = turkish_fold(&format!("{text}\n{}", tags.join(" ")));
+    all.contains("yapay zek")
+        || all.contains("yapayzek")
+        || words(&all)
+            .iter()
+            .any(|w| matches!(w.as_str(), "ai" | "aı"))
 }
 
 /// The first claim of a post (its `text` and `tags`) that `backing`, what the business itself
@@ -114,6 +211,29 @@ pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), Cl
         {
             return Err(ClaimRefusal::Green(found));
         }
+    }
+    let stated = prices(&all);
+    if !stated.is_empty() {
+        let written: Vec<String> = priced_words(backing)
+            .iter()
+            .flat_map(|w| w.split(['-', '–', '/']))
+            .filter_map(amount)
+            .collect();
+        if let Some(stray) = stated.into_iter().find(|p| !written.contains(p)) {
+            return Err(ClaimRefusal::Price(stray));
+        }
+    }
+    for claim in STOCK {
+        if let Some(found) = stands(&said, claim)
+            && stands(&known, claim).is_none()
+        {
+            return Err(ClaimRefusal::Stock(found));
+        }
+    }
+    if let Some(found) = last_pieces(&said)
+        && last_pieces(&known).as_ref() != Some(&found)
+    {
+        return Err(ClaimRefusal::Stock(found));
     }
     let marks = |t: &str| {
         t.split_whitespace()
@@ -173,6 +293,31 @@ mod tests {
             "fine"
         );
         assert_eq!(says("Bu çevrede dostlar", &[], ""), "fine");
+    }
+
+    #[test]
+    fn a_price_and_a_stock_running_out_stand_only_as_the_business_wrote_them() {
+        let price = "price_not_in_cards";
+        let card = "Figürler 2.750 – 15.000 TL arası. Magnet ₺450,00.";
+        for fine in [
+            "Fiyatı 2750 TL'den başlar",
+            "2.750₺ ile",
+            "15.000 liraya kadar",
+            "₺450 magnet",
+            "15 cm boyunda, 3 günde",
+        ] {
+            assert_eq!(says(fine, &[], card), "fine", "{fine}");
+        }
+        for stray in ["Yalnız 2.500 TL", "₺275", "2500TL"] {
+            assert_eq!(says(stray, &[], card), price, "{stray}");
+        }
+        let stock = "stock_not_in_cards";
+        assert_eq!(says("Stoklarla sınırlıdır!", &[], card), stock);
+        assert_eq!(says("Tükenmek üzere", &[], card), stock);
+        assert_eq!(
+            says("Sınırlı sayıda", &[], "Her figür sınırlı sayıda basılır."),
+            "fine"
+        );
     }
 
     #[test]

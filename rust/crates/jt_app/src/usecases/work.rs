@@ -1029,10 +1029,14 @@ async fn pending_as_seen(
         && frame.is_some()
     {
         for check in super::social::final_check::due(repos.as_mut(), ctx.now).await? {
+            let hint = match check.day {
+                true => DAY_CHECK_HINT,
+                false => FINAL_CHECK_HINT,
+            };
             waiting.push(WorkItem {
                 kind: WorkKind::SocialFinalCheck(check),
                 priority: 2,
-                hint: FINAL_CHECK_HINT.into(),
+                hint: hint.into(),
             });
         }
         for check in super::social::final_check::published(repos.as_mut(), ctx.now).await? {
@@ -2142,13 +2146,25 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     face, a head or the product is covered by text or cut at an edge; a picture is dark, blurred, \
     cluttered or was in a recent post (jeeta_social_own_posts); the pictures are not one series; a \
     word is misspelt; a hashtag or a link is written twice; it asks the reader for more than one \
-    thing; it states a fact, a price, a date or a promise the cards do not hold; it is out of \
+    thing; it states a fact, a price, a date or a promise the cards do not hold; a shop is connected and its \
+    price or stock of the product shown says otherwise; its link does not open, or opens something \
+    else; it is out of \
     season on its day; an AI visual is not named as one or passes for a real product; it shows \
     someone's face, name, child or logo, or a protected character or brand, without a right to it. \
     Then call jeeta_social_post_check (note: at most 500 characters): good when you \
     would sign it, fix with what is wrong and what to do about it when you would not. With good, say in alt_texts what each picture shows \
     (material_id: one or two plain sentences in the post's language) for people who cannot see it. \
     Do not wave a doubt through: a fix only sends the content back to be made again.";
+
+/// What the agent that looks at the day a post goes out on needs.
+const DAY_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: a post goes out today, so look at the day before it does. Search today's news of the \
+    country the business sells in (this item is offered once a day). When the country mourns (a \
+    declared day of mourning, a disaster, an attack, many dead) or the post would read as \
+    mocking something that happened today, call jeeta_social_post_check with verdict wait and a \
+    note that names the event and its source: every post agents planned for today moves three \
+    days on and asks for a new time. Politics, sports and ordinary bad news are no reason. \
+    Otherwise call it with good and a note of what you searched.";
 
 /// What the agent that looks at a post which is out needs.
 const PUBLISHED_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \

@@ -285,6 +285,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
                 slot_id: slot,
             }),
             unknown: Default::default(),
+            extras: Default::default(),
         }],
         released: None,
         steps: vec![],

@@ -439,7 +439,7 @@ pub(crate) async fn withdraw_planned(
 
 /// Cancels the planned post `slot` for `reason`, unless it went out or may be going out now:
 /// whether it did.
-async fn withdraw(
+pub(super) async fn withdraw(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     frame: Option<jt_strategy::StrategyVersionId>,

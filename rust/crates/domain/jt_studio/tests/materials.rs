@@ -221,7 +221,7 @@ fn tag_keys_round_trip_through_their_serde_names() {
 }
 
 #[test]
-fn the_turkish_defaults_compute_their_days_and_leave_the_lunar_holidays_undated() {
+fn the_turkish_defaults_compute_their_days_and_date_a_bayram_only_as_published() {
     for (year, mothers, fathers) in [
         (2025, date!(2025 - 05 - 11), date!(2025 - 06 - 15)),
         (2026, date!(2026 - 05 - 10), date!(2026 - 06 - 21)),
@@ -236,14 +236,16 @@ fn the_turkish_defaults_compute_their_days_and_leave_the_lunar_holidays_undated(
             find("sevgililer_gunu").window_end,
             Some(Date::from_calendar_date(year, time::Month::February, 14).unwrap())
         );
-        for undated in [
-            "ramazan_bayrami",
-            "kurban_bayrami",
-            "mezuniyet",
-            "kulup_sezon_basi",
-        ] {
-            assert_eq!(find(undated).window(), None, "{undated} {year}");
-        }
+        let (ramazan, kurban) = match year {
+            2026 => (Some(date!(2026 - 03 - 20)), Some(date!(2026 - 05 - 27))),
+            2027 => (Some(date!(2027 - 03 - 09)), Some(date!(2027 - 05 - 16))),
+            2028 => (Some(date!(2028 - 02 - 26)), Some(date!(2028 - 05 - 05))),
+            _ => (None, None),
+        };
+        assert_eq!(find("ramazan_bayrami").window_end, ramazan, "{year}");
+        assert_eq!(find("kurban_bayrami").window_end, kurban, "{year}");
+        assert!(find("mezuniyet").window().is_some());
+        assert!(find("kulup_sezon_basi").window().is_some());
         for e in &d {
             e.validate().unwrap();
         }
@@ -293,7 +295,7 @@ fn an_olay_shot_before_its_window_belongs_to_that_windows_year() {
     );
     assert_eq!(
         cal.season_year("ramazan_bayrami", date!(2026 - 01 - 05)),
-        None
+        Some(2026)
     );
 }
 

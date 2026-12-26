@@ -826,6 +826,27 @@ pub struct PublishRequest {
     /// picture; the others ignore it. Empty when none has one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alt_texts: Vec<String>,
+    /// What an adapter adds where its provider takes it, and never fails the post for.
+    #[serde(default, skip_serializing_if = "PublishExtras::is_empty")]
+    pub extras: PublishExtras,
+}
+
+/// Who and where a post names, beside its text. A provider that refuses one of them (an account
+/// that cannot be tagged, a Page without an address) gets the post without any.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublishExtras {
+    /// The usernames tagged on it.
+    pub tagged: Vec<String>,
+    /// The usernames invited to share it as theirs too.
+    pub collaborators: Vec<String>,
+    /// The Facebook Page of the place it is from: the business's own.
+    pub place: Option<String>,
+}
+
+impl PublishExtras {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl PublishRequest {
@@ -1571,6 +1592,20 @@ pub trait Publisher: Send + Sync {
     /// have come after it took the post, and its outcome is then unknown.
     fn passing_failure_posted_nothing(&self) -> bool {
         false
+    }
+    /// Writes `text` as the account's own first comment under its post `external_id`. `Err` when
+    /// the provider has no such call (the default) or refuses it: the post stands without it.
+    async fn first_comment(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        external_id: &str,
+        text: &str,
+    ) -> Result<(), ConnectorError> {
+        let _ = (cred, public, external_id, text);
+        Err(ConnectorError::permanent(
+            "commenting under an own post is unsupported",
+        ))
     }
     /// Whether the post `external_id` (a receipt's id) is on the provider, read back by its id
     /// alone (Meta: `GET /{id}?fields=id`): how an observed attempt whose post has no counters to
@@ -3815,6 +3850,7 @@ mod tests {
             tiktok: None,
             format: None,
             media_mimes: vec![],
+            extras: Default::default(),
         };
         let json = serde_json::to_value(&request).unwrap();
         assert_eq!(

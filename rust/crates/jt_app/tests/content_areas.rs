@@ -694,7 +694,7 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
         &a,
         input(json!({"project_id":p.id,"claim_token":c.claim_token,"request_key":"scripted-delivery",
                      "summary":"One feed post",
-                     "versions":[{"format":"feed_post","text":"A new season begins.\r\nSee you soon.",
+                     "versions":[{"format":"feed_post","text":"A new season begins.\r\nMade with AI.",
                                   "tags":["yenisezon"],"material_ids":[made.id],
                                   "hypothesis_id":w.f.slot.chain.hypothesis_id}]})),
     )
@@ -705,7 +705,7 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
     assert_eq!(out.packages.len(), 1);
     assert_eq!(
         out.packages[0].versions[0].text,
-        "A new season begins.\nSee you soon."
+        "A new season begins.\nMade with AI."
     );
     assert_eq!(out.packages[0].by, a.agent_connection_id);
     // Done: nothing left for the agent, and the person sees the package without having acted.

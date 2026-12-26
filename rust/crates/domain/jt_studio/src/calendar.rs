@@ -1,7 +1,9 @@
 //! The time calendar: special days and seasons with their windows, per workspace and year
 //! (spec 2026-11-03 §4.4, D12). Defaults are computed here; a workspace stores only its edits and
-//! the dates its owner enters. No guessed date is ever produced: the lunar holidays, mezuniyet and
-//! kulüp sezon başı have no window until the owner enters one.
+//! the dates its owner enters. No guessed date is ever produced: the two religious holidays carry the
+//! dates Diyanet publishes ([`bayram`]) and have no window in a year it lists none for here, until
+//! the owner enters one. Mezuniyet and kulüp sezon başı are seasons, not days: their usual weeks,
+//! which the owner moves.
 use crate::{StudioError, olay::label_ok, olay::valid_key};
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, Month, Weekday};
@@ -103,6 +105,22 @@ fn entry(
     }
 }
 
+/// The first days of Ramazan and Kurban Bayramı in `year`, as Diyanet's religious days list has
+/// them (vakithesaplama.diyanet.gov.tr).
+fn bayram(year: i32) -> Option<(Date, Date)> {
+    use Month::{February, March, May};
+    let (ramazan, kurban) = match year {
+        2026 => ((March, 20), (May, 27)),
+        2027 => ((March, 9), (May, 16)),
+        2028 => ((February, 26), (May, 5)),
+        _ => return None,
+    };
+    Some((
+        day(year, ramazan.0, ramazan.1),
+        day(year, kurban.0, kurban.1),
+    ))
+}
+
 /// The Turkish defaults for `year` (spec §4.4).
 pub fn turkish_defaults(year: i32) -> Vec<CalendarEntry> {
     use OccasionKind::{Season, SpecialDay};
@@ -166,10 +184,34 @@ pub fn turkish_defaults(year: i32) -> Vec<CalendarEntry> {
                 day(year, Month::November, 24),
             )),
         ),
-        entry("ramazan_bayrami", year, "Ramazan Bayramı", SpecialDay, None),
-        entry("kurban_bayrami", year, "Kurban Bayramı", SpecialDay, None),
-        entry("mezuniyet", year, "Mezuniyet", Season, None),
-        entry("kulup_sezon_basi", year, "Kulüp sezon başı", Season, None),
+        entry(
+            "ramazan_bayrami",
+            year,
+            "Ramazan Bayramı",
+            SpecialDay,
+            bayram(year).and_then(|b| two_weeks_to(b.0)),
+        ),
+        entry(
+            "kurban_bayrami",
+            year,
+            "Kurban Bayramı",
+            SpecialDay,
+            bayram(year).and_then(|b| two_weeks_to(b.1)),
+        ),
+        entry(
+            "mezuniyet",
+            year,
+            "Mezuniyet",
+            Season,
+            Some((day(year, Month::May, 15), day(year, Month::June, 30))),
+        ),
+        entry(
+            "kulup_sezon_basi",
+            year,
+            "Kulüp sezon başı",
+            Season,
+            Some((day(year, Month::August, 1), day(year, Month::September, 30))),
+        ),
     ]
 }
 

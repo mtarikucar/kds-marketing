@@ -130,6 +130,16 @@ impl Publisher for MetaConnector {
         publish::publish(self, cred, public, request).await
     }
 
+    async fn first_comment(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        external_id: &str,
+        text: &str,
+    ) -> Result<(), ConnectorError> {
+        publish::first_comment(self, cred, public, external_id, text).await
+    }
+
     async fn read_back(
         &self,
         cred: &Credential,

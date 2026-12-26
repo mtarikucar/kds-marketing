@@ -1205,7 +1205,10 @@ async fn the_calendar_and_the_policy_are_the_owners_to_set() {
             .cloned()
             .unwrap()
     };
-    assert_eq!(ramazan(&before).window(), None);
+    assert_eq!(
+        ramazan(&before).window_end,
+        Some(time::macros::date!(2027 - 03 - 09))
+    );
     assert!(before.rows.is_empty());
     assert_eq!(before.policy, MaterialPolicy::default());
     let row = library::calendar_set(

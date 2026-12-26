@@ -2174,3 +2174,181 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
         "removed"
     );
 }
+
+/// What the version names beside its text goes to the platform with the post, its link says where
+/// the visitors come from, and its first comment is written once it is out.
+#[tokio::test]
+async fn what_a_version_names_goes_out_beside_its_text() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(
+        &w,
+        "beside",
+        &[&m],
+        vec![version(
+            &w,
+            &m,
+            json!({"text":"Yeni sezon: https://atolye.example/sezon","link":"https://atolye.example/sezon",
+                "first_comment":" En sevdiğin renk hangisi? ","tagged":["@Seramik.Atolye","seramik.atolye"],
+                "collaborators":["ortak_marka"]}),
+        )],
+    )
+    .await;
+    social::version_schedule(
+        &w.d,
+        &agent(&w),
+        input(schedule_input(&p, 0, &w, WHEN, "t")),
+    )
+    .await
+    .unwrap();
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Ok(sent()));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+    let calls = x.calls();
+    let request = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::Publish { request, .. } => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(request.extras.tagged, ["seramik.atolye"]);
+    assert_eq!(request.extras.collaborators, ["ortak_marka"]);
+    let link = request.link.as_ref().unwrap().as_str();
+    assert!(
+        link.starts_with("https://atolye.example/sezon?utm_source="),
+        "{link}"
+    );
+    assert!(link.ends_with("&utm_medium=social"));
+    assert!(request.text.contains(link), "{}", request.text);
+    assert!(calls.iter().any(
+        |c| matches!(c, ConnectorCall::FirstComment { external_id, text, .. }
+        if external_id == "post-1" && text == "En sevdiğin renk hangisi?")
+    ));
+}
+
+/// A text of an agent's own is sent back to its writer for a price or a shortage nobody at the
+/// business wrote, a tag nobody can read aloud, and a picture AI made that does not say so.
+#[tokio::test]
+async fn a_delivery_that_would_mislead_a_reader_is_refused_with_its_reason() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let drawn = material(&w, true).await;
+    w.uow.edit(|s| {
+        for x in &mut s.materials.materials {
+            if x.id == drawn.id {
+                x.origin = jt_studio::Origin::AiGenerated {
+                    generator: "model".into(),
+                };
+            }
+        }
+    });
+    let p = projects::project_create(
+        &w.d,
+        &w.ctx,
+        input(json!({"request_key":"mislead","brief":"Yeni sezonu duyur","material_ids":[m.id, drawn.id]})),
+    )
+    .await
+    .unwrap();
+    let a = agent(&w);
+    let c = content::area_claim(
+        &w.d,
+        &a,
+        input(json!({"project_id":p.id,"expected_revision":p.revision})),
+    )
+    .await
+    .unwrap();
+    for (n, (shown, patch, reason)) in [
+        (
+            &m,
+            json!({"text":"Figürler 1.250 TL"}),
+            "price_not_in_cards",
+        ),
+        (&m, json!({"text":"Son 3 adet kaldı"}), "stock_not_in_cards"),
+        (
+            &m,
+            json!({"first_comment":"Figürler 1.250 TL"}),
+            "price_not_in_cards",
+        ),
+        (&m, json!({"tags":["elyapımıseramik"]}), "tag_not_readable"),
+        (&drawn, json!({}), "ai_not_said"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let e = content::area_deliver(
+            &w.d,
+            &a,
+            input(json!({"project_id":p.id,"claim_token":c.claim_token,
+                "request_key":format!("try-{n}"),"summary":"Hazır",
+                "versions":[version(&w, shown, patch)]})),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("{reason} was let through"));
+        assert_eq!(e.details["reason"], reason);
+    }
+}
+
+/// On the day a post goes out an agent looks at the news once; `wait` moves the day's posts on and
+/// asks for a new time.
+#[tokio::test]
+async fn the_day_of_a_post_is_looked_at_once_and_a_bad_day_moves_its_posts() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "day", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let a = agent(&w);
+    let slot = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "t")))
+        .await
+        .unwrap()
+        .publication
+        .slot;
+    let look = Ctx {
+        now: FIXED_NOW + time::Duration::hours(1),
+        ..a.clone()
+    };
+    let e = social::post_check(&w.d, &look, verdict(slot.id, slot.revision, "wait"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "not_today");
+    social::post_check(&w.d, &look, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap();
+    assert!(checks(&w, &a, look.now).await.is_empty());
+
+    // The morning of the day: is it a day to post?
+    let morning = WHEN - time::Duration::hours(4);
+    let due = checks(&w, &a, morning).await;
+    assert_eq!(due.len(), 1);
+    assert!(due[0].2.contains("Search today's news"), "{}", due[0].2);
+    let at = Ctx {
+        now: morning,
+        ..a.clone()
+    };
+    let before = w.uow.snapshot();
+    social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap();
+    assert!(checks(&w, &a, morning).await.is_empty());
+
+    // The same morning, on a bad day.
+    w.uow.edit(|s| *s = before);
+    let out = social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "wait"))
+        .await
+        .unwrap();
+    assert_eq!(out.moved_to.as_deref(), Some("2026-10-27"));
+    assert_eq!(out.project_id, Some(p.id));
+    let s = w.uow.snapshot();
+    let gone = s.studio.slots.iter().find(|x| x.id == slot.id).unwrap();
+    assert!(!matches!(gone.state, SlotState::Ready | SlotState::Planned));
+    let p = projects::project_get(&w.d, &w.ctx, projects::ProjectIdInput { project_id: p.id })
+        .await
+        .unwrap()
+        .project;
+    assert_eq!(
+        p.hints.publish_day,
+        Some(time::macros::date!(2026 - 10 - 27))
+    );
+    assert!(p.packages.last().unwrap().versions[0].slot_id.is_none());
+    assert!(p.redo.is_none(), "nothing is wrong with the post itself");
+}

@@ -522,7 +522,7 @@ fn library_definitions() -> Vec<ToolDef> {
             "studio.calendar_list",
             "Read a year's calendar (year; this year when left out): the Turkish special days \
              and seasons with their windows, overlaid by the owner's edits. An entry with no \
-             window is inactive (the lunar holidays wait for the owner's dates). Also rows (the \
+             window is inactive (a religious holiday in a year with no published date here waits for the owner's). Also rows (the \
              owner's own entries of that year) and policy (lead_days, reuse_days, recap_days, \
              and ai_standalone: whether a visual an agent made, showing no person, may be the \
              only material of content that speaks about nothing specific; off, every content \

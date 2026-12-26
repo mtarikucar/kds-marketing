@@ -273,6 +273,12 @@ pub struct WebhookMediaCall {
 /// One call a [`ScriptedConnector`] received, with its arguments.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConnectorCall {
+    FirstComment {
+        credential: Credential,
+        public: Value,
+        external_id: String,
+        text: String,
+    },
     AccountLimits {
         credential: Credential,
         public: Value,
@@ -1421,6 +1427,21 @@ impl Publisher for ScriptedConnector {
         });
         self.after_send().await;
         self.next(&self.publish, "publish result")
+    }
+    async fn first_comment(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        external_id: &str,
+        text: &str,
+    ) -> Result<(), ConnectorError> {
+        self.record(ConnectorCall::FirstComment {
+            credential: cred.clone(),
+            public: public.clone(),
+            external_id: external_id.to_owned(),
+            text: text.to_owned(),
+        });
+        Ok(())
     }
     fn schedule_window(
         &self,

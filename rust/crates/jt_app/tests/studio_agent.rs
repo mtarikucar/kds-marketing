@@ -2691,7 +2691,7 @@ async fn a_finished_production_shows_the_models_that_made_it() {
         input(
             json!({"project_id": r.p, "claim_token": r.token, "request_key": "deliver",
             "summary": "Made the reel",
-            "versions": [reel(&w, cut.material.material_id, "Our workshop")]}),
+            "versions": [reel(&w, cut.material.material_id, "Our workshop, made with AI")]}),
         ),
     )
     .await

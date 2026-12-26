@@ -7,7 +7,8 @@ use crate::{
     ports::{
         TenantRepos,
         connectors::{
-            OwnPostsQuery, PublishReceipt, PublishRequest, PublishResolution, Publisher, Scheduled,
+            OwnPostsQuery, PublishExtras, PublishReceipt, PublishRequest, PublishResolution,
+            Publisher, Scheduled,
         },
         studio::{ApprovalTarget, PublishOutcome, SlotId, SlotQuery},
     },
@@ -101,6 +102,7 @@ async fn request(
     c: &Capability,
     tiktok: Option<&TiktokPost>,
     format: Option<jt_studio::PostFormat>,
+    extras: PublishExtras,
 ) -> Result<PublishRequest, AppError> {
     p.validate_persisted()
         .map_err(|_| AppError::validation("invalid piece", json!({"reason":"invalid_piece"})))?;
@@ -121,22 +123,110 @@ async fn request(
             tiktok: Some(post.clone()),
             format,
             media_mimes: media_mimes.clone(),
+            extras: Default::default(),
         },
         None => PublishRequest {
             alt_texts,
             ai_generated,
-            text: text.to_owned(),
-            link: link.cloned(),
+            text: match link {
+                // A text that names the link carries the one that is counted.
+                Some(l) => text.replace(l.as_str(), tracked(l, &c.kind_key).as_str()),
+                None => text.to_owned(),
+            },
+            link: link.map(|l| tracked(l, &c.kind_key)),
             media_urls,
             media,
             privacy: privacy.map(str::to_owned),
             tiktok: None,
             format,
             media_mimes,
+            extras,
         },
     };
     Ok(out)
 }
+/// `link` saying where its visitors come from (`utm_source`, `utm_medium`), unless it says so
+/// already. Instagram links no address in a caption: a reader types it, so it stays short.
+fn tracked(link: &url::Url, kind_key: &str) -> url::Url {
+    let source = match kind_key {
+        "facebook_page" => "facebook",
+        kind => kind,
+    };
+    let mut link = link.clone();
+    if kind_key != "instagram" && !link.query_pairs().any(|(k, _)| k.starts_with("utm_")) {
+        link.query_pairs_mut()
+            .append_pair("utm_source", source)
+            .append_pair("utm_medium", "social");
+    }
+    link
+}
+
+/// What goes out beside the post of `slot` on `c`: what its content's version names, and the
+/// place of an Instagram post, the business's own Facebook Page when it has exactly one.
+async fn beside(
+    r: &mut dyn TenantRepos,
+    slot: jt_studio::SlotId,
+    c: &Capability,
+) -> Result<(jt_studio::PostExtras, PublishExtras), AppError> {
+    let version = match crate::usecases::social::schedule::area_of(r, slot).await? {
+        Some(area) => r.studio_projects().get_project(area).await?,
+        None => None,
+    }
+    .and_then(|p| {
+        p.packages
+            .into_iter()
+            .flat_map(|k| k.versions)
+            .find(|v| v.slot_id == Some(slot))
+    });
+    let extras = version.map(|v| v.extras).unwrap_or_default();
+    let place = if c.kind_key == "instagram" {
+        let mut pages = r
+            .capabilities()
+            .list(Default::default())
+            .await?
+            .into_iter()
+            .filter(|c| c.kind_key == "facebook_page" && c.has_sealed_config)
+            .filter_map(|c| c.external_id);
+        pages.next().filter(|_| pages.next().is_none())
+    } else {
+        None
+    };
+    let request = PublishExtras {
+        tagged: extras.tagged.clone(),
+        collaborators: extras.collaborators.clone(),
+        place,
+    };
+    Ok((extras, request))
+}
+
+/// Keeps what came of a post's first comment. The post stands without it: a refusal (a
+/// connection without the comment permission) is a line in the ledger.
+async fn commented(
+    d: &Deps,
+    ws: WorkspaceId,
+    slot: jt_studio::SlotId,
+    written: Result<(), ConnectorError>,
+) -> Result<(), AppError> {
+    let (action, payload) = match written {
+        Ok(()) => ("studio.publish.first_comment", json!({})),
+        Err(e) => (
+            "studio.publish.first_comment_failed",
+            json!({"error": e.kind()}),
+        ),
+    };
+    let mut r = d.uow.tenant(ws).await?;
+    r.ledger()
+        .append(crate::usecases::ledger_entry(
+            &super::measure::system_ctx(ws, d.clock.now()),
+            action,
+            "studio_slot",
+            slot,
+            payload,
+        )?)
+        .await?;
+    r.commit().await
+}
+
 /// What the library knows of `media` that goes out with the post: whether a file is a material
 /// made by AI (`Origin::AiGenerated`, a composition with an AI source included), for the
 /// AI-generated label where the provider takes one, and what each file shows in words
@@ -266,7 +356,8 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
                     .ok_or_else(|| AppError::not_found("piece"))?;
                 let choice = screen_choice(r.as_mut(), &s, &c).await?;
                 let format = r.studio_posts().get_post(s.id).await?.map(|x| x.format);
-                found = Some((s, p, c, choice, format));
+                let beside = beside(r.as_mut(), s.id, &c).await?;
+                found = Some((s, p, c, choice, format, beside));
                 break;
             }
             if found.is_none()
@@ -277,7 +368,7 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             }
             found
         };
-        let Some((slot, piece, cap, choice, format)) = candidate else {
+        let Some((slot, piece, cap, choice, format, (own, extras))) = candidate else {
             break;
         };
         let provider = provider_for_kind(&cap.kind_key)
@@ -286,7 +377,7 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             .connectors
             .publisher(provider)
             .ok_or_else(|| chain::refuse("connector_unavailable"))?;
-        let req = request(d, ws, &piece, &cap, choice.as_ref(), format).await;
+        let req = request(d, ws, &piece, &cap, choice.as_ref(), format, extras).await;
         if let Err(e) = &req
             && !matches!(
                 e.code,
@@ -432,6 +523,16 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             Ok(receipt) => {
                 // The small receipt checkpoint survives interruption before final bookkeeping.
                 finish(d, ws, &attempt, PublishOutcome::Observed(receipt.clone())).await?;
+                if let Some(comment) = own
+                    .first_comment
+                    .as_deref()
+                    .filter(|_| format != Some(jt_studio::PostFormat::Story))
+                {
+                    let written = publisher
+                        .first_comment(&cred, &public, &receipt.external_id, comment)
+                        .await;
+                    commented(d, ws, slot.id, written).await?;
+                }
                 let settled = publisher.resolve(&cred, &public, &receipt).await;
                 let public_id = choice.as_ref().is_some_and(TiktokPost::expects_public_id);
                 match settled {
@@ -1125,10 +1226,15 @@ pub async fn hold_ahead(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
                 Err(e) if internal(&e) => return Err(e),
                 Err(_) => continue,
             }
-            (c, piece, provider, publisher, format)
+            let (own, extras) = beside(r.as_mut(), slot.id, &c).await?;
+            // The platform publishes it by itself: nobody would be there for its first comment.
+            if own.first_comment.is_some() {
+                continue;
+            }
+            (c, piece, provider, publisher, format, extras)
         };
-        let (cap, piece, provider, publisher, format) = found;
-        let req = match request(d, ws, &piece, &cap, None, format).await {
+        let (cap, piece, provider, publisher, format, extras) = found;
+        let req = match request(d, ws, &piece, &cap, None, format, extras).await {
             Ok(req) => req,
             Err(e) if internal(&e) => return Err(e),
             // Its media cannot be prepared now: it stays with Jeeta, which says why at its time.

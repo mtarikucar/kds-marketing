@@ -59,8 +59,8 @@ pub fn schema(name: &str) -> Value {
         ),
         "post_check" => (
             json!({"slot_id":uuid,"expected_revision":{"type":"integer","minimum":0},
-                   "verdict":{"type":"string","enum":["good","fix"],
-                       "description":"good: it goes out as it is. fix: it does not; its content goes back to be made again with note."},
+                   "verdict":{"type":"string","enum":["good","fix","wait"],
+                       "description":"good: it goes out as it is. fix: it does not; its content goes back to be made again with note. wait (only on the day it goes out): today is no day to post."},
                    "note":{"type":"string","minLength":1,"maxLength":500,
                        "description":"What you looked at; with fix, what is wrong and what to do about it, picture by picture."},
                    "alt_texts":{"type":"object","maxProperties":20,
