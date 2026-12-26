@@ -104,7 +104,7 @@ pub(crate) async fn run(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resul
     let last = notices.iter().filter_map(|n| n.mailed_at).max();
     let new: Vec<NoticeRow> = notices
         .into_iter()
-        .filter(|n| n.mailed_at.is_none() && n.cleared_at.is_none())
+        .filter(|n| n.mailed_at.is_none() && n.cleared_at.is_none() && n.data["told"] != true)
         .collect();
     // A connection that stopped and a legal deadline are told the same day, whatever went out.
     let urgent = new.iter().any(|n| URGENT.contains(&n.kind.as_str()));

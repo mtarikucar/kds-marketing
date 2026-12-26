@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Yeni müşteri için Kurulum sayfası",
+    "body": "Yönetim’deki Kurulum sayfası ilk 30 günü adım adım gösterir. Tanışma formunu bağlantıyla gönderir, kimin nereye girebildiğini, her işin sorumlusunu, kişisel veri isteklerini ve ayrılan müşterinin devir paketini tek yerde tutarsın. Girişini telefonundaki bir kodla koruyabilirsin."
+  },
+  "en": {
+    "title": "A Setup page for new customers",
+    "body": "Setup, under Management, shows the first 30 days step by step. Send the welcome form as a link, and keep who can get in where, who answers for each job, personal data requests and a leaving customer’s handover package in one place. You can protect your sign-in with a code from your phone."
+  }
+}

@@ -1720,12 +1720,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("POST", "/auth/login", "auth.login", auth::login),
         api_route("POST", "/auth/logout", "auth.logout", auth::logout),
         api_route("GET", "/auth/me", "auth.me", auth::me),
-        api_route(
-            "GET",
-            "/auth/two-step",
-            "auth.two_step",
-            auth::two_step,
-        ),
+        api_route("GET", "/auth/two-step", "auth.two_step", auth::two_step),
         api_route(
             "POST",
             "/auth/two-step",
@@ -1806,12 +1801,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "workspace.customers",
             workspace::customers,
         ),
-        api_route(
-            "GET",
-            "/workspace/setup",
-            "workspace.setup",
-            setup::get,
-        ),
+        api_route("GET", "/workspace/setup", "workspace.setup", setup::get),
         api_route(
             "PATCH",
             "/workspace/setup",
@@ -1848,12 +1838,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "workspace.handover_file",
             setup::handover_file,
         ),
-        api_route(
-            "GET",
-            "/intake/{token}",
-            "workspace.intake",
-            setup::intake,
-        ),
+        api_route("GET", "/intake/{token}", "workspace.intake", setup::intake),
         api_route(
             "POST",
             "/intake/{token}",
@@ -3148,6 +3133,7 @@ mod tests {
                 ("/api/shoot/", "shoot link"),
                 ("/api/plan/", "plan link"),
                 ("/api/report/", "no such report"),
+                ("/api/intake/", "no such form"),
             ];
             if let Some((_, own)) = page.iter().find(|(at, _)| path.starts_with(at))
                 && status == StatusCode::NOT_FOUND

@@ -180,6 +180,7 @@ pub async fn intake_send(
     let (r, ctx, business) = opened(d, token, now).await?;
     drop(r);
     let mut text = format!("{name} tanışma formunda yazdı:\n");
+    let mut new = false;
     {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;
         r.workspace().lock().await?;
@@ -196,6 +197,7 @@ pub async fn intake_send(
                 && answers.get(*key) != Some(answer)
             {
                 text.push_str(&format!("\n{heading}:\n{answer}\n"));
+                new = true;
             }
         }
         answers.extend(told);
@@ -215,6 +217,8 @@ pub async fn intake_send(
         .await?;
         r.commit().await?;
     }
-    add_note(d, &ctx, &format!("setup-intake:{}", d.ids.uuid()), text).await?;
+    if new {
+        add_note(d, &ctx, &format!("setup-intake:{}", d.ids.uuid()), text).await?;
+    }
     Ok(page(business, true))
 }

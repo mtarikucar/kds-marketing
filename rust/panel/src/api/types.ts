@@ -114,6 +114,8 @@ export interface MemberOut {
   role_name: string;
   status: MembershipStatus;
   created_at: Rfc3339;
+  /** They sign in in two steps. */
+  two_step?: boolean;
 }
 
 /** `jt_app::usecases::team::InviteOut`: the plaintext token is shown here once. */

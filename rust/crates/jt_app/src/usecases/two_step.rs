@@ -131,7 +131,12 @@ fn typed(code: &str) -> String {
 
 /// Takes `code` from `row`: a code of the app, or a recovery code, which is spent. The row is
 /// changed either way and the caller stores it. Answers whether the code was right.
-fn take(deps: &Deps, row: &mut TwoStepRow, code: &str, now: OffsetDateTime) -> Result<bool, AppError> {
+fn take(
+    deps: &Deps,
+    row: &mut TwoStepRow,
+    code: &str,
+    now: OffsetDateTime,
+) -> Result<bool, AppError> {
     let code = typed(code);
     let right = if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
         let secret = deps.seal.open(scope(row.user_id), &row.secret)?;
@@ -195,7 +200,10 @@ pub(crate) async fn check(
         return Err(locked());
     }
     let Some(code) = code.filter(|c| !c.trim().is_empty()) else {
-        return Err(refused("two_step_required", "a code from the app is needed"));
+        return Err(refused(
+            "two_step_required",
+            "a code from the app is needed",
+        ));
     };
     let right = take(deps, &mut row, code, now)?;
     repos.users().save_two_step(&row).await?;
@@ -342,7 +350,10 @@ mod tests {
         ] {
             assert_eq!(code_at(secret, at / STEP_SECONDS).unwrap(), code);
         }
-        assert_eq!(base32(b"12345678901234567890"), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+        assert_eq!(
+            base32(b"12345678901234567890"),
+            "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        );
         assert_eq!(base32(b"fo"), "MZXQ");
     }
 

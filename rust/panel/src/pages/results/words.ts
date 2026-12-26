@@ -4,14 +4,14 @@ import type { ReviewKind } from '@/api/reviews';
 
 const TR = {
   kinds: {
-    month: 'Aylık rapor', quarter: 'Üç aylık değerlendirme', year: 'Yıllık değerlendirme', audit: 'Hesap denetimi', order_path: 'Siparişe giden yol',
+    first_month: 'İlk 30 gün', month: 'Aylık rapor', quarter: 'Üç aylık değerlendirme', year: 'Yıllık değerlendirme', audit: 'Hesap denetimi', order_path: 'Siparişe giden yol',
     strategy: 'Strateji değerlendirmesi', swot: 'Güçlü ve zayıf yanlar', questions: 'Sık gelen sorular ve itirazlar', knowledge: 'Bilgi bankası denetimi', quality: 'İş kalitesi denetimi',
   } as Record<ReviewKind, string>,
   sections: {
     summary: 'Özet', goals: 'Hedefler', best: 'En iyi paylaşımlar', worst: 'En zayıf paylaşımlar', audience: 'Kitle', learned: 'Öğrenilenler', experiment: 'Sıradaki deneme',
     decisions: 'Kararlar', plan: 'Sırada ne var', competitors: 'Rakipler ve akımlar', questions: 'Sana sorularımız', trends: 'Dönemin gidişi', highlights: 'Yılın öne çıkanları',
     headings: 'Başlıklar', todo: 'Yapılacaklar', steps: 'Adımlar', keep: 'Kalacaklar', change: 'Değişecekler', channels: 'Kanalların rolü', budget: 'Bütçe payı',
-    strengths: 'Güçlü yanlar', weaknesses: 'Zayıf yanlar', opportunities: 'Fırsatlar', threats: 'Tehditler', findings: 'Bulgular', checked: 'Bakılan işler',
+    strengths: 'Güçlü yanlar', weaknesses: 'Zayıf yanlar', opportunities: 'Fırsatlar', threats: 'Tehditler', findings: 'Bulgular', checked: 'Bakılan işler', kept: 'Başta konuştuklarımız',
   } as Record<string, string>,
   fields: {
     now: 'Bugün', next: 'Sırada', because: 'Neden', evidence: 'Dayanak', variable: 'Değişen', a: 'A', b: 'B', measure: 'Ölçüt', last_result: 'Geçen deneme',
@@ -33,14 +33,14 @@ const TR = {
 export type Words = typeof TR;
 const EN: Words = {
   kinds: {
-    month: 'Monthly report', quarter: 'Quarterly review', year: 'Yearly review', audit: 'Account audit', order_path: 'The way to an order',
+    first_month: 'First 30 days', month: 'Monthly report', quarter: 'Quarterly review', year: 'Yearly review', audit: 'Account audit', order_path: 'The way to an order',
     strategy: 'Strategy review', swot: 'Strengths and weaknesses', questions: 'Frequent questions and objections', knowledge: 'Knowledge check', quality: 'Work quality check',
   },
   sections: {
     summary: 'Summary', goals: 'Goals', best: 'Best posts', worst: 'Weakest posts', audience: 'Audience', learned: 'Learned', experiment: 'Next experiment',
     decisions: 'Decisions', plan: 'What comes next', competitors: 'Competitors and trends', questions: 'Our questions for you', trends: 'How the period went', highlights: 'Highlights of the year',
     headings: 'Headings', todo: 'To do', steps: 'Steps', keep: 'Stays', change: 'Changes', channels: 'What each channel is for', budget: 'Budget share',
-    strengths: 'Strengths', weaknesses: 'Weaknesses', opportunities: 'Opportunities', threats: 'Threats', findings: 'Findings', checked: 'Work looked at',
+    strengths: 'Strengths', weaknesses: 'Weaknesses', opportunities: 'Opportunities', threats: 'Threats', findings: 'Findings', checked: 'Work looked at', kept: 'What we agreed at the start',
   },
   fields: {
     now: 'Today', next: 'Next', because: 'Why', evidence: 'Evidence', variable: 'What changes', a: 'A', b: 'B', measure: 'Measure', last_result: 'Last experiment',

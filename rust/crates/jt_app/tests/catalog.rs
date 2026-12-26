@@ -448,6 +448,10 @@ fn catalog_is_the_release_table() {
         ("auth.login", None, Some(("POST", "/api/auth/login")), true, Risk::Write),
         ("auth.logout", None, Some(("POST", "/api/auth/logout")), true, Risk::Write),
         ("auth.me", None, Some(("GET", "/api/auth/me")), true, Risk::Read),
+        ("auth.two_step", None, Some(("GET", "/api/auth/two-step")), true, Risk::Read),
+        ("auth.two_step_start", None, Some(("POST", "/api/auth/two-step")), true, Risk::Write),
+        ("auth.two_step_confirm", None, Some(("POST", "/api/auth/two-step/confirm")), true, Risk::Write),
+        ("auth.two_step_off", None, Some(("POST", "/api/auth/two-step/off")), true, Risk::Write),
         ("auth.forgot_password", None, Some(("POST", "/api/auth/forgot-password")), true, Risk::Write),
         ("auth.reset_password", None, Some(("POST", "/api/auth/reset-password")), true, Risk::Write),
         ("auth.verify_email", None, Some(("POST", "/api/auth/verify-email")), true, Risk::Write),
@@ -465,6 +469,15 @@ fn catalog_is_the_release_table() {
         ("modules.remove", Some("jeeta_modules_remove"), Some(("DELETE", "/api/workspace/modules/{module_id}")), false, Risk::Write),
         ("workspace.info", Some("jeeta_workspace_info"), Some(("GET", "/api/workspace")), false, Risk::Read),
         ("workspace.customers", None, Some(("GET", "/api/workspace/customers")), true, Risk::Read),
+        ("workspace.setup", Some("jeeta_workspace_setup"), Some(("GET", "/api/workspace/setup")), false, Risk::Read),
+        ("workspace.setup_save", None, Some(("PATCH", "/api/workspace/setup")), true, Risk::Write),
+        ("workspace.request_open", Some("jeeta_workspace_request_open"), Some(("POST", "/api/workspace/requests")), false, Risk::Write),
+        ("workspace.request_close", None, Some(("POST", "/api/workspace/requests/{request_id}/close")), true, Risk::Destructive),
+        ("workspace.forget_idle", None, Some(("POST", "/api/workspace/forget")), true, Risk::Destructive),
+        ("workspace.handover", None, Some(("GET", "/api/workspace/handover")), true, Risk::Read),
+        ("workspace.handover_file", None, Some(("GET", "/api/workspace/handover/{part}")), true, Risk::Read),
+        ("workspace.intake", None, Some(("GET", "/api/intake/{token}")), true, Risk::Read),
+        ("workspace.intake_send", None, Some(("POST", "/api/intake/{token}")), true, Risk::Write),
         ("workspace.switch", None, Some(("POST", "/api/auth/switch-workspace")), true, Risk::Write),
         ("team.list", Some("jeeta_team_list"), Some(("GET", "/api/team")), false, Risk::Read),
         ("team.invite", Some("jeeta_team_invite"), Some(("POST", "/api/team/invites")), false, Risk::Write),
@@ -715,7 +728,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 492);
+    assert_eq!(CATALOG.len(), 505);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }
@@ -733,6 +746,10 @@ fn catalog_is_the_release_table() {
             "auth.login",
             "auth.logout",
             "auth.me",
+            "auth.two_step",
+            "auth.two_step_start",
+            "auth.two_step_confirm",
+            "auth.two_step_off",
             "auth.forgot_password",
             "auth.reset_password",
             "auth.verify_email",
@@ -743,6 +760,15 @@ fn catalog_is_the_release_table() {
             "modules.list",
             "workspace.info",
             "workspace.customers",
+            "workspace.setup",
+            "workspace.setup_save",
+            "workspace.request_open",
+            "workspace.request_close",
+            "workspace.forget_idle",
+            "workspace.handover",
+            "workspace.handover_file",
+            "workspace.intake",
+            "workspace.intake_send",
             "workspace.switch",
             "devices.pair.start",
             "devices.pair.status",

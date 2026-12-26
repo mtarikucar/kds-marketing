@@ -24,7 +24,9 @@ use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::files::{ByteSource, FileStore};
 use crate::usecases::results::{facts, reviews};
-use crate::usecases::studio::views::{StudioLedgerExportInput, StudioLedgerQuery, csv_cell, ledger_export};
+use crate::usecases::studio::views::{
+    StudioLedgerExportInput, StudioLedgerQuery, csv_cell, ledger_export,
+};
 use crate::usecases::{Deps, invalid};
 
 /// How many bytes of files one part holds. A ZIP without the 64-bit extension ends at 4 GB.
@@ -71,7 +73,13 @@ struct LibraryFile {
 fn safe(name: &str) -> String {
     let out: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || " .-_()".contains(c) { c } else { '-' })
+        .map(|c| {
+            if c.is_alphanumeric() || " .-_()".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
         .take(100)
         .collect();
     let out = out.trim_matches(['.', ' ']).to_owned();
@@ -286,7 +294,11 @@ async fn texts(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Vec<(String, String
     for row in r.results().reviews(MAX_REPORTS).await? {
         let name = unique(
             &mut names,
-            format!("raporlar/{} {}.md", row.to, safe(reviews::kind(&row.kind).map_or(&row.kind, |k| k.tr))),
+            format!(
+                "raporlar/{} {}.md",
+                row.to,
+                safe(reviews::kind(&row.kind).map_or(&row.kind, |k| k.tr))
+            ),
         );
         out.push((name, report(&row)));
     }
@@ -430,7 +442,11 @@ impl Zip {
                 b.extend(v.to_le_bytes());
             }
             b.extend([0; 12]);
-            b.extend(u16::try_from(e.name.len()).map_err(|_| too_large())?.to_le_bytes());
+            b.extend(
+                u16::try_from(e.name.len())
+                    .map_err(|_| too_large())?
+                    .to_le_bytes(),
+            );
             b.extend(0u16.to_le_bytes());
             b.extend(e.name.as_bytes());
             self.open = Some(Open {
@@ -472,7 +488,11 @@ impl Zip {
             for v in [w.crc, w.size, w.size] {
                 b.extend(v.to_le_bytes());
             }
-            b.extend(u16::try_from(w.name.len()).map_err(|_| too_large())?.to_le_bytes());
+            b.extend(
+                u16::try_from(w.name.len())
+                    .map_err(|_| too_large())?
+                    .to_le_bytes(),
+            );
             // No extra field, no comment, the first disk, no attributes.
             b.extend([0; 12]);
             b.extend(w.offset.to_le_bytes());
@@ -542,7 +562,12 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
         };
         assert_eq!(split(Vec::new()).len(), 1);
-        let parts = split(vec![file(1_000_000_000), file(400_000_000), file(200_000_000), file(1)]);
+        let parts = split(vec![
+            file(1_000_000_000),
+            file(400_000_000),
+            file(200_000_000),
+            file(1),
+        ]);
         assert_eq!(parts.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2]);
     }
 }

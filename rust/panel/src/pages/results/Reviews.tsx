@@ -18,7 +18,7 @@ const TR = {
   title: 'Raporlar ve denetimler', all: 'Hepsini göster', soon: 'yazılıyor', back: 'Geçmiş sonuçlar', notices: 'Bilmen gerekenler', empty: 'İlk rapor ay bitince burada olur.',
   answered: 'Yanıtladın', wrote: 'yazıldı', answer: 'Yanıtın', answerHint: 'Soruların yanıtı, itirazın, eklemek istediğin', send: 'Yanıtı gönder', again: 'Yanıtı değiştir', content: 'Bu dönemki işten ne kadar memnunsun?',
   share: 'Paylaş', open: 'Bağlantı oluştur', close: 'Bağlantıyı kapat', renew: 'Bağlantıyı yenile', link: 'Rapor bağlantısı', shareBody: 'Bağlantıyı alan herkes raporu hesapsız açar ve PDF olarak kaydeder.',
-  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar', knowledge: 'Bilgi bankası', budget: 'Bütçe',
+  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar', knowledge: 'Bilgi bankası', budget: 'Bütçe', setup: 'Kurulum',
   notice: {
     account_reconnect: (d) => `${d.s('account')} hesabına yeniden giriş yapman gerekiyor`,
     account_unread: (d) => `${d.s('account')} hesabının sayıları ${d.day('since')} gününden beri gelmiyor`,
@@ -31,13 +31,18 @@ const TR = {
     agent_absent: (d) => `${d.s('agent')} ${d.day('since')} gününden beri gelmedi`,
     cards_due: (d) => `${d.n('cards')} bilgi kartının hâlâ doğru olduğuna bakılmalı`,
     expense_waiting: (d) => `${d.n('expenses')} harcama onayını bekliyor`,
+    setup_late: () => 'Başlangıç planında günü geçen adımlar var',
+    one_manager: () => 'Hesabı yönetebilen tek kişi sensin; ikinci bir yönetici ekle',
+    access_review: () => 'Kimin nereye erişebildiğine bakma zamanı geldi',
+    data_request_due: (d) => `${d.n('requests')} kişisel veri isteği yanıt bekliyor, son gün ${d.day('due')}`,
+    keep_past: (d) => `${d.n('people')} kişi, saklama süresini geçti`,
   } as Record<string, (d: Read) => string>,
 };
 const EN: typeof TR = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
   answered: 'You answered', wrote: 'written', answer: 'Your answer', answerHint: 'Answers to the questions, objections, anything to add', send: 'Send the answer', again: 'Change the answer', content: 'How content are you with the work of this period?',
   share: 'Share', open: 'Create a link', close: 'Close the link', renew: 'Renew the link', link: 'Report link', shareBody: 'Anyone with the link opens the report without an account and can save it as a PDF.',
-  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget',
+  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget', setup: 'Setup',
   notice: {
     account_reconnect: (d) => `${d.s('account')} needs you to sign in again`,
     account_unread: (d) => `No numbers from ${d.s('account')} since ${d.day('since')}`,
@@ -50,6 +55,11 @@ const EN: typeof TR = {
     agent_absent: (d) => `${d.s('agent')} has not come since ${d.day('since')}`,
     cards_due: (d) => `${d.n('cards')} knowledge cards are due a look`,
     expense_waiting: (d) => `${d.n('expenses')} expenses wait for your approval`,
+    setup_late: () => 'Some first steps are past their day',
+    one_manager: () => 'You are the only one who can run this account; add a second manager',
+    access_review: () => 'It is time to look over who can reach what',
+    data_request_due: (d) => `${d.n('requests')} personal data requests wait for an answer, the first by ${d.day('due')}`,
+    keep_past: (d) => `${d.n('people')} people are past the time you keep them`,
   },
 };
 interface Read { s: (k: string) => string; n: (k: string) => string; day: (k: string) => string }
@@ -62,10 +72,12 @@ export function useReviews() {
 }
 
 /** Where a notice is put right. */
-const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge' | 'budget' }> = {
+const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge' | 'budget' | 'setup' }> = {
   account_reconnect: { to: '/connect', label: 'connect' }, reach_missing: { to: '/connect', label: 'connect' }, account_unread: { to: '/connect', label: 'connect' },
   agent_absent: { to: '/agents', label: 'agents' }, work_old: { to: '/agents', label: 'agents' },
   cards_due: { to: '/knowledge', label: 'knowledge' }, expense_waiting: { to: '/budget', label: 'budget' },
+  setup_late: { to: '/setup', label: 'setup' }, one_manager: { to: '/setup?tab=access', label: 'setup' }, access_review: { to: '/setup?tab=access', label: 'setup' },
+  data_request_due: { to: '/setup?tab=data', label: 'setup' }, keep_past: { to: '/setup?tab=data', label: 'setup' },
 };
 
 /** A notice in one sentence; `null` for a kind this panel does not know yet. */

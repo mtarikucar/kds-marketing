@@ -19,6 +19,7 @@ export function LoginPage() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
 
   const signIn = useMutation({
     mutationFn: login,
@@ -29,9 +30,13 @@ export function LoginPage() {
     },
   });
 
+  const step = isApiError(signIn.error) ? String(signIn.error.details.reason ?? '') : '';
+  // The password was right and the person's app is asked for next; it stays asked while it is tried.
+  const asked = step.startsWith('two_step_') || code !== '';
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    signIn.mutate({ email, password });
+    signIn.mutate({ email, password, ...(asked ? { code } : {}) });
   };
 
   const wrongCredentials = isApiError(signIn.error) && signIn.error.status === 401;
@@ -46,6 +51,23 @@ export function LoginPage() {
         <Button variant="ghost" onClick={() => signIn.reset()}>
           {t('verifyEmail.otherAccount')}
         </Button>
+      </div>
+    );
+  }
+
+  if (asked) {
+    const wrong = step === 'two_step_wrong' ? t('twoStep.wrong') : step === 'two_step_locked' ? t('twoStep.locked') : undefined;
+    return (
+      <div className="flex flex-col gap-8">
+        <PageHeader title={t('twoStep.askTitle')} description={email.trim()} />
+        <form className="flex flex-col gap-5" onSubmit={onSubmit}>
+          {!step && <ErrorCallout error={signIn.error} />}
+          <Field label={t('twoStep.code')} hint={t('twoStep.codeHint')} error={signIn.isPending ? undefined : wrong} required>
+            {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={20} className="font-mono text-lg tracking-widest" value={code} onChange={(e) => setCode(e.target.value)} />}
+          </Field>
+          <Button type="submit" size="lg" loading={signIn.isPending}>{t('login.submit')}</Button>
+        </form>
+        <Button variant="ghost" onClick={() => { setCode(''); setPassword(''); signIn.reset(); }}>{t('twoStep.back')}</Button>
       </div>
     );
   }

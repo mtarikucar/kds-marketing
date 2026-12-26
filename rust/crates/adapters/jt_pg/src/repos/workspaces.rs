@@ -235,7 +235,13 @@ impl WorkspaceRepo for PgTenantRepos {
              max(greatest(c.last_inbound_at,c.last_outbound_at,c.created_at)) \
              from conversations c where c.workspace_id=p.workspace_id and c.person_id=p.id), \
              p.created_at) as last_at from people p where p.workspace_id=$1 \
-             and p.merged_into is null and p.erased_at is null and p.created_at<$2) x \
+             and p.merged_into is null and p.erased_at is null and p.created_at<$2 \
+             and not exists (select 1 from journeys j where j.workspace_id=p.workspace_id \
+             and j.person_id=p.id and (j.updated_at>=$2 or exists (select 1 from sales_orders o \
+             where o.workspace_id=j.workspace_id and o.journey_id=j.id \
+             and (o.closed_at is null or o.updated_at>=$2)))) \
+             and not exists (select 1 from call_sessions s where s.workspace_id=p.workspace_id \
+             and s.person_id=p.id and s.started_at>=$2)) x \
              where last_at<$2 order by last_at, id limit $3",
         )
         .bind(ws.as_uuid())

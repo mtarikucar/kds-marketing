@@ -30,7 +30,9 @@ use super::studio::posts as post_rules;
 use super::{Deps, invalid, ledger_entry, modules};
 use crate::ctx::Ctx;
 use crate::error::AppError;
-use crate::ports::setup::{AccountCare, AccountOwner, Call, DataRequest, Intake, RequestKind, SetupState};
+use crate::ports::setup::{
+    AccountCare, AccountOwner, Call, DataRequest, Intake, RequestKind, SetupState,
+};
 use crate::ports::{ApiKeyStatus, CapabilityFilter, GuideFacts, MemberOut, TenantRepos};
 
 pub mod handover;
@@ -84,7 +86,7 @@ struct Step {
 const STEPS: &[Step] = &[
     Step {
         key: "intake",
-        day: 1,
+        day: 2,
         needs: &[],
         done: |s| s.state.intake.is_some() || s.facts.card_about > 0,
     },
@@ -166,21 +168,28 @@ pub struct StepOut {
     pub late: bool,
 }
 
-/// The first of the thirty days: the one written down, or, for a young workspace, its first.
-fn started(state: &SetupState, created: OffsetDateTime, now: OffsetDateTime) -> Option<Date> {
+/// The first of the thirty days: the one written down, or, for a young workspace, its first where
+/// it is.
+fn started(
+    state: &SetupState,
+    created: OffsetDateTime,
+    tz: chrono_tz::Tz,
+    now: OffsetDateTime,
+) -> Option<Date> {
     state
         .started_on
-        .or_else(|| (now - created < NEW_FOR).then(|| created.date()))
+        .or_else(|| (now - created < NEW_FOR).then(|| post_rules::local_day(tz, created)))
 }
 
 /// The first day of the review of the first thirty days, once they are over (`results::reviews`).
 pub(crate) async fn first_month(
     r: &mut dyn TenantRepos,
+    tz: chrono_tz::Tz,
     now: OffsetDateTime,
 ) -> Result<Option<Date>, AppError> {
     let state = r.workspace().setup().await?;
     let created = r.workspace().get().await?.created_at;
-    Ok(started(&state, created, now))
+    Ok(started(&state, created, tz, now))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,9 +328,10 @@ async fn read(d: &Deps, r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Whole, App
         .filter(|c| is_account(c))
         .map(|c| {
             // What was already written down for the day an account is lost holds here too.
-            let known = recovery
-                .iter()
-                .find(|x| c.kind_key.starts_with(x.platform.trim().to_lowercase().as_str()));
+            let known = recovery.iter().find(|x| {
+                c.kind_key
+                    .starts_with(x.platform.trim().to_lowercase().as_str())
+            });
             let care = state.accounts.get(&c.id.0).copied().unwrap_or(AccountCare {
                 two_admins: known.is_some_and(|x| !x.backup.trim().is_empty()),
                 two_step: known.is_some_and(|x| x.two_step),
@@ -394,8 +404,8 @@ async fn read(d: &Deps, r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Whole, App
         owned: owners.iter().all(|o| o.owner.is_some()),
         first_review,
     };
-    let start = started(&state, workspace.created_at, now);
     let tz = post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz);
+    let start = started(&state, workspace.created_at, tz, now);
     let today = post_rules::local_day(tz, now);
     let steps = STEPS
         .iter()
@@ -603,7 +613,10 @@ pub async fn save(d: &Deps, ctx: &Ctx, input: SetupSaveInput) -> Result<SetupOut
         }
         if let Some(m) = input.keep_months {
             if m != 0 && m < KEEP_MIN {
-                return Err(invalid("keep_months", "at least 3 months, or 0 to keep everybody"));
+                return Err(invalid(
+                    "keep_months",
+                    "at least 3 months, or 0 to keep everybody",
+                ));
             }
             s.keep_months = (m != 0).then_some(m);
             changed.push("keep_months");
@@ -616,7 +629,13 @@ pub async fn save(d: &Deps, ctx: &Ctx, input: SetupSaveInput) -> Result<SetupOut
             return Err(invalid("input", "nothing to change"));
         }
         r.workspace().save_setup(&s).await?;
-        record(r.as_mut(), ctx, "workspace.setup_saved", json!({ "changed": changed })).await?;
+        record(
+            r.as_mut(),
+            ctx,
+            "workspace.setup_saved",
+            json!({ "changed": changed }),
+        )
+        .await?;
         r.commit().await?;
     }
     if let Some(notes) = said {
@@ -677,7 +696,11 @@ async fn add_note(d: &Deps, ctx: &Ctx, key: &str, text: String) -> Result<(), Ap
         part.push_str(line);
     }
     parts.push(part);
-    for (n, text) in parts.into_iter().filter(|p| !p.trim().is_empty()).enumerate() {
+    for (n, text) in parts
+        .into_iter()
+        .filter(|p| !p.trim().is_empty())
+        .enumerate()
+    {
         notes::note_add(
             d,
             ctx,
@@ -737,11 +760,9 @@ pub async fn request_open(
     }
     r.workspace().lock().await?;
     let mut s = r.workspace().setup().await?;
-    if let Some(open) = s
-        .requests
-        .iter()
-        .find(|q| q.closed_at.is_none() && q.kind == kind && q.person_id == person_id && person_id.is_some())
-    {
+    if let Some(open) = s.requests.iter().find(|q| {
+        q.closed_at.is_none() && q.kind == kind && q.person_id == person_id && person_id.is_some()
+    }) {
         return Ok(open.clone());
     }
     let request = DataRequest {
@@ -906,7 +927,11 @@ pub(crate) async fn findings(
     let mut found = Vec::new();
     // While the first days run, the plan asks for the second manager itself.
     let late: Vec<&str> = out.steps.iter().filter(|s| s.late).map(|s| s.key).collect();
-    if !late.is_empty() && out.started_on.is_some_and(|d| now.date() - d < Duration::days(60)) {
+    if !late.is_empty()
+        && out
+            .started_on
+            .is_some_and(|d| now.date() - d < Duration::days(60))
+    {
         found.push(("setup_late", json!({ "steps": late })));
     } else if out.managers == 1 {
         found.push(("one_manager", json!({})));

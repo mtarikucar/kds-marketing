@@ -677,7 +677,7 @@ pub(crate) async fn due(
     let tz = post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz);
     let today = post_rules::local_day(tz, now);
     let last = r.results().reviewed_until().await?;
-    let started = crate::usecases::setup::first_month(r, now).await?;
+    let started = crate::usecases::setup::first_month(r, tz, now).await?;
     let mut out = Vec::new();
     let mut looked = None;
     for k in KINDS {

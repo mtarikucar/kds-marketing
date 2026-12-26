@@ -279,6 +279,10 @@ const APP_ALLOW: &[&str] = &[
     "async-trait",
     "argon2",
     "rand",
+    // `sha1` is what an authenticator app counts with (RFC 6238), `crc32fast` what a ZIP is
+    // checked with.
+    "sha1",
+    "crc32fast",
     "sha2",
     "hmac",
     "base64",

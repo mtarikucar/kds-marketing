@@ -244,9 +244,10 @@ async fn ad_account_facts(
     let business = connector
         .graph_get(app, token, &[&act], &[("fields", "business{id,name}")])
         .await
-        .map_or(Value::Null, |b| {
-            json!({ "id": b["business"]["id"], "name": b["business"]["name"] })
-        });
+        .map_or(
+            Value::Null,
+            |b| json!({ "id": b["business"]["id"], "name": b["business"]["name"] }),
+        );
     Ok(json!({
         "account_id": number,
         "name": row["name"],

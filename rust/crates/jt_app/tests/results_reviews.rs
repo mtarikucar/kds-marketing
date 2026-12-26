@@ -317,6 +317,8 @@ async fn numbers_that_stop_and_jump_are_told_once_the_same_day() {
             .notices
             .into_iter()
             .map(|n| n.kind)
+            // The first days of a new business have their own test (`setup.rs`).
+            .filter(|k| k != "setup_late")
             .collect();
         found.sort();
         found
@@ -324,7 +326,7 @@ async fn numbers_that_stop_and_jump_are_told_once_the_same_day() {
     assert_eq!(kinds(at).await, ["measure_late", "reach_jump"]);
     let mails = sent(&mail);
     assert_eq!(mails.len(), 1, "one email for what one look found");
-    assert!(mails[0].subject.ends_with("bilmeniz gereken 2 konu"));
+    assert!(mails[0].subject.ends_with("bilmeniz gereken 3 konu"));
     assert!(mails[0].text.contains("24 Ekim günü 400 kişiye ulaştı"));
 
     // The numbers came: that one is over; the jump stands for a week.

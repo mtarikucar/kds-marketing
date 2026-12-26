@@ -483,6 +483,26 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: business setup 0093 (going back to the release before it)
+
+`0093_business_setup` adds two tables: a person's own two-step sign-in, and how a business was
+started (its welcome form, the first call, who may reach its accounts, requests about personal
+data). It moves no row. The release before refuses a database holding it (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0093_business_setup.down.sql
+delete from _sqlx_migrations where version = 93;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 91 applied.
+Everybody signs in with the password alone again; the welcome forms, the access checks and the
+requests about personal data are lost. Write the open requests down first: they have a legal day.
+
 ### Release note: agency numbers 0091 (going back to the release before it)
 
 `0091_agency_numbers` adds one column to the orders (where the customer says they heard of the

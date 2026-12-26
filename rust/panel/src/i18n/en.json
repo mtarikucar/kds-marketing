@@ -619,7 +619,8 @@
     "growthGroup": "Planning",
     "workspaceGroup": "Workspace",
     "knowledge": "Knowledge base",
-    "flow": "Flow"
+    "flow": "Flow",
+    "setup": "Setup"
   },
   "release": {
     "version": "Version {{version}}",
@@ -6576,6 +6577,18 @@
         "body": "Decide who can do what with roles."
       }
     },
+    "setup": {
+      "name": "Setup",
+      "purpose": "Keep the first month, who can get in where, and customer data in order here.",
+      "tabs": {
+        "title": "Four subjects",
+        "body": "First days, access, personal data and handover each have a tab."
+      },
+      "days": {
+        "title": "First 30 days",
+        "body": "A finished step is ticked by itself, and you open the rest from here."
+      }
+    },
     "capabilities": {
       "name": "Capabilities",
       "purpose": "Connect the accounts and tools your agents use.",
@@ -6808,5 +6821,27 @@
       "job_one": "{{shown}} job",
       "job_other": "{{shown}} jobs"
     }
+  },
+  "twoStep": {
+    "title": "Two-step sign-in",
+    "on": "On",
+    "off": "Off",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "askTitle": "Sign-in code",
+    "code": "Code",
+    "codeHint": "The 6 digits in your authenticator app, or a recovery code",
+    "wrong": "That code is not right. Try the new one in the app.",
+    "locked": "Too many wrong codes. Try again in fifteen minutes.",
+    "scan": "Scan with your authenticator app",
+    "scanHint": "Google Authenticator, Microsoft Authenticator or a similar app",
+    "byHand": "Type it in",
+    "confirm": "Confirm",
+    "savedTitle": "Keep your recovery codes",
+    "savedBody": "Each signs you in once if your phone is not with you. They are not shown again.",
+    "download": "Download",
+    "saved": "I kept them",
+    "left": "{{n}} recovery codes left",
+    "back": "Use another account"
   }
 }

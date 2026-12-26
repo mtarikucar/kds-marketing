@@ -163,6 +163,7 @@ fn tenant_tables_are_read_from_the_migrations() {
         "owner_notices",
         "auto_reply_orders",
         "auto_reply_owner_items",
+        "workspace_setups",
     ] {
         assert!(
             tables.iter().any(|x| x == t),
@@ -175,6 +176,7 @@ fn tenant_tables_are_read_from_the_migrations() {
         "sessions",
         "password_resets",
         "email_verifications",
+        "user_two_step",
         "device_pairings",
         "platform_operators",
         "platform_sessions",

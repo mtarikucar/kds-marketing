@@ -899,7 +899,8 @@ pub trait WorkspaceRepo: Send + Sync {
     /// Caller holds the workspace lock for read/modify/write.
     async fn save_setup(&mut self, state: &setup::SetupState) -> Result<(), AppError>;
     /// The people, neither merged nor erased, nobody wrote with since `before`, the longest
-    /// silent first: their conversations' last message, else the day they came in.
+    /// silent first: their conversations' last message, else the day they came in. Not the ones
+    /// with an open order, nor those whose journey, order or call is newer than `before`.
     async fn idle_people(
         &mut self,
         before: OffsetDateTime,

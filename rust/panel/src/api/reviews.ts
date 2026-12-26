@@ -6,7 +6,7 @@ import type { Rfc3339, Uuid } from './types';
 // Reviews (`usecases::results::reviews`): the reports and checks agents write on their days, what
 // should be known now, and a report's link that opens with no account.
 
-export type ReviewKind = 'month' | 'quarter' | 'year' | 'audit' | 'order_path' | 'strategy' | 'swot' | 'questions' | 'knowledge' | 'quality';
+export type ReviewKind = 'first_month' | 'month' | 'quarter' | 'year' | 'audit' | 'order_path' | 'strategy' | 'swot' | 'questions' | 'knowledge' | 'quality';
 export interface ReviewDue { review: ReviewKind; from: string; to: string; since: string }
 export interface ReviewLine {
   id: Uuid;

@@ -829,3 +829,9 @@ async fn erasure_removes_a_redelivered_batchs_raw_body_naming_the_person() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn setup_two_step_and_idle_people() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::setup_two_step_and_idle_people(uow(&db)).await;
+}

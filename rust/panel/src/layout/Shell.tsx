@@ -5,6 +5,7 @@ import {
   BookOpen,
   Building2,
   Bot,
+  ClipboardCheck,
   Plus,
   Layers,
   Lock,
@@ -135,6 +136,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },
     { to: '/users', label: t('nav.users'), Icon: Users },
+    { to: '/setup', label: t('nav.setup'), Icon: ClipboardCheck },
     { to: '/capabilities', label: t('nav.capabilities'), Icon: Plug },
     { to: '/agents', label: t('nav.agents'), Icon: Bot },
   ];

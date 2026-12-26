@@ -6,14 +6,7 @@ import { resetOperatorPassword } from '@/api/platform';
 import { QueryState } from '@/components/QueryState';
 import { Button, Input, PageHeader, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { formatDateTime } from '@/lib/format';
-/** Free disk space as a person reads it (`133 GB`), never a raw byte count. */
-function formatBytes(bytes: number, language: string): string {
-  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
-  let value = bytes; let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
-  return new Intl.NumberFormat(language === 'tr' ? 'tr-TR' : 'en-GB', { style: 'unit', unit: units[unit], unitDisplay: 'short', maximumFractionDigits: 1 }).format(value);
-}
+import { formatBytes, formatDateTime } from '@/lib/format';
 
 export function HealthPage() {
   const {t,i18n}=useTranslation();const health=useQuery({queryKey:['platform','health'],queryFn:getHealth});

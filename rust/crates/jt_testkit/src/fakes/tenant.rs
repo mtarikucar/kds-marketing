@@ -507,9 +507,10 @@ impl MembershipRepo for MemTenant {
                         role_name: role.name.clone(),
                         status: m.status,
                         created_at: m.created_at,
-                        two_step: state.two_steps.iter().any(|t| {
-                            Some(t.user_id) == m.user_id && t.confirmed_at.is_some()
-                        }),
+                        two_step: state
+                            .two_steps
+                            .iter()
+                            .any(|t| Some(t.user_id) == m.user_id && t.confirmed_at.is_some()),
                     })
                 })
                 .collect()
@@ -1035,7 +1036,27 @@ impl WorkspaceRepo for MemTenant {
                 .people
                 .iter()
                 .filter(|p| {
-                    p.workspace_id == t.ws && p.merged_into.is_none() && p.erased_at.is_none()
+                    let dealt = t.state().sales.orders.iter().any(|o| {
+                        (o.closed_at.is_none() || o.updated_at >= before)
+                            && inbox
+                                .journeys
+                                .iter()
+                                .any(|j| j.id == o.journey_id && j.person_id == p.id)
+                    });
+                    let called = t
+                        .state()
+                        .calls
+                        .sessions
+                        .iter()
+                        .any(|s| s.person_id == Some(p.id) && s.started_at >= before);
+                    let moved = inbox
+                        .journeys
+                        .iter()
+                        .any(|j| j.person_id == p.id && j.updated_at >= before);
+                    p.workspace_id == t.ws
+                        && p.merged_into.is_none()
+                        && p.erased_at.is_none()
+                        && !(dealt || called || moved)
                 })
                 .map(|p| {
                     let last = inbox
