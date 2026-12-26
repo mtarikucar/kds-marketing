@@ -78,6 +78,8 @@ export const FINDING_CODES = [
   'genel_generic_only',
   'ai_not_anchor',
   'ai_olay_past',
+  'rights_ended',
+  'trial_not_available',
   'no_material',
   'no_eligible_material',
   'names_other_olay',

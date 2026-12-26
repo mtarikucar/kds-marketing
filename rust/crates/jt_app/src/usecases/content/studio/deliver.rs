@@ -4,7 +4,7 @@
 //! studio render carries for the truth check.
 use serde_json::json;
 
-use jt_studio::edit::{Aspect, Maker};
+use jt_studio::edit::{Aspect, Maker, StudioKind};
 use jt_studio::{MaterialId, PostFormat};
 
 use crate::{
@@ -31,7 +31,9 @@ fn aspect_for(format: PostFormat, aspects: &[Aspect]) -> Option<Aspect> {
 /// (`caption_locked`); and, for a production with an edit, an open conflict
 /// (`edit_conflict_open`), a version showing no render of it (`render_missing`), a render of
 /// an aspect its format does not take (`aspect_not_for_format`) or one that is not fresh
-/// (`render_stale`). A production without an edit document delivers as before.
+/// (`render_stale`). A reel or TikTok video cut here also needs its words on the screen, an
+/// opening, a cover and a right to its music ([`unfinished`]). A production without an edit
+/// document delivers as before.
 pub(crate) async fn check(
     r: &mut dyn TenantRepos,
     p: &ProductionProject,
@@ -140,8 +142,71 @@ pub(crate) async fn check(
                 ));
             }
         }
+        // A person's own cut is theirs to judge.
+        if merged.kind == StudioKind::Video
+            && matches!(v.format, PostFormat::Reel | PostFormat::TiktokVideo)
+            && !renders.is_empty()
+        {
+            let covered = doc.renders.keys().any(|k| k.starts_with("cover:"));
+            if let Some((reason, mut details)) = unfinished(r, &merged, covered).await? {
+                details["index"] = json!(index);
+                return Err(refused(reason, details));
+            }
+        }
     }
     Ok(())
+}
+
+/// How soon a reel has to say what it is about: whoever scrolls past decides by then.
+const OPENING_MS: u32 = 3_000;
+
+/// What a video made here lacks to go out as an editor would send it, as `(reason, details)`: the
+/// words on the screen for what is said (most watch with the sound off), a first text within
+/// [`OPENING_MS`], a cover, a right to the music, and sources that carry no other app's mark.
+async fn unfinished(
+    r: &mut dyn TenantRepos,
+    merged: &jt_studio::edit::Merged,
+    covered: bool,
+) -> Result<Option<(&'static str, serde_json::Value)>, AppError> {
+    let mut spoken = merged
+        .voice
+        .as_ref()
+        .is_some_and(|v| !v.text.trim().is_empty());
+    for item in &merged.items {
+        let Some(id) = item.shows() else { continue };
+        let Some(row) = r.studio_materials().get_intelligence(id).await? else {
+            continue;
+        };
+        if let Some(mark) = row.intelligence.watermark {
+            return Ok(Some((
+                "source_watermarked",
+                json!({"material_id": id, "watermark": mark}),
+            )));
+        }
+        spoken |= row
+            .intelligence
+            .transcript
+            .is_some_and(|t| t.speaks(item.in_ms, item.out_ms));
+    }
+    if spoken && merged.captions.is_empty() {
+        return Ok(Some(("captions_missing", json!({}))));
+    }
+    let opens = merged
+        .overlays
+        .iter()
+        .map(|o| o.start_ms)
+        .chain(merged.captions.iter().map(|c| c.start_ms))
+        .any(|at| at < OPENING_MS);
+    if !opens {
+        return Ok(Some(("opening_empty", json!({"within_ms": OPENING_MS}))));
+    }
+    if merged.cover.is_none() && !covered {
+        return Ok(Some(("cover_missing", json!({}))));
+    }
+    if merged.music.as_ref().is_some_and(|m| !m.cleared()) {
+        return Ok(Some(("music_unlicensed", json!({}))));
+    }
+    Ok(None)
 }
 
 /// The words a studio render of `p`'s edit carries (D38): the merged view's captions, overlays

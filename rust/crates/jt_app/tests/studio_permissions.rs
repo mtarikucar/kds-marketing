@@ -332,6 +332,7 @@ fn expected_permissions(action: &str) -> &'static [Permission] {
         "materials_list" => &[MaterialsWork],
         "material_preview" => &[MaterialsWork],
         "material_tag" => &[MaterialsWork],
+        "material_rights" => &[MaterialsWork],
         "material_bind" => &[MaterialsWork],
         "material_free" => &[MaterialsWork],
         "material_permission" => &[MaterialsWork],
@@ -351,6 +352,7 @@ fn expected_permissions(action: &str) -> &'static [Permission] {
         "shoot_list" => &[MaterialsWork],
         "shoot_request" => &[MaterialsWork],
         "shoot_resolve" => &[MaterialsWork],
+        "shoot_plan" => &[MaterialsWork],
         "shoot_link_get" => &[MaterialsWork],
         "shoot_link_open" => &[MaterialsWork],
         "shoot_link_close" => &[MaterialsWork],
@@ -947,6 +949,20 @@ async fn call_studio(
         )
         .await
         .map(|_| ()),
+        "material_rights" => studio::library::material_rights(
+            d,
+            ctx,
+            serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
+        )
+        .await
+        .map(|_| ()),
+        "shoot_plan" => studio::library::shoot_plan(
+            d,
+            ctx,
+            serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
+        )
+        .await
+        .map(|_| ()),
         "shoot_link_get" => studio::shoot_page::shoot_link_get(d, ctx).await.map(|_| ()),
         "shoot_link_open" => studio::shoot_page::shoot_link_open(d, ctx, Default::default())
             .await
@@ -1036,7 +1052,7 @@ async fn every_studio_use_case_asks_its_module_permission() {
                 json!({"request_key":"test","filename":"a.png","content_type":"image/png"})
             }
             "file_stream_abort" => json!({"request_key":"test"}),
-            "shoot_link_get" | "shoot_link_open" | "shoot_link_close" => json!({}),
+            "shoot_plan" | "shoot_link_get" | "shoot_link_open" | "shoot_link_close" => json!({}),
             "brand_set" => {
                 json!({"tokens":jt_studio::compose::BrandTokens::default(),"expected_revision":0})
             }

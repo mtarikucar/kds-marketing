@@ -105,6 +105,8 @@ pub fn studio_module(id: &str) -> Option<&'static str> {
         | "shoot_list"
         | "shoot_request"
         | "shoot_resolve"
+        | "shoot_plan"
+        | "material_rights"
         | "shoot_link_get"
         | "shoot_link_open"
         | "shoot_link_close"

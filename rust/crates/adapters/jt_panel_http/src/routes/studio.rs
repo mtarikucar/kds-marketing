@@ -458,6 +458,16 @@ pub async fn material_tag(
     let input = path_body(body, &[("material_id", serde_json::json!(id))])?;
     Ok(Json(library::material_tag(&s.deps, &ctx, input).await?))
 }
+/// The permission behind the file (`{expected_revision, given_by, scope, said, document, until}`).
+pub async fn material_rights(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<MaterialId>,
+    ApiJson(body): ApiJson<serde_json::Value>,
+) -> Result<Json<Material>, ApiError> {
+    let input = path_body(body, &[("material_id", serde_json::json!(id))])?;
+    Ok(Json(library::material_rights(&s.deps, &ctx, input).await?))
+}
 /// A human owner or manager sets the share permission (`{expected_revision, permission}`).
 pub async fn material_permission(
     State(s): State<AppState>,
@@ -562,7 +572,7 @@ pub async fn shoot_list(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
     ApiQuery(q): ApiQuery<library::ShootQuery>,
-) -> Result<Json<Vec<ShootRequest>>, ApiError> {
+) -> Result<Json<Vec<library::ShootRow>>, ApiError> {
     Ok(Json(library::shoot_list(&s.deps, &ctx, q).await?))
 }
 pub async fn shoot_request(
@@ -571,6 +581,13 @@ pub async fn shoot_request(
     ApiJson(body): ApiJson<library::ShootRequestInput>,
 ) -> Result<Json<ShootRequest>, ApiError> {
     Ok(Json(library::shoot_request(&s.deps, &ctx, body).await?))
+}
+pub async fn shoot_plan(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<library::ShootPlanInput>,
+) -> Result<Json<Vec<library::ShootRow>>, ApiError> {
+    Ok(Json(library::shoot_plan(&s.deps, &ctx, body).await?))
 }
 pub async fn shoot_resolve(
     State(s): State<AppState>,

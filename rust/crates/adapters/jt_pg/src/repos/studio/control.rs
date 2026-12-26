@@ -37,6 +37,7 @@ impl StudioControlRepo for PgTenantRepos {
             spend_stopped: Default::default(),
             shoot_link: None,
             weekly_report: None,
+            shooter: None,
             workspace_id: ws,
             brake_engaged: false,
             revision: 0,
@@ -82,6 +83,7 @@ impl StudioControlRepo for PgTenantRepos {
                 spend_stopped: Default::default(),
                 shoot_link: None,
                 weekly_report: None,
+                shooter: None,
                 workspace_id: ws,
                 brake_engaged: false,
                 revision: 0,
@@ -176,6 +178,20 @@ impl StudioControlRepo for PgTenantRepos {
             .execute(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "set shoot link"))?;
+        Ok(())
+    }
+    async fn set_shooter(
+        &mut self,
+        person: Option<jt_studio::ShootPerson>,
+    ) -> Result<(), AppError> {
+        let mut c = self.lock_control().await?;
+        c.shooter = person;
+        sqlx::query("update studio_control set data=$2 where workspace_id=$1")
+            .bind(self.workspace_id().0)
+            .bind(encode(&c)?)
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "set who films"))?;
         Ok(())
     }
     async fn set_weekly_report(

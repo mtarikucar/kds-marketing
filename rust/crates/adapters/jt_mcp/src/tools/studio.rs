@@ -394,12 +394,27 @@ fn library_definitions() -> Vec<ToolDef> {
         def(
             "studio.materials_list",
             "List the materials, newest first: state live (the default), erased, needs_review or \
-             all; olay_id filters. Each names its file_id, origin, binding (olay or genel), \
+             all; olay_id filters; q finds words in a file's name, labels, collection, \
+             description, what is said in it and what was asked to be filmed, the closest first \
+             (ask in the words of what you look for: \"boyanan kedi\"). Each names its file_id, origin, binding (olay or genel), \
              freed, share permission, tags and people. needs_review: no share permission, a \
              depicting AI image whose permission an agent set, no quality, or tags no person \
              reviewed. Returns {materials: [...]}. [risk: READ]",
             || library_schema("materials_list"),
             materials_list,
+        ),
+        def(
+            "studio.material_rights",
+            "Record the permission behind a file (material_id at expected_revision): given_by (who \
+             gave it), scope (what it covers), said (their own words when they agreed in writing, \
+             a chat reply for one), document (file_id of the signed paper, a PDF or picture) and \
+             until (YYYY-MM-DD, its last day; a customer's own video: 12 months unless they said \
+             otherwise). The whole record is replaced; without given_by it is taken back. After \
+             until nothing may use the file (rights_ended); the workspace is told 30 days before. \
+             It does not share the file: a person decides that for whatever shows one. A record a \
+             person wrote is CONFLICT set_by_person. [risk: WRITE]",
+            || library_schema("material_rights"),
+            material_rights,
         ),
         def(
             "studio.material_get",
@@ -535,8 +550,9 @@ fn library_definitions() -> Vec<ToolDef> {
         def(
             "studio.shoot_list",
             "Read the shoot list (cekim listesi): what Studio needs shot or uploaded. status open \
-             (the default), done, dismissed or all; newest week first. Returns {requests: \
-             [...]}. [risk: READ]",
+             (the default), done, dismissed or all; newest week first. Each says by (the last day \
+             it can be filmed) and person (who films it). Returns {requests: [...]}. \
+             [risk: READ]",
             || library_schema("shoot_list"),
             shoot_list,
         ),
@@ -555,6 +571,19 @@ fn library_definitions() -> Vec<ToolDef> {
              added. [risk: WRITE]",
             || library_schema("shoot_resolve"),
             shoot_resolve,
+        ),
+        def(
+            "studio.shoot_plan",
+            "Plan who films and when: gather the shoot list on one day and name one person. \
+             request_ids (open requests; all of them when left out), day (YYYY-MM-DD, one filming \
+             day for all; null takes it back), person ({name, email}; null: whoever films for \
+             the business) and from_now_on (the person also films what is asked for later). A day \
+             after a request's own last day is CONFLICT day_too_late, naming it; when all are \
+             gathered, such a request keeps its own day. The person gets an email 7 and 2 days \
+             before. An address that is neither a team member's nor given by a person before is \
+             CONFLICT email_needs_person: name the person without it. [risk: WRITE]",
+            || library_schema("shoot_plan"),
+            shoot_plan,
         ),
     ]
 }
@@ -578,6 +607,9 @@ fn olay_update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn materials_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { listed("materials", &library::materials_list(d, c, args(v)?).await?) })
 }
+fn material_rights<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&library::material_rights(d, c, args(v)?).await?) })
+}
 fn material_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&library::material_get(d, c, args(v)?).await?) })
 }
@@ -598,6 +630,9 @@ fn shoot_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 fn shoot_request<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&library::shoot_request(d, c, args(v)?).await?) })
+}
+fn shoot_plan<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { listed("requests", &library::shoot_plan(d, c, args(v)?).await?) })
 }
 fn shoot_resolve<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&library::shoot_resolve(d, c, args(v)?).await?) })

@@ -52,6 +52,9 @@ pub struct StudioControl {
     /// The week whose account was mailed last (`usecases::studio::weekly_report`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_report: Option<WeeklyReportMark>,
+    /// Who films when a request names nobody else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shooter: Option<crate::ShootPerson>,
 }
 /// The Monday a weekly account was mailed on, or tried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

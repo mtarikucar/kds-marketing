@@ -311,6 +311,7 @@ async fn calendar_rows_shoot_requests_policy_and_releases() {
         created_at: FIXED_NOW,
         resolved_by: None,
         resolved_at: None,
+        plan: Default::default(),
     };
     assert!(
         tx.studio_materials()

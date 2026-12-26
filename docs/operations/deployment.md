@@ -483,6 +483,25 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: customer thanks 0089 (going back to the release before it)
+
+`0089_customer_thanks` adds two columns: whether a workspace asks its customers for a video and a
+word once their order is done, and what was asked and answered on each order. It rewrites no row.
+The release before refuses a database holding 0089 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0088's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0089_customer_thanks.down.sql
+delete from _sqlx_migrations where version = 89;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 88 applied. What
+customers answered is lost; the files they sent and the permission kept with each stay.
+
 ### Release note: Comments 0088 (going back to the release before it)
 
 `0088_community` adds the label and the topic of a comment (`public_items.label`, `topic`) and one
