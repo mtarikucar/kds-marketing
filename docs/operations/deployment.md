@@ -197,7 +197,7 @@ proxy_set_header CF-Connecting-IP $remote_addr;
 
 Terminate TLS at the reverse proxy and forward to `127.0.0.1:8080`. Route panel
 assets and fallback pages, `/api/`, `/mcp` (and every workspace's own `/mcp/w/<slug>`, and agents' upload links
-`/mcp/upload/<token>`),
+`/mcp/upload/<token>`), the site line `/s/<token>`,
 `/.well-known/` (the OAuth discovery documents), `/oauth/authorize`, `/oauth/token`,
 webhook paths and signed `/files/` transport to the **same release**; a proxy or CDN rule that
 answers `/.well-known/` itself, caches it, or sends it to a static site breaks Claude's

@@ -21,7 +21,7 @@ use jt_app::usecases::api_keys::{self, CreateKey, KeyOut};
 use jt_app::usecases::auth::LoginInput;
 use jt_app::usecases::strategy::{self, ApproveInput, NoChannelsYet, NoopArchivedHook};
 use jt_app::usecases::team::{self, InviteInput};
-use jt_app::usecases::{Deps, agents, platform};
+use jt_app::usecases::{Deps, agents, platform, sales};
 use jt_ledger::{Action, Actor, LedgerEntry};
 use jt_mcp::{McpState, ToolFuture, ToolSpec, http_service, registry, risk_tag};
 use jt_pg::{PgStrategyGate, PgUnitOfWork};
@@ -1414,8 +1414,8 @@ async fn declare_then_list_over_mcp() {
         &client,
         "jeeta_budget_items_create",
         json!({
-            "name": "Reklam",
-            "kind": "ad_budget",
+            "name": "Nakit",
+            "kind": "cash",
             "unit": { "kind": "currency", "value": "TRY" },
             "cap": 50_000,
             "period": "monthly",
@@ -1430,12 +1430,25 @@ async fn declare_then_list_over_mcp() {
     )
     .await);
     assert_eq!(linked["capability"]["budget_item_ids"], json!([item_id]));
-    let spent = ok(&call(
+    // A person approves what an agent spends from the money for production.
+    let spending = json!({ "budget_item_id": item_id, "amount": 1_200, "reference": "kontör" });
+    let refused = err(&call(&client, "jeeta_budget_spend_record", spending.clone()).await);
+    assert_eq!(refused["details"]["reason"], "needs_approval");
+    let asked = ok(&call(
         &client,
-        "jeeta_budget_spend_record",
-        json!({ "budget_item_id": item_id, "amount": 1_200, "reference": "kontör" }),
+        "jeeta_approvals_ask",
+        json!({ "subject_kind": "expense", "subject_id": item_id, "version": "1200", "question": "kontör" }),
     )
     .await);
+    sales::approval_answer(
+        &w.deps,
+        &w.owner_ctx(w.a),
+        asked["id"].as_str().unwrap().parse().unwrap(),
+        serde_json::from_value(json!({ "answer": "approved", "by": "member" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let spent = ok(&call(&client, "jeeta_budget_spend_record", spending).await);
     assert_eq!(spent["remaining"], 48_800);
     assert_eq!(spent["spend"]["source"], json!({ "kind": "agent" }));
     let spend = ok(&call(

@@ -730,6 +730,7 @@ fn catalog_is_the_release_table() {
             "billing.status",
             "modules.list",
             "workspace.info",
+            "workspace.customers",
             "workspace.switch",
             "devices.pair.start",
             "devices.pair.status",
