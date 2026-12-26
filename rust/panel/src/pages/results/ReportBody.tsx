@@ -9,7 +9,7 @@ import { countWords, moneyWords, percentWords, words as wordsIn } from './words'
 
 const TONE: Record<string, string> = {
   good: 'bg-success-subtle text-success', weak: 'bg-warning-subtle text-warning', slow: 'bg-warning-subtle text-warning',
-  missing: 'bg-danger-subtle text-danger', broken: 'bg-danger-subtle text-danger', poor: 'bg-danger-subtle text-danger',
+  change: 'bg-warning-subtle text-warning', missing: 'bg-danger-subtle text-danger', broken: 'bg-danger-subtle text-danger', poor: 'bg-danger-subtle text-danger',
 };
 
 /** The period's numbers, each with the period before under it; only what was counted. */
@@ -116,18 +116,20 @@ function Post({ post }: { post: PostFact }) {
 
 const isAddress = (v: string) => /^https:\/\/\S+$/.test(v);
 
-function Row({ row, posts }: { row: ReviewRow; posts: PostFact[] }) {
+function Row({ row, posts, names }: { row: ReviewRow; posts: PostFact[]; names: Map<string, string> }) {
   const { i18n } = useTranslation();
   const w = wordsIn(i18n.language);
   const post = posts.find((p) => p.source === row.source);
   const state = row.state;
-  const rest = Object.entries(row).filter(([k]) => !['text', 'source', 'state', 'heading', 'idea_id', 'work'].includes(k));
+  const named = names.get(row.record_id ?? '');
+  const rest = Object.entries(row).filter(([k]) => !['text', 'source', 'state', 'heading', 'idea_id', 'work', 'record_id'].includes(k));
   return (
     <li className="border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0 print:break-inside-avoid">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1">
           {post && <Post post={post} />}
           {row.heading && <p className="font-medium">{w.values[row.heading] ?? row.heading}</p>}
+          {named && <p className="font-medium [overflow-wrap:anywhere]">{named}</p>}
           <p className="[overflow-wrap:anywhere]">{row.text}</p>
         </div>
         {state && <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', TONE[state] ?? 'bg-surface-muted text-muted-foreground')}>{w.values[state] ?? state}</span>}
@@ -161,6 +163,8 @@ export function ReportBody({ body }: { body: ReviewBody }) {
   const w = wordsIn(i18n.language);
   const { facts, words } = body;
   const posts = [...(facts.best ?? []), ...(facts.worst ?? [])];
+  // The records of the ideas' board a review names, by their title.
+  const names = new Map(Object.values(facts).flatMap((v) => (Array.isArray(v) ? v : [])).flatMap((r: { id?: string; title?: string }) => (r.id && r.title ? [[r.id, r.title] as const] : [])));
   const paid = (facts.sources ?? []).filter((s) => s.spent_minor || s.sales || s.results);
   return (
     <div className="flex flex-col gap-7 leading-relaxed">
@@ -194,7 +198,7 @@ export function ReportBody({ body }: { body: ReviewBody }) {
         return (
           <Section key={k} title={w.sections[k] ?? k}>
             {typeof v === 'string' ? <p className="whitespace-pre-line [overflow-wrap:anywhere]">{v}</p>
-              : <ul className="rounded-lg border border-border bg-surface p-4">{v.map((r, i) => <Row key={i} row={r} posts={posts} />)}</ul>}
+              : <ul className="rounded-lg border border-border bg-surface p-4">{v.map((r, i) => <Row key={i} row={r} posts={posts} names={names} />)}</ul>}
           </Section>
         );
       })}

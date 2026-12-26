@@ -483,6 +483,26 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: ideas board 0092 (going back to the release before it)
+
+`0092_board` adds one table (what the ideas are planned from: competitors, trends, campaigns,
+series, hashtag sets, searched words, examples, proofs, the writing rules and each account's
+profile) and one column to the orders (the discount code a customer used). It moves no row. The
+release before refuses a database holding it (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0092_board.down.sql
+delete from _sqlx_migrations where version = 92;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 91 applied. The
+records and the codes written since are lost; the ideas and the orders stay.
+
 ### Release note: agency numbers 0091 (going back to the release before it)
 
 `0091_agency_numbers` adds one column to the orders (where the customer says they heard of the

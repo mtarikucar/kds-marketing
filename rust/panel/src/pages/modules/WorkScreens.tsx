@@ -12,7 +12,7 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Textarea } from '@/components/ui';
+import { Button, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea } from '@/components/ui';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
@@ -26,6 +26,9 @@ import { placeSearch, usePostsPlace } from '@/pages/posts/location';
 import { SettingsSheet } from '@/pages/posts/SettingsSheet';
 import { Learned } from '@/pages/knowledge/Learned';
 import { can, currentMembership } from '@/lib/roles';
+import { BOARD_TABS, BoardSection, boardWaits, useBoard, type BoardTab } from '@/pages/ideas/Board';
+import { ReasonDialog } from '@/pages/ideas/ReasonDialog';
+import { boardWords } from '@/pages/ideas/words';
 
 const TR = {
   settings: 'Ayarlar', more: 'Daha fazla göster',
@@ -209,20 +212,22 @@ function TraceStrip({ idea }: { idea: Idea }) {
   );
 }
 
-function IdeaCard({ idea, canWork }: { idea: Idea; canWork: boolean }) {
+function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; belongs?: string }) {
   const copy = useCopy();
   const { t, i18n } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const done = () => Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
-  const decide = useMutation({ mutationFn: (to: IdeaStatus) => decideIdea(idea.id, to), onSuccess: done });
+  const decide = useMutation({ mutationFn: ({ to, reason }: { to: IdeaStatus; reason?: string }) => decideIdea(idea.id, to, reason), onSuccess: done });
+  // Parking and turning down say why.
+  const [asking, setAsking] = useState<'parked' | 'rejected' | null>(null);
   const start = useMutation({ mutationFn: () => startIdea(idea.id), onSuccess: done });
   const actions: { key: string; label: string; run: () => void; main?: boolean }[] = [];
   if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'start', label: copy.ideas.start, run: () => start.mutate(), main: true });
-  if (idea.status === 'new' || idea.status === 'parked') actions.push({ key: 'accept', label: copy.ideas.accept, run: () => decide.mutate('accepted') });
-  if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'park', label: copy.ideas.park, run: () => decide.mutate('parked') });
-  if (idea.status === 'parked') actions.push({ key: 'back', label: copy.ideas.back, run: () => decide.mutate('new') });
-  if (idea.status !== 'rejected' && idea.status !== 'in_production') actions.push({ key: 'reject', label: copy.ideas.reject, run: () => decide.mutate('rejected') });
+  if (idea.status === 'new' || idea.status === 'parked') actions.push({ key: 'accept', label: copy.ideas.accept, run: () => decide.mutate({ to: 'accepted' }) });
+  if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'park', label: copy.ideas.park, run: () => setAsking('parked') });
+  if (idea.status === 'parked') actions.push({ key: 'back', label: copy.ideas.back, run: () => decide.mutate({ to: 'new' }) });
+  if (idea.status !== 'rejected' && idea.status !== 'in_production') actions.push({ key: 'reject', label: copy.ideas.reject, run: () => setAsking('rejected') });
   const busy = decide.isPending || start.isPending;
   return (
     <li className={cn('flex flex-col rounded-lg border border-border bg-surface shadow-xs', idea.status === 'rejected' && 'opacity-60')}>
@@ -230,10 +235,12 @@ function IdeaCard({ idea, canWork }: { idea: Idea; canWork: boolean }) {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
         {idea.channel && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{platformName(idea.channel)}</span>}
+        {belongs && <span className="min-w-0 truncate rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">{belongs}</span>}
         <span className="ml-auto text-muted-foreground">{copy.ideas.by[idea.created_by.kind]} · {dateWords(idea.created_at, i18n.language)}</span>
       </div>
       <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
       {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
+      {idea.basis && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{boardWords(i18n.language).basis}:</span> {idea.basis}</p>}
       <TraceStrip idea={idea} />
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
@@ -245,6 +252,7 @@ function IdeaCard({ idea, canWork }: { idea: Idea; canWork: boolean }) {
         </div>
         )}
       </div>
+      {asking && <ReasonDialog title={idea.title} action={asking === 'parked' ? copy.ideas.park : copy.ideas.reject} onClose={() => setAsking(null)} onSend={(reason) => decide.mutate({ to: asking, reason })} />}
     </li>
   );
 }
@@ -255,6 +263,12 @@ export function IdeasScreen() {
   const { i18n } = useTranslation();
   const ideas = useIdeas();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
+  const board = useBoard();
+  const names = new Map((board.data?.records ?? []).map((r) => [r.id, r.title]));
+  const waits = boardWaits(board.data?.records ?? []);
+  const [params, setParams] = useSearchParams();
+  const tab = BOARD_TABS.find((id) => id === params.get('tab')) ?? 'ideas';
+  const w = boardWords(i18n.language);
   const feed = useRecords('ideas', 'arrived', 20);
   const waiting = useRecords('ideas', 'inbox', 20);
   const canWork = useCanWork();
@@ -280,9 +294,26 @@ export function IdeasScreen() {
   const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
   const counts = ideas.data?.counts ?? {};
   return (
-    <Frame id="ideas" fallback={copy.ideas} main={canWork && (
+    <Frame id="ideas" fallback={copy.ideas} main={canWork && tab === 'ideas' && (
       <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
     )}>
+      <Tabs value={tab} onValueChange={(next) => setParams(next === 'ideas' ? {} : { tab: next })}>
+        <TabsList className="mb-4 overflow-x-auto" aria-label={copy.ideas.title}>
+          {(['ideas', ...BOARD_TABS] as const).map((id) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="shrink-0 gap-2"
+              // On a phone the row scrolls: the open tab is always in sight.
+              ref={id === tab ? (el) => el?.scrollIntoView?.({ block: 'nearest', inline: 'center' }) : undefined}
+            >
+              {w.tabs[id]}
+              {id !== 'ideas' && waits[id as BoardTab] > 0 && <span className="rounded-full bg-warning-subtle px-1.5 text-xs font-semibold tabular-nums text-warning">{waits[id as BoardTab]}</span>}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      {tab !== 'ideas' ? <BoardSection tab={tab} canWork={canWork} /> : (
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {first && first.days.length > 0 && <div className="lg:col-span-2"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
         <section aria-labelledby="ideas-list" className="min-w-0 self-start rounded-lg bg-surface-muted p-3">
@@ -299,7 +330,7 @@ export function IdeasScreen() {
           )}
           <QueryState query={ideas}>
             {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
-              <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} />)}</ul>
+              <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
             )}
           </QueryState>
         </section>
@@ -329,6 +360,7 @@ export function IdeasScreen() {
           </section>
         </aside>
       </div>
+      )}
       {place.settings && <SettingsSheet place={place} go={go} brake={first?.brake ?? null} scope="ideas" />}
     </Frame>
   );

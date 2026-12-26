@@ -82,7 +82,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           deposit taken with the sale), request_key (your own key: the same key \
                           answers the same order, so a retry never opens two), note, heard_from \
                           (where the customer says they heard of the business, as \
-                          jeeta_sales_order_heard takes it). A journey \
+                          jeeta_sales_order_heard takes it), code (the discount code the \
+                          customer gave: its campaign counts the order). A journey \
                           not won yet is reported won first. The order starts at the first \
                           stage after the sale. Refused: no_stages before the stages are set, \
                           out_of_range for an amount outside the knowledge base's price range \
@@ -266,6 +267,7 @@ fn order_open_schema() -> Schema {
             "request_key": { "type": "string", "minLength": 1, "maxLength": 120 },
             "note": text(500, "A note."),
             "heard_from": heard_from(),
+            "code": text(40, "The discount code the customer gave."),
         },
         "required": ["product", "amount_minor", "request_key"],
         "additionalProperties": false,

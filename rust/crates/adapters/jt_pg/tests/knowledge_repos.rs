@@ -300,12 +300,12 @@ async fn the_down_refuses_a_cancel_without_a_planned_post_and_round_trips() {
     let (ws, _) = db.seed_workspace("kb-down").await;
     let uow = PgUnitOfWork::new(db.pool.clone());
     // What stands on the cards goes first, as when going back release by release.
-    sqlx::raw_sql(include_str!(
-        "../../../../migrations/0091_agency_numbers.down.sql"
-    ))
-    .execute(&db.pool)
-    .await
-    .unwrap();
+    for down in [
+        include_str!("../../../../migrations/0092_board.down.sql"),
+        include_str!("../../../../migrations/0091_agency_numbers.down.sql"),
+    ] {
+        sqlx::raw_sql(down).execute(&db.pool).await.unwrap();
+    }
     let all = table_count(&db.pool).await;
     let slotless = cancelled_area(ws, None);
     let mut r = uow.tenant(ws).await.unwrap();

@@ -1310,7 +1310,7 @@ async fn the_owners_free_text_request_posts_on_every_connected_account() {
                 {"format":"feed_post","capability_id":x_account,
                  "text":"Yeni figürler hazır","material_ids":[image.id]},
                 {"format":"tiktok_video","capability_id":tiktok,
-                 "text":"Yeni figürler hazır","material_ids":[clip.id]}]})),
+                 "text":"Yeni figürler hazır: hangisi masanda dursun?","material_ids":[clip.id]}]})),
     )
     .await
     .unwrap_or_else(|e| panic!("{e:?}"))

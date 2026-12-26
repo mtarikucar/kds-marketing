@@ -290,7 +290,7 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
   );
 }
 
-const NEW_ORDER = { name: '', phone: '', email: '', product: '', amount: '', paid: '' };
+const NEW_ORDER = { name: '', phone: '', email: '', product: '', amount: '', paid: '', code: '' };
 /** The currency an order opened by hand is in: the server's own default (`OrderOpenInput::currency`). */
 const CURRENCY = 'TRY';
 
@@ -316,7 +316,7 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
     mutationFn: () => openOrder({
       customer: { name: form.name.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined },
       product: form.product.trim(), amount_minor: amount!, currency: CURRENCY, paid_minor: paid || undefined, request_key: key.current,
-      heard_from: heard || undefined,
+      heard_from: heard || undefined, code: form.code.trim() || undefined,
     }),
     onSuccess: async (out) => {
       key.current = crypto.randomUUID();
@@ -345,6 +345,7 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
         {field('amount', { required: true, inputMode: 'decimal' })}
         {field('paid', { inputMode: 'decimal' })}
       </div>
+      {field('code', { maxLength: 40, autoComplete: 'off' })}
       <Heard value={heard} onChange={setHeard} />
       <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{t('sales.new.save')}</Button>
     </form>

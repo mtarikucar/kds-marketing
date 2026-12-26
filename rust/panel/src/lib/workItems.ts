@@ -52,6 +52,8 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
     case 'ads_campaign_proposal':
     case 'ads_campaign_held':
       return `/ads?campaign=${encodeURIComponent(item.campaign_id)}`;
+    case 'ideas_offer':
+      return '/ideas?tab=campaigns';
     case 'studio_slot':
       return `/social?slot=${encodeURIComponent(item.slot_id)}`;
     case 'studio_approval':

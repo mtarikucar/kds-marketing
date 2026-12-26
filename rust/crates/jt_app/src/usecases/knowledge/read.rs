@@ -70,6 +70,9 @@ pub struct KnowledgeOut {
     pub proposals: Vec<Proposal>,
     /// The internal frame in force; none before the first card text.
     pub frame: Option<FrameOut>,
+    /// How the business writes and the words people look for (`usecases::board`); none before the
+    /// first of them is written.
+    pub writing: Option<crate::usecases::board::WritingOut>,
 }
 
 /// A live card as the read shows it.
@@ -332,6 +335,7 @@ async fn read_in(
         notes_agent,
         proposals,
         frame,
+        writing: crate::usecases::board::writing(r).await?,
     })
 }
 

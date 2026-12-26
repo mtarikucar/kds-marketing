@@ -92,6 +92,9 @@ pub struct OrderRow {
     /// `usecases::sales::HEARD_FROM`; `None` until somebody asked.
     #[serde(default)]
     pub heard_from: Option<String>,
+    /// The discount code it came with (`0092_board`), as the campaign writes it.
+    #[serde(default)]
+    pub code: Option<String>,
     /// What the customer was asked for once it was done, and what they answered.
     #[serde(default)]
     pub thanks: Option<Thanks>,

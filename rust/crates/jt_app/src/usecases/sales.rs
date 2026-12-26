@@ -410,6 +410,10 @@ pub struct OrderOpenInput {
     /// Where the customer says they heard of the business ([`HEARD_FROM`]).
     #[serde(default)]
     pub heard_from: Option<String>,
+    /// The discount code the customer used (up to 40 characters): the campaign it belongs to
+    /// counts the sale (`usecases::board`).
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 /// A customer as whoever opens the order knows them: a name and a phone or an email.
@@ -690,6 +694,11 @@ pub async fn order_open(
     if let Some(from) = &input.heard_from {
         heard_ok(from)?;
     }
+    let code = input
+        .code
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty());
+    text("code", code.as_deref().unwrap_or_default(), 0, 40)?;
     let currency = input.currency.unwrap_or_else(|| "TRY".into());
     if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(invalid("currency", "currency is three capital letters"));
@@ -763,6 +772,7 @@ pub async fn order_open(
         closed_at: None,
         cancelled: false,
         heard_from: input.heard_from,
+        code,
         thanks: None,
     };
     let mut opened = step(ctx, "opened", input.note);
