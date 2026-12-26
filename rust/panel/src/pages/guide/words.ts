@@ -92,9 +92,15 @@ const TR = {
   connectTitle: '{{module}} için bir hesap bağla',
   start: {
     title: 'Ne yapmak istiyorsun?',
+    agency: 'Sosyal medyamı yürüt',
     inbox: 'Mesajlara tek yerden cevap ver', social: 'Paylaşım planla', prospects: 'Yeni müşteri bul', sales: 'Siparişleri takip et',
     calls: 'Telefonla ara', outreach: 'Toplu e-posta gönder', ideas: 'Ne paylaşacağını bul', materials: 'Fotoğraflarını topla',
     other: 'Başka bir iş', back: 'Geri', map: 'Haritayı aç',
+  },
+  agency: {
+    title: 'Sosyal medyanı işe başlat',
+    knowledge: 'İşini anlat', materials: 'Fotoğraflarını yükle', account: 'Hesabını bağla', agent: 'Claude hesabını çalıştır',
+    map: 'Haritayı aç',
   },
   steps: '{{module}}: ilk adımlar',
   left: '{{n}} adım kaldı',
@@ -178,9 +184,15 @@ const EN: typeof TR = {
   connectTitle: 'Connect an account for {{module}}',
   start: {
     title: 'What do you want to do?',
+    agency: 'Run my social media',
     inbox: 'Answer messages in one place', social: 'Plan posts', prospects: 'Find new customers', sales: 'Follow orders',
     calls: 'Make phone calls', outreach: 'Send email to many', ideas: 'Find what to share', materials: 'Gather your photos',
     other: 'Something else', back: 'Back', map: 'Open the map',
+  },
+  agency: {
+    title: 'Put your social media to work',
+    knowledge: 'Describe your business', materials: 'Upload your photos', account: 'Connect your account', agent: 'Put your Claude account to work',
+    map: 'Open the map',
   },
   steps: '{{module}}: first steps',
   left: '{{n}} steps left',

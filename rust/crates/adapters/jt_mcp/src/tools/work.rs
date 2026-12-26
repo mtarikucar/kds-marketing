@@ -21,6 +21,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "work.pending",
             description: "What is pending for the workspace, most urgent first: start here. \
+                          rule (to an agent): how the list is to be worked. \
                           knowledge is {empty, revision, frame, derive_due}: the knowledge \
                           base's state (empty: no card has text yet, so nothing is planned, \
                           delivered or sent; revision: what jeeta_strategy_frame_apply names as \

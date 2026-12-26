@@ -242,9 +242,18 @@ describe('the agents page', () => {
   it('offers to connect the first agent when there is none', async () => {
     owner({ 'GET /api/agents': [], 'GET /api/api-keys': [], 'GET /api/agents/wakes': wakesOf() });
     renderAt('/agents');
-    expect(await screen.findByText(c.empty)).toBeInTheDocument();
-    expect(screen.getByText(c.emptyBody)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: c.connect })).toHaveLength(1);
+    const setUp = await screen.findByRole('region', { name: c.runTitle });
+    expect(within(setUp).getByRole('link', { name: c.runOpenConnectors })).toHaveAttribute('href', expect.stringContaining('claude.ai'));
+    expect(within(setUp).getByRole('link', { name: c.runOpenTasks })).toHaveAttribute('href', expect.stringContaining('claude.ai'));
+    expect(within(setUp).getByDisplayValue(/jeeta_work_checkin/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: c.runOther })).toBeInTheDocument();
+  });
+
+  it('drops the setup once an agent comes', async () => {
+    owner();
+    renderAt('/agents');
+    expect(await screen.findByRole('region', { name: c.listLabel })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: c.runTitle })).not.toBeInTheDocument();
   });
 
   it('answers the old API keys address and opens the connect dialog when asked to', async () => {

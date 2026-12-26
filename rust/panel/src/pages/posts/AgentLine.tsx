@@ -1,9 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import { Bot } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { PostRow } from '@/api/postsPage';
 import type { NeedKey, WakesOut } from '@/api/types';
+import { useSession } from '@/auth/useSession';
 import { AgentWakeLine } from '@/components/AgentWakeLine';
 import { formatRelative } from '@/lib/format';
+import { can } from '@/lib/roles';
 import { useAgentWakes } from '@/lib/wake';
 
 type PageNeed = Extract<NeedKey, 'content' | 'social' | 'materials'>;
@@ -34,6 +37,7 @@ export function pickPageNeed(data: WakesOut | undefined, counts: Record<PageNeed
 export function AgentLine({ rows }: { rows: PostRow[] }) {
   const { t, i18n } = useTranslation();
   const wakes = useAgentWakes();
+  const session = useSession();
   const picked = pickPageNeed(wakes.data, waitingWork(rows));
   if (picked) return <AgentWakeLine need={picked.need} waiting={picked.waiting} />;
   const last = (wakes.data?.agents ?? [])
@@ -41,6 +45,16 @@ export function AgentLine({ rows }: { rows: PostRow[] }) {
     .filter((at): at is string => !!at && Number.isFinite(Date.parse(at)))
     .sort()
     .at(-1);
+  // Nobody has ever come to make the posts: the page would stay empty without saying why.
+  if (!last && wakes.isSuccess && can(session.data, 'api_keys.manage')) {
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <Bot aria-hidden="true" className="h-4 w-4 shrink-0" />
+        {t('postsPage.agent.none')}
+        <Link className="font-medium text-primary underline underline-offset-4" to="/agents">{t('postsPage.agent.setUp')}</Link>
+      </p>
+    );
+  }
   if (!last) return null;
   return (
     <p data-testid="agent-ran" className="flex items-center gap-2 text-sm text-muted-foreground">

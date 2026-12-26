@@ -217,7 +217,7 @@ export function ConnectAgentDialog({ open, onOpenChange }: { open: boolean; onOp
 }
 
 /** This deployment's MCP endpoint: the panel, its API and /mcp share one origin. */
-function mcpUrl(): string {
+export function mcpUrl(): string {
   return `${window.location.origin}/mcp`;
 }
 

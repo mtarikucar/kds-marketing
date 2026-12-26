@@ -740,6 +740,9 @@ async fn checkin_is_agent_only_and_ledgers_at_most_hourly() {
     let agent = connected(&w, &["workspace.read"], "acme-agent", FIXED_NOW).await;
     let out = work::checkin(&w.deps, &agent).await.unwrap();
     assert_eq!(out, pending(&w, &agent).await);
+    // An agent is told the list is its whole job; a person reads no such thing.
+    assert_eq!(out.rule, Some(work::RULE));
+    assert_eq!(pending(&w, &w.owner_ctx).await.rule, None);
     assert_eq!(out.strategy, StrategyState::Missing);
     let entries = w.entries("work.checkin");
     assert_eq!(entries.len(), 1);
