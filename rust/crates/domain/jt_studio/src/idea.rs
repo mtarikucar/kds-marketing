@@ -27,6 +27,9 @@ pub const MAX_IDEA_MATERIALS: usize = 20;
 /// How many days before its day a planned idea's production opens: time to make it, and the
 /// longest lead a format needs before it goes out.
 pub const IDEA_PREP_DAYS: i64 = 5;
+/// How many days before its day what was shot for an idea has to be there: later, it cannot be
+/// made in time (a reel alone goes out two days after it is finished).
+pub const IDEA_SHOOT_DAYS: i64 = 3;
 /// The most characters of a hook's pattern name.
 pub const MAX_HOOK_PATTERN: usize = 60;
 /// The most criteria a hook's score is split into.

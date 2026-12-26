@@ -745,6 +745,7 @@ fn unknown_pause_is_not_confirmed_stopped_and_brakes_are_lane_scoped() {
     let mut control = StudioControl {
         spend_stopped: Default::default(),
         shoot_link: None,
+        weekly_report: None,
         workspace_id: f.chain.workspace_id,
         brake_engaged: false,
         revision: 1,

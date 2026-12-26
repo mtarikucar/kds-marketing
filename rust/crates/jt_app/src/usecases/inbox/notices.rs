@@ -174,6 +174,18 @@ pub(crate) async fn own_notice(
     at: OffsetDateTime,
 ) -> Result<bool, AppError> {
     let text = |key: &str| payload[key].as_str().unwrap_or_default();
+    // The weekly account (`studio::weekly_report`) the platform mailed to this very address.
+    let weekly = format!(
+        "{}{}.",
+        crate::usecases::studio::weekly_report::ID_PREFIX,
+        r.workspace().get().await?.id
+    );
+    if ["message_id", "in_reply_to"]
+        .iter()
+        .any(|f| text(f).contains(&weekly))
+    {
+        return Ok(true);
+    }
     // 1. Its `Message-ID`, or the one it answers.
     for field in ["message_id", "in_reply_to"] {
         if let Some(id) = notice_id(text(field))
@@ -526,7 +538,7 @@ async fn send_one(
 
 /// The addresses a notice goes to: active members whose role has `team.manage`, each once, at
 /// most [`MAX_RECIPIENTS`], oldest first.
-async fn recipients(r: &mut dyn TenantRepos) -> Result<Vec<String>, AppError> {
+pub(crate) async fn recipients(r: &mut dyn TenantRepos) -> Result<Vec<String>, AppError> {
     let managers: Vec<String> = r
         .roles()
         .list()

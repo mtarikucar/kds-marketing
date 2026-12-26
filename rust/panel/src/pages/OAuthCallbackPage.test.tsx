@@ -153,6 +153,23 @@ describe('OAuthCallbackPage', () => {
     expect(calls.filter((c) => c.path === CALLBACK)).toHaveLength(1);
   });
 
+  it('names the Page Facebook was not told to give, and how to tick it', async () => {
+    rememberFlow({ pending_id: PENDING_ID, capability_id: PAGE_ID, expires_at: '2099-01-01T00:00:00Z' });
+    mockFetch({
+      'GET /api/auth/me': me,
+      [`GET ${CALLBACK}`]: withStatus(422, {
+        code: 'VALIDATION',
+        message: 'the account signed in with does not reach this capability’s account',
+        details: { reason: 'account_mismatch', kind_key: 'facebook_page', account: 'Dükkân', found: ['Kafe'] },
+      }),
+    });
+    renderAt('/oauth/callback/meta?state=s&code=c');
+    expect(await screen.findByText("Dükkân Facebook'ta seçilmedi")).toBeInTheDocument();
+    expect(screen.getByText('Facebook yalnızca Kafe için izin verdi.')).toBeInTheDocument();
+    expect(screen.getByText(/Dükkân, Kafe/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: tr.oauthCallback.pageMissing.again })).toHaveAttribute('href', expect.stringContaining(PAGE_ID));
+  });
+
   it('starts a failed reconnection again for its capability', async () => {
     rememberFlow({ pending_id: PENDING_ID, capability_id: PAGE_ID, expires_at: '2099-01-01T00:00:00Z' });
     mockFetch({ 'GET /api/auth/me': me });

@@ -1,0 +1,577 @@
+//! The weekly account of the social media work (the owner, 26 December 2026: what an agency sends
+//! its client). One email on Monday morning to the people who run the workspace: what went out
+//! last week and how it did next to the week before, what goes out this week, how far ahead the
+//! plan is filled, and only then what waits for them (a shoot, an account to sign in to again).
+//!
+//! It goes out through the platform's own account mailbox, so a workspace needs no mailbox of its
+//! own; nothing where that mailbox is not configured. A workspace with neither a post nor a plan
+//! gets none, and a person turns it off with the posting rules (`PostingPolicy::weekly_report`).
+//!
+//! `StudioControl::weekly_report` holds the Monday reported last. It is written before the first
+//! email goes out and taken back only when no email can have gone out, so a crash or an unclear
+//! answer never sends a week twice.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use jt_capability::{CapabilityId, StoredStatus};
+use jt_connector::{ConnectorError, Provider};
+use jt_studio::{
+    IDEA_SHOOT_DAYS, IdeaStatus, Measurement, ShootReason, ShootStatus, SlotState,
+    WeeklyReportMark, supported_formats, turkish_day,
+};
+use jt_tenancy::WorkspaceId;
+use time::{Date, Duration, OffsetDateTime, Weekday};
+
+use super::posts as post_rules;
+use crate::error::AppError;
+use crate::ports::connectors::{ACCOUNT_MAIL_SCOPE, MailMessage};
+use crate::ports::studio::SlotQuery;
+use crate::ports::{CapabilityFilter, TenantRepos};
+use crate::usecases::content::posts::{first_line, platform_name};
+use crate::usecases::inbox::notices::{SEND_TIMEOUT, recipients};
+use crate::usecases::{Deps, modules};
+
+/// The local hour of Monday it goes out from.
+const FROM_HOUR: i64 = 9;
+/// How long after that it may still go out (the server was down, the mail server refused).
+const LATE_FOR: Duration = Duration::hours(36);
+/// The most attempts at one week's report.
+const MAX_ATTEMPTS: u32 = 5;
+/// How long the plan is looked at ahead.
+const AHEAD: Duration = Duration::days(28);
+/// The most lines of what has to be shot.
+const MAX_SHOOTS: usize = 5;
+/// What the `Message-ID` of every report starts with, before the workspace's id.
+pub(crate) const ID_PREFIX: &str = "jeeta-weekly.";
+
+/// One account a post went out on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Reached {
+    platform: &'static str,
+    url: Option<String>,
+    reach: Option<i64>,
+    likes: Option<i64>,
+}
+
+/// One post that went out, on each account it went out on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Sent {
+    day: Date,
+    title: String,
+    on: Vec<Reached>,
+}
+
+/// One planned day.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Ahead {
+    day: Date,
+    title: String,
+}
+
+/// What the report tells.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Report {
+    monday: Date,
+    last_week: Vec<Sent>,
+    week_before: Vec<Sent>,
+    /// What goes out from the report's Monday on, by day.
+    ahead: Vec<Ahead>,
+    /// What still has to be shot, by the last day it can come.
+    shoots: Vec<(Option<Date>, String)>,
+    /// The accounts that need a new sign-in.
+    reconnect: Vec<String>,
+}
+
+/// Sends the report of the week before `now`'s Monday when it is due: `true` when it went out (or
+/// may have).
+pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<bool, AppError> {
+    let (Some(mailbox), Some(sender)) = (
+        d.apps.account_mailbox(),
+        d.connectors.mail_sender(Provider::Mail),
+    ) else {
+        return Ok(false);
+    };
+    let mut r = d.uow.tenant(ws).await?;
+    let settings = r.studio_posts().posting_settings().await?;
+    let tz = post_rules::zone_or_default(&settings.tz);
+    let monday = post_rules::monday(post_rules::local_day(tz, now));
+    let from = post_rules::day_start(tz, monday) + Duration::hours(FROM_HOUR);
+    if !settings.policy.weekly_report || now < from || now >= from + LATE_FOR {
+        return Ok(false);
+    }
+    let due = |mark: Option<WeeklyReportMark>| match mark {
+        Some(m) if m.monday == monday => !m.sent && m.attempts < MAX_ATTEMPTS,
+        Some(m) => m.monday < monday,
+        None => true,
+    };
+    if !due(r.studio_control().read_control().await?.weekly_report) {
+        return Ok(false);
+    }
+    let registry = r.workspace().module_registry().await?;
+    if !modules::installed_in(registry.as_ref(), modules::SOCIAL)? {
+        return Ok(false);
+    }
+    let report = read(r.as_mut(), tz, monday).await?;
+    let to = recipients(r.as_mut()).await?;
+    if report.is_empty() || to.is_empty() {
+        return Ok(false);
+    }
+    let business = r.workspace().get().await?.name;
+    // Claimed: from here the week counts as reported.
+    let mark = r.studio_control().lock_control().await?.weekly_report;
+    if !due(mark) {
+        return Ok(false);
+    }
+    let claimed = WeeklyReportMark {
+        monday,
+        attempts: mark
+            .filter(|m| m.monday == monday)
+            .map_or(1, |m| m.attempts + 1),
+        sent: true,
+    };
+    r.studio_control().set_weekly_report(claimed).await?;
+    r.commit().await?;
+
+    let base = d
+        .apps
+        .public_base_url()
+        .map(|u| u.as_str().trim_end_matches('/').to_owned());
+    let (subject, text) = words(&report, &business, base.as_deref());
+    let domain = mailbox
+        .from_address
+        .rsplit_once('@')
+        .map_or("jeeta.invalid", |(_, d)| d);
+    let mut reached = false;
+    if let Err(e) = d.hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
+        warn(ws, e.code.as_str());
+    } else {
+        for (n, address) in to.into_iter().enumerate() {
+            let mail = MailMessage {
+                to: address,
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                subject: subject.clone(),
+                text: text.clone(),
+                message_id: format!("<{ID_PREFIX}{ws}.{monday}.{n}@{domain}>"),
+                in_reply_to: None,
+                references: Vec::new(),
+                attachments: Vec::new(),
+                from_name: Some(mailbox.from_name.clone()),
+                list_unsubscribe: None,
+                attachment_files: Vec::new(),
+                auto_submitted: true,
+                notice_marker: None,
+            };
+            let credential = mailbox.credential();
+            let sending = sender.send(ACCOUNT_MAIL_SCOPE, &credential, mail);
+            match tokio::time::timeout(SEND_TIMEOUT, sending).await {
+                Ok(Ok(_)) | Ok(Err(ConnectorError::Unknown { .. })) | Err(_) => reached = true,
+                Ok(Err(_)) => warn(ws, "send_failed"),
+            }
+        }
+    }
+    if !reached {
+        let mut r = d.uow.tenant(ws).await?;
+        if r.studio_control().lock_control().await?.weekly_report == Some(claimed) {
+            r.studio_control()
+                .set_weekly_report(WeeklyReportMark {
+                    sent: false,
+                    ..claimed
+                })
+                .await?;
+            r.commit().await?;
+        }
+    }
+    Ok(reached)
+}
+
+fn warn(ws: WorkspaceId, code: &str) {
+    tracing::warn!(job = "studio_plan", workspace_id = %ws, code, "a weekly report failed");
+}
+
+/// The first counter of `keys` the platform gave for the post.
+fn counter(m: Option<&Measurement>, keys: &[&str]) -> Option<i64> {
+    let raw = &m?.raw_metrics;
+    keys.iter().find_map(|k| raw.get(*k).copied().flatten())
+}
+
+async fn read(
+    r: &mut dyn TenantRepos,
+    tz: chrono_tz::Tz,
+    monday: Date,
+) -> Result<Report, AppError> {
+    let start = |day: Date| post_rules::day_start(tz, day);
+    let accounts: BTreeMap<CapabilityId, _> = r
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+        .into_iter()
+        .filter(|c| !supported_formats(&c.kind_key).is_empty())
+        .map(|c| (c.id, c))
+        .collect();
+    let platform = |id: &CapabilityId| platform_name(accounts.get(id).map_or("", |c| &c.kind_key));
+
+    // What went out in the last two weeks, with its newest numbers.
+    let (from, until) = (start(monday - Duration::days(14)), start(monday));
+    let mut published: Vec<_> = r
+        .studio()
+        .list_publications()
+        .await?
+        .into_iter()
+        .filter(|p| {
+            p.published_at >= from
+                && p.published_at < until
+                && accounts.contains_key(&p.capability_id)
+        })
+        .collect();
+    published.sort_by_key(|p| (p.published_at, p.slot_id));
+    let slots: Vec<_> = published.iter().map(|p| p.slot_id).collect();
+    let (attempts, measurements) = r.studio().slots_evidence(&slots).await?;
+    let (mut last_week, mut week_before): (Vec<Sent>, Vec<Sent>) = Default::default();
+    for p in &published {
+        let day = post_rules::local_day(tz, p.published_at);
+        let title = attempts
+            .iter()
+            .find(|a| a.piece().id == p.piece_id)
+            .map(|a| first_line(&a.piece().text))
+            .unwrap_or_default();
+        let numbers = measurements
+            .iter()
+            .filter(|m| m.publication_id == Some(p.id) && !m.raw_metrics.is_empty())
+            .max_by_key(|m| m.measured_at);
+        let on = Reached {
+            platform: platform(&p.capability_id),
+            url: p.url.as_ref().map(ToString::to_string),
+            reach: counter(numbers, &["reach", "impressions"]),
+            likes: counter(
+                numbers,
+                &["likes", "like_count", "post_reactions_like_total"],
+            ),
+        };
+        let week = if day >= monday - Duration::days(7) {
+            &mut last_week
+        } else {
+            &mut week_before
+        };
+        // The same words on the same day are one post on several accounts.
+        match week
+            .iter_mut()
+            .find(|s| !title.is_empty() && s.day == day && s.title == title)
+        {
+            Some(s) => s.on.push(on),
+            None => week.push(Sent {
+                day,
+                title,
+                on: vec![on],
+            }),
+        }
+    }
+
+    // What is planned: the scheduled posts, then the ideas on days nothing is scheduled for yet.
+    let planned: BTreeMap<_, _> = r
+        .studio()
+        .list_slots(SlotQuery {
+            from: until,
+            until: until + AHEAD,
+            hypothesis_id: None,
+            lane: None,
+        })
+        .await?
+        .into_iter()
+        .filter(|s| matches!(s.state, SlotState::Planned | SlotState::Ready))
+        .map(|s| (s.id, s.revision))
+        .collect();
+    let posts: Vec<_> = r
+        .studio_posts()
+        .list_posts()
+        .await?
+        .into_iter()
+        .filter(|p| p.retired.is_none() && planned.contains_key(&p.slot_id))
+        .collect();
+    let wanted: Vec<_> = posts
+        .iter()
+        .map(|p| (p.slot_id, planned[&p.slot_id]))
+        .collect();
+    let pieces: BTreeMap<_, _> = r.studio().get_pieces(&wanted).await?.into_iter().collect();
+    let ideas = r.ideas().list_ideas().await?;
+    let mut ahead = BTreeSet::new();
+    let mut held = BTreeSet::new();
+    for p in &posts {
+        let day = post_rules::local_day(tz, p.publish_at);
+        held.insert(day);
+        let title = pieces
+            .get(&p.slot_id)
+            .map(|piece| first_line(&piece.text))
+            .filter(|t| !t.is_empty())
+            .or_else(|| {
+                ideas
+                    .iter()
+                    .find(|i| i.day == Some(day))
+                    .map(|i| i.title.clone())
+            })
+            .unwrap_or_else(|| platform(&p.capability_id).to_owned());
+        ahead.insert(Ahead { day, title });
+    }
+    for i in &ideas {
+        if let Some(day) = i.day
+            && day >= monday
+            && day < monday + AHEAD
+            && !held.contains(&day)
+            && (i.is_open() || i.status == IdeaStatus::InProduction)
+        {
+            ahead.insert(Ahead {
+                day,
+                title: i.title.clone(),
+            });
+        }
+    }
+
+    // What waits for the people of the workspace.
+    let mut shoots = Vec::new();
+    for q in r.studio_materials().list_shoot_requests().await? {
+        if q.status != ShootStatus::Open {
+            continue;
+        }
+        let idea = match &q.reason {
+            ShootReason::Idea { idea_id } => ideas.iter().find(|i| i.id == *idea_id),
+            _ => None,
+        };
+        // Put aside meanwhile: nobody should film for it.
+        if idea.is_some_and(|i| matches!(i.status, IdeaStatus::Parked | IdeaStatus::Rejected)) {
+            continue;
+        }
+        let last = idea
+            .and_then(|i| i.day)
+            .map(|day| day - Duration::days(IDEA_SHOOT_DAYS));
+        // Its day has passed: the plan gives it a new one.
+        if last.is_some_and(|day| day < monday) {
+            continue;
+        }
+        shoots.push((last, first_line(&q.text)));
+    }
+    shoots.sort_by_key(|(last, _)| (last.is_none(), *last));
+    let mut reconnect: Vec<String> = accounts
+        .values()
+        .filter(|c| {
+            c.status != StoredStatus::Retired && c.connector_public["reconnect_required"] == true
+        })
+        .map(|c| match c.name.trim() {
+            "" => platform_name(&c.kind_key).to_owned(),
+            name => format!("{} ({name})", platform_name(&c.kind_key)),
+        })
+        .collect();
+    reconnect.sort();
+    Ok(Report {
+        monday,
+        last_week,
+        week_before,
+        ahead: ahead.into_iter().collect(),
+        shoots,
+        reconnect,
+    })
+}
+
+impl Report {
+    /// Nothing went out for two weeks and nothing is planned: there is nothing to account for.
+    fn is_empty(&self) -> bool {
+        self.last_week.is_empty() && self.week_before.is_empty() && self.ahead.is_empty()
+    }
+}
+
+/// `day` as "25 Aralık Cuma".
+fn long_day(day: Date) -> String {
+    let weekday = match day.weekday() {
+        Weekday::Monday => "Pazartesi",
+        Weekday::Tuesday => "Salı",
+        Weekday::Wednesday => "Çarşamba",
+        Weekday::Thursday => "Perşembe",
+        Weekday::Friday => "Cuma",
+        Weekday::Saturday => "Cumartesi",
+        Weekday::Sunday => "Pazar",
+    };
+    format!("{} {weekday}", turkish_day(day))
+}
+
+/// "2 paylaşım, 105 kişiye ulaştı, 11 beğeni": only the numbers the platforms gave.
+fn total(week: &[Sent]) -> String {
+    if week.is_empty() {
+        return "paylaşım yok".to_owned();
+    }
+    let sum = |of: fn(&Reached) -> Option<i64>| {
+        week.iter()
+            .flat_map(|s| &s.on)
+            .filter_map(of)
+            .reduce(|a, b| a.saturating_add(b))
+    };
+    let mut out = format!("{} paylaşım", week.len());
+    if let Some(n) = sum(|r| r.reach) {
+        let _ = write!(out, ", {n} kişiye ulaştı");
+    }
+    if let Some(n) = sum(|r| r.likes) {
+        let _ = write!(out, ", {n} beğeni");
+    }
+    out
+}
+
+/// The email's subject and its text.
+fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String) {
+    let subject = format!("{business}: geçen hafta {}", total(&report.last_week));
+    let mut t = format!(
+        "GEÇEN HAFTA ({} - {})\n{}.\nÖnceki hafta: {}.\n",
+        turkish_day(report.monday - Duration::days(7)),
+        turkish_day(report.monday - Duration::days(1)),
+        total(&report.last_week),
+        total(&report.week_before),
+    );
+    for s in &report.last_week {
+        let _ = write!(t, "\n{}", long_day(s.day));
+        if !s.title.is_empty() {
+            let _ = write!(t, ": “{}”", s.title);
+        }
+        t.push('\n');
+        for on in &s.on {
+            let mut parts = Vec::new();
+            if let Some(n) = on.reach {
+                parts.push(format!("{n} kişiye ulaştı"));
+            }
+            if let Some(n) = on.likes {
+                parts.push(format!("{n} beğeni"));
+            }
+            if parts.is_empty() {
+                parts.push("yayında, sayıları henüz gelmedi".to_owned());
+            }
+            let _ = write!(t, "  {}: {}", on.platform, parts.join(", "));
+            if let Some(url) = &on.url {
+                let _ = write!(t, "\n  {url}");
+            }
+            t.push('\n');
+        }
+    }
+
+    t.push_str("\nBU HAFTA\n");
+    let next = report.monday + Duration::days(7);
+    let this_week: Vec<_> = report.ahead.iter().filter(|a| a.day < next).collect();
+    if this_week.is_empty() {
+        t.push_str("Planlanmış paylaşım yok.\n");
+    }
+    for a in this_week {
+        let _ = writeln!(t, "{}: “{}”", long_day(a.day), a.title);
+    }
+    let later: BTreeSet<_> = report
+        .ahead
+        .iter()
+        .filter(|a| a.day >= next)
+        .map(|a| a.day)
+        .collect();
+    if let Some(last) = later.last() {
+        let _ = writeln!(
+            t,
+            "Sonrasında {} paylaşım günü daha planlı, sonuncusu {}.",
+            later.len(),
+            turkish_day(*last)
+        );
+    }
+    if let Some(base) = base {
+        let _ = writeln!(t, "Takvim: {base}/social");
+    }
+
+    if !report.shoots.is_empty() || !report.reconnect.is_empty() {
+        t.push_str("\nSİZDEN BEKLENEN\n");
+        for name in &report.reconnect {
+            let _ = write!(t, "{name} hesabına yeniden giriş yapın");
+            match base {
+                Some(base) => {
+                    let _ = writeln!(t, ": {base}/connect");
+                }
+                None => t.push_str(".\n"),
+            }
+        }
+        for (last, text) in report.shoots.iter().take(MAX_SHOOTS) {
+            match last {
+                Some(day) => {
+                    let _ = writeln!(t, "Çekim, en geç {}: {text}", turkish_day(*day));
+                }
+                None => {
+                    let _ = writeln!(t, "Çekim: {text}");
+                }
+            }
+        }
+        if report.shoots.len() > MAX_SHOOTS {
+            let _ = writeln!(t, "{} çekim daha var.", report.shoots.len() - MAX_SHOOTS);
+        }
+    }
+    t.push_str("\nBu e-postayı Sosyal medya → Ayarlar → Paylaşım kuralları'ndan kapatabilirsiniz.");
+    (subject, t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    fn on(platform: &'static str, reach: Option<i64>, likes: Option<i64>) -> Reached {
+        Reached {
+            platform,
+            url: Some(format!("https://example.com/{platform}")),
+            reach,
+            likes,
+        }
+    }
+
+    #[test]
+    fn the_report_reads_as_an_account_of_the_week() {
+        let report = Report {
+            monday: date!(2026 - 12 - 28),
+            last_week: vec![Sent {
+                day: date!(2026 - 12 - 25),
+                title: "Masanın en tatlı köşesi".into(),
+                on: vec![
+                    on("Instagram", Some(35), Some(3)),
+                    on("Facebook", None, None),
+                ],
+            }],
+            week_before: Vec::new(),
+            ahead: vec![
+                Ahead {
+                    day: date!(2026 - 12 - 30),
+                    title: "2027'de masanda kim dursun?".into(),
+                },
+                Ahead {
+                    day: date!(2027 - 01 - 05),
+                    title: "Boyama".into(),
+                },
+            ],
+            shoots: vec![(Some(date!(2027 - 01 - 02)), "Boyama videosu çek".into())],
+            reconnect: vec!["Facebook (Dükkân)".into()],
+        };
+        let (subject, text) = words(&report, "Dükkân", Some("https://jeeta.example"));
+        assert_eq!(
+            subject,
+            "Dükkân: geçen hafta 1 paylaşım, 35 kişiye ulaştı, 3 beğeni"
+        );
+        assert_eq!(
+            text,
+            "GEÇEN HAFTA (21 Aralık - 27 Aralık)\n\
+             1 paylaşım, 35 kişiye ulaştı, 3 beğeni.\n\
+             Önceki hafta: paylaşım yok.\n\
+             \n\
+             25 Aralık Cuma: “Masanın en tatlı köşesi”\n\
+             \u{20}\u{20}Instagram: 35 kişiye ulaştı, 3 beğeni\n\
+             \u{20}\u{20}https://example.com/Instagram\n\
+             \u{20}\u{20}Facebook: yayında, sayıları henüz gelmedi\n\
+             \u{20}\u{20}https://example.com/Facebook\n\
+             \n\
+             BU HAFTA\n\
+             30 Aralık Çarşamba: “2027'de masanda kim dursun?”\n\
+             Sonrasında 1 paylaşım günü daha planlı, sonuncusu 5 Ocak.\n\
+             Takvim: https://jeeta.example/social\n\
+             \n\
+             SİZDEN BEKLENEN\n\
+             Facebook (Dükkân) hesabına yeniden giriş yapın: https://jeeta.example/connect\n\
+             Çekim, en geç 2 Ocak: Boyama videosu çek\n\
+             \n\
+             Bu e-postayı Sosyal medya → Ayarlar → Paylaşım kuralları'ndan kapatabilirsiniz."
+        );
+    }
+}

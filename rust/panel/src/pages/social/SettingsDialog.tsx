@@ -290,27 +290,26 @@ function RuleLine({ rule, settings, decider, editing, onEdit, onClose }: { rule:
   );
 }
 
-/** Whether posts are left with the platform's own scheduler: a switch that saves on its own. */
-function ProviderScheduling({ settings, decider }: { settings: Settings; decider: boolean }) {
+/** One choice that is on or off: a sentence that says how it stands, and a switch that saves on its own. */
+function SwitchLine({ settings, decider, on, text, label, help, change }: { settings: Settings; decider: boolean; on: boolean; text: string; label: string; help?: string; change: (fresh: Settings, next: boolean) => Settings }) {
   const { t } = useTranslation();
   const save = useSave();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const on = settings.provider_scheduling === true;
   return (
     <li className="min-w-0 space-y-1 py-2.5">
       <div className="flex min-w-0 items-start gap-3">
-        <p className="min-w-0 flex-1 text-sm">{t(on ? 'socialAccounts.rules.providerOn' : 'socialAccounts.rules.providerOff')}</p>
+        <p className="min-w-0 flex-1 text-sm">{text}</p>
         <Switch
           checked={on}
           disabled={!decider || busy}
-          aria-label={t('posts.settings.providerScheduling')}
+          aria-label={label}
           onCheckedChange={async (next) => {
             setBusy(true);
             setError(null);
             try {
-              setOutcome(await save(settings, (fresh) => ({ ...fresh, provider_scheduling: next })));
+              setOutcome(await save(settings, (fresh) => change(fresh, next)));
             } catch (e) {
               setOutcome(null);
               setError(e);
@@ -319,10 +318,35 @@ function ProviderScheduling({ settings, decider }: { settings: Settings; decider
           }}
         />
       </div>
-      <p className="text-xs text-muted-foreground">{t('posts.settings.providerSchedulingHelp')}</p>
+      {help && <p className="text-xs text-muted-foreground">{help}</p>}
       {outcome === 'saved' && <p role="status" className="text-xs text-success">{t('posts.settings.saved')}</p>}
       <div className="flex flex-wrap"><Outcome outcome={outcome} error={error} invalid={t('posts.settings.invalid')} /></div>
     </li>
+  );
+}
+
+/** Whether posts are left with the platform's own scheduler. */
+function ProviderScheduling({ settings, decider }: { settings: Settings; decider: boolean }) {
+  const { t } = useTranslation();
+  const on = settings.provider_scheduling === true;
+  return (
+    <SwitchLine settings={settings} decider={decider} on={on}
+      text={t(on ? 'socialAccounts.rules.providerOn' : 'socialAccounts.rules.providerOff')}
+      label={t('posts.settings.providerScheduling')}
+      help={t('posts.settings.providerSchedulingHelp')}
+      change={(fresh, next) => ({ ...fresh, provider_scheduling: next })} />
+  );
+}
+
+/** Whether the people who run the workspace get the week's account by email. */
+function WeeklyReport({ settings, decider }: { settings: Settings; decider: boolean }) {
+  const { t } = useTranslation();
+  const on = settings.policy.weekly_report !== false;
+  return (
+    <SwitchLine settings={settings} decider={decider} on={on}
+      text={t(on ? 'socialAccounts.rules.weeklyOn' : 'socialAccounts.rules.weeklyOff')}
+      label={t('socialAccounts.rules.weekly')}
+      change={(fresh, next) => withPolicy(fresh, { weekly_report: next })} />
   );
 }
 
@@ -361,6 +385,7 @@ export function PostingRules({ accounts }: { accounts?: SocialAccount[] }) {
         {settings && (
           <div className="min-w-0 space-y-5">
             {groups.main.map((g) => <Group key={g.group} title={g.group}>{g.rules.map(line)}</Group>)}
+            <Group title={t('socialAccounts.rules.report')}><WeeklyReport settings={settings} decider={decider} /></Group>
             {paused.length > 0 && (
               <p className="text-sm text-muted-foreground">{t('socialAccounts.rules.paused', { accounts: paused.map((a) => a.name).join(', ') })}</p>
             )}
