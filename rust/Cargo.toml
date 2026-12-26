@@ -123,6 +123,10 @@ hex = "0.4"
 # MD5 only where a provider asks for it by name: TikTok checks an uploaded ad image against its
 # MD5 (`jt_tiktok`). Never for anything that must resist tampering.
 md-5 = "0.10"
+# SHA-1 only inside HMAC, for the six-digit sign-in codes (RFC 6238): phone apps know no other.
+sha1 = "0.11"
+# The checksum of a ZIP entry, for the handover package.
+crc32fast = "1"
 # HMAC-SHA256 for webhook signatures and the signed OAuth state (`jt_connector`); the release
 # hkdf 0.13 already uses. `zeroize`: the keyed state wipes itself when dropped.
 hmac = { version = "0.13", features = ["zeroize"] }

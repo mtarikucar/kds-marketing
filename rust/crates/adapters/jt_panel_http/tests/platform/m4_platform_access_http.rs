@@ -25,6 +25,7 @@ async fn tenant_and_operator_sessions_are_not_interchangeable() {
         LoginInput {
             email: jt_testkit::flows::OPERATOR_EMAIL.into(),
             password: jt_testkit::flows::OPERATOR_PASSWORD.into(),
+            code: None,
         },
     )
     .await

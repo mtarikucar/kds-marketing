@@ -292,6 +292,7 @@ async fn panel_activation_consumes_once_and_never_caches_or_echoes_codes() {
         LoginInput {
             email: OPERATOR_EMAIL.into(),
             password: OPERATOR_PASSWORD.into(),
+            code: None,
         },
     )
     .await

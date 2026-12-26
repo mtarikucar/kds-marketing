@@ -3,7 +3,9 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
+use jt_app::ports::setup::SetupState;
 use jt_app::ports::{GuideFacts, WorkspaceRepo, WorkspaceRow};
+use jt_inbox::PersonId;
 use jt_tenancy::{Email, SystemRole, WorkspaceId, WorkspaceStatus};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -192,6 +194,57 @@ impl WorkspaceRepo for PgTenantRepos {
         sqlx::query("insert into workspace_modules (workspace_id,data) values ($1,$2) on conflict (workspace_id) do update set data=excluded.data")
             .bind(ws.as_uuid()).bind(data).execute(self.tx.conn()).await.map_err(|e| map_sqlx(e, "write module registry"))?;
         Ok(())
+    }
+
+    async fn setup(&mut self) -> Result<SetupState, AppError> {
+        let ws = self.workspace_id();
+        let data: Option<serde_json::Value> =
+            sqlx::query_scalar("select data from workspace_setups where workspace_id=$1")
+                .bind(ws.as_uuid())
+                .fetch_optional(self.tx.conn())
+                .await
+                .map_err(|e| map_sqlx(e, "read workspace setup"))?;
+        Ok(match data {
+            Some(data) => serde_json::from_value(data)?,
+            None => SetupState::default(),
+        })
+    }
+
+    async fn save_setup(&mut self, state: &SetupState) -> Result<(), AppError> {
+        let ws = self.workspace_id();
+        sqlx::query(
+            "insert into workspace_setups (workspace_id,data) values ($1,$2) \
+             on conflict (workspace_id) do update set data=excluded.data, updated_at=now()",
+        )
+        .bind(ws.as_uuid())
+        .bind(serde_json::to_value(state)?)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "write workspace setup"))?;
+        Ok(())
+    }
+
+    async fn idle_people(
+        &mut self,
+        before: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<PersonId>, AppError> {
+        let ws = self.workspace_id();
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "select id from (select p.id, coalesce((select \
+             max(greatest(c.last_inbound_at,c.last_outbound_at,c.created_at)) \
+             from conversations c where c.workspace_id=p.workspace_id and c.person_id=p.id), \
+             p.created_at) as last_at from people p where p.workspace_id=$1 \
+             and p.merged_into is null and p.erased_at is null and p.created_at<$2) x \
+             where last_at<$2 order by last_at, id limit $3",
+        )
+        .bind(ws.as_uuid())
+        .bind(before)
+        .bind(i64::from(limit))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list idle people"))?;
+        Ok(ids.into_iter().map(PersonId).collect())
     }
 
     async fn guide_facts(&mut self) -> Result<GuideFacts, AppError> {

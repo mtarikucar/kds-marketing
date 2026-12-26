@@ -455,6 +455,7 @@ async fn memberships_invite_activate_set_role_remove_and_count_owners() {
             role_name: "Rep".into(),
             status: MembershipStatus::Invited,
             created_at: T0,
+            two_step: false,
         }
     );
 

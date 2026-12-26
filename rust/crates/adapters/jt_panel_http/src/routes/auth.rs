@@ -12,9 +12,11 @@ use jt_app::usecases::auth::{
     self, ForgotPasswordInput, LoginInput, MeOut, RegisterInput, RegisterOut,
     ResendVerificationInput, ResetPasswordInput, SessionOut, VerifyOut,
 };
+use jt_app::usecases::two_step::{self, CodeInput, TwoStepOut};
 use jt_tenancy::WorkspaceId;
 use serde::Deserialize;
 
+use super::shoot::no_store;
 use crate::error::{ApiError, ApiJson};
 use crate::session::{self, Authed, SESSION_COOKIE};
 use crate::state::AppState;
@@ -47,6 +49,9 @@ impl From<RegisterBody> for RegisterInput {
 pub struct LoginBody {
     pub email: String,
     pub password: String,
+    /// The second step's code, once the first answer asked for it.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 impl From<LoginBody> for LoginInput {
@@ -54,6 +59,7 @@ impl From<LoginBody> for LoginInput {
         LoginInput {
             email: body.email,
             password: body.password,
+            code: body.code,
         }
     }
 }
@@ -194,6 +200,48 @@ pub async fn reset_password(
 /// `200` with the signed-in user.
 pub async fn me(State(state): State<AppState>, Authed(principal): Authed) -> Json<MeOut> {
     Json(auth::me(&state.deps, &principal))
+}
+
+/// `200` with whether the signed-in user signs in in two steps.
+pub async fn two_step(
+    State(state): State<AppState>,
+    Authed(principal): Authed,
+) -> Result<Json<TwoStepOut>, ApiError> {
+    Ok(Json(two_step::state(&state.deps, &principal).await?))
+}
+
+/// `200` with the secret for the person's app, shown once.
+pub async fn two_step_start(
+    State(state): State<AppState>,
+    Authed(principal): Authed,
+) -> Result<Response, ApiError> {
+    Ok(no_store(Json(
+        two_step::start(&state.deps, &principal).await?,
+    )))
+}
+
+/// `200` with the recovery codes, shown once: from now on signing in asks for a code.
+pub async fn two_step_confirm(
+    State(state): State<AppState>,
+    Authed(principal): Authed,
+    ApiJson(body): ApiJson<CodeInput>,
+) -> Result<Response, ApiError> {
+    let now = state.deps.clock.now();
+    Ok(no_store(Json(
+        two_step::confirm(&state.deps, &principal, body, now).await?,
+    )))
+}
+
+/// `200`: signing in asks for the password alone again.
+pub async fn two_step_off(
+    State(state): State<AppState>,
+    Authed(principal): Authed,
+    ApiJson(body): ApiJson<CodeInput>,
+) -> Result<Json<TwoStepOut>, ApiError> {
+    let now = state.deps.clock.now();
+    Ok(Json(
+        two_step::off(&state.deps, &principal, body, now).await?,
+    ))
 }
 
 /// `200` with the signed-in user, now working in the requested workspace.

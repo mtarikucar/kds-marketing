@@ -507,6 +507,9 @@ impl MembershipRepo for MemTenant {
                         role_name: role.name.clone(),
                         status: m.status,
                         created_at: m.created_at,
+                        two_step: state.two_steps.iter().any(|t| {
+                            Some(t.user_id) == m.user_id && t.confirmed_at.is_some()
+                        }),
                     })
                 })
                 .collect()
@@ -996,6 +999,60 @@ impl WorkspaceRepo for MemTenant {
                 }
             });
             Ok(())
+        })
+    }
+    async fn setup(&mut self) -> Result<jt_app::ports::setup::SetupState, AppError> {
+        self.call(|t| {
+            Ok(t.state()
+                .setups
+                .iter()
+                .find(|(ws, _)| *ws == t.ws)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default())
+        })
+    }
+    async fn save_setup(
+        &mut self,
+        setup: &jt_app::ports::setup::SetupState,
+    ) -> Result<(), AppError> {
+        self.call(|t| {
+            let (ws, setup) = (t.ws, setup.clone());
+            t.tx.write(move |state| {
+                state.setups.retain(|(id, _)| *id != ws);
+                state.setups.push((ws, setup.clone()));
+            });
+            Ok(())
+        })
+    }
+    async fn idle_people(
+        &mut self,
+        before: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<jt_inbox::PersonId>, AppError> {
+        self.call(|t| {
+            let inbox = &t.state().inbox;
+            let mut out: Vec<_> = inbox
+                .people
+                .iter()
+                .filter(|p| {
+                    p.workspace_id == t.ws && p.merged_into.is_none() && p.erased_at.is_none()
+                })
+                .map(|p| {
+                    let last = inbox
+                        .conversations
+                        .iter()
+                        .filter(|c| c.person_id == p.id)
+                        .flat_map(|c| [c.last_inbound_at, c.last_outbound_at, Some(c.created_at)])
+                        .flatten()
+                        .max()
+                        .unwrap_or(p.created_at);
+                    (last, p.id)
+                })
+                .filter(|(last, _)| *last < before)
+                .collect();
+            out.sort();
+            out.truncate(limit as usize);
+            Ok(out.into_iter().map(|(_, id)| id).collect())
         })
     }
     async fn lock(&mut self) -> Result<WorkspaceRow, AppError> {

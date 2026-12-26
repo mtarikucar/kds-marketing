@@ -173,6 +173,7 @@ async fn an_instagram_login_account_reconnected_with_the_message_flag_takes_its_
         LoginInput {
             email: "owner@flow.test".into(),
             password: "correct horse battery".into(),
+            code: None,
         },
     )
     .await

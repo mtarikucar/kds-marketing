@@ -239,11 +239,20 @@ async fn ad_account_facts(
         )
         .await?;
     let number = ad_account_number(&row).ok_or_else(|| missing("ad account id"))?;
+    // Whose account it is: only a token with a role in the owning business is told, so it is asked
+    // for apart and its refusal changes nothing.
+    let business = connector
+        .graph_get(app, token, &[&act], &[("fields", "business{id,name}")])
+        .await
+        .map_or(Value::Null, |b| {
+            json!({ "id": b["business"]["id"], "name": b["business"]["name"] })
+        });
     Ok(json!({
         "account_id": number,
         "name": row["name"],
         "account_status": row["account_status"],
         "currency": row["currency"],
+        "owner_business": business,
     }))
 }
 

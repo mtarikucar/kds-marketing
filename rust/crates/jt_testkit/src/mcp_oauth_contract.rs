@@ -520,6 +520,7 @@ pub async fn approval_sweeps_old_codes_and_abandoned_grants(uow: Arc<dyn UnitOfW
             auth::LoginInput {
                 email: "sweep@example.test".into(),
                 password: "correct horse battery".into(),
+                code: None,
             },
         )
         .await

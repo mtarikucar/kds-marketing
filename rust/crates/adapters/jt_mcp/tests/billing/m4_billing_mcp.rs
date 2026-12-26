@@ -295,6 +295,7 @@ async fn code_never_returned_to_agent() {
         LoginInput {
             email: OPERATOR_EMAIL.into(),
             password: OPERATOR_PASSWORD.into(),
+            code: None,
         },
     )
     .await

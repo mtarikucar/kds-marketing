@@ -506,6 +506,11 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("auth.login", Exempt, ("POST", "/api/auth/login"), Write),
     panel_only("auth.logout", Exempt, ("POST", "/api/auth/logout"), Write),
     panel_only("auth.me", Exempt, ("GET", "/api/auth/me"), Read),
+    // A person's own second step (`usecases::two_step`).
+    panel_only("auth.two_step", Exempt, ("GET", "/api/auth/two-step"), Read),
+    panel_only("auth.two_step_start", Exempt, ("POST", "/api/auth/two-step"), Write),
+    panel_only("auth.two_step_confirm", Exempt, ("POST", "/api/auth/two-step/confirm"), Write),
+    panel_only("auth.two_step_off", Exempt, ("POST", "/api/auth/two-step/off"), Write),
     // Self-service password recovery (`usecases::auth::request_password_reset`, `reset_password`):
     // asked for before anyone is signed in.
     panel_only("auth.forgot_password", Exempt, ("POST", "/api/auth/forgot-password"), Write),
@@ -530,6 +535,18 @@ pub static CATALOG: &[UseCase] = &[
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
     twin("workspace.info", Exempt, "jeeta_workspace_info", ("GET", "/api/workspace"), Read),
     panel_only("workspace.customers", Exempt, ("GET", "/api/workspace/customers"), Read),
+    // Starting a new business and keeping its accounts in order (`usecases::setup`): agents read
+    // where it stands and write down what a customer asks about their data; the rest is a
+    // person's. Whoever holds the welcome form's link fills it in with no account.
+    twin("workspace.setup", Exempt, "jeeta_workspace_setup", ("GET", "/api/workspace/setup"), Read),
+    panel_only("workspace.setup_save", Exempt, ("PATCH", "/api/workspace/setup"), Write),
+    twin("workspace.request_open", Exempt, "jeeta_workspace_request_open", ("POST", "/api/workspace/requests"), Write),
+    panel_only("workspace.request_close", Exempt, ("POST", "/api/workspace/requests/{request_id}/close"), Destructive),
+    panel_only("workspace.forget_idle", Exempt, ("POST", "/api/workspace/forget"), Destructive),
+    panel_only("workspace.handover", Exempt, ("GET", "/api/workspace/handover"), Read),
+    panel_only("workspace.handover_file", Exempt, ("GET", "/api/workspace/handover/{part}"), Read),
+    panel_only("workspace.intake", Exempt, ("GET", "/api/intake/{token}"), Read),
+    panel_only("workspace.intake_send", Exempt, ("POST", "/api/intake/{token}"), Write),
     panel_only("workspace.switch", Exempt, ("POST", "/api/auth/switch-workspace"), Write),
     twin("team.list", Exempt, "jeeta_team_list", ("GET", "/api/team"), Read),
     twin("team.invite", Exempt, "jeeta_team_invite", ("POST", "/api/team/invites"), Write),

@@ -39,6 +39,8 @@ pub enum Every {
     /// That many days after the last one, about the days since then and at least `look` days;
     /// the first at once.
     Days { days: i64, look: i64 },
+    /// Once, when the first `after` days of a new business are over, about those days.
+    Once { after: i64 },
 }
 
 /// What a review's section holds.
@@ -161,8 +163,51 @@ const LEARNED: Section = rows(
     &[],
 );
 
+/// The review at the end of a new business's first thirty days (`usecases::setup`).
+pub const FIRST_MONTH: &str = "first_month";
+
 /// The reviews, in the order they are offered in when several are due.
 pub const KINDS: &[Kind] = &[
+    Kind {
+        key: FIRST_MONTH,
+        tr: "İlk 30 gün",
+        every: Every::Once { after: 30 },
+        report: true,
+        asks_satisfaction: true,
+        module: modules::SOCIAL,
+        reads: Reads::Numbers,
+        hint: "Write how the first thirty days went, for the owner of a business that has just \
+               started, in the language they write in. Read jeeta_workspace_setup for what they \
+               told us at the start and which steps are not done: hold the work against that, not \
+               against the numbers alone.",
+        sections: &[
+            SUMMARY,
+            GOALS,
+            text(
+                "kept",
+                "Başta konuştuklarımız",
+                "What was agreed at the start (the welcome form, the first call) and what of it \
+                 was done and was not. Say plainly what is late and why.",
+                6,
+            ),
+            LEARNED,
+            DECISIONS,
+            text(
+                "plan",
+                "Gelecek ay",
+                "What goes out next month and why, from the calendar.",
+                6,
+            ),
+            rows(
+                "questions",
+                "Sana sorularımız",
+                "One to three questions only the owner can answer and the work needs.",
+                (1, 3),
+                &[],
+                &[],
+            ),
+        ],
+    },
     Kind {
         key: "month",
         tr: "Aylık rapor",
@@ -583,7 +628,12 @@ pub struct Due {
 
 /// The days the review of `kind` looks at now, when it is due: `last` is the last day looked at
 /// before.
-fn due_of(kind: &'static Kind, last: Option<Date>, today: Date) -> Option<Due> {
+fn due_of(
+    kind: &'static Kind,
+    last: Option<Date>,
+    started: Option<Date>,
+    today: Date,
+) -> Option<Due> {
     let (from, to) = match kind.every {
         Every::Months(n) => {
             // The last whole run of n months of the year that is over.
@@ -592,6 +642,14 @@ fn due_of(kind: &'static Kind, last: Option<Date>, today: Date) -> Option<Due> {
             let from = facts::months_back(this, n);
             let to = this - Duration::days(1);
             if today - to > Duration::days(LATE_DAYS) {
+                return None;
+            }
+            (from, to)
+        }
+        Every::Once { after } => {
+            let from = started?;
+            let to = from + Duration::days(after - 1);
+            if last.is_some() || to >= today || today - to > Duration::days(LATE_DAYS) {
                 return None;
             }
             (from, to)
@@ -619,6 +677,7 @@ pub(crate) async fn due(
     let tz = post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz);
     let today = post_rules::local_day(tz, now);
     let last = r.results().reviewed_until().await?;
+    let started = crate::usecases::setup::first_month(r, now).await?;
     let mut out = Vec::new();
     let mut looked = None;
     for k in KINDS {
@@ -626,7 +685,7 @@ pub(crate) async fn due(
             continue;
         }
         let until = last.iter().find(|(key, _)| key == k.key).map(|(_, d)| *d);
-        let Some(d) = due_of(k, until, today) else {
+        let Some(d) = due_of(k, until, started, today) else {
             continue;
         };
         // A period nothing was seen in has nothing to report: neither a post, nor an account
@@ -1324,7 +1383,7 @@ mod tests {
     use time::macros::date;
 
     fn days(key: &str, last: Option<Date>, today: Date) -> Option<(Date, Date)> {
-        due_of(kind(key).unwrap(), last, today).map(|d| (d.from, d.to))
+        due_of(kind(key).unwrap(), last, None, today).map(|d| (d.from, d.to))
     }
 
     #[test]

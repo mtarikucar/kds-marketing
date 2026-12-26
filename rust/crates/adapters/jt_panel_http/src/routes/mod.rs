@@ -40,6 +40,7 @@ pub mod research;
 pub mod results;
 pub mod roles;
 pub mod sales;
+pub mod setup;
 pub mod shoot;
 pub mod social;
 pub mod strategy;
@@ -279,6 +280,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"),
+    ("GET", "/api/auth/two-step"),
+    ("POST", "/api/auth/two-step"),
+    ("POST", "/api/auth/two-step/confirm"),
+    ("POST", "/api/auth/two-step/off"),
     ("POST", "/api/auth/forgot-password"),
     ("POST", "/api/auth/reset-password"),
     ("POST", "/api/auth/verify-email"),
@@ -291,6 +296,15 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/billing/payments"),
     ("GET", "/api/workspace"),
     ("GET", "/api/workspace/customers"),
+    ("GET", "/api/workspace/setup"),
+    ("PATCH", "/api/workspace/setup"),
+    ("POST", "/api/workspace/requests"),
+    ("POST", "/api/workspace/requests/{request_id}/close"),
+    ("POST", "/api/workspace/forget"),
+    ("GET", "/api/workspace/handover"),
+    ("GET", "/api/workspace/handover/{part}"),
+    ("GET", "/api/intake/{token}"),
+    ("POST", "/api/intake/{token}"),
     ("GET", "/api/workspace/modules"),
     ("PUT", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/workspace/guide"),
@@ -1662,6 +1676,30 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("POST", "/auth/logout", "auth.logout", auth::logout),
         api_route("GET", "/auth/me", "auth.me", auth::me),
         api_route(
+            "GET",
+            "/auth/two-step",
+            "auth.two_step",
+            auth::two_step,
+        ),
+        api_route(
+            "POST",
+            "/auth/two-step",
+            "auth.two_step_start",
+            auth::two_step_start,
+        ),
+        api_route(
+            "POST",
+            "/auth/two-step/confirm",
+            "auth.two_step_confirm",
+            auth::two_step_confirm,
+        ),
+        api_route(
+            "POST",
+            "/auth/two-step/off",
+            "auth.two_step_off",
+            auth::two_step_off,
+        ),
+        api_route(
             "POST",
             "/auth/forgot-password",
             "auth.forgot_password",
@@ -1722,6 +1760,60 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/workspace/customers",
             "workspace.customers",
             workspace::customers,
+        ),
+        api_route(
+            "GET",
+            "/workspace/setup",
+            "workspace.setup",
+            setup::get,
+        ),
+        api_route(
+            "PATCH",
+            "/workspace/setup",
+            "workspace.setup_save",
+            setup::save,
+        ),
+        api_route(
+            "POST",
+            "/workspace/requests",
+            "workspace.request_open",
+            setup::request_open,
+        ),
+        api_route(
+            "POST",
+            "/workspace/requests/{request_id}/close",
+            "workspace.request_close",
+            setup::request_close,
+        ),
+        api_route(
+            "POST",
+            "/workspace/forget",
+            "workspace.forget_idle",
+            setup::forget_idle,
+        ),
+        api_route(
+            "GET",
+            "/workspace/handover",
+            "workspace.handover",
+            setup::handover,
+        ),
+        api_route(
+            "GET",
+            "/workspace/handover/{part}",
+            "workspace.handover_file",
+            setup::handover_file,
+        ),
+        api_route(
+            "GET",
+            "/intake/{token}",
+            "workspace.intake",
+            setup::intake,
+        ),
+        api_route(
+            "POST",
+            "/intake/{token}",
+            "workspace.intake_send",
+            setup::intake_send,
         ),
         api_route("GET", "/workspace/modules", "modules.list", modules::list),
         api_route(

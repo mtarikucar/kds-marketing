@@ -53,6 +53,7 @@ pub mod public;
 pub mod reply_model;
 pub mod results;
 pub mod sales;
+pub mod setup;
 pub mod shop;
 pub mod studio;
 pub mod studio_edits;
@@ -403,6 +404,8 @@ pub struct MemberOut {
     pub status: MembershipStatus,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Whether they sign in to Jeeta in two steps.
+    pub two_step: bool,
 }
 
 /// Lifecycle of an API key.
@@ -572,6 +575,12 @@ pub trait UserRepo: Send + Sync {
     async fn insert(&mut self, row: UserRow) -> Result<(), AppError>;
     /// Replaces the user's password hash. An unknown id is `NOT_FOUND`.
     async fn set_password_hash(&mut self, id: UserId, password_hash: &str) -> Result<(), AppError>;
+    /// The user's second step, confirmed or not, locked until the bundle ends: two sign-ins with
+    /// one code cannot both take it.
+    async fn two_step(&mut self, id: UserId) -> Result<Option<setup::TwoStepRow>, AppError>;
+    /// Writes the user's second step, over the one they had.
+    async fn save_two_step(&mut self, row: &setup::TwoStepRow) -> Result<(), AppError>;
+    async fn delete_two_step(&mut self, id: UserId) -> Result<(), AppError>;
 }
 
 /// The password reset links mailed to users. Not a tenant table.
@@ -885,6 +894,17 @@ pub trait WorkspaceRepo: Send + Sync {
     async fn guide_facts(&mut self) -> Result<GuideFacts, AppError> {
         Ok(GuideFacts::default())
     }
+    /// How the business was started and is kept in order (`usecases::setup`).
+    async fn setup(&mut self) -> Result<setup::SetupState, AppError>;
+    /// Caller holds the workspace lock for read/modify/write.
+    async fn save_setup(&mut self, state: &setup::SetupState) -> Result<(), AppError>;
+    /// The people, neither merged nor erased, nobody wrote with since `before`, the longest
+    /// silent first: their conversations' last message, else the day they came in.
+    async fn idle_people(
+        &mut self,
+        before: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<jt_inbox::PersonId>, AppError>;
     /// Serializes billing/status writers; held until transaction commit/drop.
     async fn lock(&mut self) -> Result<WorkspaceRow, AppError>;
     /// Writes status and its reason/actor audit atomically; refuses another workspace.

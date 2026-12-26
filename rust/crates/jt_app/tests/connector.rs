@@ -203,6 +203,7 @@ impl Rig {
             LoginInput {
                 email: email.into(),
                 password: password.into(),
+                code: None,
             },
         )
         .await

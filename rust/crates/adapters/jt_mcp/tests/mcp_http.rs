@@ -957,6 +957,7 @@ async fn gated_tool_passes_after_operator_activates_and_gate_stub_says_strategy_
         LoginInput {
             email: "ops@jeeta.test".into(),
             password: "operator passphrase".into(),
+            code: None,
         },
     )
     .await

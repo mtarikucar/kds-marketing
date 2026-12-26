@@ -72,6 +72,7 @@ async fn startup_reset_is_explicit_and_revokes_sessions() {
         LoginInput {
             email: "operator@example.test".into(),
             password: old.into(),
+            code: None,
         },
     )
     .await

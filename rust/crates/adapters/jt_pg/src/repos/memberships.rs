@@ -63,6 +63,7 @@ struct MemberRecord {
     role_name: Option<String>,
     status: String,
     created_at: OffsetDateTime,
+    two_step: bool,
 }
 
 impl MemberRecord {
@@ -88,6 +89,7 @@ impl MemberRecord {
             role_name,
             status: stored(MembershipStatus::parse(&self.status), "memberships.status")?,
             created_at: self.created_at,
+            two_step: self.two_step,
         })
     }
 }
@@ -266,10 +268,12 @@ impl MembershipRepo for PgTenantRepos {
         let ws = self.workspace_id();
         let records: Vec<MemberRecord> = sqlx::query_as(
             "select m.id as membership_id, m.user_id, u.email as user_email, u.display_name, \
-             m.invited_email, r.key as role_key, r.name as role_name, m.status, m.created_at \
+             m.invited_email, r.key as role_key, r.name as role_name, m.status, m.created_at, \
+             t.confirmed_at is not null as two_step \
              from memberships m \
              left join roles r on r.id = m.role_id and r.workspace_id = m.workspace_id \
              left join users u on u.id = m.user_id \
+             left join user_two_step t on t.user_id = m.user_id \
              where m.workspace_id = $1 and m.status <> 'removed' \
              order by m.created_at, m.id",
         )

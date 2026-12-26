@@ -313,6 +313,22 @@ impl WorkspaceRepo for Tenant {
     async fn save_module_registry(&mut self, data: serde_json::Value) -> Result<(), AppError> {
         self.inner.workspace().save_module_registry(data).await
     }
+    async fn setup(&mut self) -> Result<jt_app::ports::setup::SetupState, AppError> {
+        self.inner.workspace().setup().await
+    }
+    async fn save_setup(
+        &mut self,
+        state: &jt_app::ports::setup::SetupState,
+    ) -> Result<(), AppError> {
+        self.inner.workspace().save_setup(state).await
+    }
+    async fn idle_people(
+        &mut self,
+        before: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<jt_inbox::PersonId>, AppError> {
+        self.inner.workspace().idle_people(before, limit).await
+    }
 
     async fn lock(&mut self) -> Result<WorkspaceRow, AppError> {
         let row = self.inner.workspace().lock().await?;

@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
+use jt_app::ports::setup::TwoStepRow;
 use jt_app::ports::{UserRepo, UserRow};
 use jt_tenancy::{Email, UserId};
 use time::OffsetDateTime;
@@ -29,6 +30,17 @@ impl UserRecord {
             created_at: self.created_at,
         })
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct TwoStepRecord {
+    user_id: Uuid,
+    secret: Vec<u8>,
+    confirmed_at: Option<OffsetDateTime>,
+    recovery: Vec<String>,
+    last_step: i64,
+    failed: i32,
+    locked_until: Option<OffsetDateTime>,
 }
 
 #[async_trait]
@@ -85,6 +97,58 @@ impl UserRepo for PgUserRepos {
         if done.rows_affected() == 0 {
             return Err(AppError::not_found("user not found"));
         }
+        Ok(())
+    }
+
+    async fn two_step(&mut self, id: UserId) -> Result<Option<TwoStepRow>, AppError> {
+        let record: Option<TwoStepRecord> = sqlx::query_as(
+            "select user_id, secret, confirmed_at, recovery, last_step, failed, locked_until \
+             from user_two_step where user_id = $1 for update",
+        )
+        .bind(id.as_uuid())
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "find two-step sign-in"))?;
+        Ok(record.map(|r| TwoStepRow {
+            user_id: UserId(r.user_id),
+            secret: r.secret,
+            confirmed_at: r.confirmed_at,
+            recovery: r.recovery,
+            last_step: r.last_step,
+            failed: r.failed.unsigned_abs(),
+            locked_until: r.locked_until,
+        }))
+    }
+
+    async fn save_two_step(&mut self, row: &TwoStepRow) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into user_two_step \
+             (user_id, secret, confirmed_at, recovery, last_step, failed, locked_until) \
+             values ($1, $2, $3, $4, $5, $6, $7) \
+             on conflict (user_id) do update set secret = excluded.secret, \
+             confirmed_at = excluded.confirmed_at, recovery = excluded.recovery, \
+             last_step = excluded.last_step, failed = excluded.failed, \
+             locked_until = excluded.locked_until",
+        )
+        .bind(row.user_id.as_uuid())
+        .bind(&row.secret)
+        .bind(row.confirmed_at)
+        .bind(&row.recovery)
+        .bind(row.last_step)
+        .bind(i32::try_from(row.failed).unwrap_or(i32::MAX))
+        .bind(row.locked_until)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "save two-step sign-in"))?;
+        Ok(())
+    }
+
+    async fn delete_two_step(&mut self, id: UserId) -> Result<(), AppError> {
+        sqlx::query("delete from user_two_step where user_id = $1")
+            .bind(id.as_uuid())
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "delete two-step sign-in"))?;
         Ok(())
     }
 }

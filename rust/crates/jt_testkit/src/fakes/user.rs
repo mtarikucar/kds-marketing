@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
+use jt_app::ports::setup::TwoStepRow;
 use jt_app::ports::{
     EmailVerificationRepo, EmailVerificationRow, MembershipRow, MembershipView, PasswordResetRepo,
     PasswordResetRow, SessionRepo, SessionRow, UserRepo, UserRepos, UserRow, WorkspaceRow,
@@ -72,6 +73,30 @@ impl UserRepo for MemUser {
                 u.password_hash = hash.clone();
             }
         });
+        Ok(())
+    }
+
+    async fn two_step(&mut self, id: UserId) -> Result<Option<TwoStepRow>, AppError> {
+        Ok(self
+            .state()
+            .two_steps
+            .iter()
+            .find(|t| t.user_id == id)
+            .cloned())
+    }
+
+    async fn save_two_step(&mut self, row: &TwoStepRow) -> Result<(), AppError> {
+        let row = row.clone();
+        self.tx.write(move |s| {
+            s.two_steps.retain(|t| t.user_id != row.user_id);
+            s.two_steps.push(row.clone());
+        });
+        Ok(())
+    }
+
+    async fn delete_two_step(&mut self, id: UserId) -> Result<(), AppError> {
+        self.tx
+            .write(move |s| s.two_steps.retain(|t| t.user_id != id));
         Ok(())
     }
 }

@@ -310,6 +310,7 @@ impl World {
             auth::LoginInput {
                 email: format!("owner+{user}@test.local"),
                 password: "test".into(),
+                code: None,
             },
         )
         .await
