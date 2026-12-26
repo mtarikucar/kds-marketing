@@ -736,6 +736,44 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
     );
 }
 
+/// One person of the business films: an agent asks for two shoots a week at most, a person for as
+/// many as they like.
+#[tokio::test]
+async fn an_agent_asks_for_two_shoots_a_week_at_most() {
+    let w = content_world().await;
+    let agent = agent_at(&w, FIXED_NOW);
+    let day = istanbul_day(FIXED_NOW) + Duration::days(21);
+    let monday = day - Duration::days(i64::from(day.weekday().number_days_from_monday()));
+    let ask = async |ctx: &jt_app::ctx::Ctx, n: i64, week: i64| {
+        ideas::propose(
+            &w.d,
+            ctx,
+            serde_json::from_value(json!({"title": format!("Çekim {n}"), "format": "reel",
+                "day": (monday + Duration::days(7 * week + n)).to_string(),
+                "shoot": "Boyama masasını çek"}))
+            .unwrap(),
+        )
+        .await
+    };
+    ask(&agent, 0, 0).await.unwrap();
+    let second = ask(&agent, 1, 0).await.unwrap();
+    let e = ask(&agent, 2, 0).await.unwrap_err();
+    assert_eq!(e.details["reason"], "shoot_week_full");
+    ask(&w.ctx, 3, 0).await.unwrap();
+    // Another week has room, and a shoot already asked for is not asked twice.
+    ask(&agent, 4, 1).await.unwrap();
+    ideas::plan(
+        &w.d,
+        &agent,
+        serde_json::from_value(
+            json!({"idea_id": second.idea.id, "shoot": "Boyamayı yakından çek"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+}
+
 /// The plan fills itself (26 December 2026): an agent is told which of the next weeks have too few
 /// posts and which idea's shoot did not come in time, until both are put right.
 #[tokio::test]
@@ -757,16 +795,24 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     let agent = agent_at(&w, FIXED_NOW);
     let gaps = ahead(&agent).await.unwrap();
     assert_eq!(gaps.weeks.len(), 4);
-    assert!(gaps.weeks.iter().all(|g| g.missing == 3));
+    // The account takes neither stories nor reels: none is asked for.
+    assert!(
+        gaps.weeks
+            .iter()
+            .all(|g| (g.missing, g.stories_missing, g.reel_missing) == (3, 0, false))
+    );
     assert!(gaps.weeks[0].monday >= today + Duration::days(5));
     // A person is not asked to plan.
     assert_eq!(ahead(&w.ctx).await, None);
 
     for (n, g) in gaps.weeks.iter().enumerate() {
-        for (k, off) in [1, 3, 5].into_iter().enumerate() {
+        for (k, (off, format)) in [(1, "feed_post"), (3, "reel"), (5, "carousel")]
+            .into_iter()
+            .enumerate()
+        {
             planned(
                 &w,
-                json!({"title": format!("Fikir {n}{k}"), "format": "feed_post",
+                json!({"title": format!("Fikir {n}{k}"), "format": format,
                     "day": (g.monday + Duration::days(off)).to_string()}),
             )
             .await;
