@@ -1,7 +1,7 @@
 //! What a post's counters say beside something: the people it reached, the account's own recent
 //! posts and accounts of its size. Pure: everything is read by the caller.
 use super::SourceRow;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -71,7 +71,7 @@ pub struct PostView {
 }
 
 /// One format's posts on one account over the window.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FormatRow {
     pub capability_id: Uuid,
     pub channel: String,
@@ -162,11 +162,11 @@ pub fn judge(rows: &mut [SourceRow], followers: &BTreeMap<Uuid, i64>) {
 }
 
 /// How many a post reached; on a platform that counts views alone, those.
-fn seen(r: &SourceRow) -> Option<i64> {
+pub fn seen(r: &SourceRow) -> Option<i64> {
     r.reach.or(r.impressions)
 }
 
-fn is_story(post: &PostView) -> bool {
+pub fn is_story(post: &PostView) -> bool {
     post.format.as_deref() == Some("story")
 }
 

@@ -64,6 +64,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           ideas_plan_ahead with weeks (the weeks ahead with too few posts \
                           planned) and late (ideas whose shoot did not come in time): fill them \
                           with jeeta_ideas_propose and jeeta_ideas_plan, as the hint says, \
+                          review_due with review, from and to (a report or a repeated check \
+                          whose day came: jeeta_results_review_open, then \
+                          jeeta_results_review_write), \
                           studio_models_declare (to an agent key with content.work that never \
                           declared its generation models: jeeta_content_models_declare), \
                           social_schedule with project_id and version_id (to an agent with \

@@ -2653,13 +2653,8 @@ async fn a_story_answers_its_counters_and_how_it_was_left() {
     let r = rig().await;
     let m = &r.mock;
     let path = "/fb/v19.0/17900000000000009/insights";
-    let read = || {
-        r.meta.story_metrics(
-            &page_cred(),
-            &public("instagram", Some(IG)),
-            "17900000000000009",
-        )
-    };
+    let (cred, account) = (page_cred(), public("instagram", Some(IG)));
+    let read = || r.meta.story_metrics(&cred, &account, "17900000000000009");
     m.on(
         "GET",
         path,

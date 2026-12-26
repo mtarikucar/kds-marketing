@@ -187,7 +187,7 @@ pub(crate) async fn mail_published_problem(
 
 /// One email of `subject` and `text` to each of `to` from the platform's account mailbox, its
 /// `Message-ID` naming `about`: `true` when one went out, or may have.
-async fn mail_all(
+pub(crate) async fn mail_all(
     d: &Deps,
     ws: WorkspaceId,
     to: Vec<String>,
@@ -237,7 +237,7 @@ async fn mail_all(
 }
 
 fn warn(ws: WorkspaceId, code: &str) {
-    tracing::warn!(job = "studio_plan", workspace_id = %ws, code, "an email about the social media work failed");
+    tracing::warn!(workspace_id = %ws, code, "an email about the social media work failed");
 }
 
 /// The first counter of `keys` the platform gave for the post.

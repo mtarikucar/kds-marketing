@@ -149,7 +149,8 @@ fn mcp_registry_matches_catalog() {
 /// `social` +2) give 301. What an ad agent reads and sets beyond a campaign (a breakdown, the
 /// placement check, the account's placement controls and its audiences, `ads` +6) gives 307.
 /// A message's original (`jeeta_inbox_message_original`, `inbox` +1) and the second look at a
-/// scheduled post (`jeeta_social_post_check`, `social` +1) are the latest.
+/// scheduled post (`jeeta_social_post_check`, `social` +1) came next, then the reviews and the
+/// reports (`jeeta_results_reviews`, `review_get`, `review_open`, `review_write`, `results` +4).
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
@@ -175,7 +176,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("sales", 8),
     ("approvals", 3),
     ("ideas", 9),
-    ("results", 5),
+    ("results", 9),
     ("flow", 9),
     ("distribution", 5),
     ("outreach", 18),
@@ -190,9 +191,9 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 352);
+    assert_eq!(specs.len(), 356);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 352);
+    assert_eq!(total, 356);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -201,7 +202,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 352);
+    assert_eq!(catalog, 356);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.

@@ -282,6 +282,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Ne geldiğini gör: jeeta_results_pending bekleyen sonuç ve satış kayıtlarını sayar; bağlı modül yoksa elindeki sayıları jeeta_flow_give ile sonuç ya da satış kaydı olarak ver.",
                 "Karşılaştır: jeeta_results_compare her reklamı, paylaşımı ve kanalı harcama, sonuç, satış ve ciroyla yan yana koyar; lider yalnızca örneği yeten kaynaklar arasından çıkar.",
                 "Öğren: jeeta_results_insight_write ile öğrenileni yaz (learning kaydı olur; bağlı modüller alır); örneği az bir kaynak için reddedilir (small_sample), bekle. Biçim ve saat öğrenmeleri için jeeta_studio_judgment_record da var.",
+                "Raporla ve denetle: günü gelen raporu ya da denetimi (jeeta_results_reviews, due) jeeta_results_review_open ile aç, baktıktan sonra jeeta_results_review_write ile yaz; sayıları sistem okur, sen nedenini ve kararını yazarsın.",
                 "Bitir: okuduğun kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),

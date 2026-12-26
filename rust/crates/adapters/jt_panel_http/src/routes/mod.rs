@@ -487,6 +487,11 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/results/pending"),
     ("GET", "/api/results/compare"),
     ("POST", "/api/results/insights"),
+    ("GET", "/api/results/reviews"),
+    ("GET", "/api/results/reviews/{review_id}"),
+    ("PUT", "/api/results/reviews/{review_id}/answer"),
+    ("PUT", "/api/results/reviews/{review_id}/link"),
+    ("GET", "/api/report/{token}"),
     ("GET", "/api/flow"),
     ("GET", "/api/flow/modules/{module_id}/records"),
     ("POST", "/api/flow/records"),
@@ -2628,6 +2633,36 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "results.insight_write",
             results::insight_write,
         ),
+        api_route(
+            "GET",
+            "/results/reviews",
+            "results.reviews",
+            results::reviews,
+        ),
+        api_route(
+            "GET",
+            "/results/reviews/{review_id}",
+            "results.review_get",
+            results::review_get,
+        ),
+        api_route(
+            "PUT",
+            "/results/reviews/{review_id}/answer",
+            "results.review_answer",
+            results::review_answer,
+        ),
+        api_route(
+            "PUT",
+            "/results/reviews/{review_id}/link",
+            "results.report_link",
+            results::report_link,
+        ),
+        api_route(
+            "GET",
+            "/report/{token}",
+            "report.page",
+            results::report_page,
+        ),
         api_route("GET", "/flow", "flow.graph", flow::graph),
         api_route(
             "GET",
@@ -2870,14 +2905,21 @@ mod tests {
                 .unwrap();
             let response = app.clone().oneshot(req).await.unwrap();
             let status = response.status();
-            // The shoot page's handler answers any token but an open link's as one not found: it
+            // The pages opened by a link answer any token but an open link's as one not found: one
             // was reached when the answer is its own.
-            if path.starts_with("/api/shoot/") && status == StatusCode::NOT_FOUND {
+            if ["/api/shoot/", "/api/report/"]
+                .iter()
+                .any(|p| path.starts_with(p))
+                && status == StatusCode::NOT_FOUND
+            {
                 let body = axum::body::to_bytes(response.into_body(), 4096)
                     .await
                     .unwrap();
                 assert!(
-                    method == "HEAD" || String::from_utf8_lossy(&body).contains("shoot link"),
+                    method == "HEAD"
+                        || ["no such shoot link", "no such report"]
+                            .iter()
+                            .any(|own| String::from_utf8_lossy(&body).contains(own)),
                     "{method} {path}"
                 );
                 continue;

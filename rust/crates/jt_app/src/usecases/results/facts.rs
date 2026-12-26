@@ -1,0 +1,476 @@
+//! The numbers a review stands on, read by the system for its period and the one before: nobody
+//! who writes a review types a number of these.
+use jt_capability::StoredStatus;
+use jt_studio::{Publication, supported_formats};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use super::numbers::{self, FormatRow};
+use super::{SourceRow, goal_of, tally};
+use crate::error::AppError;
+use crate::ports::flow::MAX_FLOW_PAGE;
+use crate::ports::{CapabilityFilter, LedgerFilter, TenantRepos};
+use crate::usecases::flow::{self, kind};
+use crate::usecases::modules::RESULTS;
+use crate::usecases::studio::posts as post_rules;
+
+/// How many of the best and of the least reaching posts are set apart.
+pub const EDGE_POSTS: usize = 5;
+/// The most posts and sources a review keeps.
+const MAX_POSTS: usize = 60;
+const MAX_SOURCES: usize = 15;
+/// How far before a period its first posts are held against earlier ones.
+const EARLIER: Duration = Duration::days(120);
+/// The most ledger entries read for the sample of finished work, and how many it holds.
+const LEDGER_READ: u32 = 2_000;
+pub const SAMPLE: usize = 20;
+
+/// A period's numbers in one row. What no platform counted is unset, never zero.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sums {
+    pub posts: usize,
+    pub stories: usize,
+    pub reach: Option<i64>,
+    pub engagements: Option<i64>,
+    /// Followers at the end of the period on every account, and how many more than at its start.
+    pub followers: Option<i64>,
+    pub gained: Option<i64>,
+    pub profile_visits: Option<i64>,
+    pub link_clicks: Option<i64>,
+    pub sales: i64,
+    pub revenue_minor: i64,
+    pub spent_minor: i64,
+    pub currency: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccountFact {
+    pub capability_id: Uuid,
+    pub name: String,
+    pub channel: String,
+    pub followers: Option<i64>,
+    pub gained: Option<i64>,
+    pub profile_visits: Option<i64>,
+    pub link_clicks: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PostFact {
+    /// As `results.compare` names it.
+    pub source: String,
+    pub title: String,
+    pub url: Option<String>,
+    #[serde(with = "jt_studio::time_compat::date_option")]
+    pub day: Option<Date>,
+    pub channel: String,
+    pub format: Option<String>,
+    pub reach: Option<i64>,
+    pub engagements: Option<i64>,
+    pub engagement_rate: Option<f64>,
+    pub save_rate: Option<f64>,
+    pub share_rate: Option<f64>,
+    /// Against the middle of the account's posts before it, in percent.
+    pub against_own: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceFact {
+    pub source: String,
+    pub kind: String,
+    pub label: String,
+    pub spent_minor: Option<i64>,
+    pub reach: Option<i64>,
+    pub results: Option<i64>,
+    pub sales: i64,
+    pub revenue_minor: i64,
+    pub currency: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Facts {
+    pub now: Sums,
+    pub before: Sums,
+    pub accounts: Vec<AccountFact>,
+    /// The posts that reached furthest against their account's own middle, and the least.
+    pub best: Vec<PostFact>,
+    pub worst: Vec<PostFact>,
+    pub posts: Vec<PostFact>,
+    pub formats: Vec<FormatRow>,
+    /// Advertising and posts in one table, the most valuable first.
+    pub sources: Vec<SourceFact>,
+    /// The workspace's goals, as its people wrote them.
+    pub goals: Vec<String>,
+    /// What the module learned in the period.
+    pub learned: Vec<String>,
+}
+
+/// The posts published from `from` on and before `until`, each as counted last and held against
+/// the ones before it.
+pub(crate) async fn posts_between(
+    r: &mut dyn TenantRepos,
+    from: OffsetDateTime,
+    until: OffsetDateTime,
+) -> Result<Vec<SourceRow>, AppError> {
+    let published: Vec<Publication> = r
+        .studio()
+        .list_publications()
+        .await?
+        .into_iter()
+        .filter(|p| p.published_at >= from - EARLIER && p.published_at < until)
+        .collect();
+    let slots: Vec<_> = published.iter().map(|p| p.slot_id).collect();
+    let (_, measurements) = r.studio().slots_evidence(&slots).await?;
+    let mut rows: Vec<SourceRow> = published
+        .iter()
+        .map(|p| {
+            let last = measurements
+                .iter()
+                .filter(|m| m.publication_id == Some(p.id) && !m.raw_metrics.is_empty())
+                .max_by_key(|m| m.measured_at);
+            let n = |keys: &[&str]| {
+                let raw = &last?.raw_metrics;
+                keys.iter().find_map(|k| raw.get(*k).copied().flatten())
+            };
+            SourceRow {
+                source: format!("post:{}", p.id.0),
+                kind: "post".into(),
+                impressions: n(&["impressions"]),
+                reach: n(&["reach", "post_total_media_view_unique"]),
+                engagements: n(&["engagements", "total_interactions"]),
+                comments: n(&["comments"]),
+                saves: n(&["saved"]),
+                shares: n(&["shares"]),
+                follows: n(&["follows"]),
+                profile_visits: n(&["profile_visits"]),
+                exits: n(&["exits"]),
+                ..SourceRow::default()
+            }
+        })
+        .collect();
+    super::named_posts(r, &mut rows).await?;
+    let followers = super::followers(r).await?;
+    numbers::judge(&mut rows, &followers);
+    rows.retain(|p| p.published_at.is_some_and(|at| at >= from));
+    Ok(rows)
+}
+
+fn post_fact(r: &SourceRow, tz: chrono_tz::Tz) -> PostFact {
+    let view = r.post.clone().unwrap_or_default();
+    PostFact {
+        source: r.source.clone(),
+        title: r.label.clone(),
+        url: r.url.clone(),
+        day: r.published_at.map(|at| post_rules::local_day(tz, at)),
+        channel: view.channel,
+        format: view.format,
+        reach: numbers::seen(r),
+        engagements: r.engagements,
+        engagement_rate: view.engagement_rate,
+        save_rate: view.save_rate,
+        share_rate: view.share_rate,
+        against_own: view.against_own,
+    }
+}
+
+fn story(r: &SourceRow) -> bool {
+    r.post.as_ref().is_some_and(numbers::is_story)
+}
+
+/// The sum of what is known; unset when nothing is.
+fn sum(values: impl Iterator<Item = Option<i64>>) -> Option<i64> {
+    values.flatten().fold(None, |s, v| Some(s.unwrap_or(0) + v))
+}
+
+/// Every account that posts, over the days `from` to `to`.
+pub(crate) async fn accounts(
+    r: &mut dyn TenantRepos,
+    from: Date,
+    to: Date,
+) -> Result<Vec<AccountFact>, AppError> {
+    let mut out = Vec::new();
+    for c in r
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+        .into_iter()
+        .filter(|c| c.status != StoredStatus::Retired && !supported_formats(&c.kind_key).is_empty())
+    {
+        // The day before the period is where it starts from.
+        let days = r
+            .studio_posts()
+            .account_days(c.id, from - Duration::days(1), to)
+            .await?;
+        if days.is_empty() {
+            continue;
+        }
+        let known: Vec<i64> = days.iter().filter_map(|d| d.numbers.followers).collect();
+        let inside = || days.iter().filter(|d| d.day >= from);
+        out.push(AccountFact {
+            capability_id: c.id.0,
+            name: c.name.clone(),
+            channel: c.kind_key.clone(),
+            followers: known.last().copied(),
+            gained: (known.len() > 1).then(|| known[known.len() - 1] - known[0]),
+            profile_visits: sum(inside().map(|d| d.numbers.profile_visits)),
+            link_clicks: sum(inside().map(|d| d.raw.get("website_clicks").copied())),
+        });
+    }
+    out.sort_by_key(|a| std::cmp::Reverse(a.followers));
+    Ok(out)
+}
+
+struct Period {
+    sums: Sums,
+    posts: Vec<SourceRow>,
+    accounts: Vec<AccountFact>,
+    sources: Vec<SourceFact>,
+}
+
+async fn period(
+    r: &mut dyn TenantRepos,
+    tz: chrono_tz::Tz,
+    from: Date,
+    to: Date,
+) -> Result<Period, AppError> {
+    let (start, end) = (
+        post_rules::day_start(tz, from),
+        post_rules::day_start(tz, to + Duration::days(1)),
+    );
+    let posts = posts_between(r, start, end).await?;
+    let accounts = accounts(r, from, to).await?;
+    let (goal, _) = goal_of(r).await?;
+    let records: Vec<_> = flow::arrived(
+        r,
+        RESULTS,
+        &[kind::RESULT, kind::SALE],
+        start,
+        MAX_FLOW_PAGE as usize,
+    )
+    .await?
+    .into_iter()
+    .filter(|x| x.created_at < end)
+    .collect();
+    let (mut rows, totals) = tally(&records, &goal);
+    super::named_posts(r, &mut rows).await?;
+    let feed = || posts.iter().filter(|p| !story(p));
+    Ok(Period {
+        sums: Sums {
+            posts: feed().count(),
+            stories: posts.iter().filter(|p| story(p)).count(),
+            reach: sum(feed().map(numbers::seen)),
+            engagements: sum(feed().map(|p| p.engagements)),
+            followers: sum(accounts.iter().map(|a| a.followers)),
+            gained: sum(accounts.iter().map(|a| a.gained)),
+            profile_visits: sum(accounts.iter().map(|a| a.profile_visits)),
+            link_clicks: sum(accounts.iter().map(|a| a.link_clicks)),
+            sales: totals.sales,
+            revenue_minor: totals.revenue_minor,
+            spent_minor: totals.spent_minor,
+            currency: rows.iter().find_map(|x| x.currency.clone()),
+        },
+        sources: rows
+            .into_iter()
+            .take(MAX_SOURCES)
+            .map(|x| SourceFact {
+                reach: numbers::seen(&x),
+                source: x.source,
+                kind: x.kind,
+                label: x.label,
+                spent_minor: x.spent_minor,
+                results: x.results,
+                sales: x.sales,
+                revenue_minor: x.revenue_minor,
+                currency: x.currency,
+            })
+            .collect(),
+        posts,
+        accounts,
+    })
+}
+
+/// The numbers of `from` to `to` (both counted) beside the same number of days before.
+pub(crate) async fn read(
+    r: &mut dyn TenantRepos,
+    tz: chrono_tz::Tz,
+    from: Date,
+    to: Date,
+) -> Result<Facts, AppError> {
+    let days = to - from + Duration::days(1);
+    // A whole month is held against the whole month before it, whatever their lengths.
+    let before_from = if from.day() == 1 && (to + Duration::days(1)).day() == 1 {
+        months_back(from, months_in(from, to))
+    } else {
+        from - days
+    };
+    let now = period(r, tz, from, to).await?;
+    let before = period(r, tz, before_from, from - Duration::days(1)).await?;
+    let mut ranked: Vec<&SourceRow> = now
+        .posts
+        .iter()
+        .filter(|p| !story(p) && numbers::seen(p).is_some())
+        .collect();
+    let standing = |p: &SourceRow| {
+        (
+            p.post.as_ref().and_then(|v| v.against_own),
+            numbers::seen(p),
+        )
+    };
+    ranked.sort_by_key(|p| std::cmp::Reverse(standing(p)));
+    // Few posts are never both among the best and among the least.
+    let edge = EDGE_POSTS.min(ranked.len().div_ceil(2));
+    let least = EDGE_POSTS.min(ranked.len() / 2);
+    let start = post_rules::day_start(tz, from);
+    let end = post_rules::day_start(tz, to + Duration::days(1));
+    let learned = flow::recent_from(r, RESULTS, &[kind::LEARNING], start, 50)
+        .await?
+        .into_iter()
+        .filter(|l| l.created_at < end && l.data.get("statement").is_some())
+        .map(|l| l.title)
+        .collect();
+    Ok(Facts {
+        best: ranked[..edge].iter().map(|p| post_fact(p, tz)).collect(),
+        worst: ranked[ranked.len() - least..]
+            .iter()
+            .rev()
+            .map(|p| post_fact(p, tz))
+            .collect(),
+        formats: numbers::formats(&now.posts),
+        posts: now
+            .posts
+            .iter()
+            .rev()
+            .take(MAX_POSTS)
+            .map(|p| post_fact(p, tz))
+            .collect(),
+        now: now.sums,
+        before: before.sums,
+        accounts: now.accounts,
+        sources: now.sources,
+        goals: r
+            .knowledge()
+            .settings()
+            .await?
+            .map(|s| s.goals)
+            .unwrap_or_default(),
+        learned,
+    })
+}
+
+/// The first day `n` months before the first day `day`.
+pub(crate) fn months_back(day: Date, n: i32) -> Date {
+    let month = day.year() * 12 + i32::from(u8::from(day.month())) - 1 - n;
+    let (year, month) = (month.div_euclid(12), month.rem_euclid(12) + 1);
+    time::Month::try_from(month as u8)
+        .ok()
+        .and_then(|m| Date::from_calendar_date(year, m, 1).ok())
+        .unwrap_or(day)
+}
+
+fn months_in(from: Date, to: Date) -> i32 {
+    (to.year() - from.year()) * 12 + i32::from(u8::from(to.month()))
+        - i32::from(u8::from(from.month()))
+        + 1
+}
+
+/// The knowledge base's cards with their age, the oldest first: what may have gone stale.
+pub(crate) async fn cards(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Value, AppError> {
+    let mut cards: Vec<_> = r
+        .knowledge()
+        .cards()
+        .await?
+        .into_iter()
+        .filter(|c| c.is_live() && c.has_text())
+        .collect();
+    cards.sort_by_key(|c| c.updated_at);
+    Ok(json!({
+        "cards": cards
+            .iter()
+            .map(|c| json!({
+                "card_id": c.id,
+                "title": c.title,
+                "days_since_change": (now - c.updated_at).whole_days(),
+                "changed_by": c.updated_by,
+            }))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+/// Finished work whose maker is an agent, spread over the period: what a second agent looks at
+/// again. A tool call, a check-in or a claim is not a piece of work.
+pub(crate) async fn sample(
+    r: &mut dyn TenantRepos,
+    from: OffsetDateTime,
+    until: OffsetDateTime,
+) -> Result<Value, AppError> {
+    /// Work with a result someone reads: a post's words, an answer, an idea, a person found.
+    const WORK: &[&str] = &[
+        "studio.piece",
+        "inbox.reply.queued",
+        "inbox.autoreply.replied",
+        "ideas.proposed",
+        "content.area.delivered",
+        "prospects.created",
+        "ads.campaign.proposed",
+        "strategy.note_filed",
+        "results.insight.written",
+    ];
+    let mut entries = Vec::new();
+    for prefix in WORK {
+        entries.extend(
+            r.ledger()
+                .list(LedgerFilter {
+                    action_prefix: Some((*prefix).to_owned()),
+                    actor_kind: Some("agent".into()),
+                    agent_connection_id: None,
+                    limit: LEDGER_READ / WORK.len() as u32,
+                    before_id: None,
+                })
+                .await?
+                .into_iter()
+                .filter(|e| e.entry.at >= from && e.entry.at < until),
+        );
+    }
+    entries.sort_by_key(|e| e.id);
+    // Evenly spread, not the latest twenty.
+    let step = entries.len().div_ceil(SAMPLE).max(1);
+    let rows: Vec<Value> = entries
+        .iter()
+        .step_by(step)
+        .map(|e| {
+            json!({
+                "work": e.id.to_string(),
+                "action": e.entry.action,
+                "subject": e.entry.subject,
+                "at": super::day_text(e.entry.at),
+                "made_by": e.entry.actor,
+            })
+        })
+        .collect();
+    Ok(json!({ "sample": rows, "of": entries.len() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn months_are_counted_back_over_the_year() {
+        assert_eq!(months_back(date!(2027 - 01 - 01), 1), date!(2026 - 12 - 01));
+        assert_eq!(
+            months_back(date!(2027 - 01 - 01), 13),
+            date!(2025 - 12 - 01)
+        );
+        assert_eq!(months_in(date!(2026 - 10 - 01), date!(2026 - 12 - 31)), 3);
+    }
+
+    #[test]
+    fn what_nobody_counted_is_no_zero() {
+        assert_eq!(sum([None, None].into_iter()), None);
+        assert_eq!(sum([None, Some(0), Some(3)].into_iter()), Some(3));
+    }
+}

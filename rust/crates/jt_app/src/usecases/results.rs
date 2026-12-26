@@ -14,6 +14,10 @@
 //! (`small_sample`). An insight flows on as a `learning` record (Fikir ve kampanya weighs its
 //! ideas by it).
 //!
+//! [`reviews`] are what is written of it on fixed days (the monthly report, the account audit, …),
+//! [`facts`] the numbers they stand on, [`mail`] and [`share`] how they reach people, [`watch`]
+//! what those people should know the same day.
+//!
 //! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal
 //! and writes what it learned.
 
@@ -26,7 +30,12 @@ use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+pub(crate) mod facts;
+pub(crate) mod mail;
 pub mod numbers;
+pub mod reviews;
+pub mod share;
+pub(crate) mod watch;
 
 use super::flow::{self, RecordOut, kind};
 use super::{Deps, invalid, ledger_entry};
@@ -515,6 +524,28 @@ pub fn leader(rows: &[SourceRow]) -> (Option<String>, Option<String>) {
     (best, None)
 }
 
+/// Each account's followers as last counted.
+async fn followers(repos: &mut dyn TenantRepos) -> Result<BTreeMap<Uuid, i64>, AppError> {
+    Ok(repos
+        .studio_posts()
+        .latest_account_days()
+        .await?
+        .into_iter()
+        .filter_map(|d| Some((d.capability_id.0, d.numbers.followers?)))
+        .collect())
+}
+
+/// `at` as the day a person in Türkiye reads: 26.12.2026.
+fn day_text(at: OffsetDateTime) -> String {
+    let day = super::studio::posts::local_day(chrono_tz::Europe::Istanbul, at);
+    format!(
+        "{:02}.{:02}.{}",
+        day.day(),
+        u8::from(day.month()),
+        day.year()
+    )
+}
+
 async fn compare_in(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
@@ -537,14 +568,7 @@ async fn compare_in(
     let (mut sources, totals) = tally(&records, &g);
     reported(repos, &records, &mut sources).await?;
     named_posts(repos, &mut sources).await?;
-    let followers = repos
-        .studio_posts()
-        .latest_account_days()
-        .await?
-        .into_iter()
-        .filter_map(|d| Some((d.capability_id.0, d.numbers.followers?)))
-        .collect();
-    numbers::judge(&mut sources, &followers);
+    numbers::judge(&mut sources, &followers(repos).await?);
     let (leader, no_leader) = leader(&sources);
     Ok(CompareOut {
         goal: g.goal,

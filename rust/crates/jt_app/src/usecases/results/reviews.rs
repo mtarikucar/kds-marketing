@@ -1,0 +1,1398 @@
+//! Reviews: what an agency writes for its client on fixed days (the month's report, the
+//! quarter's, the year's) and what it looks over again and again on its own (the accounts, the
+//! path from a post to an order, the strategy, the knowledge base, its own work).
+//!
+//! **One shape for all.** A review has a [`Kind`]: how often it is due, the sections its words
+//! have and what to look at. The system reads the numbers ([`super::facts`]) and keeps them with
+//! the words, so a report never shows a number its writer typed. Adding a review is adding a
+//! [`KINDS`] entry; the work list, the form, the checks, the page, the email and the link follow.
+//!
+//! **Who writes.** An agent (or a person) with `flow.work`: `work.pending` offers a due one
+//! (`review_due`), [`review_open`] answers its numbers and its form, [`review_write`] keeps it. The
+//! system then mails the reports among them to the people who run the workspace
+//! ([`super::mail`]), who answer in Jeeta ([`review_answer`]): the answer is a note in the
+//! knowledge base, dated, which the agents file.
+use std::collections::BTreeSet;
+
+use jt_ledger::Actor;
+use jt_tenancy::Permission;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use super::facts::{self, Facts};
+use super::refused;
+use crate::ctx::Ctx;
+use crate::error::AppError;
+use crate::ports::TenantRepos;
+use crate::ports::results::{ReviewAnswer, ReviewRow};
+use crate::usecases::studio::posts as post_rules;
+use crate::usecases::{Deps, invalid, ledger_entry, modules};
+
+/// How often a review is due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Every {
+    /// Once a run of whole calendar months is over (1 a month, 3 a quarter, 12 a year), about
+    /// those months.
+    Months(i32),
+    /// That many days after the last one, about the days since then and at least `look` days;
+    /// the first at once.
+    Days { days: i64, look: i64 },
+}
+
+/// What a review's section holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// A few sentences.
+    Text { max_sentences: usize },
+    /// Rows, each a `text` and the named extra words; `optional` ones may be left out.
+    Rows {
+        min: usize,
+        max: usize,
+        fields: &'static [&'static str],
+        optional: &'static [&'static str],
+    },
+}
+
+/// One section of a review's words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Section {
+    pub key: &'static str,
+    /// Its heading in Turkish, for the email.
+    pub tr: &'static str,
+    /// What to write in it, in English, for its writer.
+    pub ask: &'static str,
+    pub shape: Shape,
+}
+
+/// What numbers a review stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reads {
+    /// The period's posts, accounts, money and learnings.
+    Numbers,
+    /// Those, and nothing more than the knowledge base's cards with their age.
+    Cards,
+    /// Twenty pieces of finished work.
+    Sample,
+    Nothing,
+}
+
+/// A kind of review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kind {
+    pub key: &'static str,
+    /// Its name in Turkish, for the email.
+    pub tr: &'static str,
+    pub every: Every,
+    /// Mailed to the people who run the workspace, who may answer it.
+    pub report: bool,
+    /// It asks how content they are with the work.
+    pub asks_satisfaction: bool,
+    /// The module whose work it looks at; without it there is nothing to review.
+    module: &'static str,
+    reads: Reads,
+    /// What its writer does, in English.
+    pub hint: &'static str,
+    pub sections: &'static [Section],
+}
+
+const fn text(key: &'static str, tr: &'static str, ask: &'static str, max: usize) -> Section {
+    Section {
+        key,
+        tr,
+        ask,
+        shape: Shape::Text { max_sentences: max },
+    }
+}
+const fn rows(
+    key: &'static str,
+    tr: &'static str,
+    ask: &'static str,
+    (min, max): (usize, usize),
+    fields: &'static [&'static str],
+    optional: &'static [&'static str],
+) -> Section {
+    Section {
+        key,
+        tr,
+        ask,
+        shape: Shape::Rows {
+            min,
+            max,
+            fields,
+            optional,
+        },
+    }
+}
+
+const SUMMARY: Section = text(
+    "summary",
+    "Özet",
+    "At most five sentences a busy owner reads first: what went out, what it brought against the \
+     period before, what comes next. Say plainly when it went badly.",
+    5,
+);
+const GOALS: Section = rows(
+    "goals",
+    "Hedefler",
+    "One row for each of facts.goals, in its order: text the goal, now the number today (or \
+     'ölçülemiyor' and why).",
+    (0, 20),
+    &["now"],
+    &["next"],
+);
+const DECISIONS: Section = rows(
+    "decisions",
+    "Kararlar",
+    "At most three things that will be done differently, each with the learning it follows from \
+     (because) and the idea it became (idea_id, from jeeta_ideas_propose) when it is one.",
+    (1, 3),
+    &["because"],
+    &["idea_id"],
+);
+const LEARNED: Section = rows(
+    "learned",
+    "Öğrenilenler",
+    "What the period taught, each with the numbers it rests on (evidence). Two at least when \
+     anything went out; say 'henüz kesin değil' when a few posts are all there is.",
+    (0, 6),
+    &["evidence"],
+    &[],
+);
+
+/// The reviews, in the order they are offered in when several are due.
+pub const KINDS: &[Kind] = &[
+    Kind {
+        key: "month",
+        tr: "Aylık rapor",
+        every: Every::Months(1),
+        report: true,
+        asks_satisfaction: false,
+        module: modules::SOCIAL,
+        reads: Reads::Numbers,
+        hint: "Write last month's report for the owner, in the language they write in, from the \
+               numbers given. Read the posts named in best and worst (jeeta_social_own_post) \
+               before you say why, jeeta_social_audience for the audience, and the calendar for \
+               what comes next.",
+        sections: &[
+            SUMMARY,
+            GOALS,
+            rows(
+                "best",
+                "En iyi paylaşımlar",
+                "Up to three of facts.best: source, and because, the reason you can point at in \
+                 the post itself.",
+                (0, 3),
+                &["source", "because"],
+                &[],
+            ),
+            rows(
+                "worst",
+                "En zayıf paylaşımlar",
+                "Up to three of facts.worst, the same way.",
+                (0, 3),
+                &["source", "because"],
+                &[],
+            ),
+            text(
+                "audience",
+                "Kitle",
+                "Who follows and who responds: ages, places, the hours they are there, and what \
+                 changed. Below 100 followers the platform tells nothing: say that.",
+                6,
+            ),
+            LEARNED,
+            rows(
+                "experiment",
+                "Sıradaki deneme",
+                "The one thing tried next month: variable (one, everything else kept the same), \
+                 a and b (its two values), measure (the number that decides) and last_result \
+                 (what last month's told).",
+                (0, 1),
+                &["variable", "a", "b", "measure"],
+                &["last_result"],
+            ),
+            DECISIONS,
+            text(
+                "plan",
+                "Gelecek ay",
+                "What goes out next month and why, from the calendar.",
+                6,
+            ),
+            rows(
+                "competitors",
+                "Rakipler ve akımlar",
+                "Up to five things seen at competitors or in trends worth knowing, each with \
+                 where (its address).",
+                (0, 5),
+                &["where"],
+                &[],
+            ),
+            rows(
+                "questions",
+                "Sana sorularımız",
+                "One to three questions only the owner can answer and the work needs.",
+                (1, 3),
+                &[],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "quarter",
+        tr: "Üç aylık değerlendirme",
+        every: Every::Months(3),
+        report: true,
+        asks_satisfaction: true,
+        module: modules::SOCIAL,
+        reads: Reads::Numbers,
+        hint: "Look at the last three months together: read the monthly reports \
+               (jeeta_results_reviews) and the numbers given, and say what the quarter changed.",
+        sections: &[
+            SUMMARY,
+            GOALS,
+            rows(
+                "trends",
+                "Üç ayın gidişi",
+                "What rose and what fell over the three months, with its numbers (evidence).",
+                (1, 6),
+                &["evidence"],
+                &[],
+            ),
+            LEARNED,
+            DECISIONS,
+            text(
+                "plan",
+                "Gelecek üç ay",
+                "What the next three months are about.",
+                6,
+            ),
+        ],
+    },
+    Kind {
+        key: "year",
+        tr: "Yıllık değerlendirme",
+        every: Every::Months(12),
+        report: true,
+        asks_satisfaction: true,
+        module: modules::SOCIAL,
+        reads: Reads::Numbers,
+        hint: "Look back on the year from its quarterly reviews (jeeta_results_reviews) and the \
+               numbers given, and set the year ahead.",
+        sections: &[
+            SUMMARY,
+            GOALS,
+            rows(
+                "highlights",
+                "Yılın öne çıkanları",
+                "The posts, campaigns or changes that mattered most, with their numbers \
+                 (evidence).",
+                (1, 8),
+                &["evidence"],
+                &[],
+            ),
+            LEARNED,
+            DECISIONS,
+            text(
+                "plan",
+                "Gelecek yıl",
+                "The year ahead in a few sentences.",
+                8,
+            ),
+        ],
+    },
+    Kind {
+        key: "audit",
+        tr: "Hesap denetimi",
+        every: Every::Days { days: 90, look: 90 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::SOCIAL,
+        reads: Reads::Numbers,
+        hint: "Audit the social accounts as a new agency would. Look at each profile as a \
+               visitor sees it, go through the last 90 days (facts.posts, and \
+               jeeta_social_own_posts for posts made outside Jeeta), open the five best and the \
+               five weakest (jeeta_social_own_post), and look for accounts that pretend to be \
+               this one. Only a person removes followers or reports an account: put that in \
+               todo.",
+        sections: &[
+            rows(
+                "headings",
+                "Başlıklar",
+                "Eleven rows, one per heading: heading (profile, link, look, posts, formats, \
+                 rhythm, audience, conversation, fake_followers, impostors, order_path), state \
+                 (good, weak or missing) and text what you saw.",
+                (11, 11),
+                &["heading", "state"],
+                &[],
+            ),
+            rows(
+                "best",
+                "En iyi paylaşımlar",
+                "Up to five of facts.best: source and because.",
+                (0, 5),
+                &["source", "because"],
+                &[],
+            ),
+            rows(
+                "worst",
+                "En zayıf paylaşımlar",
+                "Up to five of facts.worst: source and because.",
+                (0, 5),
+                &["source", "because"],
+                &[],
+            ),
+            rows(
+                "todo",
+                "Yapılacaklar",
+                "What to put right, the most important first, and who can (who: agent or \
+                 person).",
+                (0, 10),
+                &["who"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "order_path",
+        tr: "Siparişe giden yol",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::SOCIAL,
+        reads: Reads::Nothing,
+        hint: "Walk the way a customer goes from a post to an order, as on a phone: the profile, \
+               its link, the page it opens, the price, the way to write or to buy. Stop before \
+               sending a message or paying. Say where it breaks or takes too long.",
+        sections: &[
+            rows(
+                "steps",
+                "Adımlar",
+                "Each step in order: text what you did and saw, state (good, slow or broken).",
+                (2, 12),
+                &["state"],
+                &["where"],
+            ),
+            rows(
+                "todo",
+                "Yapılacaklar",
+                "What to put right, and who can (who: agent or person).",
+                (0, 6),
+                &["who"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "strategy",
+        tr: "Strateji değerlendirmesi",
+        every: Every::Days { days: 90, look: 90 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::STRATEGY,
+        reads: Reads::Numbers,
+        hint: "Read the knowledge base (jeeta_strategy_knowledge_get) against the numbers given \
+               and say what still holds. What should change goes to the owner as a proposal \
+               (jeeta_strategy_proposal_create); spend nothing and change no budget.",
+        sections: &[
+            SUMMARY,
+            rows(
+                "keep",
+                "Kalacaklar",
+                "What works and stays.",
+                (1, 5),
+                &["because"],
+                &[],
+            ),
+            rows(
+                "change",
+                "Değişecekler",
+                "What should change, and because.",
+                (0, 5),
+                &["because"],
+                &[],
+            ),
+            rows(
+                "channels",
+                "Kanalların rolü",
+                "One row per channel in use (text its name): purpose, rhythm (posts a week) and \
+                 measure (the number it is judged by).",
+                (1, 10),
+                &["purpose", "rhythm", "measure"],
+                &[],
+            ),
+            rows(
+                "budget",
+                "Bütçe payı",
+                "How the money should be shared between advertising, production and tools (text \
+                 the item, share in percent), a proposal for the owner.",
+                (0, 6),
+                &["share", "because"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "swot",
+        tr: "Güçlü ve zayıf yanlar",
+        every: Every::Days {
+            days: 182,
+            look: 182,
+        },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::STRATEGY,
+        reads: Reads::Numbers,
+        hint: "What the business is strong and weak at, and what the market opens or threatens, \
+               from the knowledge base, the conversations and competitors' accounts. Then offer \
+               it as a knowledge card (jeeta_strategy_proposal_create), so the owner can add to \
+               it.",
+        sections: &[
+            rows(
+                "strengths",
+                "Güçlü yanlar",
+                "Each with its evidence.",
+                (1, 6),
+                &["evidence"],
+                &[],
+            ),
+            rows(
+                "weaknesses",
+                "Zayıf yanlar",
+                "Each with its evidence.",
+                (1, 6),
+                &["evidence"],
+                &[],
+            ),
+            rows(
+                "opportunities",
+                "Fırsatlar",
+                "Each with its evidence.",
+                (1, 6),
+                &["evidence"],
+                &[],
+            ),
+            rows(
+                "threats",
+                "Tehditler",
+                "Each with its evidence.",
+                (1, 6),
+                &["evidence"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "questions",
+        tr: "Sık gelen sorular ve itirazlar",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: "inbox",
+        reads: Reads::Nothing,
+        hint: "Read the period's conversations and comments and collect what people ask and what \
+               holds them back, never a name, a number or a message as written. Answers come from \
+               the knowledge base; one it has no answer for is proposed as a card \
+               (jeeta_strategy_proposal_create).",
+        sections: &[rows(
+            "questions",
+            "Sorular ve itirazlar",
+            "The ten most frequent (fewer when there are fewer): text the question or objection, \
+             kind (question or objection), answer (or 'yanıtı yok'), times about how often.",
+            (0, 10),
+            &["kind", "answer"],
+            &["times"],
+        )],
+    },
+    Kind {
+        key: "knowledge",
+        tr: "Bilgi bankası denetimi",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::STRATEGY,
+        reads: Reads::Cards,
+        hint: "Go through every card (jeeta_strategy_knowledge_get): what is no longer true, \
+               what contradicts another card, the site or the prices in use, what is missing. \
+               Offer each correction (jeeta_strategy_proposal_create); the owner decides.",
+        sections: &[rows(
+            "findings",
+            "Bulgular",
+            "One row per finding: text what is wrong, card (its title), kind (stale, \
+             contradiction or missing), fix. None when all is well.",
+            (0, 20),
+            &["card", "kind", "fix"],
+            &[],
+        )],
+    },
+    Kind {
+        key: "quality",
+        tr: "İş kalitesi denetimi",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::RESULTS,
+        reads: Reads::Sample,
+        hint: "Look again at the finished work named in facts.sample, as someone who did not \
+               make it: open each one and judge it against the knowledge base and the brand's \
+               rules.",
+        sections: &[
+            rows(
+                "checked",
+                "Bakılan işler",
+                "One row per piece looked at: work (its id in facts.sample), state (good or \
+                 poor), text what you saw.",
+                (0, 20),
+                &["work", "state"],
+                &[],
+            ),
+            rows(
+                "decisions",
+                "Kararlar",
+                "What the work should do differently from now on, and because.",
+                (0, 3),
+                &["because"],
+                &[],
+            ),
+        ],
+    },
+];
+
+/// The longest a word of a review may be, in characters.
+const MAX_TEXT: usize = 1_500;
+const MAX_FIELD: usize = 600;
+/// The most reviews one list answers.
+const MAX_REVIEWS: u32 = 60;
+/// How many days an ended period's report may still be written: after that the next one is.
+const LATE_DAYS: i64 = 45;
+
+/// The kind `key` names.
+pub fn kind(key: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.key == key)
+}
+
+/// A review that is due, with the days it looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Due {
+    pub kind: &'static Kind,
+    pub from: Date,
+    pub to: Date,
+}
+
+/// The days the review of `kind` looks at now, when it is due: `last` is the last day looked at
+/// before.
+fn due_of(kind: &'static Kind, last: Option<Date>, today: Date) -> Option<Due> {
+    let (from, to) = match kind.every {
+        Every::Months(n) => {
+            // The last whole run of n months of the year that is over.
+            let month = i32::from(u8::from(today.month())) - 1;
+            let this = facts::months_back(today.replace_day(1).ok()?, month % n);
+            let from = facts::months_back(this, n);
+            let to = this - Duration::days(1);
+            if today - to > Duration::days(LATE_DAYS) {
+                return None;
+            }
+            (from, to)
+        }
+        Every::Days { days, look } => {
+            let to = today - Duration::days(1);
+            if last.is_some_and(|l| to - l < Duration::days(days)) {
+                return None;
+            }
+            (to - Duration::days(look - 1), to)
+        }
+    };
+    (last.is_none_or(|l| l < to)).then_some(Due { kind, from, to })
+}
+
+/// The reviews due today, in the order they are offered in.
+pub(crate) async fn due(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+) -> Result<Vec<Due>, AppError> {
+    let registry = r.workspace().module_registry().await?;
+    if !modules::installed_in(registry.as_ref(), modules::RESULTS)? {
+        return Ok(Vec::new());
+    }
+    let tz = post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz);
+    let today = post_rules::local_day(tz, now);
+    let last = r.results().reviewed_until().await?;
+    let mut out = Vec::new();
+    let mut looked = None;
+    for k in KINDS {
+        if !modules::installed_in(registry.as_ref(), k.module)? {
+            continue;
+        }
+        let until = last.iter().find(|(key, _)| key == k.key).map(|(_, d)| *d);
+        let Some(d) = due_of(k, until, today) else {
+            continue;
+        };
+        // A period nothing was seen in has nothing to report: neither a post, nor an account
+        // that was read, nor a conversation.
+        let first = match looked {
+            Some(first) => first,
+            None => {
+                let first = first_day(r, tz).await?;
+                looked = Some(first);
+                first
+            }
+        };
+        if k.module == modules::SOCIAL && first.is_none_or(|f| f > d.to) {
+            continue;
+        }
+        out.push(d);
+    }
+    Ok(out)
+}
+
+/// The first day the workspace has a post or an account's numbers of.
+async fn first_day(r: &mut dyn TenantRepos, tz: chrono_tz::Tz) -> Result<Option<Date>, AppError> {
+    let post = r
+        .studio()
+        .list_publications()
+        .await?
+        .iter()
+        .map(|p| p.published_at)
+        .min()
+        .map(|at| post_rules::local_day(tz, at));
+    let mut first = post;
+    for c in r.studio_posts().latest_account_days().await? {
+        let from = c.day - Duration::days(crate::usecases::social::accounts::ACCOUNT_DAYS_KEPT);
+        let day = r
+            .studio_posts()
+            .account_days(c.capability_id, from, c.day)
+            .await?
+            .first()
+            .map(|d| d.day);
+        first = match (first, day) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+    Ok(first)
+}
+
+/// A due review as the work list and the page show it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DueOut {
+    pub review: &'static str,
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub from: Date,
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub to: Date,
+    /// The day it became due.
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub since: Date,
+}
+
+impl From<Due> for DueOut {
+    fn from(d: Due) -> Self {
+        Self {
+            review: d.kind.key,
+            from: d.from,
+            to: d.to,
+            since: d.to + Duration::days(1),
+        }
+    }
+}
+
+/// A review in the list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReviewLine {
+    pub id: Uuid,
+    pub review: String,
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub from: Date,
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub to: Date,
+    pub report: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    pub written_at: OffsetDateTime,
+    pub written_by: Actor,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub mailed_at: Option<OffsetDateTime>,
+    pub answered: bool,
+    pub shared: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReviewsOut {
+    pub due: Vec<DueOut>,
+    /// What the people who run the workspace should know now (`usecases::results::watch`).
+    pub notices: Vec<super::watch::NoticeOut>,
+    pub reviews: Vec<ReviewLine>,
+}
+
+/// A whole review.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReviewOut {
+    #[serde(flatten)]
+    pub line: ReviewLine,
+    pub facts: Value,
+    pub words: Value,
+    /// Its sections in order, for whoever shows it.
+    pub sections: Vec<&'static str>,
+    pub asks_satisfaction: bool,
+    pub answer: Option<ReviewAnswer>,
+}
+
+fn line(row: &ReviewRow) -> ReviewLine {
+    ReviewLine {
+        id: row.id,
+        review: row.kind.clone(),
+        from: row.from,
+        to: row.to,
+        report: kind(&row.kind).is_some_and(|k| k.report),
+        written_at: row.written_at,
+        written_by: row.written_by.clone(),
+        mailed_at: row.mailed_at,
+        answered: row.answer.is_some(),
+        shared: row.link.is_some(),
+    }
+}
+
+pub(crate) fn whole(row: ReviewRow) -> ReviewOut {
+    let k = kind(&row.kind);
+    ReviewOut {
+        line: line(&row),
+        facts: row.facts,
+        words: row.words,
+        sections: k.map_or_else(Vec::new, |k| k.sections.iter().map(|s| s.key).collect()),
+        asks_satisfaction: k.is_some_and(|k| k.asks_satisfaction),
+        answer: row.answer,
+    }
+}
+
+/// The reviews written, the latest period first, and those due now. Needs `flow.work`.
+pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    Ok(ReviewsOut {
+        due: due(r.as_mut(), ctx.now)
+            .await?
+            .into_iter()
+            .map(DueOut::from)
+            .collect(),
+        notices: super::watch::standing(r.as_mut(), ctx.now).await?,
+        reviews: r
+            .results()
+            .reviews(MAX_REVIEWS)
+            .await?
+            .iter()
+            .map(line)
+            .collect(),
+    })
+}
+
+/// One review whole. Needs `flow.work`.
+pub async fn review_get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReviewOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    r.results()
+        .review(id)
+        .await?
+        .map(whole)
+        .ok_or_else(|| AppError::not_found("review"))
+}
+
+/// Which review: its kind.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewOpenInput {
+    pub review: String,
+}
+
+/// A due review's numbers and its form.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReviewForm {
+    #[serde(flatten)]
+    pub due: DueOut,
+    pub hint: &'static str,
+    pub facts: Value,
+    pub sections: Vec<SectionForm>,
+    /// The last one of its kind, to go on from.
+    pub last: Option<Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SectionForm {
+    pub key: &'static str,
+    pub ask: &'static str,
+    /// `text` or `rows`.
+    pub shape: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_sentences: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<usize>,
+    /// What each row has beside `text`.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub fields: &'static [&'static str],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub optional: &'static [&'static str],
+}
+
+impl From<&Section> for SectionForm {
+    fn from(s: &Section) -> Self {
+        let form = SectionForm {
+            key: s.key,
+            ask: s.ask,
+            shape: "text",
+            max_sentences: None,
+            min: None,
+            max: None,
+            fields: &[],
+            optional: &[],
+        };
+        match s.shape {
+            Shape::Text { max_sentences } => SectionForm {
+                max_sentences: Some(max_sentences),
+                ..form
+            },
+            Shape::Rows {
+                min,
+                max,
+                fields,
+                optional,
+            } => SectionForm {
+                shape: "rows",
+                min: Some(min),
+                max: Some(max),
+                fields,
+                optional,
+                ..form
+            },
+        }
+    }
+}
+
+async fn due_named(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+    key: &str,
+) -> Result<Due, AppError> {
+    let named =
+        kind(key).ok_or_else(|| invalid("review", "not a review; see jeeta_results_reviews"))?;
+    due(r, now)
+        .await?
+        .into_iter()
+        .find(|d| d.kind.key == named.key)
+        .ok_or_else(|| refused("not_due", "this review is not due now", json!({})))
+}
+
+/// The numbers `d` stands on, read now.
+async fn facts_of(
+    r: &mut dyn TenantRepos,
+    d: &Due,
+    now: OffsetDateTime,
+) -> Result<Value, AppError> {
+    let tz = post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz);
+    match d.kind.reads {
+        Reads::Numbers => serde_json::to_value(facts::read(r, tz, d.from, d.to).await?)
+            .map_err(|_| AppError::internal("a review's numbers cannot be written")),
+        Reads::Cards => facts::cards(r, now).await,
+        Reads::Sample => {
+            facts::sample(
+                r,
+                post_rules::day_start(tz, d.from),
+                post_rules::day_start(tz, d.to + Duration::days(1)),
+            )
+            .await
+        }
+        Reads::Nothing => Ok(json!({})),
+    }
+}
+
+/// A due review's numbers and form, for whoever writes it; nothing is kept. Needs `flow.work`.
+/// `CONFLICT` `not_due` when it is not due.
+pub async fn review_open(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: ReviewOpenInput,
+) -> Result<ReviewForm, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let d = due_named(r.as_mut(), ctx.now, &input.review).await?;
+    let last = r
+        .results()
+        .reviews(MAX_REVIEWS)
+        .await?
+        .into_iter()
+        .find(|x| x.kind == d.kind.key)
+        .map(
+            |x| json!({ "id": x.id, "to": x.to.to_string(), "words": x.words, "answer": x.answer }),
+        );
+    Ok(ReviewForm {
+        hint: d.kind.hint,
+        facts: facts_of(r.as_mut(), &d, ctx.now).await?,
+        sections: d.kind.sections.iter().map(SectionForm::from).collect(),
+        last,
+        due: d.into(),
+    })
+}
+
+/// `results.review_write`'s input: the kind, and its words by section.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewWriteInput {
+    pub review: String,
+    pub words: Map<String, Value>,
+}
+
+fn sentences(text: &str) -> usize {
+    let mut n = 0;
+    let mut open = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if matches!(c, '.' | '!' | '?' | '…') {
+            // 1.250 and 3.5 are numbers, not two sentences.
+            if chars.peek().is_none_or(|n| n.is_whitespace()) && open {
+                n += 1;
+                open = false;
+            }
+        } else if !c.is_whitespace() {
+            open = true;
+        }
+    }
+    n + usize::from(open)
+}
+
+fn plain(field: &str, v: &Value, max: usize) -> Result<String, AppError> {
+    let text = v
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| invalid(field, "words are needed here"))?;
+    if text.chars().count() > max {
+        return Err(invalid(field, &format!("at most {max} characters")));
+    }
+    Ok(text.to_owned())
+}
+
+/// The words of a review of `kind`, checked against its form: every section there, nothing else.
+fn checked(kind: &Kind, words: &Map<String, Value>) -> Result<Map<String, Value>, AppError> {
+    if let Some(other) = words
+        .keys()
+        .find(|k| !kind.sections.iter().any(|s| s.key == k.as_str()))
+    {
+        return Err(invalid(
+            &format!("words.{other}"),
+            "not a section of this review",
+        ));
+    }
+    let mut out = Map::new();
+    for s in kind.sections {
+        let field = format!("words.{}", s.key);
+        let given = words.get(s.key);
+        let value = match s.shape {
+            Shape::Text { max_sentences } => {
+                let text = plain(&field, given.unwrap_or(&Value::Null), MAX_TEXT)?;
+                if sentences(&text) > max_sentences {
+                    return Err(invalid(
+                        &field,
+                        &format!("at most {max_sentences} sentences"),
+                    ));
+                }
+                Value::String(text)
+            }
+            Shape::Rows {
+                min,
+                max,
+                fields,
+                optional,
+            } => {
+                let none = Vec::new();
+                let rows = match given {
+                    None | Some(Value::Null) => &none,
+                    Some(Value::Array(rows)) => rows,
+                    Some(_) => return Err(invalid(&field, "a list of rows")),
+                };
+                if rows.len() < min || rows.len() > max {
+                    return Err(invalid(&field, &format!("{min} to {max} rows")));
+                }
+                let mut kept = Vec::new();
+                for (i, row) in rows.iter().enumerate() {
+                    let at = |k: &str| format!("{field}[{i}].{k}");
+                    let row = row
+                        .as_object()
+                        .ok_or_else(|| invalid(&format!("{field}[{i}]"), "a row"))?;
+                    if let Some(k) = row.keys().find(|k| {
+                        *k != "text"
+                            && !fields.contains(&k.as_str())
+                            && !optional.contains(&k.as_str())
+                    }) {
+                        return Err(invalid(&at(k), "not a field of this row"));
+                    }
+                    let mut clean = Map::new();
+                    for k in ["text"].iter().chain(fields) {
+                        let v = row.get(*k).unwrap_or(&Value::Null);
+                        clean.insert((*k).to_owned(), plain(&at(k), v, MAX_FIELD)?.into());
+                    }
+                    for k in optional {
+                        if let Some(v) = row.get(*k).filter(|v| !v.is_null()) {
+                            clean.insert((*k).to_owned(), plain(&at(k), v, MAX_FIELD)?.into());
+                        }
+                    }
+                    kept.push(Value::Object(clean));
+                }
+                Value::Array(kept)
+            }
+        };
+        out.insert(s.key.to_owned(), value);
+    }
+    Ok(out)
+}
+
+fn cells<'a>(words: &'a Map<String, Value>, section: &str, field: &'a str) -> Vec<&'a str> {
+    words
+        .get(section)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get(field).and_then(Value::as_str))
+        .collect()
+}
+
+/// What the words must agree with in the numbers: a post named is one of the period's, every goal
+/// has its row, a period with posts taught at least two things, twenty pieces were looked at by
+/// someone who did not make them.
+async fn agreed(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    kind: &Kind,
+    facts: &Value,
+    words: &Map<String, Value>,
+) -> Result<(), AppError> {
+    if kind.reads == Reads::Numbers {
+        let read: Facts = serde_json::from_value(facts.clone())
+            .map_err(|_| AppError::internal("a review's numbers cannot be read"))?;
+        for (section, posts) in [("best", &read.best), ("worst", &read.worst)] {
+            for source in cells(words, section, "source") {
+                if !posts.iter().any(|p| p.source == source) {
+                    return Err(refused(
+                        "unknown_source",
+                        "the post is not among the period's best or weakest",
+                        json!({ "section": section, "source": source }),
+                    ));
+                }
+            }
+        }
+        let has = |key: &str| kind.sections.iter().any(|s| s.key == key);
+        if has("goals") && cells(words, "goals", "text").len() != read.goals.len() {
+            return Err(refused(
+                "goals_missing",
+                "each goal needs its row, in its order",
+                json!({ "goals": read.goals }),
+            ));
+        }
+        if has("learned") && read.now.posts >= 2 && cells(words, "learned", "text").len() < 2 {
+            return Err(refused(
+                "learnings_missing",
+                "a period with posts teaches at least two things",
+                json!({ "posts": read.now.posts }),
+            ));
+        }
+        for idea in cells(words, "decisions", "idea_id") {
+            let known = match Uuid::parse_str(idea) {
+                Ok(id) => r
+                    .ideas()
+                    .list_ideas()
+                    .await?
+                    .iter()
+                    .any(|i| i.id == jt_studio::IdeaId(id)),
+                Err(_) => false,
+            };
+            if !known {
+                return Err(refused(
+                    "unknown_idea",
+                    "no such idea",
+                    json!({ "idea_id": idea }),
+                ));
+            }
+        }
+    }
+    if kind.key == "audit" {
+        const HEADINGS: &[&str] = &[
+            "profile",
+            "link",
+            "look",
+            "posts",
+            "formats",
+            "rhythm",
+            "audience",
+            "conversation",
+            "fake_followers",
+            "impostors",
+            "order_path",
+        ];
+        let given: BTreeSet<&str> = cells(words, "headings", "heading").into_iter().collect();
+        if let Some(missing) = HEADINGS.iter().find(|h| !given.contains(*h)) {
+            return Err(refused(
+                "heading_missing",
+                "every heading needs its row",
+                json!({ "heading": missing }),
+            ));
+        }
+    }
+    if kind.reads == Reads::Sample {
+        let sample = facts["sample"].as_array().cloned().unwrap_or_default();
+        let ids: BTreeSet<&str> = sample.iter().filter_map(|w| w["work"].as_str()).collect();
+        let seen: BTreeSet<&str> = cells(words, "checked", "work").into_iter().collect();
+        if ids != seen {
+            return Err(refused(
+                "sample_differs",
+                "each piece of facts.sample needs one row, and nothing else",
+                json!({ "missing": ids.difference(&seen).collect::<Vec<_>>() }),
+            ));
+        }
+        // Where another agent works, one does not judge its own work.
+        let me = ctx.agent_connection_id.map(|id| id.to_string());
+        let maker = |w: &Value| w["made_by"]["connection_id"].as_str().map(str::to_owned);
+        let mine = sample
+            .iter()
+            .filter(|w| maker(w) == me && me.is_some())
+            .count();
+        if mine * 2 > sample.len() && others_work(r, ctx).await? {
+            return Err(refused(
+                "own_work",
+                "most of this work is yours: another agent looks at it",
+                json!({ "yours": mine }),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether an agent of another key was here in the last two days.
+async fn others_work(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<bool, AppError> {
+    let all = r.agent_connections().list().await?;
+    let mine = all
+        .iter()
+        .find(|c| Some(c.id) == ctx.agent_connection_id)
+        .map(|c| c.api_key_id);
+    Ok(all
+        .iter()
+        .any(|c| Some(c.api_key_id) != mine && ctx.now - c.last_seen_at < Duration::days(2)))
+}
+
+/// Keeps a due review: its words checked against its form, its numbers read again now. Needs
+/// `flow.work`. A report goes to the people who run the workspace within minutes.
+pub async fn review_write(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: ReviewWriteInput,
+) -> Result<ReviewOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let d = due_named(r.as_mut(), ctx.now, &input.review).await?;
+    let words = checked(d.kind, &input.words)?;
+    let facts = facts_of(r.as_mut(), &d, ctx.now).await?;
+    agreed(r.as_mut(), ctx, d.kind, &facts, &words).await?;
+    let row = ReviewRow {
+        id: deps.ids.uuid(),
+        kind: d.kind.key.to_owned(),
+        from: d.from,
+        to: d.to,
+        facts,
+        words: Value::Object(words),
+        written_by: ctx.actor.clone(),
+        written_at: ctx.now,
+        mailed_at: None,
+        link: None,
+        answer: None,
+    };
+    if !r.results().insert_review(&row).await? {
+        return Err(refused(
+            "not_due",
+            "this review was written already",
+            json!({}),
+        ));
+    }
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "results.review.written",
+            "results_review",
+            row.id,
+            json!({ "review": row.kind, "from": d.from.to_string(), "to": d.to.to_string() }),
+        )?)
+        .await?;
+    r.commit().await?;
+    Ok(whole(row))
+}
+
+/// A person's answer to a review.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewAnswerInput {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub satisfaction: Option<u8>,
+}
+
+/// Keeps the answer of a person who runs the workspace (`team.manage`, in person). What they
+/// wrote is also a note to the agents in the knowledge base, dated and naming the report, so it
+/// reaches the plan the same day.
+pub async fn review_answer(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: ReviewAnswerInput,
+) -> Result<ReviewOut, AppError> {
+    use crate::usecases::knowledge::notes;
+    ctx.require(Permission::TeamManage)?;
+    let Actor::Human { user_id } = ctx.actor else {
+        return Err(AppError::forbidden("a person answers a report"));
+    };
+    let text = input.text.trim().to_owned();
+    if text.is_empty() && input.satisfaction.is_none() {
+        return Err(invalid("text", "an answer is needed"));
+    }
+    if text.chars().count() > MAX_TEXT {
+        return Err(invalid("text", &format!("at most {MAX_TEXT} characters")));
+    }
+    if input.satisfaction.is_some_and(|n| !(1..=5).contains(&n)) {
+        return Err(invalid("satisfaction", "1 to 5"));
+    }
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut row = r
+        .results()
+        .review(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("review"))?;
+    let k = kind(&row.kind).ok_or_else(|| AppError::not_found("review"))?;
+    let answer = ReviewAnswer {
+        text: text.clone(),
+        satisfaction: input.satisfaction,
+        by: user_id,
+        at: ctx.now,
+    };
+    row.answer = Some(answer);
+    r.results().save_review(&row).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "results.review.answered",
+            "results_review",
+            id,
+            json!({ "review": row.kind, "satisfaction": input.satisfaction }),
+        )?)
+        .await?;
+    let knowledge = modules::installed(r.as_mut(), modules::STRATEGY).await?;
+    r.commit().await?;
+    if knowledge {
+        let mut note = format!(
+            "{} ({}), {} tarihli yanıt.",
+            k.tr,
+            super::mail::span(row.from, row.to),
+            super::day_text(ctx.now)
+        );
+        if let Some(n) = input.satisfaction {
+            note.push_str(&format!("\nMemnuniyet: {n}/5"));
+        }
+        if !text.is_empty() {
+            note.push('\n');
+            note.push_str(&text);
+        }
+        notes::note_add(
+            deps,
+            ctx,
+            notes::NoteAddInput {
+                request_key: format!("review:{id}:{}", ctx.now.unix_timestamp()),
+                text: note,
+                links: Vec::new(),
+                file_ids: Vec::new(),
+            },
+        )
+        .await?;
+    }
+    Ok(whole(row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    fn days(key: &str, last: Option<Date>, today: Date) -> Option<(Date, Date)> {
+        due_of(kind(key).unwrap(), last, today).map(|d| (d.from, d.to))
+    }
+
+    #[test]
+    fn a_calendar_report_is_about_the_whole_months_that_ended() {
+        let november = (date!(2026 - 11 - 01), date!(2026 - 11 - 30));
+        assert_eq!(days("month", None, date!(2026 - 12 - 26)), Some(november));
+        assert_eq!(days("month", Some(november.1), date!(2026 - 12 - 26)), None);
+        assert_eq!(
+            days("month", Some(november.1), date!(2027 - 01 - 01)),
+            Some((date!(2026 - 12 - 01), date!(2026 - 12 - 31)))
+        );
+        let last_quarter = Some((date!(2026 - 10 - 01), date!(2026 - 12 - 31)));
+        assert_eq!(days("quarter", None, date!(2027 - 01 - 01)), last_quarter);
+        assert_eq!(days("quarter", None, date!(2027 - 02 - 10)), last_quarter);
+        // Too late for the quarter that ended in December, too early for the next.
+        assert_eq!(days("quarter", None, date!(2027 - 03 - 20)), None);
+        assert_eq!(
+            days("year", None, date!(2027 - 01 - 03)),
+            Some((date!(2026 - 01 - 01), date!(2026 - 12 - 31)))
+        );
+        assert_eq!(days("year", None, date!(2026 - 12 - 26)), None);
+    }
+
+    #[test]
+    fn a_repeated_review_is_due_at_once_and_then_after_its_days() {
+        let today = date!(2026 - 12 - 26);
+        assert_eq!(
+            days("audit", None, today),
+            Some((date!(2026 - 09 - 27), date!(2026 - 12 - 25)))
+        );
+        let last = Some(date!(2026 - 12 - 25));
+        assert_eq!(days("audit", last, date!(2027 - 03 - 25)), None);
+        assert!(days("audit", last, date!(2027 - 03 - 26)).is_some());
+    }
+
+    #[test]
+    fn a_reviews_words_have_its_form() {
+        let k = kind("order_path").unwrap();
+        let step = json!({ "text": "Profil açıldı.", "state": "good" });
+        let good = json!({ "steps": [step, step] });
+        let words = |v: &Value| checked(k, v.as_object().unwrap());
+        let kept = words(&good).unwrap();
+        assert_eq!(kept["todo"], json!([]));
+        let field = |v: Value| words(&v).unwrap_err().details["field"].clone();
+        assert_eq!(field(json!({ "steps": [step] })), "words.steps");
+        assert_eq!(
+            field(json!({ "steps": [step, { "text": "x" }] })),
+            "words.steps[1].state"
+        );
+        assert_eq!(
+            field(json!({ "steps": [step, { "text": "x", "state": "good", "mood": "y" }] })),
+            "words.steps[1].mood"
+        );
+        assert_eq!(
+            field(json!({ "steps": [step, step], "extra": "x" })),
+            "words.extra"
+        );
+    }
+
+    #[test]
+    fn a_number_is_not_two_sentences() {
+        assert_eq!(sentences("Erişim 1.250 oldu. Bu iyi!"), 2);
+        assert_eq!(sentences("Tek cümle"), 1);
+        assert_eq!(sentences("Bitti..."), 1);
+        assert_eq!(sentences("  "), 0);
+    }
+
+    #[test]
+    fn every_kind_has_its_own_key_and_sections() {
+        for (i, k) in KINDS.iter().enumerate() {
+            assert!(KINDS[..i].iter().all(|o| o.key != k.key), "{}", k.key);
+            for (n, s) in k.sections.iter().enumerate() {
+                assert!(k.sections[..n].iter().all(|o| o.key != s.key));
+            }
+        }
+    }
+}

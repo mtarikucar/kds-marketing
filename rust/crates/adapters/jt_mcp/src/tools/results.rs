@@ -5,7 +5,7 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
-use jt_app::usecases::results;
+use jt_app::usecases::results::{self, reviews::KINDS};
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
 use serde_json::Value;
@@ -78,6 +78,57 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             schema: insight_schema,
             run: insight_write,
         },
+        ToolDef {
+            use_case: "results.reviews",
+            description: "The reviews of the business's work: due (those to write now: review, \
+                          from, to, since), reviews (written ones, the latest first: id, review, \
+                          from, to, written_at, answered) and notices (numbers that stopped, \
+                          jumps, work that waits too long, an agent that stopped coming). A \
+                          review is month, quarter, year (reports for the owner), audit, \
+                          order_path, strategy, swot, questions, knowledge or quality (checks \
+                          repeated on their days). [risk: READ]",
+            permissions: &[Permission::FlowWork],
+            schema: empty_schema,
+            run: reviews,
+        },
+        ToolDef {
+            use_case: "results.review_get",
+            description: "Read one review whole (review_id from jeeta_results_reviews): facts \
+                          (the numbers it stood on), words by section and the owner's answer \
+                          (text, satisfaction 1 to 5). [risk: READ]",
+            permissions: &[Permission::FlowWork],
+            schema: review_get_schema,
+            run: review_get,
+        },
+        ToolDef {
+            use_case: "results.review_open",
+            description: "Open a due review to write it (review, its name from \
+                          jeeta_results_reviews or a review_due item): from and to (the days it \
+                          is about), facts (their numbers, read by the system: now and before, \
+                          accounts, best, worst, posts, formats, sources with advertising and \
+                          posts together, goals, learned), hint (what to look at), sections \
+                          (each with ask and its shape: text with max_sentences, or rows with \
+                          min, max and fields beside text) and last (the one before). Keeps \
+                          nothing. Refused: not_due. [risk: READ]",
+            permissions: &[Permission::FlowWork],
+            schema: review_open_schema,
+            run: review_open,
+        },
+        ToolDef {
+            use_case: "results.review_write",
+            description: "Write a due review: review, and words, an object with one entry per \
+                          section of jeeta_results_review_open: a text, or a list of rows, each \
+                          {text, and the section's fields}. All values are words in the owner's \
+                          language. The numbers are read again and kept with it; a report is \
+                          mailed to the people who run the workspace within the hour, with a \
+                          link that opens it. It cannot be changed after. Refused with the field \
+                          to fix, or: not_due, goals_missing, learnings_missing, unknown_source, \
+                          unknown_idea, heading_missing, sample_differs, own_work (another agent \
+                          looks at this work). [risk: WRITE]",
+            permissions: &[Permission::FlowWork],
+            schema: review_write_schema,
+            run: review_write,
+        },
     ]
 }
 
@@ -126,9 +177,64 @@ fn insight_schema() -> Schema {
     })
 }
 
+fn review_name() -> Value {
+    let names: Vec<_> = KINDS.iter().map(|k| k.key).collect();
+    serde_json::json!({ "type": "string", "enum": names })
+}
+
+fn review_get_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": { "review_id": { "type": "string", "format": "uuid" } },
+        "required": ["review_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn review_open_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": { "review": review_name() },
+        "required": ["review"],
+        "additionalProperties": false,
+    })
+}
+
+fn review_write_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "review": review_name(),
+            "words": {
+                "type": "object",
+                "additionalProperties": {
+                    "anyOf": [
+                        { "type": "string", "maxLength": 1500 },
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": { "type": "string", "maxLength": 600 },
+                            },
+                        },
+                    ],
+                },
+            },
+        },
+        "required": ["review", "words"],
+        "additionalProperties": false,
+    })
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewId {
+    review_id: uuid::Uuid,
+}
 
 fn goal_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
@@ -154,4 +260,26 @@ fn compare<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 
 fn insight_write<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&results::insight_write(d, c, args(v)?).await?) })
+}
+
+fn reviews<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let _: Empty = args(v)?;
+        to_json(&results::reviews::reviews(d, c).await?)
+    })
+}
+
+fn review_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let i: ReviewId = args(v)?;
+        to_json(&results::reviews::review_get(d, c, i.review_id).await?)
+    })
+}
+
+fn review_open<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&results::reviews::review_open(d, c, args(v)?).await?) })
+}
+
+fn review_write<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&results::reviews::review_write(d, c, args(v)?).await?) })
 }

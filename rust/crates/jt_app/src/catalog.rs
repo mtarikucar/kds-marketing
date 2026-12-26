@@ -787,6 +787,14 @@ pub static CATALOG: &[UseCase] = &[
     twin("results.pending", Exempt, "jeeta_results_pending", ("GET", "/api/results/pending"), Read),
     twin("results.compare", Exempt, "jeeta_results_compare", ("GET", "/api/results/compare"), Read),
     twin("results.insight_write", Exempt, "jeeta_results_insight_write", ("POST", "/api/results/insights"), Write),
+    twin("results.reviews", Exempt, "jeeta_results_reviews", ("GET", "/api/results/reviews"), Read),
+    twin("results.review_get", Exempt, "jeeta_results_review_get", ("GET", "/api/results/reviews/{review_id}"), Read),
+    // An agent writes a review; a person reads it, answers it and shares it.
+    mcp_only("results.review_open", Exempt, "jeeta_results_review_open", Read),
+    mcp_only("results.review_write", Exempt, "jeeta_results_review_write", Write),
+    panel_only("results.review_answer", Exempt, ("PUT", "/api/results/reviews/{review_id}/answer"), Write),
+    panel_only("results.report_link", Exempt, ("PUT", "/api/results/reviews/{review_id}/link"), Write),
+    panel_only("report.page", Exempt, ("GET", "/api/report/{token}"), Read),
     // The module graph (`usecases::flow`): the map of what each module consumes and produces,
     // and the shared records a workspace's own modules take and put down. No approved strategy is
     // needed: the graph is any module's, marketing or not.
