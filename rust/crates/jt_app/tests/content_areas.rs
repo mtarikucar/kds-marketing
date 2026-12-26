@@ -892,7 +892,7 @@ async fn an_agents_visual_alone_is_refused_where_the_workspace_turned_the_settin
         e.details["versions"][0]["findings"][0]["code"],
         "no_eligible_material"
     );
-    let beside = json!({"format":"carousel","text":"A moment from our workshop",
+    let beside = json!({"format":"carousel","text":"A moment from our workshop, card made with AI",
                         "material_ids":[real.id, card.id],
                         "hypothesis_id":w.f.slot.chain.hypothesis_id});
     let out = content::area_deliver(
