@@ -8,7 +8,10 @@ use jt_app::{
     error::ErrorCode,
     ports::{
         UnitOfWork,
-        connectors::{AccountMailbox, PublishReceipt, SendReceipt},
+        connectors::{
+            AccountMailbox, AccountMetrics, OwnPost, OwnPostKind, OwnPostsPage, PublishReceipt,
+            SendReceipt,
+        },
         files::StoredFile,
         production_projects::*,
     },
@@ -27,7 +30,7 @@ use jt_testkit::fakes::{
     files::MemoryFiles,
 };
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use support::*;
 use time::{OffsetDateTime, macros::datetime};
 use uuid::Uuid;
@@ -2004,5 +2007,112 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
         checks(&w, &a, WHEN + time::Duration::days(2))
             .await
             .is_empty()
+    );
+
+    // Once a day its account's own list is held against it.
+    w.uow.edit(|s| {
+        for c in &mut s.capabilities {
+            if c.capability.id == slot.capability_id {
+                c.capability.last_verified_at = Some(later);
+                c.capability.connector_public["access"]["scopes"] =
+                    json!(["instagram_basic", "instagram_manage_insights"]);
+            }
+        }
+    });
+    let meta = Arc::new(ScriptedConnector::new(Provider::Meta));
+    w.d.connectors = Arc::new(
+        ScriptedRegistry::new()
+            .with_connector(mail.clone())
+            .with_connector(meta.clone()),
+    );
+    let publication = w.uow.snapshot().studio.publications[0].clone();
+    let sent = {
+        let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+        let (attempts, _) = r.studio().slots_evidence(&[slot.id]).await.unwrap();
+        attempts[0].piece().text.clone()
+    };
+    let own = |id: &str, caption: &str, at: time::OffsetDateTime| OwnPost {
+        id: id.into(),
+        permalink: None,
+        kind: OwnPostKind::Image,
+        caption: Some(caption.into()),
+        published_at: Some(at),
+        items: None,
+        metrics: BTreeMap::new(),
+    };
+    let before = own("older", "Eski", WHEN - time::Duration::days(3));
+    let list = |posts: Vec<OwnPost>| {
+        Ok(Some(OwnPostsPage {
+            posts,
+            ..OwnPostsPage::default()
+        }))
+    };
+    let days = |n: i64| WHEN + time::Duration::days(n) + time::Duration::hours(2);
+    let found = |w: &support::World| -> Vec<String> {
+        w.uow
+            .snapshot()
+            .ledger
+            .iter()
+            .map(|r| r.entry.action.as_str().to_owned())
+            .filter(|a| a.starts_with("social.published_change."))
+            .collect()
+    };
+    let there = |caption: &str| own(&publication.external_id, caption, publication.published_at);
+    let day = async |w: &support::World, n: i64, posts: Vec<OwnPost>| {
+        meta.push_account_metrics(Ok(AccountMetrics {
+            metrics: [("followers_count".into(), 68)].into(),
+        }));
+        meta.push_own_posts(list(posts));
+        assert_eq!(
+            social::accounts::read_days(&w.d, w.f.ws, days(n))
+                .await
+                .unwrap(),
+            1
+        );
+    };
+    // As it was sent, its white space changed; then a list too short to miss it.
+    day(&w, 0, vec![there(&sent.replace(' ', "\n")), before.clone()]).await;
+    day(&w, 1, vec![]).await;
+    assert!(found(&w).is_empty());
+    day(&w, 2, vec![there("Başka söz"), before.clone()]).await;
+    day(&w, 3, vec![there("Yine başka"), before.clone()]).await;
+    assert_eq!(found(&w), ["social.published_change.text"]);
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-2".into(),
+        cost_minor: None,
+    }));
+    day(&w, 4, vec![before.clone()]).await;
+    assert_eq!(found(&w).len(), 2);
+    let removed = mail.calls().into_iter().rev().find_map(|c| match c {
+        ConnectorCall::SendMail { message, .. } => Some(message),
+        _ => None,
+    });
+    let removed = removed.unwrap();
+    assert!(
+        removed.subject.ends_with("bir paylaşım yayından kalkmış")
+            && removed.text.contains("Instagram paylaşımı artık hesapta"),
+        "{removed:?}"
+    );
+    // Known to be gone, nothing is asked of the platform or told again; the post says so.
+    let asked = meta.own_posts_calls().len();
+    meta.push_account_metrics(Ok(AccountMetrics {
+        metrics: [("followers_count".into(), 68)].into(),
+    }));
+    social::accounts::read_days(&w.d, w.f.ws, days(5))
+        .await
+        .unwrap();
+    assert_eq!(meta.own_posts_calls().len(), asked);
+    let owner = Ctx {
+        now: days(5),
+        ..w.ctx.clone()
+    };
+    let rows = jt_app::usecases::content::posts::posts(&w.d, &owner, Default::default())
+        .await
+        .unwrap()
+        .rows;
+    let row = rows.iter().find(|r| r.slot_id == Some(slot.id)).unwrap();
+    assert_eq!(
+        serde_json::to_value(row).unwrap()["changed_there"],
+        "removed"
     );
 }

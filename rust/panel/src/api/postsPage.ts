@@ -274,6 +274,8 @@ export interface PostRow {
   publish_at: Rfc3339 | null;
   published_at: Rfc3339 | null;
   url: string | null;
+  /** What became of a published post on its own platform: taken off the account, or its words edited there. */
+  changed_there?: 'removed' | 'text';
   status: RowStatus;
   sub_state: SubState | null;
   progress: Progress;

@@ -811,8 +811,9 @@ async fn settle_unknown(d: &Deps, ws: WorkspaceId, a: &PublishAttempt) -> Result
     finish(d, ws, a, PublishOutcome::Succeeded(receipt)).await?;
     Ok(true)
 }
+
 /// `text`'s words, one space between them: a platform changes a caption's white space.
-fn words(text: &str) -> String {
+pub(crate) fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

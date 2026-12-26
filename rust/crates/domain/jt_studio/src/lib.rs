@@ -4,6 +4,7 @@
 mod calendar;
 mod capture;
 mod chain;
+mod claims;
 pub mod compose;
 mod control;
 pub mod edit;
@@ -33,6 +34,7 @@ mod truth;
 pub use calendar::*;
 pub use capture::*;
 pub use chain::*;
+pub use claims::*;
 pub use control::*;
 pub use eligibility::*;
 pub use idea::*;

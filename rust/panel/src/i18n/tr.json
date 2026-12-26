@@ -5662,7 +5662,11 @@
       "scheduling": "Zamanlanıyor",
       "scheduled": "Planlandı",
       "published": "Yayında",
-      "tiktokSent": "TikTok'a gönderildi"
+      "tiktokSent": "TikTok'a gönderildi",
+      "there": {
+        "removed": "Yayından kalktı",
+        "text": "Yayında, metni değişmiş"
+      }
     },
     "format": {
       "story": "Hikâye",

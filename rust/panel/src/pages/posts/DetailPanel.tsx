@@ -10,7 +10,7 @@ import { RowActionBar } from './actions';
 import { studioHref } from './location';
 import { PostMedia } from './PostMedia';
 import { ChannelBadge } from './PostsTable';
-import { categoryTitle, channelAndTime, formatName, formatWords, platformName, STATUS_TONE, statusLine, statusWord, subStateLine, waitSentence, whenWords } from './words';
+import { categoryTitle, channelAndTime, formatName, formatWords, platformName, STATUS_TONE, rowTone, statusLine, statusWord, subStateLine, waitSentence, whenWords } from './words';
 
 const PILL = {
   red: 'bg-danger-subtle text-danger',
@@ -101,7 +101,7 @@ function VersionBlock({ view, current, brake, onResumeAll, onAccounts, onTiktok,
   const wait = row?.waits[0];
   const sub = row && !wait ? subStateLine(t, row.sub_state, lang) : null;
   const pill = row ? statusLine(t, row, lang) : statusWord(t, { status, tiktok_draft: false });
-  const tone = row?.status === 'published' && row.tiktok_draft ? 'green' : STATUS_TONE[status];
+  const tone = row ? rowTone(row) : STATUS_TONE[status];
   // The block always names its format: it is where a version is cancelled or edited.
   const format = row ? formatName(t, row.format) : '';
   const head = (
@@ -140,7 +140,7 @@ function VersionBlock({ view, current, brake, onResumeAll, onAccounts, onTiktok,
       )}
       {sub?.late && <p className="text-sm"><RunNow /></p>}
       {row && <RowActionBar row={row} onAccounts={onAccounts} onTiktok={onTiktok} onGone={onGone} />}
-      {publishedAt && row?.url && (
+      {publishedAt && row?.url && row.changed_there !== 'removed' && (
         <a className="inline-flex items-center gap-1 text-[13px] text-primary underline underline-offset-4" href={row.url} target="_blank" rel="noreferrer noopener">
           {t('postsPage.panel.openPost')}<ExternalLink aria-hidden="true" className="h-3 w-3" />
         </a>

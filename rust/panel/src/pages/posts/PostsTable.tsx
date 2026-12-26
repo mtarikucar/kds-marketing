@@ -5,7 +5,7 @@ import type { StageKey } from '@/api/content';
 import { STAGE_KEYS, type ChannelRef, type Cover, type PostCounts, type PostRow, type PostsFilter, type Progress } from '@/api/postsPage';
 import { cn, Skeleton } from '@/components/ui';
 import { groupCover, groupRows, type PostGroup } from './groups';
-import { channelLabel, formatName, STATUS_TONE, stageLabel, statusWord, subLine, whenWords, type Tone } from './words';
+import { channelLabel, formatName, rowTone, stageLabel, statusWord, subLine, whenWords, type Tone } from './words';
 
 const PILL: Record<Tone, string> = {
   red: 'bg-danger-subtle text-danger',
@@ -16,10 +16,9 @@ const PILL: Record<Tone, string> = {
 };
 
 /** The row's status as a pill (§2.4). */
-export function StatusPill({ row }: { row: Pick<PostRow, 'status' | 'tiktok_draft'> }) {
+export function StatusPill({ row }: { row: Pick<PostRow, 'status' | 'tiktok_draft' | 'changed_there'> }) {
   const { t } = useTranslation();
-  const tone = row.status === 'published' && row.tiktok_draft ? 'green' : STATUS_TONE[row.status];
-  return <span className={cn('inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', PILL[tone])}>{statusWord(t, row)}</span>;
+  return <span className={cn('inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', PILL[rowTone(row)])}>{statusWord(t, row)}</span>;
 }
 
 /** The Kanal badge: the platform's name, `{Platform} · {hesap}` when two accounts share it; `—` while none is chosen. */
