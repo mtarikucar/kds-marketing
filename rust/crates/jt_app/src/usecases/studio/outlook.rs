@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jt_strategy::{LaneKind, StrategyVersion};
 use jt_studio::{
-    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, SlotId, SlotState, istanbul_day,
-    supported_formats,
+    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, SlotId, SlotState,
+    istanbul_day, supported_formats,
 };
 use serde::Serialize;
 use time::{Date, Duration, OffsetDateTime};
@@ -65,9 +65,8 @@ impl Outlook {
 /// The plan of `ideas` and the `posts` already scheduled (day and format), as it stands on `today`.
 fn outlook_of(today: Date, ideas: &[Idea], posts: &[(Date, PostFormat)]) -> Outlook {
     let ready = today + Duration::days(IDEA_PREP_DAYS);
-    let late = |i: &Idea, day: Date| {
-        i.awaits_shoot() && day < today + Duration::days(IDEA_SHOOT_DAYS)
-    };
+    let late =
+        |i: &Idea, day: Date| i.awaits_shoot() && day < today + Duration::days(IDEA_SHOOT_DAYS);
     let mut held: BTreeMap<Date, BTreeSet<PostFormat>> = BTreeMap::new();
     for (day, format) in posts {
         held.entry(*day).or_default().insert(*format);

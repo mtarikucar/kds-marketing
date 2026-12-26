@@ -811,7 +811,10 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     assert_eq!(ahead(&agent).await, None);
     let next_day = agent_at(&w, FIXED_NOW + Duration::days(1));
     let o = ahead(&next_day).await.unwrap();
-    assert_eq!(o.late.iter().map(|l| l.idea_id).collect::<Vec<_>>(), [late.id]);
+    assert_eq!(
+        o.late.iter().map(|l| l.idea_id).collect::<Vec<_>>(),
+        [late.id]
+    );
     ideas::plan(
         &w.d,
         &next_day,
