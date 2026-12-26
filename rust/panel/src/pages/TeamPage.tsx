@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { UserPlus } from 'lucide-react';
+import { ShieldCheck, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { listRoles } from '@/api/roles';
 import { invite, listTeam, removeMember, setRole } from '@/api/team';
@@ -248,7 +248,12 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
         id: 'status',
         header: t('team.columns.status'),
         accessorFn: (m) => m.status,
-        cell: ({ row }) => <MemberStatusBadge status={row.original.status} />,
+        cell: ({ row }) => (
+          <span className="inline-flex items-center gap-1.5">
+            <MemberStatusBadge status={row.original.status} />
+            {row.original.two_step && <ShieldCheck role="img" aria-label={t('twoStep.title')} className="h-4 w-4 text-success" />}
+          </span>
+        ),
       },
       {
         id: 'since',

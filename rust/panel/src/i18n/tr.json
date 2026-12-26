@@ -619,7 +619,8 @@
     "growthGroup": "Planlama",
     "workspaceGroup": "Çalışma alanı",
     "knowledge": "Bilgi bankası",
-    "flow": "Akış"
+    "flow": "Akış",
+    "setup": "Kurulum"
   },
   "release": {
     "version": "Sürüm {{version}}",
@@ -6577,6 +6578,18 @@
         "body": "Kimin neyi yapabileceğini rollerle belirlersin."
       }
     },
+    "setup": {
+      "name": "Kurulum",
+      "purpose": "İlk ayı, erişimleri ve müşteri verisini buradan düzenlersin.",
+      "tabs": {
+        "title": "Dört konu",
+        "body": "Başlangıç, erişim, kişisel veri ve devir ayrı sekmelerde durur."
+      },
+      "days": {
+        "title": "İlk 30 gün",
+        "body": "Yapılan adım kendiliğinden işaretlenir, kalanı buradan açarsın."
+      }
+    },
     "capabilities": {
       "name": "Yetenekler",
       "purpose": "Ajanların kullandığı hesapları ve araçları buradan bağlarsın.",
@@ -6810,5 +6823,27 @@
       "job_one": "{{shown}} iş",
       "job_other": "{{shown}} iş"
     }
+  },
+  "twoStep": {
+    "title": "İki adımlı giriş",
+    "on": "Açık",
+    "off": "Kapalı",
+    "turnOn": "Aç",
+    "turnOff": "Kapat",
+    "askTitle": "Giriş kodu",
+    "code": "Kod",
+    "codeHint": "Doğrulama uygulamandaki 6 haneli kod ya da bir kurtarma kodu",
+    "wrong": "Kod doğru değil. Uygulamadaki yeni kodu dene.",
+    "locked": "Çok fazla yanlış kod girildi. On beş dakika sonra yeniden dene.",
+    "scan": "Doğrulama uygulamanla okut",
+    "scanHint": "Google Authenticator, Microsoft Authenticator ya da benzeri bir uygulama",
+    "byHand": "Elle gir",
+    "confirm": "Onayla",
+    "savedTitle": "Kurtarma kodlarını sakla",
+    "savedBody": "Telefonun yanında olmazsa her biri bir kez giriş yaptırır. Bir daha gösterilmez.",
+    "download": "İndir",
+    "saved": "Sakladım",
+    "left": "{{n}} kurtarma kodu kaldı",
+    "back": "Başka hesapla gir"
   }
 }

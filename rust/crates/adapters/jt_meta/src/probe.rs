@@ -239,12 +239,24 @@ async fn ad_account_facts(
         )
         .await?;
     let number = ad_account_number(&row).ok_or_else(|| missing("ad account id"))?;
-    Ok(json!({
+    // Whose account it is: only a token with a role in the owning business is told, so it is asked
+    // for apart and its refusal changes nothing.
+    let business = connector
+        .graph_get(app, token, &[&act], &[("fields", "business{id,name}")])
+        .await
+        .ok()
+        .filter(|b| b["business"]["id"].is_string())
+        .map(|b| json!({ "id": b["business"]["id"], "name": b["business"]["name"] }));
+    let mut facts = json!({
         "account_id": number,
         "name": row["name"],
         "account_status": row["account_status"],
         "currency": row["currency"],
-    }))
+    });
+    if let Some(business) = business {
+        facts["owner_business"] = business;
+    }
+    Ok(facts)
 }
 
 /// The connection step (see [`jt_app::ports::connectors::Connector::on_connected`]):

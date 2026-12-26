@@ -11,6 +11,8 @@ export interface RegisterInput {
 export interface LoginInput {
   email: string;
   password: string;
+  /** From the person's app, or a recovery code, once the server asked for one. */
+  code?: string;
 }
 
 /** What registering answers when the email must be verified first: nobody is signed in yet. */
@@ -46,7 +48,11 @@ export function resendVerification(input: { email: string; lang?: string }): Pro
   return request('POST', '/api/auth/resend-verification', { body: input, redirectOn401: false });
 }
 
-/** `POST /api/auth/login`. A wrong email or password is a 401 the form shows itself. */
+/**
+ * `POST /api/auth/login`. A wrong email or password is a 401 the form shows itself; where the
+ * person signs in in two steps, a 403 with `details.reason` `two_step_required`,
+ * `two_step_wrong` or `two_step_locked`.
+ */
 export function login(input: LoginInput): Promise<MeOut> {
   return request('POST', '/api/auth/login', { body: input, redirectOn401: false });
 }
@@ -92,3 +98,14 @@ export function forgotPassword(input: ForgotPasswordInput): Promise<void> {
 export function resetPassword(input: ResetPasswordInput): Promise<void> {
   return request('POST', '/api/auth/reset-password', { body: input, redirectOn401: false });
 }
+
+export interface TwoStepOut { on: boolean; recovery_left: number }
+/** The secret, shown once: `uri` for the square the app reads. */
+export interface TwoStepStartOut { secret: string; uri: string }
+
+/** `/api/auth/two-step`: the signed-in person's own second step. */
+export const getTwoStep = () => request<TwoStepOut>('GET', '/api/auth/two-step');
+export const startTwoStep = () => request<TwoStepStartOut>('POST', '/api/auth/two-step');
+/** A wrong code is a 422 with `details.field = "code"`. The recovery codes are shown once. */
+export const confirmTwoStep = (code: string) => request<{ recovery_codes: string[] }>('POST', '/api/auth/two-step/confirm', { body: { code } });
+export const stopTwoStep = (code: string) => request<TwoStepOut>('POST', '/api/auth/two-step/off', { body: { code } });

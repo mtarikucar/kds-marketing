@@ -101,7 +101,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           from, to, since), reviews (written ones, the latest first: id, review, \
                           from, to, written_at, answered) and notices (numbers that stopped, \
                           jumps, work that waits too long, an agent that stopped coming). A \
-                          review is month, quarter, year (reports for the owner), audit, \
+                          review is first_month (a new business's first thirty days), month, quarter, year (reports for the owner), audit, \
                           order_path, strategy, swot, questions, knowledge or quality (checks \
                           repeated on their days). [risk: READ]",
             permissions: &[Permission::FlowWork],

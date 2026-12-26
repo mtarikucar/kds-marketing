@@ -38,6 +38,7 @@ fn login(email: &str, password: &str) -> LoginInput {
     LoginInput {
         email: email.into(),
         password: password.into(),
+        code: None,
     }
 }
 

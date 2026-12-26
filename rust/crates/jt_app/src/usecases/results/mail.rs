@@ -27,6 +27,8 @@ const TO_HOUR: i64 = 21;
 const LATE_FOR: Duration = Duration::hours(36);
 /// The least time between two emails about notices: one a day, at about the same hour or earlier.
 const NOTICES_EVERY: Duration = Duration::hours(20);
+/// The notices that do not wait for it.
+const URGENT: &[&str] = &["account_reconnect", "data_request_due"];
 
 /// `from` to `to` as a person reads it: "1 Aralık - 31 Aralık 2026".
 pub(crate) fn span(from: Date, to: Date) -> String {
@@ -102,9 +104,11 @@ pub(crate) async fn run(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resul
     let last = notices.iter().filter_map(|n| n.mailed_at).max();
     let new: Vec<NoticeRow> = notices
         .into_iter()
-        .filter(|n| n.mailed_at.is_none() && n.cleared_at.is_none())
+        .filter(|n| n.mailed_at.is_none() && n.cleared_at.is_none() && n.data["told"] != true)
         .collect();
-    if new.is_empty() || last.is_some_and(|at| now - at < NOTICES_EVERY) {
+    // A connection that stopped and a legal deadline are told the same day, whatever went out.
+    let urgent = new.iter().any(|n| URGENT.contains(&n.kind.as_str()));
+    if new.is_empty() || (!urgent && last.is_some_and(|at| now - at < NOTICES_EVERY)) {
         return Ok(sent);
     }
     let mark = async |at: Option<OffsetDateTime>| -> Result<(), AppError> {
@@ -283,7 +287,19 @@ fn notice_words(notices: &[NoticeRow], business: &str, base: Option<&str>) -> (S
     };
     let mut t = lines.join("\n\n");
     if let Some(base) = base {
-        let _ = write!(t, "\n\nAyrıntılar: {base}/results");
+        const SETUP: &[&str] = &[
+            "setup_late",
+            "one_manager",
+            "access_review",
+            "data_request_due",
+            "keep_past",
+        ];
+        let page = if notices.iter().all(|n| SETUP.contains(&n.kind.as_str())) {
+            "setup"
+        } else {
+            "results"
+        };
+        let _ = write!(t, "\n\nAyrıntılar: {base}/{page}");
     }
     (subject.trim_end_matches('.').to_owned(), t)
 }
@@ -310,7 +326,7 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
     };
     Some(match n.kind.as_str() {
         "account_reconnect" => format!(
-            "{} hesabına yeniden giriş yapmanız gerekiyor. O zamana kadar paylaşım çıkmaz, sayılar gelmez.",
+            "{} hesabına yeniden giriş yapmanız gerekiyor. O zamana kadar bu hesaptan mesaj ve sayı gelmez, paylaşım çıkmaz.",
             text("account")
         ),
         "account_unread" => format!(
@@ -369,10 +385,55 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
                 })
                 .unwrap_or_default()
         ),
+        "setup_late" => {
+            let steps: Vec<&str> = v["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| step_words(s.as_str()?))
+                .collect();
+            format!(
+                "Başlangıç planında günü geçen adımlar var: {}.",
+                steps.join(", ")
+            )
+        }
+        "one_manager" => "Hesabı yönetebilen tek kişi var. O kişi giremezse kimse giremez: ikinci bir yönetici ekleyin.".to_owned(),
+        "access_review" => match v["idle"].as_i64().unwrap_or(0) {
+            0 => "Kimin nereye erişebildiğini gözden geçirme zamanı geldi.".to_owned(),
+            n => format!("Kimin nereye erişebildiğini gözden geçirme zamanı geldi. {n} ajan bağlantısı bir aydır kullanılmıyor."),
+        },
+        "data_request_due" => format!(
+            "{} kişisel veri isteği yanıt bekliyor. İlkinin son günü {}.",
+            number("requests"),
+            day("due")
+        ),
+        "keep_past" => format!(
+            "Saklama süresi dolan {} kişi var. Silmek için Kurulum ekranını açın.",
+            number("people")
+        ),
         "expense_waiting" => format!(
             "{} harcama onayınızı bekliyor. Onaylamadan yapılmaz.",
             number("expenses")
         ),
+        _ => return None,
+    })
+}
+
+/// A step of the first thirty days, as an email names it (`usecases::setup`).
+fn step_words(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "intake" => "tanışma formu",
+        "call" => "başlangıç görüşmesi",
+        "accounts" => "hesapları bağlamak",
+        "managers" => "ikinci yönetici",
+        "agent" => "ajanı bağlamak",
+        "cards" => "bilgi bankasının ilk kartları",
+        "owners" => "işlerin sorumluları",
+        "two_step" => "iki adımlı giriş",
+        "materials" => "ilk fotoğraf ve videolar",
+        "plan" => "ilk paylaşım planı",
+        "first_post" => "ilk paylaşım",
+        "review" => "30. gün görüşmesi",
         _ => return None,
     })
 }

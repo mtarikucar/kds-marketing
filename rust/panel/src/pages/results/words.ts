@@ -4,7 +4,7 @@ import type { ReviewKind } from '@/api/reviews';
 
 const TR = {
   kinds: {
-    month: 'Aylık rapor', quarter: 'Üç aylık değerlendirme', year: 'Yıllık değerlendirme', audit: 'Hesap denetimi', order_path: 'Siparişe giden yol',
+    first_month: 'İlk 30 gün', month: 'Aylık rapor', quarter: 'Üç aylık değerlendirme', year: 'Yıllık değerlendirme', audit: 'Hesap denetimi', order_path: 'Siparişe giden yol',
     strategy: 'Strateji değerlendirmesi', swot: 'Güçlü ve zayıf yanlar', questions: 'Sık gelen sorular ve itirazlar', knowledge: 'Bilgi bankası denetimi', quality: 'İş kalitesi denetimi',
     search_week: 'Haftalık tarama', rivals: 'Rakip raporu', market: 'Aylık pazar notu', words: 'Aranan kelimeler ve etiketler', profile: 'Profil kontrolü',
   } as Record<ReviewKind, string>,
@@ -14,7 +14,7 @@ const TR = {
     headings: 'Başlıklar', todo: 'Yapılacaklar', steps: 'Adımlar', keep: 'Kalacaklar', change: 'Değişecekler', channels: 'Kanalların rolü', budget: 'Bütçe payı',
     strengths: 'Güçlü yanlar', weaknesses: 'Zayıf yanlar', opportunities: 'Fırsatlar', threats: 'Tehditler', findings: 'Bulgular', checked: 'Bakılan işler',
     asked: 'Müşteri sorularından konular', mentions: 'Senden söz edenler', looked: 'Nerelere bakıldı', rivals: 'Rakipler', rules: 'Platform kuralları', brand: 'Adın nerede geçiyor',
-    examples: 'İlham örnekleri', words: 'Aranan kelimeler', tags: 'Etiket kümeleri', accounts: 'Hesaplar', differences: 'Hesaplar arası farklar',
+    examples: 'İlham örnekleri', words: 'Aranan kelimeler', tags: 'Etiket kümeleri', accounts: 'Hesaplar', differences: 'Hesaplar arası farklar', kept: 'Başta konuştuklarımız',
   } as Record<string, string>,
   fields: {
     now: 'Bugün', next: 'Sırada', because: 'Neden', evidence: 'Dayanak', variable: 'Değişen', a: 'A', b: 'B', measure: 'Ölçüt', last_result: 'Geçen deneme',
@@ -36,7 +36,7 @@ const TR = {
 export type Words = typeof TR;
 const EN: Words = {
   kinds: {
-    month: 'Monthly report', quarter: 'Quarterly review', year: 'Yearly review', audit: 'Account audit', order_path: 'The way to an order',
+    first_month: 'First 30 days', month: 'Monthly report', quarter: 'Quarterly review', year: 'Yearly review', audit: 'Account audit', order_path: 'The way to an order',
     strategy: 'Strategy review', swot: 'Strengths and weaknesses', questions: 'Frequent questions and objections', knowledge: 'Knowledge check', quality: 'Work quality check',
     search_week: 'Weekly look around', rivals: 'Competitor report', market: 'Monthly market note', words: 'Searched words and hashtags', profile: 'Profile check',
   },
@@ -46,7 +46,7 @@ const EN: Words = {
     headings: 'Headings', todo: 'To do', steps: 'Steps', keep: 'Stays', change: 'Changes', channels: 'What each channel is for', budget: 'Budget share',
     strengths: 'Strengths', weaknesses: 'Weaknesses', opportunities: 'Opportunities', threats: 'Threats', findings: 'Findings', checked: 'Work looked at',
     asked: 'Topics from customer questions', mentions: 'Who mentions you', looked: 'Where we looked', rivals: 'Competitors', rules: 'Platform rules', brand: 'Where your name appears',
-    examples: 'Examples', words: 'Searched words', tags: 'Hashtag sets', accounts: 'Accounts', differences: 'Differences between accounts',
+    examples: 'Examples', words: 'Searched words', tags: 'Hashtag sets', accounts: 'Accounts', differences: 'Differences between accounts', kept: 'What we agreed at the start',
   },
   fields: {
     now: 'Today', next: 'Next', because: 'Why', evidence: 'Evidence', variable: 'What changes', a: 'A', b: 'B', measure: 'Measure', last_result: 'Last experiment',

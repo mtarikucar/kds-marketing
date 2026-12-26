@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { me, members, roles } from '@/test/fixtures';
+import { mockFetch, renderAt, type FetchRoutes } from '@/test/render';
+import { legacyModules } from '@/test/modules';
+import { setup } from '@/test/setupPage';
+import { PERMISSIONS } from '@/api/types';
+
+const full = { ...me, memberships: [{ ...me.memberships[0], permissions: [...PERMISSIONS] }] };
+const routes = (extra: FetchRoutes = {}): FetchRoutes => ({
+  'GET /api/auth/me': full,
+  'GET /api/workspace/modules': legacyModules,
+  'GET /api/workspace/setup': setup,
+  'PATCH /api/workspace/setup': setup,
+  'GET /api/team': members,
+  'GET /api/roles': roles,
+  'GET /api/auth/two-step': { on: false, recovery_left: 0 },
+  ...extra,
+});
+
+describe('the setup page', () => {
+  it('says what is late, sends the welcome form and keeps what was said on the call', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(routes({ 'PATCH /api/workspace/setup': { ...setup, link: '/tanisma/abc' } }));
+    renderAt('/setup');
+    expect(await screen.findByText(/günü geçti/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Formu gönder' }));
+    expect(await screen.findByLabelText('Form bağlantısı')).toHaveValue(`${window.location.origin}/tanisma/abc`);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Görüşmeyi yaz' }));
+    await user.type(screen.getByLabelText(/Neler konuşuldu/), 'Haftada üç paylaşım');
+    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(calls.some((c) => (c.body as { call?: { notes: string } } | undefined)?.call?.notes === 'Haftada üç paylaşım')).toBe(true));
+  });
+
+  it('writes whose an account is with what was ticked before, and closes only the unused connections', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(routes({ 'DELETE /api/api-keys/key-1': null, 'DELETE /api/api-keys/key-2': null }));
+    renderAt('/setup?tab=access');
+    await user.click(await screen.findByRole('checkbox', { name: 'İki yöneticisi var' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ account: { capability_id: 'cap-1', two_admins: true, two_step: false, owner: null } }));
+    expect(screen.getByText(/Tek yönetici var/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Kullanılmayan 2 bağlantıyı kapat' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kullanılmayan 2 bağlantıyı kapat' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/api-keys/key-1', '/api/api-keys/key-2']));
+  });
+
+  it('turns the second step on with the app’s code and shows the recovery codes once', async () => {
+    const user = userEvent.setup();
+    mockFetch(routes({
+      'POST /api/auth/two-step': { secret: 'ABCDEFGH', uri: 'otpauth://totp/Jeeta?secret=ABCDEFGH' },
+      'POST /api/auth/two-step/confirm': { recovery_codes: ['aaaa-bbbb', 'cccc-dddd'] },
+    }));
+    renderAt('/setup?tab=access');
+    await user.click(await screen.findByRole('button', { name: 'Aç' }));
+    await user.type(await screen.findByRole('textbox', { name: /kod/i }), '123456');
+    await user.click(screen.getByRole('button', { name: 'Onayla' }));
+    expect(await screen.findByText('aaaa-bbbb')).toBeInTheDocument();
+  });
+
+  it('erases a person only after being asked again', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(routes({ 'POST /api/workspace/requests/req-1/close': { ...setup, requests: [] } }));
+    renderAt('/setup?tab=data');
+    await user.click(await screen.findByRole('button', { name: 'Kişiyi sil ve kapat' }));
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kişiyi sil ve kapat' }));
+    expect(await screen.findByText('Bekleyen istek yok')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ erase: true });
+  });
+
+  it('shows someone who cannot run the business nothing to change', async () => {
+    mockFetch(routes({ 'GET /api/auth/me': { ...full, memberships: [{ ...full.memberships[0], permissions: ['workspace.read'] }] } }));
+    renderAt('/setup');
+    await screen.findByText('Tanışma formu dolsun');
+    expect(screen.queryByRole('button', { name: 'Formu gönder' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Devir' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Kişisel veri/ })).toBeNull();
+  });
+});

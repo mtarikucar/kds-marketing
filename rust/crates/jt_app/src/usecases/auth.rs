@@ -118,6 +118,9 @@ impl fmt::Debug for RegisterInput {
 pub struct LoginInput {
     pub email: String,
     pub password: String,
+    /// The code of the second step, for a person who turned it on (`usecases::two_step`).
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 impl fmt::Debug for LoginInput {
@@ -318,6 +321,9 @@ pub async fn register(deps: &Deps, input: RegisterInput) -> Result<SessionOut, A
 /// An unknown email, a wrong password and a malformed email are all `UNAUTHENTICATED` with the
 /// same message, and an unknown email still costs one password hash, so neither the answer nor
 /// (roughly) its timing tells whether the email is registered.
+///
+/// A person who signs in in two steps gives a code too; its refusals are
+/// `usecases::two_step`'s (`FORBIDDEN`, `details.reason` starting with `two_step_`).
 pub async fn login(deps: &Deps, input: LoginInput) -> Result<SessionOut, AppError> {
     let Ok(email) = Email::parse(&input.email) else {
         return Err(invalid_credentials());
@@ -341,6 +347,8 @@ pub async fn login(deps: &Deps, input: LoginInput) -> Result<SessionOut, AppErro
     }
 
     let now = deps.clock.now();
+    // Known only to whoever gave the right password.
+    super::two_step::check(deps, user.id, input.code.as_deref(), now).await?;
     let mut repos = deps.uow.user().await?;
     if repos
         .email_verifications()
@@ -1199,6 +1207,7 @@ mod tests {
         let login = LoginInput {
             email: "a@example.com".into(),
             password: "hunter2hunter2".into(),
+            code: None,
         };
         let reset = ResetPasswordInput {
             token: "secret-token".into(),

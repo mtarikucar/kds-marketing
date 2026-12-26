@@ -1,3 +1,4 @@
+import { setup } from '@/test/setupPage';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, screen } from '@testing-library/react';
 import tr from '@/i18n/tr.json';
@@ -39,6 +40,7 @@ const CONTENT: Record<string, unknown> = {
   'GET /api/budget/items': [],
   'GET /api/team': [],
   'GET /api/roles': [],
+  'GET /api/workspace/setup': setup,
   'GET /api/capabilities': [],
   'GET /api/agents': [],
   'GET /api/api-keys': [],
@@ -106,6 +108,7 @@ describe('the tours of the panel’s pages', () => {
       ['/calls', 'GET /api/calls'],
       ['/budget', 'GET /api/budget/items'],
       ['/users', 'GET /api/team'],
+      ['/setup', 'GET /api/workspace/setup'],
       ['/capabilities', 'GET /api/capabilities'],
       ['/agents', 'GET /api/agents'],
       ['/team/distribution', 'GET /api/distribution'],

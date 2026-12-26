@@ -62,6 +62,7 @@ fn login(email: &str, password: &str) -> LoginInput {
     LoginInput {
         email: email.into(),
         password: password.into(),
+        code: None,
     }
 }
 
@@ -1057,5 +1058,150 @@ mod email_verification {
             .unwrap();
         wait_for(&mail, 1).await;
         assert_eq!(sent(&mail)[0].subject, "Verify your Jeeta email address");
+    }
+}
+
+mod two_step {
+    //! A person's own second step at sign-in (`usecases::two_step`).
+    use super::*;
+    use hmac::{Hmac, KeyInit, Mac};
+    use jt_app::usecases::auth::Principal;
+    use jt_app::usecases::two_step::{self, CodeInput};
+
+    const EMAIL: &str = "owner@example.com";
+
+    fn base32(s: &str) -> Vec<u8> {
+        let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0);
+        for c in s.bytes() {
+            let v = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+                .iter()
+                .position(|b| *b == c)
+                .unwrap();
+            acc = (acc << 5) | u32::try_from(v).unwrap();
+            bits += 5;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(u8::try_from(acc >> bits & 255).unwrap());
+                acc &= (1 << bits) - 1;
+            }
+        }
+        out
+    }
+
+    /// What an authenticator app shows at `at` (RFC 6238, worked out apart from the code).
+    fn app(secret: &str, at: OffsetDateTime) -> String {
+        let mut m = Hmac::<sha1::Sha1>::new_from_slice(&base32(secret)).unwrap();
+        m.update(&(at.unix_timestamp() / 30).to_be_bytes());
+        let h = m.finalize().into_bytes();
+        let n = usize::from(h[19] & 15);
+        let word = u32::from_be_bytes([h[n] & 127, h[n + 1], h[n + 2], h[n + 3]]);
+        format!("{:06}", word % 1_000_000)
+    }
+
+    fn reason(e: &AppError) -> &str {
+        e.details["reason"].as_str().unwrap_or_default()
+    }
+
+    fn code(code: &str) -> CodeInput {
+        CodeInput { code: code.into() }
+    }
+
+    /// Signs in at `now` with the right password and `code`.
+    async fn enter(w: &World, now: OffsetDateTime, code: Option<&str>) -> Result<(), AppError> {
+        auth::login(
+            &w.at(now),
+            LoginInput {
+                code: code.map(Into::into),
+                ..login(EMAIL, PASSWORD)
+            },
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// A registered owner with it turned on: their app's secret and the recovery codes.
+    async fn on() -> (World, Principal, String, Vec<String>) {
+        let tokens: Vec<String> = ["Ab1-", "s1", "secret"]
+            .map(String::from)
+            .into_iter()
+            .chain((0..60).map(|n| format!("t{n}")))
+            .collect();
+        let w = World::new(&tokens.iter().map(String::as_str).collect::<Vec<_>>());
+        let out = auth::register(&w.deps, input(EMAIL, "Acme")).await.unwrap();
+        let me = auth::resolve_session(&w.deps, &out.token).await.unwrap();
+        let made = two_step::start(&w.deps, &me).await.unwrap();
+        assert!(made.uri.starts_with("otpauth://totp/"), "{}", made.uri);
+        assert!(!two_step::state(&w.deps, &me).await.unwrap().on);
+        // A secret nobody confirmed asks for nothing.
+        enter(&w, T0, None).await.unwrap();
+        let e = err(two_step::confirm(&w.deps, &me, code("12 34"), T0)
+            .await
+            .map(|_| ()));
+        assert_eq!(e.details["field"], "code");
+        let codes = two_step::confirm(&w.deps, &me, code(&app(&made.secret, T0)), T0)
+            .await
+            .unwrap()
+            .recovery_codes;
+        (w, me, made.secret, codes)
+    }
+
+    #[tokio::test]
+    async fn signing_in_asks_for_the_apps_code_and_takes_each_once() {
+        let (w, me, secret, _) = on().await;
+        assert!(two_step::state(&w.deps, &me).await.unwrap().on);
+        assert_eq!(reason(&err(enter(&w, T0, None).await)), "two_step_required");
+        // The password is asked first: a wrong one does not tell that there is a second step.
+        let e = err(auth::login(&w.deps, login(EMAIL, "something else")).await);
+        assert_eq!(reason(&e), "");
+
+        let later = T0 + Duration::minutes(5);
+        let now = app(&secret, later);
+        // The one that turned it on is spent, and so is one that signed somebody in.
+        assert_eq!(
+            reason(&err(enter(&w, T0, Some(&app(&secret, T0))).await)),
+            "two_step_wrong"
+        );
+        let shown = format!("{} {}", &now[..3], &now[3..]);
+        enter(&w, later, Some(&shown)).await.unwrap();
+        assert_eq!(
+            reason(&err(enter(&w, later, Some(&now)).await)),
+            "two_step_wrong"
+        );
+        // A clock half a minute behind is let in, one five minutes behind is not.
+        let next = later + Duration::minutes(5);
+        assert!(enter(&w, next, Some(&now)).await.is_err());
+        let behind = app(&secret, next - Duration::seconds(30));
+        enter(&w, next, Some(&behind)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn guessing_locks_it_for_a_while_and_a_lost_phone_has_recovery_codes() {
+        let (w, me, secret, codes) = on().await;
+        let at = T0 + Duration::minutes(5);
+        let mut last = String::new();
+        for _ in 0..10 {
+            last = reason(&err(enter(&w, at, Some("0000")).await)).to_owned();
+            if last == "two_step_locked" {
+                break;
+            }
+        }
+        assert_eq!(last, "two_step_locked");
+        // Even the right code, until the wait is over.
+        let e = err(enter(&w, at, Some(&app(&secret, at))).await);
+        assert_eq!(reason(&e), "two_step_locked");
+        let open = at + Duration::hours(1);
+        enter(&w, open, Some(&codes[0].to_uppercase()))
+            .await
+            .unwrap();
+        assert!(enter(&w, open, Some(&codes[0])).await.is_err(), "spent");
+        let left = two_step::state(&w.deps, &me).await.unwrap().recovery_left;
+        assert_eq!(left, codes.len() - 1);
+
+        let e = err(two_step::off(&w.deps, &me, code("999"), open).await);
+        assert_eq!(e.details["field"], "code");
+        two_step::off(&w.deps, &me, code(&codes[1]), open)
+            .await
+            .unwrap();
+        enter(&w, open, None).await.unwrap();
     }
 }

@@ -71,7 +71,8 @@ async fn studio_schema_exact_table_delta() {
     // ad-sharing decisions (0082_ad_sharing) and the call queues' two (0083_call_queues) and the calls
     // that came in (0084_call_inbound) and the stored call recordings (0085_call_recordings) and the
     // community records (0088_community) and the past-results module's three
-    // (0090_results_reviews) and the site counts and the cards' checks (0091_agency_numbers) and the ideas' board (0092_board), less the
+    // (0090_results_reviews) and the site counts and the cards' checks (0091_agency_numbers) and the ideas' board (0092_board) and the two-step
+    // sign-ins and the businesses' setups (0093_business_setup), less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -121,6 +122,7 @@ async fn studio_schema_exact_table_delta() {
             + 3
             + 2
             + 1
+            + 2
             - 3
     );
 }

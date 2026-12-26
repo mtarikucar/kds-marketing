@@ -23,6 +23,7 @@ pub async fn activate_workspace(deps: &Deps, ws: WorkspaceId) {
         LoginInput {
             email: OPERATOR_EMAIL.into(),
             password: OPERATOR_PASSWORD.into(),
+            code: None,
         },
     )
     .await

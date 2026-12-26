@@ -25,7 +25,7 @@ use crate::ports::{ApiKeyStatus, CapabilityFilter, TenantRepos};
 use crate::usecases::knowledge::checks;
 use crate::usecases::studio::posts as post_rules;
 use crate::usecases::work::{self, WorkKind};
-use crate::usecases::{Deps, budget, modules, seats, wake};
+use crate::usecases::{Deps, budget, modules, seats, setup, wake};
 
 /// A post's first numbers come a day after it; this much later they are late.
 const MEASURED_BY: Duration = Duration::hours(26);
@@ -91,14 +91,35 @@ pub(crate) async fn look(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resu
     let waiting = waiting(d, ws, now).await?;
     let mut r = d.uow.tenant(ws).await?;
     let mut found = Vec::new();
+    // A connection that stopped concerns every module: messages wait behind it as posts do.
+    let capabilities = r.capabilities().list(CapabilityFilter::default()).await?;
     let registry = r.workspace().module_registry().await?;
-    if modules::installed_in(registry.as_ref(), modules::SOCIAL)? {
+    let social = modules::installed_in(registry.as_ref(), modules::SOCIAL)?;
+    for (key, c) in setup::broken(&capabilities) {
+        // An account that posts has its own email (`social::alerts`): this one only shows it.
+        let told = social && !supported_formats(&c.kind_key).is_empty();
+        found.push(Finding {
+            key,
+            kind: "account_reconnect",
+            data: json!({ "account": account_name(c), "told": told }),
+            holds: true,
+        });
+    }
+    if social {
         numbers_and_jumps(d, r.as_mut(), now, &mut found).await?;
     }
     old_work(r.as_mut(), &waiting, now, &mut found).await?;
     absent_agents(r.as_mut(), now, &mut found).await?;
     past_cards(r.as_mut(), now, &mut found).await?;
     waiting_expenses(r.as_mut(), &mut found).await?;
+    for (kind, data) in setup::findings(d, r.as_mut(), ws, now).await? {
+        found.push(Finding {
+            key: kind.into(),
+            kind,
+            data,
+            holds: true,
+        });
+    }
 
     let before = r.results().notices(now - STANDS).await?;
     let mut new = 0;
@@ -192,12 +213,7 @@ async fn numbers_and_jumps(
     for c in &accounts {
         let name = account_name(c);
         if c.connector_public["reconnect_required"] == true {
-            found.push(Finding {
-                key: format!("reconnect:{}", c.id),
-                kind: "account_reconnect",
-                data: json!({ "account": name }),
-                holds: true,
-            });
+            // Said by the look at the connections.
             continue;
         }
         readable.insert(c.id);

@@ -535,6 +535,15 @@ pub(crate) fn platform_name(kind: &str) -> &'static str {
         "youtube" => "YouTube",
         "pinterest" => "Pinterest",
         "google_business" => "Google",
+        "instagram_dm" => "Instagram mesajları",
+        "messenger" => "Messenger",
+        "whatsapp_cloud" => "WhatsApp",
+        "tiktok_dm" => "TikTok mesajları",
+        "meta_ads" => "Meta reklam",
+        "tiktok_ads" => "TikTok reklam",
+        "google_ads" => "Google reklam",
+        "telegram" => "Telegram",
+        "mailbox" => "E-posta",
         _ => "Hesap",
     }
 }

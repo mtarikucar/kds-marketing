@@ -5215,3 +5215,89 @@ pub async fn message_pages_read_both_ways(uow: Arc<dyn UnitOfWork>) {
             .is_empty()
     );
 }
+
+/// How a workspace was started is kept whole and apart from its neighbours', a person's second
+/// step is theirs alone, and the people nobody dealt with for long are found.
+pub async fn setup_two_step_and_idle_people(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::ports::setup::{DataRequest, RequestKind, SetupState, TwoStepRow};
+    let f = Fixture::new(uow.clone()).await;
+    let other = Fixture::new(uow.clone()).await;
+    let quiet = f.insert_person("Quiet").await;
+    let dealing = f.insert_person("Dealing").await;
+    let written = SetupState {
+        started_on: Some(FIXED_NOW.date()),
+        link: Some(uuid::Uuid::from_u128(7)),
+        link_by: Some(f.user),
+        keep_months: Some(6),
+        requests: vec![DataRequest {
+            id: uuid::Uuid::from_u128(8),
+            kind: RequestKind::Delete,
+            person_id: Some(quiet.id),
+            note: "wrote on Instagram".into(),
+            at: FIXED_NOW,
+            due: FIXED_NOW + Duration::days(30),
+            closed_at: None,
+            closed_by: None,
+        }],
+        ..SetupState::default()
+    };
+    let later = FIXED_NOW + Duration::days(1);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(t.workspace().setup().await.unwrap(), SetupState::default());
+    for months in [3, 6] {
+        let s = SetupState {
+            keep_months: Some(months),
+            ..written.clone()
+        };
+        t.workspace().save_setup(&s).await.unwrap();
+    }
+    let journey = Journey {
+        opened_at: later,
+        updated_at: later,
+        ..f.journey(dealing.id)
+    };
+    f.insert_journey(t.as_mut(), &journey).await.unwrap();
+    t.commit().await.unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(t.workspace().setup().await.unwrap(), written);
+    let idle = t.workspace().idle_people(FIXED_NOW, 50).await.unwrap();
+    assert!(idle.is_empty(), "came in that day");
+    let idle = t.workspace().idle_people(later, 50).await.unwrap();
+    assert_eq!(idle, [quiet.id]);
+    drop(t);
+    let mut t = uow.tenant(other.ws).await.unwrap();
+    assert_eq!(t.workspace().setup().await.unwrap(), SetupState::default());
+    assert!(
+        t.workspace()
+            .idle_people(later, 50)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    drop(t);
+
+    let row = TwoStepRow {
+        user_id: f.user,
+        secret: vec![1, 2, 3],
+        confirmed_at: Some(FIXED_NOW),
+        recovery: vec!["a".into(), "b".into()],
+        last_step: 59_000_000,
+        failed: 2,
+        locked_until: Some(later),
+    };
+    let mut u = uow.user().await.unwrap();
+    u.users()
+        .save_two_step(&TwoStepRow {
+            confirmed_at: None,
+            ..row.clone()
+        })
+        .await
+        .unwrap();
+    u.users().save_two_step(&row).await.unwrap();
+    u.commit().await.unwrap();
+    let mut u = uow.user().await.unwrap();
+    assert_eq!(u.users().two_step(f.user).await.unwrap(), Some(row));
+    assert_eq!(u.users().two_step(other.user).await.unwrap(), None);
+    u.users().delete_two_step(f.user).await.unwrap();
+    assert_eq!(u.users().two_step(f.user).await.unwrap(), None);
+}

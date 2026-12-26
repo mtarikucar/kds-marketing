@@ -256,6 +256,7 @@ async fn page_and_linked_instagram_keep_trusted_oauth_scope_evidence() {
         auth::LoginInput {
             email: "owner@acme.example".into(),
             password: "correct horse battery".into(),
+            code: None,
         },
     )
     .await

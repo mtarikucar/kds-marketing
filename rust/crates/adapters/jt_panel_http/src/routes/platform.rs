@@ -48,6 +48,7 @@ pub async fn login(
     let input = LoginInput {
         email: body.email,
         password: body.password,
+        code: None,
     };
     let session = platform::login(&state.deps, input).await?;
     let cookie = platform_cookie(&session.token, state.cookie_secure)?;

@@ -888,6 +888,7 @@ async fn remove_marks_removed_revokes_sessions_in_this_workspace_and_ledgers_it(
         LoginInput {
             email: "bob@example.com".into(),
             password: PASSWORD.into(),
+            code: None,
         },
     )
     .await

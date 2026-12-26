@@ -191,7 +191,7 @@ it('orders core, installed modules including inbox, then management without remo
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
     '/', '/knowledge', '/?add=module', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls',
-    '/budget', '/users', '/capabilities', '/agents',
+    '/budget', '/users', '/setup', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();
   expect(within(nav).queryByText('Günlük')).not.toBeInTheDocument();

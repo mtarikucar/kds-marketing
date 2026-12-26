@@ -25,7 +25,9 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 258] = [
+const POST_M4_ADDED: [(&str, &str); 260] = [
+    ("workspace.setup", "jeeta_workspace_setup"),
+    ("workspace.request_open", "jeeta_workspace_request_open"),
     ("modules.list", "jeeta_modules_list"),
     ("modules.guide", "jeeta_modules_guide"),
     ("modules.install", "jeeta_modules_install"),
@@ -408,7 +410,7 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 105] = [
+const POST_M4_PANEL_ONLY: [&str; 116] = [
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
     "connector.sign_ins",
     // A person's choice to open a module without its first steps.
@@ -492,6 +494,19 @@ const POST_M4_PANEL_ONLY: [&str; 105] = [
     "plan.post",
     "plan.approve",
     "plan.change",
+    // A second step at sign-in is the person's own; how a business is started, kept in order and
+    // handed over is its managers', and the welcome form is for whoever holds its link.
+    "auth.two_step",
+    "auth.two_step_start",
+    "auth.two_step_confirm",
+    "auth.two_step_off",
+    "workspace.setup_save",
+    "workspace.request_close",
+    "workspace.forget_idle",
+    "workspace.handover",
+    "workspace.handover_file",
+    "workspace.intake",
+    "workspace.intake_send",
     "budget.stop",
     "ads.campaign_open",
     "ads.campaign_update",

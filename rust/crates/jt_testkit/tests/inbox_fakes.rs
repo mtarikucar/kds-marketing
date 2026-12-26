@@ -216,3 +216,9 @@ async fn message_pages_read_both_ways() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::inbox_contract::message_pages_read_both_ways(uow).await;
 }
+
+#[tokio::test]
+async fn setup_two_step_and_idle_people() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::setup_two_step_and_idle_people(uow).await;
+}

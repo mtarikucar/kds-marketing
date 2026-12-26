@@ -15,6 +15,7 @@ fn input(password: &str) -> LoginInput {
     LoginInput {
         email: "operator@example.test".into(),
         password: password.into(),
+        code: None,
     }
 }
 fn world(uow: Arc<dyn UnitOfWork>) -> Deps {
@@ -78,6 +79,7 @@ pub async fn operator_reset_revokes_all_sessions(uow: Arc<dyn UnitOfWork>) {
         LoginInput {
             email: "second@example.test".into(),
             password: OLD.into(),
+            code: None,
         },
     )
     .await

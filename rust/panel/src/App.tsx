@@ -2,6 +2,7 @@ import { LegacyRedirect, PostsRedirect } from '@/layout/LegacyRedirect';
 import { IdeasScreen, ResultsScreen } from '@/pages/modules/WorkScreens';
 import { RepliesPage } from '@/pages/RepliesPage';
 import { UsersPage } from '@/pages/UsersPage';
+import { SetupPage } from '@/pages/setup/SetupPage';
 import { ModulePosts, PostsPage } from '@/pages/PostsPage';
 import { AdsPage } from '@/pages/ads/AdsPage';
 import { BillingPage } from '@/pages/BillingPage';
@@ -13,6 +14,7 @@ import { PublicLayout } from '@/layout/PublicLayout';
 import { Shell } from '@/layout/Shell';
 import { PlanPage } from '@/pages/PlanPage';
 import { ReportPage } from '@/pages/ReportPage';
+import { IntakePage } from '@/pages/IntakePage';
 import { ShootPage } from '@/pages/ShootPage';
 import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
 import { AgentsPage } from '@/pages/AgentsPage';
@@ -91,6 +93,8 @@ export const routes: RouteObject[] = [
       { path: '/plan/:token', element: <PlanPage /> },
       // A report, for whoever holds its link: no account, no shell.
       { path: '/rapor/:token', element: <ReportPage /> },
+      // What a new business tells about itself, for whoever holds the form's link.
+      { path: '/tanisma/:token', element: <IntakePage /> },
       {
         path: '/platform',
         element: <PlatformShell />,
@@ -153,6 +157,7 @@ export const routes: RouteObject[] = [
           { path: 'agents', element: <AgentsPage /> },
           { path: 'ledger', element: <LegacyRedirect to="/" /> },
           { path: 'users', element: <UsersPage /> },
+          { path: 'setup', element: <SetupPage /> },
           // Paylaşımlar (design 2026-11-19 §2): one page for the posts, the contents they are made
           // of and the library. It opens with any of the three modules (the library comes with
           // content, social and ads); the old pages' addresses land on it with their query mapped.

@@ -49,6 +49,8 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_agent_whoami",
     "jeeta_agent_seat",
     "jeeta_workspace_info",
+    "jeeta_workspace_setup",
+    "jeeta_workspace_request_open",
     "jeeta_work_pending",
     "jeeta_work_checkin",
     "jeeta_work_set_checkin_interval",
