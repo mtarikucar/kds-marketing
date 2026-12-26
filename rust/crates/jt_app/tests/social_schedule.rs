@@ -2362,6 +2362,9 @@ async fn the_plan_is_shown_and_answered_by_its_link_alone() {
     let (w, _) = social_world().await;
     seat_owner(&w);
     w.approval(true).await;
+    // The world's own ready post would be on the plan too.
+    let own = w.f.slot.id;
+    w.uow.edit(|s| s.studio.slots.retain(|x| x.id != own));
     let (m, other) = (material(&w, true).await, material(&w, true).await);
     let p = finished(
         &w,
