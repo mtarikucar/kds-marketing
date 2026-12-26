@@ -136,7 +136,8 @@ const PATHS: &[Path] = &[
             step("compose", |f| f.posts_planned > 0 || f.posts_published > 0),
             step("day", |f| f.posts_published > 0),
         ],
-        in_use: |f| enough(f.posts_planned),
+        // An agent's plan counts as well: the calendar has something to show, so it opens on it.
+        in_use: |f| enough(f.posts_planned) || (f.account > 0 && enough(f.ideas)),
     },
 ];
 
@@ -297,6 +298,19 @@ mod tests {
             assert_eq!(g.next, Some(p.steps[0].key), "{}", p.module);
             assert!(walk(p, &GuideFacts::default(), true, true).next.is_none());
         }
+    }
+
+    #[test]
+    fn the_calendar_opens_on_an_agents_plan() {
+        let mut f = GuideFacts {
+            account: 1,
+            ideas: GuideFacts::ENOUGH,
+            ..Default::default()
+        };
+        assert_eq!(walk(path(SOCIAL), &f, false, true).next, None);
+        // Without an account nothing can go out: that is still the first thing asked.
+        f.account = 0;
+        assert_eq!(walk(path(SOCIAL), &f, false, true).next, Some(CONNECT));
     }
 
     #[test]

@@ -15,6 +15,7 @@ import { useModules } from '@/lib/modules';
 import { can } from '@/lib/roles';
 import { useAgentWakes, useNow } from '@/lib/wake';
 import { AgentRow } from './agents/AgentRow';
+import { RunWithClaude } from './agents/RunWithClaude';
 import { useAgentCopy } from './agents/copy';
 import { ConnectAgentDialog, KEYS_KEY } from './agents/keys';
 import { agentsOf, groupCounts, type Agent, type Group } from './agents/model';
@@ -133,7 +134,17 @@ export function AgentsPage() {
     </details>
   );
 
-  const list = agents.length === 0 ? (
+  // No agent has come for work yet: how to set one up stands first, until one checks in.
+  const connector = agents.some((a) => a.group !== 'revoked' && a.key?.oauth);
+  const comes = agents.some((a) => a.group !== 'revoked' && a.wake?.next_expected_at);
+  const setUp = canKeys && !active && wakes.isSuccess && !comes ? <RunWithClaude connected={connector} /> : null;
+
+  const list = agents.length === 0 && setUp ? (
+    <Button variant="ghost" size="sm" data-tour="agents-connect" onClick={() => setConnect(true)}>
+      <Plus className="h-4 w-4" aria-hidden="true" />
+      {copy('runOther')}
+    </Button>
+  ) : agents.length === 0 ? (
     <EmptyState title={copy('empty')} description={canKeys ? copy('emptyBody') : copy('emptyBodyReadOnly')} action={connect} />
   ) : (
     <section data-tour="agents-list" aria-label={copy('listLabel')} className="min-w-0 space-y-3">
@@ -157,7 +168,7 @@ export function AgentsPage() {
       <TourHere tour="agents" {...pageShown(connections, ...(canKeys ? [keys] : []))} />
       <PageHeader title={copy('title')} description={copy('description')} actions={agents.length > 0 ? connect : null} />
       <QueryState query={connections}>
-        {canKeys ? <QueryState query={keys}>{list}</QueryState> : list}
+        {canKeys ? <QueryState query={keys}><div className="space-y-6">{setUp}{list}</div></QueryState> : list}
       </QueryState>
       {canKeys && connecting && <ConnectAgentDialog key={workspace} open onOpenChange={setConnect} />}
       <ConfirmDialog

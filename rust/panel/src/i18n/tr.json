@@ -5528,7 +5528,9 @@
       "newIdea": "Yeni fikir"
     },
     "agent": {
-      "ran": "Ajan {{ago}} çalıştı."
+      "ran": "Ajan {{ago}} çalıştı.",
+      "none": "Paylaşımları hazırlayacak kimse yok.",
+      "setUp": "Claude hesabını bağla"
     },
     "brake": {
       "line": "Tüm paylaşımlar durduruldu.",

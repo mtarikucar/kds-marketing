@@ -102,6 +102,30 @@ describe('an empty workspace’s home', () => {
     expect(await screen.findByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).toBeInTheDocument();
   });
 
+  it('sets social media up whole: every module of it, then what only the business can give', async () => {
+    const parts = ['materials', 'ideas', 'content', 'social', 'results'];
+    const all = (installed: boolean): ModulesOut => ({ ...coreModules, modules: [
+      ...coreModules.modules.filter((m) => !parts.includes(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })),
+      ...parts.map((id) => ({ ...inbox, installed, blueprint: { ...inbox.blueprint, id, name: id } })),
+    ] });
+    const step = (module: string, keys: string[], done: number) => ({ module, closed: false, yours: true, steps: keys.map((key, i) => ({ key, done: i < done })), next: keys[done] ?? null });
+    const answers = at({ modules: [] }, {
+      'GET /api/workspace/modules': all(false),
+      'GET /api/agents/wakes': { agents: [], needs: {} },
+      ...Object.fromEntries(parts.map((id) => [`PUT /api/workspace/modules/${id}`, all(true)])),
+    });
+    const calls = mockFetch(answers);
+    renderAt('/');
+    const choice = await screen.findByRole('button', { name: 'Sosyal medyamı yürüt' });
+    answers['GET /api/workspace/modules'] = all(true);
+    answers['GET /api/workspace/guide'] = { modules: [step('strategy', ['about', 'products'], 2), step('materials', ['upload', 'permit'], 1), step('social', ['connect', 'compose', 'day'], 0)] };
+    await userEvent.click(choice);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sosyal medyanı işe başlat' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path.split('/').at(-1))).toEqual(parts);
+    expect(screen.getByRole('link', { name: 'Fotoğraflarını yükle' })).toHaveAttribute('href', '/materials');
+    expect(screen.getByRole('link', { name: 'Claude hesabını çalıştır' })).toHaveAttribute('href', '/agents');
+  });
+
   it('is the map for whoever may not add one', async () => {
     const worker = { ...activeMe, memberships: activeMe.memberships.map((m) => ({ ...m, permissions: m.permissions.filter((p) => p !== 'capabilities.manage') })) };
     const calls = mockFetch(at({ modules: [] }, { 'GET /api/auth/me': worker, 'GET /api/workspace/modules': empty }));

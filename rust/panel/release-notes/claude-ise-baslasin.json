@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Sosyal medyanı baştan sona Claude hesabına yürüt",
+    "body": "Yeni bir çalışma alanında \"Sosyal medyamı yürüt\" seçeneği gereken bütün modülleri ekler ve senden istenen dört şeyi sırayla gösterir: işini anlat, fotoğraf yükle, hesabını bağla, Claude hesabını çalıştır. Ajanlar sayfası Claude'un nasıl bağlanacağını ve saatlik görevin metnini hazır verir; Jeeta'ya yeni bir iş geldiğinde o metni değiştirmen gerekmez."
+  },
+  "en": {
+    "title": "Let your Claude account run your social media",
+    "body": "In a new workspace, \"Run my social media\" adds every module it needs and shows the four things asked of you in order: describe your business, upload photos, connect your account, put your Claude account to work. The Agents page now shows how to connect Claude and gives the text of its hourly task; when Jeeta gains a new kind of work, that text does not need changing."
+  }
+}

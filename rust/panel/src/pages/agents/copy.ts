@@ -117,6 +117,13 @@ const tr = {
   connectorApprovedSomeone: '{when} onaylandı.',
   connectorAddress: 'Adresi: {url}',
   connectorRevokeBody: '{name} bağlayıcısının erişimi kesilecek; yeniden bağlanmak için yeniden onay gerekir. Bu geri alınamaz.',
+  runTitle: 'Claude hesabın burada çalışsın',
+  runConnect: 'Jeeta’yı Claude’a ekle ve onayla',
+  runOpenConnectors: 'Claude’da ekle',
+  runTask: 'Her saat gelen bir görev aç, bu metni yapıştır',
+  runOpenTasks: 'Görev aç',
+  runOther: 'Başka bir ajan bağla',
+  jobText: 'Görev metni',
   close: 'Kapat',
 };
 
@@ -227,6 +234,13 @@ const en: typeof tr = {
   connectorApprovedSomeone: 'Approved {when}.',
   connectorAddress: 'Address: {url}',
   connectorRevokeBody: 'The {name} connector loses its access; reconnecting needs a new approval. This cannot be undone.',
+  runTitle: 'Put your Claude account to work here',
+  runConnect: 'Add Jeeta to Claude and approve it',
+  runOpenConnectors: 'Add in Claude',
+  runTask: 'Create an hourly task and paste this text',
+  runOpenTasks: 'Create the task',
+  runOther: 'Connect another kind of agent',
+  jobText: 'Task text',
   close: 'Close',
 };
 

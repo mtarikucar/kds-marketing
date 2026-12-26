@@ -8,6 +8,8 @@ import { formatDateTime, formatNumber, formatRelative, formatWhen } from '@/lib/
 import { capitalise } from '@/lib/wake';
 import { useHomeCopy } from '../home/copy';
 import { useAgentCopy, type AgentCopyKey } from './copy';
+import { CopyField } from '@/components/CopyField';
+import { JOB_TEXT } from './RunWithClaude';
 import { ConnectAgent } from './keys';
 import type { Agent } from './model';
 import { RunNowButton, WakeForm, WakeLine } from './wake';
@@ -119,6 +121,12 @@ function Details({ agent, ledger, onRevoke }: { agent: Agent; ledger: LedgerEntr
             <p className="text-muted-foreground"><span className="font-mono text-caption">{key.prefix}…</span> · {copy('keyIssued', { when: formatDateTime(key.created_at, lang) })}</p>
           </Group>
         ) : null}
+        {agent.group !== 'revoked' && (
+          <details>
+            <summary className="cursor-pointer text-caption text-muted-foreground hover:text-foreground">{copy('jobText')}</summary>
+            <div className="mt-2"><CopyField label={copy('jobText')} value={JOB_TEXT} multiline /></div>
+          </details>
+        )}
         {onRevoke && <Button size="sm" variant="ghost" className="-ms-3 text-danger hover:text-danger" onClick={onRevoke}>{copy('revoke')}</Button>}
       </div>
     </div>

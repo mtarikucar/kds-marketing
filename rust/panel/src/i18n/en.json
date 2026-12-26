@@ -5528,7 +5528,9 @@
       "newIdea": "New idea"
     },
     "agent": {
-      "ran": "The agent ran {{ago}}."
+      "ran": "The agent ran {{ago}}.",
+      "none": "Nobody is here to make the posts.",
+      "setUp": "Connect your Claude account"
     },
     "brake": {
       "line": "All posting is stopped.",
