@@ -29,27 +29,20 @@ use crate::{
     usecases::{
         Deps,
         content::{compose::FilesAddInput, posts::FilesTarget},
-        ledger_entry,
-        mcp_oauth::ct_eq,
+        ledger_entry, page_link,
     },
 };
-use hmac::{Hmac, KeyInit, Mac};
-use jt_ledger::Actor;
 use jt_studio::{
     FileId, IdeaStatus, PostFormat, ShootLink, ShootReason, ShootRequest, ShootStatus,
 };
-use jt_tenancy::{MembershipStatus, WorkspaceId};
+use jt_tenancy::WorkspaceId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::Sha256;
 use time::{Date, OffsetDateTime};
-use uuid::Uuid;
 
 /// The page's address, before its token.
 pub const PAGE_PATH: &str = "/cek/";
 const PURPOSE: &str = "studio.shoot_link";
-/// Bytes of the MAC a token carries.
-const MAC_BYTES: usize = 16;
 /// The most files one request takes through the link: a whole shoot, not a store for anything.
 pub const MAX_FILES_PER_REQUEST: usize = 20;
 
@@ -109,30 +102,9 @@ pub fn gone() -> AppError {
     AppError::not_found("no such shoot link (closed, replaced or mistyped)")
 }
 
-fn mac(d: &Deps, ws: WorkspaceId, nonce: Uuid) -> Result<[u8; MAC_BYTES], AppError> {
-    let key = d.seal.hmac_key(ws, PURPOSE)?;
-    let mut m = Hmac::<Sha256>::new_from_slice(key.as_ref())
-        .map_err(|_| AppError::internal("link key unavailable"))?;
-    m.update(nonce.as_bytes());
-    let mut out = [0; MAC_BYTES];
-    out.copy_from_slice(&m.finalize().into_bytes()[..MAC_BYTES]);
-    Ok(out)
-}
-
-/// The token of `link`: the workspace's id and the link's MAC, each 32 hex digits.
+/// The token of `link`.
 fn token(d: &Deps, ws: WorkspaceId, link: &ShootLink) -> Result<String, AppError> {
-    let mac = Uuid::from_bytes(mac(d, ws, link.nonce)?);
-    Ok(format!("{}{}", ws.0.simple(), mac.simple()))
-}
-
-/// The workspace and the MAC `token` carries; `None` when it has not the shape of one.
-fn read_token(token: &str) -> Option<(WorkspaceId, [u8; MAC_BYTES])> {
-    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let ws = Uuid::try_parse(&token[..32]).ok()?;
-    let mac = Uuid::try_parse(&token[32..]).ok()?;
-    Some((WorkspaceId(ws), *mac.as_bytes()))
+    page_link::token(d, ws, PURPOSE, link.nonce)
 }
 
 fn out(d: &Deps, ctx: &Ctx, link: Option<&ShootLink>) -> Result<ShootLinkOut, AppError> {
@@ -230,31 +202,10 @@ async fn issuer(
     link: &ShootLink,
     now: OffsetDateTime,
 ) -> Result<Option<Ctx>, AppError> {
-    let Some(membership) = r
-        .memberships()
-        .find_by_user(link.by)
-        .await?
-        .filter(|m| m.status == MembershipStatus::Active)
-    else {
-        return Ok(None);
-    };
-    let role = r
-        .roles()
-        .find(membership.role_id)
-        .await?
-        .ok_or_else(|| AppError::internal("membership refers to a missing role"))?;
-    let ctx = Ctx {
-        workspace_id: ws,
-        actor: Actor::Human { user_id: link.by },
-        permissions: role.permissions,
-        role_key: Some(role.key),
-        now,
-        agent_connection_id: None,
-    };
-    let may = ctx
-        .require_any(super::permissions::for_use_case("studio.shoot_link_open"))
-        .and_then(|()| super::control::human_approver(&ctx).map(|_| ()));
-    Ok(may.is_ok().then_some(ctx))
+    Ok(page_link::issuer(r, ws, link.by, now).await?.filter(|ctx| {
+        ctx.require_any(super::permissions::for_use_case("studio.shoot_link_open"))
+            .is_ok()
+    }))
 }
 
 /// Whoever holds `token` acts as: the person who opened its link, once the link is the open one
@@ -265,7 +216,7 @@ async fn holder(
     use_case: &str,
     token: &str,
 ) -> Result<Ctx, AppError> {
-    let (ws, given) = read_token(token).ok_or_else(gone)?;
+    let (ws, given) = page_link::read(token).ok_or_else(gone)?;
     let (ctx, status) = {
         let mut r = d.uow.tenant(ws).await?;
         let link = r
@@ -274,7 +225,7 @@ async fn holder(
             .await?
             .shoot_link
             .ok_or_else(gone)?;
-        if !ct_eq(&mac(d, ws, link.nonce)?, &given) {
+        if !page_link::opens(d, ws, PURPOSE, link.nonce, &given)? {
             return Err(gone());
         }
         let ctx = issuer(r.as_mut(), ws, &link, d.clock.now())
@@ -449,25 +400,4 @@ pub async fn shoot_page_send(
         .await?;
     r.commit().await?;
     shoot_page(d, gate, token).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_link_shaped_token_is_read() {
-        let ws = Uuid::now_v7();
-        let good = format!("{}{}", ws.simple(), Uuid::nil().simple());
-        assert_eq!(read_token(&good), Some((WorkspaceId(ws), [0; MAC_BYTES])));
-        for bad in [
-            "",
-            "abc",
-            &good[1..],
-            &format!("{good}0"),
-            &good.replace('0', "g"),
-        ] {
-            assert_eq!(read_token(bad), None, "{bad}");
-        }
-    }
 }

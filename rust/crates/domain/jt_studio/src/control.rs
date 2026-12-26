@@ -49,6 +49,9 @@ pub struct StudioControl {
     /// The shoot page's open link (`usecases::studio::shoot_page`); `None` while none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot_link: Option<ShootLink>,
+    /// The plan page's open link (`usecases::social::plan_page`); `None` while none is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_link: Option<PlanLink>,
     /// The week whose account was mailed last (`usecases::studio::weekly_report`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_report: Option<WeeklyReportMark>,
@@ -73,6 +76,20 @@ pub struct ShootLink {
     pub by: UserId,
     #[serde(with = "crate::time_compat")]
     pub at: OffsetDateTime,
+}
+/// The link to the page where someone outside Jeeta sees the coming posts, and, when the business
+/// lets them, answers the ones that wait for approval. Its address is made as [`ShootLink`]'s is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanLink {
+    pub nonce: uuid::Uuid,
+    /// The owner or manager who opened it: what is answered through it is answered on their
+    /// behalf, and it ends with their role.
+    pub by: UserId,
+    #[serde(with = "crate::time_compat")]
+    pub at: OffsetDateTime,
+    /// Whoever holds it may approve a waiting post or ask for a change; else they only look.
+    #[serde(default)]
+    pub may_approve: bool,
 }
 /// The spending a person stopped: all of it, or that of single modules (their ids: `inbox`,
 /// `outreach`, `calls`, `social`). Advertising is not listed here: stopping it is the paid

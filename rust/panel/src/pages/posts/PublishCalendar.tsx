@@ -7,6 +7,7 @@ import { stageOf, type PostRow } from '@/api/postsPage';
 import { versionSchedule } from '@/api/social';
 import { Button, cn, SegmentedControl, Skeleton, toast } from '@/components/ui';
 import { IdeaChip, IdeaDialog, ShootList, usePlan, usePlanCopy, type PlannedIdea } from './Plan';
+import { PlanLinkButton } from './PlanLink';
 import { refusalText } from './PickTime';
 import { ChannelBadge, StatusPill } from './PostsTable';
 import { useInvalidatePosts } from './queries';
@@ -142,6 +143,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
           <Button size="sm" variant="outline" onClick={() => setStart(mondayOf(new Date()))}>{copy.today}</Button>
           <Button size="sm" variant="outline" aria-label={copy.next} onClick={() => shift(1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
           <span className="text-sm font-semibold">{range}</span>
+          <span className="ms-auto"><PlanLinkButton /></span>
         </div>
         {month && (
           <div aria-hidden="true" className="mb-1 hidden grid-cols-7 gap-1.5 sm:grid">

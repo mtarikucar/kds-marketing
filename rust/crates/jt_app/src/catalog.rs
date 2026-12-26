@@ -314,6 +314,15 @@ pub static CATALOG: &[UseCase] = &[
     twin("social.accounts_list", Exempt, "jeeta_social_accounts_list", ("GET", "/api/social/accounts"), Read),
     twin("social.account_get", Exempt, "jeeta_social_account_get", ("GET", "/api/social/accounts/{capability_id}"), Read),
     panel_only("social.account_pause", Exempt, ("POST", "/api/social/accounts/{capability_id}/pause"), Write),
+    // The plan page (`usecases::social::plan_page`): a person opens its link; whoever holds the
+    // link sees the coming posts and answers those that wait, with no account and no agent.
+    panel_only("social.plan_link_get", Exempt, ("GET", "/api/social/plan-link"), Read),
+    panel_only("social.plan_link_open", Exempt, ("POST", "/api/social/plan-link"), Write),
+    panel_only("social.plan_link_close", Exempt, ("DELETE", "/api/social/plan-link"), Write),
+    panel_only("plan.page", Exempt, ("GET", "/api/plan/{token}"), Read),
+    panel_only("plan.post", Exempt, ("GET", "/api/plan/{token}/posts/{row_id}"), Read),
+    panel_only("plan.approve", Exempt, ("POST", "/api/plan/{token}/posts/{row_id}/approve"), Write),
+    panel_only("plan.change", Exempt, ("POST", "/api/plan/{token}/posts/{row_id}/change"), Write),
     // A connected account's own posts as its platform published them, read on demand for the
     // brand scan (docs/operations/brand-scan.md); nothing is stored. Agent reads: no panel route.
     // An agent's second look at a scheduled post; a person reads and cancels it in the calendar.

@@ -33,6 +33,7 @@ pub mod oauth_callback;
 pub mod oauth_consent;
 pub mod ops;
 pub mod outreach;
+pub mod plan_page;
 pub mod platform;
 pub mod platform_payments;
 pub mod prospects;
@@ -126,6 +127,13 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/social/accounts"),
     ("GET", "/api/social/accounts/{capability_id}"),
     ("POST", "/api/social/accounts/{capability_id}/pause"),
+    ("GET", "/api/social/plan-link"),
+    ("POST", "/api/social/plan-link"),
+    ("DELETE", "/api/social/plan-link"),
+    ("GET", "/api/plan/{token}"),
+    ("GET", "/api/plan/{token}/posts/{row_id}"),
+    ("POST", "/api/plan/{token}/posts/{row_id}/approve"),
+    ("POST", "/api/plan/{token}/posts/{row_id}/change"),
     ("GET", "/api/ads/campaigns"),
     ("POST", "/api/ads/campaigns"),
     ("GET", "/api/ads/campaigns/{campaign_id}"),
@@ -888,6 +896,43 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/social/accounts/{capability_id}/pause",
             "social.account_pause",
             social::account_pause,
+        ),
+        api_route(
+            "GET",
+            "/social/plan-link",
+            "social.plan_link_get",
+            plan_page::link_get,
+        ),
+        api_route(
+            "POST",
+            "/social/plan-link",
+            "social.plan_link_open",
+            plan_page::link_open,
+        ),
+        api_route(
+            "DELETE",
+            "/social/plan-link",
+            "social.plan_link_close",
+            plan_page::link_close,
+        ),
+        api_route("GET", "/plan/{token}", "plan.page", plan_page::page),
+        api_route(
+            "GET",
+            "/plan/{token}/posts/{row_id}",
+            "plan.post",
+            plan_page::post,
+        ),
+        api_route(
+            "POST",
+            "/plan/{token}/posts/{row_id}/approve",
+            "plan.approve",
+            plan_page::approve,
+        ),
+        api_route(
+            "POST",
+            "/plan/{token}/posts/{row_id}/change",
+            "plan.change",
+            plan_page::change,
         ),
         api_route(
             "GET",
@@ -2870,14 +2915,17 @@ mod tests {
                 .unwrap();
             let response = app.clone().oneshot(req).await.unwrap();
             let status = response.status();
-            // The shoot page's handler answers any token but an open link's as one not found: it
-            // was reached when the answer is its own.
-            if path.starts_with("/api/shoot/") && status == StatusCode::NOT_FOUND {
+            // A link's page answers any token but an open link's as one not found: its handler was
+            // reached when the answer is its own.
+            let page = [("/api/shoot/", "shoot link"), ("/api/plan/", "plan link")];
+            if let Some((_, own)) = page.iter().find(|(at, _)| path.starts_with(at))
+                && status == StatusCode::NOT_FOUND
+            {
                 let body = axum::body::to_bytes(response.into_body(), 4096)
                     .await
                     .unwrap();
                 assert!(
-                    method == "HEAD" || String::from_utf8_lossy(&body).contains("shoot link"),
+                    method == "HEAD" || String::from_utf8_lossy(&body).contains(own),
                     "{method} {path}"
                 );
                 continue;

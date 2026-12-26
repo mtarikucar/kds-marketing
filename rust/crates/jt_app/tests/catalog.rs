@@ -278,6 +278,13 @@ fn catalog_is_the_release_table() {
         ("social.accounts_list", Some("jeeta_social_accounts_list"), Some(("GET", "/api/social/accounts")), false, Risk::Read),
         ("social.account_get", Some("jeeta_social_account_get"), Some(("GET", "/api/social/accounts/{capability_id}")), false, Risk::Read),
         ("social.account_pause", None, Some(("POST", "/api/social/accounts/{capability_id}/pause")), true, Risk::Write),
+        ("social.plan_link_get", None, Some(("GET", "/api/social/plan-link")), true, Risk::Read),
+        ("social.plan_link_open", None, Some(("POST", "/api/social/plan-link")), true, Risk::Write),
+        ("social.plan_link_close", None, Some(("DELETE", "/api/social/plan-link")), true, Risk::Write),
+        ("plan.page", None, Some(("GET", "/api/plan/{token}")), true, Risk::Read),
+        ("plan.post", None, Some(("GET", "/api/plan/{token}/posts/{row_id}")), true, Risk::Read),
+        ("plan.approve", None, Some(("POST", "/api/plan/{token}/posts/{row_id}/approve")), true, Risk::Write),
+        ("plan.change", None, Some(("POST", "/api/plan/{token}/posts/{row_id}/change")), true, Risk::Write),
         ("social.post_check", Some("jeeta_social_post_check"), None, false, Risk::Write),
         ("social.own_posts", Some("jeeta_social_own_posts"), None, false, Risk::Read),
         ("social.own_post_image", Some("jeeta_social_own_post_image"), None, false, Risk::Read),
@@ -684,7 +691,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 464);
+    assert_eq!(CATALOG.len(), 471);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

@@ -7,6 +7,7 @@ pub mod final_check;
 pub mod good_hours;
 pub mod own_posts;
 pub mod plan;
+pub mod plan_page;
 pub mod ready;
 pub mod schedule;
 pub mod watch;

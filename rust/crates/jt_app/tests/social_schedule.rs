@@ -2352,3 +2352,133 @@ async fn the_day_of_a_post_is_looked_at_once_and_a_bad_day_moves_its_posts() {
     assert!(p.packages.last().unwrap().versions[0].slot_id.is_none());
     assert!(p.redo.is_none(), "nothing is wrong with the post itself");
 }
+
+/// Someone with no account sees the coming posts by the owner's link, and answers what waits for
+/// approval only when the owner lets them.
+#[tokio::test]
+async fn the_plan_is_shown_and_answered_by_its_link_alone() {
+    use jt_app::usecases::social::plan_page::*;
+    let gate = jt_app::gate::NoStrategyYet;
+    let (w, _) = social_world().await;
+    w.approval(true).await;
+    let (m, other) = (material(&w, true).await, material(&w, true).await);
+    let p = finished(
+        &w,
+        "plan-link",
+        &[&m, &other],
+        vec![
+            version(&w, &m, json!({})),
+            version(&w, &other, json!({"text":"İkinci gönderi"})),
+        ],
+    )
+    .await;
+    let a = agent(&w);
+    let later = datetime!(2026-10-26 10:00 UTC);
+    for (n, at) in [(0, WHEN), (1, later)] {
+        let key = format!("plan-{n}");
+        social::version_schedule(&w.d, &a, input(schedule_input(&p, n, &w, at, &key)))
+            .await
+            .unwrap();
+    }
+
+    // The link is a person's to give away, and at first it only shows.
+    assert!(plan_link_open(&w.d, &a, Default::default()).await.is_err());
+    let open = plan_link_open(&w.d, &w.ctx, Default::default())
+        .await
+        .unwrap();
+    assert!(!open.may_approve);
+    let path = open.path.clone().unwrap();
+    let token = path.strip_prefix(PAGE_PATH).unwrap();
+    let page = plan_page(&w.d, &gate, token).await.unwrap();
+    assert!(
+        page.items.iter().map(|i| (i.title.as_str(), i.state)).eq([
+            ("Yeni sezon başlıyor", PlanPageState::Waiting),
+            ("İkinci gönderi", PlanPageState::Waiting)
+        ]),
+        "{:?}",
+        page.items
+    );
+    let row = page.items[0].row_id.clone().unwrap();
+    let post = plan_page_post(&w.d, &gate, token, &row).await.unwrap();
+    assert!(post.text.contains("#seramik"));
+    assert_eq!((post.media.len(), post.revision), (1, None));
+    let e = plan_page_approve(
+        &w.d,
+        &gate,
+        token,
+        &row,
+        PlanPageApproveInput { revision: 1 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+
+    // Let to answer, by the same address.
+    let may = plan_link_open(&w.d, &w.ctx, input(json!({"may_approve":true})))
+        .await
+        .unwrap();
+    assert_eq!((may.path.as_deref(), may.may_approve), (Some(&*path), true));
+    let post = plan_page_post(&w.d, &gate, token, &row).await.unwrap();
+    let revision = post.revision.unwrap();
+    // An answer to a text that changed meanwhile is refused.
+    let stale = PlanPageApproveInput {
+        revision: revision + 1,
+    };
+    let e = plan_page_approve(&w.d, &gate, token, &row, stale)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    let page = plan_page_approve(&w.d, &gate, token, &row, PlanPageApproveInput { revision })
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].state, PlanPageState::Ready);
+
+    // A change asked for sends the content back to its maker with the reader's words.
+    let second = page.items[1].row_id.clone().unwrap();
+    let post = plan_page_post(&w.d, &gate, token, &second).await.unwrap();
+    assert!(post.can_ask_change);
+    let page = plan_page_change(
+        &w.d,
+        &gate,
+        token,
+        &second,
+        PlanPageChangeInput {
+            revision: post.revision.unwrap(),
+            note: "Daha kısa olsun".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        page.items
+            .iter()
+            .all(|i| i.row_id.as_ref() != Some(&second))
+    );
+    let s = w.uow.snapshot();
+    let area = s.projects.projects.iter().find(|x| x.id == p.id).unwrap();
+    assert_eq!(area.redo.as_ref().unwrap().note, "Daha kısa olsun");
+    let said: Vec<&str> = s
+        .ledger
+        .iter()
+        .map(|e| e.action.as_str())
+        .filter(|a| a.starts_with("social.plan_link."))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "social.plan_link.opened",
+            "social.plan_link.opened",
+            "social.plan_link.approved",
+            "social.plan_link.change_asked"
+        ]
+    );
+
+    // Closed, the address opens nothing, as one that never was.
+    plan_link_close(&w.d, &w.ctx).await.unwrap();
+    for bad in [token, "x"] {
+        assert_eq!(
+            plan_page(&w.d, &gate, bad).await.unwrap_err().message,
+            gone().message
+        );
+    }
+}
