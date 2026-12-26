@@ -7,7 +7,7 @@ mod support;
 use jt_app::{
     ports::{
         UnitOfWork,
-        connectors::{PostFormat as WireFormat, PublishReceipt},
+        connectors::{PostFormat as WireFormat, PostMetrics, PublishReceipt, StoryMetrics},
         files::StoredFile,
     },
     usecases::studio::{
@@ -315,16 +315,41 @@ async fn a_story_needs_no_text_its_caption_is_not_checked_and_it_goes_out_as_a_s
     assert_eq!(sent[0].media_mimes, vec!["image/jpeg".to_owned()]);
     assert!(!sent[0].media_urls[0].path().ends_with(".jpg"));
 
-    // Never measured: its insights last a day, and learning leaves it out.
-    w.d.clock = Arc::new(FixedClock(MORNING + Duration::days(8)));
+    // Its insights last a day: read once in its last two hours, never as a post, and learning
+    // leaves it out.
+    for hours in [21, 24, 24 * 8] {
+        w.d.clock = Arc::new(FixedClock(MORNING + Duration::hours(hours)));
+        measure::measure_due(&w.d, w.f.ws).await.unwrap();
+    }
+    assert!(w.ads.story_metrics_calls().is_empty());
+    w.d.clock = Arc::new(FixedClock(MORNING + Duration::hours(22)));
+    // Four people saw it: the platform gives no counters, and the next run asks again.
+    w.ads
+        .push_story_metrics(Ok(Some(StoryMetrics::TooFewViewers)));
     measure::measure_due(&w.d, w.f.ws).await.unwrap();
+    let few = w.uow.snapshot().studio.measurements;
+    assert_eq!(few.len(), 1);
+    assert_eq!(few[0].status, MeasurementStatus::Missing);
+    assert_eq!(few[0].failure, None);
+    w.d.clock = Arc::new(FixedClock(MORNING + Duration::hours(23)));
+    w.ads
+        .push_story_metrics(Ok(Some(StoryMetrics::Counted(PostMetrics {
+            metrics: [("reach".to_owned(), 40), ("exits".to_owned(), 5)].into(),
+        }))));
+    measure::measure_due(&w.d, w.f.ws).await.unwrap();
+    measure::measure_due(&w.d, w.f.ws).await.unwrap();
+    assert_eq!(w.ads.story_metrics_calls(), vec!["story-1"; 2]);
+    let read = w.uow.snapshot().studio;
+    assert_eq!(read.measurements.len(), 1);
+    assert_eq!(read.measurements[0].status, MeasurementStatus::Complete);
+    assert_eq!(read.measurements[0].raw_metrics["exits"], Some(5));
     assert!(
         !w.ads
             .calls()
             .iter()
             .any(|c| matches!(c, ConnectorCall::PostMetrics { .. }))
     );
-    assert!(w.uow.snapshot().studio.measurements.is_empty());
+    assert!(read.learning.is_empty());
 }
 
 /// An observed story attempt (its receipt captured, the process stopped before it settled) is

@@ -1302,7 +1302,7 @@ sayısı (`followers`, `reach`, `views`, `engagement`, `profile_visits`), bir pa
 (`reach`, `views`, `engagement`) ve dönem toplamları (içinde hiç sayı olmayan toplam `null`). Okunamayan
 gün satırsız kalır (boşluk), sıfır yazılmaz.
 
-**Hesabın günlük sayıları.** `studio_measure` işi (6 saatte bir), `social` kurulu çalışma alanlarında,
+**Hesabın günlük sayıları.** `studio_measure` işi (saatte bir), `social` kurulu çalışma alanlarında,
 bugünün satırı olmayan her canlı sosyal hesap için `InsightsReader::account_metrics` çağırır ve
 günün ilk başarılı okumasını `social_account_days`'e yazar (ham sayaçlarla birlikte). Duraklatılmış,
 okuma izni olmayan ya da kimlik bilgisi kullanılamayan hesap okunmaz; başarısız okuma bir sonraki
@@ -3779,7 +3779,7 @@ optional `hypothesis_id`/`lane`; intervals are half-open. Judgments require a
 nonempty list of same-hypothesis measurement IDs, text and an idempotency key.
 They are typed ledger entries and never change measured results or confidence.
 
-`studio_measure` runs every six hours under its advisory lock. Since 2026-11-10 it also reads,
+`studio_measure` runs every hour under its advisory lock. Since 2026-11-10 it also reads,
 once a day, what each live social account's platform says of the account (`social_account_days`,
 "Sosyal medya yönetimi" above). It reads each
 publication's 24-hour, 72-hour and seven-day windows independently, including
@@ -3869,7 +3869,7 @@ An accepted send with no reported actual cost retains its upper bound as exposur
 Measurement corrections replace the provider's ad-set/day/currency bucket and adjust
 cap accounting atomically with evidence. Complete elapsed buckets transfer reserved
 exposure to observed spend; uncertain and overlapping buckets remain conservatively
-held. The six-hour measurement cycle brakes only the paid lane on budget/status drift,
+held. The measurement cycle (an ad set's numbers at most every six hours) brakes only the paid lane on budget/status drift,
 exposes a work item in `studio.pending.paid_alerts`, and requests `Paused` status.
 The comparison uses the latest Applied reservation, including brake-release resumes
 and their authorised daily budget. Publication access/provider failures persist a

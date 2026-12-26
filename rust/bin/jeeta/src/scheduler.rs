@@ -136,7 +136,7 @@ impl Default for Intervals {
             studio_plan: 10 * MINUTE,
             studio_publish: MINUTE,
             studio_publish_recover: MINUTE,
-            studio_measure: HOUR * 6,
+            studio_measure: HOUR,
             studio_reweight: DAY * 7,
             voice_bridge_health: MINUTE,
             call_timers: Duration::from_secs(1),
