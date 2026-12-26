@@ -5,7 +5,7 @@
 //! The package is made while it is downloaded and never held whole or stored: an entry is the
 //! file's own bytes (`STORED`; photos and videos do not shrink), its checksum follows it. A
 //! library may be larger than one download survives, so it comes in parts of about
-//! [`PART_BYTES`]; the first holds all the texts.
+//! `PART_BYTES`; the first holds all the texts.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;

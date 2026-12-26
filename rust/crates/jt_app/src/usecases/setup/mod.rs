@@ -2,7 +2,7 @@
 //!
 //! One screen and one record ([`SetupState`]) answer what every new customer asks of whoever runs
 //! their marketing: what they told us ([`intake`], a form anyone fills in without an account, and
-//! the first call), what happens in the first thirty days ([`steps`], each proven by the
+//! the first call), what happens in the first thirty days (`steps`, each proven by the
 //! workspace's own records and never ticked by hand), who may reach which account and when that
 //! was last looked over, who answers for which job, what people asked about the data kept of
 //! them, and the package a business takes along when it leaves ([`handover`]).
@@ -253,7 +253,7 @@ pub struct SetupOut {
     /// may work the inbox.
     pub requests: Vec<DataRequest>,
     pub keep_months: Option<u16>,
-    /// How many people are past it, at most [`FORGET_AT_ONCE`].
+    /// How many people are past it, at most `FORGET_AT_ONCE`.
     pub past_keep: usize,
     #[serde(with = "time::serde::rfc3339::option")]
     pub handed_over_at: Option<OffsetDateTime>,
