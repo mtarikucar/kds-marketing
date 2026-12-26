@@ -10,12 +10,13 @@ use crate::{
     ports::production_projects::*,
     usecases::{
         Deps, hash_token,
+        knowledge::read::Live,
         studio::{files, library, materials, projects, work},
     },
 };
 use jt_capability::CapabilityId;
 use jt_strategy::HypothesisId;
-use jt_studio::{Binding, MaterialId, PostFormat, Subject};
+use jt_studio::{Binding, ClaimRefusal, MaterialId, PostFormat, Subject};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -330,6 +331,43 @@ const LOOK_FIRST: &str = concat!(
     "series; render again what is not right, then deliver with looked true"
 );
 
+/// What an agent writes for the public claims no discount and no environmental benefit the business
+/// did not write itself, and carries an advertisement mark on its first line
+/// ([`jt_studio::check_claims`]). What the business wrote is its live knowledge cards and `asked`.
+/// `VALIDATION` with the reason and the words; not a refused delivery: the writer rewrites.
+pub(crate) async fn claims_backed(
+    r: &mut dyn crate::ports::TenantRepos,
+    asked: &str,
+    posts: &[(&str, &[String])],
+) -> Result<(), AppError> {
+    let cards = Live::read(r)
+        .await?
+        .map(|live| live.card_texts())
+        .unwrap_or_default();
+    let backing = format!("{cards}\n{asked}");
+    for (index, (text, tags)) in posts.iter().enumerate() {
+        if let Err(claim) = jt_studio::check_claims(text, tags, &backing) {
+            let message = match claim {
+                ClaimRefusal::Discount(_) => {
+                    "the text promises a discount the business did not write in its knowledge cards: write it without the discount, or as the card states it"
+                }
+                ClaimRefusal::Green(_) => {
+                    "the text claims an environmental benefit the business did not write in its knowledge cards: it has to be provable, so leave it out"
+                }
+                ClaimRefusal::AdMarkLate(_) => {
+                    "an advertisement or a paid collaboration is marked on the first line of the text, before anything else, not among the hashtags"
+                }
+            };
+            return Err(AppError::validation(
+                message,
+                json!({"field": format!("versions[{index}].text"), "reason": claim.code(),
+                       "matched": claim.matched()}),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The next package of `p`, appended; the document keeps the newest [`MAX_PACKAGES`] (the ledger
 /// keeps every delivery). The area is finished with it: no claim, no refusal, nothing counted.
 pub(super) fn accept(p: &mut ProductionProject, mut package: ContentPackage) {
@@ -438,6 +476,24 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     let loaded = studio::load(r.as_mut(), &p).await?;
     studio::deliver::check(r.as_mut(), &p, &loaded, &versions, ctx.now).await?;
     looked_at(r.as_mut(), &seen_pictures).await?;
+    // What a person asked for or wrote themselves is the business's own word.
+    let mut asked = String::new();
+    if p.requested_by.is_some() {
+        asked.push_str(&p.brief);
+    }
+    if let Some(caption) = p.steps.iter().find(|s| s.step == 12 && s.edited.is_some()) {
+        asked.push('\n');
+        asked.push_str(caption.text.as_deref().unwrap_or_default());
+    }
+    let posts: Vec<_> = versions
+        .iter()
+        // A story's text never goes out.
+        .map(|v| match v.format {
+            PostFormat::Story => ("", &[][..]),
+            _ => (v.text.as_str(), v.tags.as_slice()),
+        })
+        .collect();
+    claims_backed(r.as_mut(), &asked, &posts).await?;
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);

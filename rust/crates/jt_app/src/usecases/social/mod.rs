@@ -8,6 +8,7 @@ pub mod own_posts;
 pub mod plan;
 pub mod ready;
 pub mod schedule;
+pub mod watch;
 pub use accounts::{account_get, account_pause, accounts_list};
 pub use final_check::post_check;
 pub use own_posts::{audience, own_post, own_post_image, own_posts};

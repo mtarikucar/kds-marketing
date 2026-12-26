@@ -687,6 +687,8 @@ pub async fn read_days(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result
             stored += 1;
         }
         r.commit().await?;
+        // The same once a day: whether what was published there still stands as it was sent.
+        super::watch::look(d, ws, now, &c, reader.as_ref(), &credential).await?;
     }
     Ok(stored)
 }
