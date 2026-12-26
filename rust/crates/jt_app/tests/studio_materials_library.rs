@@ -1003,7 +1003,7 @@ async fn a_new_privacy_marker_reopens_a_humans_permission() {
         .unwrap();
     assert_eq!(entry.entry.payload["share_cleared"], json!(true));
     // Given again; a person named later reopens it again, whoever names them.
-    library::material_permission(
+    let kept = library::material_permission(
         &w.d,
         &w.ctx,
         input(
@@ -1013,11 +1013,9 @@ async fn a_new_privacy_marker_reopens_a_humans_permission() {
     )
     .await
     .unwrap();
-    // Who said yes is kept with the permission, trimmed, and goes with it.
-    let kept = w.uow.snapshot().library;
-    let kept = kept.materials.iter().find(|x| x.id == m.id).unwrap();
+    // Who said yes is kept with the permission, trimmed.
     assert_eq!(
-        kept.share.as_ref().unwrap().consent.as_deref(),
+        kept.share.unwrap().consent.as_deref(),
         Some("Ada, 26 Aralık, WhatsApp")
     );
     let ada = people::create(
