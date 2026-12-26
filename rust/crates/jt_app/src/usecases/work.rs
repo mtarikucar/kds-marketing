@@ -144,8 +144,10 @@ pub struct PendingOut {
 /// Jeeta has today, and an agent that keeps to them would leave the new ones lying.
 pub const RULE: &str = "These items are your whole job, whatever steps your own instructions list: \
     do every item your permissions allow, most urgent first, by its hint, also one of a kind your \
-    instructions do not name. Leave only what the hint gives to a person. Then read this list \
-    again, until nothing you can do is left.";
+    instructions do not name. What your instructions forbid stays forbidden, and writing to a \
+    customer or spending money is yours only when your instructions give it to you. Leave that, \
+    and what the hint gives to a person. Then read this list again, until nothing you can do is \
+    left.";
 
 /// Where the knowledge base stands, as agents read it first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
