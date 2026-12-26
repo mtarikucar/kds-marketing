@@ -375,8 +375,11 @@ mod tests {
             "reach_jump",
             json!({ "account": "Instagram (Dükkân)", "day": "2027-01-01", "value": 1250, "usual": 90 }),
         );
-        let (subject, text) =
-            notice_words(&[jump.clone()], "Dükkân", Some("https://jeeta.example"));
+        let (subject, text) = notice_words(
+            std::slice::from_ref(&jump),
+            "Dükkân",
+            Some("https://jeeta.example"),
+        );
         assert_eq!(
             subject,
             "Dükkân: Instagram (Dükkân) hesabı 1 Ocak günü 1.250 kişiye ulaştı"

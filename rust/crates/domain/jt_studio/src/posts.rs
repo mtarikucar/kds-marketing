@@ -140,10 +140,25 @@ pub struct PostingPolicy {
     /// (`usecases::studio::weekly_report`). Written only once it is turned off.
     #[serde(skip_serializing_if = "is_on")]
     pub weekly_report: bool,
+    /// How many days of a week an agent keeps a feed post planned on
+    /// (`usecases::studio::outlook`): 1 to 7. Written only once it is changed.
+    #[serde(skip_serializing_if = "is_usual_rhythm")]
+    pub post_days_per_week: u8,
+    /// How many days of a week it keeps a story planned on, where an account takes stories: 0 (no
+    /// stories) to 7. Written only once it is changed.
+    #[serde(skip_serializing_if = "is_usual_rhythm")]
+    pub story_days_per_week: u8,
 }
+
+/// The rhythm nobody chose: three days of a week, for posts and for stories alike.
+pub const USUAL_DAYS_PER_WEEK: u8 = 3;
 
 fn is_on(on: &bool) -> bool {
     *on
+}
+
+fn is_usual_rhythm(days: &u8) -> bool {
+    *days == USUAL_DAYS_PER_WEEK
 }
 
 impl Default for PostingPolicy {
@@ -169,7 +184,8 @@ impl Default for PostingPolicy {
                 spacing_minutes: hours(3),
             },
             story_cap: PostCap {
-                per_day: 25,
+                // More than five frames in a day lose the viewer.
+                per_day: 5,
                 spacing_minutes: 10,
             },
             tiktok_video_cap: PostCap {
@@ -182,6 +198,8 @@ impl Default for PostingPolicy {
             debounce_minutes: 30,
             horizon_days: 30,
             weekly_report: true,
+            post_days_per_week: USUAL_DAYS_PER_WEEK,
+            story_days_per_week: USUAL_DAYS_PER_WEEK,
         }
     }
 }
@@ -223,6 +241,9 @@ impl PostingPolicy {
         if self.debounce_minutes > MAX_POSTING_MINUTES {
             return invalid("posting_policy.debounce_minutes");
         }
+        if !(1..=7).contains(&self.post_days_per_week) || self.story_days_per_week > 7 {
+            return invalid("posting_policy.days_per_week");
+        }
         Ok(())
     }
 
@@ -259,8 +280,7 @@ impl PostingPolicy {
 }
 
 /// The formats a channel of organic kind `kind_key` publishes: only what its adapter builds
-/// (spec D30). No kind takes `story`: no adapter publishes stories yet, so a story is refused
-/// as `format_unsupported` until one does. A kind that is not organic takes nothing.
+/// (spec D30). A kind that is not organic takes nothing.
 pub fn supported_formats(kind_key: &str) -> &'static [PostFormat] {
     use PostFormat::{Carousel, FeedPost, Reel, Story, TiktokVideo};
     match kind_key {

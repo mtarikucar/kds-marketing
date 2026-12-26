@@ -79,6 +79,8 @@ struct Report {
     monday: Date,
     last_week: Vec<Sent>,
     week_before: Vec<Sent>,
+    /// The posts last week's plan held that did not go out: their time passed.
+    missed: usize,
     /// What goes out from the report's Monday on, by day.
     ahead: Vec<Ahead>,
     /// What still has to be shot, by the last day it can come.
@@ -87,7 +89,13 @@ struct Report {
     reconnect: Vec<String>,
     /// How each account did in the last week, by its name.
     accounts: Vec<(String, Week)>,
+    /// The good files left to post, when they last less than [`FILES_WEEKS`]: how many, and the
+    /// weeks they carry.
+    files_low: Option<(usize, usize)>,
 }
+
+/// The weeks of posts the library is meant to carry.
+const FILES_WEEKS: usize = 4;
 
 /// Sends the report of the week before `now`'s Monday when it is due: `true` when it went out (or
 /// may have).
@@ -372,6 +380,24 @@ async fn read(
         }
     }
 
+    // What last week's plan held and did not go out, whoever's fault it was; a post a person took
+    // off the plan was no longer in it.
+    let out: BTreeSet<_> = published.iter().map(|p| p.slot_id).collect();
+    let missed = r
+        .studio_posts()
+        .list_posts()
+        .await?
+        .into_iter()
+        .filter(|p| {
+            p.retired
+                .as_ref()
+                .is_some_and(|x| x.reason == jt_studio::RetirementReason::MissedGrace)
+                && p.publish_at >= until - Duration::days(7)
+                && p.publish_at < until
+                && !out.contains(&p.slot_id)
+        })
+        .count();
+
     // What is planned: the scheduled posts, then the ideas on days nothing is scheduled for yet.
     let planned: BTreeMap<_, _> = r
         .studio()
@@ -431,6 +457,17 @@ async fn read(
         }
     }
 
+    // The files left to post, against what the rhythm uses up.
+    let a_week = usize::from(
+        r.studio_posts()
+            .posting_settings()
+            .await?
+            .policy
+            .post_days_per_week,
+    );
+    let left = super::outlook::fresh_files(r, &ideas, until).await?;
+    let files_low = (left < FILES_WEEKS * a_week).then(|| (left, left / a_week.max(1)));
+
     // What waits for the people of the workspace.
     let mut shoots = Vec::new();
     for q in r.studio_materials().list_shoot_requests().await? {
@@ -483,6 +520,8 @@ async fn read(
         ahead: ahead.into_iter().collect(),
         shoots,
         reconnect,
+        files_low,
+        missed,
     })
 }
 
@@ -559,6 +598,14 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
         total(&report.last_week),
         total(&report.week_before),
     );
+    if report.missed > 0 {
+        let _ = writeln!(
+            t,
+            "Plandaki {} paylaşımdan {} tanesi zamanında çıkmadı.",
+            report.last_week.len() + report.missed,
+            report.missed
+        );
+    }
     for s in &report.last_week {
         let _ = write!(t, "\n{}", long_day(s.day));
         if !s.title.is_empty() {
@@ -623,13 +670,28 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
         let _ = writeln!(t, "Takvim: {base}/social");
     }
 
-    if !report.shoots.is_empty() || !report.reconnect.is_empty() {
+    if !report.shoots.is_empty() || !report.reconnect.is_empty() || report.files_low.is_some() {
         t.push_str("\nSİZDEN BEKLENEN\n");
         for name in &report.reconnect {
             let _ = write!(t, "{name} hesabına yeniden giriş yapın");
             match base {
                 Some(base) => {
                     let _ = writeln!(t, ": {base}/connect");
+                }
+                None => t.push_str(".\n"),
+            }
+        }
+        if let Some(low) = report.files_low {
+            t.push_str(&match low {
+                (0, _) => "Paylaşılacak yeni fotoğraf ve video kalmadı".to_owned(),
+                (n, 0) => format!("Paylaşılacak {n} yeni dosya kaldı, bir haftaya yetmez"),
+                (n, w) => {
+                    format!("Paylaşılacak {n} yeni dosya kaldı, yaklaşık {w} haftaya yeter")
+                }
+            });
+            match base {
+                Some(base) => {
+                    let _ = writeln!(t, ". Yenilerini ekleyin: {base}/materials");
                 }
                 None => t.push_str(".\n"),
             }
@@ -680,6 +742,7 @@ mod tests {
                 ],
             }],
             week_before: Vec::new(),
+            missed: 1,
             ahead: vec![
                 Ahead {
                     day: date!(2026 - 12 - 30),
@@ -704,6 +767,7 @@ mod tests {
                 ),
                 ("Facebook".into(), Week::default()),
             ],
+            files_low: Some((7, 2)),
         };
         let (subject, text) = words(&report, "Dükkân", Some("https://jeeta.example"));
         assert_eq!(
@@ -715,6 +779,7 @@ mod tests {
             "GEÇEN HAFTA (21 Aralık - 27 Aralık)\n\
              1 paylaşım, 35 kişiye ulaştı, 3 beğeni.\n\
              Önceki hafta: paylaşım yok.\n\
+             Plandaki 2 paylaşımdan 1 tanesi zamanında çıkmadı.\n\
              \n\
              25 Aralık Cuma: “Masanın en tatlı köşesi”\n\
              \u{20}\u{20}Instagram: 35 kişiye ulaştı, 3 beğeni\n\
@@ -732,6 +797,7 @@ mod tests {
              \n\
              SİZDEN BEKLENEN\n\
              Facebook (Dükkân) hesabına yeniden giriş yapın: https://jeeta.example/connect\n\
+             Paylaşılacak 7 yeni dosya kaldı, yaklaşık 2 haftaya yeter. Yenilerini ekleyin: https://jeeta.example/materials\n\
              Çekim, en geç 2 Ocak: Boyama videosu çek\n\
              \n\
              Bu e-postayı Sosyal medya → Ayarlar → Paylaşım kuralları'ndan kapatabilirsiniz."

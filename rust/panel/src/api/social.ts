@@ -66,7 +66,7 @@ export const accountGet = (id: string, from: string, until: string) =>
   request<AccountDetail>('GET', `${root}/accounts/${encodeURIComponent(id)}`, { query: { from, until } });
 export const packagesWaiting = () => request<WaitingPackage[]>('GET', `${root}/packages`);
 /** Gives a waiting version its account and time (`social.version_schedule`); replayed by `request_key`. */
-export const versionSchedule = (body: { project_id: string; version_id: string; capability_id: string; publish_at: string; request_key: string }) =>
+export const versionSchedule = (body: { project_id: string; version_id: string; capability_id: string; publish_at: string; move_from?: string; request_key: string }) =>
   request<unknown>('POST', `${root}/versions/schedule`, { body });
 export const accountPause = (id: string, paused: boolean, expected_revision: number) =>
   request<SocialPostingSettings>('POST', `${root}/accounts/${encodeURIComponent(id)}/pause`, { body: { paused, expected_revision } });
