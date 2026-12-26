@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
 import type { Idea } from '@/api/ideas';
 import { stageOf, type PostRow } from '@/api/postsPage';
-import { Button, cn, SegmentedControl, Skeleton } from '@/components/ui';
+import { versionSchedule } from '@/api/social';
+import { Button, cn, SegmentedControl, Skeleton, toast } from '@/components/ui';
 import { IdeaChip, IdeaDialog, ShootList, usePlan, usePlanCopy, type PlannedIdea } from './Plan';
 import { FeedGrid } from './FeedGrid';
+import { refusalText } from './PickTime';
 import { ChannelBadge, StatusPill } from './PostsTable';
+import { useInvalidatePosts } from './queries';
 import { failReason } from './words';
 
 const COPY = {
@@ -38,7 +42,7 @@ function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRo
   const time = at ? new Date(at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) : '';
   return (
     <li>
-      <button type="button" onClick={() => onSelect(row)} className={cn('flex w-full flex-col gap-1 rounded-lg border bg-background p-2 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}>
+      <button type="button" draggable={!!row.actions.pick_time?.move_from} onDragStart={(e) => { e.dataTransfer.setData(DRAGGED, row.id); e.dataTransfer.effectAllowed = 'move'; }} onClick={() => onSelect(row)} className={cn('flex w-full flex-col gap-1 rounded-lg border bg-background p-2 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}>
         {time && <span className="whitespace-nowrap font-semibold tabular-nums">{time}</span>}
         <span className="min-w-0"><ChannelBadge channel={row.channel} /></span>
         <span className="line-clamp-3 min-w-0 text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere]">{row.title}</span>
@@ -49,6 +53,27 @@ function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRo
       </button>
     </li>
   );
+}
+
+/** What a planned post dragged to another day carries. */
+const DRAGGED = 'text/x-jeeta-post';
+
+/** Moves a planned post to another day at the same hour (`social.version_schedule` with `move_from`). */
+function useMove() {
+  const { t } = useTranslation();
+  const refresh = useInvalidatePosts();
+  return useMutation({
+    mutationFn: async ({ row, day }: { row: PostRow; day: Date }) => {
+      const pick = row.actions.pick_time;
+      if (!pick?.move_from || !row.publish_at) return;
+      const at = new Date(row.publish_at);
+      at.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+      await versionSchedule({ project_id: pick.project_id, version_id: pick.version_id, capability_id: pick.accounts[0], publish_at: at.toISOString(), move_from: pick.move_from, request_key: crypto.randomUUID() });
+    },
+    onSuccess: () => toast.success(t('postsPage.actions.moved')),
+    onError: (e) => toast.error(t('postsPage.actions.moveRefused', { reason: refusalText(t, e) })),
+    onSettled: () => refresh(),
+  });
 }
 
 type View = 'month' | 'week' | 'grid';
@@ -76,6 +101,8 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
   const [start, setStart] = useState(() => mondayOf(new Date()));
   const plan = usePlan(needs);
   const planCopy = usePlanCopy();
+  const move = useMove();
+  const [over, setOver] = useState<string | null>(null);
   const [idea, setIdea] = useState<{ idea?: Idea; day: string } | null>(null);
   const days = useMemo(() => Array.from({ length: month ? MONTH_WEEKS * 7 : 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; }), [start, month]);
   const today = dayKey(new Date());
@@ -132,7 +159,17 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
             const named = d.getDate() === 1 ? d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' }) : d.getDate();
             return (
               // On a phone the month is a list of the days that have something.
-              <li key={k} className={cn('group flex min-w-0 flex-col rounded-lg border', month ? 'p-1.5 sm:min-h-[7.5rem]' : 'p-2 sm:min-h-[8rem]', month && empty && k !== today && 'max-sm:hidden', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
+              <li key={k}
+                onDragOver={(e) => { if (k >= today && e.dataTransfer.types.includes(DRAGGED)) { e.preventDefault(); setOver(k); } }}
+                onDragLeave={() => setOver((o) => (o === k ? null : o))}
+                onDrop={(e) => {
+                  setOver(null);
+                  const row = posting.find((r) => r.id === e.dataTransfer.getData(DRAGGED));
+                  if (!row || list.includes(row) || move.isPending) return;
+                  e.preventDefault();
+                  move.mutate({ row, day: d });
+                }}
+                className={cn(over === k && 'ring-2 ring-primary', 'group flex min-w-0 flex-col rounded-lg border', month ? 'p-1.5 sm:min-h-[7.5rem]' : 'p-2 sm:min-h-[8rem]', month && empty && k !== today && 'max-sm:hidden', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
                 <p className="mb-1.5 flex items-center justify-between text-xs">
                   <span className={cn('font-semibold', month && 'sm:sr-only')}>{copy.days[i % 7]}</span>
                   {plan.on && k >= plan.today && (
