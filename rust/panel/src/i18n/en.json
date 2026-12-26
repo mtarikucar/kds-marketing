@@ -825,6 +825,7 @@
     "publicUrlMissing": "The platform's public address is not configured yet; connecting accounts and webhook addresses are unavailable for now.",
     "useSetCredentials": "This kind of account connects with credentials, not by signing in at the provider.",
     "accountMismatch": "The account you signed in with does not reach this capability's account.",
+    "accountMismatchNamed": "This connection belongs to {{account}}, and the account signed in with does not reach it.",
     "providerRefused": "The provider refused the request.",
     "accountTaken": "Another capability of the same kind already holds this account.",
     "upstreamRetryAfter": "The provider is not answering right now. Try again in about {{seconds}} seconds.",
@@ -1866,6 +1867,16 @@
     }
   },
   "oauthCallback": {
+    "pageMissing": {
+      "title": "{{account}} was not selected on Facebook",
+      "found": "Facebook gave access to {{found}} only.",
+      "none": "Facebook gave access to no Page.",
+      "edit": "In Facebook’s window, tap “Edit settings” before you continue.",
+      "tick": "Tick all of these Pages: {{pages}}. A Page left unticked loses its connection.",
+      "save": "Leave the permissions on and save.",
+      "again": "Choose again on Facebook",
+      "settings": "No “Edit settings”? Choose in Facebook’s settings"
+    },
     "title": "Account connection",
     "loading": "Processing the provider's answer…",
     "chooseTitle": "Choose the accounts to connect",

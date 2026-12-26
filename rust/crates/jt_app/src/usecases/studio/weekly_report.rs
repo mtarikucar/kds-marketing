@@ -85,7 +85,7 @@ struct Report {
 
 /// Sends the report of the week before `now`'s Monday when it is due: `true` when it went out (or
 /// may have).
-pub async fn send(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<bool, AppError> {
+pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<bool, AppError> {
     let (Some(mailbox), Some(sender)) = (
         d.apps.account_mailbox(),
         d.connectors.mail_sender(Provider::Mail),

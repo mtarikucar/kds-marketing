@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useEntryCopy } from './entryCopy';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { isApiError } from '@/api/client';
 import { completeOAuth, confirmAssets } from '@/api/connectors';
 import type { AssetPublic, PendingAssetsOut } from '@/api/types';
 import { ConnectorRenewal } from '@/components/ConnectorRenewal';
@@ -195,6 +196,52 @@ function AssetRow({
   );
 }
 
+/** The accounts Facebook has the person's Jeeta access for, each changed there. */
+const FACEBOOK_ACCESS = 'https://www.facebook.com/settings/?tab=business_tools';
+
+/**
+ * Facebook gives an app only the Pages ticked in its window, and keeps the last choice: a
+ * sign-in that did not tick this connection's Page ends here. Says which Page is missing, what
+ * was ticked instead and where it is changed, all of them kept ticked: one left out loses its
+ * connection.
+ */
+function PageNotTicked({ account, found, flow }: { account: string; found: string[]; flow: RememberedFlow | null }) {
+  const { t } = useTranslation();
+  return (
+    <Card className="w-full max-w-xl">
+      <CardHeader>
+        <CardTitle>{t('oauthCallback.pageMissing.title', { account })}</CardTitle>
+        <CardDescription>
+          {found.length > 0 ? t('oauthCallback.pageMissing.found', { found: found.join(', ') }) : t('oauthCallback.pageMissing.none')}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
+          <li>{t('oauthCallback.pageMissing.edit')}</li>
+          <li>{t('oauthCallback.pageMissing.tick', { pages: [account, ...found].join(', ') })}</li>
+          <li>{t('oauthCallback.pageMissing.save')}</li>
+        </ol>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild>
+            <Link to={restartPath(flow)}>{t('oauthCallback.pageMissing.again')}</Link>
+          </Button>
+          <a className="text-sm underline underline-offset-4" href={FACEBOOK_ACCESS} target="_blank" rel="noreferrer">
+            {t('oauthCallback.pageMissing.settings')}
+          </a>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The Page a Facebook sign-in left out, from the server's refusal; `null` for any other. */
+function missingPage(provider: string, error: unknown): { account: string; found: string[] } | null {
+  if (provider !== 'meta' || !isApiError(error) || error.details.reason !== 'account_mismatch') return null;
+  const { account, found, kind_key: kind } = error.details;
+  if (typeof account !== 'string' || (kind !== 'facebook_page' && kind !== 'messenger')) return null;
+  return { account, found: Array.isArray(found) ? found.filter((f): f is string => typeof f === 'string') : [] };
+}
+
 /** A refused callback: the panel's words and a way to start again (for the same capability). */
 function Failed({ message, flow }: { message: string; flow: RememberedFlow | null }) {
   const { t } = useTranslation();
@@ -315,7 +362,10 @@ export function OAuthCallbackPage() {
   } else if (!answer.state || !answer.code) {
     body = <Failed message={t('oauthCallback.missingParams')} flow={flow} />;
   } else if (completion.kind === 'failed') {
-    body = <Failed message={callbackErrorMessage(t, completion.error)} flow={flow} />;
+    const page = missingPage(provider, completion.error);
+    body = page
+      ? <PageNotTicked account={page.account} found={page.found} flow={flow} />
+      : <Failed message={callbackErrorMessage(t, completion.error)} flow={flow} />;
   } else if (!pending) {
     body = (
       <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">

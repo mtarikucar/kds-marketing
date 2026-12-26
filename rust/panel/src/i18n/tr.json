@@ -825,6 +825,7 @@
     "publicUrlMissing": "Platformun genel adresi henüz yapılandırılmadı; hesap bağlama ve webhook adresleri şimdilik kullanılamıyor.",
     "useSetCredentials": "Bu hesap türü sağlayıcıda oturum açarak değil, kimlik bilgileriyle bağlanır.",
     "accountMismatch": "Oturum açılan hesap bu kabiliyetin hesabına ulaşmıyor.",
+    "accountMismatchNamed": "Bu bağlantı {{account}} hesabına ait, ama giriş yapılan hesap ona ulaşmıyor.",
     "providerRefused": "Sağlayıcı isteği reddetti.",
     "accountTaken": "Bu hesap zaten aynı türden başka bir kabiliyete bağlı.",
     "upstreamRetryAfter": "Sağlayıcı şu anda yanıt vermiyor. Yaklaşık {{seconds}} saniye sonra yeniden deneyin.",
@@ -1866,6 +1867,16 @@
     }
   },
   "oauthCallback": {
+    "pageMissing": {
+      "title": "{{account}} Facebook'ta seçilmedi",
+      "found": "Facebook yalnızca {{found}} için izin verdi.",
+      "none": "Facebook hiçbir Sayfa için izin vermedi.",
+      "edit": "Facebook'un penceresinde devam etmeden önce “Ayarları düzenle”ye dokun.",
+      "tick": "Şu Sayfaların hepsini işaretle: {{pages}}. İşareti kalkan Sayfanın bağlantısı kopar.",
+      "save": "İzinleri açık bırakıp kaydet.",
+      "again": "Facebook'ta yeniden seç",
+      "settings": "“Ayarları düzenle” çıkmazsa Facebook ayarlarından seç"
+    },
     "title": "Hesap bağlantısı",
     "loading": "Sağlayıcının yanıtı işleniyor…",
     "chooseTitle": "Bağlanacak hesapları seçin",

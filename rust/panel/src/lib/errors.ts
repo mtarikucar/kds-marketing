@@ -174,7 +174,9 @@ export function errorMessage(t: TFunction, err: unknown): string {
     case 'use_set_credentials':
       return t('errors.useSetCredentials');
     case 'account_mismatch':
-      return t('errors.accountMismatch');
+      return typeof err.details.account === 'string'
+        ? t('errors.accountMismatchNamed', { account: err.details.account })
+        : t('errors.accountMismatch');
     // The ad budget is the owner's Kurallar now (design 2026-11-19 §4.6.2).
     case 'no_paid_lane':
     case 'lane_budget_missing':

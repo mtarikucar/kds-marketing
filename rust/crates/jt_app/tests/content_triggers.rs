@@ -873,7 +873,7 @@ async fn the_week_is_reported_once_on_monday_morning_and_not_when_turned_off() {
             })
             .collect()
     };
-    let send = async |at| weekly_report::send(&w.d, w.f.ws, at).await.unwrap();
+    let send = async |at| weekly_report::mail_week(&w.d, w.f.ws, at).await.unwrap();
     // Thursday 22 October 2026, 12:00 in Istanbul; the next Monday is the 26th.
     let monday = time::macros::datetime!(2026-10-26 06:00 UTC);
 

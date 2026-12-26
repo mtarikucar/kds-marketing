@@ -3052,6 +3052,10 @@ async fn reconnect_replaces_the_sealed_credential_on_confirm() {
         .await);
     assert_eq!(e.code, ErrorCode::Validation);
     assert_eq!(e.details["reason"], "account_mismatch");
+    // It names the Page left out and what was ticked instead.
+    assert_eq!(e.details["kind_key"], "facebook_page");
+    assert_eq!(e.details["account"], json!(page.name));
+    assert_eq!(e.details["found"], json!(["Başka"]));
 
     // NetGSM reconnects by credentials; capabilities reached otherwise, unknown or retired ones
     // cannot be reconnected.

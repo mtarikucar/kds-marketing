@@ -1378,6 +1378,13 @@ fn all_connector_write_sites_have_reservation_paths() {
             "send_one".into(),
             "send".into(),
         ),
+        // The weekly account: free mail through the platform's account mailbox, one week's to at
+        // most `MAX_RECIPIENTS` people, claimed on the studio control record before it is sent.
+        (
+            "crates/jt_app/src/usecases/studio/weekly_report.rs".into(),
+            "mail_week".into(),
+            "send".into(),
+        ),
         // The automatic replies' orders: an order draft in the workspace's own shop, capped per
         // shop and local day where the order is decided (`decide` counts them, below), and by
         // the one order per journey.

@@ -149,6 +149,8 @@ const PKCE_VERIFIER_BYTES: usize = 48;
 /// The random bytes behind an OAuth state's nonce.
 const NONCE_BYTES: usize = 16;
 
+/// The most accounts a refused sign-in names.
+const MAX_NAMED_ACCOUNTS: usize = 5;
 /// The `connector_public` key of the reconnection flag.
 pub(crate) const RECONNECT_REQUIRED: &str = "reconnect_required";
 
@@ -703,7 +705,8 @@ pub async fn start_oauth(deps: &Deps, ctx: &Ctx, input: StartOAuth) -> Result<St
 /// kinds the workspace already connected); a declared capability that names none is
 /// offered every asset. Either way an account that reaches no
 /// asset of the capability's kind (or not its account) is `VALIDATION` with
-/// `details.reason = "account_mismatch"`. A flow running a sign-in variant ([`OAuthFlow`])
+/// `details.reason = "account_mismatch"`, naming the capability (`account`) and the accounts of
+/// its kind the sign-in gave instead (`found`). A flow running a sign-in variant ([`OAuthFlow`])
 /// exchanges the code and lists the assets as the variant says (`OAuthProvider::exchange_for`,
 /// `OAuthProvider::list_assets_for`). Of two completions racing on one state, the one that
 /// stores its assets second is `FORBIDDEN`, even after asking the provider (the flow is locked
@@ -817,6 +820,13 @@ pub async fn complete_oauth(
         }
     }
     if let Some((capability, page_siblings)) = &bound {
+        // What the sign-in gave of the capability's kind, for the refusal below.
+        let found: Vec<String> = assets
+            .iter()
+            .filter(|a| a.kind_key == capability.kind_key)
+            .map(|a| a.name.clone())
+            .take(MAX_NAMED_ACCOUNTS)
+            .collect();
         // A reconnection keeps its capability's account only; a declared capability's first
         // connection is offered every asset (the first chosen of its kind becomes it), but needs
         // one of its kind. Through Instagram Login the account's other kind stays beside it
@@ -836,7 +846,12 @@ pub async fn complete_oauth(
         if !assets.iter().any(|a| a.kind_key == capability.kind_key) {
             return Err(AppError::validation(
                 "the account signed in with does not reach this capability's account",
-                json!({ "reason": "account_mismatch" }),
+                json!({
+                    "reason": "account_mismatch",
+                    "kind_key": capability.kind_key,
+                    "account": capability.name,
+                    "found": found,
+                }),
             ));
         }
     }
