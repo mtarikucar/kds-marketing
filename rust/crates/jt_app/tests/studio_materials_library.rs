@@ -1003,13 +1003,21 @@ async fn a_new_privacy_marker_reopens_a_humans_permission() {
         .unwrap();
     assert_eq!(entry.entry.payload["share_cleared"], json!(true));
     // Given again; a person named later reopens it again, whoever names them.
-    library::material_permission(
+    let kept = library::material_permission(
         &w.d,
         &w.ctx,
-        input(json!({"material_id":m.id,"expected_revision":3,"permission":"shareable"})),
+        input(
+            json!({"material_id":m.id,"expected_revision":3,"permission":"shareable",
+            "consent":"  Ada, 26 Aralık, WhatsApp  "}),
+        ),
     )
     .await
     .unwrap();
+    // Who said yes is kept with the permission, trimmed.
+    assert_eq!(
+        kept.share.unwrap().consent.as_deref(),
+        Some("Ada, 26 Aralık, WhatsApp")
+    );
     let ada = people::create(
         &w.d,
         &w.ctx,
@@ -1205,7 +1213,10 @@ async fn the_calendar_and_the_policy_are_the_owners_to_set() {
             .cloned()
             .unwrap()
     };
-    assert_eq!(ramazan(&before).window(), None);
+    assert_eq!(
+        ramazan(&before).window_end,
+        Some(time::macros::date!(2027 - 03 - 09))
+    );
     assert!(before.rows.is_empty());
     assert_eq!(before.policy, MaterialPolicy::default());
     let row = library::calendar_set(

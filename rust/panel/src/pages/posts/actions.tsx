@@ -20,7 +20,8 @@ import { MaterialsError } from '../materials/MaterialsShared';
 import { StudioError } from '../StudioShared';
 import { studioHref } from './location';
 import { PickTime } from './PickTime';
-import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
+import { usePostDetail, usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
+import { aboutSlides, SlidePicker } from './SlidePicker';
 import { SHOOT_LIMITS } from '../content/uploads';
 import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { channelAndTime, failNeedsRedo, whenWords } from './words';
@@ -60,6 +61,8 @@ function siblingsLine(t: TFunction, row: PostRow, language: string): string[] {
 export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: string; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const [note, setNote] = useState(prefill ?? '');
+  const [picked, setPicked] = useState<number[]>([]);
+  const slides = usePostDetail(row.id).data?.materials ?? [];
   const redo = row.actions.redo!;
   const send = usePostsMutation(
     (value: string) => areaRedo(redo.project_id, { package_revision: redo.package_revision, note: value }),
@@ -68,7 +71,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
       onClose();
     },
   );
-  const text = note.trim();
+  const text = note.trim() && aboutSlides(note.trim(), picked, t('postsPage.redo.slide'));
   const lines = siblingsLine(t, row, i18n.language);
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !send.isPending) onClose(); }}>
@@ -76,6 +79,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
         <DialogTitle>{t('postsPage.redo.title')}</DialogTitle>
         <DialogDescription className="sr-only">{row.title}</DialogDescription>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (text && text.length <= 2000 && !send.isPending) send.mutate(text); }}>
+          <SlidePicker slides={slides.map((c) => ({ url: c.preview_url ?? null, video: c.mime.startsWith('video/') }))} picked={picked} onPick={setPicked} />
           <label className="block">
             <span className="sr-only">{t('postsPage.redo.title')}</span>
             <textarea

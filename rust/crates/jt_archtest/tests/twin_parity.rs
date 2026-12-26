@@ -5783,7 +5783,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &session,
         "jeeta_content_area_deliver",
         json!({"project_id":id,"claim_token":token,"request_key":"twins-delivery",
-               "summary":"One post","versions":[version("Yeni sezon başlıyor")]}),
+               "summary":"One post","versions":[version("Yeni sezon başlıyor. Görsel yapay zekâ ile hazırlandı.")]}),
     )
     .await;
     assert_eq!(delivered["project"]["state"]["state"], "done");
@@ -5811,7 +5811,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     assert_eq!(human["project"], delivered["project"]);
     assert_eq!(
         human["project"]["packages"][0]["versions"][0]["text"],
-        "Yeni sezon başlıyor"
+        "Yeni sezon başlıyor. Görsel yapay zekâ ile hazırlandı."
     );
     let done = ok(send(
         &app,

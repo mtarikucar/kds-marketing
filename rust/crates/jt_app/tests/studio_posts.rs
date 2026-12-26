@@ -432,6 +432,7 @@ async fn requested() -> (World, Olay, Vec<Material>, PackageRequestId) {
         by: Some(UserId::new_v7()),
         at: FIXED_NOW,
         rule: None,
+        consent: None,
     });
     closed.revision += 1;
     r.studio_materials()

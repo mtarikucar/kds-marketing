@@ -76,6 +76,7 @@ fn publish_error_category(e: &AppError) -> jt_studio::RedactedPublishError {
     match e.details["provider_cause"].as_str() {
         Some("app_not_audited") => return E::AppNotAudited,
         Some("media_unfetched") => return E::MediaUnfetched,
+        Some("account_restricted") => return E::AccountRestricted,
         _ => {}
     }
     match e.details["provider_error"].as_str() {
@@ -394,6 +395,8 @@ pub trait StudioControlRepo: Send + Sync {
     /// Stores the shoot page's link, `None` closing it. It is no brake: the control's revision
     /// stays, so a brake being set meanwhile is not refused for it.
     async fn set_shoot_link(&mut self, link: Option<jt_studio::ShootLink>) -> Result<(), AppError>;
+    /// The plan page's open link; `None` closes it. The control's revision is untouched.
+    async fn set_plan_link(&mut self, link: Option<jt_studio::PlanLink>) -> Result<(), AppError>;
     /// Stores who films when a request names nobody else. Not a change of the brakes either.
     async fn set_shooter(&mut self, person: Option<jt_studio::ShootPerson>)
     -> Result<(), AppError>;

@@ -21,6 +21,11 @@
 //!   `appsecret_proof` (the account is `public["external_id"]`, else `me`). A link is appended to
 //!   the caption (Instagram does not link captions).
 //!
+//! What a post names beside its text ([`jt_app::ports::connectors::PublishExtras`]) goes on the
+//! container that is published: `user_tags` (on a carousel's first image), `collaborators` (not on
+//! a story) and `location_id`, a Page with an address. A container Instagram refuses with them is
+//! made once more without any: nothing is public yet, and the post is worth more.
+//!
 //! The call that makes a post public is one Meta takes once ([`MetaConnector::graph_post_once`]):
 //! an answer that neither took nor refused it is `Unknown`. A lost answer to a step before it is
 //! `Transient`: nothing was posted.
@@ -382,7 +387,8 @@ async fn instagram(
             json!({ "media_type": "STORIES", "image_url": only.as_str() })
         };
         label_ai(&mut body, request);
-        let container = create(connector, ig, account, body).await?;
+        let named = tags(request, !is_video(request, 0));
+        let container = create_naming(connector, ig, account, body, named).await?;
         return published(connector, ig, account, &container, is_video(request, 0)).await;
     }
     let caption = with_link(&request.text, request.link.as_ref());
@@ -399,7 +405,9 @@ async fn instagram(
                 image(only, request.alt_text(0), json!({ "caption": caption }))
             };
             label_ai(&mut body, request);
-            create(connector, ig, account, body).await?
+            let mut named = tags(request, !is_video(request, 0));
+            named.extend(named_on_post(request));
+            create_naming(connector, ig, account, body, named).await?
         }
         items => {
             let mut children = Vec::with_capacity(items.len());
@@ -410,7 +418,12 @@ async fn instagram(
                     let alt = request.alt_text(index);
                     image(item, alt, json!({ "is_carousel_item": true }))
                 };
-                let child = create(connector, ig, account, body).await?;
+                let named = if index == 0 && !is_video(request, 0) {
+                    tags(request, true)
+                } else {
+                    Vec::new()
+                };
+                let child = create_naming(connector, ig, account, body, named).await?;
                 wait_finished(connector, ig, &child, is_video(request, index)).await?;
                 children.push(child);
             }
@@ -420,7 +433,7 @@ async fn instagram(
                 "caption": caption,
             });
             label_ai(&mut body, request);
-            create(connector, ig, account, body).await?
+            create_naming(connector, ig, account, body, named_on_post(request)).await?
         }
     };
     let video = (0..media.len()).any(|i| is_video(request, i));
@@ -458,6 +471,94 @@ fn label_ai(body: &mut Value, request: &PublishRequest) {
     if request.ai_generated {
         body["is_ai_generated"] = json!(true);
     }
+}
+
+/// The accounts tagged on a medium; an image takes where on it (`placed`): a row along its foot.
+fn tags(request: &PublishRequest, placed: bool) -> Vec<(&'static str, Value)> {
+    let names = &request.extras.tagged;
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let step = 1.0 / (names.len() + 1) as f64;
+    let users: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| match placed {
+            true => json!({ "username": name, "x": step * (i + 1) as f64, "y": 0.9 }),
+            false => json!({ "username": name }),
+        })
+        .collect();
+    vec![("user_tags", json!(users))]
+}
+
+/// What a feed post names as a whole: who shares it, and the place it is from.
+fn named_on_post(request: &PublishRequest) -> Vec<(&'static str, Value)> {
+    let extras = &request.extras;
+    let mut named = Vec::new();
+    if !extras.collaborators.is_empty() {
+        named.push(("collaborators", json!(extras.collaborators)));
+    }
+    if let Some(place) = &extras.place {
+        named.push(("location_id", json!(place)));
+    }
+    named
+}
+
+/// [`create`] with `named` on it, or without any of it when Instagram refuses them.
+async fn create_naming(
+    connector: &MetaConnector,
+    ig: &Ig<'_>,
+    account: &str,
+    body: Value,
+    named: Vec<(&'static str, Value)>,
+) -> Result<String, ConnectorError> {
+    if named.is_empty() {
+        return create(connector, ig, account, body).await;
+    }
+    let mut full = body.clone();
+    for (key, value) in named {
+        full[key] = value;
+    }
+    match create(connector, ig, account, full).await {
+        Err(ConnectorError::Permanent { .. }) => {
+            tracing::warn!("Instagram refused what the post names; it goes out without");
+            create(connector, ig, account, body).await
+        }
+        made => made,
+    }
+}
+
+/// Writes `message` under the account's own post `id`.
+pub(crate) async fn first_comment(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    id: &str,
+    message: &str,
+) -> Result<(), ConnectorError> {
+    let kind = kind_of(public)?;
+    let path = [node(id)?, "comments"];
+    let body = json!({ "message": message });
+    match (kind, MetaCred::of(cred, "comment")?) {
+        ("instagram", MetaCred::Instagram { token }) => {
+            connector.instagram_post_once(token, &path, body).await?
+        }
+        (
+            "instagram" | "facebook_page",
+            MetaCred::Page { token, .. } | MetaCred::User { token },
+        ) => {
+            let app = connector.graph_app()?;
+            connector
+                .graph_post_once(&app, token, &path, &[], body)
+                .await?
+        }
+        _ => {
+            return Err(ConnectorError::permanent(
+                "this capability does not publish posts",
+            ));
+        }
+    };
+    Ok(())
 }
 
 /// Reads `container` (holding a video when `video`) until it is `FINISHED`, publishes it on

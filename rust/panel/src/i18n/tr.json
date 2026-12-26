@@ -948,6 +948,7 @@
         "case_reply": "İlk yanıtını bekleyen şikâyet",
         "crisis_watch": "Açık krize yeniden bakılacak",
         "crisis_review": "Biten krizin notu yazılacak",
+        "first_hour": "Yeni çıkan paylaşımın ilk yorumlarına bakılacak",
         "comments_round": "Yorumlara bakma zamanı",
         "reviews": "Değerlendirmelere bakma zamanı",
         "outside_reply": "Başka yerde yanıt bekleyen yorum",
@@ -2605,7 +2606,8 @@
     "inactive": "Çalışma alanı etkin değil.",
     "forbidden": "Bu işlem için yetkiniz yok.",
     "appNotAudited": "TikTok, Jeeta'nın uygulamasını henüz denetlemedi; herkese açık hesaba doğrudan paylaşılamıyor, TikTok'a taslak olarak göndermeyi dene.",
-    "mediaUnfetched": "TikTok medyayı Jeeta'dan indiremedi.",
+    "mediaUnfetched": "Platform medyayı Jeeta'dan indiremedi.",
+    "accountRestricted": "Platform bu hesabı kısıtlamış. Uygulamasını açıp istediğini yap.",
     "save": "Kaydet",
     "refresh": "Yenile",
     "close": "Kapat",
@@ -3840,6 +3842,8 @@
       "permissionByPerson": "{{permission}} — bir kişi verdi ({{at}})",
       "permissionByAgent": "{{permission}} — ajan verdi, yapay zekâ görseli ({{at}})",
       "permissionManagerOnly": "Paylaşım iznini yalnızca sahip veya yönetici değiştirebilir.",
+      "consent": "İzni kim, nasıl verdi?",
+      "consentExample": "Örneğin: Ayşe Hanım, 26 Aralık, WhatsApp'tan yazdı",
       "savePermission": "İzni kaydet",
       "free": "Genel kullanılabilir",
       "freeHelp": "Genel kullanılabilir bir dosya, belirli bir kategoriden söz etmeyen içerikte de kullanılabilir; başka bir kategorinin içeriğinde asla.",
@@ -5839,7 +5843,8 @@
       "missed_grace": "zamanı geçti",
       "app_not_audited": "Jeeta'nın TikTok uygulaması henüz denetlenmediği için herkese açık hesaba doğrudan paylaşım yapılamıyor; yeniden hazırlatıp TikTok'a taslak olarak göndermeyi dene",
       "app_not_audited_reconnect": "Jeeta'nın TikTok uygulaması henüz denetlenmediği için herkese açık hesaba doğrudan paylaşım yapılamıyor; taslak izni için önce TikTok'u yeniden bağla, sonra yeniden hazırlatıp taslak olarak göndermeyi dene",
-      "media_unfetched": "platform medyayı Jeeta'dan indiremedi"
+      "media_unfetched": "platform medyayı Jeeta'dan indiremedi",
+      "account_restricted": "platform hesabı kısıtlamış; platformun kendi uygulamasını açıp istediğini yap"
     },
     "panel": {
       "label": "Seçili paylaşım",
@@ -5871,6 +5876,7 @@
     "redo": {
       "title": "Ne değişsin?",
       "placeholder": "Örn. Daha kısa olsun, fiyat yazma",
+      "slide": "Görsel",
       "siblings_one": "Bu içerikten {{count}} paylaşım daha var ({{list}}); o da yeniden hazırlanır.",
       "siblings_other": "Bu içerikten {{count}} paylaşım daha var ({{list}}); onlar da yeniden hazırlanır.",
       "published": "Yayınlanmış paylaşımlar yerinde kalır.",

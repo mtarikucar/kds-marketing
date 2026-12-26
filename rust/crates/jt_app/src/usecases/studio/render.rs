@@ -264,6 +264,7 @@ pub async fn post_templates(d: &Deps, ctx: &Ctx) -> Result<PostTemplatesOut, App
         recent: history.into_iter().take(RECENT).collect(),
         brand,
         rules: vec![
+            "Text goes where the photo is empty, never over the product, not even its feet or edge. A full-bleed variant needs a photo with free space on the side of the text (move it with focus_y); when the product fills the photo from top to bottom, use a variant that keeps photo and text apart (cover: framed_dark).",
             "Texts are drawn exactly as given: no casing is changed, nothing is shortened. A text over a slot's max_chars, or one that needs more than its max_lines at the template's size, is refused (VALIDATION text_overflow naming the slot and its limits): shorten it.",
             "Photo slots take material ids of live, filed JPEG, PNG or WebP materials; a not_shareable one is refused. Every photo bound to an olay must be the same olay.",
             "A cover in the variant of the workspace's last rendered cover is refused (CONFLICT cover_variant_repeats) unless allow_repeat is true: use cover.next_variant. Vary the other roles too (last_variants).",
@@ -829,7 +830,8 @@ pub async fn post_render(
             SourceImage {
                 bytes: bytes.bytes,
                 mime: m.mime.clone(),
-                focus: (p.focus_x.unwrap_or(0.5), p.focus_y.unwrap_or(0.5)),
+                // What stands in a picture has its head in the upper half: a crop keeps that.
+                focus: (p.focus_x.unwrap_or(0.5), p.focus_y.unwrap_or(0.4)),
             },
         );
     }

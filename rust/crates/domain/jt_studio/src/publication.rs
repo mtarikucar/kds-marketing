@@ -118,6 +118,9 @@ pub enum RedactedPublishError {
     /// (`jt_connector::Cause::MediaUnfetched`): its host unverified at the provider, or the
     /// download failed; nothing was posted.
     MediaUnfetched,
+    /// The platform limits the account itself (`jt_connector::Cause::AccountRestricted`): nothing
+    /// goes out on it until its owner opens the platform's own app and does what it asks.
+    AccountRestricted,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", content = "evidence", rename_all = "snake_case")]

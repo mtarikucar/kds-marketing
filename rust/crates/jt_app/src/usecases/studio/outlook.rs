@@ -2,14 +2,15 @@
 //! weeks ahead without them). Read, never stored: `work.pending` offers it to an agent as one item
 //! (`ideas_plan_ahead`) while a week has fewer posting or story days than the workspace's rhythm
 //! asks for (`PostingPolicy`), or no reel where an account takes them, or while an idea's shoot
-//! did not come in time to make it. The agent plans what is missing
+//! did not come in time to make it, or while a planned idea does not say what it is for and which
+//! theme its month has. The agent plans what is missing
 //! (`ideas.propose`) and moves what cannot be made (`ideas.plan`); the item goes away by itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jt_strategy::{LaneKind, StrategyVersion};
+use jt_strategy::{HypothesisId, LaneKind, StrategyVersion};
 use jt_studio::{
-    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, Quality,
+    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaPurpose, IdeaStatus, PostFormat, Quality,
     SharePermission, SlotId, SlotState, istanbul_day, supported_formats,
 };
 use serde::Serialize;
@@ -69,11 +70,31 @@ pub struct LateIdea {
     pub day: Date,
 }
 
+/// What a month of the plan is made of, its stories left out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MonthMix {
+    /// `YYYY-MM`.
+    pub month: String,
+    /// The theme most of its ideas share, once one was chosen.
+    pub theme: Option<String>,
+    pub ideas: usize,
+    /// How many of them are for what.
+    pub purposes: BTreeMap<IdeaPurpose, usize>,
+    /// What none of them is for.
+    pub missing: Vec<IdeaPurpose>,
+    /// How many of them each topic of the knowledge base has.
+    pub topics: BTreeMap<HypothesisId, usize>,
+    /// The ideas still ahead that do not say what they are for, or name no theme.
+    pub unsaid: Vec<IdeaId>,
+}
+
 /// What the plan lacks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Outlook {
     pub weeks: Vec<WeekGap>,
     pub late: Vec<LateIdea>,
+    /// This month and the next ones the plan reaches, as far as they hold ideas.
+    pub months: Vec<MonthMix>,
     /// The ideas ready to take a day whose post fell through: made from files there are, no day.
     pub spare: Vec<IdeaId>,
     /// How many more of them the good files left can carry, up to two weeks of posts.
@@ -85,8 +106,67 @@ pub struct Outlook {
 impl Outlook {
     /// Whether the plan asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.weeks.is_empty() && self.late.is_empty() && self.spare_missing == 0
+        self.weeks.is_empty()
+            && self.late.is_empty()
+            && self.spare_missing == 0
+            && self.months.iter().all(|m| m.unsaid.is_empty())
     }
+}
+
+/// The months from `today`'s on, by the ideas planned in them.
+fn months_of(today: Date, ideas: &[Idea]) -> Vec<MonthMix> {
+    let mut by_month: BTreeMap<(i32, u8), Vec<&Idea>> = BTreeMap::new();
+    for i in ideas {
+        let Some(day) = i.day else { continue };
+        let month = (day.year(), u8::from(day.month()));
+        if month >= (today.year(), u8::from(today.month()))
+            && i.format != Some(PostFormat::Story)
+            && (i.is_open() || i.status == IdeaStatus::InProduction)
+        {
+            by_month.entry(month).or_default().push(i);
+        }
+    }
+    by_month
+        .into_iter()
+        .map(|((year, month), ideas)| {
+            let mut themes: BTreeMap<&str, usize> = BTreeMap::new();
+            let mut purposes: BTreeMap<IdeaPurpose, usize> = BTreeMap::new();
+            let mut topics: BTreeMap<HypothesisId, usize> = BTreeMap::new();
+            for i in &ideas {
+                if let Some(t) = i.theme.as_deref() {
+                    *themes.entry(t).or_default() += 1;
+                }
+                if let Some(p) = i.purpose {
+                    *purposes.entry(p).or_default() += 1;
+                }
+                if let Some(h) = i.hypothesis_id {
+                    *topics.entry(h).or_default() += 1;
+                }
+            }
+            MonthMix {
+                month: format!("{year}-{month:02}"),
+                theme: themes
+                    .into_iter()
+                    .max_by_key(|(_, n)| *n)
+                    .map(|(t, _)| t.to_owned()),
+                ideas: ideas.len(),
+                missing: IdeaPurpose::ALL
+                    .into_iter()
+                    .filter(|p| !purposes.contains_key(p))
+                    .collect(),
+                purposes,
+                topics,
+                unsaid: ideas
+                    .iter()
+                    .filter(|i| {
+                        i.day.is_some_and(|d| d > today)
+                            && (i.purpose.is_none() || i.theme.is_none())
+                    })
+                    .map(|i| i.id)
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 /// The ideas that can fill a day at once: open, without a day, made from files there are.
@@ -314,6 +394,7 @@ pub(crate) async fn read(
     let mut out = outlook_of(istanbul_day(now), &ideas, &posts, rhythm);
     out.fresh_files = fresh_files(r, &ideas, now).await?;
     out.spare = spares(&ideas);
+    out.months = months_of(istanbul_day(now), &ideas);
     // Files the missing days need first are not kept back for spares.
     let first: usize = out.weeks.iter().map(|w| w.missing).sum();
     out.spare_missing = (SPARE_WEEKS * rhythm.posts)

@@ -17,11 +17,15 @@ use crate::{
 use jt_capability::CapabilityId;
 use jt_strategy::HypothesisId;
 use jt_studio::{Binding, ClaimRefusal, MaterialId, PostFormat, Subject};
+use jt_studio::{MAX_COLLABORATORS, MAX_FIRST_COMMENT_CHARS, MAX_TAGGED};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
+
+/// A tag this long is taken to be several words.
+const LONG_TAG_CHARS: usize = 12;
 
 /// One platform version as the agent delivers it; the server gives it its id.
 #[derive(Clone, Serialize, Deserialize)]
@@ -51,6 +55,15 @@ pub struct VersionInput {
     /// version shows a composed one: its text sits where nobody has seen it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looked: Option<bool>,
+    /// The account's own first comment under the post.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_comment: Option<String>,
+    /// The usernames tagged on the post.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tagged: Vec<String>,
+    /// The usernames invited to share the post as theirs too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collaborators: Vec<String>,
     /// An Instagram reel tried on people who do not follow the account first; Instagram shows it
     /// to the followers by itself when it does well.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -91,6 +104,19 @@ pub(super) fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppE
         .iter()
         .map(|t| projects::text(t, &field("tags"), MAX_TAG_CHARS, true))
         .collect::<Result<Vec<_>, _>>()?;
+    if let Some(tag) = tags.iter().find(|t| run_together(t)) {
+        return Err(AppError::validation(
+            "a screen reader reads a tag of several words only when each word has a capital: YerliÜretim",
+            json!({"field": field("tags"), "reason": "tag_not_readable", "tag": tag}),
+        ));
+    }
+    let first_comment = v
+        .first_comment
+        .as_deref()
+        .map(|t| projects::text(t, &field("first_comment"), MAX_FIRST_COMMENT_CHARS, true))
+        .transpose()?;
+    let tagged = usernames(&v.tagged, MAX_TAGGED, &field("tagged"))?;
+    let collaborators = usernames(&v.collaborators, MAX_COLLABORATORS, &field("collaborators"))?;
     let link = v
         .link
         .as_deref()
@@ -117,8 +143,32 @@ pub(super) fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppE
         tags,
         link,
         content_type,
+        first_comment,
+        tagged,
+        collaborators,
         ..v
     })
+}
+
+/// Whether tag `t` is long enough to be several words and has no capital that parts them.
+fn run_together(t: &str) -> bool {
+    t.chars().count() >= LONG_TAG_CHARS && t == t.to_lowercase() && t != t.to_uppercase()
+}
+
+/// `names` as usernames, each once, at most `most`.
+fn usernames(names: &[String], most: usize, field: &str) -> Result<Vec<String>, AppError> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        let name = jt_studio::username(name)
+            .ok_or_else(|| invalid(field, "name an account by its username, without spaces"))?;
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    if out.len() > most {
+        return Err(invalid(field, "too many accounts"));
+    }
+    Ok(out)
 }
 
 /// A public web address: http or https, a host, no credentials.
@@ -355,6 +405,33 @@ async fn looked_at(
     Ok(())
 }
 
+/// A post that shows a picture AI made says so in its text: a reader must not take it for a
+/// photo of the business's work. A story has no text; Instagram's own label marks it.
+async fn ai_said(
+    r: &mut dyn crate::ports::TenantRepos,
+    versions: &[PackageVersion],
+) -> Result<(), AppError> {
+    for (index, v) in versions.iter().enumerate() {
+        if v.format == PostFormat::Story || jt_studio::says_ai_made(&v.text, &v.tags) {
+            continue;
+        }
+        for id in &v.material_ids {
+            if r.studio_materials()
+                .get_material(*id)
+                .await?
+                .is_some_and(|m| m.is_ai())
+            {
+                return Err(AppError::validation(
+                    "AI made a picture of this version: say so in the text (\"Görsel yapay zekâ ile hazırlandı\"), or show a real photo",
+                    json!({"field": format!("versions[{index}].text"), "reason": "ai_not_said",
+                           "material_id": id}),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What an agent is told when it has not looked at what it delivers.
 const LOOK_FIRST: &str = concat!(
     "look at every picture of this version first (jeeta_studio_material_preview shows it): no ",
@@ -371,19 +448,35 @@ pub(crate) async fn claims_backed(
     asked: &str,
     posts: &[(&str, &[String])],
 ) -> Result<(), AppError> {
-    let cards = Live::read(r)
-        .await?
-        .map(|live| live.card_texts())
-        .unwrap_or_default();
+    let live = Live::read(r).await?;
+    let cards = live.as_ref().map(Live::card_texts).unwrap_or_default();
+    let avoided = live.as_ref().map(Live::ruled_out).unwrap_or_default();
     let backing = format!("{cards}\n{asked}");
     for (index, (text, tags)) in posts.iter().enumerate() {
-        if let Err(claim) = jt_studio::check_claims(text, tags, &backing) {
+        if let Err(claim) = jt_studio::check_claims(text, tags, &backing)
+            .and_then(|()| jt_studio::check_words(text, tags, &avoided))
+        {
             let message = match claim {
                 ClaimRefusal::Discount(_) => {
                     "the text promises a discount the business did not write in its knowledge cards: write it without the discount, or as the card states it"
                 }
                 ClaimRefusal::Green(_) => {
                     "the text claims an environmental benefit the business did not write in its knowledge cards: it has to be provable, so leave it out"
+                }
+                ClaimRefusal::Price(_) => {
+                    "the text states a price the business did not write in its knowledge cards: write it without the price, or as the card states it"
+                }
+                ClaimRefusal::Stock(_) => {
+                    "the text says the stock runs out and the business did not write so: leave it out"
+                }
+                ClaimRefusal::Contest(_) => {
+                    "the text announces a prize draw the business did not write in its knowledge cards: a draw needs a permit, so leave it out"
+                }
+                ClaimRefusal::Review(_) => {
+                    "the text says what customers think and no knowledge card holds such a review: leave it out"
+                }
+                ClaimRefusal::Avoided(_) => {
+                    "the business rules this word out in its knowledge base: say it another way"
                 }
                 ClaimRefusal::AdMarkLate(_) => {
                     "an advertisement or a paid collaboration is marked on the first line of the text, before anything else, not among the hashtags"
@@ -501,6 +594,11 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             slot_id: None,
             cancelled: None,
             unknown: Default::default(),
+            extras: jt_studio::PostExtras {
+                first_comment: v.first_comment,
+                tagged: v.tagged,
+                collaborators: v.collaborators,
+            },
         })
         .collect();
     // The studio's refusals (design 2026-11-29 §10.3): each names what to fix, and none counts
@@ -526,6 +624,16 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         })
         .collect();
     claims_backed(r.as_mut(), &asked, &posts).await?;
+    let comments: Vec<_> = versions
+        .iter()
+        .map(|v| {
+            (
+                v.extras.first_comment.as_deref().unwrap_or_default(),
+                &[][..],
+            )
+        })
+        .collect();
+    claims_backed(r.as_mut(), &asked, &comments).await?;
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);
@@ -550,6 +658,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         r.commit().await?;
         return Err(refusal(details));
     }
+    ai_said(r.as_mut(), &versions).await?;
     let package = ContentPackage {
         revision: next_revision(&p)?,
         delivered_at: projects::whole_micros(ctx.now),

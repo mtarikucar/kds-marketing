@@ -307,6 +307,7 @@ async fn material(
             by: Some(t.w.owner),
             at: FIXED_NOW,
             rule: None,
+            consent: None,
         }),
         tags: Default::default(),
         tags_reviewed_by: None,

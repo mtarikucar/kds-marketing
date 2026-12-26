@@ -1073,10 +1073,14 @@ async fn pending_as_seen(
         && frame.is_some()
     {
         for check in super::social::final_check::due(repos.as_mut(), ctx.now).await? {
+            let hint = match check.day {
+                true => DAY_CHECK_HINT,
+                false => FINAL_CHECK_HINT,
+            };
             waiting.push(WorkItem {
                 kind: WorkKind::SocialFinalCheck(check),
                 priority: 2,
-                hint: FINAL_CHECK_HINT.into(),
+                hint: hint.into(),
             });
         }
         for check in super::social::final_check::published(repos.as_mut(), ctx.now).await? {
@@ -2237,12 +2241,24 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     takes no sticker or link from here. A story needs no shoot when a photo there is does it. \
     The other posts say in shoot, in one or two plain \
     sentences in the owner's language, what to film with a phone, where from and how long: a \
-    thing that happens at the business anyway; at most two shoots a week, because one person films \
-    them. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
+    thing that happens at the business anyway; at most three shoots a week, filmed together on one day \
+    by one person. No day stays empty: one without a good file asks for its shoot. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
     with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
     `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
-    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left; \
-    fewer than the coming days need means asking for a shoot now. With `reel_missing`, make one of the \
+    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left. One you looked at and would not post (a finished \
+    poster, someone else's brand or character, dark or cluttered) is no good file: mark it with \
+    jeeta_studio_material_tag, quality unusable, so nobody counts on it; \
+    fewer than the coming days need means asking for a shoot now. (5) `months` is what each month \
+    is made of. Give a month one theme before its first idea (a season, a day the audience waits \
+    for, a topic of the cards), and write it, in the same few words of the owner's language, as \
+    theme on every idea of that month. Give every idea its purpose: introduce (a stranger learns what the \
+    business does), interest (worth watching or saving without buying), sell (asks for the order, \
+    with what a card says). Every month holds all three; about half interest, at most a third \
+    sell, unless a card says otherwise. `missing` are the purposes a month lacks: the next idea \
+    of that month takes one. `topics` counts the ideas by topic: no topic takes more than half of \
+    a month while another has none. `unsaid` are ideas without a purpose or a theme: read each \
+    and say both with jeeta_ideas_plan, nothing else about it changes. \
+    With `reel_missing`, make one of the \
     week's posts a reel: write its angle as a script, scene by scene with its seconds (0-3 s what stops \
     the thumb, then what is seen and said, and how it ends), and ask in shoot for those scenes. A \
     video of a minute or more in the library gives 3 to 5 short reels, each on one thing said or \
@@ -2287,13 +2303,30 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     face, a head or the product is covered by text or cut at an edge; a picture is dark, blurred, \
     cluttered or was in a recent post (jeeta_social_own_posts); the pictures are not one series; a \
     word is misspelt; a hashtag or a link is written twice; it asks the reader for more than one \
-    thing; it states a fact, a price, a date or a promise the cards do not hold; it is out of \
+    thing; it states a fact, a price, a date or a promise the cards do not hold; a shop is connected and its \
+    price or stock of the product shown says otherwise; its link does not open, or opens something \
+    else; it is out of \
     season on its day; an AI visual is not named as one or passes for a real product; it shows \
     someone's face, name, child or logo, or a protected character or brand, without a right to it. \
     Then call jeeta_social_post_check (note: at most 500 characters): good when you \
     would sign it, fix with what is wrong and what to do about it when you would not. With good, say in alt_texts what each picture shows \
     (material_id: one or two plain sentences in the post's language) for people who cannot see it. \
-    Do not wave a doubt through: a fix only sends the content back to be made again.";
+    Do not wave a doubt through: a fix only sends the content back to be made again. A file whose \
+    share permission is shareable has the business's word that it may be shown: do not send a post \
+    back to ask for that again. When the answer says held, this content is given up after three \
+    tries and its day is empty: in the same run write a simpler idea for that day with \
+    jeeta_ideas_propose (one good photo instead of several, or another photo; say in the angle what \
+    went wrong) and open it with jeeta_ideas_start.";
+
+/// What the agent that looks at the day a post goes out on needs.
+const DAY_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: a post goes out today, so look at the day before it does. Search today's news of the \
+    country the business sells in (this item is offered once a day). When the country mourns (a \
+    declared day of mourning, a disaster, an attack, many dead) or the post would read as \
+    mocking something that happened today, call jeeta_social_post_check with verdict wait and a \
+    note that names the event and its source: every post agents planned for today moves three \
+    days on and asks for a new time. Politics, sports and ordinary bad news are no reason. \
+    Otherwise call it with good and a note of what you searched.";
 
 /// What the agent that looks at a post which is out needs.
 const PUBLISHED_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \

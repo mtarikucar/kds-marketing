@@ -18,7 +18,7 @@ use std::fmt;
 
 use hmac::{Hmac, KeyInit, Mac};
 use jt_app::ports::connectors::{Media, MetaApp, StoryImage};
-use jt_connector::{ConnectorError, Credential};
+use jt_connector::{Cause, ConnectorError, Credential};
 use jt_outbound::{EgressError, EgressScope, Method, Response, StatusCode, header};
 use serde_json::Value;
 use sha2::Sha256;
@@ -74,7 +74,15 @@ const AUTH_CODES: &[i64] = &[190, 102, 104, 2500];
 /// logged out, revoked).
 const AUTH_SUBCODES: &[i64] = &[458, 459, 460, 463, 464, 467];
 /// Graph codes of a temporary failure.
-const TRANSIENT_CODES: &[i64] = &[1, 2];
+const TRANSIENT_CODES: &[i64] = &[1, 2, -1, -2];
+/// Graph code of an account blocked for a while for what it did.
+const BLOCKED_CODE: i64 = 368;
+/// Instagram's subcodes of an account that is restricted or locked (`25/2207050`) or whose posts
+/// are held back as spam (`4/2207051`, not a limit to wait out)
+/// (<https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes/>).
+const RESTRICTED_SUBCODES: &[i64] = &[2_207_050, 2_207_051];
+/// Instagram's subcode of media it could not fetch from the address it was given (`9004`).
+const MEDIA_UNFETCHED_SUBCODE: i64 = 2_207_052;
 
 /// How a call authenticates. `Debug` masks the token and the secret.
 #[derive(Clone, Copy)]
@@ -1117,6 +1125,12 @@ pub(crate) fn classify(
     let code = e.code;
     let reason = e.reason(status, secrets);
     let has = |codes: &[i64]| code.is_some_and(|c| codes.contains(&c));
+    if code == Some(BLOCKED_CODE) || e.subcode.is_some_and(|s| RESTRICTED_SUBCODES.contains(&s)) {
+        return ConnectorError::permanent_because(Cause::AccountRestricted, reason);
+    }
+    if e.subcode == Some(MEDIA_UNFETCHED_SUBCODE) {
+        return ConnectorError::permanent_because(Cause::MediaUnfetched, reason);
+    }
     if status == StatusCode::TOO_MANY_REQUESTS
         || has(THROTTLE_CODES)
         || code.is_some_and(|c| (80_000..=80_099).contains(&c))
@@ -1224,6 +1238,16 @@ mod tests {
             (400, graph(2, None, "OAuthException"), "transient"),
             (
                 400,
+                graph(-1, Some(2_207_001), "OAuthException"),
+                "transient",
+            ),
+            (
+                400,
+                graph(-2, Some(2_207_003), "OAuthException"),
+                "transient",
+            ),
+            (
+                400,
                 json!({ "error": { "code": 9007, "is_transient": true, "message": "m" } }),
                 "transient",
             ),
@@ -1243,6 +1267,30 @@ mod tests {
         ] {
             assert_eq!(kind(status, body.clone()), expected, "{status} {body}");
         }
+    }
+
+    #[test]
+    fn a_limited_account_and_media_not_fetched_name_their_cause() {
+        let cause = |code, subcode| {
+            let e = classify(
+                StatusCode::BAD_REQUEST,
+                &graph(code, subcode, "OAuthException"),
+                None,
+                &[],
+            );
+            (e.kind(), e.cause())
+        };
+        let restricted = ("permanent", Some(Cause::AccountRestricted));
+        assert_eq!(cause(25, Some(2_207_050)), restricted);
+        // Held back as spam: sending it again would make it worse, unlike a limit to wait out.
+        assert_eq!(cause(4, Some(2_207_051)), restricted);
+        assert_eq!(cause(368, None), restricted);
+        assert_eq!(
+            cause(9004, Some(2_207_052)),
+            ("permanent", Some(Cause::MediaUnfetched))
+        );
+        assert_eq!(cause(4, None), ("throttle", None));
+        assert_eq!(cause(100, None), ("permanent", None));
     }
 
     #[test]

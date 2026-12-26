@@ -712,6 +712,16 @@ impl Live {
             .collect()
     }
 
+    /// The words the live cards and the prohibitions rule out in what is written for the public.
+    pub(crate) fn ruled_out(&self) -> Vec<String> {
+        let written = format!(
+            "{}\n{}",
+            self.card_texts(),
+            self.settings.prohibitions.join("\n")
+        );
+        jt_studio::ruled_out(&written, &self.workspace_name)
+    }
+
     /// Every live card's title, text and links, as one text: what a link in an automatic reply
     /// must come from.
     pub(crate) fn card_texts(&self) -> String {

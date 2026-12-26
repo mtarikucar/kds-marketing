@@ -416,7 +416,7 @@ async fn full_request_uses_account_adaptation_and_stored_bytes() {
     assert_eq!(request.text, "adapted");
     assert_eq!(
         request.link.as_ref().unwrap().as_str(),
-        "https://example.com/link"
+        "https://example.com/link?utm_source=x&utm_medium=social"
     );
     assert_eq!(request.media, vec![u]);
     assert!(request.media_urls.is_empty());

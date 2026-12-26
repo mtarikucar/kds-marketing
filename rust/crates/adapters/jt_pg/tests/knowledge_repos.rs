@@ -286,6 +286,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
                 slot_id: slot,
             }),
             unknown: Default::default(),
+            extras: Default::default(),
         }],
         released: None,
         steps: vec![],
@@ -612,6 +613,7 @@ async fn the_rollback_script_clears_the_shares_the_upload_rule_gave_once() {
         by: None,
         at: FIXED_NOW,
         rule: Some(jt_studio::PERSON_UPLOAD_RULE.into()),
+        consent: None,
     });
     m.revision += 1;
     t.studio_materials()

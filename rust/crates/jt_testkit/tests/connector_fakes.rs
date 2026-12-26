@@ -1174,6 +1174,7 @@ async fn scripted_connector_covers_every_operation() {
         tiktok: None,
         format: None,
         media_mimes: vec![],
+        extras: Default::default(),
         cover: None,
         trial: false,
     };

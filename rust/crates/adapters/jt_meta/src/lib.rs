@@ -40,6 +40,8 @@
 //!
 //! | Answer | Error |
 //! |---|---|
+//! | Graph code 368; Instagram's `25/2207050` (the account is restricted or locked) and `4/2207051` (held back as spam) | `Permanent` with `Cause::AccountRestricted` |
+//! | Instagram's `9004/2207052` (it could not fetch the media) | `Permanent` with `Cause::MediaUnfetched` |
 //! | HTTP 429; Graph code 4, 17, 32, 613; a business-use-case limit (80000–80099); WhatsApp 130429, 131048, 131056 | `Throttle`, `retry_after` from `Retry-After` or the usage headers |
 //! | Graph code 3, 10, 200–299, 803 | `Permission` |
 //! | HTTP 401; code 190, 102, 104, 2500; subcode 458, 459, 460, 463, 464, 467; type `OAuthException` without a code | `Auth` |

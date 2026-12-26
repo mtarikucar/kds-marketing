@@ -1055,11 +1055,13 @@ async fn erased_commenter_is_dropped() {
 // Subjects, state, echoes, merges
 // ---------------------------------------------------------------------------------------------
 
-#[tokio::test]
-async fn subject_is_fetched_once_and_linked_to_the_studio_publication() {
-    let r = rig().await;
-    let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
-    let publication = jt_studio::Publication {
+/// A post of the account `capability_id` that went out at `published_at`.
+fn publication(
+    r: &Rig,
+    capability_id: CapabilityId,
+    published_at: OffsetDateTime,
+) -> jt_studio::Publication {
+    jt_studio::Publication {
         id: jt_studio::PublicationId::new_v7(),
         chain: jt_studio::Chain {
             workspace_id: r.w.ws,
@@ -1069,17 +1071,24 @@ async fn subject_is_fetched_once_and_linked_to_the_studio_publication() {
         },
         slot_id: jt_studio::SlotId::new_v7(),
         piece_id: jt_studio::PieceId::new_v7(),
-        capability_id: ig.id,
+        capability_id,
         account_id: Some(IG.into()),
         executed_version_id: jt_strategy::StrategyVersionId::new_v7(),
         external_id: POST.into(),
         url: None,
-        published_at: FIXED_NOW - Duration::days(1),
+        published_at,
         actor: jt_ledger::Actor::System {
             component: "test".into(),
         },
         attempt_id: jt_studio::PublishAttemptId::new_v7(),
-    };
+    }
+}
+
+#[tokio::test]
+async fn subject_is_fetched_once_and_linked_to_the_studio_publication() {
+    let r = rig().await;
+    let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+    let publication = publication(&r, ig.id, FIXED_NOW - Duration::days(1));
     let publication_id = publication.id.as_uuid();
     r.w.uow
         .edit(move |s| s.studio.publications.push(publication));
@@ -1811,6 +1820,41 @@ mod public_side {
             item(&r.w.uow.snapshot(), "2").moderation,
             Moderation::Visible
         );
+    }
+
+    #[tokio::test]
+    async fn a_post_that_just_went_out_has_its_comments_watched_for_an_hour() {
+        use community::CommunityTask::{CommentsRound, FirstHour};
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        let agent = agent(&r);
+        let look = |minutes: i64| {
+            let ctx = at(&agent, agent.now + Duration::minutes(minutes));
+            let r = &r;
+            async move {
+                community::check(&r.w.deps, &ctx, from(json!({"what":"comments"})))
+                    .await
+                    .unwrap();
+            }
+        };
+        let due = |minutes: i64| {
+            let ctx = at(&agent, agent.now + Duration::minutes(minutes));
+            let r = &r;
+            async move { tasks(r, &ctx).await.contains(&FirstHour) }
+        };
+        look(0).await;
+        assert!(!due(5).await);
+        let out = publication(&r, ig.id, agent.now + Duration::minutes(10));
+        r.w.uow.edit(move |s| s.studio.publications.push(out));
+        assert!(!due(5).await, "not out yet");
+        let first = tasks(&r, &at(&agent, agent.now + Duration::minutes(11))).await;
+        assert!(first.contains(&FirstHour) && !first.contains(&CommentsRound));
+        // Looked at, it comes back a quarter later, until its hour is over.
+        look(12).await;
+        assert!(!due(20).await);
+        assert!(due(27).await);
+        look(65).await;
+        assert!(!due(80).await, "the hour is over");
     }
 
     #[tokio::test]
