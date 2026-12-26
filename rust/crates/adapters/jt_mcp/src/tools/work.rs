@@ -23,8 +23,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "What is pending for the workspace, most urgent first: start here. \
                           rule (to an agent): how the list is to be worked. \
                           knowledge is {empty, revision, frame, derive_due}: the knowledge \
-                          base's state (empty: no card has text yet, so nothing is planned, \
-                          delivered or sent; revision: what jeeta_strategy_frame_apply names as \
+                          base's state (empty: no card has text yet, so whatever is planned or \
+                          written is generic: see the item knowledge_empty; revision: what jeeta_strategy_frame_apply names as \
                           kb_revision; frame: the number of the frame in force; derive_due: \
                           posting or prospecting, the derivations a card change waits for). \
                           strategy is deprecated: missing without a frame, {approved: {number}} \
@@ -35,7 +35,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           expected_revision (to an agent with any work permission: claim it \
                           with jeeta_strategy_note_claim and file it with \
                           jeeta_strategy_note_file), knowledge_proposal with proposal_id and \
-                          knowledge_empty (to a person who keeps the knowledge base), \
+                          knowledge_empty (to a person who keeps the knowledge base, and to an agent until cards were proposed), \
                           verify_capability with capability_id, name and stale, \
                           connect_connector and reconnect_connector with capability_id and name, \
                           voice_bridge_offline and phone_offline with capability_id, name and \

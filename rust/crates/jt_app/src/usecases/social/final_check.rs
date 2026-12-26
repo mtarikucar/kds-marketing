@@ -5,7 +5,7 @@
 //! taken back and its content goes back to its maker with what to fix; one nobody looked at still
 //! goes out at its time, so a workspace whose agent stopped does not fall silent.
 //!
-//! A post that is out is looked at once more within [`PUBLISHED_FOR`], as its platform shows it
+//! A post that is out is looked at once more within two days, as its platform shows it
 //! (cut, blurred, a wrong picture, a broken caption: what only the published post tells). Nothing
 //! is taken back by an agent then: a problem goes to the people who run the workspace by email.
 //!

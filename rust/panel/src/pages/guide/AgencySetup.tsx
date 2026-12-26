@@ -1,5 +1,7 @@
 import { Check, ChevronRight, Workflow } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { installModule, type WorkspaceModule } from '@/api/modules';
 import { Button, cn } from '@/components/ui';
 import { guideOf, useGuide } from '@/lib/guide';
 import { useModules } from '@/lib/modules';
@@ -8,6 +10,21 @@ import { useGuideWords, type GuideWords } from './words';
 
 /** The modules that together run a business's social media, from the idea to what a post did. */
 export const AGENCY = ['materials', 'ideas', 'content', 'social', 'results'] as const;
+
+/** Adds the modules of {@link AGENCY} that `modules` still lacks: one choice, the whole work. */
+export function useAddAgency(modules: WorkspaceModule[], onDone?: () => void) {
+  const client = useQueryClient();
+  const all = AGENCY.flatMap((id) => modules.find((m) => m.blueprint.id === id) ?? []);
+  const missing = all.filter((m) => !m.installed);
+  const add = useMutation({
+    mutationFn: async () => {
+      for (const m of missing) await installModule(m.blueprint.id);
+    },
+    onSuccess: onDone,
+    onSettled: () => client.invalidateQueries(),
+  });
+  return { add, offered: all.length === AGENCY.length && missing.length > 0 };
+}
 
 type Key = Exclude<keyof GuideWords['agency'], 'title' | 'map'>;
 export interface AgencyStep { key: Key; to: string; done: boolean }

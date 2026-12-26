@@ -291,11 +291,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     )
     .await);
     assert!(
-        listed["modules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["blueprint"]["id"] == "design" && m["installed"] == true),
+        listed["module"]["blueprint"]["id"] == "design" && listed["module"]["installed"] == true,
         "{listed}"
     );
     assert_eq!(

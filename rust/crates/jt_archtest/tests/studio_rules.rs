@@ -1379,10 +1379,11 @@ fn all_connector_write_sites_have_reservation_paths() {
             "send".into(),
         ),
         // The weekly account: free mail through the platform's account mailbox, one week's to at
-        // most `MAX_RECIPIENTS` people, claimed on the studio control record before it is sent.
+        // most `MAX_RECIPIENTS` people, claimed on the studio control record before it is sent;
+        // and a published post's problem, once per post, claimed in the ledger.
         (
             "crates/jt_app/src/usecases/studio/weekly_report.rs".into(),
-            "mail_week".into(),
+            "mail_all".into(),
             "send".into(),
         ),
         // The automatic replies' orders: an order draft in the workspace's own shop, capped per

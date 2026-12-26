@@ -135,7 +135,7 @@ pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result
         .public_base_url()
         .map(|u| u.as_str().trim_end_matches('/').to_owned());
     let (subject, text) = words(&report, &business, base.as_deref());
-    let reached = send(d, ws, to, (&subject, &text), &monday.to_string()).await;
+    let reached = mail_all(d, ws, to, (&subject, &text), &monday.to_string()).await;
     if !reached {
         let mut r = d.uow.tenant(ws).await?;
         if r.studio_control().lock_control().await?.weekly_report == Some(claimed) {
@@ -182,12 +182,12 @@ pub(crate) async fn mail_published_problem(
         let _ = write!(text, "\nPaylaşım: {url}\n");
     }
     text.push_str("\nPaylaşımı platformun kendisinde düzeltebilir veya kaldırabilirsiniz.");
-    Ok(send(d, ws, to, (&subject, &text), &format!("post.{slot}")).await)
+    Ok(mail_all(d, ws, to, (&subject, &text), &format!("post.{slot}")).await)
 }
 
 /// One email of `subject` and `text` to each of `to` from the platform's account mailbox, its
 /// `Message-ID` naming `about`: `true` when one went out, or may have.
-async fn send(
+async fn mail_all(
     d: &Deps,
     ws: WorkspaceId,
     to: Vec<String>,

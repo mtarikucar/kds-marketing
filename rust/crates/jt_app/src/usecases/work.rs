@@ -1482,7 +1482,9 @@ async fn pending_as_seen(
     items.extend(flow_items);
     items.retain(|item| {
         let modules = work_modules(&item.kind, &installed);
-        actionable(&item.kind) && (modules.is_empty() || modules.iter().any(|m| offered[m]))
+        actionable(&item.kind)
+            && (modules.is_empty() || modules.iter().any(|m| offered[m]))
+            && super::seats::has_a_module(item, &installed)
     });
     if !seats.is_empty() {
         items.retain(|item| super::seats::keeps(&seats, item, &installed));
@@ -1604,7 +1606,8 @@ const NOTES_LISTED: u32 = 50;
 /// The knowledge base's items (design 2026-11-19 §5.2), each listed only to a caller who can
 /// clear it (the `consult_strategy` item the strategy listed to every caller is not repeated):
 ///
-/// - `knowledge_empty`: a person in person holding `team.manage`, while no live card has text;
+/// - `knowledge_empty`: a person in person holding `team.manage`, while no live card has text; and
+///   an agent with any work permission until something was proposed;
 /// - `knowledge_derive`: an agent holding the part's work permission (`content.work` for
 ///   posting, `prospects.work` for prospecting), while a frame exists and the part is due;
 /// - `knowledge_note`: an agent with any work permission, for each open note no other
@@ -1624,6 +1627,21 @@ async fn knowledge_items(
             kind: WorkKind::KnowledgeEmpty,
             priority: 1,
             hint: KNOWLEDGE_EMPTY_HINT.into(),
+        });
+    }
+    // An agent cannot write a card, but it can find out what belongs on them and propose it: once,
+    // so an owner who turned its words down is not asked again.
+    if connection.is_some()
+        && state.empty
+        && super::knowledge::WORK_PERMISSIONS
+            .iter()
+            .any(|p| ctx.permissions.contains(p))
+        && repos.knowledge().proposals(None).await?.is_empty()
+    {
+        items.push(WorkItem {
+            kind: WorkKind::KnowledgeEmpty,
+            priority: 1,
+            hint: KNOWLEDGE_EMPTY_AGENT_HINT.into(),
         });
     }
     if connection.is_some() && state.frame.is_some() {
@@ -1693,6 +1711,19 @@ const KNOWLEDGE_EMPTY_HINT: &str = "The knowledge base is empty: every module wo
     nothing says who the business is, what it sells and how it speaks, so what is planned and \
     written is generic and no automatic reply is sent until the owner writes at least one card \
     in Bilgi bankasi (or adds a proposal waiting there).";
+
+/// The agent's item while the knowledge base is empty.
+const KNOWLEDGE_EMPTY_AGENT_HINT: &str = "This is yours to do before anything else: the owner has \
+    not written who the business is, so whatever you plan would be generic. Find it out as an \
+    agency does before its first post: read the posts of the connected accounts \
+    (jeeta_social_accounts_list, jeeta_social_own_posts), look at the library \
+    (jeeta_studio_materials_list) and at the business's own website where a post or the account \
+    names it. Then propose the cards with jeeta_strategy_proposal_create (kind card_new), in the \
+    owner's language and plain words, one each: who the business is, what it sells (a price only \
+    as the business itself states it), who buys, and what must never be said or shown where the \
+    business's own words say so. Propose only what you read there and name where in reason; where \
+    there is nothing to read, propose nothing and tell the owner in one line that the cards in \
+    Bilgi bankasi wait for them. The owner adds each with one tap; nothing counts before that.";
 
 /// What the posting agent does when a card the posting part is derived from changed.
 const DERIVE_POSTING_HINT: &str = "The owner changed a card the posting work is derived from. \

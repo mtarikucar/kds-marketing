@@ -1,6 +1,6 @@
 //! System-only publication. Sending is durable before I/O. A post is sent again only after a
 //! passing failure that posted nothing (`PublishAttempt::retry_at`); one whose outcome is unknown
-//! is first looked for on its account ([`settle_unknown`]).
+//! is first looked for on its account (`settle_unknown`).
 use super::chain::{self, ExecutionInput, authorize_execution_at};
 use crate::{
     error::AppError,
