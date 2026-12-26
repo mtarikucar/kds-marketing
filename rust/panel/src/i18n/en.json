@@ -6628,6 +6628,23 @@
     "amount": "Amount",
     "note": "Note",
     "cancel": "Cancel",
+    "heard": {
+      "title": "How they heard of you",
+      "notAsked": "Not asked yet",
+      "from": {
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "tiktok": "TikTok",
+        "google": "Google",
+        "website": "Website",
+        "marketplace": "Marketplace",
+        "friend": "Word of mouth",
+        "returning": "Returning customer",
+        "other": "Other",
+        "unknown": "Does not remember"
+      }
+    },
+    "cameBy": "Came through:",
     "cancelReason": "Why cancel",
     "cancelled": "Cancelled",
     "done": "Done",

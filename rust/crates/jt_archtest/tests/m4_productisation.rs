@@ -124,6 +124,7 @@ const POST_M4_ADDED: [(&str, &str); 243] = [
     ("sales.order_open", "jeeta_sales_order_open"),
     ("sales.order_move", "jeeta_sales_order_move"),
     ("sales.order_pay", "jeeta_sales_order_pay"),
+    ("sales.order_heard", "jeeta_sales_order_heard"),
     ("sales.order_cancel", "jeeta_sales_order_cancel"),
     ("approvals.ask", "jeeta_approvals_ask"),
     ("approvals.answer", "jeeta_approvals_answer"),

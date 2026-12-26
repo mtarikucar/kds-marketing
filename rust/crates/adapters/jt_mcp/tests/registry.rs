@@ -308,6 +308,7 @@ const TOOLS: &[&str] = &[
     "jeeta_sales_order_open",
     "jeeta_sales_order_move",
     "jeeta_sales_order_pay",
+    "jeeta_sales_order_heard",
     "jeeta_sales_order_cancel",
     "jeeta_approvals_ask",
     "jeeta_approvals_answer",

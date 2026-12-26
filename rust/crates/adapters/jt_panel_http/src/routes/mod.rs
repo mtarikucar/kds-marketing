@@ -472,6 +472,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sales/orders"),
     ("POST", "/api/sales/orders/{order_id}/move"),
     ("POST", "/api/sales/orders/{order_id}/payments"),
+    ("PUT", "/api/sales/orders/{order_id}/heard"),
     ("POST", "/api/sales/orders/{order_id}/cancel"),
     ("POST", "/api/approvals"),
     ("POST", "/api/approvals/{approval_id}/answer"),
@@ -2572,6 +2573,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/sales/orders/{order_id}/payments",
             "sales.order_pay",
             sales::order_pay,
+        ),
+        api_route(
+            "PUT",
+            "/sales/orders/{order_id}/heard",
+            "sales.order_heard",
+            sales::order_heard,
         ),
         api_route(
             "POST",

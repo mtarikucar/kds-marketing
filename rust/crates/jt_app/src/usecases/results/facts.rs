@@ -1,7 +1,9 @@
 //! The numbers a review stands on, read by the system for its period and the one before: nobody
 //! who writes a review types a number of these.
-use jt_capability::StoredStatus;
-use jt_studio::{Publication, supported_formats};
+use std::collections::{BTreeMap, BTreeSet};
+
+use jt_capability::{BudgetKind, StoredStatus, Unit};
+use jt_studio::{IdeaStatus, Publication, ShootStatus, supported_formats};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{Date, Duration, OffsetDateTime};
@@ -11,9 +13,10 @@ use super::numbers::{self, FormatRow};
 use super::{SourceRow, goal_of, tally};
 use crate::error::AppError;
 use crate::ports::flow::MAX_FLOW_PAGE;
+use crate::ports::sales::MAX_ORDER_PAGE;
 use crate::ports::{CapabilityFilter, LedgerFilter, TenantRepos};
 use crate::usecases::flow::{self, kind};
-use crate::usecases::modules::RESULTS;
+use crate::usecases::modules::{self, RESULTS};
 use crate::usecases::studio::posts as post_rules;
 
 /// How many of the best and of the least reaching posts are set apart.
@@ -44,6 +47,111 @@ pub struct Sums {
     pub revenue_minor: i64,
     pub spent_minor: i64,
     pub currency: Option<String>,
+    /// The orders opened, and what their customers answered to where they heard of the business
+    /// (`usecases::sales::HEARD_FROM`); an order nobody asked about is in no answer.
+    pub orders: i64,
+    pub heard: BTreeMap<String, i64>,
+    /// What was spent on the work itself, advertising and messages left out, and that by post.
+    pub work_minor: Option<i64>,
+    pub post_minor: Option<i64>,
+    /// How long the work took, the middle one of each: an idea until its post, a shoot request
+    /// until its footage, a customer's message until its first answer; and how many messages have
+    /// no answer.
+    pub idea_days: Option<i64>,
+    pub shoot_days: Option<i64>,
+    pub reply_minutes: Option<i64>,
+    pub unanswered: i64,
+}
+
+/// The middle one of `v`.
+fn middle(mut v: Vec<i64>) -> Option<i64> {
+    v.sort_unstable();
+    v.get(v.len() / 2).copied()
+}
+
+/// What `period` counts of the orders, the money spent on the work and how long it took.
+async fn work(
+    r: &mut dyn TenantRepos,
+    tz: chrono_tz::Tz,
+    (start, end): (OffsetDateTime, OffsetDateTime),
+    posts: usize,
+    sums: &mut Sums,
+) -> Result<(), AppError> {
+    let within = |at: OffsetDateTime| at >= start && at < end;
+    for o in r.sales().orders(false, MAX_ORDER_PAGE).await? {
+        if o.cancelled || !within(o.created_at) {
+            continue;
+        }
+        sums.orders += 1;
+        if let Some(from) = o.heard_from {
+            *sums.heard.entry(from).or_default() += 1;
+        }
+    }
+
+    // Money given for the work: a cash budget's spend that is no module's own cost.
+    let cash: BTreeMap<_, _> = r
+        .budget()
+        .list_items()
+        .await?
+        .into_iter()
+        .filter_map(|i| match (i.kind, i.unit) {
+            (BudgetKind::Cash, Unit::Currency(c)) => Some((i.id, c)),
+            _ => None,
+        })
+        .collect();
+    let currency = sums.currency.clone().unwrap_or_else(|| "TRY".into());
+    let spent = sum(r
+        .budget()
+        .spend_slices(start, end)
+        .await?
+        .into_iter()
+        .filter(|s| {
+            cash.get(&s.budget_item_id) == Some(&currency)
+                && s.module.as_deref().is_none_or(|m| m == modules::SOCIAL)
+        })
+        .map(|s| Some(s.amount)));
+    sums.work_minor = spent;
+    sums.post_minor = spent
+        .zip(i64::try_from(posts).ok().filter(|n| *n > 0))
+        .map(|(spent, n)| spent / n);
+
+    // An idea and its post meet on the idea's day.
+    let out: BTreeSet<Date> = r
+        .studio()
+        .list_publications()
+        .await?
+        .into_iter()
+        .filter(|p| within(p.published_at))
+        .map(|p| post_rules::local_day(tz, p.published_at))
+        .collect();
+    sums.idea_days = middle(
+        r.ideas()
+            .list_ideas()
+            .await?
+            .into_iter()
+            .filter(|i| i.status == IdeaStatus::InProduction)
+            .filter_map(|i| {
+                let day = i.day.filter(|d| out.contains(d))?;
+                Some((day - post_rules::local_day(tz, i.created_at)).whole_days())
+            })
+            .collect(),
+    );
+    sums.shoot_days = middle(
+        r.studio_materials()
+            .list_shoot_requests()
+            .await?
+            .into_iter()
+            .filter(|q| q.status == ShootStatus::Done)
+            .filter_map(|q| {
+                let at = q.resolved_at.filter(|at| within(*at))?;
+                Some((at - q.created_at).whole_days())
+            })
+            .collect(),
+    );
+    let waits = r.messages().reply_waits(start, end).await?;
+    sums.unanswered = waits.iter().filter(|w| w.is_none()).count() as i64;
+    sums.reply_minutes = middle(waits.into_iter().flatten().collect());
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -379,21 +487,24 @@ async fn period(
     let (mut rows, totals) = tally(&records, &goal);
     super::named_posts(r, &mut rows).await?;
     let feed = || posts.iter().filter(|p| !story(p));
+    let mut sums = Sums {
+        posts: feed().count(),
+        stories: posts.iter().filter(|p| story(p)).count(),
+        reach: sum(feed().map(numbers::seen)),
+        engagements: sum(feed().map(|p| p.engagements)),
+        followers: sum(accounts.iter().map(|a| a.followers)),
+        gained: sum(accounts.iter().map(|a| a.gained)),
+        profile_visits: sum(accounts.iter().map(|a| a.profile_visits)),
+        link_clicks: sum(accounts.iter().map(|a| a.link_clicks)),
+        sales: totals.sales,
+        revenue_minor: totals.revenue_minor,
+        spent_minor: totals.spent_minor,
+        currency: rows.iter().find_map(|x| x.currency.clone()),
+        ..Sums::default()
+    };
+    work(r, tz, (start, end), posts.len(), &mut sums).await?;
     Ok(Period {
-        sums: Sums {
-            posts: feed().count(),
-            stories: posts.iter().filter(|p| story(p)).count(),
-            reach: sum(feed().map(numbers::seen)),
-            engagements: sum(feed().map(|p| p.engagements)),
-            followers: sum(accounts.iter().map(|a| a.followers)),
-            gained: sum(accounts.iter().map(|a| a.gained)),
-            profile_visits: sum(accounts.iter().map(|a| a.profile_visits)),
-            link_clicks: sum(accounts.iter().map(|a| a.link_clicks)),
-            sales: totals.sales,
-            revenue_minor: totals.revenue_minor,
-            spent_minor: totals.spent_minor,
-            currency: rows.iter().find_map(|x| x.currency.clone()),
-        },
+        sums,
         sources: rows
             .into_iter()
             .take(MAX_SOURCES)

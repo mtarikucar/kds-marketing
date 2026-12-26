@@ -68,6 +68,35 @@ impl MessageRepo for PgTenantRepos {
             .bind(self.workspace_id().as_uuid()).bind(&ids).bind(chars),self,LatestMessage)
     }
 
+    async fn reply_waits(
+        &mut self,
+        from: time::OffsetDateTime,
+        to: time::OffsetDateTime,
+    ) -> Result<Vec<Option<i64>>, AppError> {
+        // `lag` tells a turn's first message, `min … following` the answer after it; the
+        // conversations a message came to in the window bound what is read.
+        sqlx::query_scalar(
+            "select (extract(epoch from answered - at) / 60)::bigint from ( \
+             select m.direction, m.at, \
+             lag(m.direction) over (partition by m.conversation_id order by m.at, m.id) as before, \
+             min(m.at) filter (where m.direction = 'outbound') over (partition by \
+             m.conversation_id order by m.at, m.id rows between 1 following and unbounded \
+             following) as answered \
+             from messages m where m.workspace_id = $1 and m.conversation_id in ( \
+             select conversation_id from messages where workspace_id = $1 and at >= $2 and at < $3 \
+             and direction = 'inbound') \
+             and (m.direction = 'inbound' or m.status in ('\"sent\"'::jsonb, '\"delivered\"'::jsonb)) \
+             ) t where direction = 'inbound' and before is distinct from 'inbound' \
+             and at >= $2 and at < $3 order by at",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(from)
+        .bind(to)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read how long customers waited"))
+    }
+
     async fn person_last_at(
         &mut self,
         id: ConversationId,

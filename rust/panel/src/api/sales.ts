@@ -29,6 +29,13 @@ export interface OrderStep {
   note?: string;
   at: string;
 }
+/** The answers to "where did you hear about us?" (`sales::HEARD_FROM`). */
+export const HEARD_FROM = [
+  'instagram', 'facebook', 'tiktok', 'google', 'website', 'marketplace', 'friend', 'returning', 'other', 'unknown',
+] as const;
+export type HeardFrom = (typeof HEARD_FROM)[number];
+/** What brought the customer, as the platform told it. */
+export interface CameBy { channel: string; kind: string; source_url: string | null; headline: string | null }
 export interface Order {
   id: string;
   journey_id: string;
@@ -43,6 +50,8 @@ export interface Order {
   updated_at: string;
   closed_at: string | null;
   cancelled: boolean;
+  /** Where the customer says they heard of the business; empty until somebody asked. */
+  heard_from?: HeardFrom | null;
 }
 export type ApprovalAnswer = 'approved' | 'changes' | 'rejected';
 export interface Approval {
@@ -64,6 +73,7 @@ export interface OrderOut {
   next: string | null;
   blocked_by: Blocker | null;
   approvals: Approval[];
+  came_by?: CameBy;
 }
 export interface OrdersOut {
   items: OrderOut[];
@@ -78,12 +88,14 @@ export const listOrders = (all: boolean): Promise<OrdersOut> =>
 /** Who buys, by hand: matched to a known person by phone or email, else kept as a new one. */
 export interface CustomerInput { name: string; phone?: string; email?: string }
 export const openOrder = (body: {
-  customer: CustomerInput; product: string; amount_minor: number; currency: string; paid_minor?: number; request_key: string;
+  customer: CustomerInput; product: string; amount_minor: number; currency: string; paid_minor?: number; request_key: string; heard_from?: HeardFrom;
 }): Promise<OrderOut> => request('POST', '/api/sales/orders', { body });
 export const moveOrder = (id: string, to: string): Promise<OrderOut> =>
   request('POST', `/api/sales/orders/${seg(id)}/move`, { body: { to } });
 export const payOrder = (id: string, amount_minor: number, note = ''): Promise<OrderOut> =>
   request('POST', `/api/sales/orders/${seg(id)}/payments`, { body: { amount_minor, note } });
+export const setHeardFrom = (id: string, heard_from: HeardFrom): Promise<OrderOut> =>
+  request('PUT', `/api/sales/orders/${seg(id)}/heard`, { body: { heard_from } });
 export const cancelOrder = (id: string, note: string): Promise<OrderOut> =>
   request('POST', `/api/sales/orders/${seg(id)}/cancel`, { body: { note } });
 export const answerApproval = (id: string, answer: ApprovalAnswer, note = '', by: 'member' | 'customer' = 'member'): Promise<Approval> =>

@@ -931,6 +931,43 @@ impl MessageRepo for MemTenant {
             .collect())
     }
 
+    async fn reply_waits(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<Option<i64>>, AppError> {
+        let mut rows: Vec<&Message> = self
+            .state()
+            .inbox
+            .messages
+            .iter()
+            .filter(|m| {
+                m.workspace_id == self.ws
+                    && (m.direction == Direction::Inbound
+                        || matches!(m.status, MsgStatus::Sent | MsgStatus::Delivered))
+            })
+            .collect();
+        rows.sort_by_key(|m| (m.conversation_id, m.at, m.id));
+        let mut waits: Vec<(OffsetDateTime, Option<i64>)> = Vec::new();
+        for (n, m) in rows.iter().enumerate() {
+            let same = |o: &&&Message| o.conversation_id == m.conversation_id;
+            let follows = n > 0
+                && Some(&rows[n - 1])
+                    .filter(same)
+                    .is_some_and(|o| o.direction == Direction::Inbound);
+            if m.direction != Direction::Inbound || follows || m.at < from || m.at >= to {
+                continue;
+            }
+            let answer = rows[n + 1..]
+                .iter()
+                .take_while(same)
+                .find(|o| o.direction != Direction::Inbound);
+            waits.push((m.at, answer.map(|o| (o.at - m.at).whole_minutes())));
+        }
+        waits.sort_by_key(|(at, _)| *at);
+        Ok(waits.into_iter().map(|(_, w)| w).collect())
+    }
+
     async fn person_last_at(
         &mut self,
         id: ConversationId,

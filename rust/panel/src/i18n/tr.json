@@ -6628,6 +6628,23 @@
     "amount": "Tutar",
     "note": "Not",
     "cancel": "İptal et",
+    "heard": {
+      "title": "Bizi nereden duymuş?",
+      "notAsked": "Henüz sorulmadı",
+      "from": {
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "tiktok": "TikTok",
+        "google": "Google",
+        "website": "Web sitesi",
+        "marketplace": "Pazar yeri",
+        "friend": "Tavsiye",
+        "returning": "Eski müşteri",
+        "other": "Başka",
+        "unknown": "Hatırlamıyor"
+      }
+    },
+    "cameBy": "Geldiği yer:",
     "cancelReason": "İptal nedeni",
     "cancelled": "İptal",
     "done": "Tamamlandı",

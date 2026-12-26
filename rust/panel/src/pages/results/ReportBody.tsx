@@ -35,6 +35,20 @@ function Numbers({ now, before }: { now: Sums; before: Sums }) {
   }
   const spent = now.spent_minor + before.spent_minor > 0;
   if (spent) rows.push({ label: w.sums.spent, is: now.spent_minor, was: before.spent_minor, show: money });
+  // A shorter time and fewer unanswered messages are the better ones, as is a lower cost.
+  const time = (minutes: number) => (Math.abs(minutes) >= 2880 ? `${n(Math.round(minutes / 1440))} ${w.days}`
+    : Math.abs(minutes) >= 120 ? `${n(Math.round(minutes / 60))} ${w.hours}` : `${n(minutes)} ${w.minutes}`);
+  const less = new Set([w.sums.post, w.sums.idea, w.sums.shoot, w.sums.reply, w.sums.unanswered]);
+  const extra = (label: string, is: number | null | undefined, was: number | null | undefined, show: (s: Sums, v: number) => string) => {
+    if (is != null) rows.push({ label, is, was: was ?? null, show });
+  };
+  if ((now.orders ?? 0) + (before.orders ?? 0) > 0) extra(w.sums.orders, now.orders, before.orders, (_, v) => n(v));
+  extra(w.sums.work, now.work_minor, before.work_minor, money);
+  extra(w.sums.post, now.post_minor, before.post_minor, money);
+  extra(w.sums.idea, now.idea_days, before.idea_days, (_, v) => `${n(v)} ${w.days}`);
+  extra(w.sums.shoot, now.shoot_days, before.shoot_days, (_, v) => `${n(v)} ${w.days}`);
+  extra(w.sums.reply, now.reply_minutes, before.reply_minutes, (_, v) => time(v));
+  if ((now.unanswered ?? 0) + (before.unanswered ?? 0) > 0) extra(w.sums.unanswered, now.unanswered, before.unanswered, (_, v) => n(v));
   return (
     <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-4">
       {rows.map((r) => {
@@ -44,13 +58,34 @@ function Numbers({ now, before }: { now: Sums; before: Sums }) {
             <dt className="text-xs text-muted-foreground">{r.label}</dt>
             <dd className="mt-0.5 text-xl font-semibold tabular-nums">{r.show(now, r.is)}</dd>
             <dd className="text-xs tabular-nums text-muted-foreground">
-              {move !== 0 && <span className={cn('font-medium', r.label === w.sums.spent ? '' : move > 0 ? 'text-success' : 'text-danger')}>{move > 0 ? '+' : ''}{r.show(now, move)} · </span>}
+              {move !== 0 && <span className={cn('font-medium', r.label === w.sums.spent || r.label === w.sums.work ? '' : (move > 0) !== less.has(r.label) ? 'text-success' : 'text-danger')}>{move > 0 ? '+' : ''}{r.show(now, move)} · </span>}
               {w.before} {r.was == null ? '—' : r.show(before, r.was)}
             </dd>
           </div>
         );
       })}
     </dl>
+  );
+}
+
+/** Where the period's customers say they heard of the business, the most named first. */
+function Heard({ sums }: { sums: Sums }) {
+  const { t, i18n } = useTranslation();
+  const w = wordsIn(i18n.language);
+  const orders = sums.orders ?? 0;
+  const named = Object.entries(sums.heard ?? {}).sort((a, b) => b[1] - a[1]);
+  const silent = orders - named.reduce((all, [, count]) => all + count, 0);
+  const rows = [...named.map(([k, count]) => ({ label: t(`sales.heard.from.${k}`, { defaultValue: k }), count })), ...(silent > 0 ? [{ label: w.notAsked, count: silent }] : [])];
+  return (
+    <ul className="space-y-1.5 rounded-lg border border-border bg-surface p-4 text-sm">
+      {rows.map((r) => (
+        <li key={r.label} className="grid grid-cols-[9rem_1fr_2rem] items-center gap-3">
+          <span>{r.label}</span>
+          <span className="h-2 rounded-full bg-surface-muted"><span className={cn('block h-2 rounded-full', r.label === w.notAsked ? 'bg-border-strong' : 'bg-primary')} style={{ width: `${(r.count / orders) * 100}%` }} /></span>
+          <span className="text-right tabular-nums">{countWords(r.count, i18n.language)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -124,6 +159,7 @@ export function ReportBody({ body }: { body: ReviewBody }) {
     <div className="flex flex-col gap-7 leading-relaxed">
       {typeof words.summary === 'string' && <p className="whitespace-pre-line text-lg leading-relaxed [overflow-wrap:anywhere]">{words.summary}</p>}
       {facts.now && facts.before && <Section title={w.numbers}><Numbers now={facts.now} before={facts.before} /></Section>}
+      {(facts.now?.orders ?? 0) > 0 && <Section title={w.heard}><Heard sums={facts.now!} /></Section>}
       {paid.length > 0 && (
         <Section title={w.money}>
           <div className="overflow-x-auto">

@@ -80,6 +80,18 @@ pub async fn order_pay(
 }
 
 /// `200` with the order cancelled.
+pub async fn order_heard(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<OrderHeardInput>,
+) -> Result<Json<OrderOut>, ApiError> {
+    Ok(Json(
+        sales::order_heard(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the order cancelled.
 pub async fn order_cancel(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

@@ -1,5 +1,6 @@
 import { request } from './client';
 import type { FormatRow } from './results';
+import type { HeardFrom } from './sales';
 import type { Rfc3339, Uuid } from './types';
 
 // Reviews (`usecases::results::reviews`): the reports and checks agents write on their days, what
@@ -36,6 +37,17 @@ export interface Sums {
   revenue_minor: number;
   spent_minor: number;
   currency: string | null;
+  /** The orders opened, and where their customers say they heard of the business. */
+  orders?: number;
+  heard?: Partial<Record<HeardFrom, number>>;
+  /** What the work itself cost, and that by post. */
+  work_minor?: number | null;
+  post_minor?: number | null;
+  /** The middle time an idea took to its post, a shoot to its footage, a message to its answer. */
+  idea_days?: number | null;
+  shoot_days?: number | null;
+  reply_minutes?: number | null;
+  unanswered?: number;
 }
 export interface PostFact {
   source: string;

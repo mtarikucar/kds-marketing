@@ -426,6 +426,7 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![
                 "Aşamaları bil: jeeta_sales_stages_get satışa kadarki ve satıştan sonraki aşamaları verir; liste yoksa kişi jeeta_sales_stages_set ile hazır listelerden birini seçer.",
                 "Siparişi aç: müşteri satın alınca jeeta_sales_order_open ile sipariş aç: görüşmesi varsa yolculuğuna (yolculuk kazanıldı olur), yoksa adı ve telefonu ya da e-postasıyla; fiyat bilgi bankasının aralığı dışındaysa reddedilir.",
+                "Nereden duyduğunu yaz: her siparişte müşteriye işletmeyi nereden duyduğunu sor, dediğini jeeta_sales_order_heard ile yaz; tahmin etme.",
                 "Ödemeyi yaz: alınan her ödemeyi jeeta_sales_order_pay ile kaydet; tutardan fazlası reddedilir.",
                 "Onay iste: önizleme, sözleşme ya da dosya gösterince jeeta_approvals_ask ile kaydet; müşterinin cevabını jeeta_approvals_answer ile yaz.",
                 "İlerlet: jeeta_sales_order_move ile yalnızca bir sonraki aşamaya geçir; aşamanın kuralı (onay, kapora, tam ödeme) tutmuyorsa reddedilir, zorlama, nedeni söyle.",

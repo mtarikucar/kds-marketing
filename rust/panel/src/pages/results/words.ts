@@ -25,8 +25,9 @@ const TR = {
   sums: {
     posts: 'Paylaşım', stories: 'Hikâye', reach: 'Erişim', engagements: 'Etkileşim', followers: 'Takipçi', profile_visits: 'Profil ziyareti', link_clicks: 'Bağlantıya tıklama',
     sales: 'Satış', revenue: 'Ciro', spent: 'Reklam harcaması',
+    orders: 'Sipariş', work: 'İş gideri', post: 'Paylaşım başına', idea: 'Fikirden yayına', shoot: 'Çekim isteği', reply: 'Mesaja ilk yanıt', unanswered: 'Yanıtsız mesaj',
   },
-  numbers: 'Sayılar', before: 'önceki dönem', money: 'Reklam ve paylaşımlar', openPost: 'Paylaşımı aç',
+  numbers: 'Sayılar', before: 'önceki dönem', money: 'Reklam ve paylaşımlar', heard: 'Siparişler bizi nereden duymuş', notAsked: 'Sorulmadı', days: 'gün', hours: 'saat', minutes: 'dk', openPost: 'Paylaşımı aç',
 };
 export type Words = typeof TR;
 const EN: Words = {
@@ -52,8 +53,9 @@ const EN: Words = {
   sums: {
     posts: 'Posts', stories: 'Stories', reach: 'Reach', engagements: 'Engagement', followers: 'Followers', profile_visits: 'Profile visits', link_clicks: 'Link clicks',
     sales: 'Sales', revenue: 'Revenue', spent: 'Ad spend',
+    orders: 'Orders', work: 'Cost of the work', post: 'Per post', idea: 'Idea to post', shoot: 'Shoot request', reply: 'First answer', unanswered: 'Unanswered messages',
   },
-  numbers: 'Numbers', before: 'period before', money: 'Advertising and posts', openPost: 'Open the post',
+  numbers: 'Numbers', before: 'period before', money: 'Advertising and posts', heard: 'How the orders heard of us', notAsked: 'Not asked', days: 'days', hours: 'hours', minutes: 'min', openPost: 'Open the post',
 };
 export const words = (language: string | undefined): Words => (language?.startsWith('en') ? EN : TR);
 const locale = (language: string | undefined) => (language?.startsWith('en') ? 'en-GB' : 'tr-TR');
