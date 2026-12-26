@@ -29,6 +29,8 @@ export interface PostingPolicy {
   floor_days: number;
   debounce_minutes: number;
   horizon_days: number;
+  /** The week's account by email on Monday; sent only once it is turned off. */
+  weekly_report?: boolean;
 }
 /** The posting policy and the IANA zone its hours and days are read in. */
 export interface PostingSettings {

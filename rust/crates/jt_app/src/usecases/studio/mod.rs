@@ -12,6 +12,7 @@ pub mod render;
 pub mod schema;
 pub mod shoot_page;
 pub mod upload_links;
+pub mod weekly_report;
 
 pub mod planner;
 pub mod posts;

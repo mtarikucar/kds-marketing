@@ -3,7 +3,7 @@ use jt_strategy::LaneKind;
 use jt_tenancy::{UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 
 /// Human consent metadata attached to a specific piece or budget move revision.
 /// The app verifies the target module’s manage permission and a human actor before constructing this receipt.
@@ -49,6 +49,18 @@ pub struct StudioControl {
     /// The shoot page's open link (`usecases::studio::shoot_page`); `None` while none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot_link: Option<ShootLink>,
+    /// The week whose account was mailed last (`usecases::studio::weekly_report`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_report: Option<WeeklyReportMark>,
+}
+/// The Monday a weekly account was mailed on, or tried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeeklyReportMark {
+    #[serde(with = "crate::time_compat::date")]
+    pub monday: Date,
+    pub attempts: u32,
+    /// It went out, or may have; written before the first email.
+    pub sent: bool,
 }
 /// The link to the page where anyone at the business sees what has to be shot and sends it from
 /// their phone, without an account. The address is a MAC of `nonce`, so neither this record nor

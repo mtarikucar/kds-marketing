@@ -574,17 +574,8 @@ async fn a_channel_the_plan_reaches_soon_is_not_quiet() {
     assert!(opened(&w, AreaTrigger::Floor).is_empty());
 }
 
-/// The shoot page (26 December 2026): the owner's one link shows whoever holds it what is to be
-/// shot, the nearest day first, takes an iPhone's video for it with no account, and ends when it
-/// is closed, replaced, or its opener loses the role.
-#[tokio::test]
-async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
-    use jt_app::usecases::studio::{
-        files::{FileStreamInput, QUICKTIME, StreamOut},
-        shoot_page::*,
-    };
-    let w = content_world().await;
-    let gate = jt_app::gate::NoStrategyYet;
+/// The world's owner as an active member with the owner's role.
+fn seat_owner(w: &World) {
     let Actor::Human { user_id: owner } = w.ctx.actor else {
         panic!("the owner in person")
     };
@@ -613,6 +604,20 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
             role: role.clone(),
         });
     });
+}
+
+/// The shoot page (26 December 2026): the owner's one link shows whoever holds it what is to be
+/// shot, the nearest day first, takes an iPhone's video for it with no account, and ends when it
+/// is closed, replaced, or its opener loses the role.
+#[tokio::test]
+async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
+    use jt_app::usecases::studio::{
+        files::{FileStreamInput, QUICKTIME, StreamOut},
+        shoot_page::*,
+    };
+    let w = content_world().await;
+    let gate = jt_app::gate::NoStrategyYet;
+    seat_owner(&w);
     let today = istanbul_day(FIXED_NOW);
     let day = |n| (today + Duration::days(n)).to_string();
     let later = planned(
@@ -826,4 +831,86 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     .await
     .unwrap();
     assert!(ahead(&next_day).await.is_none_or(|o| o.late.is_empty()));
+}
+
+#[tokio::test]
+async fn the_week_is_reported_once_on_monday_morning_and_not_when_turned_off() {
+    use jt_app::{
+        ports::connectors::{ACCOUNT_MAIL_SCOPE, AccountMailbox, SendReceipt},
+        usecases::studio::weekly_report,
+    };
+    use jt_connector::{ConnectorError, MailTls, Provider};
+    use jt_testkit::fakes::{ConnectorCall, FakeAppConfig, ScriptedConnector, ScriptedRegistry};
+
+    let mut w = content_world().await;
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
+    w.d.apps = Arc::new(FakeAppConfig {
+        account_mailbox: Some(AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }),
+        ..FakeAppConfig::default()
+    });
+    let sent = || -> Vec<_> {
+        mail.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                ConnectorCall::SendMail {
+                    workspace_id,
+                    message,
+                    ..
+                } => {
+                    assert_eq!(workspace_id, ACCOUNT_MAIL_SCOPE);
+                    Some(message)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let send = async |at| weekly_report::send(&w.d, w.f.ws, at).await.unwrap();
+    // Thursday 22 October 2026, 12:00 in Istanbul; the next Monday is the 26th.
+    let monday = time::macros::datetime!(2026-10-26 06:00 UTC);
+
+    seat_owner(&w);
+    // Neither a post nor a plan: nothing to report.
+    assert!(!send(monday).await);
+    planned(
+        &w,
+        json!({"title": "Boyama", "day": "2026-10-30", "shoot": "Boyama videosu"}),
+    )
+    .await;
+    // Not before nine, nor days late.
+    assert!(!send(monday - Duration::minutes(1)).await);
+    assert!(!send(monday + Duration::days(2)).await);
+    assert!(sent().is_empty());
+
+    // The mail server is busy: tried again later, then once and no more.
+    mail.push_mail(Err(ConnectorError::transient("busy")));
+    assert!(!send(monday).await);
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-1".into(),
+        cost_minor: None,
+    }));
+    assert!(send(monday + Duration::hours(1)).await);
+    assert!(!send(monday + Duration::hours(2)).await);
+    let mails = sent();
+    assert_eq!(mails.len(), 2);
+    assert!(mails[1].text.contains("30 Ekim Cuma: “Boyama”"));
+    assert!(mails[1].text.contains("Çekim, en geç 27 Ekim"));
+    assert!(mails[1].auto_submitted);
+
+    // Turned off: the next week brings none.
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    let mut s = r.studio_posts().posting_settings().await.unwrap();
+    s.policy.weekly_report = false;
+    r.studio_posts().save_posting_settings(s).await.unwrap();
+    r.commit().await.unwrap();
+    assert!(!send(monday + Duration::days(7)).await);
+    assert_eq!(sent().len(), 2);
 }

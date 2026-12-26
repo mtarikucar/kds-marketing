@@ -140,6 +140,17 @@ describe('Paylaşım ayarları as sentences', () => {
     expect(await screen.findByText(/paylaşım, saatinden önce platformun kendi zamanlayıcısına bırakılır/)).toBeVisible();
   });
 
+  it('turns the weekly summary email off', async () => {
+    const off = { ...socialSettings, policy: { ...socialSettings.policy, weekly_report: false } };
+    const calls = mockFetch({ ...answers, 'PUT /api/studio/posting-policy': off });
+    open();
+    const choice = await within(await dialog()).findByRole('switch', { name: 'Haftalık özet e-postası' });
+    expect(choice).toBeChecked();
+    await userEvent.click(choice);
+    await waitFor(() => expect((sent(calls)[0]?.body as { policy?: object })?.policy).toEqual({ ...defaultSettings.policy, weekly_report: false }));
+    expect(await screen.findByText('Haftalık özet e-postası gelmez')).toBeVisible();
+  });
+
   it('a member who is no owner or manager reads them only', async () => {
     mockFetch({ ...postsAnswers, ...answers, 'GET /api/auth/me': { ...repMe, memberships: [{ ...repMe.memberships[0], permissions: [...repMe.memberships[0].permissions, 'social.work'] }] } });
     open();

@@ -450,6 +450,10 @@
       "horizon_other": "Posts are planned at most {{count}} days ahead",
       "horizonInvalid": "The horizon must be 1–90 days and no shorter than any format’s preparation lead.",
       "providerOn": "On platforms with a scheduler, a post is left with the platform’s own scheduler before its time",
+      "report": "Weekly summary",
+      "weekly": "Weekly summary email",
+      "weeklyOn": "On Monday morning, last week’s results and this week’s plan reach the managers by email",
+      "weeklyOff": "No weekly summary email",
       "providerOff": "Jeeta sends every post at its time; the platform’s scheduler is not used",
       "paused": "Accounts with posting stopped: {{accounts}}. Stop and resume them in Accounts.",
       "stale": "The settings changed meanwhile; the current values are shown. Make your change again."

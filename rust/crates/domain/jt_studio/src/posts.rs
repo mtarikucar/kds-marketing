@@ -136,6 +136,14 @@ pub struct PostingPolicy {
     pub debounce_minutes: u32,
     /// How far ahead a post may be planned, in days (spec D27).
     pub horizon_days: u16,
+    /// Whether the people who run the workspace get the weekly account of its posts by email
+    /// (`usecases::studio::weekly_report`). Written only once it is turned off.
+    #[serde(skip_serializing_if = "is_on")]
+    pub weekly_report: bool,
+}
+
+fn is_on(on: &bool) -> bool {
+    *on
 }
 
 impl Default for PostingPolicy {
@@ -173,6 +181,7 @@ impl Default for PostingPolicy {
             floor_days: 4,
             debounce_minutes: 30,
             horizon_days: 30,
+            weekly_report: true,
         }
     }
 }

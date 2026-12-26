@@ -450,6 +450,10 @@
       "horizon_other": "En çok {{count}} gün ilerisi planlanır",
       "horizonInvalid": "Ufuk 1–90 gün olmalı ve hiçbir biçimin hazırlık süresinden kısa olamaz.",
       "providerOn": "Zamanlayıcısı olan platformlarda paylaşım, saatinden önce platformun kendi zamanlayıcısına bırakılır",
+      "report": "Haftalık özet",
+      "weekly": "Haftalık özet e-postası",
+      "weeklyOn": "Pazartesi sabahı geçen haftanın sonuçları ve bu haftanın planı yöneticilere e-postayla gelir",
+      "weeklyOff": "Haftalık özet e-postası gelmez",
       "providerOff": "Her paylaşımı saatinde Jeeta yayınlar; platformun zamanlayıcısı kullanılmaz",
       "paused": "Paylaşımı durdurulan hesaplar: {{accounts}}. Durdurmak ve sürdürmek Hesaplar'da.",
       "stale": "Ayarlar bu arada değişti; güncel değerler gösteriliyor. Değişikliğinizi yeniden yapın."
