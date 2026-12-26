@@ -4,10 +4,10 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::ports::sales::ApprovalRow;
-use jt_app::usecases::sales::{OrderHeardInput, 
+use jt_app::usecases::sales::{
     self, ApprovalAnswerInput, ApprovalAskInput, ApprovalsListInput, OrderCancelInput,
-    OrderMoveInput, OrderOpenInput, OrderOut, OrderPayInput, OrdersListInput, OrdersOut, StagesOut,
-    StagesSetInput,
+    OrderHeardInput, OrderMoveInput, OrderOpenInput, OrderOut, OrderPayInput, OrdersListInput,
+    OrdersOut, StagesOut, StagesSetInput,
 };
 use uuid::Uuid;
 
@@ -86,9 +86,7 @@ pub async fn order_heard(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<OrderHeardInput>,
 ) -> Result<Json<OrderOut>, ApiError> {
-    Ok(Json(
-        sales::order_heard(&state.deps, &ctx, id, body).await?,
-    ))
+    Ok(Json(sales::order_heard(&state.deps, &ctx, id, body).await?))
 }
 
 /// `200` with the order cancelled.

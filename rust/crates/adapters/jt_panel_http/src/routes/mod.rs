@@ -1643,6 +1643,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             billing::report_payment,
         ),
         api_route("GET", "/workspace", "workspace.info", workspace::info),
+        api_route(
+            "GET",
+            "/workspace/customers",
+            "workspace.customers",
+            workspace::customers,
+        ),
         api_route("GET", "/workspace/modules", "modules.list", modules::list),
         api_route(
             "PUT",
@@ -1753,6 +1759,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/knowledge/cards/{card_id}",
             "strategy.card_update",
             knowledge::card_update,
+        ),
+        api_route(
+            "PUT",
+            "/knowledge/cards/{card_id}/check",
+            "strategy.card_check",
+            knowledge::card_check,
         ),
         api_route(
             "POST",
@@ -2640,6 +2652,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "results.insight_write",
             results::insight_write,
         ),
+        api_route("GET", "/results/site", "results.site", results::site),
         api_route(
             "GET",
             "/results/reviews",

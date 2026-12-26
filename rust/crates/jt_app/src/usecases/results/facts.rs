@@ -10,6 +10,7 @@ use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::numbers::{self, FormatRow};
+use super::site::{self, SiteCount};
 use super::{SourceRow, goal_of, tally};
 use crate::error::AppError;
 use crate::ports::flow::MAX_FLOW_PAGE;
@@ -61,6 +62,9 @@ pub struct Sums {
     pub shoot_days: Option<i64>,
     pub reply_minutes: Option<i64>,
     pub unanswered: i64,
+    /// What came to the business's own site, by where it came from (`results::site`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub site: BTreeMap<String, SiteCount>,
 }
 
 /// The middle one of `v`.
@@ -88,14 +92,15 @@ async fn work(
         }
     }
 
-    // Money given for the work: a cash budget's spend that is no module's own cost.
+    // Money given for the work: the spend of a production or tools budget that is no module's own
+    // cost.
     let cash: BTreeMap<_, _> = r
         .budget()
         .list_items()
         .await?
         .into_iter()
         .filter_map(|i| match (i.kind, i.unit) {
-            (BudgetKind::Cash, Unit::Currency(c)) => Some((i.id, c)),
+            (BudgetKind::Cash | BudgetKind::Tools, Unit::Currency(c)) => Some((i.id, c)),
             _ => None,
         })
         .collect();
@@ -502,6 +507,7 @@ async fn period(
         currency: rows.iter().find_map(|x| x.currency.clone()),
         ..Sums::default()
     };
+    sums.site = site::by_source(&r.results().site_days(from, to).await?);
     work(r, tz, (start, end), posts.len(), &mut sums).await?;
     Ok(Period {
         sums,

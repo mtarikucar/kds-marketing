@@ -85,6 +85,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: insight_write,
         },
         ToolDef {
+            use_case: "results.site",
+            description: "What came to the business's own site in the last 30 days: sources \
+                          (visits and filled carts by where they came from), last_at (when the \
+                          site last said anything; null until the line is on it) and snippet \
+                          (the one line to put into every page of the site, before </head>). \
+                          Only counts; no visitor is told from another. [risk: READ]",
+            permissions: &[Permission::FlowWork],
+            schema: empty_schema,
+            run: site,
+        },
+        ToolDef {
             use_case: "results.reviews",
             description: "The reviews of the business's work: due (those to write now: review, \
                           from, to, since), reviews (written ones, the latest first: id, review, \
@@ -266,6 +277,13 @@ fn compare<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 
 fn insight_write<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&results::insight_write(d, c, args(v)?).await?) })
+}
+
+fn site<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let _: Empty = args(v)?;
+        to_json(&results::site::site(d, c).await?)
+    })
 }
 
 fn reviews<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

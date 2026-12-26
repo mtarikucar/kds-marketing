@@ -16,6 +16,7 @@ use axum::http::StatusCode;
 use jt_app::usecases::knowledge::cards::{
     self, CardArchiveInput, CardCreateInput, CardUpdateInput, HistoryOut,
 };
+use jt_app::usecases::knowledge::checks::{self, CardCheckInput, CheckOut};
 use jt_app::usecases::knowledge::notes::{self, NoteAddInput, NoteWithdrawInput};
 use jt_app::usecases::knowledge::proposals;
 use jt_app::usecases::knowledge::read::{self, KnowledgeOut};
@@ -64,6 +65,18 @@ pub async fn card_update(
 ) -> Result<Json<Card>, ApiError> {
     Ok(Json(
         cards::card_update(&state.deps, &ctx, card_id, body).await?,
+    ))
+}
+
+/// `200` with who answers for the card and until when it holds.
+pub async fn card_check(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(card_id): ApiPath<KnowledgeCardId>,
+    ApiJson(body): ApiJson<CardCheckInput>,
+) -> Result<Json<CheckOut>, ApiError> {
+    Ok(Json(
+        checks::card_check(&state.deps, &ctx, card_id, body).await?,
     ))
 }
 

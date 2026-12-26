@@ -22,6 +22,7 @@
 //!
 //! The work needs `inbox.work`; the stage list and a cancellation need `inbox.manage`.
 
+use jt_capability::BudgetItemId;
 use jt_inbox::{IdentityChannel, JourneyId, JourneyStatus, PersonId, Source};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -37,6 +38,7 @@ use crate::ports::sales::{
     ApprovalAnswer, ApprovalRow, Approver, MAX_HISTORY, MAX_ORDER_PAGE, MAX_STAGES, OrderRow,
     OrderStep, StageRow,
 };
+use crate::usecases::budget;
 use crate::usecases::inbox::people;
 use crate::usecases::modules::SALES;
 
@@ -1067,13 +1069,22 @@ pub struct ApprovalAskInput {
     pub question: String,
 }
 
+/// What asking for an approval and reading it needs: an expense is anyone's who may record one.
+fn asks_with(subject_kind: &str) -> Permission {
+    if subject_kind == budget::EXPENSE {
+        Permission::WorkspaceRead
+    } else {
+        Permission::InboxWork
+    }
+}
+
 /// Records that something was shown for approval. An order must exist and be open.
 pub async fn approval_ask(
     deps: &Deps,
     ctx: &Ctx,
     input: ApprovalAskInput,
 ) -> Result<ApprovalRow, AppError> {
-    ctx.require(Permission::InboxWork)?;
+    ctx.require(asks_with(&input.subject_kind))?;
     key_ok("subject_kind", &input.subject_kind)?;
     text("subject_id", &input.subject_id, 1, 120)?;
     text("version", &input.version, 1, 60)?;
@@ -1088,6 +1099,27 @@ pub async fn approval_ask(
             .parse()
             .map_err(|_| invalid("subject_id", "an order's id"))?;
         locked(repos.as_mut(), id).await?;
+    }
+    if input.subject_kind == budget::EXPENSE {
+        let id: Uuid = input
+            .subject_id
+            .parse()
+            .map_err(|_| invalid("subject_id", "a budget item's id"))?;
+        let item = budget::locked_item(repos.as_mut(), BudgetItemId(id)).await?;
+        budget::item_not_retired(&item)?;
+        if !budget::needs_approval(&item) {
+            return Err(invalid(
+                "subject_id",
+                "only an expense from a production or tools budget is asked for",
+            ));
+        }
+        if budget::expense_amount(&input.version).is_none() {
+            return Err(invalid(
+                "version",
+                "an expense's version is its amount in the budget item's unit",
+            ));
+        }
+        text("question", &input.question, 1, 1000)?;
     }
     let row = ApprovalRow {
         id: deps.ids.uuid(),
@@ -1142,14 +1174,15 @@ pub struct ApprovalAnswerInput {
 }
 
 /// Records approval `id`'s answer, once. `by: member` is the person calling, never an agent;
-/// `by: customer` is the customer's answer as a person or an agent read it.
+/// `by: customer` is the customer's answer as a person or an agent read it. An expense
+/// ([`budget::EXPENSE`]) is answered by a person who may manage the budget.
 pub async fn approval_answer(
     deps: &Deps,
     ctx: &Ctx,
     id: Uuid,
     input: ApprovalAnswerInput,
 ) -> Result<ApprovalRow, AppError> {
-    ctx.require(Permission::InboxWork)?;
+    ctx.require(Permission::WorkspaceRead)?;
     text("note", &input.note, 0, 1000)?;
     let approver = match input.by {
         AnsweredBy::Customer => Approver::Customer {
@@ -1171,6 +1204,18 @@ pub async fn approval_answer(
         .approval(id)
         .await?
         .ok_or_else(|| AppError::not_found("no such approval"))?;
+    if row.subject_kind == budget::EXPENSE {
+        ctx.require(Permission::BudgetManage)?;
+        if !matches!(approver, Approver::Member { .. }) {
+            return Err(refused(
+                "person_only",
+                "a person of the workspace approves an expense",
+                json!({}),
+            ));
+        }
+    } else {
+        ctx.require(Permission::InboxWork)?;
+    }
     if row.answer.is_some() {
         return Err(refused(
             "already_answered",
@@ -1212,7 +1257,7 @@ pub async fn approvals_list(
     ctx: &Ctx,
     input: ApprovalsListInput,
 ) -> Result<Vec<ApprovalRow>, AppError> {
-    ctx.require(Permission::InboxWork)?;
+    ctx.require(asks_with(&input.subject_kind))?;
     key_ok("subject_kind", &input.subject_kind)?;
     text("subject_id", &input.subject_id, 1, 120)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;

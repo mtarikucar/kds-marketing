@@ -3007,7 +3007,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5078,7 +5084,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5306,7 +5318,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5507,7 +5525,13 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5709,7 +5733,13 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5878,7 +5908,13 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -6466,7 +6502,13 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "agency numbers 0089",
+        "0089_agency_numbers",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,

@@ -1388,10 +1388,9 @@ fn unit_fits_its_budget_kind() {
             .map(|unit| unit_fits(*kind, unit))
             .collect();
         let expected = match kind {
-            BudgetKind::Cash
-            | BudgetKind::AdBudget
-            | BudgetKind::SmsBudget
-            | BudgetKind::Tools => [true, false, false],
+            BudgetKind::Cash | BudgetKind::AdBudget | BudgetKind::SmsBudget | BudgetKind::Tools => {
+                [true, false, false]
+            }
             BudgetKind::Consumable | BudgetKind::AgentQuota => [false, true, false],
             BudgetKind::AgentHours => [false, false, true],
         };

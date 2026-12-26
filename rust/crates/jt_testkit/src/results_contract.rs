@@ -201,7 +201,10 @@ pub async fn site_counts(uow: Arc<dyn UnitOfWork>) {
             (second, "google", 0, 1, later),
         ]
     );
-    assert_eq!(r.results().site_days(second, second).await.unwrap().len(), 1);
+    assert_eq!(
+        r.results().site_days(second, second).await.unwrap().len(),
+        1
+    );
     drop(r);
     let other = Fixture::new(uow.clone()).await;
     let mut r = uow.tenant(other.ws).await.unwrap();

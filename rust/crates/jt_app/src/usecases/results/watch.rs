@@ -1,6 +1,6 @@
 //! What the people who run a workspace should know the same day: numbers that stopped coming, an
 //! account or a post that suddenly does much better or worse, work nobody took for a week, an
-//! agent that stopped coming.
+//! agent that stopped coming, a knowledge card past its day, an expense that waits for a yes.
 //!
 //! Each look ([`look`], the `results_watch` job) answers what holds now as findings. One that
 //! lasts (`holds`) is a notice until it is over; one that happened (a jump) is a notice of its
@@ -22,9 +22,10 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::results::NoticeRow;
 use crate::ports::{ApiKeyStatus, CapabilityFilter, TenantRepos};
+use crate::usecases::knowledge::checks;
 use crate::usecases::studio::posts as post_rules;
 use crate::usecases::work::{self, WorkKind};
-use crate::usecases::{Deps, modules, seats, wake};
+use crate::usecases::{Deps, budget, modules, seats, wake};
 
 /// A post's first numbers come a day after it; this much later they are late.
 const MEASURED_BY: Duration = Duration::hours(26);
@@ -96,6 +97,8 @@ pub(crate) async fn look(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resu
     }
     old_work(r.as_mut(), &waiting, now, &mut found).await?;
     absent_agents(r.as_mut(), now, &mut found).await?;
+    past_cards(r.as_mut(), now, &mut found).await?;
+    waiting_expenses(r.as_mut(), &mut found).await?;
 
     let before = r.results().notices(now - STANDS).await?;
     let mut new = 0;
@@ -428,6 +431,52 @@ async fn waiting(
         }
     }
     Ok(out.into_iter().collect())
+}
+
+/// The knowledge cards nobody looked at since their day: what the agents write from may be stale.
+async fn past_cards(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+    found: &mut Vec<Finding>,
+) -> Result<(), AppError> {
+    let past = checks::past(r, now).await?;
+    if past.is_empty() {
+        return Ok(());
+    }
+    let items: Vec<Value> = past
+        .iter()
+        .take(MAX_ITEMS)
+        .map(|(c, _)| json!({ "title": c.title }))
+        .collect();
+    found.push(Finding {
+        key: "cards_due".into(),
+        kind: "cards_due",
+        data: json!({ "cards": past.len(), "items": items }),
+        holds: true,
+    });
+    Ok(())
+}
+
+/// The expenses an agent asked for that no person has answered.
+async fn waiting_expenses(
+    r: &mut dyn TenantRepos,
+    found: &mut Vec<Finding>,
+) -> Result<(), AppError> {
+    let mut expenses = 0;
+    for item in r.budget().list_items().await? {
+        if item.retired_at.is_none() {
+            expenses += budget::waiting_expenses(r, &item).await?.len();
+        }
+    }
+    if expenses > 0 {
+        found.push(Finding {
+            key: "expense_waiting".into(),
+            kind: "expense_waiting",
+            data: json!({ "expenses": expenses }),
+            holds: true,
+        });
+    }
+    Ok(())
 }
 
 async fn old_work(

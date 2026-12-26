@@ -135,8 +135,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           design, content, or another module's word), subject_id (an order's \
                           id, a design's key ...), version (which version was shown), file_ref, \
                           question. For an order, an open order. Then record the answer with \
-                          jeeta_approvals_answer. Answers the approval {id, ...}. [risk: WRITE]",
-            permissions: &[Permission::InboxWork],
+                          jeeta_approvals_answer. Before you spend money given for production \
+                          or tools: subject_kind expense, subject_id the budget item's id, \
+                          version the amount in its unit, question what it buys; a person \
+                          answers it in the panel. Everything else needs inbox.work. Answers \
+                          the approval {id, ...}. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
             schema: approval_ask_schema,
             run: approval_ask,
         },
@@ -147,7 +151,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           it in a message, with its message_id; member: the person calling, \
                           never an agent), note (the answer's words). After changes, show the \
                           new version and ask again. [risk: WRITE]",
-            permissions: &[Permission::InboxWork],
+            permissions: &[Permission::WorkspaceRead],
             schema: approval_answer_schema,
             run: approval_answer,
         },
@@ -155,7 +159,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "approvals.list",
             description: "List a subject's approvals (subject_kind, subject_id), the oldest \
                           first. [risk: READ]",
-            permissions: &[Permission::InboxWork],
+            permissions: &[Permission::WorkspaceRead],
             schema: approvals_list_schema,
             run: approvals_list,
         },

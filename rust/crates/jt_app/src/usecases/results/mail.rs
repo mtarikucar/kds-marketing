@@ -196,6 +196,14 @@ fn sums(now: &Sums, before: &Sums) -> String {
         now.link_clicks.map(count),
         before.link_clicks.map(count),
     );
+    if !now.site.is_empty() || !before.site.is_empty() {
+        let of = |s: &Sums| {
+            let visits = s.site.values().map(|c| c.visits).sum();
+            let carts = s.site.values().map(|c| c.carts).sum();
+            format!("{} ziyaret, {} sepet", count(visits), count(carts))
+        };
+        line("Site", Some(of(now)), Some(of(before)));
+    }
     if now.sales + before.sales > 0 {
         let of = |s: &Sums| {
             format!(
@@ -346,6 +354,24 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
             "{} adlı ajan {} gününden beri gelmedi. Onun yaptığı işler bekliyor olabilir.",
             text("agent"),
             text("since")
+        ),
+        "cards_due" => format!(
+            "Bilgi bankasında {} kartın kontrol günü geçti: {}. Hâlâ doğruysa kartta “Hâlâ doğru” demeniz yeter.",
+            number("cards"),
+            v["items"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|i| i["title"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default()
+        ),
+        "expense_waiting" => format!(
+            "{} harcama onayınızı bekliyor. Onaylamadan yapılmaz.",
+            number("expenses")
         ),
         _ => return None,
     })

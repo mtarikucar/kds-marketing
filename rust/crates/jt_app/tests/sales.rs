@@ -394,8 +394,10 @@ async fn an_order_keeps_where_its_customer_heard_of_the_business() {
     let (w, journey) = setup().await;
     custom_product(&w).await;
     let opened = |from: Value| -> sales::OrderOpenInput {
-        input(json!({"journey_id": journey, "product": "Figür", "amount_minor": 300_000,
-                     "request_key": "o-1", "heard_from": from}))
+        input(
+            json!({"journey_id": journey, "product": "Figür", "amount_minor": 300_000,
+                     "request_key": "o-1", "heard_from": from}),
+        )
     };
     let e = sales::order_open(&w.deps, &w.owner_ctx, opened(json!("somewhere")))
         .await
@@ -407,11 +409,21 @@ async fn an_order_keeps_where_its_customer_heard_of_the_business() {
     assert_eq!(out.order.heard_from, None);
     // Often asked once it is all over: a closed order takes the answer too.
     let id = out.order.id;
-    sales::order_cancel(&w.deps, &w.owner_ctx, id, input(json!({"note": "vazgeçti"})))
-        .await
-        .unwrap();
-    let heard = sales::order_heard(&w.deps, &w.owner_ctx, id, input(json!({"heard_from": "friend"})))
-        .await
-        .unwrap();
+    sales::order_cancel(
+        &w.deps,
+        &w.owner_ctx,
+        id,
+        input(json!({"note": "vazgeçti"})),
+    )
+    .await
+    .unwrap();
+    let heard = sales::order_heard(
+        &w.deps,
+        &w.owner_ctx,
+        id,
+        input(json!({"heard_from": "friend"})),
+    )
+    .await
+    .unwrap();
     assert_eq!(heard.order.heard_from.as_deref(), Some("friend"));
 }

@@ -15,7 +15,8 @@
 //! ideas by it).
 //!
 //! [`reviews`] are what is written of it on fixed days (the monthly report, the account audit, …),
-//! [`facts`] the numbers they stand on, [`mail`] and [`share`] how they reach people, [`watch`]
+//! [`facts`] the numbers they stand on, [`mail`] and [`share`] how they reach people, [`site`] what the posts
+//! bring to the business's own site, [`watch`]
 //! what those people should know the same day.
 //!
 //! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal
@@ -35,6 +36,7 @@ pub(crate) mod mail;
 pub mod numbers;
 pub mod reviews;
 pub mod share;
+pub mod site;
 pub(crate) mod watch;
 
 use super::flow::{self, RecordOut, kind};

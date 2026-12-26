@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::response::Response;
 use jt_app::usecases::results::reviews::{self, ReviewAnswerInput, ReviewOut, ReviewsOut};
 use jt_app::usecases::results::share::{self, ReportLinkInput, ReportLinkOut};
+use jt_app::usecases::results::site::{self, SiteOut};
 use jt_app::usecases::results::{
     self, CompareInput, CompareOut, GoalOut, GoalSetInput, InsightInput, InsightOut, PendingOut,
 };
@@ -58,6 +59,14 @@ pub async fn insight_write(
     ApiJson(body): ApiJson<InsightInput>,
 ) -> Result<Json<InsightOut>, ApiError> {
     Ok(Json(results::insight_write(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the site's line and what came through it.
+pub async fn site(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<SiteOut>, ApiError> {
+    Ok(Json(site::site(&state.deps, &ctx).await?))
 }
 
 /// `200` with the reviews written, those due and what should be known now.
