@@ -221,6 +221,8 @@ impl PublicItemRepo for MemTenant {
                     r.private_reply_message_id = item.private_reply_message_id;
                     r.agent_answers = item.agent_answers;
                     r.checked_at = item.checked_at;
+                    r.label = item.label;
+                    r.topic = item.topic.clone();
                     r.updated_at = item.updated_at;
                 }
             });

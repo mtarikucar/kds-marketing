@@ -1,5 +1,5 @@
 import type { WorkspaceModule } from '@/api/modules';
-import type { AgentConnectionOut, AgentWakeOut, KeySummary, NeedKey, Permission, WaitingFor, WorkItem } from '@/api/types';
+import type { AgentConnectionOut, AgentWakeOut, CommunityTask, KeySummary, NeedKey, Permission, WaitingFor, WorkItem } from '@/api/types';
 
 // The agents page's model: one agent per API key (its wake address, schedule and connections
 // belong to the key), its state as the server's wake read gives it, and the group it stands in.
@@ -32,6 +32,9 @@ export const NEEDS: { need: NeedKey; permission: Permission; module: string | nu
   { need: 'knowledge', permission: 'content.work', module: null },
 ];
 
+/** The public side's work only a person ends or approves. */
+const PERSON_TASKS: readonly CommunityTask[] = ['case', 'crisis', 'hands', 'statements'];
+
 /**
  * The items of a person's `work.pending` read that are an agent's to take, by need. Only work an
  * agent clears counts: a person's own tasks (an upload an agent asked for, an approval, a held
@@ -49,6 +52,7 @@ export function agentWorkByNeed(items: readonly WorkItem[]): Record<NeedKey, num
       case 'research_due': if (item.remaining_today > 0) out.research += 1; break;
       case 'prospects_to_score': if (item.count > 0) out.research += 1; break;
       case 'reply_due': case 'reopen_question': out.inbox += 1; break;
+      case 'community': if (!PERSON_TASKS.includes(item.task)) out.inbox += 1; break;
       default: break;
     }
   }

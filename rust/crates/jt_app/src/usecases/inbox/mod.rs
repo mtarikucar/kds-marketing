@@ -3,6 +3,7 @@ pub mod appointments;
 pub mod attachments;
 pub mod autoreply;
 pub mod comment_rules;
+pub mod community;
 pub mod consent;
 pub mod consumer;
 pub mod context;

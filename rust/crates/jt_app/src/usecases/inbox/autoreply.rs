@@ -3738,6 +3738,23 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
             },
         )
         .await?;
+        // The business's own words for a customer who writes while it is closed.
+        let away = r.workspace_policy().read().await?.inbox.community.away;
+        let line = if reason == "outside_active_hours" && away.on {
+            fixed_line(
+                deps,
+                ctx,
+                r.as_mut(),
+                &c,
+                None,
+                &away.text,
+                AWAY_LINE_GAP,
+                true,
+            )
+            .await?
+        } else {
+            line
+        };
         idle(r.as_mut(), row).await?;
         r.commit().await?;
         send_line(deps, ctx, line).await;
@@ -5843,6 +5860,7 @@ async fn queue(
         expected_generation: s.generation,
         activity_revision: s.activity_revision,
         quote,
+        after_hours: false,
     };
     match enqueue(deps, ctx, r, c, text, &send).await? {
         Ok(outbox) => Ok(Decided {
@@ -6109,11 +6127,30 @@ async fn holding_line(
     c: &Conversation,
     run_id: Option<Uuid>,
 ) -> Result<Option<Uuid>, AppError> {
-    let since = ctx.now - HOLDING_LINE_GAP;
+    fixed_line(deps, ctx, r, c, run_id, SAFE_LINE, HOLDING_LINE_GAP, false).await
+}
+
+/// How long after a customer was told the business is closed they are not told again.
+const AWAY_LINE_GAP: time::Duration = time::Duration::hours(12);
+
+/// A fixed text of the server's or the business's own, `text`, to conversation `c` as
+/// [`holding_line`] says; once in `gap`, and also outside the working hours when `after_hours`.
+#[allow(clippy::too_many_arguments)]
+async fn fixed_line(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    run_id: Option<Uuid>,
+    text: &str,
+    gap: time::Duration,
+    after_hours: bool,
+) -> Result<Option<Uuid>, AppError> {
+    let since = ctx.now - gap;
     let around = super::presence::Around::read(r, c, since).await?;
-    if around.someone_wrote_since(since)
+    if around.someone_wrote_since(ctx.now - HOLDING_LINE_GAP)
         || around.messages().iter().any(|m| {
-            m.direction == Direction::Outbound && m.at >= since && m.body.trim() == SAFE_LINE
+            m.direction == Direction::Outbound && m.at >= since && m.body.trim() == text.trim()
         })
     {
         return Ok(None);
@@ -6135,8 +6172,9 @@ async fn holding_line(
             expected_generation: c.executor_generation,
             activity_revision: r.conversations().send_state(c.id).await?.activity_revision,
             quote: None,
+            after_hours,
         };
-        enqueue(deps, ctx, r, c, SAFE_LINE, &send).await
+        enqueue(deps, ctx, r, c, text, &send).await
     }
     .await;
     match send {
@@ -6311,6 +6349,7 @@ async fn keep_with(
             expected_generation: c.executor_generation,
             activity_revision: r.conversations().send_state(c.id).await?.activity_revision,
             quote: None,
+            after_hours: false,
         };
         match enqueue(deps, ctx, r, c, line, &send).await? {
             Ok(outbox) => {
