@@ -15,7 +15,7 @@
 //!
 //! The address is made as every page link's is (`usecases::page_link`); a token that cannot be
 //! used is answered alike whatever is wrong with it, `NOT_FOUND` ([`gone`]).
-use jt_studio::{ApprovalTarget, IdeaStatus, PlanLink, PostFormat, istanbul_day};
+use jt_studio::{IdeaStatus, PlanLink, PostFormat, istanbul_day};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -25,6 +25,7 @@ use crate::catalog;
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::gate::{StrategyGate, check_gate};
+use crate::ports::studio::ApprovalTarget;
 use crate::usecases::content::posts::{
     CancelRef, PostGetInput, PostRow, PostsQuery, RowKind, RowStatus, WaitCode,
 };
