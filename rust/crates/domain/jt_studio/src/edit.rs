@@ -409,6 +409,20 @@ keyed!(
     }
 );
 
+keyed!(
+    /// What lets the business use a track.
+    MusicRights {
+        /// A library whose tracks a business may use without a fee per use.
+        RoyaltyFree => "royalty_free",
+        /// Bought or licensed for this business.
+        Purchased => "purchased",
+        /// The business's own.
+        Own => "own",
+        /// Made by a tool whose terms allow commercial use.
+        Generated => "generated",
+    }
+);
+
 /// A marker of the music the render carries: Jeeta stores no audio (D15).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Music {
@@ -421,8 +435,19 @@ pub struct Music {
     /// The track's licence as the agent states it; at most [`MAX_LICENCE_CHARS`].
     #[serde(default)]
     pub licence: String,
+    /// What lets the business use the track; a post carrying one without it is not delivered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rights: Option<MusicRights>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_key: Option<String>,
+}
+
+impl Music {
+    /// Whether the track may go out: there is none, or its right and where it comes from are said.
+    pub fn cleared(&self) -> bool {
+        self.source == MusicSource::Absent
+            || (self.rights.is_some() && !self.licence.trim().is_empty())
+    }
 }
 
 /// The cover (D36): a frame of an item, at a time inside it, or a still.
@@ -1511,7 +1536,9 @@ impl Merged {
                             "captions": captions,
                             "overlays": overlays,
                             "voice": self.voice.as_ref().map(|v| &v.text),
-                            "music": self.music,
+                            // Its right is what is said about the track, never heard: naming it
+                            // makes no render stale.
+                            "music": self.music.clone().map(|m| Music { rights: None, ..m }),
                             "cover": self.cover,
                         })),
                     );

@@ -745,7 +745,10 @@ pub fn schema(name: &str) -> Value {
                         "text":{"type":"string","minLength":1,"maxLength":5000},"model_key":model_key},"required":["text"]},
                     "music":{"type":["object","null"],"additionalProperties":false,"properties":{
                         "label":{"type":"string","maxLength":80},"start_ms":ms,"end_ms":ms,
-                        "source":{"enum":["library","generated","none"]},"licence":{"type":"string","maxLength":200},
+                        "source":{"enum":["library","generated","none"]},"licence":{"type":"string","maxLength":200,
+                            "description":"Where the track comes from and its licence (library and track name, or the contract). Needed to deliver."},
+                        "rights":{"enum":["royalty_free","purchased","own","generated"],
+                            "description":"What lets the business use the track. Needed to deliver; a trending or a commercial song without a licence is never used."},
                         "model_key":model_key},"required":["label","start_ms","source"]},
                     "cover":cover,
                     "run_id":{"type":["string","null"],"format":"uuid"}}),

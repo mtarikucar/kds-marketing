@@ -65,6 +65,61 @@ pub enum DateSource {
     Manual,
 }
 
+/// A video at least this long holds several posts: each may show another part of it.
+pub const LONG_VIDEO_MS: u32 = 60_000;
+
+/// The most segments of a transcript, and characters of one.
+pub const MAX_TRANSCRIPT_SEGMENTS: usize = 600;
+pub const MAX_TRANSCRIPT_CHARS: usize = 300;
+
+/// What is said in a video, in order; no segment when nobody speaks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transcript {
+    /// The spoken language (`tr`, `en`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub segments: Vec<SpokenLine>,
+}
+
+/// One spoken line, in milliseconds of the source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpokenLine {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub text: String,
+}
+
+impl Transcript {
+    /// Whether something is said between `from` and `to`.
+    pub fn speaks(&self, from: u32, to: u32) -> bool {
+        self.segments
+            .iter()
+            .any(|s| s.start_ms < to && s.end_ms > from)
+    }
+
+    /// Whether its lines are in order, each with a length and a text.
+    pub fn valid(&self) -> bool {
+        self.segments.len() <= MAX_TRANSCRIPT_SEGMENTS
+            && self.language.as_deref().is_none_or(|l| {
+                (2..=8).contains(&l.len())
+                    && l.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')
+            })
+            && self.segments.iter().all(|s| {
+                s.start_ms < s.end_ms
+                    && !s.text.trim().is_empty()
+                    && s.text.chars().count() <= MAX_TRANSCRIPT_CHARS
+                    && !s.text.chars().any(char::is_control)
+            })
+            && self
+                .segments
+                .windows(2)
+                .all(|w| w[0].start_ms <= w[1].start_ms)
+    }
+}
+
 /// Public metadata. Lease credentials are deliberately held separately.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaterialIntelligence {
@@ -76,6 +131,16 @@ pub struct MaterialIntelligence {
     /// who cannot see it, unlike `description`, which stays in the library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alt_text: Option<String>,
+    /// What is said in a video, as the agent that analysed it heard it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<Transcript>,
+    /// Another platform's or app's mark burnt into the picture ("TikTok"): such a file is never
+    /// posted, the platforms show it to fewer people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark: Option<String>,
+    /// How long a video is, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_ms: Option<u32>,
     pub group_name: Option<String>,
     pub date_source: DateSource,
     pub attempts: u32,
@@ -113,6 +178,9 @@ impl MaterialAnalysisRecord {
                 manual_fields: Default::default(),
                 description: String::new(),
                 alt_text: None,
+                transcript: None,
+                watermark: None,
+                length_ms: None,
                 group_name: None,
                 date_source,
                 attempts: 0,

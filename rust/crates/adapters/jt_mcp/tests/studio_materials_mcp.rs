@@ -101,11 +101,17 @@ const TWINS: &[(&str, Risk, &[&str])] = &[
         Risk::Write,
         &["material_id", "expected_revision"],
     ),
+    (
+        "material_rights",
+        Risk::Write,
+        &["material_id", "expected_revision"],
+    ),
     ("slot_materials", Risk::Read, &["slot_id"]),
     ("calendar_list", Risk::Read, &[]),
     ("shoot_list", Risk::Read, &[]),
     ("shoot_request", Risk::Write, &["request_key", "text"]),
     ("shoot_resolve", Risk::Write, &["request_id", "status"]),
+    ("shoot_plan", Risk::Write, &[]),
 ];
 
 /// A human's decisions (D4): panel routes, never a tool.

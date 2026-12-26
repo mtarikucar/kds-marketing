@@ -2,7 +2,8 @@
 //!
 //! - Facebook post: `GET /{post}/insights?metric=…` ([`FACEBOOK_POST_METRICS`]);
 //! - Facebook Page: `GET /{page}?fields=followers_count,fan_count`;
-//! - Instagram media: `GET /{media}/insights?metric=…` ([`INSTAGRAM_MEDIA_METRICS`]);
+//! - Instagram media: `GET /{media}/insights?metric=…` ([`INSTAGRAM_MEDIA_METRICS`]),
+//!   and of a reel [`INSTAGRAM_REEL_METRICS`];
 //! - Instagram account: `GET /{ig}?fields=followers_count,follows_count,media_count`.
 //!
 //! Instagram goes through the Graph API with a Page token, or `graph.instagram.com` with an
@@ -30,6 +31,11 @@ pub(crate) const FACEBOOK_POST_METRICS: &str =
 /// The metrics read for an Instagram media.
 pub(crate) const INSTAGRAM_MEDIA_METRICS: &str =
     "reach,likes,comments,saved,shares,total_interactions";
+
+/// How a reel was watched: the average play time and the share that left in the first three
+/// seconds. Meta gives them for reels alone and refuses them of any other post, so they are asked
+/// for on their own and kept only when they come, under the port's names.
+pub(crate) const INSTAGRAM_REEL_METRICS: &str = "ig_reels_avg_watch_time,reels_skip_rate";
 
 /// The fields read for a Facebook Page.
 const FACEBOOK_PAGE_FIELDS: &str = "followers_count,fan_count";
@@ -121,7 +127,23 @@ pub(crate) async fn post_metrics(
     };
     let path = [node(post_id)?, "insights"];
     match reader.get(connector, &path, &[("metric", metrics)]).await {
-        Ok(answer) => Ok(metrics_of(&answer)),
+        Ok(answer) => {
+            let mut out = metrics_of(&answer);
+            if instagram
+                && let Ok(answer) = reader
+                    .get(connector, &path, &[("metric", INSTAGRAM_REEL_METRICS)])
+                    .await
+            {
+                out.metrics.extend(
+                    crate::post_depth::counters(&answer)
+                        .into_iter()
+                        .filter(|(name, _)| {
+                            matches!(name.as_str(), "avg_watch_ms" | "skip_rate_bp")
+                        }),
+                );
+            }
+            Ok(out)
+        }
         // Meta refuses the whole read when one metric of the list was retired: each metric is
         // then read on its own, and those still served are kept. Nothing served, the first
         // refusal stands.

@@ -380,11 +380,13 @@ pub static CATALOG: &[UseCase] = &[
     mcp_only("studio.material_analysis_fail", Exempt, "jeeta_studio_material_analysis_fail", Write),
     twin("studio.material_add", Exempt, "jeeta_studio_material_add", ("POST", "/api/studio/materials"), Write),
     twin("studio.material_tag", Exempt, "jeeta_studio_material_tag", ("PATCH", "/api/studio/materials/{material_id}/tags"), Write),
+    twin("studio.material_rights", Exempt, "jeeta_studio_material_rights", ("PUT", "/api/studio/materials/{material_id}/rights"), Write),
     twin("studio.slot_materials", Exempt, "jeeta_studio_slot_materials", ("GET", "/api/studio/slots/{slot_id}/materials"), Read),
     twin("studio.calendar_list", Exempt, "jeeta_studio_calendar_list", ("GET", "/api/studio/calendar"), Read),
     twin("studio.shoot_list", Exempt, "jeeta_studio_shoot_list", ("GET", "/api/studio/shoot-requests"), Read),
     twin("studio.shoot_request", Exempt, "jeeta_studio_shoot_request", ("POST", "/api/studio/shoot-requests"), Write),
     twin("studio.shoot_resolve", Exempt, "jeeta_studio_shoot_resolve", ("POST", "/api/studio/shoot-requests/{request_id}/resolve"), Write),
+    twin("studio.shoot_plan", Exempt, "jeeta_studio_shoot_plan", ("POST", "/api/studio/shoot-plan"), Write),
     // The shoot page (`usecases::studio::shoot_page`): a person opens its link; whoever holds the
     // link sees what is to be shot and sends it, with no account and no agent.
     panel_only("studio.shoot_link_get", Exempt, ("GET", "/api/studio/shoot-link"), Read),
@@ -770,6 +772,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("sales.order_move", Exempt, "jeeta_sales_order_move", ("POST", "/api/sales/orders/{order_id}/move"), Write),
     twin("sales.order_pay", Exempt, "jeeta_sales_order_pay", ("POST", "/api/sales/orders/{order_id}/payments"), Write),
     twin("sales.order_cancel", Exempt, "jeeta_sales_order_cancel", ("POST", "/api/sales/orders/{order_id}/cancel"), Write),
+    twin("sales.order_thanks", Exempt, "jeeta_sales_order_thanks", ("PUT", "/api/sales/orders/{order_id}/thanks"), Write),
     twin("approvals.ask", Exempt, "jeeta_approvals_ask", ("POST", "/api/approvals"), Write),
     twin("approvals.answer", Exempt, "jeeta_approvals_answer", ("POST", "/api/approvals/{approval_id}/answer"), Write),
     twin("approvals.list", Exempt, "jeeta_approvals_list", ("GET", "/api/approvals"), Read),

@@ -88,6 +88,53 @@ pub struct OrderRow {
     pub closed_at: Option<OffsetDateTime>,
     #[serde(default)]
     pub cancelled: bool,
+    /// What the customer was asked for once it was done, and what they answered.
+    #[serde(default)]
+    pub thanks: Option<Thanks>,
+}
+
+/// What became of asking a customer for a video or photo and a word about what they bought.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThanksState {
+    /// Asked, no answer yet. Nobody is asked twice.
+    Asked,
+    Given,
+    Refused,
+    /// No channel would carry the message.
+    Unreachable,
+}
+
+/// The asking after an order and its answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Thanks {
+    pub state: ThanksState,
+    #[serde(with = "time::serde::rfc3339")]
+    pub asked_at: OffsetDateTime,
+    /// The files of the library they sent; the permission stays with each file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material_ids: Vec<jt_studio::MaterialId>,
+    /// What they said of it, in their own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// 1 to 5, when they gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stars: Option<u8>,
+    /// Whether they allowed their words to be shown.
+    #[serde(default)]
+    pub may_share: bool,
+    /// The answer that allowed it, word for word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// The last day their files and words may be used.
+    #[serde(
+        default,
+        with = "jt_studio::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub until: Option<time::Date>,
+    pub by: Actor,
 }
 
 /// What an approval's answer was.
@@ -149,6 +196,11 @@ pub trait SalesRepo: Send + Sync {
     /// The workspace's stages after the sale; none before it set them.
     async fn stages(&mut self) -> Result<Option<Vec<StageRow>>, AppError>;
     /// Replaces the list whole.
+    /// Whether customers are asked for a video and a word once their order is done; off until a
+    /// person turns it on.
+    async fn asks_customers(&mut self) -> Result<bool, AppError>;
+    /// Turns the asking on or off. The stages come first: `NOT_FOUND` without them.
+    async fn set_asks_customers(&mut self, on: bool, at: OffsetDateTime) -> Result<(), AppError>;
     async fn save_stages(
         &mut self,
         stages: &[StageRow],

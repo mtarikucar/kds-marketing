@@ -394,6 +394,9 @@ pub trait StudioControlRepo: Send + Sync {
     /// Stores the shoot page's link, `None` closing it. It is no brake: the control's revision
     /// stays, so a brake being set meanwhile is not refused for it.
     async fn set_shoot_link(&mut self, link: Option<jt_studio::ShootLink>) -> Result<(), AppError>;
+    /// Stores who films when a request names nobody else. Not a change of the brakes either.
+    async fn set_shooter(&mut self, person: Option<jt_studio::ShootPerson>)
+    -> Result<(), AppError>;
     /// Stores which week's account was mailed last. Not a change of the brakes either.
     async fn set_weekly_report(
         &mut self,

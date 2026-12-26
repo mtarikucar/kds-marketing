@@ -67,6 +67,7 @@ const FIELDS: Record<string, [string, string]> = {
   paid_minor: ['Ödenen (kuruş)', 'Paid (smallest unit)'], closed: ['Kapandı', 'Closed'], cancelled: ['İptal', 'Cancelled'], key: ['Anahtar', 'Key'], version: ['Sürüm', 'Version'], number: ['Numara', 'Number'],
   spent_minor: ['Harcama (kuruş)', 'Spend (smallest unit)'], results: ['Sonuç', 'Results'], sales: ['Satış', 'Sales'], clicks: ['Tıklama', 'Clicks'], impressions: ['Gösterim', 'Impressions'], reach: ['Erişim', 'Reach'],
   engagements: ['Etkileşim', 'Engagement'], total_interactions: ['Etkileşim', 'Engagement'], likes: ['Beğeni', 'Likes'], comments: ['Yorum', 'Comments'], shares: ['Paylaşma', 'Shares'], saved: ['Kaydetme', 'Saves'], views: ['Görüntülenme', 'Views'],
+  avg_watch_ms: ['Ortalama izlenme (ms)', 'Average watch time (ms)'], skip_rate_bp: ['İlk 3 saniyede geçen (on binde)', 'Left in the first 3 seconds (per 10,000)'],
   quantity: ['Adet', 'Quantity'], material: ['Malzeme', 'Material'], content_type: ['İçerik türü', 'Content type'], day: ['Gün', 'Day'], points: ['Maddeler', 'Points'],
 };
 /** A format field's label; one a workspace named reads as itself. */

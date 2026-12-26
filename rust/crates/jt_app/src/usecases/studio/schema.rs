@@ -210,8 +210,18 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
             &["olay_id", "expected_revision"],
         ),
         "materials_list" => (
-            json!({"olay_id":uuid(),"state":{"type":"string","enum":["live","erased","needs_review","all"]}}),
+            json!({"olay_id":uuid(),"state":{"type":"string","enum":["live","erased","needs_review","all"]},
+                "q":{"type":"string","maxLength":200}}),
             &[],
+        ),
+        "material_rights" => (
+            json!({"material_id":uuid(),"expected_revision":{"type":"integer","minimum":1},
+                "given_by":{"type":["string","null"],"maxLength":jt_studio::MAX_RIGHTS_CHARS},
+                "scope":{"type":["string","null"],"maxLength":jt_studio::MAX_RIGHTS_CHARS},
+                "said":{"type":["string","null"],"maxLength":jt_studio::MAX_RIGHTS_CHARS},
+                "document":{"type":["string","null"],"format":"uuid"},
+                "until":{"type":["string","null"],"format":"date"}}),
+            &["material_id", "expected_revision"],
         ),
         "material_get" => (json!({"material_id":uuid()}), &["material_id"]),
         "material_intelligence_list" => (json!({}), &[]),
@@ -266,6 +276,17 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "quality":quality(),"depicts":{"type":["array","null"],"uniqueItems":true,"items":{"type":"string","enum":keys::<jt_studio::Depicts>()}},
                 "sensitive_checked":{"type":"boolean",
                     "description":"You looked for every face, name, child, client logo and corporate reference and marked each in depicts. Leave out (false) when you did not look."},
+                "length_ms":{"type":["integer","null"],"minimum":1,"maximum":36000000,
+                    "description":"A video's length in milliseconds."},
+                "transcript":{"type":["object","null"],"additionalProperties":false,"properties":{
+                    "language":{"type":["string","null"],"minLength":2,"maxLength":8},
+                    "segments":{"type":"array","maxItems":600,"items":{"type":"object","additionalProperties":false,"properties":{
+                        "start_ms":{"type":"integer","minimum":0},"end_ms":{"type":"integer","minimum":1},
+                        "text":{"type":"string","minLength":1,"maxLength":300}},
+                        "required":["start_ms","end_ms","text"]}}},"required":["segments"],
+                    "description":"For every video: listen to it (whisper or any speech model) and send what is said, in order; segments [] when nobody speaks. It makes the video searchable and is what a reel's captions are written from."},
+                "watermark":{"type":["string","null"],"minLength":1,"maxLength":40,
+                    "description":"The app or platform whose mark is burnt into the picture (TikTok, CapCut, ...). Such a file is not posted: ask for the original. Leave out when there is none."},
                 "filing":{"type":["object","null"],"additionalProperties":false,"properties":{
                     "olay_id":{"type":["string","null"],"format":"uuid"},
                     "new_olay":{"type":["object","null"],"additionalProperties":false,"properties":{
@@ -339,6 +360,15 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "text":{"type":"string","minLength":1,"maxLength":jt_studio::MAX_SHOOT_TEXT_CHARS},
                 "week_start":{"type":["string","null"],"format":"date"}}),
             &["request_key", "text"],
+        ),
+        "shoot_plan" => (
+            json!({"request_ids":{"type":"array","maxItems":200,"uniqueItems":true,"items":uuid()},
+                "day":{"type":["string","null"],"format":"date"},
+                "person":{"type":["object","null"],"additionalProperties":false,"required":["name"],
+                    "properties":{"name":{"type":"string","minLength":1,"maxLength":jt_studio::MAX_SHOOT_PERSON_CHARS},
+                        "email":{"type":["string","null"],"maxLength":254}}},
+                "from_now_on":{"type":"boolean"}}),
+            &[],
         ),
         "shoot_resolve" => (
             json!({"request_id":uuid(),"status":{"type":"string","enum":["done","dismissed"]}}),

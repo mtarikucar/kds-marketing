@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 246] = [
+const POST_M4_ADDED: [(&str, &str); 249] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.guide", "jeeta_modules_guide"),
     ("modules.install", "jeeta_modules_install"),
@@ -124,6 +124,7 @@ const POST_M4_ADDED: [(&str, &str); 246] = [
     ("sales.order_open", "jeeta_sales_order_open"),
     ("sales.order_move", "jeeta_sales_order_move"),
     ("sales.order_pay", "jeeta_sales_order_pay"),
+    ("sales.order_thanks", "jeeta_sales_order_thanks"),
     ("sales.order_cancel", "jeeta_sales_order_cancel"),
     ("approvals.ask", "jeeta_approvals_ask"),
     ("approvals.answer", "jeeta_approvals_answer"),
@@ -227,11 +228,13 @@ const POST_M4_ADDED: [(&str, &str); 246] = [
     ),
     ("studio.material_add", "jeeta_studio_material_add"),
     ("studio.material_tag", "jeeta_studio_material_tag"),
+    ("studio.material_rights", "jeeta_studio_material_rights"),
     ("studio.slot_materials", "jeeta_studio_slot_materials"),
     ("studio.calendar_list", "jeeta_studio_calendar_list"),
     ("studio.shoot_list", "jeeta_studio_shoot_list"),
     ("studio.shoot_request", "jeeta_studio_shoot_request"),
     ("studio.shoot_resolve", "jeeta_studio_shoot_resolve"),
+    ("studio.shoot_plan", "jeeta_studio_shoot_plan"),
     // Olay-driven publishing (spec 2026-11-03 §14.3).
     ("studio.post_requests", "jeeta_studio_post_requests"),
     ("studio.posts_propose", "jeeta_studio_posts_propose"),

@@ -100,7 +100,7 @@ fn value_of(row: &Value) -> Option<&Value> {
 
 /// `{port name: value}` of an insights answer: whole numbers as they are; the skip rate, a
 /// percentage that may carry a fraction, in hundredths of a percent.
-fn counters(answer: &Value) -> BTreeMap<String, i64> {
+pub(crate) fn counters(answer: &Value) -> BTreeMap<String, i64> {
     let mut out = BTreeMap::new();
     for row in answer["data"].as_array().into_iter().flatten() {
         let Some((_, name)) = row["name"]
