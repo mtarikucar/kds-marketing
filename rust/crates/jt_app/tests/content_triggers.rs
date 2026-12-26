@@ -882,3 +882,98 @@ async fn the_week_is_reported_once_on_monday_morning_and_not_when_turned_off() {
     assert!(!send(monday + Duration::days(7)).await);
     assert_eq!(sent().len(), 2);
 }
+
+/// Whoever films is told 7 and 2 days before, once each, with everything one visit can cover; an
+/// agent names nobody the workspace does not know.
+#[tokio::test]
+async fn who_films_is_reminded_a_week_and_two_days_before() {
+    use jt_app::{
+        ports::connectors::{AccountMailbox, SendReceipt},
+        usecases::studio::{library, shoot_reminders::remind},
+    };
+    use jt_connector::{MailTls, Provider};
+    use jt_testkit::fakes::{ConnectorCall, FakeAppConfig, ScriptedConnector, ScriptedRegistry};
+
+    let mut w = content_world().await;
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
+    w.d.apps = Arc::new(FakeAppConfig {
+        account_mailbox: Some(AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }),
+        ..FakeAppConfig::default()
+    });
+    let sent = || {
+        mail.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                ConnectorCall::SendMail { message, .. } => Some(message),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // Filmed by the 6th and the 12th of November at the latest.
+    for (title, day) in [("Boyama", "2026-11-09"), ("Kalıp", "2026-11-15")] {
+        planned(
+            &w,
+            json!({"title": title, "day": day, "shoot": format!("{title} videosu")}),
+        )
+        .await;
+    }
+    let plan = |v: serde_json::Value| serde_json::from_value::<library::ShootPlanInput>(v).unwrap();
+    let stranger = json!({"person": {"name": "Usta", "email": "usta@example.com"}});
+    let e = library::shoot_plan(&w.d, &agent_at(&w, w.ctx.now), plan(stranger.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "email_needs_person");
+    // One day for both: the later one is brought forward, and none can go past its last day.
+    let mut one_day = stranger;
+    one_day["day"] = json!("2026-11-05");
+    one_day["from_now_on"] = json!(true);
+    let rows = library::shoot_plan(&w.d, &w.ctx, plan(one_day))
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(row.by, Some(time::macros::date!(2026 - 11 - 05)));
+        assert_eq!(row.person.as_ref().unwrap().name, "Usta");
+    }
+    let e = library::shoot_plan(
+        &w.d,
+        &w.ctx,
+        plan(json!({"request_ids": [rows[0].request.id, rows[1].request.id], "day": "2026-11-20"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "day_too_late");
+
+    let ok = || {
+        mail.push_mail(Ok(SendReceipt {
+            provider_id: "smtp".into(),
+            cost_minor: None,
+        }));
+    };
+    let send = async |at| remind(&w.d, w.f.ws, at).await.unwrap();
+    // Eight days before: nothing yet. Then the week before, in the day's hours, once.
+    assert_eq!(send(time::macros::datetime!(2026-10-28 08:00 UTC)).await, 0);
+    let week = time::macros::datetime!(2026-10-29 08:00 UTC);
+    assert_eq!(send(week - Duration::hours(4)).await, 0);
+    ok();
+    assert_eq!(send(week).await, 1);
+    assert_eq!(send(week + Duration::hours(1)).await, 0);
+    assert_eq!(send(week + Duration::days(3)).await, 0);
+    let mails = sent();
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].text.contains("Merhaba Usta"));
+    assert!(mails[0].text.contains("Boyama videosu") && mails[0].text.contains("Kalıp videosu"));
+    ok();
+    assert_eq!(send(week + Duration::days(5)).await, 1);
+    assert_eq!(send(week + Duration::days(6)).await, 0);
+    assert_eq!(sent().len(), 2);
+}

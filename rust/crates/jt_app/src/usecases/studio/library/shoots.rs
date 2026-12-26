@@ -207,11 +207,7 @@ pub(crate) async fn to_film(
 /// request's own post leaves is kept: a later day is `CONFLICT` `day_too_late`, naming it. An
 /// agent names an address only when it is a team member's or the one a person already gave
 /// (`email_needs_person`): reminders are sent there.
-pub async fn shoot_plan(
-    d: &Deps,
-    ctx: &Ctx,
-    i: ShootPlanInput,
-) -> Result<Vec<ShootRow>, AppError> {
+pub async fn shoot_plan(d: &Deps, ctx: &Ctx, i: ShootPlanInput) -> Result<Vec<ShootRow>, AppError> {
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.shoot_plan",
     ))?;

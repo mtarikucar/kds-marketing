@@ -8,7 +8,7 @@ use std::time::Duration as StdDuration;
 
 use jt_app::ports::connectors::{
     AdBudgetWriter, AppSync, Connector, InsightsReader, InstagramApp, LeadGenFetcher,
-    MessagingSender, OAuthApp, OAuthFlow, OAuthProvider, PublishRequest, Publisher,
+    MessagingSender, OAuthApp, OAuthFlow, OAuthProvider, PublishRequest, Publisher, ReelCover,
 };
 use jt_app::ports::message_media::MediaKind;
 use jt_connector::{
@@ -1857,6 +1857,33 @@ async fn a_signed_video_url_is_a_video_by_its_type() {
             .request("POST", "/fb/v19.0/17841400000000001/media")
             .json(),
         json!({ "media_type": "REELS", "video_url": SIGNED_A, "caption": "Reel" })
+    );
+    // With the frame its cover is, tried on strangers first.
+    let r = rig().await;
+    container(&r.mock, "800");
+    let mut covered = typed(post("Reel", &[SIGNED_A], None), &["video/mp4"]);
+    covered.cover = Some(ReelCover::At(1_500));
+    covered.trial = true;
+    r.meta.publish(&page_cred(), &p, &covered).await.unwrap();
+    assert_eq!(
+        r.mock
+            .request("POST", "/fb/v19.0/17841400000000001/media")
+            .json(),
+        json!({ "media_type": "REELS", "video_url": SIGNED_A, "caption": "Reel",
+            "thumb_offset": 1_500, "trial_params": { "graduation_strategy": "SS_PERFORMANCE" } })
+    );
+    // With a picture of its own.
+    let r = rig().await;
+    container(&r.mock, "800");
+    covered.cover = Some(ReelCover::Picture(SIGNED_B.parse().unwrap()));
+    covered.trial = false;
+    r.meta.publish(&page_cred(), &p, &covered).await.unwrap();
+    assert_eq!(
+        r.mock
+            .request("POST", "/fb/v19.0/17841400000000001/media")
+            .json(),
+        json!({ "media_type": "REELS", "video_url": SIGNED_A, "caption": "Reel",
+            "cover_url": SIGNED_B })
     );
     // A story's video.
     let r = rig().await;

@@ -1451,9 +1451,11 @@ async fn pending_as_seen(
             },
             priority: 3,
             hint:
-                "Studio needs this material (jeeta_studio_shoot_list). You cannot shoot it: tell \
-               the owner, or add an AI supporting visual (jeeta_studio_material_add); a real \
-               photo or video is the owner's."
+                "Studio needs this material (jeeta_studio_shoot_list). You cannot shoot it: Jeeta \
+               itself reminds the person who films 7 and 2 days before. When nobody is named and \
+               the owner told you who films, or on which day, record it with \
+               jeeta_studio_shoot_plan (one day for everything open). Or add an AI supporting \
+               visual (jeeta_studio_material_add); a real photo or video is the owner's."
                     .into(),
         }
     }));
@@ -2018,7 +2020,15 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     aspects at step 3 unless the person chose them. For video: write the edit with \
     jeeta_content_edit_plan (stable ids, integer milliseconds), record each piece of work with \
     jeeta_content_run_record (model and declared cost), render each format yourself and register \
-    it with jeeta_content_render_add, and deliver only fresh renders. Never change what the \
+    it with jeeta_content_render_add, and deliver only fresh renders. A video is finished, and \
+    accepted, only when: something is seen or read in its first 3 seconds that says why to stay \
+    (an overlay or a caption there, the idea's hook); every spoken word is captioned; it has a \
+    cover (the edit's cover or a cover render) that reads when cut to 3:4 in the profile's grid; \
+    its music carries a licence (music.rights) or there is none; and no source bears another \
+    platform's watermark. When nobody speaks in the footage, let a narration (voice) or \
+    overlays tell it. Keep words out of the top 14 % and bottom 35 % of a 9:16 frame and out of its \
+    outer 6 %, where the platform's own buttons sit. No moving footage: a reel can be made of \
+    good real photos, each held 2 to 3 seconds with a slow move. Never change what the \
     person locked: propose. Answer standing requests from their node on. In guided mode the \
     server ends your claim after each step: give the area back and wait. Use the effective \
     model of each job kind; see docs/operations/studio.md. (5) Deliver every platform version in \
@@ -2041,7 +2051,10 @@ const UNFILED_ANALYSIS_HINT: &str = "A person uploaded this material with no ola
     each in depicts, then send sensitive_checked true: the owner's own photo becomes shareable by \
     itself only when you checked and found none. Send quality, your verdict on what you see: \
     publishable only for a sharp, natural file the owner would be proud to show, else needs_crop \
-    or unusable. Complete with \
+    or unusable. For a video also send its transcript (who speaks when, in milliseconds, in \
+    their own words; no segment when nobody speaks), its length_ms, and the watermark of any \
+    app or platform burned into it: search, captions and the shorts cut from it live on these. \
+    Complete with \
     jeeta_studio_material_analysis_complete and a filing: olay_id of the \
     existing olay it comes from, or new_olay (kind, title, starts_on, ends_on, and place, occasion \
     or notes when known) when none fits, or genel only for an AI image. Never infer event dates \
@@ -2117,7 +2130,11 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     planning on a poor one. The others say in shoot, in one or two plain \
     sentences in the owner's language, what to film with a phone, where from and how long: a \
     thing that happens at the business anyway. One reel a week at least where the accounts take \
-    reels, special days the audience cares about, and no two alike in a row: vary the product, \
+    reels: write its angle as a script, scene by scene with its seconds (0-3 s what stops the \
+    thumb, then what is seen and said, and how it ends), and ask in shoot for those scenes. A \
+    video of a minute or more in the library gives 3 to 5 short reels, each on one thing said or \
+    shown in it: read its transcript and plan them on different weeks, each with its own hook. \
+    One strong idea may go out again as a reel, a carousel and a story, weeks apart. Special days the audience cares about, and no two alike in a row: vary the product, \
     the subject and the format. Never plan what the files or the business cannot show (five stories \
     need five different subjects), and \
     invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";

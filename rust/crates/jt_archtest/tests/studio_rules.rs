@@ -651,8 +651,11 @@ fn write_args(w: &scenarios::world::World) -> Vec<(&'static str, Value)> {
         ),
         (
             "material_tag",
-            "material_rights",
             json!({"material_id":w.material().id,"expected_revision":1,"doors":[]}),
+        ),
+        (
+            "material_rights",
+            json!({"material_id":w.material().id,"expected_revision":1,"given_by":"Test"}),
         ),
         (
             "material_analysis_retry",
@@ -688,9 +691,9 @@ fn write_args(w: &scenarios::world::World) -> Vec<(&'static str, Value)> {
         ),
         (
             "shoot_resolve",
-            "shoot_plan",
             json!({"request_id":jt_studio::ShootRequestId::new_v7(),"status":"done"}),
         ),
+        ("shoot_plan", json!({"day":"2026-11-02"})),
         (
             "post_render",
             json!({"request_key":"render","role":"cover","variant":"full_bottom",

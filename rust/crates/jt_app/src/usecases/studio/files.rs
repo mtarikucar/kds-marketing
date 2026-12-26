@@ -1391,8 +1391,7 @@ pub async fn cleanup_files(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         let material = materials.iter().find(|m| m.file_id == f.id);
         // The paper behind a live material's permission stays as long as the material does.
         let document = materials.iter().any(|m| {
-            m.erased_at.is_none()
-                && m.rights.as_ref().and_then(|x| x.document) == Some(f.id)
+            m.erased_at.is_none() && m.rights.as_ref().and_then(|x| x.document) == Some(f.id)
         });
         if document || material.is_some_and(|m| m.erased_at.is_none()) {
             if f.cleanup_due_at.is_some() {

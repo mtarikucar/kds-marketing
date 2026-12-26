@@ -164,11 +164,7 @@ pub(crate) async fn mail_ending(
         if let Some(x) = &mut told.rights {
             x.warned = x.until;
         }
-        match r
-            .studio_materials()
-            .update_material(told, m.revision)
-            .await
-        {
+        match r.studio_materials().update_material(told, m.revision).await {
             Err(e) if e.code != ErrorCode::Conflict => return Err(e),
             _ => {}
         }
@@ -207,7 +203,10 @@ pub(crate) async fn mail_ending(
             base.as_str().trim_end_matches('/')
         );
     }
-    let subject = format!("{business}: {} dosyanın kullanım izni bitiyor", ending.len());
+    let subject = format!(
+        "{business}: {} dosyanın kullanım izni bitiyor",
+        ending.len()
+    );
     Ok(crate::usecases::studio::weekly_report::mail_all(
         d,
         ws,

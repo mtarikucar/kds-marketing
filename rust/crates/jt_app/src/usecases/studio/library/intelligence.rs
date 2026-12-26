@@ -1193,11 +1193,14 @@ pub async fn material_intelligence_list(
         .into_iter()
         .filter(|m| m.erased_at.is_none())
         .map(|material| {
-            let intelligence = rows
+            let mut intelligence = rows
                 .iter()
                 .find(|row| row.material_id == material.id)
                 .map(|row| row.intelligence.clone())
                 .unwrap_or_else(|| legacy_record(&material, ctx.now).intelligence);
+            // Spoken words are long: one material's own read carries them, the list finds them
+            // by search (`materials_list` with `q`).
+            intelligence.transcript = None;
             MaterialIntelligenceOut {
                 material,
                 intelligence,

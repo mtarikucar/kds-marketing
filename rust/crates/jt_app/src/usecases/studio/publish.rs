@@ -7,8 +7,8 @@ use crate::{
     ports::{
         TenantRepos,
         connectors::{
-            OwnPostsQuery, PublishReceipt, PublishRequest, PublishResolution, Publisher,
-            ReelCover, Scheduled,
+            OwnPostsQuery, PublishReceipt, PublishRequest, PublishResolution, Publisher, ReelCover,
+            Scheduled,
         },
         studio::{ApprovalTarget, PublishOutcome, SlotId, SlotQuery},
     },
@@ -212,7 +212,9 @@ async fn reel_of(
             None => false,
         };
         let cover = match r.studio_materials().material_by_file(*id).await? {
-            Some(cut) => crate::usecases::content::studio::renders::cover_of(r.as_mut(), &cut).await?,
+            Some(cut) => {
+                crate::usecases::content::studio::renders::cover_of(r.as_mut(), &cut).await?
+            }
             None => None,
         };
         (cover, trial)

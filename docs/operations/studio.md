@@ -109,6 +109,43 @@ changes single fields: `trim`, `move`, `remove`, `replace`, `caption_edit`, `fra
 `cover_set`, and `propose` for a field the person locked. Up to 20 commands, applied together or
 not at all.
 
+### What a finished reel needs
+
+`jeeta_content_area_deliver` refuses a video version until its edit has all of these; fix the edit,
+render again, deliver again.
+
+| Refusal | What is missing |
+|---|---|
+| `opening_empty` | an overlay or a caption that starts in the first 3 seconds: the hook, in words |
+| `captions_missing` | captions, when a clip's transcript or the narration speaks |
+| `cover_missing` | `cover` on the edit, or a registered `cover` render of the format |
+| `music_unlicensed` | `music.rights` with where the licence comes from, or no music |
+| `source_watermarked` | another source: this one carries another platform's mark. Ask for the original |
+
+- **Script.** Write the scenes with their seconds before cutting: 0-3 s what stops the thumb, then
+  one thing per scene, then how it ends. 15 to 30 seconds is usual.
+- **Transcript.** Complete a video's analysis with `transcript` (`{language, segments: [{start_ms,
+  end_ms, text}]}`), `length_ms` and `watermark`. Captions are cut from it, and
+  `jeeta_studio_materials_list {q}` finds a file by what is said in it.
+- **Voice.** Nobody speaks in the footage: narrate it (`voice.text`, mixed in at render, and
+  captioned), or let overlays carry the story.
+- **Safe area.** On 9:16 keep words and faces out of the top 14 %, the bottom 35 % and the outer
+  6 %: 1080 x 1920 leaves x 65-1015, y 270-1248. In ASS: `PlayResX 1080`, `PlayResY 1920`,
+  `Alignment 2`, `MarginV 690`, `MarginL 65`, `MarginR 65`.
+- **Cover.** The profile cuts it to 3:4: keep the subject and the title in the middle 1080 x 1440.
+- **Shorts from a long video.** A source of a minute or more: read its transcript, pick 3 to 5
+  passages that stand alone, and make each its own production with its own hook and day.
+- **Trial.** A version may carry `trial: true` on an Instagram reel: shown first to people who do
+  not follow the account, for an opening or a subject you are not sure of. The account needs 200 followers
+  (`trial_not_available`).
+- **No footage.** Good real photos make a reel: each held 2 to 3 seconds with a slow move.
+
+```text
+ffmpeg -loop 1 -t 3 -i p1.jpg -vf "scale=2160:3840:force_original_aspect_ratio=increase,\
+crop=2160:3840,zoompan=z='1+0.0008*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=90:s=1080x1920:fps=30" \
+  -frames:v 90 -c:v libx264 -pix_fmt yuv420p p1.mp4
+```
+
 ## 6. Rendering with ffmpeg
 
 The agent's ffmpeg build and its licence are the operator's; H.264 is fine. One file per format of

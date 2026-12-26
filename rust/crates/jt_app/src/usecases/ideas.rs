@@ -31,9 +31,9 @@ use std::collections::BTreeMap;
 
 use jt_ledger::Actor;
 use jt_studio::{
-    HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, MaterialId, PostFormat,
-    Quality, SharePermission, IDEA_SHOOT_DAYS, ShootReason, ShootRequest, ShootRequestId, ShootStatus, SlotState,
-    idea_request_key, istanbul_day,
+    HookScore, IDEA_SHOOT_DAYS, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus,
+    MaterialId, PostFormat, Quality, SharePermission, ShootReason, ShootRequest, ShootRequestId,
+    ShootStatus, SlotState, idea_request_key, istanbul_day,
 };
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -545,9 +545,10 @@ async fn sync_shoot(
             resolved_by: None,
             resolved_at: None,
             // A filming day chosen for another day of the idea may come too late for this one.
-            plan: current.map(|q| q.plan).unwrap_or_default().fitting(
-                day - Duration::days(IDEA_SHOOT_DAYS),
-            ),
+            plan: current
+                .map(|q| q.plan)
+                .unwrap_or_default()
+                .fitting(day - Duration::days(IDEA_SHOOT_DAYS)),
         };
         request
             .validate()
@@ -670,7 +671,9 @@ pub(crate) async fn shoot_dismissed(
 }
 
 /// Reads an explicit null apart from a field left out.
-pub(crate) fn nullable_day<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Date>>, D::Error> {
+pub(crate) fn nullable_day<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<Date>>, D::Error> {
     jt_studio::time_compat::date_option::deserialize(d).map(Some)
 }
 

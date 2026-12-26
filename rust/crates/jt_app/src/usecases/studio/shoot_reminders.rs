@@ -48,11 +48,12 @@ pub async fn remind(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u6
         return Ok(0);
     }
     let today = post_rules::local_day(tz, now);
-    let due = |row: &ShootRow| {
-        row.by
-            .and_then(|by| row.request.plan.reminder(by, today))
-    };
-    if !to_film(r.as_mut()).await?.iter().any(|(row, _)| due(row).is_some()) {
+    let due = |row: &ShootRow| row.by.and_then(|by| row.request.plan.reminder(by, today));
+    if !to_film(r.as_mut())
+        .await?
+        .iter()
+        .any(|(row, _)| due(row).is_some())
+    {
         return Ok(0);
     }
     // Claimed under the control's lock, as the plan itself is written.
@@ -175,7 +176,10 @@ fn words(business: &str, rows: &[ShootRow], today: Date, page: Option<&str>) -> 
     let _ = writeln!(text, "Sırada çekilecekler:");
     list(&mut text, &soon);
     if !later.is_empty() {
-        let _ = writeln!(text, "\nAynı gün bunları da çekersen önündeki haftalar da hazır olur:");
+        let _ = writeln!(
+            text,
+            "\nAynı gün bunları da çekersen önündeki haftalar da hazır olur:"
+        );
         list(&mut text, &later);
     }
     if let Some(page) = page {

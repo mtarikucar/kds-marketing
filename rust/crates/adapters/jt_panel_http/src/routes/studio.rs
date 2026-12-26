@@ -466,9 +466,7 @@ pub async fn material_rights(
     ApiJson(body): ApiJson<serde_json::Value>,
 ) -> Result<Json<Material>, ApiError> {
     let input = path_body(body, &[("material_id", serde_json::json!(id))])?;
-    Ok(Json(
-        library::material_rights(&s.deps, &ctx, input).await?,
-    ))
+    Ok(Json(library::material_rights(&s.deps, &ctx, input).await?))
 }
 /// A human owner or manager sets the share permission (`{expected_revision, permission}`).
 pub async fn material_permission(

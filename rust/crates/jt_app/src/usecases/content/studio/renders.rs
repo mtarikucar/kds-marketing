@@ -133,10 +133,7 @@ pub(crate) async fn cover_of(
     let Some(render) = render_of(cut).filter(|s| s.item.is_none()) else {
         return Ok(None);
     };
-    let (edit_id, aspect) = (
-        render.edit_id,
-        render.aspect.as_ref().and_then(|a| a.get()),
-    );
+    let (edit_id, aspect) = (render.edit_id, render.aspect.as_ref().and_then(|a| a.get()));
     let Some(record) = r.studio_edits().edit(edit_id).await? else {
         return Ok(None);
     };

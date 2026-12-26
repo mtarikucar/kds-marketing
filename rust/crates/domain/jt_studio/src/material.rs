@@ -305,7 +305,11 @@ impl UsageRights {
     }
 
     fn validate(&self) -> Result<(), StudioError> {
-        let words = [Some(&self.given_by), self.scope.as_ref(), self.said.as_ref()];
+        let words = [
+            Some(&self.given_by),
+            self.scope.as_ref(),
+            self.said.as_ref(),
+        ];
         if words
             .into_iter()
             .flatten()
