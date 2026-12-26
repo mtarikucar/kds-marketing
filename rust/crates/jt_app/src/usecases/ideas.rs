@@ -517,8 +517,9 @@ async fn fresh_for(
 }
 
 /// The most shoots an agent asks for in one week: a person of the business films them beside their
-/// own work.
-const SHOOTS_PER_WEEK: usize = 2;
+/// own work. One for every post of a usual week, since they are filmed together on one shoot day:
+/// fewer left a day empty when no good file was there either.
+const SHOOTS_PER_WEEK: usize = 3;
 
 /// Whether the week of `idea` still has room for its shoot, for an agent: a plan nobody has the
 /// hands for does not go out. A person asks for what they like.
@@ -546,7 +547,7 @@ async fn room_to_shoot(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Resul
         return Ok(());
     }
     Err(AppError::conflict_with(
-        "that week already has two shoots, and one person films them: plan this one from files \
+        "that week already has three shoots, and one person films them: plan this one from files \
          there are, or in another week",
         json!({"reason": "shoot_week_full", "week": monday.to_string(), "most": SHOOTS_PER_WEEK}),
     ))

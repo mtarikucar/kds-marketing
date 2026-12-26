@@ -773,10 +773,10 @@ async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
     assert_eq!(o.spare, [spare.id]);
 }
 
-/// One person of the business films: an agent asks for two shoots a week at most, a person for as
+/// One person of the business films: an agent asks for three shoots a week at most, a person for as
 /// many as they like.
 #[tokio::test]
-async fn an_agent_asks_for_two_shoots_a_week_at_most() {
+async fn an_agent_asks_for_three_shoots_a_week_at_most() {
     let w = content_world().await;
     let agent = agent_at(&w, FIXED_NOW);
     let day = istanbul_day(FIXED_NOW) + Duration::days(21);
@@ -794,11 +794,12 @@ async fn an_agent_asks_for_two_shoots_a_week_at_most() {
     };
     ask(&agent, 0, 0).await.unwrap();
     let second = ask(&agent, 1, 0).await.unwrap();
-    let e = ask(&agent, 2, 0).await.unwrap_err();
+    ask(&agent, 2, 0).await.unwrap();
+    let e = ask(&agent, 3, 0).await.unwrap_err();
     assert_eq!(e.details["reason"], "shoot_week_full");
-    ask(&w.ctx, 3, 0).await.unwrap();
+    ask(&w.ctx, 4, 0).await.unwrap();
     // Another week has room, and a shoot already asked for is not asked twice.
-    ask(&agent, 4, 1).await.unwrap();
+    ask(&agent, 5, 1).await.unwrap();
     ideas::plan(
         &w.d,
         &agent,

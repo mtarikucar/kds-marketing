@@ -2204,11 +2204,13 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     takes no sticker or link from here. A story needs no shoot when a photo there is does it. \
     The other posts say in shoot, in one or two plain \
     sentences in the owner's language, what to film with a phone, where from and how long: a \
-    thing that happens at the business anyway; at most two shoots a week, because one person films \
-    them. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
+    thing that happens at the business anyway; at most three shoots a week, filmed together on one day \
+    by one person. No day stays empty: one without a good file asks for its shoot. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
     with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
     `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
-    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left; \
+    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left. One you looked at and would not post (a finished \
+    poster, someone else's brand or character, dark or cluttered) is no good file: mark it with \
+    jeeta_studio_material_tag, quality unusable, so nobody counts on it; \
     fewer than the coming days need means asking for a shoot now. (5) `months` is what each month \
     is made of. Give a month one theme before its first idea (a season, a day the audience waits \
     for, a topic of the cards), and write it, in the same few words of the owner's language, as \
