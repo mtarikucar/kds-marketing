@@ -762,3 +762,65 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
         gone().message
     );
 }
+
+/// The plan fills itself (26 December 2026): an agent is told which of the next weeks have too few
+/// posts and which idea's shoot did not come in time, until both are put right.
+#[tokio::test]
+async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot() {
+    use jt_app::usecases::work::{self, WorkKind};
+    let w = content_world().await;
+    let today = istanbul_day(FIXED_NOW);
+    let ahead = async |ctx: &jt_app::ctx::Ctx| {
+        work::pending(&w.d, ctx)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .find_map(|i| match i.kind {
+                WorkKind::IdeasPlanAhead(o) => Some(o),
+                _ => None,
+            })
+    };
+    let agent = agent_at(&w, FIXED_NOW);
+    let gaps = ahead(&agent).await.unwrap();
+    assert_eq!(gaps.weeks.len(), 4);
+    assert!(gaps.weeks.iter().all(|g| g.missing == 3));
+    assert!(gaps.weeks[0].monday >= today + Duration::days(5));
+    // A person is not asked to plan.
+    assert_eq!(ahead(&w.ctx).await, None);
+
+    for (n, g) in gaps.weeks.iter().enumerate() {
+        for (k, off) in [1, 3, 5].into_iter().enumerate() {
+            planned(
+                &w,
+                json!({"title": format!("Fikir {n}{k}"), "format": "feed_post",
+                    "day": (g.monday + Duration::days(off)).to_string()}),
+            )
+            .await;
+        }
+    }
+    assert_eq!(ahead(&agent).await, None);
+
+    // Its shoot has not come three days before: it is late until it moves.
+    let late = planned(
+        &w,
+        json!({"title": "Boyama", "day": (today + Duration::days(3)).to_string(),
+            "shoot": "Boyama videosu"}),
+    )
+    .await;
+    assert_eq!(ahead(&agent).await, None);
+    let next_day = agent_at(&w, FIXED_NOW + Duration::days(1));
+    let o = ahead(&next_day).await.unwrap();
+    assert_eq!(o.late.iter().map(|l| l.idea_id).collect::<Vec<_>>(), [late.id]);
+    ideas::plan(
+        &w.d,
+        &next_day,
+        serde_json::from_value(
+            json!({"idea_id": late.id, "day": (today + Duration::days(14)).to_string()}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(ahead(&next_day).await.is_none_or(|o| o.late.is_empty()));
+}

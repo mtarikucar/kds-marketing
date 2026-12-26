@@ -5,6 +5,7 @@ pub mod files;
 pub mod library;
 pub mod lifecycle;
 pub mod materials;
+pub mod outlook;
 pub mod owner_request;
 pub mod pieces;
 pub mod render;

@@ -577,6 +577,9 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
             target: ApprovalTarget::Slot(_),
         } => vec![modules::SOCIAL],
         WorkKind::StudioPostRequest { .. } => vec![modules::IDEAS, modules::SOCIAL],
+        // Whoever makes the content plans it too: without an agent of its own the ideas module's
+        // plan would stay empty.
+        WorkKind::IdeasPlanAhead(_) => vec![modules::IDEAS, modules::CONTENT],
         WorkKind::StudioBudgetMove { .. }
         | WorkKind::AdsCampaignPlan { .. }
         | WorkKind::AdsCampaignReview { .. }

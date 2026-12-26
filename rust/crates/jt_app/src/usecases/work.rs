@@ -36,6 +36,8 @@
 //!   see an item they could never clear;
 //! - `StudioShootRequest` (3): each open request of the çekim listesi, for a caller with
 //!   `materials.work`, with or without an approved strategy (the materials library needs none);
+//! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
+//!   did not come in time (`studio::outlook`), as one item, for an agent that may write ideas;
 //! - `StudioPostRequest` (2): each open package request (olay-driven publishing), for a
 //!   caller with `social.work` while a frame exists;
 //! - `StudioSlot` (1 when overdue, else 2): each Studio slot to prepare or send; a planned post
@@ -233,6 +235,9 @@ pub enum WorkKind {
     ContentAreaHeld {
         project_id: uuid::Uuid,
     },
+    /// The calendar has empty weeks ahead, or a planned idea's shoot did not come in time
+    /// (`studio::outlook`): an agent plans what is missing.
+    IdeasPlanAhead(super::studio::outlook::Outlook),
     /// A platform version of a finished content package has no time yet (design 2026-11-10
     /// §7.2): the social module's agent gives it one.
     SocialSchedule {
@@ -496,6 +501,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ContentStepApproval { .. }
         | WorkKind::ContentEditConflict { .. }
         | WorkKind::ContentAreaHeld { .. }
+        | WorkKind::IdeasPlanAhead(_)
         | WorkKind::AdsCampaignPlan { .. }
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
@@ -530,6 +536,7 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         | WorkKind::PromotedNotContacted { .. } => "lead",
         WorkKind::ResearchDue { .. } => "research",
         WorkKind::ContentArea { .. }
+        | WorkKind::IdeasPlanAhead(_)
         | WorkKind::ContentAreaHeld { .. }
         | WorkKind::ContentEditConflict { .. } => "content",
         WorkKind::ContentMaterialRequest { .. }
@@ -570,6 +577,7 @@ impl WorkKind {
             WorkKind::ContentEditConflict { .. } => "content.edit_command",
             WorkKind::ContentMaterialRequest { .. } => "studio.project_request_update",
             WorkKind::ContentAreaHeld { .. } => "content.area_redo",
+            WorkKind::IdeasPlanAhead(_) => "ideas.propose",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
             WorkKind::AdsCampaignPlan { .. } => "ads.campaign_claim",
             WorkKind::AdsCampaignReview { .. } => "ads.campaign_move",
@@ -994,6 +1002,23 @@ async fn pending_as_seen(
                     hint: SOCIAL_SCHEDULE_HINT.into(),
                 });
             }
+        }
+    }
+    // The weeks ahead, for the agent that plans them.
+    if ctx.agent_connection_id.is_some()
+        && super::ideas::READ
+            .iter()
+            .any(|p| ctx.permissions.contains(p))
+        && status_exemption("ideas.propose").allows(status)
+        && let Some(frame) = &frame
+    {
+        let ahead = super::studio::outlook::read(deps, repos.as_mut(), frame, ctx.now).await?;
+        if !ahead.is_empty() {
+            waiting.push(WorkItem {
+                kind: WorkKind::IdeasPlanAhead(ahead),
+                priority: 3,
+                hint: PLAN_AHEAD_HINT.into(),
+            });
         }
     }
     // Ad campaigns: a plan or a daily look for the agent, a proposal or a held campaign for
@@ -1996,6 +2021,28 @@ const ADS_REVIEW_HINT: &str = "A running ad campaign has had no look today. Read
     make one move with jeeta_ads_campaign_move, with its reason: pause_ad, resume_ad, add_ad, \
     fix_ad, or none when nothing should change. The budget and the end date are a person's.";
 
+/// What an agent needs to keep the calendar filled weeks ahead.
+const PLAN_AHEAD_HINT: &str = "Keep the calendar filled for the weeks ahead, as an agency does; \
+    nobody else plans it. `weeks` are the weeks with too few posting days: the days taken, the \
+    formats planned, how many are missing. `late` are ideas whose shoot has not come in time for \
+    their day. First read jeeta_strategy_knowledge_get (cards, rules, goals, topics), \
+    jeeta_studio_learned and jeeta_results_compare (what reached people), jeeta_ideas_list (what \
+    is planned or was turned down, and why) and jeeta_studio_materials_list (what there is to \
+    make it from; look at a file with jeeta_studio_material_preview before you plan on it). \
+    Then: (1) for each late idea, move it with jeeta_ideas_plan to a free day at least 10 days \
+    ahead, its shoot stays asked for; when its old day has not passed, give that day an idea \
+    that can be made from the files there are. (2) For each missing day write one idea with \
+    jeeta_ideas_propose: day (spread the days over the week, none next to another where you \
+    can), format, a hook, an angle that says what is seen and said, hypothesis_id, channel only \
+    when it is for one. At least half of a week's ideas name material_ids of good files already \
+    in the library, so the week goes out even when nothing is shot; a file posted lately needs a \
+    new idea around it, never the same post again. The others say in shoot, in one or two plain \
+    sentences in the owner's language, what to film with a phone, where from and how long: a \
+    thing that happens at the business anyway. One reel a week at least where the accounts take \
+    reels, special days the audience cares about, and no two alike in a row: vary the product, \
+    the subject and the format. Never plan what the files or the business cannot show, and \
+    invent no offer, price, date or customer. The production opens by itself days before.";
+
 /// What the agent that plans posts needs to give a finished version its time.
 const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content package has no \
     time yet. Read jeeta_social_versions_waiting: each version lists the accounts it can go out \
@@ -2071,6 +2118,7 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
         | WorkKind::StudioApproval {
             target: ApprovalTarget::BudgetMove(_),
         } => "ads",
+        WorkKind::IdeasPlanAhead(_) => "ideas",
         WorkKind::StudioShootRequest { .. } | WorkKind::StudioMaterialAnalysis { .. } => {
             "materials"
         }
