@@ -483,6 +483,25 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: ads book 0094 (going back to the release before it)
+
+`0094_ads_book` adds one table: the tax on the ad platforms' bills, the bills, and when customer
+lists were sent. It moves no row. The release before refuses a database holding it
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0094_ads_book.down.sql
+delete from _sqlx_migrations where version = 94;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 93 applied. The
+saved bills and the tax are lost; the campaigns stay.
+
 ### Release note: business setup 0093 (going back to the release before it)
 
 `0093_business_setup` adds two tables: a person's own two-step sign-in, and how a business was

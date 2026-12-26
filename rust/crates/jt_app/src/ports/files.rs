@@ -478,6 +478,20 @@ pub trait MediaFetcher: Send + Sync {
         mime: &str,
         filename: &str,
     ) -> Result<MediaUpload, AppError>;
+    /// Opens the public page at `url` as a visitor would, following its redirects. An error is
+    /// a page nobody could be asked about; a page that answers with a failure is a [`PageLook`].
+    async fn look(&self, ws: WorkspaceId, url: &Url) -> Result<PageLook, AppError> {
+        let _ = (ws, url);
+        Err(AppError::internal("media fetch is not configured"))
+    }
+}
+/// How a public page answered ([`MediaFetcher::look`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageLook {
+    pub status: u16,
+    /// How long it took until the whole page was here.
+    pub millis: u32,
+    pub title: Option<String>,
 }
 pub struct UnavailableMediaFetcher;
 #[async_trait]

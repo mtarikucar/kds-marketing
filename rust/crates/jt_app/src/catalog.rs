@@ -354,6 +354,11 @@ pub static CATALOG: &[UseCase] = &[
     mcp_only("ads.placement_controls_set", Exempt, "jeeta_ads_placement_controls_set", Write),
     mcp_only("ads.audiences_list", Exempt, "jeeta_ads_audiences_list", Read),
     mcp_only("ads.audience_create", Exempt, "jeeta_ads_audience_create", Write),
+    // What the advertising really cost, its bills, and the website's signals.
+    twin("ads.book_get", Exempt, "jeeta_ads_book_get", ("GET", "/api/ads/book"), Read),
+    twin("ads.invoice_save", Exempt, "jeeta_ads_invoice_save", ("POST", "/api/ads/invoices"), Write),
+    panel_only("ads.tax_set", Exempt, ("PUT", "/api/ads/tax"), Write),
+    mcp_only("ads.signals_check", Exempt, "jeeta_ads_signals_check", Read),
     // A test between a campaign's own ads: the record, where it stands, and its end.
     mcp_only("ads.test_set", Exempt, "jeeta_ads_test_set", Write),
     mcp_only("ads.test_read", Exempt, "jeeta_ads_test_read", Read),

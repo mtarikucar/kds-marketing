@@ -76,6 +76,8 @@ enum Reads {
     Numbers,
     /// Those, and nothing more than the knowledge base's cards with their age.
     Cards,
+    /// The advertising of the period (`usecases::ads::report`).
+    Ads,
     /// Twenty pieces of finished work.
     Sample,
     /// What the ideas are planned from (`usecases::board`).
@@ -168,6 +170,9 @@ const LEARNED: Section = rows(
 
 /// The review at the end of a new business's first thirty days (`usecases::setup`).
 pub const FIRST_MONTH: &str = "first_month";
+
+/// The week's advertising summary.
+pub const ADS_WEEK: &str = "ads_week";
 
 /// The reviews, in the order they are offered in when several are due.
 pub const KINDS: &[Kind] = &[
@@ -349,6 +354,93 @@ pub const KINDS: &[Kind] = &[
                 "Gelecek yıl",
                 "The year ahead in a few sentences.",
                 8,
+            ),
+        ],
+    },
+    Kind {
+        key: ADS_WEEK,
+        tr: "Haftalık reklam özeti",
+        every: Every::Days { days: 7, look: 7 },
+        report: true,
+        asks_satisfaction: false,
+        module: modules::ADS,
+        reads: Reads::Ads,
+        hint: "Write the week's advertising summary for the owner, in the language they write in, \
+               from the numbers given. Before you write, cut each campaign that spent by age, by \
+               hour and by placement (jeeta_ads_breakdown), and see what its customers bought \
+               (jeeta_results_compare). signs of a campaign name what is wrong with it: act on \
+               them (jeeta_ads_campaign_move, or a new ad from the library), and say what you did. \
+               Costs are what the platform reports; paid_minor adds the tax the business pays. \
+               usual_click_rate_bp is the United States' middle, a comparison and not a goal.",
+        sections: &[
+            text(
+                "summary",
+                "Özet",
+                "At most four sentences: what was spent, what it brought, what a customer cost \
+                 against last week, what you change. Say plainly when it went badly.",
+                4,
+            ),
+            rows(
+                "campaigns",
+                "Reklamlar",
+                "One row for each of facts.campaigns: campaign its id, text what happened, next \
+                 what is done about it.",
+                (0, 40),
+                &["campaign", "next"],
+                &[],
+            ),
+            rows(
+                "learned",
+                "Öğrenilenler",
+                "What the breakdowns told: which ages, hours and places brought results for the \
+                 least (evidence: the numbers). Nothing from a row with few results.",
+                (0, 4),
+                &["evidence"],
+                &[],
+            ),
+            rows(
+                "decisions",
+                "Kararlar",
+                "At most three changes for next week, each with why (because). Moving budget \
+                 between campaigns two or three times a month is enough; more restarts their \
+                 learning.",
+                (0, 3),
+                &["because"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "ads_audit",
+        tr: "Reklam hesabı denetimi",
+        every: Every::Days { days: 90, look: 90 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::ADS,
+        reads: Reads::Ads,
+        hint: "Audit the ad account as a new agency would. Ask the website's signals first \
+               (jeeta_ads_signals_check), the account's audiences (jeeta_ads_audiences_list), \
+               where its ads may be shown (jeeta_ads_placement_controls_get) and the bills \
+               (jeeta_ads_book_get), then go through the campaigns given.",
+        sections: &[
+            rows(
+                "headings",
+                "Başlıklar",
+                "Ten rows, one per heading: heading (signals, match_quality, structure, \
+                 test_share, audiences, exclusions, placements, creatives, landing_page, bills), \
+                 state (good, weak or missing) and text what you saw.",
+                (10, 10),
+                &["heading", "state"],
+                &[],
+            ),
+            rows(
+                "todo",
+                "Yapılacaklar",
+                "What to put right, the most important first, and who can (who: agent or \
+                 person).",
+                (0, 10),
+                &["who"],
+                &[],
             ),
         ],
     },
@@ -897,6 +989,13 @@ pub(crate) async fn due(
         let Some(d) = due_of(k, until, started, today) else {
             continue;
         };
+        // Advertising is looked over only where money was spent on it.
+        if k.reads == Reads::Ads {
+            if crate::usecases::ads::report::spent_between(r, d.from, d.to).await? {
+                out.push(d);
+            }
+            continue;
+        }
         // A period nothing was seen in has nothing to report: neither a post, nor an account
         // that was read, nor a conversation.
         let first = match looked {
@@ -1168,6 +1267,10 @@ async fn facts_of(
     match d.kind.reads {
         Reads::Numbers => serde_json::to_value(facts::read(r, tz, d.from, d.to).await?)
             .map_err(|_| AppError::internal("a review's numbers cannot be written")),
+        Reads::Ads => {
+            serde_json::to_value(crate::usecases::ads::report::facts(r, d.from, d.to, now).await?)
+                .map_err(|_| AppError::internal("a review's numbers cannot be written"))
+        }
         Reads::Cards => facts::cards(r, now).await,
         Reads::Sample => {
             facts::sample(
@@ -1390,28 +1493,59 @@ async fn agreed(
             ));
         }
     }
-    if kind.key == "audit" {
-        const HEADINGS: &[&str] = &[
-            "profile",
-            "link",
-            "look",
-            "posts",
-            "formats",
-            "rhythm",
-            "audience",
-            "conversation",
-            "fake_followers",
-            "impostors",
-            "order_path",
-        ];
-        let given: BTreeSet<&str> = cells(words, "headings", "heading").into_iter().collect();
-        if let Some(missing) = HEADINGS.iter().find(|h| !given.contains(*h)) {
+    if kind.key == ADS_WEEK {
+        let ids: BTreeSet<&str> = facts["campaigns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        let given: BTreeSet<&str> = cells(words, "campaigns", "campaign").into_iter().collect();
+        if ids != given {
             return Err(refused(
-                "heading_missing",
-                "every heading needs its row",
-                json!({ "heading": missing }),
+                "campaigns_differ",
+                "each campaign of facts.campaigns needs one row, and nothing else",
+                json!({ "campaigns": ids }),
             ));
         }
+    }
+    const AUDIT: &[&str] = &[
+        "profile",
+        "link",
+        "look",
+        "posts",
+        "formats",
+        "rhythm",
+        "audience",
+        "conversation",
+        "fake_followers",
+        "impostors",
+        "order_path",
+    ];
+    const ADS_AUDIT: &[&str] = &[
+        "signals",
+        "match_quality",
+        "structure",
+        "test_share",
+        "audiences",
+        "exclusions",
+        "placements",
+        "creatives",
+        "landing_page",
+        "bills",
+    ];
+    let headings = match kind.key {
+        "audit" => AUDIT,
+        "ads_audit" => ADS_AUDIT,
+        _ => &[],
+    };
+    let given: BTreeSet<&str> = cells(words, "headings", "heading").into_iter().collect();
+    if let Some(missing) = headings.iter().find(|h| !given.contains(*h)) {
+        return Err(refused(
+            "heading_missing",
+            "every heading needs its row",
+            json!({ "heading": missing }),
+        ));
     }
     if kind.reads == Reads::Sample {
         let sample = facts["sample"].as_array().cloned().unwrap_or_default();

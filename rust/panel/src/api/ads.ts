@@ -158,8 +158,16 @@ export interface CampaignPlan {
   campaign_type?: CampaignType | null;
   end_at: string;
   ads: Ad[];
+  /** The campaign stops once `after_spend_minor` is spent and a result costs more than this. */
+  stop_rule?: { max_cost_per_result_minor: number; after_spend_minor: number } | null;
   summary: string;
   audience_summary: string;
+}
+/** One thing to look at on a running campaign; `ad` is the ad's place in the plan. */
+export interface Sign {
+  kind: string;
+  ad: number | null;
+  data: Record<string, unknown>;
 }
 export interface Campaign {
   id: string;
@@ -195,9 +203,11 @@ export interface Campaign {
     outcome: 'done' | 'refused';
     detail: string | null;
   }[];
-  stop: { by: 'person' | 'budget' | 'agent'; at: string; reason: string } | null;
+  stop: { by: 'person' | 'budget' | 'agent' | 'rule'; at: string; reason: string } | null;
   ended: { at: string; reason: 'budget_spent' | 'end_date' | 'person' } | null;
   state: { state: CampaignState; note: string | null };
+  /** What asks for a look while it runs (`jt_app::usecases::ads::signs`). */
+  signs?: Sign[];
   totals: {
     spent_minor: number;
     results: number | null;
@@ -264,3 +274,43 @@ export function adPreview(id: string, index: number, placement: Placement) {
     query: { placement },
   });
 }
+/** A platform's bill of a month (`jt_app::ports::ads::AdInvoice`). */
+export interface AdInvoice {
+  number: string;
+  amount_minor: number;
+  tax_minor: number;
+  link: string | null;
+}
+/** What a month cost on a platform and its bill (`jt_app::usecases::ads::book::MonthOut`). */
+export interface AdMonth {
+  month: string;
+  platform: AdsPlatform;
+  currency: string;
+  spent_minor: number;
+  /** With the tax the bills carry; `null` while nobody said it. */
+  paid_minor: number | null;
+  invoice: AdInvoice | null;
+  missing: boolean;
+}
+/** What an ad account's website signals received in seven days. */
+export interface AdSignals {
+  capability_id: string;
+  at: string;
+  pixels: {
+    id: string;
+    name: string;
+    /** `match_score` is in tenths; `null` when the platform did not say. */
+    events: { event: string; browser: number; server: number; match_score: number | null }[];
+  }[];
+  missing: string[];
+  weak: string[];
+}
+export interface AdBook {
+  tax_percent: number | null;
+  months: AdMonth[];
+  signals: AdSignals[];
+}
+export const getAdBook = () => request<AdBook>('GET', '/api/ads/book');
+export const setAdTax = (tax_percent: number | null) => request<AdBook>('PUT', '/api/ads/tax', { body: { tax_percent } });
+export const saveAdInvoice = (body: Omit<AdInvoice, 'id'> & { month: string; platform: AdsPlatform; currency: string }) =>
+  request<AdBook>('POST', '/api/ads/invoices', { body });

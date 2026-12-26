@@ -104,6 +104,7 @@
       "workspace_inactive": "the workspace was not active"
     },
     "stoppedBy": {
+      "rule": "The stop rule stopped it",
       "person": "Stopped by a person",
       "agent": "Stopped by the agent",
       "budget": "Stopped by the budget; goes on by itself"

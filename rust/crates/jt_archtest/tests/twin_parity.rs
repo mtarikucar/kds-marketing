@@ -6182,6 +6182,7 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
     for (path, tool, args) in [
         ("/api/budget/breakdown", "jeeta_budget_breakdown", json!({})),
         ("/api/ads/campaigns", "jeeta_ads_campaigns_list", json!({})),
+        ("/api/ads/book", "jeeta_ads_book_get", json!({})),
         (
             "/api/ads/campaigns?scope=closed",
             "jeeta_ads_campaigns_list",

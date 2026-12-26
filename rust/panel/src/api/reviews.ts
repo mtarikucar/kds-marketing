@@ -6,7 +6,7 @@ import type { Rfc3339, Uuid } from './types';
 // Reviews (`usecases::results::reviews`): the reports and checks agents write on their days, what
 // should be known now, and a report's link that opens with no account.
 
-export type ReviewKind = 'first_month' | 'month' | 'quarter' | 'year' | 'audit' | 'order_path' | 'strategy' | 'swot' | 'questions' | 'knowledge' | 'quality'
+export type ReviewKind = 'first_month' | 'month' | 'quarter' | 'year' | 'audit' | 'order_path' | 'ads_week' | 'ads_audit' | 'strategy' | 'swot' | 'questions' | 'knowledge' | 'quality'
   | 'search_week' | 'rivals' | 'market' | 'words' | 'profile';
 export interface ReviewDue { review: ReviewKind; from: string; to: string; since: string }
 export interface ReviewLine {
@@ -43,6 +43,12 @@ export interface Sums {
   heard?: Partial<Record<HeardFrom, number>>;
   /** What the work itself cost, and that by post. */
   work_minor?: number | null;
+  /** An advertising review's own sums (`jt_app::usecases::ads::report::AdSums`). */
+  paid_minor?: number | null;
+  impressions?: number | null;
+  clicks?: number | null;
+  results?: number | null;
+  cost_per_result_minor?: number | null;
   post_minor?: number | null;
   /** The middle time an idea took to its post, a shoot to its footage, a message to its answer. */
   idea_days?: number | null;
@@ -76,7 +82,7 @@ export interface SourceFact {
   currency: string | null;
 }
 /** Only what a review stood on is there: a knowledge check has none of these. */
-export interface Facts { now?: Sums; before?: Sums; best?: PostFact[]; worst?: PostFact[]; formats?: FormatRow[]; sources?: SourceFact[] }
+export interface Facts { now?: Sums; before?: Sums; best?: PostFact[]; worst?: PostFact[]; formats?: FormatRow[]; sources?: SourceFact[]; currency?: string | null; campaigns?: { id: string; title: string }[] }
 export type ReviewRow = { text: string } & Record<string, string>;
 export interface ReviewBody {
   review: ReviewKind;

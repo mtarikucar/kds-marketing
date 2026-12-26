@@ -27,7 +27,7 @@ describe('what the ideas are planned from', () => {
     const calls = mockFetch({ 'GET /api/auth/me': as('content.manage', 'flow.work'), ...answers });
     const sent = (path: string) => calls.filter((c) => c.method === 'POST' && c.path === path).map((c) => c.body);
     renderAt('/ideas');
-    const tab = await screen.findByRole('tab', { name: /Kampanyalar\s*1/ }, LOADED);
+    const tab = await screen.findByRole('tab', { name: /Kampanyalar\s*2/ }, LOADED);
     await user.click(tab);
     const offer = within(card('Sevgililer Günü'));
     expect(offer.getByText('Onayını bekliyor')).toBeInTheDocument();
@@ -51,6 +51,31 @@ describe('what the ideas are planned from', () => {
     await user.clear(code);
     await user.click(form.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(sent('/api/ideas/board')).toEqual([{ id: 'c1', title: 'Sevgililer Günü', data: { code: null } }]));
+  });
+
+  it('moves_a_collaboration_on_with_one_press_and_hands_the_team_its_text', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({ 'GET /api/auth/me': as('content.manage', 'flow.work'), ...answers });
+    renderAt('/ideas?tab=partners');
+    await screen.findByText('Ada Okur', undefined, LOADED);
+    const ada = within(card('Ada Okur'));
+    expect(ada.getByText('Takipçisi gerçek')).toBeInTheDocument();
+    expect(ada.getByText('Mesajı gönder')).toBeInTheDocument();
+    await user.click(ada.getByRole('button', { name: 'Gönderdim' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ id: 'o1', data: { stage: 'offered' } }]));
+    expect(within(card('Kedi figürü')).getByRole('link', { name: /Ekibe gönder/ })).toHaveAttribute('href', expect.stringContaining('https://wa.me/?text='));
+  });
+
+  it('says_what_to_post_by_hand_and_closes_a_channel_that_brings_nothing', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({ 'GET /api/auth/me': as('content.manage', 'flow.work'), ...answers });
+    const sent = () => calls.filter((c) => c.method === 'POST').map((c) => c.body as { id: string; data: Record<string, unknown> });
+    renderAt('/ideas?tab=channels');
+    await screen.findByText('Kedi figürü Shorts', undefined, LOADED);
+    await user.click(within(card('Kedi figürü Shorts')).getByRole('button', { name: 'Paylaştım' }));
+    await waitFor(() => expect(sent()[0]).toEqual({ id: 'h1', data: { done_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } }));
+    await user.click(screen.getByRole('button', { name: 'Kanalı kapat' }));
+    await waitFor(() => expect(sent()[1]).toEqual({ id: 'n1', data: { use: 'no' } }));
   });
 
   it('shows_what_to_change_on_a_profile_and_takes_that_it_was_done', async () => {

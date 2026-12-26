@@ -9,7 +9,7 @@
 //! A number the provider does not give is absent, never zero.
 use super::{
     build::{self, record, runs, system},
-    general_budget, load, open_tx, plan, platform, refuse, save,
+    general_budget, load, open_tx, plan, platform, refuse, save, signs,
 };
 use crate::{
     ctx::Ctx,
@@ -160,6 +160,27 @@ async fn read(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, App
         )
         .await
         .ok();
+    // How often the same people see it, where the platform tells; and once a day the page behind.
+    let week = now.date() - Duration::days(6);
+    let since = week.max(c.start_at.date());
+    let reach = a
+        .writer
+        .reach(&a.credential, &a.public, &campaign_id, since, now.date())
+        .await
+        .ok()
+        .flatten();
+    let page = match &c.plan {
+        Some(plan)
+            if c.ended.is_none()
+                && built
+                    .page
+                    .as_ref()
+                    .is_none_or(|p| now - p.at >= Duration::hours(24)) =>
+        {
+            plan::page_behind(d, c.workspace_id, plan, now).await
+        }
+        _ => None,
+    };
     let (ws, id) = (c.workspace_id, c.id);
     let mut r = d.uow.tenant(ws).await?;
     let mut c = load(r.as_mut(), id, None).await?;
@@ -196,6 +217,17 @@ async fn read(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, App
         }
     }
     b.watched_at = Some(now);
+    if let Some(seen) = reach {
+        b.reach = Some(SeenReach {
+            since,
+            until: now.date(),
+            reach: seen.reach,
+            impressions: seen.impressions,
+        });
+    }
+    if page.is_some() {
+        b.page = page;
+    }
     if let Some(days) = days {
         for day in days {
             // An ad that was replaced keeps its place: its numbers stay the place's.
@@ -258,6 +290,14 @@ async fn read(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, App
     {
         c.ended = Some(CampaignEnd { at: now, reason });
         c.claim = None;
+    }
+    // The plan's own rule stops what does badly; only a person lets it go on.
+    if c.ended.is_none() && c.stop.is_none() && signs::rule_broken(&c) {
+        c.stop = Some(CampaignStop {
+            by: StopBy::Rule,
+            at: now,
+            reason: "stop_rule".into(),
+        });
     }
     // The campaign's own results, for the workspace's modules that take results.
     put_results(r.as_mut(), &system(ws, now), &c, now).await?;

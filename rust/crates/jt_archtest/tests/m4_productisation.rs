@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 260] = [
+const POST_M4_ADDED: [(&str, &str); 263] = [
     ("workspace.setup", "jeeta_workspace_setup"),
     ("workspace.request_open", "jeeta_workspace_request_open"),
     ("modules.list", "jeeta_modules_list"),
@@ -341,6 +341,9 @@ const POST_M4_ADDED: [(&str, &str); 260] = [
     ),
     ("ads.audiences_list", "jeeta_ads_audiences_list"),
     ("ads.audience_create", "jeeta_ads_audience_create"),
+    ("ads.book_get", "jeeta_ads_book_get"),
+    ("ads.invoice_save", "jeeta_ads_invoice_save"),
+    ("ads.signals_check", "jeeta_ads_signals_check"),
     ("ads.test_set", "jeeta_ads_test_set"),
     ("ads.test_read", "jeeta_ads_test_read"),
     ("ads.test_close", "jeeta_ads_test_close"),
@@ -410,7 +413,9 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 116] = [
+const POST_M4_PANEL_ONLY: [&str; 117] = [
+    // The tax on the ad platforms' bills is the business's own to say.
+    "ads.tax_set",
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
     "connector.sign_ins",
     // A person's choice to open a module without its first steps.

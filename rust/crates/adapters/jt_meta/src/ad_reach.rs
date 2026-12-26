@@ -12,13 +12,16 @@
 //! - where Meta says an ad set is shown ([`applied_placements`]: `GET /{adset}?fields=targeting`),
 //!   so a plan's named placements can be compared with what Meta kept of them.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use jt_app::ports::connectors::{
-    AdBreakdown, AdBreakdownRow, AdObjective, AppliedPlacements, AudienceFill, AudienceSpec,
-    HashedContact, PlacementControls, SavedAudience, VideoWatched,
+    AdBreakdown, AdBreakdownRow, AdObjective, AdReach, AppliedPlacements, AudienceFill,
+    AudienceSpec, HashedContact, PlacementControls, SavedAudience, SiteEvent, SiteSignal,
+    VideoWatched,
 };
 use jt_connector::{ConnectorError, Credential};
 use serde_json::{Value, json};
-use time::Date;
+use time::{Date, OffsetDateTime};
 
 use crate::MetaConnector;
 use crate::ads::{account_context, act, ads_token, optional_counter, optional_money};
@@ -181,6 +184,163 @@ fn watched_event(watched: VideoWatched) -> &'static str {
     }
 }
 
+/// The body of an audience made by rule: whoever did `event` (anything, when unset) at `source`
+/// in the last `days` days. Meta takes no `subtype` with such a rule.
+fn people_who(name: &str, id: &str, source: &str, days: u16, event: Option<&str>) -> Value {
+    let mut rule = json!({
+        "event_sources": [{"id": id, "type": source}],
+        "retention_seconds": u32::from(days) * 86_400,
+    });
+    if let Some(event) = event {
+        rule["filter"] = json!({
+            "operator": "and",
+            "filters": [{"field": "event", "operator": "eq", "value": event}],
+        });
+    }
+    json!({
+        "name": name,
+        "prefill": true,
+        "rule": {"inclusions": {"operator": "or", "rules": [rule]}},
+    })
+}
+
+/// How many people a campaign reached, each once: an insights row over the whole range.
+pub(crate) async fn reach(
+    c: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    campaign_id: &str,
+    since: Date,
+    until: Date,
+) -> Result<Option<AdReach>, ConnectorError> {
+    let app = c.ads_app()?;
+    act(public)?;
+    let range = json!({"since":since.to_string(),"until":until.to_string()}).to_string();
+    let answer = c
+        .graph_get(
+            &app,
+            ads_token(cred)?,
+            &[node(campaign_id)?, "insights"],
+            &[
+                ("level", "campaign"),
+                ("time_range", &range),
+                ("fields", "reach,impressions"),
+            ],
+        )
+        .await?;
+    let row = &answer["data"][0];
+    Ok(optional_counter(&row["reach"])?
+        .zip(optional_counter(&row["impressions"])?)
+        .map(|(reach, impressions)| AdReach { reach, impressions }))
+}
+
+/// The most pixels of one account that are read.
+const MAX_PIXELS: usize = 5;
+
+/// How many events of each name `answer` counts: Meta answers hour by hour.
+fn event_counts(answer: &Value) -> BTreeMap<String, i64> {
+    let mut out = BTreeMap::new();
+    for hour in answer["data"].as_array().into_iter().flatten() {
+        for row in hour["data"].as_array().into_iter().flatten() {
+            if let (Some(event), Some(n)) = (row["value"].as_str(), integer(&row["count"])) {
+                *out.entry(event.to_owned()).or_default() += n.max(0);
+            }
+        }
+    }
+    out
+}
+
+/// How well each event's server copy matches people, in tenths, of a dataset quality answer.
+fn match_scores(answer: &Value) -> BTreeMap<String, u8> {
+    answer["web"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let score = row["event_match_quality"]["composite_score"].as_f64()?;
+            let tenths = (score * 10.0).round();
+            (0.0..=100.0)
+                .contains(&tenths)
+                .then(|| Some((row["event_name"].as_str()?.to_owned(), tenths as u8)))?
+        })
+        .collect()
+}
+
+pub(crate) async fn site_signals(
+    c: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    since: OffsetDateTime,
+) -> Result<Vec<SiteSignal>, ConnectorError> {
+    let app = c.ads_app()?;
+    let token = ads_token(cred)?;
+    let pixels = c
+        .graph_get(
+            &app,
+            token,
+            &[&act(public)?, "adspixels"],
+            &[("fields", "id,name")],
+        )
+        .await?;
+    let since = since.unix_timestamp().to_string();
+    let mut out = Vec::new();
+    for pixel in pixels["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_PIXELS)
+    {
+        let Some(id) = text(&pixel["id"]).filter(|id| node(id).is_ok()) else {
+            continue;
+        };
+        let counted = async |source: &str| {
+            c.graph_get(
+                &app,
+                token,
+                &[&id, "stats"],
+                &[
+                    ("aggregation", "event"),
+                    ("event_source", source),
+                    ("start_time", &since),
+                ],
+            )
+            .await
+            .map(|answer| event_counts(&answer))
+        };
+        let browser = counted("WEB_ONLY").await?;
+        let server = counted("SERVER_ONLY").await?;
+        // The score takes a right on the dataset the account may not have: then it is unknown.
+        let scores = c
+            .graph_get(
+                &app,
+                token,
+                &["dataset_quality"],
+                &[
+                    ("dataset_id", id.as_str()),
+                    ("fields", "web{event_match_quality,event_name}"),
+                ],
+            )
+            .await
+            .map(|answer| match_scores(&answer))
+            .unwrap_or_default();
+        let names: BTreeSet<&String> = browser.keys().chain(server.keys()).collect();
+        out.push(SiteSignal {
+            name: pixel["name"].as_str().unwrap_or_default().to_owned(),
+            events: names
+                .into_iter()
+                .map(|event| SiteEvent {
+                    event: event.clone(),
+                    browser: browser.get(event).copied().unwrap_or(0),
+                    server: server.get(event).copied().unwrap_or(0),
+                    match_score: scores.get(event).copied(),
+                })
+                .collect(),
+            id,
+        });
+    }
+    Ok(out)
+}
+
 /// The body that makes audience `name` of `spec`.
 pub(crate) fn audience_body(name: &str, spec: &AudienceSpec) -> Result<Value, ConnectorError> {
     match spec {
@@ -220,6 +380,27 @@ pub(crate) fn audience_body(name: &str, spec: &AudienceSpec) -> Result<Value, Co
                 "origin_audience_id": source_id,
                 "lookalike_spec": {"ratio": f64::from(*percent) / 100.0, "country": country},
             }))
+        }
+        AudienceSpec::SiteVisitors { pixel_id, days } => {
+            Ok(people_who(name, node(pixel_id)?, "pixel", *days, None))
+        }
+        AudienceSpec::MessageWriters {
+            account_id,
+            instagram,
+            days,
+        } => {
+            let (source, event) = if *instagram {
+                ("ig_business", "ig_user_messaged_business")
+            } else {
+                ("page", "page_messaged")
+            };
+            Ok(people_who(
+                name,
+                node(account_id)?,
+                source,
+                *days,
+                Some(event),
+            ))
         }
         AudienceSpec::CustomerList => Ok(json!({
             "name": name,
@@ -472,6 +653,54 @@ pub(crate) async fn applied_placements(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_visited_the_site_or_wrote_is_found_by_rule() {
+        let site = audience_body(
+            "Site",
+            &AudienceSpec::SiteVisitors {
+                pixel_id: "77".into(),
+                days: 30,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            site["rule"]["inclusions"]["rules"],
+            json!([{"event_sources":[{"id":"77","type":"pixel"}],"retention_seconds":2_592_000}])
+        );
+        let wrote = audience_body(
+            "Yazanlar",
+            &AudienceSpec::MessageWriters {
+                account_id: "88".into(),
+                instagram: true,
+                days: 90,
+            },
+        )
+        .unwrap();
+        let rule = &wrote["rule"]["inclusions"]["rules"][0];
+        assert_eq!(rule["event_sources"][0]["type"], "ig_business");
+        assert_eq!(
+            rule["filter"]["filters"][0]["value"],
+            "ig_user_messaged_business"
+        );
+        assert!(wrote.get("subtype").is_none());
+    }
+
+    #[test]
+    fn a_pixels_events_are_added_up_over_the_hours() {
+        let counts = event_counts(&json!({"data":[
+            {"start_time":"a","aggregation":"event","data":[{"value":"PageView","count":3}]},
+            {"start_time":"b","aggregation":"event","data":[{"value":"PageView","count":"4"},{"value":"Purchase","count":1}]}
+        ]}));
+        assert_eq!(counts["PageView"], 7);
+        assert_eq!(counts["Purchase"], 1);
+        let scores = match_scores(&json!({"web":[
+            {"event_name":"Purchase","event_match_quality":{"composite_score":8.2}},
+            {"event_name":"PageView"}
+        ]}));
+        assert_eq!(scores.len(), 1);
+        assert_eq!(scores["Purchase"], 82);
+    }
 
     #[test]
     fn a_customer_list_is_made_empty_and_filled_with_hashes_only() {

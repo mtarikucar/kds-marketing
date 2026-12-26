@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 
-use jt_capability::CapabilityId;
+use jt_capability::{CapabilityId, StoredStatus};
 use jt_connector::{Provider, provider_for_kind};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -510,6 +510,19 @@ pub enum AudienceOf {
         /// 1 (the most alike) to 10.
         percent: u8,
     },
+    /// The people who came to the site that carries the account's pixel `pixel_id`.
+    SiteVisitors {
+        pixel_id: String,
+        /// 1 to 180.
+        days: u16,
+    },
+    /// The people who wrote to the business's Facebook Page or Instagram profile.
+    MessageWriters {
+        /// The page's or the profile's connection (`facebook_page` or `instagram`).
+        account: CapabilityId,
+        /// 1 to 365.
+        days: u16,
+    },
     /// The workspace's own people who said they may be shared with ad platforms
     /// (`jeeta_inbox_ad_share_record`), and no one else: each goes as a hash of an email or a
     /// phone. Asked again under the same name, the list is sent anew and whoever withdrew
@@ -586,6 +599,37 @@ pub async fn audience_create(
                 source_id: source_audience_id,
                 country,
                 percent,
+            }
+        }
+        AudienceOf::SiteVisitors { pixel_id, days } => {
+            if !provider_id(&pixel_id) {
+                return Err(invalid("of.pixel_id", "not_a_pixel_id"));
+            }
+            if !(1..=180).contains(&days) {
+                return Err(invalid("of.days", "1_to_180"));
+            }
+            AudienceSpec::SiteVisitors { pixel_id, days }
+        }
+        AudienceOf::MessageWriters { account, days } => {
+            if !(1..=365).contains(&days) {
+                return Err(invalid("of.days", "1_to_365"));
+            }
+            let mut r = open_tx(d, ctx, Permission::AdsWork).await?;
+            let (instagram, account_id) = r
+                .capabilities()
+                .find(account)
+                .await?
+                .filter(|c| c.status != StoredStatus::Retired)
+                .and_then(|c| match c.kind_key.as_str() {
+                    "instagram" => Some((true, c.external_id?)),
+                    "facebook_page" => Some((false, c.external_id?)),
+                    _ => None,
+                })
+                .ok_or_else(|| invalid("of.account", "a_connected_page_or_profile"))?;
+            AudienceSpec::MessageWriters {
+                account_id,
+                instagram,
+                days,
             }
         }
         AudienceOf::CustomerList {} => {

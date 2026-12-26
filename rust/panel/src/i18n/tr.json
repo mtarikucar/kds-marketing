@@ -104,6 +104,7 @@
       "workspace_inactive": "çalışma alanı etkin değildi"
     },
     "stoppedBy": {
+      "rule": "Durdurma kuralı durdurdu",
       "person": "Bir kişi durdurdu",
       "agent": "Ajan durdurdu",
       "budget": "Bütçe durdurdu; kendiliğinden sürer"

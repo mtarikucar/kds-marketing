@@ -595,6 +595,7 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         WorkKind::ReviewDue(_) => vec![modules::RESULTS, modules::CONTENT],
         WorkKind::StudioBudgetMove { .. }
         | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsBoost(_)
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
         | WorkKind::AdsCampaignHeld { .. }

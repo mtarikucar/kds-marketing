@@ -186,15 +186,15 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("studio", 61),
     ("content", 12),
     ("social", 10),
-    ("ads", 18),
+    ("ads", 21),
 ];
 
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 373);
+    assert_eq!(specs.len(), 376);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 373);
+    assert_eq!(total, 376);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -203,7 +203,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 373);
+    assert_eq!(catalog, 376);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -255,6 +255,7 @@ fn agent_workflows_are_mcp_only() {
             "ads.placement_controls_set",
             "ads.audiences_list",
             "ads.audience_create",
+            "ads.signals_check",
             "ads.test_set",
             "ads.test_read",
             "ads.test_close",
@@ -392,7 +393,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 508);
+    assert_eq!(CATALOG.len(), 512);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

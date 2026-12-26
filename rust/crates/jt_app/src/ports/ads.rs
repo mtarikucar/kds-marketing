@@ -499,6 +499,12 @@ pub struct CampaignPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frequency: Option<PlanFrequency>,
     pub ads: Vec<PlanAd>,
+    /// When the money stops by itself because the ads do badly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_rule: Option<StopRule>,
+    /// Whether it tries something new or spends on what is known to work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<PlanStage>,
     /// What the agent decided, for the person who reads the campaign.
     pub summary: String,
     /// Who sees it, in one sentence.
@@ -574,6 +580,12 @@ pub struct Built {
     /// Whether the provider confirmed the campaign paused, after a stop asked for it.
     #[serde(default)]
     pub provider_paused: bool,
+    /// The last seven days' reach, where the provider tells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<SeenReach>,
+    /// The page the ads lead to, as last looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<SeenPage>,
 }
 
 impl Built {
@@ -623,6 +635,121 @@ pub enum StopBy {
     Person,
     Budget,
     Agent,
+    /// The plan's own stop rule ([`StopRule`]).
+    Rule,
+}
+
+/// The rule a plan stops itself by: once `after_spend_minor` is spent, a result may cost no more
+/// than `max_cost_per_result_minor`, and no result at all counts as too dear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopRule {
+    pub max_cost_per_result_minor: i64,
+    pub after_spend_minor: i64,
+}
+
+impl StopRule {
+    /// Whether `spent` for `results` breaks the rule; results nobody counted break nothing.
+    pub fn broken(&self, spent: i64, results: Option<i64>) -> bool {
+        let Some(results) = results else {
+            return false;
+        };
+        spent >= self.after_spend_minor
+            && i128::from(spent)
+                > i128::from(self.max_cost_per_result_minor) * i128::from(results.max(0))
+    }
+}
+
+/// What a campaign's money is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStage {
+    /// Trying something new: 10 to 20 percent of the money.
+    Test,
+    /// What a test showed to work.
+    Scale,
+}
+
+/// How often the people an ad reached saw it over the last days, as the provider counts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenReach {
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub since: Date,
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub until: Date,
+    pub reach: i64,
+    pub impressions: i64,
+}
+
+/// How the page the ads lead to answered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenPage {
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    /// The HTTP status of the page, after its redirects.
+    pub status: u16,
+    /// How long it took until the whole page was here.
+    pub millis: u32,
+    pub title: Option<String>,
+}
+
+/// Something about a campaign that asks for a look ([`crate::usecases::ads::signs`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Sign {
+    pub kind: &'static str,
+    /// The ad it is about, by its place in the plan.
+    pub ad: Option<usize>,
+    pub data: serde_json::Value,
+}
+
+/// What a workspace keeps about its advertising beside the campaigns, one document.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AdsBook {
+    /// The tax the ad platforms' bills carry on top, in percent; what the business really pays.
+    pub tax_percent: Option<u8>,
+    pub invoices: Vec<AdInvoice>,
+    /// When each customer list was last sent, by the audience's id at the provider.
+    pub lists: std::collections::BTreeMap<String, ListSent>,
+    /// The last look at each ad account's website signals.
+    pub signals: std::collections::BTreeMap<CapabilityId, SignalsSeen>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListSent {
+    pub name: String,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    pub people: usize,
+}
+
+/// An ad platform's bill for one month.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdInvoice {
+    pub id: Uuid,
+    /// The first day of its month.
+    #[serde(with = "jt_studio::time_compat::date")]
+    pub month: Date,
+    pub platform: AdsPlatform,
+    /// Without tax.
+    pub amount_minor: i64,
+    pub tax_minor: i64,
+    pub currency: String,
+    /// The bill's own number.
+    pub number: String,
+    /// Where the bill itself is kept.
+    #[serde(default)]
+    pub link: Option<String>,
+    #[serde(with = "jt_studio::time_compat")]
+    pub saved_at: OffsetDateTime,
+}
+
+/// What an ad account's website signals (its pixels) said in the last seven days.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalsSeen {
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    pub pixels: Vec<super::connectors::SiteSignal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -812,6 +939,12 @@ pub struct AdCampaign {
     /// The test between its ads, when one is set (`usecases::ads::test`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<AdTest>,
+    /// The post of the business this campaign was proposed to promote, by its platform's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boosts: Option<String>,
+    /// A person let it go on after its stop rule stopped it: the rule counts from this day.
+    #[serde(default, with = "jt_studio::time_compat::date_option")]
+    pub rule_from: Option<Date>,
     /// What of the provider's reported spend is already in the budget's spend entries.
     #[serde(default)]
     pub recorded_spend_minor: i64,
@@ -824,6 +957,8 @@ pub struct AdCampaign {
     pub state: Option<CampaignStateOut>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub totals: Option<CampaignTotals>,
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<Sign>,
 }
 
 impl AdCampaign {
@@ -998,4 +1133,8 @@ pub trait AdsRepo: Send + Sync {
         expected: Option<u64>,
         closed_at: Option<OffsetDateTime>,
     ) -> Result<(), AppError>;
+    /// What the workspace keeps beside its campaigns, empty when it kept nothing yet; with
+    /// `lock` it stays the caller's until the bundle ends.
+    async fn book(&mut self, lock: bool) -> Result<AdsBook, AppError>;
+    async fn save_book(&mut self, book: &AdsBook) -> Result<(), AppError>;
 }

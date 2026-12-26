@@ -403,3 +403,219 @@ async fn a_text_keeps_the_writing_rules() {
     .unwrap_err();
     assert_eq!(e.details["matched"], "ucuz");
 }
+
+fn missing(e: AppError) -> String {
+    e.details["field"].as_str().unwrap_or_default().to_owned()
+}
+
+/// What comes next in record `id`, by whom.
+async fn next(w: &World, ctx: &Ctx, id: uuid::Uuid) -> Option<(&'static str, &'static str)> {
+    let seen = board::board(&w.d, ctx, input(json!({}))).await.unwrap();
+    let rec = seen.records.into_iter().find(|r| r.record.id == id)?;
+    rec.step.map(|s| (s.step, s.by))
+}
+
+#[tokio::test]
+async fn a_collaboration_goes_from_candidate_to_result_and_only_people_speak_to_them() {
+    let (w, agent) = world().await;
+    let mut ada = json!({"kind": "partner", "title": "Ada", "data": {
+        "type": "creator", "account": "https://example.com/ada",
+        "why": "Takipçileri hediye arıyor", "followers": 12_000}});
+    // Nobody is proposed without a look at whether the followers are real.
+    assert_eq!(
+        missing(put(&w, &agent, ada.clone()).await.unwrap_err()),
+        "data.real"
+    );
+    ada["data"]["real"] = json!("real");
+    ada["data"]["real_why"] = json!("Paylaşım başına 400 beğeni, yorumlar konuyla ilgili");
+    ada["data"]["offer"] = json!("Merhaba Ada, dünkü kitaplık videonu izledik.");
+    ada["data"]["gives"] = json!("Bir figür");
+    let p = put(&w, &agent, ada).await.unwrap();
+    assert_eq!(p.state, BoardState::Waiting);
+    assert_eq!(next(&w, &agent, p.id).await, None, "waits for a yes");
+    decide(&w, &w.ctx, json!({"id": p.id, "state": "active"}))
+        .await
+        .unwrap();
+    assert_eq!(next(&w, &agent, p.id).await, Some(("send_offer", "person")));
+    // The offer a person agreed to stays as it is; how it goes on is anybody's to write.
+    let change = |data: Value| json!({"id": p.id, "data": data});
+    let e = put(&w, &agent, change(json!({"offer": "Başka"})))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+    let on = put(&w, &agent, change(json!({"stage": "agreed"})))
+        .await
+        .unwrap();
+    assert_eq!(on.state, BoardState::Active);
+    assert_eq!(next(&w, &agent, p.id).await, Some(("terms", "agent")));
+
+    // The agreement: all fourteen things, and a new yes.
+    let terms =
+        |n: usize| -> Vec<String> { (1..=n).map(|i| format!("Madde {i}: kararlaştı")).collect() };
+    let few = change(json!({"terms": terms(13), "post_on": day(&w, 6)}));
+    assert_eq!(
+        missing(put(&w, &agent, few).await.unwrap_err()),
+        "data.terms"
+    );
+    let full = change(json!({"terms": terms(14), "post_on": day(&w, 6)}));
+    let asked = put(&w, &agent, full).await.unwrap();
+    assert_eq!(asked.state, BoardState::Waiting);
+    decide(&w, &w.ctx, json!({"id": p.id, "state": "active"}))
+        .await
+        .unwrap();
+    assert_eq!(next(&w, &agent, p.id).await, Some(("sign", "person")));
+    let e = put(&w, &agent, change(json!({"signed_on": day(&w, 0)})))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+    put(&w, &w.ctx, change(json!({"signed_on": day(&w, 0)})))
+        .await
+        .unwrap();
+    for (step, by, done) in [
+        ("brief", "agent", json!({"brief": "İki mesaj"})),
+        ("send_product", "person", json!({"sent_on": day(&w, 0)})),
+        (
+            "ask_draft",
+            "person",
+            json!({"draft": "https://example.com/taslak"}),
+        ),
+        ("feedback", "agent", json!({"feedback": "Güzel"})),
+    ] {
+        assert_eq!(next(&w, &agent, p.id).await, Some((step, by)));
+        put(&w, &agent, change(done)).await.unwrap();
+    }
+    assert_eq!(next(&w, &agent, p.id).await, None, "waits for its day");
+    put(
+        &w,
+        &agent,
+        change(json!({"post_on": day(&w, -8), "post": "https://example.com/p"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(next(&w, &agent, p.id).await, Some(("label", "agent")));
+    put(&w, &agent, change(json!({"label": "missing"})))
+        .await
+        .unwrap();
+    assert_eq!(next(&w, &agent, p.id).await, Some(("fix_label", "person")));
+    put(&w, &agent, change(json!({"label": "shown"})))
+        .await
+        .unwrap();
+    assert_eq!(next(&w, &agent, p.id).await, Some(("result", "agent")));
+    let needs = board::board(&w.d, &agent, input(json!({})))
+        .await
+        .unwrap()
+        .needs;
+    assert_eq!(
+        (needs.steps.len(), needs.creators, needs.brand),
+        (1, 9, true)
+    );
+}
+
+#[tokio::test]
+async fn a_prize_draw_has_its_rules_and_no_post_tells_of_it_without_its_permit() {
+    let (w, agent) = world().await;
+    let mut draw = json!({"kind": "campaign", "title": "Yılbaşı çekilişi", "data": {
+        "type": "contest", "goal": "300 katılım", "message": "Bir figür kazan",
+        "from": day(&w, -3), "to": day(&w, -1), "measure": "katılım",
+        "prize": "Kişiye özel figür", "rules": ["Hesabı takip et"],
+        "permit": "needed", "draw_on": day(&w, 0)}});
+    assert_eq!(
+        missing(put(&w, &agent, draw.clone()).await.unwrap_err()),
+        "data.rules"
+    );
+    draw["data"]["rules"] = json!(["Hesabı takip et", "18 yaşından küçükler katılamaz"]);
+    let c = put(&w, &agent, draw).await.unwrap();
+    assert_eq!(c.state, BoardState::Waiting, "a prize is a promise");
+    decide(&w, &w.ctx, json!({"id": c.id, "state": "active"}))
+        .await
+        .unwrap();
+    assert_eq!(next(&w, &agent, c.id).await, Some(("permit", "person")));
+    let given = json!({"id": c.id, "data": {"permit": "given"}});
+    assert_eq!(
+        missing(put(&w, &w.ctx, given).await.unwrap_err()),
+        "data.permit_why"
+    );
+    put(
+        &w,
+        &w.ctx,
+        json!({"id": c.id, "data": {"permit": "given", "permit_why": "Sayı 12"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(next(&w, &agent, c.id).await, Some(("draw", "person")));
+    put(
+        &w,
+        &agent,
+        json!({"id": c.id, "data": {"announced": "Hikâyede, bugün"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(next(&w, &agent, c.id).await, None);
+}
+
+#[tokio::test]
+async fn a_channel_is_chosen_by_a_person_fed_ahead_and_closed_when_it_brings_nothing() {
+    let (w, agent) = world().await;
+    let mut tube = json!({"kind": "channel", "title": "YouTube", "data": {
+        "channel": "youtube", "use": "yes", "why": "Reels buraya da konur"}});
+    assert_eq!(
+        missing(put(&w, &agent, tube.clone()).await.unwrap_err()),
+        "data.per_month"
+    );
+    tube["data"]["per_month"] = json!(4);
+    let c = put(&w, &agent, tube).await.unwrap();
+    let needs = || async {
+        board::board(&w.d, &agent, input(json!({})))
+            .await
+            .unwrap()
+            .needs
+    };
+    assert!(needs().await.channel_posts.is_empty(), "waits for a yes");
+    decide(&w, &w.ctx, json!({"id": c.id, "state": "active"}))
+        .await
+        .unwrap();
+    let due = needs().await.channel_posts;
+    assert_eq!((due[0].missing, due[0].by_hand), (2, true));
+    for (title, days) in [("Bir", 0), ("İki", 5)] {
+        put(
+            &w,
+            &agent,
+            json!({"kind": "hand_post", "title": title, "data": {
+                "channel": "youtube", "day": day(&w, days), "text": "On saniyede bir kedi"}}),
+        )
+        .await
+        .unwrap();
+    }
+    assert!(needs().await.channel_posts.is_empty());
+    // Today's waits for a person; the other one's day has not come.
+    let seen = board::board(&w.d, &agent, input(json!({"kind": "hand_post"})))
+        .await
+        .unwrap();
+    let steps: Vec<_> = seen.records.iter().filter_map(|r| r.step.clone()).collect();
+    assert_eq!(steps.len(), 1);
+    assert_eq!((steps[0].step, steps[0].by), ("hand_post", "person"));
+    let sent = serde_json::to_value(&steps[0]).unwrap();
+    assert_eq!(sent["until"], day(&w, 0), "a day, as every other one");
+    // An agent advises, a person closes.
+    let e = put(&w, &agent, json!({"id": c.id, "data": {"use": "no"}}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+    let advice = json!({"id": c.id, "data": {"advice": "close", "advice_why": "40 izlenme",
+        "looked_on": day(&w, 0)}});
+    put(&w, &agent, advice).await.unwrap();
+    assert_eq!(
+        next(&w, &agent, c.id).await,
+        Some(("close_channel", "person"))
+    );
+    put(&w, &w.ctx, json!({"id": c.id, "data": {"use": "no"}}))
+        .await
+        .unwrap();
+    assert_eq!(next(&w, &agent, c.id).await, None);
+    let long = json!({"kind": "hand_post", "title": "Dizi", "data": {
+        "channel": "x", "day": day(&w, 1), "text": "a".repeat(281)}});
+    assert_eq!(
+        missing(put(&w, &agent, long).await.unwrap_err()),
+        "data.text"
+    );
+}

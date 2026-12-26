@@ -1,5 +1,5 @@
 //! What the ideas are planned from (`usecases::board`, migration `0092_board`): competitors,
-//! trends, campaigns, series, hashtag sets, searched words, examples, proofs, the writing rules
+//! trends, campaigns, series, collaborations, hashtag sets, searched words, examples, proofs, the writing rules
 //! and each account's profile. One record shape for all ([`BoardRecord`]); what a kind's `data`
 //! holds is said once, in `usecases::board::KINDS`.
 //!
@@ -24,10 +24,18 @@ pub enum BoardKind {
     Rival,
     /// Something many accounts do now, and whether to do it.
     Trend,
-    /// A campaign, a launch or a sale day: ideas told together between two days.
+    /// A campaign, a launch, a sale day, a prize draw or an event: ideas told together between two days.
     Campaign,
     /// Posts that come back in the same shape.
     Series,
+    /// A content creator or a brand the business works with, from candidate to result.
+    Partner,
+    /// A post the people of the business share on their own accounts, with its ready text.
+    TeamPost,
+    /// A place the business posts in or decided not to, with why and how often; one per place.
+    Channel,
+    /// A post a person puts out by hand, where Jeeta cannot publish.
+    HandPost,
     /// The hashtags of one subject.
     TagSet,
     /// A word people look for.
@@ -43,11 +51,15 @@ pub enum BoardKind {
 }
 
 impl BoardKind {
-    pub const ALL: [BoardKind; 10] = [
+    pub const ALL: [BoardKind; 14] = [
         Self::Rival,
         Self::Trend,
         Self::Campaign,
         Self::Series,
+        Self::Partner,
+        Self::TeamPost,
+        Self::Channel,
+        Self::HandPost,
         Self::TagSet,
         Self::SearchWord,
         Self::Example,
@@ -63,6 +75,10 @@ impl BoardKind {
             Self::Trend => "trend",
             Self::Campaign => "campaign",
             Self::Series => "series",
+            Self::Partner => "partner",
+            Self::TeamPost => "team_post",
+            Self::Channel => "channel",
+            Self::HandPost => "hand_post",
             Self::TagSet => "tag_set",
             Self::SearchWord => "search_word",
             Self::Example => "example",

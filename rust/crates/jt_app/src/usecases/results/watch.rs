@@ -112,6 +112,16 @@ pub(crate) async fn look(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resu
     absent_agents(r.as_mut(), now, &mut found).await?;
     past_cards(r.as_mut(), now, &mut found).await?;
     waiting_expenses(r.as_mut(), &mut found).await?;
+    if modules::installed_in(registry.as_ref(), modules::ADS)? {
+        for (key, kind, data) in crate::usecases::ads::report::findings(r.as_mut(), now).await? {
+            found.push(Finding {
+                key,
+                kind,
+                data,
+                holds: true,
+            });
+        }
+    }
     for (kind, data) in setup::findings(d, r.as_mut(), ws, now).await? {
         found.push(Finding {
             key: kind.into(),

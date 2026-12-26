@@ -689,6 +689,11 @@ fn shape(c: &AdCampaign, p: &CampaignPlan, rules: Option<&PlatformRules>) -> Res
             distinct(ad, &p.ads[..n], &at, rules)?;
         }
     }
+    if p.stop_rule
+        .is_some_and(|r| r.max_cost_per_result_minor <= 0 || r.after_spend_minor <= 0)
+    {
+        return Err(malformed("stop_rule", "positive_amounts"));
+    }
     length(&p.summary, "summary", MAX_TEXT_CHARS)?;
     length(&p.audience_summary, "audience_summary", MAX_TEXT_CHARS)?;
     let a = &p.audience;
@@ -1307,6 +1312,64 @@ pub(crate) async fn account_of(
     Ok(view)
 }
 
+/// How the page `plan`'s ads lead to answers now; `None` when they lead to no website or the page
+/// could not be asked (a failure of ours is not the page's).
+pub(crate) async fn page_behind(
+    d: &Deps,
+    ws: jt_tenancy::WorkspaceId,
+    plan: &CampaignPlan,
+    now: OffsetDateTime,
+) -> Option<SeenPage> {
+    let Destination::Website { url, .. } = &plan.destination else {
+        return None;
+    };
+    let url = url::Url::parse(url).ok()?;
+    let look = d.media_fetch.look(ws, &url).await.ok()?;
+    Some(SeenPage {
+        at: now,
+        status: look.status,
+        millis: look.millis,
+        title: look.title,
+    })
+}
+
+/// Marks where `plan`'s ads lead, so that whoever counts the site's visits knows the ad that sent
+/// them: `utm_source`, `utm_medium` and `utm_campaign` on every address without a source of its
+/// own.
+fn tag(plan: &mut CampaignPlan, platform: AdsPlatform, campaign: Uuid) {
+    let source = match platform {
+        AdsPlatform::Meta => "facebook",
+        AdsPlatform::Google => "google",
+        AdsPlatform::Linkedin => "linkedin",
+        AdsPlatform::Tiktok => "tiktok",
+        AdsPlatform::X => "x",
+    };
+    let mark = |address: &mut String| {
+        let Ok(mut url) = url::Url::parse(address) else {
+            return;
+        };
+        if url.query_pairs().any(|(k, _)| k == "utm_source") {
+            return;
+        }
+        url.query_pairs_mut()
+            .append_pair("utm_source", source)
+            .append_pair("utm_medium", "paid")
+            .append_pair("utm_campaign", &campaign.simple().to_string()[24..]);
+        *address = url.into();
+    };
+    if let Destination::Website { url, .. } = &mut plan.destination {
+        mark(url);
+    }
+    for url in plan
+        .ads
+        .iter_mut()
+        .flat_map(|a| &mut a.cards)
+        .filter_map(|c| c.url.as_mut())
+    {
+        mark(url);
+    }
+}
+
 /// `ads.plan_submit`: the claim's agent delivers the campaign's plan. A plan that holds is
 /// stored, the campaign's whole budget is held against every limit, and the build starts; one
 /// that does not is refused with every finding (`plan_refused`). One plan per campaign: of two
@@ -1345,8 +1408,14 @@ pub async fn plan_submit(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<AdCampaign
             .and_then(|account| platform::rules_of_kind(&account.kind_key));
         shape(&c, &i.plan, rules)?;
     }
-    // What the provider says of the account: read with no transaction open.
+    // What the provider says of the account, and how the page the ads lead to answers: read with
+    // no transaction open.
     let seen = account_of(d, ctx, i.plan.ad_account).await?;
+    let mut plan = i.plan.clone();
+    if let Some(rules) = seen.rules {
+        tag(&mut plan, rules.platform, i.campaign_id);
+    }
+    let landing = page_behind(d, ctx.workspace_id, &plan, ctx.now).await;
 
     let mut r = open_tx(d, ctx, Permission::AdsWork).await?;
     let mut c = load(r.as_mut(), i.campaign_id, None).await?;
@@ -1354,7 +1423,13 @@ pub async fn plan_submit(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<AdCampaign
     if c.plan.is_some() {
         return Err(refuse("plan_exists", "the campaign already has its plan"));
     }
-    let held = findings(r.as_mut(), &c, &i.plan, &seen, ctx.now).await?;
+    let mut held = findings(r.as_mut(), &c, &i.plan, &seen, ctx.now).await?;
+    if let Some(page) = landing.as_ref().filter(|p| p.status >= 400) {
+        held.push(
+            json!({"field": "destination.url", "reason": "the_page_does_not_open",
+            "status": page.status}),
+        );
+    }
     if !held.is_empty() {
         c.refused = c.refused.saturating_add(1);
         c.refusal = Some(json!(held));
@@ -1404,9 +1479,11 @@ pub async fn plan_submit(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<AdCampaign
         failed: None,
         watched_at: None,
         provider_paused: false,
+        reach: None,
+        page: landing,
     });
     c.end_at = Some(i.plan.end_at);
-    c.plan = Some(i.plan.clone());
+    c.plan = Some(plan);
     c.claim = None;
     c.refused = 0;
     c.refusal = None;
@@ -1597,6 +1674,13 @@ pub(crate) fn plan_schema() -> Value {
             "end_at":{"type":"string","format":"date-time",
                 "description":"24 hours to 90 days after the campaign's start (Google: 72 hours to 89 days after it really starts); the campaign's own end when a person set one."},
             "ads":{"type":"array","minItems":1,"maxItems":MAX_ADS,"items":ad_schema()},
+            "stop_rule":{"type":["object","null"],"additionalProperties":false,
+                "required":["max_cost_per_result_minor","after_spend_minor"],
+                "description":"When Jeeta stops the campaign by itself because it does badly: once after_spend_minor is spent, a result may cost at most max_cost_per_result_minor, and no result counts as too dear. Only a person lets it go on. Always name one, in minor units of the campaign's currency: what a result may cost the business and still pay, and at least three times that before it is judged.",
+                "properties":{"max_cost_per_result_minor":{"type":"integer","minimum":1},
+                    "after_spend_minor":{"type":"integer","minimum":1}}},
+            "stage":{"type":["string","null"],"enum":["test","scale",null],
+                "description":"test: tries something new (keep these to 10 to 20 percent of the ad money); scale: spends on what a test showed to work."},
             "summary":{"type":"string","minLength":1,"maxLength":MAX_TEXT_CHARS},
             "audience_summary":{"type":"string","minLength":1,"maxLength":MAX_TEXT_CHARS}}})
 }

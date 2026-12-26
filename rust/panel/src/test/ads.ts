@@ -1,4 +1,4 @@
-import type { Campaign, PlatformRules } from '@/api/ads';
+import type { AdBook, Campaign, PlatformRules } from '@/api/ads';
 import type { Breakdown, Stop } from '@/api/budget';
 import type { BudgetItemOut } from '@/api/types';
 import { studioAnswers } from './studio';
@@ -113,6 +113,14 @@ export const adsAnswers = {
   'GET /api/budget/items': [generalBudget],
   'GET /api/budget/breakdown': breakdown,
   'GET /api/ads/campaigns': { campaigns: [campaign], next_before: null },
+  'GET /api/ads/book': {
+    tax_percent: 20,
+    months: [
+      { month: '2026-11-01', platform: 'meta', currency: 'TRY', spent_minor: 325000, paid_minor: 390000, invoice: null, missing: true },
+      { month: '2026-10-01', platform: 'meta', currency: 'TRY', spent_minor: 100000, paid_minor: 120000, invoice: { number: 'F-10', amount_minor: 100000, tax_minor: 20000, link: null }, missing: false },
+    ],
+    signals: [{ capability_id: 'c1', at: '2026-11-12T09:00:00Z', pixels: [{ id: 'p', name: 'Site', events: [{ event: 'ViewContent', browser: 40, server: 38, match_score: 62 }] }], missing: ['Purchase'], weak: ['ViewContent'] }],
+  } satisfies AdBook,
   'GET /api/ads/campaigns/campaign-1': {
     campaign,
     materials: [],

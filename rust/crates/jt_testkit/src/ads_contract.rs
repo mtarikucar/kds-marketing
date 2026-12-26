@@ -39,11 +39,14 @@ fn campaign(ws: WorkspaceId, start_minutes: i64) -> AdCampaign {
         ended: None,
         results: Vec::new(),
         test: None,
+        boosts: None,
+        rule_from: None,
         recorded_spend_minor: 0,
         created_at: FIXED_NOW,
         updated_at: FIXED_NOW,
         state: None,
         totals: None,
+        signs: Vec::new(),
     }
 }
 
@@ -160,6 +163,8 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId, other: WorkspaceId)
         failed: None,
         watched_at: None,
         provider_paused: paused,
+        reach: None,
+        page: None,
     };
     let mut ids = Vec::new();
     for (n, (activated, paused, closed_hours)) in [
