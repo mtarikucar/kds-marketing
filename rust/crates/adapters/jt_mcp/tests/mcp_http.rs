@@ -702,6 +702,8 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_team_list",
         "jeeta_roles_list",
         "jeeta_agents_list",
+        "jeeta_approvals_ask",
+        "jeeta_approvals_list",
         "jeeta_strategy_get",
         "jeeta_strategy_knowledge_get",
         "jeeta_strategy_list_versions",
@@ -1412,8 +1414,8 @@ async fn declare_then_list_over_mcp() {
         &client,
         "jeeta_budget_items_create",
         json!({
-            "name": "Nakit",
-            "kind": "cash",
+            "name": "Reklam",
+            "kind": "ad_budget",
             "unit": { "kind": "currency", "value": "TRY" },
             "cap": 50_000,
             "period": "monthly",
@@ -1624,7 +1626,7 @@ async fn stdio_transport_serves_the_same_handler_for_a_fixed_principal() {
         .expect("the client initialises over the pipe");
 
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 29, "only the workspace.read tools");
+    assert_eq!(tools.len(), 31, "only the workspace.read tools");
     let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(me["permissions"], json!(["workspace.read"]));
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();

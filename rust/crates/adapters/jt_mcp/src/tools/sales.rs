@@ -151,7 +151,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           it in a message, with its message_id; member: the person calling, \
                           never an agent), note (the answer's words). After changes, show the \
                           new version and ask again. [risk: WRITE]",
-            permissions: &[Permission::WorkspaceRead],
+            permissions: &[Permission::InboxWork],
             schema: approval_answer_schema,
             run: approval_answer,
         },
