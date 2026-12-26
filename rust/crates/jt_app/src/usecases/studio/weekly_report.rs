@@ -30,6 +30,7 @@ use crate::ports::studio::SlotQuery;
 use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::content::posts::{first_line, platform_name};
 use crate::usecases::inbox::notices::{SEND_TIMEOUT, recipients};
+use crate::usecases::social::watch;
 use crate::usecases::{Deps, modules};
 
 /// The local hour of Monday it goes out from.
@@ -52,6 +53,8 @@ struct Reached {
     url: Option<String>,
     reach: Option<i64>,
     likes: Option<i64>,
+    /// It is no longer on the account.
+    removed: bool,
 }
 
 /// One post that went out, on each account it went out on.
@@ -163,6 +166,59 @@ pub(crate) async fn mail_published_problem(
     url: Option<&url::Url>,
     note: &str,
 ) -> Result<bool, AppError> {
+    let mut text = format!(
+        "{platform} paylaşımı yayına çıktıktan sonra yeniden incelendi. Görülen sorun:\n\n{note}\n"
+    );
+    if let Some(url) = url {
+        let _ = write!(text, "\nPaylaşım: {url}\n");
+    }
+    text.push_str("\nPaylaşımı platformun kendisinde düzeltebilir veya kaldırabilirsiniz.");
+    let about = format!("post.{slot}");
+    mail_about_post(
+        d,
+        ws,
+        "yayındaki bir paylaşıma bakmanız gerekiyor",
+        &text,
+        &about,
+    )
+    .await
+}
+
+/// Tells the same people that a post Jeeta published is no longer on its account
+/// (`social::watch`): they may have taken it down, or the platform did.
+pub(crate) async fn mail_published_removed(
+    d: &Deps,
+    ws: WorkspaceId,
+    slot: jt_studio::SlotId,
+    platform: &str,
+    published_at: OffsetDateTime,
+    title: &str,
+) -> Result<bool, AppError> {
+    let tz = {
+        let mut r = d.uow.tenant(ws).await?;
+        post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz)
+    };
+    let day = long_day(post_rules::local_day(tz, published_at));
+    let mut text =
+        format!("{day} günü yayınlanan {platform} paylaşımı artık hesapta görünmüyor.\n");
+    if !title.is_empty() {
+        let _ = write!(text, "\n“{title}”\n");
+    }
+    let _ = write!(
+        text,
+        "\nSiz kaldırdıysanız bir şey yapmanız gerekmez. Kaldırmadıysanız {platform} uygulamasındaki bildirimlere bakın: paylaşımı platform kaldırmış olabilir."
+    );
+    let about = format!("removed.{slot}");
+    mail_about_post(d, ws, "bir paylaşım yayından kalkmış", &text, &about).await
+}
+
+async fn mail_about_post(
+    d: &Deps,
+    ws: WorkspaceId,
+    what: &str,
+    text: &str,
+    about: &str,
+) -> Result<bool, AppError> {
     let (to, business) = {
         let mut r = d.uow.tenant(ws).await?;
         let settings = r.studio_posts().posting_settings().await?;
@@ -174,15 +230,8 @@ pub(crate) async fn mail_published_problem(
             r.workspace().get().await?.name,
         )
     };
-    let subject = format!("{business}: yayındaki bir paylaşıma bakmanız gerekiyor");
-    let mut text = format!(
-        "{platform} paylaşımı yayına çıktıktan sonra yeniden incelendi. Görülen sorun:\n\n{note}\n"
-    );
-    if let Some(url) = url {
-        let _ = write!(text, "\nPaylaşım: {url}\n");
-    }
-    text.push_str("\nPaylaşımı platformun kendisinde düzeltebilir veya kaldırabilirsiniz.");
-    Ok(mail_all(d, ws, to, (&subject, &text), &format!("post.{slot}")).await)
+    let subject = format!("{business}: {what}");
+    Ok(mail_all(d, ws, to, (&subject, text), about).await)
 }
 
 /// One email of `subject` and `text` to each of `to` from the platform's account mailbox, its
@@ -277,6 +326,7 @@ async fn read(
         .collect();
     published.sort_by_key(|p| (p.published_at, p.slot_id));
     let slots: Vec<_> = published.iter().map(|p| p.slot_id).collect();
+    let changes = watch::changes(r).await?;
     let (attempts, measurements) = r.studio().slots_evidence(&slots).await?;
     let (mut last_week, mut week_before): (Vec<Sent>, Vec<Sent>) = Default::default();
     for p in &published {
@@ -298,6 +348,7 @@ async fn read(
                 numbers,
                 &["likes", "like_count", "post_reactions_like_total"],
             ),
+            removed: changes.get(&p.slot_id) == Some(&watch::Change::Removed),
         };
         let week = if day >= monday - Duration::days(7) {
             &mut last_week
@@ -488,11 +539,14 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
             if let Some(n) = on.likes {
                 parts.push(format!("{n} beğeni"));
             }
+            if on.removed {
+                parts.push("sonradan yayından kalktı".to_owned());
+            }
             if parts.is_empty() {
                 parts.push("yayında, sayıları henüz gelmedi".to_owned());
             }
             let _ = write!(t, "  {}: {}", on.platform, parts.join(", "));
-            if let Some(url) = &on.url {
+            if let Some(url) = on.url.as_ref().filter(|_| !on.removed) {
                 let _ = write!(t, "\n  {url}");
             }
             t.push('\n');
@@ -566,6 +620,7 @@ mod tests {
             url: Some(format!("https://example.com/{platform}")),
             reach,
             likes,
+            removed: false,
         }
     }
 

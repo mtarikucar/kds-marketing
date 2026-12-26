@@ -740,6 +740,16 @@ async fn a_malformed_version_is_the_callers_mistake_and_not_a_refused_delivery()
             "versions[0].link",
         ),
         (json!({"content_type":" "}), "versions[0].content_type"),
+        // What nothing the business wrote backs, and an advertisement marked too late.
+        (
+            json!({"text":"Bu hafta %25 indirim var"}),
+            "versions[0].text",
+        ),
+        (json!({"text":"Çevre dostu reçineyle"}), "versions[0].text"),
+        (
+            json!({"text":"Yeni kahvemiz","tags":["reklam"]}),
+            "versions[0].text",
+        ),
         (json!({"material_ids":[]}), "versions[0].material_ids"),
         (
             json!({"material_ids":[m.id, m.id]}),

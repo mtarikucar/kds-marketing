@@ -748,7 +748,7 @@ async fn measure_binding(d: &Deps, b: &AdSetBinding) -> Result<u32, AppError> {
     Ok(changed)
 }
 
-pub(super) fn system_ctx(ws: WorkspaceId, now: time::OffsetDateTime) -> crate::ctx::Ctx {
+pub(crate) fn system_ctx(ws: WorkspaceId, now: time::OffsetDateTime) -> crate::ctx::Ctx {
     crate::ctx::Ctx {
         workspace_id: ws,
         actor: jt_ledger::Actor::System {

@@ -34,8 +34,15 @@ export const STATUS_TONE: Record<RowStatus, Tone> = {
   published: 'green',
 };
 
-/** The pill's word: a TikTok draft that is done says it was sent, not that it is live. */
-export function statusWord(t: TFunction, row: Pick<PostRow, 'status' | 'tiktok_draft'>): string {
+type PillRow = Pick<PostRow, 'status' | 'tiktok_draft' | 'changed_there'>;
+
+/** The pill's tone of a row: a post no longer on its account is not green. */
+export const rowTone = (row: PillRow): Tone =>
+  row.status === 'published' && row.changed_there === 'removed' ? 'grey' : row.status === 'published' && row.tiktok_draft ? 'green' : STATUS_TONE[row.status];
+
+/** The pill's word: a TikTok draft that is done says it was sent, not that it is live; a post changed on its platform says so. */
+export function statusWord(t: TFunction, row: PillRow): string {
+  if (row.status === 'published' && row.changed_there) return t(`postsPage.status.there.${row.changed_there}`);
   if (row.status === 'published' && row.tiktok_draft) return t('postsPage.status.tiktokSent');
   return t(`postsPage.status.${row.status}`);
 }
