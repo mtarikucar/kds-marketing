@@ -483,9 +483,9 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: heard from 0089 (going back to the release before it)
+### Release note: agency numbers 0089 (going back to the release before it)
 
-`0089_sales_heard_from` adds one column to the orders: where the customer says they heard of the
+`0089_agency_numbers` adds one column to the orders: where the customer says they heard of the
 business. It moves no row. The release before refuses a database holding it (`VersionMissing`).
 
 To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
@@ -493,7 +493,7 @@ release, in one transaction:
 
 ```sql
 begin;
-\i rust/migrations/0089_sales_heard_from.down.sql
+\i rust/migrations/0089_agency_numbers.down.sql
 delete from _sqlx_migrations where version = 89;
 commit;
 ```

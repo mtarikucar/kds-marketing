@@ -53,7 +53,7 @@ pub const BEFORE_SALE: &[&str] = &[
     "lost",
 ];
 
-/// What a customer answers to "where did you hear about us?" (`0089_sales_heard_from`): one word
+/// What a customer answers to "where did you hear about us?" (`0089_agency_numbers`): one word
 /// for each way, so orders can be counted by it. `unknown`: asked, and they do not remember.
 pub const HEARD_FROM: &[&str] = &[
     "instagram",

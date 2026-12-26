@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::ports::sales::ApprovalRow;
-use jt_app::usecases::sales::{
+use jt_app::usecases::sales::{OrderHeardInput, 
     self, ApprovalAnswerInput, ApprovalAskInput, ApprovalsListInput, OrderCancelInput,
     OrderMoveInput, OrderOpenInput, OrderOut, OrderPayInput, OrdersListInput, OrdersOut, StagesOut,
     StagesSetInput,

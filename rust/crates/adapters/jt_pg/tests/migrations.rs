@@ -67,7 +67,7 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0089_sales_heard_from`.
+/// Migrations `0001_foundation` through `0089_agency_numbers`.
 const MIGRATIONS: i64 = 89;
 
 /// The migration versions.
@@ -286,7 +286,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
-        "0089_sales_heard_from",
+        "0089_agency_numbers",
         "0088_results_reviews",
         "0087_verimor_events",
         "0086_telegram_events",
@@ -1472,7 +1472,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0086_telegram_events.up.sql"),
         include_str!("../../../../migrations/0087_verimor_events.up.sql"),
         include_str!("../../../../migrations/0088_results_reviews.up.sql"),
-        include_str!("../../../../migrations/0089_sales_heard_from.up.sql"),
+        include_str!("../../../../migrations/0089_agency_numbers.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1510,7 +1510,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
-        include_str!("../../../../migrations/0089_sales_heard_from.down.sql"),
+        include_str!("../../../../migrations/0089_agency_numbers.down.sql"),
         include_str!("../../../../migrations/0088_results_reviews.down.sql"),
         include_str!("../../../../migrations/0087_verimor_events.down.sql"),
         include_str!("../../../../migrations/0086_telegram_events.down.sql"),
@@ -3006,7 +3006,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5077,7 +5077,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5305,7 +5305,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5506,7 +5506,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5708,7 +5708,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -5877,7 +5877,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
@@ -6465,7 +6465,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "heard from 0089", "0089_sales_heard_from").await;
+    going_back_as_documented(&db.pool, &docs, "agency numbers 0089", "0089_agency_numbers").await;
     going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
