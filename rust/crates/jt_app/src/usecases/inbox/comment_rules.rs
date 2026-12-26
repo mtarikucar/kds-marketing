@@ -7,7 +7,8 @@
 //! [`due`] lists the comments a rule answers that have no private reply yet and whose private
 //! window is still open, each with the text to send, and the send itself is `inbox.reply` with
 //! the item and `visibility: private`, under every fence a reply has (once per comment, inside
-//! the platform's window, the text's own rules). Nothing is sent from here.
+//! the platform's window, the text's own rules). A rule marked `auto` is sent by the community
+//! job as the comment arrives (`super::community::tick`), under the same fences.
 //!
 //! [`list`] reads the rules with what each brought over the last days: comments matched, private
 //! replies sent, still waiting.
@@ -287,6 +288,39 @@ pub async fn set(deps: &Deps, ctx: &Ctx, input: SetInput) -> Result<RulesOut, Ap
     list(deps, ctx).await
 }
 
+/// The comments a rule that sends by itself answers: owed, no older than `within`, and not
+/// unwanted ones. One the platform reported late stays with the agents ([`due`]).
+pub(crate) async fn sent_by_itself(
+    r: &mut dyn TenantRepos,
+    rules: &[CommentRule],
+    now: OffsetDateTime,
+    within: Duration,
+) -> Result<Vec<DueOut>, AppError> {
+    Ok(matched(r, rules, now)
+        .await?
+        .into_iter()
+        .filter(|m| {
+            rules[m.rule].auto
+                && owed(&m.item, now)
+                && now - m.item.created_at <= within
+                && !m.item.label.is_some_and(|l| l.unwanted() || l.negative())
+        })
+        .filter_map(|m| due_out(&rules[m.rule], m))
+        .collect())
+}
+
+fn due_out(rule: &CommentRule, m: Matched) -> Option<DueOut> {
+    Some(DueOut {
+        item_id: m.item.id,
+        conversation_id: m.item.conversation_id,
+        rule: rule.key.clone(),
+        comment: m.text,
+        private_text: rule.private_text.clone(),
+        public_text: rule.public_text.clone(),
+        private_reply_until: m.item.private_reply_until?,
+    })
+}
+
 /// `inbox.comment_rules.due`: the comments owed a rule's private reply, the ones whose window
 /// closes first first.
 pub async fn due(deps: &Deps, ctx: &Ctx) -> Result<DueList, AppError> {
@@ -297,18 +331,7 @@ pub async fn due(deps: &Deps, ctx: &Ctx) -> Result<DueList, AppError> {
         .await?
         .into_iter()
         .filter(|m| owed(&m.item, ctx.now))
-        .filter_map(|m| {
-            let rule = &rules[m.rule];
-            Some(DueOut {
-                item_id: m.item.id,
-                conversation_id: m.item.conversation_id,
-                rule: rule.key.clone(),
-                comment: m.text,
-                private_text: rule.private_text.clone(),
-                public_text: rule.public_text.clone(),
-                private_reply_until: m.item.private_reply_until?,
-            })
-        })
+        .filter_map(|m| due_out(&rules[m.rule], m))
         .collect();
     due.sort_by_key(|d| (d.private_reply_until, d.item_id));
     Ok(DueList { due })
@@ -327,6 +350,7 @@ mod tests {
             private_text: "Link".into(),
             public_text: None,
             active: true,
+            auto: false,
         }
     }
 

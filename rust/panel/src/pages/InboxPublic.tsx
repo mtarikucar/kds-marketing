@@ -1,7 +1,12 @@
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { labelItem } from '@/api/community';
 import * as api from '@/api/inbox';
+import {
+  COMMENT_LABELS,
+  type CommentLabel,
+} from '@/api/types';
 import type {
   HandledReason,
   HeldReply,
@@ -28,6 +33,8 @@ import {
   Textarea,
 } from '@/components/ui';
 import { Deadline, InboxActorLabel, InboxTime, durationText, selectClass, useInboxKey, useInboxMutation } from './InboxShared';
+import { ReplyPicker } from './replies/shared';
+import { useWords } from './replies/words';
 
 /** An item's state as the panel shows it: its moderation when it is not visible, else its answer. */
 function ItemState({ item }: { item: PublicItem }) {
@@ -53,6 +60,35 @@ function ItemState({ item }: { item: PublicItem }) {
     case 'expired':
       return <Badge tone="danger">{t('inbox.public.answer.expired')}</Badge>;
   }
+}
+
+const LABEL_TONE: Partial<Record<CommentLabel, string>> = {
+  complaint: 'border-warning text-warning',
+  spam: 'border-danger text-danger',
+  abuse: 'border-danger text-danger',
+  praise: 'border-success text-success',
+};
+
+/** What the comment is; a person's word replaces an agent's. */
+function LabelPicker({ item }: { item: PublicItem }) {
+  const w = useWords();
+  const set = useInboxMutation((label: CommentLabel) => labelItem(item.id, label));
+  return (
+    <>
+      <select
+        aria-label={w.label}
+        className={`rounded-full border bg-surface px-2 py-0.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${LABEL_TONE[item.label ?? 'other'] ?? 'border-border text-muted-foreground'}`}
+        value={item.label ?? ''}
+        disabled={set.isPending}
+        onChange={(e) => set.mutate(e.target.value as CommentLabel)}
+      >
+        {!item.label && <option value="">{w.noLabel}</option>}
+        {COMMENT_LABELS.map((l) => <option key={l} value={l}>{w.labels[l]}</option>)}
+      </select>
+      {item.topic && <span className="text-xs text-muted-foreground">{item.topic}</span>}
+      <div className="basis-full empty:hidden"><ErrorCallout error={set.error} /></div>
+    </>
+  );
 }
 
 /** Whether `item` may still take its one private reply now. */
@@ -317,6 +353,7 @@ function Composer({
         </div>
       )}
       {context.approval_required && <Callout tone="info">{t('inbox.public.approvalNote')}</Callout>}
+      <ReplyPicker onPick={setText} />
       <label className="flex flex-col gap-2 text-sm font-medium">
         {t('inbox.public.composer.label')}
         <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} disabled={send.isPending} />
@@ -390,6 +427,7 @@ export function InboxPublic({
             )}
             <div className="flex flex-wrap items-center gap-2">
               <ItemState item={entry.item} />
+              <LabelPicker item={entry.item} />
               {entry.item.deadline && entry.owed && <Deadline at={entry.item.deadline} />}
               <InboxTime at={entry.item.created_at} />
             </div>

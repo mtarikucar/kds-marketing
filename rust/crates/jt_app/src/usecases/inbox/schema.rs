@@ -159,7 +159,8 @@ pub fn input(action: &str) -> Value {
                        "subject_external_id":{"type":["string","null"],"maxLength":128},
                        "private_text":{"type":"string","minLength":1,"maxLength":1000},
                        "public_text":{"type":["string","null"],"maxLength":300},
-                       "active":{"type":"boolean"}}),
+                       "active":{"type":"boolean"},
+                       "auto":{"type":"boolean","default":false}}),
                 &["key", "keywords", "private_text", "active"],
             )}}),
             &["rules"],
@@ -167,6 +168,90 @@ pub fn input(action: &str) -> Value {
         "email_settings_set" => object(
             json!({"sender_company":{"type":"string","maxLength":200},"sender_address":{"type":"string","maxLength":300},"privacy_notice_url":{"type":"string","maxLength":2048},"b2b_basis":{"type":"array","items":{"enum":["email","sms","whats_app","instagram_dm","messenger"]}},"require_iys_lookup":{"type":"boolean"},"legal_ack":object(json!({"counsel_confirmed":{"type":"boolean"},"note":{"type":"string","minLength":1,"maxLength":500}}),&["counsel_confirmed","note"])}),
             &[],
+        ),
+        "public.label" => object(
+            json!({"labels":{"type":"array","minItems":1,"maxItems":100,"items":object(
+                json!({"item_id":{"type":"string","format":"uuid"},
+                       "label":{"enum":["question","praise","complaint","sale","spam","abuse","other"]},
+                       "topic":{"type":["string","null"],"maxLength":80}}),
+                &["item_id", "label"],
+            )}}),
+            &["labels"],
+        ),
+        "community.set" => {
+            let contact = object(
+                json!({"name":{"type":"string","minLength":1,"maxLength":100},"phone":{"type":"string","maxLength":40}}),
+                &["name"],
+            );
+            let contact = json!({"anyOf":[contact,{"type":"null"}]});
+            object(
+                json!({
+                    "guard":object(json!({
+                        "words":{"type":"array","maxItems":200,"items":{"type":"string","minLength":1,"maxLength":60}},
+                        "links":{"type":"boolean"},
+                        "hide_labelled":{"type":"boolean"},
+                        "people":{"type":"array","maxItems":500,"items":object(json!({"person_id":{"type":"string","format":"uuid"},"reason":{"type":"string","maxLength":200}}),&["person_id"])},
+                        "rule":{"type":"string","maxLength":1000}}), &[]),
+                    "replies":{"type":"array","maxItems":60,"items":object(json!({
+                        "key":{"type":"string","minLength":1,"maxLength":60},
+                        "situation":{"enum":super::community::SITUATIONS},
+                        "text":{"type":"string","minLength":1,"maxLength":1000},
+                        "approved":{"type":"boolean","default":false}}), &["key","situation","text"])},
+                    "crisis":object(json!({
+                        "thresholds":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":1,"maximum":10000}},
+                        "stop_posts_from":{"type":"integer","minimum":0,"maximum":3},
+                        "decides":contact,"backup":contact}), &[]),
+                    "away":object(json!({"on":{"type":"boolean"},"text":{"type":"string","maxLength":1000}}), &["on","text"]),
+                    "review_places":{"type":"array","maxItems":20,"items":object(json!({"platform":{"type":"string","minLength":1,"maxLength":60},"url":{"type":"string","minLength":1,"maxLength":500}}),&["platform","url"])},
+                    "recovery":{"type":"array","maxItems":20,"items":object(json!({"platform":{"type":"string","minLength":1,"maxLength":60},"backup":{"type":"string","maxLength":100},"note":{"type":"string","maxLength":200},"two_step":{"type":"boolean"}}),&["platform","backup"])},
+                    "engage_per_day":{"type":"integer","minimum":0,"maximum":20},
+                    "follow_up_days":{"type":"integer","minimum":0,"maximum":7},
+                    "mail":{"type":"boolean"}
+                }),
+                &[],
+            )
+        }
+        "community.open" => object(
+            json!({
+                "kind":{"enum":["case","crisis","hand","outside"]},
+                "title":{"type":"string","minLength":1,"maxLength":200},
+                "note":{"type":["string","null"],"maxLength":2000},
+                "topic":{"type":["string","null"],"maxLength":80},
+                "conversation_id":{"type":["string","null"],"format":"uuid"},
+                "person_id":{"type":["string","null"],"format":"uuid"},
+                "job":{"enum":["pin","block","engage","hide","reply","other",null]},
+                "platform":{"type":["string","null"],"maxLength":60},
+                "author":{"type":["string","null"],"maxLength":100},
+                "url":{"type":["string","null"],"maxLength":500},
+                "rating":{"type":["integer","null"],"minimum":1,"maximum":5},
+                "label":{"enum":["question","praise","complaint","sale","spam","abuse","other",null]},
+                "reply":{"type":["string","null"],"maxLength":1000},
+                "level":{"type":["integer","null"],"minimum":1,"maximum":3}
+            }),
+            &["kind", "title"],
+        ),
+        "community.update" => object(
+            json!({
+                "action":{"enum":["take","replied","note","close","raise","review"]},
+                "text":{"type":["string","null"],"maxLength":2000},
+                "outcome":{"type":["string","null"],"maxLength":2000},
+                "level":{"type":["integer","null"],"minimum":1,"maximum":3},
+                "resume_posting":{"type":"boolean","default":false}
+            }),
+            &["action"],
+        ),
+        "community.report" => object(
+            json!({"days":{"type":"integer","minimum":1,"maximum":90,"default":30}}),
+            &[],
+        ),
+        "community.check" => object(
+            json!({
+                "what":{"enum":super::community::CHECKS},
+                "note":{"type":["string","null"],"maxLength":2000},
+                "found":{"type":["integer","null"],"minimum":0},
+                "conversation_id":{"type":["string","null"],"format":"uuid"}
+            }),
+            &["what"],
         ),
         _ => object(json!({}), &[]),
     }
@@ -202,6 +287,7 @@ pub fn tool(action: &str) -> Value {
         "appointments.cancel" | "appointments.held" => Some("appointment_id"),
         "public.hide" | "public.delete" => Some("item_id"),
         "public.approve" | "public.discard" => Some("outbox_id"),
+        "community.update" => Some("record_id"),
         "message_media" | "message_original" => Some("message_id"),
         _ => None,
     };

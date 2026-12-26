@@ -31,6 +31,54 @@ pub enum PublicKind {
     Comment,
 }
 
+/// What a comment is, as whoever answers comments reads it (0088's `label` column).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentLabel {
+    /// Asks something.
+    Question,
+    /// Says something good.
+    Praise,
+    /// Tells of a problem with the business.
+    Complaint,
+    /// Wants to buy, or asks a price.
+    Sale,
+    /// Advertising, a scam, a stranger's link.
+    Spam,
+    /// An insult or a threat.
+    Abuse,
+    /// None of these.
+    Other,
+}
+
+impl CommentLabel {
+    /// The stable key, also what serde writes.
+    pub fn key(self) -> &'static str {
+        match self {
+            CommentLabel::Question => "question",
+            CommentLabel::Praise => "praise",
+            CommentLabel::Complaint => "complaint",
+            CommentLabel::Sale => "sale",
+            CommentLabel::Spam => "spam",
+            CommentLabel::Abuse => "abuse",
+            CommentLabel::Other => "other",
+        }
+    }
+
+    /// Not to be shown under the business's post.
+    pub fn unwanted(self) -> bool {
+        matches!(self, CommentLabel::Spam | CommentLabel::Abuse)
+    }
+
+    /// A voice against the business: what a crisis is counted from.
+    pub fn negative(self) -> bool {
+        matches!(self, CommentLabel::Complaint | CommentLabel::Abuse)
+    }
+}
+
+/// The longest topic of a comment or a complaint, in characters.
+pub const MAX_TOPIC_CHARS: usize = 80;
+
 /// Where an item's answer stands. Stored as JSON tagged by `state`; migration
 /// `0019_inbox_public` derives its `answer_state` column from that tag.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,6 +301,12 @@ pub struct PublicItem {
     /// The last change; missing reads as the Unix epoch.
     #[serde(default = "epoch", with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    /// What it is; `None` until someone read it.
+    #[serde(default)]
+    pub label: Option<CommentLabel>,
+    /// What it is about, in the workspace's own words, at most [`MAX_TOPIC_CHARS`] characters.
+    #[serde(default)]
+    pub topic: Option<String>,
 }
 
 impl PublicItem {
@@ -581,6 +635,13 @@ pub fn check_text(
         return Err(PublicRefusal::ContactDataInPublicReply);
     }
     Ok(())
+}
+
+/// The email addresses and the long numbers (a phone's, an account's) `text` names, read as
+/// [`check_text`] reads them: an address whole, a number by its last ten digits, so `0532…` and
+/// `+90 532…` are one. A price, a date or a short order number is none.
+pub fn contacts_in(text: &str) -> Vec<String> {
+    crate::text::contacts(&normalised(text))
 }
 
 /// What happens to an item (spec §3.4).

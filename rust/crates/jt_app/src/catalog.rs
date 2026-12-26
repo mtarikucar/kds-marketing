@@ -495,11 +495,18 @@ pub static CATALOG: &[UseCase] = &[
     twin("inbox.public.mark_handled", Exempt, "jeeta_inbox_public_mark_handled", ("POST", "/api/inbox/items/handled"), Write),
     twin("inbox.public.approve", Exempt, "jeeta_inbox_public_approve", ("POST", "/api/inbox/replies/{outbox_id}/approve"), Write),
     twin("inbox.public.discard", Exempt, "jeeta_inbox_public_discard", ("POST", "/api/inbox/replies/{outbox_id}/discard"), Write),
-    // Comment rules: a comment that carries a keyword is owed a private reply. An agent's work;
-    // the panel has no form yet.
-    mcp_only("inbox.comment_rules.list", Exempt, "jeeta_inbox_comment_rules_list", Read),
-    mcp_only("inbox.comment_rules.set", Exempt, "jeeta_inbox_comment_rules_set", Write),
+    twin("inbox.public.label", Exempt, "jeeta_inbox_public_label", ("POST", "/api/inbox/items/labels"), Write),
+    // Comment rules: a comment that carries a keyword is owed a private reply.
+    twin("inbox.comment_rules.list", Exempt, "jeeta_inbox_comment_rules_list", ("GET", "/api/inbox/comment-rules"), Read),
+    twin("inbox.comment_rules.set", Exempt, "jeeta_inbox_comment_rules_set", ("PUT", "/api/inbox/comment-rules"), Write),
     mcp_only("inbox.comment_rules.due", Exempt, "jeeta_inbox_comment_rules_due", Read),
+    // The public side: complaints, crises, ready answers, jobs for a phone.
+    twin("inbox.community.get", Exempt, "jeeta_inbox_community_get", ("GET", "/api/inbox/community"), Read),
+    twin("inbox.community.set", Exempt, "jeeta_inbox_community_set", ("PUT", "/api/inbox/community"), Write),
+    twin("inbox.community.open", Exempt, "jeeta_inbox_community_open", ("POST", "/api/inbox/community/records"), Write),
+    twin("inbox.community.update", Exempt, "jeeta_inbox_community_update", ("POST", "/api/inbox/community/records/{id}"), Write),
+    twin("inbox.community.report", Exempt, "jeeta_inbox_community_report", ("GET", "/api/inbox/community/report"), Read),
+    mcp_only("inbox.community.check", Exempt, "jeeta_inbox_community_check", Write),
     mcp_only("inbox.ad_share.record", Exempt, "jeeta_inbox_ad_share_record", Write),
 
     panel_only("auth.register", Exempt, ("POST", "/api/auth/register"), Write),

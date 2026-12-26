@@ -249,6 +249,25 @@ pub(crate) fn digit_runs(norm: &str) -> Vec<Vec<String>> {
     runs
 }
 
+/// The email addresses in `norm` (normalised) and its long digit runs, each by its last ten
+/// digits: ten digits or more (a phone number, an account number), however they are grouped.
+pub(crate) fn contacts(norm: &str) -> Vec<String> {
+    let mut out: Vec<String> = norm
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|w| {
+            w.split_once('@')
+                .is_some_and(|(name, host)| !name.is_empty() && host.contains('.'))
+        })
+        .map(str::to_owned)
+        .collect();
+    out.extend(digit_runs(norm).iter().filter_map(|groups| {
+        let digits = groups.concat();
+        (digits.len() >= 10).then(|| digits[digits.len() - 10..].to_owned())
+    }));
+    out
+}
+
 /// Whether normalised text repeats `contact`: an email address anywhere; a phone number as a run
 /// whose digits hold its last ten digits (its national number for `+90`), so that separators, a
 /// leading `0` or a country code do not hide it.
