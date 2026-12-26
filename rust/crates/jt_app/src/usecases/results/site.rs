@@ -175,7 +175,7 @@ pub fn workspace_of(d: &Deps, token: &str) -> Result<WorkspaceId, AppError> {
     }
 }
 
-/// The line for the site and what came through it in the last [`DAYS`] days. Needs `flow.work`.
+/// The line for the site and what came through it in the last `DAYS` days. Needs `flow.work`.
 pub async fn site(d: &Deps, ctx: &Ctx) -> Result<SiteOut, AppError> {
     ctx.require(Permission::FlowWork)?;
     let snippet = match d.apps.public_base_url() {
