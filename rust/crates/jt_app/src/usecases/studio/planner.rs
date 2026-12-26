@@ -983,6 +983,7 @@ impl Triggers<'_> {
             created_at: self.ctx.now,
             resolved_by: None,
             resolved_at: None,
+            plan: Default::default(),
         };
         if !r
             .studio_materials()

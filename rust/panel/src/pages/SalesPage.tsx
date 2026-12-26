@@ -13,6 +13,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
+import { AskCustomers, OrderThanks, ReviewList } from './sales/OrderThanks';
 import { formatDateTime, formatMoney, minorDigits, parseMinor } from '@/lib/format';
 
 /** How often the board reads again: an order an agent moves shows up without a reload. */
@@ -257,6 +258,7 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                 </ul>
               </section>
             )}
+            {order.closed_at && !order.cancelled && <OrderThanks key={order.id} order={order} />}
             <section aria-label={t('sales.history')}>
               <h3 className="text-sm font-semibold">{t('sales.history')}</h3>
               <ol className="mt-2 space-y-1 border-s border-border ps-3 text-sm">
@@ -394,6 +396,8 @@ export function SalesPage() {
         )}
       />
       {data?.stages.set && <SegmentedControl className="sm:hidden" aria-label={t('sales.title')} value={all ? 'closed' : 'open'} onChange={(v) => setAll(v === 'closed')} options={[{ value: 'open', label: t('sales.open') }, { value: 'closed', label: t('sales.closed') }]} />}
+      {all && data?.stages.set && <AskCustomers on={!!data.stages.ask_customers} />}
+      {all && data && <ReviewList items={data.items} onOpen={setOpenId} />}
       <QueryState query={query}>
         {data && !data.stages.set && <Templates stages={data.stages} />}
         {data?.stages.set && (

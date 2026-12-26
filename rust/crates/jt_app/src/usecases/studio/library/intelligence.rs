@@ -75,6 +75,15 @@ pub struct MaterialAnalysisCompleteInput {
     /// only then does a file a person attached to a post become shareable by rule.
     #[serde(default)]
     pub sensitive_checked: bool,
+    /// What is said in a video; no segments: nobody speaks. Absent: not listened to.
+    #[serde(default)]
+    pub transcript: Option<Transcript>,
+    /// The app or platform whose mark is burnt into the picture, when there is one.
+    #[serde(default)]
+    pub watermark: Option<String>,
+    /// How long the video is, in milliseconds.
+    #[serde(default)]
+    pub length_ms: Option<u32>,
 }
 
 /// The agent's filing decision for an unfiled material: exactly one of an existing olay, a new
@@ -765,6 +774,17 @@ pub async fn material_analysis_complete(
         .as_deref()
         .map(|v| bounded(v, 120, false, "group_name"))
         .transpose()?;
+    let watermark = i
+        .watermark
+        .as_deref()
+        .map(|v| bounded(v, 40, false, "watermark"))
+        .transpose()?;
+    if i.transcript.as_ref().is_some_and(|t| !t.valid()) {
+        return Err(AppError::validation(
+            "transcript segments are {start_ms, end_ms, text}, in order, at most 600 of 300 characters",
+            json!({"field":"transcript"}),
+        ));
+    }
     let labels = jt_studio::normalize_material_labels(&i.labels).map_err(invalid)?;
     let filing_decision = i.filing.clone().map(filing).transpose()?;
     if i.date_source == DateSource::Manual
@@ -877,6 +897,11 @@ pub async fn material_analysis_complete(
     if !locked.contains("group_name") {
         row.intelligence.group_name = group_name;
     }
+    if i.transcript.is_some() {
+        row.intelligence.transcript = i.transcript;
+    }
+    row.intelligence.watermark = watermark;
+    row.intelligence.length_ms = i.length_ms.or(row.intelligence.length_ms);
     row.intelligence.analyzed_at = Some(ctx.now);
     row.intelligence.analyzed_revision = Some(material.revision);
     row.intelligence.updated_at = ctx.now;
@@ -1168,11 +1193,14 @@ pub async fn material_intelligence_list(
         .into_iter()
         .filter(|m| m.erased_at.is_none())
         .map(|material| {
-            let intelligence = rows
+            let mut intelligence = rows
                 .iter()
                 .find(|row| row.material_id == material.id)
                 .map(|row| row.intelligence.clone())
                 .unwrap_or_else(|| legacy_record(&material, ctx.now).intelligence);
+            // Spoken words are long: one material's own read carries them, the list finds them
+            // by search (`materials_list` with `q`).
+            intelligence.transcript = None;
             MaterialIntelligenceOut {
                 material,
                 intelligence,

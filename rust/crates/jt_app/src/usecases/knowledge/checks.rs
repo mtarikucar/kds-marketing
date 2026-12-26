@@ -124,11 +124,10 @@ pub async fn card_check(
         .find(|c| c.id == id && c.is_live() && c.has_text())
         .ok_or_else(|| AppError::not_found("no such card with text"))?;
     if let Some(owner) = input.owner
-        && !r
-            .memberships()
+        && r.memberships()
             .find_by_user(owner)
             .await?
-            .is_some_and(|m| m.status == MembershipStatus::Active)
+            .is_none_or(|m| m.status != MembershipStatus::Active)
     {
         return Err(invalid("owner", "the owner is an active member"));
     }

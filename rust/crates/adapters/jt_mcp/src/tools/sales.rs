@@ -7,6 +7,7 @@
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::Deps;
+use jt_app::usecases::aftercare;
 use jt_app::usecases::sales;
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
@@ -130,6 +131,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: order_cancel,
         },
         ToolDef {
+            use_case: "sales.order_thanks",
+            description: "Record that the customer of a done order (order_id) was asked for a \
+                          video or photo and a word about it, or what they answered. state: \
+                          asked (once per order; already_asked otherwise), given (with \
+                          material_ids, review or stars), refused, unreachable. may_share only \
+                          when they said yes to being shown, with that answer word for word in \
+                          said; files need it, and the permission is kept with each for 12 \
+                          months, or to until when they named a day. Files need \
+                          materials.work. [risk: WRITE]",
+            permissions: &[Permission::InboxWork],
+            schema: order_thanks_schema,
+            run: order_thanks,
+        },
+        ToolDef {
             use_case: "approvals.ask",
             description: "Record that something was shown for approval: subject_kind (order, \
                           design, content, or another module's word), subject_id (an order's \
@@ -200,6 +215,7 @@ fn stages_set_schema() -> Schema {
                 },
             },
             "template": { "type": "string", "enum": ["custom_product", "service", "shop", "b2b"] },
+            "ask_customers": { "type": "boolean", "description": "Whether a done order's customer is asked for a video and a word. Only a person turns it on." },
         },
         "additionalProperties": false,
     })
@@ -307,6 +323,24 @@ fn order_cancel_schema() -> Schema {
             "note": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Why." },
         },
         "required": ["order_id", "note"],
+        "additionalProperties": false,
+    })
+}
+
+fn order_thanks_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "order_id": uuid("The order."),
+            "state": { "type": "string", "enum": ["asked", "given", "refused", "unreachable"] },
+            "material_ids": { "type": "array", "maxItems": 20, "items": uuid("A file of the library they sent.") },
+            "review": text(1000, "What they said of it, as they wrote it."),
+            "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "may_share": { "type": "boolean" },
+            "said": text(1000, "Their answer that allows it, word for word."),
+            "until": { "type": "string", "format": "date", "description": "The last day, when they named one." },
+        },
+        "required": ["order_id", "state"],
         "additionalProperties": false,
     })
 }
@@ -424,6 +458,13 @@ fn order_cancel<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let (id, rest) = with_id(v, "order_id")?;
         to_json(&sales::order_cancel(d, c, id, args(rest)?).await?)
+    })
+}
+
+fn order_thanks<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = with_id(v, "order_id")?;
+        to_json(&aftercare::order_thanks(d, c, id, args(rest)?).await?)
     })
 }
 

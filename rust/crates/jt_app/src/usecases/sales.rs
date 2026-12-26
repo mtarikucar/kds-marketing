@@ -55,7 +55,7 @@ pub const BEFORE_SALE: &[&str] = &[
     "lost",
 ];
 
-/// What a customer answers to "where did you hear about us?" (`0090_agency_numbers`): one word
+/// What a customer answers to "where did you hear about us?" (`0091_agency_numbers`): one word
 /// for each way, so orders can be counted by it. `unknown`: asked, and they do not remember.
 pub const HEARD_FROM: &[&str] = &[
     "instagram",
@@ -205,6 +205,8 @@ pub struct StagesOut {
     pub stages: Vec<ListedStage>,
     /// Whether the workspace named its stages after the sale; until it does no order opens.
     pub set: bool,
+    /// Whether customers are asked for a video and a word once their order is done.
+    pub ask_customers: bool,
     pub templates: Vec<Template>,
 }
 
@@ -239,6 +241,7 @@ async fn stages_out(repos: &mut dyn TenantRepos) -> Result<StagesOut, AppError> 
     Ok(StagesOut {
         stages,
         set: own.is_some(),
+        ask_customers: repos.sales().asks_customers().await?,
         templates: templates(),
     })
 }
@@ -259,6 +262,10 @@ pub struct StagesSetInput {
     /// A ready-made list's key ([`templates`]).
     #[serde(default)]
     pub template: Option<String>,
+    /// Ask customers for a video and a word once their order is done ([`super::aftercare`]).
+    /// Alone, it leaves the stages as they are.
+    #[serde(default)]
+    pub ask_customers: Option<bool>,
 }
 
 fn check_stages(stages: &[StageRow]) -> Result<(), AppError> {
@@ -284,6 +291,27 @@ fn check_stages(stages: &[StageRow]) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Turns asking customers on or off. It writes to customers, so an agent never turns it on.
+async fn ask(repos: &mut dyn TenantRepos, ctx: &Ctx, on: bool) -> Result<(), AppError> {
+    if on && !matches!(ctx.actor, jt_ledger::Actor::Human { .. }) {
+        return Err(AppError::forbidden(
+            "a person decides whether customers are written to",
+        ));
+    }
+    repos.sales().set_asks_customers(on, ctx.now).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.customers.ask_set",
+            "workspace",
+            ctx.workspace_id,
+            json!({ "on": on }),
+        )?)
+        .await?;
+    Ok(())
+}
+
 /// Sets the stages after the sale, whole: from `stages` or a template. An open order's stage
 /// stays in the list: `CONFLICT stage_in_use` names the keys that would leave it.
 pub async fn stages_set(
@@ -292,6 +320,13 @@ pub async fn stages_set(
     input: StagesSetInput,
 ) -> Result<StagesOut, AppError> {
     ctx.require(Permission::InboxManage)?;
+    if let (None, None, Some(on)) = (&input.stages, &input.template, input.ask_customers) {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        ask(repos.as_mut(), ctx, on).await?;
+        let out = stages_out(repos.as_mut()).await?;
+        repos.commit().await?;
+        return Ok(out);
+    }
     let stages = match (input.stages, input.template.as_deref()) {
         (Some(s), None) => s,
         (None, Some(t)) => {
@@ -338,6 +373,9 @@ pub async fn stages_set(
             json!({ "keys": stages.iter().map(|s| s.key.as_str()).collect::<Vec<_>>() }),
         )?)
         .await?;
+    if let Some(on) = input.ask_customers {
+        ask(repos.as_mut(), ctx, on).await?;
+    }
     let out = stages_out(repos.as_mut()).await?;
     repos.commit().await?;
     Ok(out)
@@ -442,7 +480,10 @@ pub(crate) async fn held_orders(repos: &mut dyn TenantRepos) -> Result<u64, AppE
     Ok(held)
 }
 
-async fn order_out(repos: &mut dyn TenantRepos, order: OrderRow) -> Result<OrderOut, AppError> {
+pub(super) async fn order_out(
+    repos: &mut dyn TenantRepos,
+    order: OrderRow,
+) -> Result<OrderOut, AppError> {
     let stages = after_sale(repos).await?.unwrap_or_default();
     let approvals = repos
         .sales()
@@ -722,6 +763,7 @@ pub async fn order_open(
         closed_at: None,
         cancelled: false,
         heard_from: input.heard_from,
+        thanks: None,
     };
     let mut opened = step(ctx, "opened", input.note);
     opened.to = Some(first.key.clone());

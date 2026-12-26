@@ -826,6 +826,23 @@ pub struct PublishRequest {
     /// picture; the others ignore it. Empty when none has one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alt_texts: Vec<String>,
+    /// What a reel shows before it plays and in the profile's grid; the platform picks a frame
+    /// itself when absent. An adapter whose provider takes none ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<ReelCover>,
+    /// The reel is tried on people who do not follow the account first, and shown to its
+    /// followers once it does well (Instagram's trial reel); only an Instagram reel carries it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trial: bool,
+}
+
+/// A reel's cover: a picture of its own, or a moment of the video.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReelCover {
+    Picture(Url),
+    /// Milliseconds from the video's start.
+    At(u32),
 }
 
 impl PublishRequest {
@@ -3836,6 +3853,8 @@ mod tests {
             tiktok: None,
             format: None,
             media_mimes: vec![],
+            cover: None,
+            trial: false,
         };
         let json = serde_json::to_value(&request).unwrap();
         assert_eq!(

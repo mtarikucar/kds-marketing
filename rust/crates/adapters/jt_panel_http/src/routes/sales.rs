@@ -4,6 +4,7 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::ports::sales::ApprovalRow;
+use jt_app::usecases::aftercare::{self, OrderThanksInput};
 use jt_app::usecases::sales::{
     self, ApprovalAnswerInput, ApprovalAskInput, ApprovalsListInput, OrderCancelInput,
     OrderHeardInput, OrderMoveInput, OrderOpenInput, OrderOut, OrderPayInput, OrdersListInput,
@@ -98,6 +99,18 @@ pub async fn order_cancel(
 ) -> Result<Json<OrderOut>, ApiError> {
     Ok(Json(
         sales::order_cancel(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the order and what its customer was asked or answered.
+pub async fn order_thanks(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<OrderThanksInput>,
+) -> Result<Json<OrderOut>, ApiError> {
+    Ok(Json(
+        aftercare::order_thanks(&state.deps, &ctx, id, body).await?,
     ))
 }
 

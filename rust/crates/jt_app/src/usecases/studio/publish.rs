@@ -7,7 +7,8 @@ use crate::{
     ports::{
         TenantRepos,
         connectors::{
-            OwnPostsQuery, PublishReceipt, PublishRequest, PublishResolution, Publisher, Scheduled,
+            OwnPostsQuery, PublishReceipt, PublishRequest, PublishResolution, Publisher, ReelCover,
+            Scheduled,
         },
         studio::{ApprovalTarget, PublishOutcome, SlotId, SlotQuery},
     },
@@ -101,17 +102,21 @@ async fn request(
     c: &Capability,
     tiktok: Option<&TiktokPost>,
     format: Option<jt_studio::PostFormat>,
+    slot: jt_studio::SlotId,
 ) -> Result<PublishRequest, AppError> {
     p.validate_persisted()
         .map_err(|_| AppError::validation("invalid piece", json!({"reason":"invalid_piece"})))?;
     let (text, media, link, privacy) = content(p, c);
     let (ai_generated, alt_texts) = told_of(d, ws, media).await?;
+    let (cover, trial) = reel_of(d, ws, media, &c.kind_key, format, slot).await?;
     let (media_urls, media_mimes, media) =
         super::files::resolve_typed_media(d, ws, media, &c.kind_key).await?;
     let out = match tiktok {
         // A draft names no privacy: it is chosen in TikTok.
         Some(post) => PublishRequest {
             alt_texts: alt_texts.clone(),
+            cover: None,
+            trial: false,
             ai_generated,
             text: post.title.clone(),
             link: None,
@@ -124,6 +129,8 @@ async fn request(
         },
         None => PublishRequest {
             alt_texts,
+            cover,
+            trial,
             ai_generated,
             text: text.to_owned(),
             link: link.cloned(),
@@ -172,6 +179,68 @@ async fn told_of(
         words.clear();
     }
     Ok((ai, words))
+}
+/// How an Instagram reel goes out: the cover its edit chose (the registered cover picture, else
+/// the moment of the video the edit names), and whether it is tried on non-followers first. A
+/// cover that cannot be prepared leaves the choice to Instagram: the reel goes out all the same.
+async fn reel_of(
+    d: &Deps,
+    ws: WorkspaceId,
+    media: &[MediaAsset],
+    kind_key: &str,
+    format: Option<jt_studio::PostFormat>,
+    slot: jt_studio::SlotId,
+) -> Result<(Option<ReelCover>, bool), AppError> {
+    let ([MediaAsset::File { id }], "instagram", Some(jt_studio::PostFormat::Reel)) =
+        (media, kind_key, format)
+    else {
+        return Ok((None, false));
+    };
+    let (found, trial) = {
+        let mut r = d.uow.tenant(ws).await?;
+        let trial = match crate::usecases::social::schedule::area_of(r.as_mut(), slot).await? {
+            Some(area) => r
+                .studio_projects()
+                .get_project(area)
+                .await?
+                .is_some_and(|p| {
+                    p.packages
+                        .iter()
+                        .flat_map(|k| &k.versions)
+                        .any(|v| v.slot_id == Some(slot) && v.trial)
+                }),
+            None => false,
+        };
+        let cover = match r.studio_materials().material_by_file(*id).await? {
+            Some(cut) => {
+                crate::usecases::content::studio::renders::cover_of(r.as_mut(), &cut).await?
+            }
+            None => None,
+        };
+        (cover, trial)
+    };
+    use crate::usecases::content::studio::renders::Cover;
+    let cover = match found {
+        Some(Cover::At(ms)) => Some(ReelCover::At(ms)),
+        Some(Cover::Picture(file)) => {
+            match super::files::resolve_typed_media(
+                d,
+                ws,
+                &[MediaAsset::File { id: file }],
+                kind_key,
+            )
+            .await
+            {
+                Ok((urls, _, _)) => urls.into_iter().next().map(ReelCover::Picture),
+                Err(e) => {
+                    tracing::warn!(workspace = %ws, code = ?e.code, "the reel goes out without its cover");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
+    Ok((cover, trial))
 }
 /// The posting screen's choice approved for `s`'s revision, for a TikTok slot; `None` otherwise.
 async fn screen_choice(
@@ -286,7 +355,7 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             .connectors
             .publisher(provider)
             .ok_or_else(|| chain::refuse("connector_unavailable"))?;
-        let req = request(d, ws, &piece, &cap, choice.as_ref(), format).await;
+        let req = request(d, ws, &piece, &cap, choice.as_ref(), format, slot.id).await;
         if let Err(e) = &req
             && !matches!(
                 e.code,
@@ -1128,7 +1197,7 @@ pub async fn hold_ahead(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             (c, piece, provider, publisher, format)
         };
         let (cap, piece, provider, publisher, format) = found;
-        let req = match request(d, ws, &piece, &cap, None, format).await {
+        let req = match request(d, ws, &piece, &cap, None, format, slot.id).await {
             Ok(req) => req,
             Err(e) if internal(&e) => return Err(e),
             // Its media cannot be prepared now: it stays with Jeeta, which says why at its time.

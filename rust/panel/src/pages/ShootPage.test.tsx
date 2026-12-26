@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 const TOKEN = 'a'.repeat(64);
-const item = { id: 'r-1', text: 'Figürün boyanmasını yandan çek, 10 saniye', title: 'Gri figür renk alıyor', format: 'reel', day: '2099-01-08', files: 0 };
+const item = { id: 'r-1', text: 'Figürün boyanmasını yandan çek, 10 saniye', title: 'Gri figür renk alıyor', format: 'reel', day: '2099-01-08', by: '2099-01-05', person: null, hook: null, files: 0 };
 const page = { business: 'Atölye Örnek', items: [item] };
 
 describe('the shoot page', () => {

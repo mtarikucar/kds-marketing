@@ -84,4 +84,31 @@ describe('SalesPage', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Tavsiye' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/sales/orders/a/heard')?.body).toEqual({ heard_from: 'friend' }));
   });
+
+  it('asks_customers_only_once_turned_on_and_keeps_what_one_said_with_their_yes', async () => {
+    const done = order('c', 'production', 300_000, null, '');
+    done.order.closed_at = '2026-12-19T20:00:00Z';
+    const calls: FetchCall[] = mockFetch({
+      ...answers(set, [done]),
+      'PUT /api/sales/orders/c/thanks': { ...done, order: { ...done.order, thanks: { state: 'given', asked_at: '2026-12-23T09:00:00Z', review: 'Çok beğendik', stars: 5, may_share: true, said: 'Paylaşabilirsiniz' } } },
+    });
+    const sent = (path: string) => calls.filter((c) => c.method === 'PUT' && c.path === path).map((c) => c.body);
+    renderAt('/sales');
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Kapananlar' }, LOADED))[0]!);
+    const ask = await screen.findByRole('switch', { name: 'Teslimden sonra müşteriden video ve yorum iste' });
+    expect(ask).not.toBeChecked();
+    await userEvent.click(ask);
+    await waitFor(() => expect(sent('/api/sales/stages')).toEqual([{ ask_customers: true }]));
+
+    await userEvent.click(screen.getAllByText('Figür c')[0]!);
+    const given = within(await screen.findByRole('region', { name: 'Müşterinin videosu ve yorumu' }));
+    await userEvent.type(given.getByRole('textbox', { name: 'Ne dedi?' }), 'Çok beğendik');
+    await userEvent.click(given.getByRole('button', { name: '5 yıldız' }));
+    await userEvent.click(given.getByRole('checkbox', { name: 'Paylaşmamıza izin verdi' }));
+    // A yes is kept with the words it was given in.
+    expect(given.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.type(given.getByRole('textbox', { name: 'İzin verirken yazdığı' }), 'Paylaşabilirsiniz');
+    await userEvent.click(given.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(sent('/api/sales/orders/c/thanks')).toEqual([{ state: 'given', review: 'Çok beğendik', stars: 5, may_share: true, said: 'Paylaşabilirsiniz' }]));
+  });
 });

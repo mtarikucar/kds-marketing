@@ -61,6 +61,31 @@ impl SalesRepo for PgTenantRepos {
             .map_err(|e| map_sqlx(e, "save sales stages"))?;
         Ok(())
     }
+    async fn asks_customers(&mut self) -> Result<bool, AppError> {
+        Ok(
+            sqlx::query_scalar("select ask_customers from sales_settings where workspace_id=$1")
+                .bind(self.workspace_id().as_uuid())
+                .fetch_optional(self.tx.conn())
+                .await
+                .map_err(|e| map_sqlx(e, "read sales settings"))?
+                .unwrap_or(false),
+        )
+    }
+    async fn set_asks_customers(&mut self, on: bool, at: OffsetDateTime) -> Result<(), AppError> {
+        let done = sqlx::query(
+            "update sales_settings set ask_customers=$2,updated_at=$3 where workspace_id=$1",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(on)
+        .bind(at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "save sales settings"))?;
+        if done.rows_affected() == 0 {
+            return Err(AppError::not_found("no stages after the sale yet"));
+        }
+        Ok(())
+    }
     async fn insert_order(&mut self, row: &OrderRow) -> Result<bool, AppError> {
         let ws = self.workspace_id();
         same_workspace(ws, row.workspace_id)?;
@@ -91,7 +116,7 @@ impl SalesRepo for PgTenantRepos {
         row.map(decode).transpose()
     }
     async fn save_order(&mut self, row: &OrderRow) -> Result<(), AppError> {
-        let done = sqlx::query("update sales_orders set product=$3,amount_minor=$4,currency=$5,paid_minor=$6,stage=$7,history=$8,updated_at=$9,closed_at=$10,cancelled=$11,heard_from=$12 where workspace_id=$1 and id=$2")
+        let done = sqlx::query("update sales_orders set product=$3,amount_minor=$4,currency=$5,paid_minor=$6,stage=$7,history=$8,updated_at=$9,closed_at=$10,cancelled=$11,heard_from=$12,thanks=$13 where workspace_id=$1 and id=$2")
             .bind(self.workspace_id().as_uuid())
             .bind(row.id)
             .bind(&row.product)
@@ -104,6 +129,7 @@ impl SalesRepo for PgTenantRepos {
             .bind(row.closed_at)
             .bind(row.cancelled)
             .bind(&row.heard_from)
+            .bind(row.thanks.as_ref().map(encode).transpose()?)
             .execute(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "save order"))?;

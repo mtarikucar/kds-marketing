@@ -4,7 +4,7 @@ fn studio_tools_publish_shared_strict_schemas_and_manage_permission() {
         .into_iter()
         .filter(|t| t.name.starts_with("jeeta_studio_"))
         .collect();
-    assert_eq!(tools.len(), 59);
+    assert_eq!(tools.len(), 61);
     for tool in tools {
         let action = tool.name.strip_prefix("jeeta_studio_").unwrap();
         assert_eq!(
@@ -17,6 +17,7 @@ fn studio_tools_publish_shared_strict_schemas_and_manage_permission() {
                 "materials_list" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_preview" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_tag" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "material_rights" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_bind" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_free" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_permission" => &[jt_tenancy::Permission::MaterialsWork][..],
@@ -36,6 +37,7 @@ fn studio_tools_publish_shared_strict_schemas_and_manage_permission() {
                 "shoot_list" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_request" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_resolve" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "shoot_plan" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "piece_submit" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "slot_materials" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_check_release" => &[jt_tenancy::Permission::MaterialsWork][..],

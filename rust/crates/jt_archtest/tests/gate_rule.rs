@@ -227,6 +227,7 @@ const EXEMPT_IDS: &[&str] = &[
     "studio.material_get",
     "studio.material_add",
     "studio.material_tag",
+    "studio.material_rights",
     // Preparing and organising the library also precedes strategy approval. These rows only
     // analyse or produce library assets; scheduling and publishing still require the gate.
     "studio.material_intelligence_list",
@@ -258,6 +259,7 @@ const EXEMPT_IDS: &[&str] = &[
     "studio.shoot_list",
     "studio.shoot_request",
     "studio.shoot_resolve",
+    "studio.shoot_plan",
     // The shoot page and its link: footage needs no strategy.
     "studio.shoot_link_get",
     "studio.shoot_link_open",

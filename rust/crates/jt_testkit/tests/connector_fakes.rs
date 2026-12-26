@@ -1174,6 +1174,8 @@ async fn scripted_connector_covers_every_operation() {
         tiktok: None,
         format: None,
         media_mimes: vec![],
+        cover: None,
+        trial: false,
     };
     let publisher = registry.publisher(Provider::Meta).unwrap();
     assert_eq!(

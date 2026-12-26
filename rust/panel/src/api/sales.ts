@@ -18,6 +18,8 @@ export interface ListedStage extends StageRow {
 export interface StagesOut {
   stages: ListedStage[];
   set: boolean;
+  /** Customers are asked for a video and a word once their order is done. */
+  ask_customers?: boolean;
   templates: { key: string; label: string; stages: StageRow[] }[];
 }
 export type Blocker = 'needs_approval' | 'needs_payment' | 'needs_full_payment';
@@ -52,7 +54,20 @@ export interface Order {
   cancelled: boolean;
   /** Where the customer says they heard of the business; empty until somebody asked. */
   heard_from?: HeardFrom | null;
+  thanks?: Thanks | null;
 }
+/** What a done order's customer was asked for, and what they answered. */
+export interface Thanks {
+  state: 'asked' | 'given' | 'refused' | 'unreachable';
+  asked_at: string;
+  material_ids?: string[];
+  review?: string;
+  stars?: number;
+  may_share: boolean;
+  said?: string;
+  until?: string;
+}
+export type ThanksInput = Partial<Pick<Thanks, 'material_ids' | 'review' | 'stars' | 'may_share' | 'said' | 'until'>> & { state: Thanks['state'] };
 export type ApprovalAnswer = 'approved' | 'changes' | 'rejected';
 export interface Approval {
   id: string;
@@ -81,8 +96,10 @@ export interface OrdersOut {
 }
 
 export const getStages = (): Promise<StagesOut> => request('GET', '/api/sales/stages');
-export const setStages = (input: { stages?: StageRow[]; template?: string }): Promise<StagesOut> =>
+export const setStages = (input: { stages?: StageRow[]; template?: string; ask_customers?: boolean }): Promise<StagesOut> =>
   request('PUT', '/api/sales/stages', { body: input });
+export const orderThanks = (id: string, body: ThanksInput): Promise<OrderOut> =>
+  request('PUT', `/api/sales/orders/${seg(id)}/thanks`, { body });
 export const listOrders = (all: boolean): Promise<OrdersOut> =>
   request('GET', '/api/sales/orders', { query: { all: all || undefined } });
 /** Who buys, by hand: matched to a known person by phone or email, else kept as a new one. */

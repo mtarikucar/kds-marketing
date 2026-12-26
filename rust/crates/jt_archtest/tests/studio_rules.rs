@@ -69,11 +69,13 @@ const ACTIONS: &[&str] = &[
     "material_production_fail",
     "material_add",
     "material_tag",
+    "material_rights",
     "slot_materials",
     "calendar_list",
     "shoot_list",
     "shoot_request",
     "shoot_resolve",
+    "shoot_plan",
     "post_requests",
     "posts_propose",
     "posts_list",
@@ -118,11 +120,13 @@ const EXEMPT: &[&str] = &[
     "material_production_fail",
     "material_add",
     "material_tag",
+    "material_rights",
     "slot_materials",
     "calendar_list",
     "shoot_list",
     "shoot_request",
     "shoot_resolve",
+    "shoot_plan",
     "shoot_link_get",
     "shoot_link_open",
     "shoot_link_close",
@@ -179,7 +183,7 @@ async fn studio_exact_catalog_and_gate_set() {
         .iter()
         .filter(|r| r.id.starts_with("studio."))
         .collect();
-    assert_eq!(rows.len(), 79);
+    assert_eq!(rows.len(), 81);
     assert_eq!(
         set(rows.iter().map(|r| r.id.strip_prefix("studio.").unwrap())),
         set(ACTIONS.iter().chain(PANEL_ONLY).copied())
@@ -220,7 +224,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 365);
+    assert_eq!(jt_mcp::registry().len(), 368);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -265,8 +269,8 @@ async fn studio_exact_catalog_and_gate_set() {
     // 0083_call_queues, and the record of the calls that came in of 0084_call_inbound,
     // and the stored call recordings of 0085_call_recordings, and the records of comments,
     // complaints and crises of 0088_community, and the past-results module's reviews, notices and
-    // work ages of 0089_results_reviews, and the site counts and the knowledge cards'
-    // checks of 0090_agency_numbers.
+    // work ages of 0090_results_reviews, and the site counts and the knowledge cards'
+    // checks of 0091_agency_numbers.
     assert_eq!(all_tables.len(), 156);
 
     // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand
@@ -386,6 +390,7 @@ fn all_studio_rows_have_handler_tool_and_schema_parity() {
                 "materials_list" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_preview" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_tag" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "material_rights" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_bind" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_free" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_permission" => &[jt_tenancy::Permission::MaterialsWork][..],
@@ -405,6 +410,7 @@ fn all_studio_rows_have_handler_tool_and_schema_parity() {
                 "shoot_list" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_request" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_resolve" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "shoot_plan" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_link_get" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_link_open" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_link_close" => &[jt_tenancy::Permission::MaterialsWork][..],
@@ -651,6 +657,10 @@ fn write_args(w: &scenarios::world::World) -> Vec<(&'static str, Value)> {
             json!({"material_id":w.material().id,"expected_revision":1,"doors":[]}),
         ),
         (
+            "material_rights",
+            json!({"material_id":w.material().id,"expected_revision":1,"given_by":"Test"}),
+        ),
+        (
             "material_analysis_retry",
             json!({"material_id":w.material().id,"expected_revision":1}),
         ),
@@ -686,6 +696,7 @@ fn write_args(w: &scenarios::world::World) -> Vec<(&'static str, Value)> {
             "shoot_resolve",
             json!({"request_id":jt_studio::ShootRequestId::new_v7(),"status":"done"}),
         ),
+        ("shoot_plan", json!({"day":"2026-11-02"})),
         (
             "post_render",
             json!({"request_key":"render","role":"cover","variant":"full_bottom",

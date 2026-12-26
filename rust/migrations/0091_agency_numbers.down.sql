@@ -1,4 +1,4 @@
--- Reverts 0090_agency_numbers. Repeatable. The answers to where a customer heard of the business,
+-- Reverts 0091_agency_numbers. Repeatable. The answers to where a customer heard of the business,
 -- the site's counts and the cards' owners and check days are dropped; the orders and the cards
 -- stay. A tools budget becomes a cash budget, which the release before reads.
 alter table sales_orders drop column if exists heard_from;

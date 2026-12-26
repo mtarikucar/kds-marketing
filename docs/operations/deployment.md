@@ -483,9 +483,9 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: agency numbers 0090 (going back to the release before it)
+### Release note: agency numbers 0091 (going back to the release before it)
 
-`0090_agency_numbers` adds one column to the orders (where the customer says they heard of the
+`0091_agency_numbers` adds one column to the orders (where the customer says they heard of the
 business), two tables (the site's visits and carts counted by day and source, and who answers for
 a knowledge card with the day it was last checked), and a budget kind for tools and subscriptions.
 It moves no row. The release before refuses a database holding it (`VersionMissing`).
@@ -495,17 +495,17 @@ release, in one transaction:
 
 ```sql
 begin;
-\i rust/migrations/0090_agency_numbers.down.sql
-delete from _sqlx_migrations where version = 90;
+\i rust/migrations/0091_agency_numbers.down.sql
+delete from _sqlx_migrations where version = 91;
 commit;
 ```
 
-Then switch `current` to the release before and start it once; its migrator sees 89 applied. The
+Then switch `current` to the release before and start it once; its migrator sees 90 applied. The
 answers, the site's counts and the cards' checks written since are lost; the orders and cards stay.
 
-### Release note: reviews 0089 (going back to the release before it)
+### Release note: reviews 0090 (going back to the release before it)
 
-`0089_results_reviews` adds three tables of the past-results module: the reports and checks
+`0090_results_reviews` adds three tables of the past-results module: the reports and checks
 written, the notices of the day, and since when each item of the work list waits. It moves no row.
 The release before refuses a database holding it (`VersionMissing`).
 
@@ -514,13 +514,32 @@ release, in one transaction:
 
 ```sql
 begin;
-\i rust/migrations/0089_results_reviews.down.sql
+\i rust/migrations/0090_results_reviews.down.sql
+delete from _sqlx_migrations where version = 90;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 89 applied. The
+reports written since are lost; the results they were read from stay.
+
+### Release note: customer thanks 0089 (going back to the release before it)
+
+`0089_customer_thanks` adds two columns: whether a workspace asks its customers for a video and a
+word once their order is done, and what was asked and answered on each order. It rewrites no row.
+The release before refuses a database holding 0089 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0088's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0089_customer_thanks.down.sql
 delete from _sqlx_migrations where version = 89;
 commit;
 ```
 
-Then switch `current` to the release before and start it once; its migrator sees 88 applied. The
-reports written since are lost; the results they were read from stay.
+Then switch `current` to the release before and start it once; its migrator sees 88 applied. What
+customers answered is lost; the files they sent and the permission kept with each stay.
 
 ### Release note: Comments 0088 (going back to the release before it)
 

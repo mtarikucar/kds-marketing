@@ -156,6 +156,7 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_studio_material_production_fail",
             "jeeta_studio_material_production_list",
             "jeeta_studio_material_tag",
+            "jeeta_studio_material_rights",
             "jeeta_studio_materials_list",
             "jeeta_studio_olay_create",
             "jeeta_studio_olay_get",
@@ -164,6 +165,7 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_studio_shoot_list",
             "jeeta_studio_shoot_request",
             "jeeta_studio_shoot_resolve",
+            "jeeta_studio_shoot_plan",
             "jeeta_studio_brand_get",
         ],
     ),
@@ -633,6 +635,9 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. } if !has("inbox") => {
             vec!["inbox", "outreach", "prospects"]
         }
+        // Whoever writes to customers asks them; the sales module alone does it itself.
+        WorkKind::SalesThanks { .. } if has("inbox") => vec!["inbox"],
+        WorkKind::SalesThanks { .. } => vec![modules::SALES],
         WorkKind::ReplyDue { .. }
         | WorkKind::ReopenQuestion { .. }
         | WorkKind::MergeSuggested { .. }

@@ -2,7 +2,8 @@
 //!
 //! - Facebook post: `GET /{post}/insights?metric=…` ([`FACEBOOK_POST_METRICS`]);
 //! - Facebook Page: `GET /{page}?fields=followers_count,fan_count`;
-//! - Instagram media: `GET /{media}/insights?metric=…` ([`INSTAGRAM_MEDIA_METRICS`]);
+//! - Instagram media: `GET /{media}/insights?metric=…` ([`INSTAGRAM_MEDIA_METRICS`]),
+//!   and of a reel [`INSTAGRAM_REEL_METRICS`];
 //! - Instagram story: `GET /{media}/insights?metric=…` ([`INSTAGRAM_STORY_METRICS`]), then its
 //!   `navigation` broken down by how people moved, both only while the story is up (24 hours);
 //! - Instagram account: `GET /{ig}?fields=followers_count,follows_count,media_count`, then the
@@ -53,6 +54,11 @@ const TOO_FEW_VIEWERS: &str = "not enough viewers";
 /// The metrics read for an Instagram account: the 24 hours before the reading.
 pub(crate) const INSTAGRAM_DAY_METRICS: &str =
     "reach,views,accounts_engaged,total_interactions,profile_views,website_clicks";
+
+/// How a reel was watched: the average play time and the share that left in the first three
+/// seconds. Meta gives them for reels alone and refuses them of any other post, so they are asked
+/// for on their own and kept only when they come, under the port's names.
+pub(crate) const INSTAGRAM_REEL_METRICS: &str = "ig_reels_avg_watch_time,reels_skip_rate";
 
 /// The fields read for a Facebook Page.
 const FACEBOOK_PAGE_FIELDS: &str = "followers_count,fan_count";
@@ -143,7 +149,19 @@ pub(crate) async fn post_metrics(
         FACEBOOK_POST_METRICS
     };
     let path = [node(post_id)?, "insights"];
-    metrics_each(connector, &reader, &path, metrics, &[]).await
+    let mut out = metrics_each(connector, &reader, &path, metrics, &[]).await?;
+    if instagram
+        && let Ok(answer) = reader
+            .get(connector, &path, &[("metric", INSTAGRAM_REEL_METRICS)])
+            .await
+    {
+        out.metrics.extend(
+            crate::post_depth::counters(&answer)
+                .into_iter()
+                .filter(|(name, _)| matches!(name.as_str(), "avg_watch_ms" | "skip_rate_bp")),
+        );
+    }
+    Ok(out)
 }
 
 /// The metrics of the list `metrics` at `path`, asked for together with `query`.

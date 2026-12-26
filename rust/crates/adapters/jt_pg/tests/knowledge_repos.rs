@@ -277,6 +277,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
             material_ids: vec![],
             hypothesis_id: jt_strategy::HypothesisId::new_v7(),
             content_type: None,
+            trial: false,
             slot_id: slot,
             cancelled: Some(VersionCancel {
                 by: UserId::new_v7(),
@@ -299,7 +300,7 @@ async fn the_down_refuses_a_cancel_without_a_planned_post_and_round_trips() {
     let uow = PgUnitOfWork::new(db.pool.clone());
     // What stands on the cards goes first, as when going back release by release.
     sqlx::raw_sql(include_str!(
-        "../../../../migrations/0090_agency_numbers.down.sql"
+        "../../../../migrations/0091_agency_numbers.down.sql"
     ))
     .execute(&db.pool)
     .await

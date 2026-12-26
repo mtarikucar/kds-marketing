@@ -29,7 +29,7 @@ use time::OffsetDateTime;
 
 use crate::error::AppError;
 
-/// Who answers for a card and when somebody last said it is still right (`0090_agency_numbers`).
+/// Who answers for a card and when somebody last said it is still right (`0091_agency_numbers`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardCheck {
     pub card_id: KnowledgeCardId,
