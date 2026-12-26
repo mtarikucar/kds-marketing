@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jt_strategy::{LaneKind, StrategyVersion};
 use jt_studio::{
-    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, SlotId, SlotState,
-    istanbul_day, supported_formats,
+    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, Quality,
+    SharePermission, SlotId, SlotState, istanbul_day, supported_formats,
 };
 use serde::Serialize;
 use time::{Date, Duration, OffsetDateTime};
@@ -23,6 +23,10 @@ use crate::usecases::{Deps, modules};
 
 /// The weeks kept filled ahead, from the first Monday a new idea can still be made for.
 pub const WEEKS: i64 = 4;
+/// The weeks of posts kept written without a day, to fill a day whose post fell through.
+const SPARE_WEEKS: usize = 2;
+/// How long a file shown counts as just shown.
+const SHOWN_LATELY: Duration = Duration::days(21);
 /// How long an idea whose day passed without its shoot is still worth a new day.
 const LATE_FOR: Duration = Duration::days(14);
 
@@ -70,12 +74,101 @@ pub struct LateIdea {
 pub struct Outlook {
     pub weeks: Vec<WeekGap>,
     pub late: Vec<LateIdea>,
+    /// The ideas ready to take a day whose post fell through: made from files there are, no day.
+    pub spare: Vec<IdeaId>,
+    /// How many more of them the good files left can carry, up to [`SPARE_WEEKS`] of posts.
+    pub spare_missing: usize,
+    /// The good files no post showed lately and no idea is made from.
+    pub fresh_files: usize,
 }
 
 impl Outlook {
+    /// Whether the plan asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.weeks.is_empty() && self.late.is_empty()
+        self.weeks.is_empty() && self.late.is_empty() && self.spare_missing == 0
     }
+}
+
+/// The ideas that can fill a day at once: open, without a day, made from files there are.
+fn spares(ideas: &[Idea]) -> Vec<IdeaId> {
+    ideas
+        .iter()
+        .filter(|i| {
+            i.is_open()
+                && i.day.is_none()
+                && !i.material_ids.is_empty()
+                && i.format != Some(PostFormat::Story)
+        })
+        .map(|i| i.id)
+        .collect()
+}
+
+/// How many good files are left to plan a post on: analysed as good, shared, not drawn for a
+/// post, named by no idea still ahead, shown by no post in the last [`SHOWN_LATELY`] or
+/// scheduled.
+pub(crate) async fn fresh_files(
+    r: &mut dyn TenantRepos,
+    ideas: &[Idea],
+    now: OffsetDateTime,
+) -> Result<usize, AppError> {
+    let today = istanbul_day(now);
+    let named: BTreeSet<_> = ideas
+        .iter()
+        .filter(|i| {
+            (i.is_open() || i.status == IdeaStatus::InProduction)
+                && i.day.is_none_or(|d| d >= today - SHOWN_LATELY)
+        })
+        .flat_map(|i| i.material_ids.iter().copied())
+        .collect();
+    let library = r.studio_materials().list_materials().await?;
+    let mut drawn: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for m in &library {
+        for source in m.composition.iter().flat_map(|c| &c.sources) {
+            drawn.entry(*source).or_default().push(m.id);
+        }
+    }
+    // Every slot that shows something from a while ago on, whatever became of it.
+    let slots: BTreeSet<SlotId> = r
+        .studio()
+        .list_slots(SlotQuery {
+            from: now - SHOWN_LATELY,
+            until: now + Duration::days(60),
+            hypothesis_id: None,
+            lane: None,
+        })
+        .await?
+        .into_iter()
+        .filter(|s| s.state != SlotState::Retired)
+        .map(|s| s.id)
+        .collect();
+    let mut left = 0;
+    for m in library.iter().filter(|m| {
+        m.erased_at.is_none()
+            && m.composition.is_none()
+            && m.tags.quality == Some(Quality::Publishable)
+            && m.share.as_ref().is_some_and(|s| {
+                matches!(
+                    s.permission,
+                    SharePermission::Shareable | SharePermission::ProductOnly
+                )
+            })
+            && !named.contains(&m.id)
+    }) {
+        let mut shown = false;
+        for id in std::iter::once(&m.id).chain(drawn.get(&m.id).into_iter().flatten()) {
+            shown = r
+                .studio_materials()
+                .uses_of(*id)
+                .await?
+                .iter()
+                .any(|u| slots.contains(&u.slot_id));
+            if shown {
+                break;
+            }
+        }
+        left += usize::from(!shown);
+    }
+    Ok(left)
 }
 
 /// The plan of `ideas` and the `posts` already scheduled (day and format), as it stands on `today`.
@@ -218,7 +311,15 @@ pub(crate) async fn read(
         .map(|p| (istanbul_day(p.publish_at), p.format))
         .collect();
     let ideas = r.ideas().list_ideas().await?;
-    Ok(outlook_of(istanbul_day(now), &ideas, &posts, rhythm))
+    let mut out = outlook_of(istanbul_day(now), &ideas, &posts, rhythm);
+    out.fresh_files = fresh_files(r, &ideas, now).await?;
+    out.spare = spares(&ideas);
+    // Files the missing days need first are not kept back for spares.
+    let first: usize = out.weeks.iter().map(|w| w.missing).sum();
+    out.spare_missing = (SPARE_WEEKS * rhythm.posts)
+        .saturating_sub(out.spare.len())
+        .min(out.fresh_files.saturating_sub(first));
+    Ok(out)
 }
 
 #[cfg(test)]

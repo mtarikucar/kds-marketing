@@ -736,6 +736,43 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
     );
 }
 
+/// A day whose post fell through is filled from ideas kept without a day, as many as the good files
+/// no idea uses can carry.
+#[tokio::test]
+async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
+    use jt_app::usecases::work::{self, WorkKind};
+    let w = content_world().await;
+    let olay = workshop(&w).await;
+    let agent = agent_at(&w, FIXED_NOW);
+    let ahead = async || {
+        work::pending(&w.d, &agent)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .find_map(|i| match i.kind {
+                WorkKind::IdeasPlanAhead(o) => Some(o),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let mut files = Vec::new();
+    for _ in 0..14 {
+        files.push(material(&w, &olay, FIXED_NOW).await.id);
+    }
+    // Twelve missing days need a file each first.
+    let o = ahead().await;
+    assert_eq!((o.fresh_files, o.spare_missing, o.spare.len()), (14, 2, 0));
+    let spare = planned(
+        &w,
+        json!({"title": "Atölyeden bir kare", "format": "feed_post", "material_ids": [files[0]]}),
+    )
+    .await;
+    let o = ahead().await;
+    assert_eq!((o.fresh_files, o.spare_missing), (13, 1));
+    assert_eq!(o.spare, [spare.id]);
+}
+
 /// One person of the business films: an agent asks for two shoots a week at most, a person for as
 /// many as they like.
 #[tokio::test]

@@ -2124,7 +2124,11 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     The other posts say in shoot, in one or two plain \
     sentences in the owner's language, what to film with a phone, where from and how long: a \
     thing that happens at the business anyway; at most two shoots a week, because one person films \
-    them. With `reel_missing`, make one of the week's posts a reel. Mind special days the audience cares about, and no two alike in a row: vary the product, \
+    them. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
+    with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
+    `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
+    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left; \
+    fewer than the coming days need means asking for a shoot now. With `reel_missing`, make one of the week's posts a reel. Mind special days the audience cares about, and no two alike in a row: vary the product, \
     the subject and the format. Never plan what the files or the business cannot show (five stories \
     need five different subjects), and \
     invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";
