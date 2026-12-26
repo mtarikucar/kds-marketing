@@ -12,7 +12,7 @@
 //! costs money) waits for a person ([`decide`]); a competitor and the writing rules are worked
 //! with meanwhile, an offer is not. What a person wrote, an agent does not change.
 //!
-//! **What reads it.** The work list offers what is missing ([`needs`]); the checks an agency
+//! **What reads it.** The work list offers what is missing (`needs`); the checks an agency
 //! repeats are reviews (`results::reviews`) that stand on it; a delivered text keeps the writing
 //! rules ([`copy_ok`]); a campaign counts its ideas, their posts and the orders that came with
 //! its code ([`Progress`]).
