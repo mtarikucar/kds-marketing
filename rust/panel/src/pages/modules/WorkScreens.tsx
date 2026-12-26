@@ -41,7 +41,7 @@ const TR = {
     learned: 'Öğrenilenler', empty: 'Henüz öğrenilen bir şey yok.',
     up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
-    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', reach: 'Erişim', engagements: 'Etkileşim', comments: 'Yorum', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
+    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', reach: 'Erişim', engagements: 'Etkileşim', comments: 'Yorum', watched: (s: string) => `Ortalama ${s} sn izlendi`, skipped: (n: number) => `İlk 3 saniyede %${n} geçti`, resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
     noSources: 'Bu dönemde ölçülen kaynak yok.', untraced: 'kaynağı bilinmeyen satış', leader: 'Önde',
     smallSample: 'Örnek az', reported: 'Meta\'ya bildirildi', reportWaiting: 'Meta\'ya bildirilmeyi bekliyor', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
     kinds: { ad: 'Reklam', post: 'Paylaşım', channel: 'Kanal', unknown: 'Bilinmiyor' },
@@ -65,7 +65,7 @@ const EN: typeof TR = {
     learned: 'Learned', empty: 'Nothing learned yet.',
     up: 'rose', down: 'fell', same: 'held', chance: 'Chance of being picked', measured: 'Latest measurements', noMeasured: 'No measurement yet.',
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
-    sources: 'Sources', days: 'days', spent: 'Spend', reach: 'Reach', engagements: 'Engagement', comments: 'Comments', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
+    sources: 'Sources', days: 'days', spent: 'Spend', reach: 'Reach', engagements: 'Engagement', comments: 'Comments', watched: (s: string) => `Watched ${s} s on average`, skipped: (n: number) => `${n}% left in the first 3 seconds`, resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
     noSources: 'No source measured in this period.', untraced: 'sales of unknown source', leader: 'Ahead',
     smallSample: 'Small sample', reported: 'Reported to Meta', reportWaiting: 'Waiting to be reported to Meta', goals: { revenue: 'Revenue', sales: 'Sales', leads: 'Leads', conversations: 'Conversations' },
     kinds: { ad: 'Ad', post: 'Post', channel: 'Channel', unknown: 'Unknown' },
@@ -499,7 +499,10 @@ export function ResultsScreen() {
   const counts = (r: FlowRecord) => {
     const m = (r.data.metrics ?? {}) as Record<string, unknown>;
     return [[copy.results.reach, m.reach], [copy.results.engagements, m.engagements ?? m.total_interactions], [copy.results.comments, m.comments]]
-      .filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k} ${v}`).join(' · ');
+      .filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k} ${v}`)
+      .concat(typeof m.avg_watch_ms === 'number' ? copy.results.watched((m.avg_watch_ms / 1000).toLocaleString(i18n.language, { maximumFractionDigits: 1 })) : [])
+      .concat(typeof m.skip_rate_bp === 'number' ? copy.results.skipped(Math.round(m.skip_rate_bp / 100)) : [])
+      .join(' · ');
   };
   const records = learned.data?.records ?? [];
   const tally = records.reduce((acc, r) => {

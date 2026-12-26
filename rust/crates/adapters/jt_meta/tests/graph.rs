@@ -2637,10 +2637,54 @@ async fn insights_read_post_and_account_counters() {
         .unwrap();
     assert_eq!(media.metrics["reach"], 77);
     assert_eq!(media.metrics["likes"], 5);
+    let asked = m.requests("GET", "/fb/v19.0/17900000000000001/insights");
     assert_eq!(
-        m.request("GET", "/fb/v19.0/17900000000000001/insights")
-            .param("metric"),
+        asked[0].param("metric"),
         Some("reach,likes,comments,saved,shares,total_interactions")
+    );
+}
+
+/// How a reel was watched comes with its counters; a post that is no reel, which Meta refuses
+/// those of, keeps the counters it has.
+#[tokio::test]
+async fn a_reels_watch_time_and_skip_rate_come_with_its_counters() {
+    let r = rig().await;
+    let m = &r.mock;
+    let counters = || ok(json!({ "data": [ { "name": "reach", "values": [ { "value": 77 } ] } ] }));
+    let path = |id: &str| format!("/fb/v19.0/{id}/insights");
+    m.on("GET", &path("17900000000000002"), counters());
+    m.on(
+        "GET",
+        &path("17900000000000002"),
+        ok(json!({ "data": [
+            { "name": "ig_reels_avg_watch_time", "values": [ { "value": 5321 } ] },
+            { "name": "reels_skip_rate", "values": [ { "value": 37.25 } ] },
+        ] })),
+    );
+    m.on("GET", &path("17900000000000003"), counters());
+    m.on(
+        "GET",
+        &path("17900000000000003"),
+        status(400, graph_fixture(m, "error_invalid_parameter")),
+    );
+    let read = async |id: &str| {
+        r.meta
+            .post_metrics(&page_cred(), &public("instagram", Some(IG)), id)
+            .await
+            .unwrap()
+            .metrics
+    };
+    let reel = read("17900000000000002").await;
+    assert_eq!(
+        (reel["reach"], reel["avg_watch_ms"], reel["skip_rate_bp"]),
+        (77, 5321, 3725)
+    );
+    assert_eq!(
+        read("17900000000000003")
+            .await
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec![("reach".to_owned(), 77)]
     );
 }
 
