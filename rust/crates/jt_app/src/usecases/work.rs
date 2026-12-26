@@ -443,6 +443,13 @@ pub enum WorkKind {
         count: u64,
         kinds: Vec<String>,
     },
+    /// A done order whose customer is to be asked for a video and a word, or (`answered`) has
+    /// written since ([`super::aftercare::due`]).
+    SalesThanks {
+        order_id: uuid::Uuid,
+        conversation_id: jt_inbox::ConversationId,
+        answered: bool,
+    },
 }
 
 /// Where an item of pending work sits in the module graph (`usecases::flow::graph`): the module
@@ -529,6 +536,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ReconnectConnector { .. }
         | WorkKind::InboundEvents { .. }
         | WorkKind::PhoneOffline { .. }
+        | WorkKind::SalesThanks { .. }
         | WorkKind::FlowInbox { .. } => None,
     }
 }
@@ -546,6 +554,7 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         WorkKind::OwnerlessJourneys { .. }
         | WorkKind::AssignmentStalled { .. }
         | WorkKind::ReopenQuestion { .. }
+        | WorkKind::SalesThanks { .. }
         | WorkKind::MergeSuggested { .. } => "person",
         WorkKind::ProspectsToScore { .. }
         | WorkKind::ProspectsToPromote { .. }
@@ -603,6 +612,7 @@ impl WorkKind {
             WorkKind::AdsCampaignHeld { .. } => "ads.campaign_end",
             WorkKind::StudioMaterialProduction { .. } => "studio.material_production_claim",
             WorkKind::StudioPostRequest { .. } => "studio.posts_propose",
+            WorkKind::SalesThanks { .. } => "sales.order_thanks",
             WorkKind::ReplyDue { .. } => "inbox.reply",
             WorkKind::ReopenQuestion { .. } => "inbox.events.report",
             WorkKind::MergeSuggested { .. } => "inbox.merges.apply",
@@ -1040,6 +1050,28 @@ async fn pending_as_seen(
                 kind: WorkKind::SocialFinalCheck(check),
                 priority: 2,
                 hint: PUBLISHED_CHECK_HINT.into(),
+            });
+        }
+    }
+    // Customers whose order is done, for the agent that writes to them.
+    if ctx.agent_connection_id.is_some()
+        && ctx.permissions.contains(&Permission::InboxWork)
+        && status_exemption("sales.order_thanks").allows(status)
+    {
+        for due in super::aftercare::due(repos.as_mut(), ctx.now).await? {
+            waiting.push(WorkItem {
+                kind: WorkKind::SalesThanks {
+                    order_id: due.order_id,
+                    conversation_id: due.conversation_id,
+                    answered: due.answered,
+                },
+                priority: 3,
+                hint: if due.answered {
+                    THANKS_ANSWER_HINT
+                } else {
+                    THANKS_ASK_HINT
+                }
+                .into(),
             });
         }
     }
@@ -2137,8 +2169,33 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     One strong idea may go out again as a reel, a carousel and a story, weeks apart. Special days the audience cares about, and no two alike in a row: vary the product, \
     the subject and the format. Never plan what the files or the business cannot show (five stories \
     need five different subjects), and \
-    invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";
+    invent no offer, price, date, customer or way of working: every claim is on a card. A \
+    customer's own words may be a post when jeeta_sales_orders_list (all true) shows them with \
+    thanks.may_share: quote them exactly, with the name only when they allowed it. The production opens by itself days before.";
 
+/// What the agent that writes to customers needs to ask one for a video and a word.
+const THANKS_ASK_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: the customer has had what they ordered for a few days, and the owner wants them asked. \
+    Read the order with jeeta_sales_order_get and the conversation with \
+    jeeta_inbox_messages_list. When something went wrong and is still open there, do not ask: \
+    solve that first. Else write one short, warm message in their language with \
+    jeeta_inbox_reply: thank them, ask for a short phone video or a photo of it in use and one \
+    sentence on what they think, and say plainly that with their yes the business may show these \
+    on its social media, website and ads for 12 months, and that a no is fine. Promise nothing in \
+    return and never ask for a good review. Then record it with jeeta_sales_order_thanks (state \
+    asked); nobody is asked twice. When the channel refuses the message, record state \
+    unreachable and leave the owner a task with jeeta_inbox_tasks_create.";
+/// What it needs once the customer has written back.
+const THANKS_ANSWER_HINT: &str = "The customer has written since they were asked for a video and a \
+    word about their order. Read it with jeeta_inbox_messages_list. When it answers that, record \
+    it with jeeta_sales_order_thanks: state given with their words in review as they wrote them, \
+    stars only when they gave a number, may_share true only when they said yes to being shown, \
+    with that answer word for word in said; state refused when they said no. Files they sent: \
+    only with that yes, take each with jeeta_inbox_message_media, store it with \
+    jeeta_studio_file_upload, add it with jeeta_studio_material_add (origin real, every person \
+    seen in depicts; a person of the business still decides on a file showing people or \
+    children) and name them in material_ids: the permission is kept with each. Thank them in \
+    the conversation. When the message is about something else, answer that and leave this.";
 /// What the agent that plans posts needs to give a finished version its time.
 const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: look at this scheduled post once more before it goes out, as a stranger who meets it in \

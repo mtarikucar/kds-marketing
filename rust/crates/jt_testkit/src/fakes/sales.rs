@@ -17,6 +17,8 @@ use super::tenant::MemTenant;
 #[derive(Clone, Debug, Default)]
 pub struct MemSales {
     pub stages: Vec<(WorkspaceId, Vec<StageRow>)>,
+    /// The workspaces that ask their customers.
+    pub asking: Vec<WorkspaceId>,
     pub orders: Vec<OrderRow>,
     pub approvals: Vec<ApprovalRow>,
 }
@@ -55,6 +57,24 @@ impl SalesRepo for MemTenant {
             t.tx.write(move |s: &mut MemState| {
                 s.sales.stages.retain(|(w, _)| *w != ws);
                 s.sales.stages.push((ws, stages.clone()));
+            });
+            Ok(())
+        })
+    }
+    async fn asks_customers(&mut self) -> Result<bool, AppError> {
+        Ok(self.state().sales.asking.contains(&self.ws))
+    }
+    async fn set_asks_customers(&mut self, on: bool, _: OffsetDateTime) -> Result<(), AppError> {
+        self.call(|t| {
+            let ws = t.ws;
+            if !t.state().sales.stages.iter().any(|(w, _)| *w == ws) {
+                return Err(AppError::not_found("no stages after the sale yet"));
+            }
+            t.tx.write(move |s: &mut MemState| {
+                s.sales.asking.retain(|w| *w != ws);
+                if on {
+                    s.sales.asking.push(ws);
+                }
             });
             Ok(())
         })

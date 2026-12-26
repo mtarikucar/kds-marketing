@@ -59,6 +59,7 @@ pub async fn stages_orders_and_approvals(uow: Arc<dyn UnitOfWork>) {
         updated_at: FIXED_NOW,
         closed_at: None,
         cancelled: false,
+        thanks: None,
     };
     assert!(r.sales().insert_order(&order).await.unwrap());
     let twin = OrderRow {

@@ -115,6 +115,39 @@ pub async fn material_rights(
     Ok(m)
 }
 
+/// Keeps the permission a customer gave with the file they sent; one a person recorded stays.
+pub(crate) async fn keep_given_rights(
+    r: &mut dyn crate::ports::TenantRepos,
+    ctx: &Ctx,
+    id: MaterialId,
+    rights: UsageRights,
+) -> Result<(), AppError> {
+    let held = items::load(r, id).await?;
+    if held
+        .rights
+        .as_ref()
+        .is_some_and(|x| matches!(x.by, jt_ledger::Actor::Human { .. }))
+    {
+        return Ok(());
+    }
+    let revision = held.revision;
+    let mut m = items::next(items::live(r, id, revision).await?)?;
+    m.rights = Some(rights);
+    m.validate().map_err(invalid)?;
+    r.studio_materials()
+        .update_material(m.clone(), revision)
+        .await?;
+    items::append(
+        r,
+        ctx,
+        "studio.material.rights_set",
+        &m,
+        json!({"rights": true, "document": false,
+            "until": m.rights.as_ref().and_then(|x| x.until).map(|d| d.to_string())}),
+    )
+    .await
+}
+
 /// Tells the people who run the workspace of permissions that end within
 /// [`jt_studio::RIGHTS_WARNING_DAYS`], once per end: `true` when an email went out.
 pub(crate) async fn mail_ending(

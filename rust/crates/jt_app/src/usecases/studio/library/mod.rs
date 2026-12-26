@@ -31,8 +31,8 @@ pub(crate) use kvkk::erase_person;
 pub use olays::*;
 pub(crate) use productions::request_production_in;
 pub use productions::*;
-pub(crate) use rights::mail_ending;
 pub use rights::{MaterialRightsInput, material_rights};
+pub(crate) use rights::{keep_given_rights, mail_ending};
 pub use shoots::*;
 
 use super::chain::active;

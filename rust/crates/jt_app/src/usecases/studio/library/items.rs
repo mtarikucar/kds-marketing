@@ -342,7 +342,7 @@ pub(super) async fn append(
 }
 
 /// The material of `id`, `NOT_FOUND` when there is none.
-async fn load(r: &mut dyn TenantRepos, id: MaterialId) -> Result<Material, AppError> {
+pub(super) async fn load(r: &mut dyn TenantRepos, id: MaterialId) -> Result<Material, AppError> {
     r.studio_materials()
         .get_material(id)
         .await?

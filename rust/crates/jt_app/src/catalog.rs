@@ -765,6 +765,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("sales.order_move", Exempt, "jeeta_sales_order_move", ("POST", "/api/sales/orders/{order_id}/move"), Write),
     twin("sales.order_pay", Exempt, "jeeta_sales_order_pay", ("POST", "/api/sales/orders/{order_id}/payments"), Write),
     twin("sales.order_cancel", Exempt, "jeeta_sales_order_cancel", ("POST", "/api/sales/orders/{order_id}/cancel"), Write),
+    twin("sales.order_thanks", Exempt, "jeeta_sales_order_thanks", ("PUT", "/api/sales/orders/{order_id}/thanks"), Write),
     twin("approvals.ask", Exempt, "jeeta_approvals_ask", ("POST", "/api/approvals"), Write),
     twin("approvals.answer", Exempt, "jeeta_approvals_answer", ("POST", "/api/approvals/{approval_id}/answer"), Write),
     twin("approvals.list", Exempt, "jeeta_approvals_list", ("GET", "/api/approvals"), Read),

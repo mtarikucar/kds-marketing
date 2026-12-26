@@ -6,6 +6,7 @@
 //! the others read the `Clock`.
 
 pub mod ads;
+pub mod aftercare;
 pub mod agents;
 pub mod api_keys;
 pub mod auth;

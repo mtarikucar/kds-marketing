@@ -2588,6 +2588,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "sales.order_cancel",
             sales::order_cancel,
         ),
+        api_route(
+            "PUT",
+            "/sales/orders/{order_id}/thanks",
+            "sales.order_thanks",
+            sales::order_thanks,
+        ),
         api_route("POST", "/approvals", "approvals.ask", sales::approval_ask),
         api_route(
             "POST",
