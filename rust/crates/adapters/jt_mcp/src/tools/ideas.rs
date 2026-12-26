@@ -3,7 +3,9 @@
 //! results).
 
 use jt_app::ctx::Ctx;
+use jt_app::ports::board::BoardKind;
 use jt_app::usecases::Deps;
+use jt_app::usecases::board;
 use jt_app::usecases::ideas;
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
@@ -49,14 +51,18 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           carousel, reel, tiktok_video), channel (instagram, tiktok, ...), \
                           goal_metric (what would show it worked), hook (the opening words or \
                           seconds, apart from the angle; score it with jeeta_ideas_hook_score), \
-                          hook_pattern (the kind of opening, in your own words), sources (ids of the records \
-                          it came from: a trend, a learning, a customer's question), day (the \
+                          hook_pattern (the kind of opening, in your own words), hook_options \
+                          (the other openings you weighed: at least one more than hook, except \
+                          for a story), basis (what it rests on: a number measured here, a \
+                          question customers asked, a trend) or sources (ids of the records \
+                          it came from), campaign_id and series_id (the campaign or the series \
+                          of jeeta_ideas_board it belongs to), day (the \
                           day it goes out, YYYY-MM-DD in Istanbul), shoot (what the owner has to \
                           shoot or upload for it, up to 500, in the owner's language), \
                           purpose (introduce, interest or sell: what the post is for), theme \
                           (the theme of its month, the same words for every idea of that month), \
                           material_ids (what it is made from): see jeeta_ideas_plan. It starts \
-                          as new. Refused with idea_repeats (naming idea_id) when the same idea \
+                          as new. Refused with basis_missing and hook_options_missing as said; with idea_repeats (naming idea_id) when the same idea \
                           (same topic, same title's words) was written in the last 30 days and \
                           not rejected; and, for its files, as jeeta_ideas_plan says. [risk: WRITE]",
             permissions: READ,
@@ -70,7 +76,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           shoot (what the owner has to shoot or upload for it: subject, angle, \
                           how many, in the owner's language, up to 500; null: nothing), \
                           purpose (introduce, interest or sell) and theme (the theme of its \
-                          month), material_ids (the materials it is made from, all of them, up to 20). \
+                          month), campaign_id and series_id (of jeeta_ideas_board), \
+                          material_ids (the materials it is made from, all of them, up to 20). \
                           A field left out stays as it is. The plan is what the owner sees in \
                           the calendar's month: write it weeks ahead, with varied formats and a \
                           steady rhythm. An idea with shoot and no material is in the owner's \
@@ -123,7 +130,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           what worked here. When the workspace set a lowest score, \
                           jeeta_ideas_start and a production opened from the idea are refused \
                           with hook_score_missing or hook_score_below_minimum (min_score, score) \
-                          until the hook is scored that high. [risk: WRITE]",
+                          until the hook is scored that high. While another agent works here, \
+                          the hook of your own idea is refused with own_hook: that agent scores \
+                          it. [risk: WRITE]",
             permissions: READ,
             schema: hook_score_schema,
             run: hook_score,
@@ -151,6 +160,51 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::ContentManage],
             schema: hook_rule_schema,
             run: hook_rule_set,
+        },
+        ToolDef {
+            use_case: "ideas.board",
+            description: "What the ideas are planned from, newest first: kind rival (the \
+                          competitors watched), trend, campaign, series, tag_set (hashtags of a \
+                          subject), search_word (what people type to find such a business), \
+                          example (posts worth learning from), proof (reviews, photos and \
+                          numbers with their permission), writing (how the business writes, one \
+                          record) or profile (one per social account). Each record has id, \
+                          title, state (waiting for a person's yes, active, closed), data and, \
+                          when closed, reason. A campaign or a series has progress: ideas, \
+                          missing (before, during, after), posts, published, measured, and \
+                          orders and sold of its code. A profile has due (the parts to change or \
+                          to look at) and findings. With kind, form gives the fields to write \
+                          and what each asks. needs names what is missing. closed true shows the \
+                          closed ones too: read why they were turned down. [risk: READ]",
+            permissions: READ,
+            schema: board_schema,
+            run: board_list,
+        },
+        ToolDef {
+            use_case: "ideas.board_put",
+            description: "Write a record of jeeta_ideas_board (kind, title, data) or change one \
+                          (id, data; a field left out stays, null takes it out; a profile's \
+                          parts are changed one by one). Read the kind's form first. A \
+                          competitor and the writing rules are worked with while they wait for a \
+                          person's yes; a campaign with a discount, a code or a budget is not: \
+                          no post tells of its offer before. Refused: already_there (record_id, \
+                          state and why it was closed), closed, person_wrote (a person wrote it \
+                          or agreed to it: leave it), and VALIDATION naming the field. Never \
+                          copy a person's name or words into it unless they allowed it. [risk: \
+                          WRITE]",
+            permissions: READ,
+            schema: board_put_schema,
+            run: board_put,
+        },
+        ToolDef {
+            use_case: "ideas.board_decide",
+            description: "Close a record of jeeta_ideas_board (id, state closed, reason) that is \
+                          over or no longer true. Only a person agrees to one or brings it back \
+                          (state active): person_decides otherwise; what a person wrote only a \
+                          person closes (person_wrote). [risk: WRITE]",
+            permissions: READ,
+            schema: board_decide_schema,
+            run: board_decide,
         },
     ]
 }
@@ -206,6 +260,14 @@ fn propose_schema() -> Schema {
             "purpose": purpose(),
             "theme": { "type": "string", "maxLength": 300 },
             "material_ids": { "type": "array", "items": uuid("A material."), "maxItems": 20 },
+            "campaign_id": uuid("The campaign it belongs to."),
+            "series_id": uuid("The series it is a part of."),
+            "hook_options": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 300 },
+                "maxItems": 10,
+            },
+            "basis": { "type": "string", "maxLength": 300 },
         },
         "required": ["title"],
         "additionalProperties": false,
@@ -222,6 +284,8 @@ fn plan_schema() -> Schema {
             "purpose": purpose(),
             "theme": { "type": "string", "maxLength": 300 },
             "material_ids": { "type": "array", "items": uuid("A material."), "maxItems": 20 },
+            "campaign_id": uuid("The campaign it belongs to."),
+            "series_id": uuid("The series it is a part of."),
         },
         "required": ["idea_id"],
         "additionalProperties": false,
@@ -295,6 +359,62 @@ fn hook_rule_schema() -> Schema {
         "required": ["min_score"],
         "additionalProperties": false,
     })
+}
+
+fn board_kind() -> Value {
+    json!({ "type": "string", "enum": BoardKind::ALL.map(BoardKind::key) })
+}
+
+fn board_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "kind": board_kind(),
+            "closed": { "type": "boolean" },
+        },
+        "additionalProperties": false,
+    })
+}
+
+fn board_put_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "id": uuid("The record to change; left out, a new one."),
+            "kind": board_kind(),
+            "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+            "data": {
+                "type": "object",
+                "description": "Its fields, as the kind's form in jeeta_ideas_board names them.",
+            },
+        },
+        "additionalProperties": false,
+    })
+}
+
+fn board_decide_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "id": uuid("The record."),
+            "state": { "type": "string", "enum": ["active", "closed"] },
+            "reason": { "type": "string", "maxLength": 300 },
+        },
+        "required": ["id", "state"],
+        "additionalProperties": false,
+    })
+}
+
+fn board_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&board::board(d, c, args(v)?).await?) })
+}
+
+fn board_put<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&board::put(d, c, args(v)?).await?) })
+}
+
+fn board_decide<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&board::decide(d, c, args(v)?).await?) })
 }
 
 fn hook_score<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

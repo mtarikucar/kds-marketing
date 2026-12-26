@@ -926,6 +926,7 @@
     },
     "pending": {
       "ads_campaign_proposal": "An ad campaign proposal awaits your approval.",
+      "ideas_offer": "A campaign with a discount or a budget awaits your approval.",
       "ads_campaign_held": "An ad campaign needs your help.",
       "title": "Pending work",
       "empty": "Nothing is pending.",
@@ -6738,6 +6739,7 @@
       "product": "Product",
       "amount": "Amount (₺)",
       "paid": "Deposit taken (₺)",
+      "code": "Discount code",
       "save": "Open order"
     },
     "summary_one": "{{count}} order",

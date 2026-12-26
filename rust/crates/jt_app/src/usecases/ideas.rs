@@ -45,6 +45,7 @@ use super::{Deps, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
+use crate::ports::board::BoardKind;
 use crate::ports::production_projects::ProductionProject;
 
 /// The most ideas a list answers.
@@ -147,7 +148,7 @@ fn rfc(at: OffsetDateTime) -> String {
 }
 
 /// The traces of `ideas`: one read of the posts page and of the measurements for all of them.
-async fn traces(
+pub(crate) async fn traces(
     d: &Deps,
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
@@ -355,6 +356,18 @@ pub struct ProposeInput {
     /// The materials it is made from.
     #[serde(default)]
     pub material_ids: Vec<MaterialId>,
+    /// The campaign it belongs to.
+    #[serde(default)]
+    pub campaign_id: Option<Uuid>,
+    /// The series it is a part of.
+    #[serde(default)]
+    pub series_id: Option<Uuid>,
+    /// The other openings weighed against the hook.
+    #[serde(default)]
+    pub hook_options: Vec<String>,
+    /// What it rests on: a number measured, a question customers asked, a trend seen.
+    #[serde(default)]
+    pub basis: Option<String>,
 }
 
 /// How far ahead a day may be planned.
@@ -760,6 +773,12 @@ pub struct PlanFields {
     /// The materials it is made from, all of them.
     #[serde(default)]
     pub material_ids: Option<Vec<MaterialId>>,
+    /// The campaign it belongs to.
+    #[serde(default)]
+    pub campaign_id: Option<Uuid>,
+    /// The series it is a part of.
+    #[serde(default)]
+    pub series_id: Option<Uuid>,
 }
 
 /// [`PlanFields`] with the idea it plans.
@@ -777,6 +796,12 @@ pub struct PlanInput {
     pub theme: Option<String>,
     #[serde(default)]
     pub material_ids: Option<Vec<MaterialId>>,
+    /// The campaign it belongs to.
+    #[serde(default)]
+    pub campaign_id: Option<Uuid>,
+    /// The series it is a part of.
+    #[serde(default)]
+    pub series_id: Option<Uuid>,
 }
 
 impl PlanFields {
@@ -788,6 +813,8 @@ impl PlanFields {
             purpose: self.purpose,
             theme: self.theme,
             material_ids: self.material_ids,
+            campaign_id: self.campaign_id,
+            series_id: self.series_id,
         }
     }
 }
@@ -820,6 +847,9 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
     let asked = idea.awaits_shoot() && idea.day == day;
     idea.purpose = i.purpose.or(idea.purpose);
     idea.theme = clean(i.theme).or(idea.theme);
+    belongs_ok(r.as_mut(), i.campaign_id, i.series_id).await?;
+    idea.campaign_id = i.campaign_id.or(idea.campaign_id);
+    idea.series_id = i.series_id.or(idea.series_id);
     idea.plan(day, shoot, materials, ctx.now).map_err(refused)?;
     if !asked {
         room_to_shoot(r.as_mut(), ctx, &idea).await?;
@@ -884,6 +914,48 @@ pub(crate) async fn moved_with_its_post(
     Ok(())
 }
 
+/// The campaign and the series an idea names are on the board and open.
+async fn belongs_ok(
+    r: &mut dyn TenantRepos,
+    campaign: Option<Uuid>,
+    series: Option<Uuid>,
+) -> Result<(), AppError> {
+    use super::board::named;
+    named(r, "campaign_id", BoardKind::Campaign, campaign).await?;
+    named(r, "series_id", BoardKind::Series, series).await
+}
+
+/// An agent's idea rests on something it can name, and its opening was chosen among at least two:
+/// `VALIDATION` `basis_missing` or `hook_options_missing`. A story opens with its picture, and a
+/// person writes what they like.
+fn thought_through(idea: &Idea) -> Result<(), AppError> {
+    if !matches!(idea.created_by, IdeaAuthor::Agent { .. }) {
+        return Ok(());
+    }
+    if idea.basis.is_none() && idea.sources.is_empty() {
+        return Err(AppError::validation(
+            "say in basis what the idea rests on: a number that was measured here, a question \
+             customers asked, a trend you saw; or name its records in sources",
+            json!({"field": "basis", "reason": "basis_missing"}),
+        ));
+    }
+    let openings: std::collections::BTreeSet<String> = idea
+        .hook
+        .iter()
+        .map(|h| &h.text)
+        .chain(&idea.hook_options)
+        .map(|h| jt_studio::fold(h))
+        .collect();
+    if idea.format != Some(PostFormat::Story) && openings.len() < 2 {
+        return Err(AppError::validation(
+            "write at least two different openings: the best one in hook, the others in \
+             hook_options",
+            json!({"field": "hook_options", "reason": "hook_options_missing"}),
+        ));
+    }
+    Ok(())
+}
+
 fn clean(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
@@ -913,6 +985,14 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
         purpose: i.purpose,
         theme: clean(i.theme),
         material_ids: i.material_ids,
+        campaign_id: i.campaign_id,
+        series_id: i.series_id,
+        hook_options: i
+            .hook_options
+            .into_iter()
+            .filter_map(|h| clean(Some(h)))
+            .collect(),
+        basis: clean(i.basis),
         status: IdeaStatus::New,
         reason: None,
         area_id: None,
@@ -922,7 +1002,9 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
         updated_at: ctx.now,
     };
     idea.validate().map_err(refused)?;
+    thought_through(&idea)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    belongs_ok(r.as_mut(), idea.campaign_id, idea.series_id).await?;
     topic_ok(r.as_mut(), idea.hypothesis_id).await?;
     idea.material_ids = named_materials(r.as_mut(), std::mem::take(&mut idea.material_ids)).await?;
     fresh_for(
@@ -1246,6 +1328,10 @@ pub(crate) async fn for_new_area(
                 shoot: None,
                 purpose: None,
                 theme: None,
+                campaign_id: None,
+                series_id: None,
+                hook_options: Vec::new(),
+                basis: None,
                 material_ids: Vec::new(),
                 status: IdeaStatus::New,
                 reason: None,
@@ -1331,7 +1417,36 @@ pub struct HookScoreInput {
     pub note: Option<String>,
 }
 
-/// Writes an idea's hook and its score. New words drop the score the old ones had.
+/// The ideas planned ahead whose hook nobody scored, the soonest first: what [`hook_score`] is
+/// asked of an agent other than its writer for. None while a single agent works.
+pub(crate) async fn unscored(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Vec<IdeaId>, AppError> {
+    if !super::results::reviews::others_work(r, ctx).await? {
+        return Ok(Vec::new());
+    }
+    let today = istanbul_day(ctx.now);
+    let mut out: Vec<(Date, IdeaId)> = r
+        .ideas()
+        .list_ideas()
+        .await?
+        .into_iter()
+        .filter(|i| {
+            i.is_open()
+                && i.hook.as_ref().is_some_and(|h| h.score.is_none())
+                && !wrote(&i.created_by, ctx)
+        })
+        .filter_map(|i| i.day.filter(|d| *d >= today).map(|d| (d, i.id)))
+        .collect();
+    out.sort();
+    Ok(out.into_iter().map(|(_, id)| id).collect())
+}
+
+/// Whether the caller's agent connection wrote it.
+fn wrote(by: &IdeaAuthor, ctx: &Ctx) -> bool {
+    matches!(by, IdeaAuthor::Agent { connection_id, .. } if Some(*connection_id) == ctx.agent_connection_id)
+}
+
+/// Writes an idea's hook and its score. New words drop the score the old ones had. An agent does
+/// not judge the hook of its own idea while another agent works here (`own_hook`).
 pub async fn hook_score(d: &Deps, ctx: &Ctx, i: HookScoreInput) -> Result<IdeaOut, AppError> {
     ctx.require_any(READ)?;
     if i.total.is_none() && (!i.criteria.is_empty() || i.note.is_some()) {
@@ -1343,6 +1458,15 @@ pub async fn hook_score(d: &Deps, ctx: &Ctx, i: HookScoreInput) -> Result<IdeaOu
         .get_idea(i.idea_id)
         .await?
         .ok_or_else(|| AppError::not_found("no such idea"))?;
+    if i.total.is_some()
+        && wrote(&idea.created_by, ctx)
+        && super::results::reviews::others_work(r.as_mut(), ctx).await?
+    {
+        return Err(AppError::conflict_with(
+            "the idea is yours: another agent scores its hook",
+            json!({"reason": "own_hook"}),
+        ));
+    }
     let score = i.total.map(|total| HookScore {
         total,
         criteria: i
@@ -1427,7 +1551,7 @@ pub struct HooksInput {
 }
 
 /// The latest measurement of each post of a trace, summed per number.
-fn measured_of(t: &Trace) -> BTreeMap<String, i64> {
+pub(crate) fn measured_of(t: &Trace) -> BTreeMap<String, i64> {
     let mut latest: BTreeMap<&str, &ResultTrace> = BTreeMap::new();
     for res in &t.results {
         match latest.get(res.row_id.as_str()) {

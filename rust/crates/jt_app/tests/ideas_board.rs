@@ -1,0 +1,405 @@
+//! What the ideas are planned from (`usecases::board`): who writes and who agrees, what is asked
+//! for while it is missing, what came of a campaign, and the reviews that stand on it.
+#[path = "support/studio.rs"]
+mod support;
+
+use jt_app::ctx::Ctx;
+use jt_app::error::AppError;
+use jt_app::ports::UnitOfWork;
+use jt_app::ports::board::{BoardRecord, BoardState};
+use jt_app::usecases::results::reviews;
+use jt_app::usecases::work::{self, WorkKind};
+use jt_app::usecases::{board, ideas, sales};
+use jt_ledger::Actor;
+use jt_tenancy::AgentConnectionId;
+use serde_json::{Value, json};
+use support::{World, seat_owner};
+
+fn input<T: serde::de::DeserializeOwned>(v: Value) -> T {
+    serde_json::from_value(v).unwrap()
+}
+fn reason(e: &AppError) -> &str {
+    e.details["reason"].as_str().unwrap_or_default()
+}
+
+async fn world() -> (World, Ctx) {
+    let w = support::world().await;
+    jt_testkit::studio_contract::install_all_modules(&w.uow, w.f.ws).await;
+    seat_owner(&w);
+    let Actor::Human { user_id } = w.ctx.actor else {
+        panic!("the owner in person")
+    };
+    let connection_id = AgentConnectionId::new_v7();
+    let agent = Ctx {
+        actor: Actor::Agent {
+            user_id,
+            connection_id,
+        },
+        agent_connection_id: Some(connection_id),
+        ..w.ctx.clone()
+    };
+    (w, agent)
+}
+
+async fn put(w: &World, ctx: &Ctx, v: Value) -> Result<BoardRecord, AppError> {
+    board::put(&w.d, ctx, input(v)).await
+}
+
+async fn decide(w: &World, ctx: &Ctx, v: Value) -> Result<BoardRecord, AppError> {
+    board::decide(&w.d, ctx, input(v)).await
+}
+
+fn day(w: &World, days: i64) -> String {
+    (jt_studio::istanbul_day(w.ctx.now) + time::Duration::days(days)).to_string()
+}
+
+#[tokio::test]
+async fn an_agent_proposes_a_competitor_and_a_person_agrees_or_turns_it_down() {
+    let (w, agent) = world().await;
+    let rival = |title: &str| {
+        json!({"kind": "rival", "title": title,
+            "data": {"accounts": ["https://example.com/a"], "why": "Aynı ürünü satıyor"}})
+    };
+    let first = put(&w, &agent, rival("Minik Heykel")).await.unwrap();
+    assert_eq!(first.state, BoardState::Waiting);
+    let e = put(&w, &agent, rival("minik  heykel")).await.unwrap_err();
+    assert_eq!(reason(&e), "already_there");
+    assert_eq!(e.details["record_id"], json!(first.id));
+    let e = decide(&w, &agent, json!({"id": first.id, "state": "active"}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "person_decides");
+    let agreed = decide(&w, &w.ctx, json!({"id": first.id, "state": "active"}))
+        .await
+        .unwrap();
+    assert_eq!(agreed.state, BoardState::Active);
+    // What a person agreed to, an agent neither changes nor closes.
+    let e = put(&w, &agent, json!({"id": first.id, "data": {"why": "x"}}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+    let e = decide(
+        &w,
+        &agent,
+        json!({"id": first.id, "state": "closed", "reason": "x"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+    // One turned down is not offered again, and its writer reads why.
+    let second = put(&w, &agent, rival("Başka Atölye")).await.unwrap();
+    decide(
+        &w,
+        &w.ctx,
+        json!({"id": second.id, "state": "closed", "reason": "Rakibimiz değil"}),
+    )
+    .await
+    .unwrap();
+    let e = put(&w, &agent, rival("Başka Atölye")).await.unwrap_err();
+    assert_eq!(e.details["why"], "Rakibimiz değil");
+    let seen = board::board(&w.d, &agent, input(json!({"kind": "rival"})))
+        .await
+        .unwrap();
+    assert_eq!(seen.records.len(), 1);
+    assert!(seen.form.iter().any(|f| f.key == "accounts" && f.required));
+}
+
+#[tokio::test]
+async fn an_offer_waits_for_a_person_and_its_orders_are_counted() {
+    let (w, agent) = world().await;
+    let c = put(
+        &w,
+        &agent,
+        json!({"kind": "campaign", "title": "Sevgililer Günü", "data": {
+            "type": "sale_day", "goal": "20 sipariş", "message": "14 Şubat'a yetişir",
+            "from": day(&w, 5), "to": day(&w, 12), "measure": "sipariş",
+            "discount": 10, "code": "KALP10"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(c.state, BoardState::Waiting);
+    // The owner sees it among their work; the agent does not.
+    let offers = |p: &work::PendingOut| {
+        p.items
+            .iter()
+            .filter(|i| matches!(i.kind, WorkKind::IdeasOffer { .. }))
+            .count()
+    };
+    assert_eq!(offers(&work::pending(&w.d, &w.ctx).await.unwrap()), 1);
+    assert_eq!(offers(&work::pending(&w.d, &agent).await.unwrap()), 0);
+    decide(&w, &w.ctx, json!({"id": c.id, "state": "active"}))
+        .await
+        .unwrap();
+    assert_eq!(offers(&work::pending(&w.d, &w.ctx).await.unwrap()), 0);
+
+    // Its days are near and no idea is planned for them.
+    let ideas_of = |title: &str| {
+        json!({"title": title, "angle": "x", "basis": "Müşteriler soruyor",
+            "hook": "Hediyen hazır mı?", "hook_options": ["Son hafta"],
+            "campaign_id": c.id, "day": day(&w, 6)})
+    };
+    let needs = board::board(&w.d, &agent, input(json!({})))
+        .await
+        .unwrap()
+        .needs;
+    assert_eq!(needs.campaigns[0].missing, ["during"]);
+    ideas::propose(&w.d, &agent, input(ideas_of("Son sipariş günü")))
+        .await
+        .unwrap();
+    let seen = board::board(&w.d, &agent, input(json!({"kind": "campaign"})))
+        .await
+        .unwrap();
+    assert!(seen.needs.campaigns.is_empty());
+    let p = seen.records[0].progress.clone().unwrap();
+    assert_eq!((p.ideas, p.orders), (1, 0));
+
+    // An order with the code, however it is typed.
+    sales::stages_set(
+        &w.d,
+        &w.ctx,
+        input(
+            json!({"stages": [{"key": "making", "label": "Yapımda"}, {"key": "handed", "label": "Teslim"}]}),
+        ),
+    )
+    .await
+    .unwrap();
+    for (key, code) in [("a", "kalp10"), ("b", "BASKA")] {
+        sales::order_open(
+            &w.d,
+            &w.ctx,
+            input(
+                json!({"customer": {"name": "Deneme", "email": format!("{key}@example.com")},
+                "product": "Figür", "amount_minor": 300_000, "request_key": key, "code": code}),
+            ),
+        )
+        .await
+        .unwrap();
+    }
+    let p = board::board(&w.d, &agent, input(json!({"kind": "campaign"})))
+        .await
+        .unwrap()
+        .records[0]
+        .progress
+        .clone()
+        .unwrap();
+    assert_eq!(p.orders, 1);
+    assert_eq!(p.sold["TRY"], 300_000);
+
+    // The offer stays as the person agreed to it; what it brought is the agent's to write.
+    let e = put(
+        &w,
+        &agent,
+        json!({"id": c.id, "data": {"discount": 30, "result": "1 sipariş"}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+    let done = put(
+        &w,
+        &agent,
+        json!({"id": c.id, "data": {"result": "1 sipariş"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.state, BoardState::Active);
+    let e = put(&w, &agent, json!({"id": c.id, "data": {"discount": 30}}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "person_wrote");
+}
+
+#[tokio::test]
+async fn an_agents_idea_says_what_it_rests_on_and_weighs_two_openings() {
+    let (w, agent) = world().await;
+    let mut idea = json!({"title": "Tezgâhtan", "format": "reel", "hook": "Bu kilden ne çıkar?"});
+    let e = ideas::propose(&w.d, &agent, input(idea.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "basis_missing");
+    idea["basis"] = json!("Yapım videoları iki kat izlendi");
+    idea["hook_options"] = json!(["bu kilden ne çıkar"]);
+    let e = ideas::propose(&w.d, &agent, input(idea.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "hook_options_missing");
+    idea["hook_options"] = json!(["Üç saat, on saniye"]);
+    let written = ideas::propose(&w.d, &agent, input(idea.clone()))
+        .await
+        .unwrap();
+    assert_eq!(written.idea.hook_options, ["Üç saat, on saniye"]);
+    // A person writes what they like, and a campaign that is not there is not named.
+    ideas::propose(&w.d, &w.ctx, input(json!({"title": "Aklıma geldi"})))
+        .await
+        .unwrap();
+    idea["title"] = json!("Başka");
+    idea["campaign_id"] = json!(uuid::Uuid::now_v7());
+    let e = ideas::propose(&w.d, &agent, input(idea)).await.unwrap_err();
+    assert_eq!(e.details["field"], "campaign_id");
+}
+
+#[tokio::test]
+async fn what_is_missing_is_offered_until_it_is_written() {
+    let (w, agent) = world().await;
+    let needs = |p: work::PendingOut| {
+        p.items.into_iter().find_map(|i| match i.kind {
+            WorkKind::IdeasBoard(n) => Some(n),
+            _ => None,
+        })
+    };
+    let first = needs(work::pending(&w.d, &agent).await.unwrap()).expect("offered");
+    assert!(first.writing && first.campaign);
+    assert_eq!((first.rivals, first.series), (5, 2));
+    let account = first.profiles[0];
+    put(
+        &w,
+        &agent,
+        json!({"kind": "writing", "data": {"avoid": ["ucuz"]}}),
+    )
+    .await
+    .unwrap();
+    let e = put(
+        &w,
+        &agent,
+        json!({"kind": "profile", "data": {
+        "capability_id": account, "parts": {"bio": {"want": "x".repeat(151)}}}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["field"], "data.parts.bio.want");
+    let profile = put(
+        &w,
+        &agent,
+        json!({"kind": "profile", "data": {
+        "capability_id": account,
+        "parts": {"name": {"now": "Atölye", "want": "Atölye | kişiye özel figür"}}}}),
+    )
+    .await
+    .unwrap();
+    assert!(!profile.title.is_empty(), "named as its account");
+    let left = needs(work::pending(&w.d, &agent).await.unwrap()).expect("still offered");
+    assert!(!left.writing);
+    assert!(!left.profiles.contains(&account));
+    let trend = put(
+        &w,
+        &agent,
+        json!({"kind": "trend", "title": "Hızlı yapım",
+        "data": {"what": "On saniyede yapım", "where": "https://example.com/v"}}),
+    )
+    .await
+    .unwrap();
+    let left = needs(work::pending(&w.d, &agent).await.unwrap()).unwrap();
+    assert_eq!(left.trends[0].record_id, trend.id);
+    put(
+        &w,
+        &agent,
+        json!({"id": trend.id,
+        "data": {"decision": "skip", "because": "Bize uymuyor"}}),
+    )
+    .await
+    .unwrap();
+    let left = needs(work::pending(&w.d, &agent).await.unwrap()).unwrap();
+    assert!(left.trends.is_empty());
+
+    // Every agent reads the writing rules with the knowledge base.
+    let kb = jt_app::usecases::knowledge::read::knowledge_get(&w.d, &agent)
+        .await
+        .unwrap();
+    assert_eq!(kb.writing.unwrap().rules["avoid"], json!(["ucuz"]));
+}
+
+#[tokio::test]
+async fn the_review_of_competitors_has_a_row_for_each() {
+    let (w, agent) = world().await;
+    w.publish_evidence().await;
+    let later = Ctx {
+        now: w.ctx.now + time::Duration::days(2),
+        ..agent.clone()
+    };
+    let rival = put(
+        &w,
+        &agent,
+        json!({"kind": "rival", "title": "Minik Heykel",
+        "data": {"accounts": ["https://example.com/a"], "why": "Aynı ürün"}}),
+    )
+    .await
+    .unwrap();
+    let open = reviews::review_open(&w.d, &later, input(json!({"review": "rivals"})))
+        .await
+        .unwrap();
+    assert_eq!(open.facts["rival"][0]["title"], "Minik Heykel");
+    let write = |rows: Value| {
+        reviews::review_write(
+            &w.d,
+            &later,
+            input(json!({"review": "rivals", "words": {"rivals": rows}})),
+        )
+    };
+    let e = write(json!([])).await.unwrap_err();
+    assert_eq!(reason(&e), "rival_missing");
+    let row = |id: uuid::Uuid| {
+        json!([{"text": "Reels'e geçmiş", "record_id": id, "rhythm": "4 Reels",
+            "best": "https://example.com/p", "ads": "reklam yok"}])
+    };
+    let e = write(row(uuid::Uuid::now_v7())).await.unwrap_err();
+    assert_eq!(reason(&e), "unknown_record");
+    write(row(rival.id)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_text_keeps_the_writing_rules() {
+    let (w, agent) = world().await;
+    put(
+        &w,
+        &agent,
+        json!({"kind": "writing", "data": {"avoid": ["ucuz"], "emoji_most": 1}}),
+    )
+    .await
+    .unwrap();
+    put(
+        &w,
+        &agent,
+        json!({"kind": "search_word", "title": "kişiye özel figür",
+        "data": {"seen": "Arama önerisi"}}),
+    )
+    .await
+    .unwrap();
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    let kinds = ["instagram", "tiktok"];
+    for (texts, refused) in [
+        (vec!["Kişiye özel figürün hazır 🎁"], None),
+        (
+            vec!["Kişiye özel figürün hazır 🎁🎉"],
+            Some("too_many_emoji"),
+        ),
+        (vec!["Yeni ürünümüz hazır"], Some("search_word_missing")),
+        (
+            vec!["Kişiye özel figür. DM'den yaz, linke tıkla."],
+            Some("several_calls"),
+        ),
+        (
+            vec!["Kişiye özel figür burada", "Kişiye özel figür burada!"],
+            Some("same_text"),
+        ),
+    ] {
+        let copy: Vec<_> = texts
+            .iter()
+            .zip(kinds)
+            .map(|(text, kind)| board::Copy {
+                format: jt_studio::PostFormat::Reel,
+                channel: Some(kind),
+                text,
+            })
+            .collect();
+        let got = board::copy_ok(r.as_mut(), &copy).await;
+        assert_eq!(got.as_ref().err().map(reason), refused, "{texts:?}");
+    }
+    let e = jt_app::usecases::content::delivery::claims_backed(
+        r.as_mut(),
+        w.ctx.now,
+        "",
+        &[("Kişiye özel figür, hem de ucuz", &[])],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["matched"], "ucuz");
+}

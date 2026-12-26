@@ -13,6 +13,7 @@ pub mod inbox_contract;
 
 pub mod inbox_merge_contract;
 
+pub mod board_contract;
 pub mod community_contract;
 pub mod compliance_contract;
 pub mod designs_contract;

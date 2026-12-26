@@ -212,6 +212,9 @@ impl TenantRepos for SpyTenant {
     fn ideas(&mut self) -> &mut dyn jt_app::ports::ideas::IdeaRepo {
         self.inner.ideas()
     }
+    fn board(&mut self) -> &mut dyn jt_app::ports::board::BoardRepo {
+        self.inner.board()
+    }
     fn community(&mut self) -> &mut dyn jt_app::ports::community::CommunityRepo {
         self.inner.community()
     }

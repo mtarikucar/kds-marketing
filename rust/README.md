@@ -1853,6 +1853,9 @@ kez yazılamaz (`idea_repeats`); park ve ret gerekçe ister. Her fikir `idea` ka
 | `ideas.hook_score` (yalnızca MCP) | `jeeta_ideas_hook_score` | Fikrin açılış cümlesini (hook), türünü ve 100 üzerinden puanını yazar; cümle değişirse eski puan düşer |
 | `ideas.hooks` (yalnızca MCP) | `jeeta_ideas_hooks` | Hook kütüphanesi: her hook, türü, puanı ve paylaşımlarının ölçülen sayıları; tür başına ortalamalar |
 | `ideas.hook_rule_set` (yalnızca MCP) | `jeeta_ideas_hook_rule_set` | İşletmenin en düşük hook puanı (`content.manage`); konursa puansız ya da düşük puanlı fikirden üretim açılmaz (`hook_score_missing`, `hook_score_below_minimum`). Varsayılan: kural yok |
+| `ideas.board` | `GET /api/ideas/board`, `jeeta_ideas_board` | Fikirlerin dayandığı kayıtlar (`usecases::board`, göç `0092_board`): rakip, akım, kampanya, seri, etiket kümesi, aranan kelime, örnek, kanıt, yazım kuralları, hesap profili; tür verilirse alanları da |
+| `ideas.board_put` | `POST /api/ideas/board`, `jeeta_ideas_board_put` | Kayıt ekler ya da değiştirir; ajanın yazdığı rakip, yazım kuralı ve indirimli ya da bütçeli kampanya kişinin onayını bekler, kişinin yazdığını ajan değiştiremez |
+| `ideas.board_decide` | `POST /api/ideas/board/decide`, `jeeta_ideas_board_decide` | Onaylar ya da gerekçesiyle kapatır |
 
 ## Satış ve sipariş modülü (2026-12-19)
 

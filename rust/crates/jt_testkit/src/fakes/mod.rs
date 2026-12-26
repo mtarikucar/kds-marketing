@@ -71,6 +71,7 @@ mod mail_files;
 pub use mail_files::MemMailFiles;
 mod message_media;
 pub use message_media::media_of;
+pub mod board;
 pub mod community;
 mod designs;
 mod ideas;

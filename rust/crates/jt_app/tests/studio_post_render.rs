@@ -1786,7 +1786,7 @@ async fn an_agent_plans_no_idea_on_a_slide_of_an_earlier_post() {
     let e = ideas::propose(
         &w.d,
         &agent,
-        input(json!({"title":"Beş hikâye","material_ids":[slide.id]})),
+        input(json!({"title":"Beş hikâye","basis":"Müşteriler soruyor","hook":"Beş kutu, beş yüz","hook_options":["Kim bu beşi?"],"material_ids":[slide.id]})),
     )
     .await
     .unwrap_err();
@@ -1794,7 +1794,7 @@ async fn an_agent_plans_no_idea_on_a_slide_of_an_earlier_post() {
     ideas::propose(
         &w.d,
         &agent,
-        input(json!({"title":"Beş hikâye","material_ids":[photo.id]})),
+        input(json!({"title":"Beş hikâye","basis":"Müşteriler soruyor","hook":"Beş kutu, beş yüz","hook_options":["Kim bu beşi?"],"material_ids":[photo.id]})),
     )
     .await
     .unwrap();

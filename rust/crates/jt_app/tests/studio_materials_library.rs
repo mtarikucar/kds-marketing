@@ -2160,7 +2160,7 @@ async fn an_agent_plans_no_post_on_a_file_shown_lately_or_on_a_poor_one() {
             ideas::propose(
                 &d,
                 &ctx,
-                input(json!({"title":title,"day":day,"material_ids":[id]})),
+                input(json!({"title":title,"basis":"Müşteriler soruyor","hook":format!("{title} ne oldu?"),"hook_options":["Kısa bir yol"],"day":day,"material_ids":[id]})),
             )
             .await
         }

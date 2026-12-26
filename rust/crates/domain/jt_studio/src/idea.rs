@@ -34,6 +34,8 @@ pub const IDEA_SHOOT_DAYS: i64 = 3;
 pub const MAX_HOOK_PATTERN: usize = 60;
 /// The most criteria a hook's score is split into.
 pub const MAX_HOOK_CRITERIA: usize = 10;
+/// The most openings an idea weighs beside the one it takes.
+pub const MAX_HOOK_OPTIONS: usize = 10;
 /// The highest score a hook, or one of its criteria, gets.
 pub const MAX_HOOK_SCORE: u8 = 100;
 /// How long an idea with the same title on the same topic counts as the same idea.
@@ -187,6 +189,18 @@ pub struct Idea {
     /// The theme its month is told under, in a few words the ideas of that month share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// The campaign it belongs to (`usecases::board`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Uuid>,
+    /// The series it is a part of (`usecases::board`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_id: Option<Uuid>,
+    /// The other openings that were weighed against its hook.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hook_options: Vec<String>,
+    /// What it rests on: a number that was measured, a question customers asked, a trend seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
     /// The materials it is made from: named when it was planned, or uploaded for its shoot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub material_ids: Vec<MaterialId>,
@@ -224,6 +238,8 @@ pub enum IdeaRefusal {
     ScoreOutOfRange,
     #[error("too_many_materials")]
     TooManyMaterials,
+    #[error("hook_options")]
+    HookOptions,
 }
 
 impl IdeaRefusal {
@@ -237,6 +253,7 @@ impl IdeaRefusal {
             Self::HookRequired => "hook_required",
             Self::ScoreOutOfRange => "hook_score_out_of_range",
             Self::TooManyMaterials => "too_many_materials",
+            Self::HookOptions => "hook_options",
         }
     }
 }
@@ -256,6 +273,7 @@ impl Idea {
             self.goal_metric.as_deref(),
             self.channel.as_deref(),
             self.theme.as_deref(),
+            self.basis.as_deref(),
             self.reason.as_deref(),
         ];
         if chars(&self.title) > MAX_IDEA_TITLE
@@ -279,6 +297,14 @@ impl Idea {
         }
         if self.material_ids.len() > MAX_IDEA_MATERIALS {
             return Err(IdeaRefusal::TooManyMaterials);
+        }
+        if self.hook_options.len() > MAX_HOOK_OPTIONS
+            || self
+                .hook_options
+                .iter()
+                .any(|h| h.trim().is_empty() || chars(h) > MAX_IDEA_SHORT)
+        {
+            return Err(IdeaRefusal::HookOptions);
         }
         if let Some(h) = &self.hook {
             if h.text.trim().is_empty() {

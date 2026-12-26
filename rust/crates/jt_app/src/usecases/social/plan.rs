@@ -110,7 +110,13 @@ pub async fn post_plan(d: &Deps, ctx: &Ctx, i: PostPlanInput) -> Result<PostOut,
         return Err(chain::refuse("too_many_hashtags"));
     }
     if !matches!(ctx.actor, Actor::Human { .. }) && i.format != PostFormat::Story {
-        content::delivery::claims_backed(r.as_mut(), "", &[(&i.text, &i.tags)]).await?;
+        content::delivery::claims_backed(r.as_mut(), ctx.now, "", &[(&i.text, &i.tags)]).await?;
+        let copy = crate::usecases::board::Copy {
+            format: i.format,
+            channel: Some(&account.kind_key),
+            text: &i.text,
+        };
+        crate::usecases::board::copy_ok(r.as_mut(), &[copy]).await?;
     }
     let mut shown = Vec::new();
     for id in &i.material_ids {

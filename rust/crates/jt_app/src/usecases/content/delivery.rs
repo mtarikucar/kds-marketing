@@ -9,7 +9,7 @@ use crate::{
     error::{AppError, ErrorCode},
     ports::production_projects::*,
     usecases::{
-        Deps, hash_token,
+        Deps, board, hash_token,
         knowledge::read::Live,
         studio::{files, library, materials, projects, work},
     },
@@ -443,15 +443,18 @@ const LOOK_FIRST: &str = concat!(
 /// did not write itself, and carries an advertisement mark on its first line
 /// ([`jt_studio::check_claims`]). What the business wrote is its live knowledge cards and `asked`.
 /// `VALIDATION` with the reason and the words; not a refused delivery: the writer rewrites.
-pub(crate) async fn claims_backed(
+pub async fn claims_backed(
     r: &mut dyn crate::ports::TenantRepos,
+    now: time::OffsetDateTime,
     asked: &str,
     posts: &[(&str, &[String])],
 ) -> Result<(), AppError> {
     let live = Live::read(r).await?;
     let cards = live.as_ref().map(Live::card_texts).unwrap_or_default();
-    let avoided = live.as_ref().map(Live::ruled_out).unwrap_or_default();
-    let backing = format!("{cards}\n{asked}");
+    let mut avoided = live.as_ref().map(Live::ruled_out).unwrap_or_default();
+    avoided.extend(board::avoided(r).await?);
+    let offers = board::offers_in_force(r, now).await?;
+    let backing = format!("{cards}\n{offers}\n{asked}");
     for (index, (text, tags)) in posts.iter().enumerate() {
         if let Err(claim) = jt_studio::check_claims(text, tags, &backing)
             .and_then(|()| jt_studio::check_words(text, tags, &avoided))
@@ -611,7 +614,9 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     if p.requested_by.is_some() {
         asked.push_str(&p.brief);
     }
-    if let Some(caption) = p.steps.iter().find(|s| s.step == 12 && s.edited.is_some()) {
+    let edited = p.steps.iter().find(|s| s.step == 12 && s.edited.is_some());
+    let by_person = edited.is_some();
+    if let Some(caption) = edited {
         asked.push('\n');
         asked.push_str(caption.text.as_deref().unwrap_or_default());
     }
@@ -623,7 +628,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             _ => (v.text.as_str(), v.tags.as_slice()),
         })
         .collect();
-    claims_backed(r.as_mut(), &asked, &posts).await?;
+    claims_backed(r.as_mut(), ctx.now, &asked, &posts).await?;
     let comments: Vec<_> = versions
         .iter()
         .map(|v| {
@@ -633,7 +638,27 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             )
         })
         .collect();
-    claims_backed(r.as_mut(), &asked, &comments).await?;
+    claims_backed(r.as_mut(), ctx.now, &asked, &comments).await?;
+    // A caption a person wrote or edited goes out as they left it.
+    if !by_person {
+        let mut kinds = Vec::with_capacity(versions.len());
+        for v in &versions {
+            kinds.push(match v.capability_id {
+                Some(id) => r.capabilities().find(id).await?.map(|c| c.kind_key),
+                None => None,
+            });
+        }
+        let copy: Vec<_> = versions
+            .iter()
+            .zip(&kinds)
+            .map(|(v, kind)| board::Copy {
+                format: v.format,
+                channel: kind.as_deref(),
+                text: &v.text,
+            })
+            .collect();
+        board::copy_ok(r.as_mut(), &copy).await?;
+    }
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);
