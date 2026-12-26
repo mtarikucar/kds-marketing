@@ -116,6 +116,63 @@ pub(crate) fn render_of(m: &Material) -> Option<&StudioRender> {
         .and_then(|c| c.studio.as_ref())
 }
 
+/// What a cut shows before it plays.
+pub(crate) enum Cover {
+    Picture(FileId),
+    /// Milliseconds from the cut's start.
+    At(u32),
+}
+
+/// The cover the edit behind `cut` chose: the picture registered for the cut's format while it is
+/// the one the edit still names, else the still or the moment of the video the edit names. `None`:
+/// `cut` is no cut of the studio, or its edit chose none.
+pub(crate) async fn cover_of(
+    r: &mut dyn crate::ports::TenantRepos,
+    cut: &Material,
+) -> Result<Option<Cover>, AppError> {
+    let Some(render) = render_of(cut).filter(|s| s.item.is_none()) else {
+        return Ok(None);
+    };
+    let (edit_id, aspect) = (render.edit_id, render.aspect.as_ref().and_then(|a| a.get()));
+    let Some(record) = r.studio_edits().edit(edit_id).await? else {
+        return Ok(None);
+    };
+    let Some(p) = r.studio_projects().get_project(record.project_id).await? else {
+        return Ok(None);
+    };
+    let loaded = super::load(r, &p).await?;
+    let merged = record.document.merged(&loaded.media);
+    let current = merged.fingerprints();
+    if let Some(a) = aspect {
+        let key = format!("cover:{}", a.key());
+        if let Some(x) = record.document.renders.get(&key)
+            && (x.by == Maker::Person || current.get(&key) == Some(&x.fingerprint))
+            && let Some(m) = r.studio_materials().get_material(x.material_id).await?
+            && m.erased_at.is_none()
+        {
+            return Ok(Some(Cover::Picture(m.file_id)));
+        }
+    }
+    Ok(match &merged.cover {
+        Some(CoverRef::Still { material_id }) => r
+            .studio_materials()
+            .get_material(*material_id)
+            .await?
+            .filter(|m| m.erased_at.is_none())
+            .map(|m| Cover::Picture(m.file_id)),
+        Some(CoverRef::Frame { item, at_ms }) => {
+            let before: u32 = merged
+                .items
+                .iter()
+                .take_while(|i| i.id != *item)
+                .map(|i| i.length_ms())
+                .sum();
+            Some(Cover::At(before.saturating_add(*at_ms)))
+        }
+        None => None,
+    })
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenderInput {
@@ -748,6 +805,7 @@ async fn new_material(
             }),
             unknown: Default::default(),
         }),
+        rights: jt_studio::UsageRights::of_sources(&shown),
         unknown: Default::default(),
     };
     if material.validate().is_err() {

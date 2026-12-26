@@ -9,6 +9,7 @@ use std::time::Duration as StdDuration;
 use jt_app::ports::connectors::{
     AdBudgetWriter, AppSync, Connector, InsightsReader, InstagramApp, LeadGenFetcher,
     MessagingSender, OAuthApp, OAuthFlow, OAuthProvider, PublishExtras, PublishRequest, Publisher,
+    ReelCover,
 };
 use jt_app::ports::message_media::MediaKind;
 use jt_connector::{
@@ -683,6 +684,8 @@ async fn no_appsecret_proof_on_instagram_graph() {
                 format: None,
                 media_mimes: vec![],
                 extras: Default::default(),
+                cover: None,
+                trial: false,
             },
         )
         .await
@@ -1585,6 +1588,8 @@ fn post(text: &str, media: &[&str], link: Option<&str>) -> PublishRequest {
         format: None,
         media_mimes: vec![],
         extras: Default::default(),
+        cover: None,
+        trial: false,
     }
 }
 
@@ -1919,6 +1924,33 @@ async fn a_signed_video_url_is_a_video_by_its_type() {
             .request("POST", "/fb/v19.0/17841400000000001/media")
             .json(),
         json!({ "media_type": "REELS", "video_url": SIGNED_A, "caption": "Reel" })
+    );
+    // With the frame its cover is, tried on strangers first.
+    let r = rig().await;
+    container(&r.mock, "800");
+    let mut covered = typed(post("Reel", &[SIGNED_A], None), &["video/mp4"]);
+    covered.cover = Some(ReelCover::At(1_500));
+    covered.trial = true;
+    r.meta.publish(&page_cred(), &p, &covered).await.unwrap();
+    assert_eq!(
+        r.mock
+            .request("POST", "/fb/v19.0/17841400000000001/media")
+            .json(),
+        json!({ "media_type": "REELS", "video_url": SIGNED_A, "caption": "Reel",
+            "thumb_offset": 1_500, "trial_params": { "graduation_strategy": "SS_PERFORMANCE" } })
+    );
+    // With a picture of its own.
+    let r = rig().await;
+    container(&r.mock, "800");
+    covered.cover = Some(ReelCover::Picture(SIGNED_B.parse().unwrap()));
+    covered.trial = false;
+    r.meta.publish(&page_cred(), &p, &covered).await.unwrap();
+    assert_eq!(
+        r.mock
+            .request("POST", "/fb/v19.0/17841400000000001/media")
+            .json(),
+        json!({ "media_type": "REELS", "video_url": SIGNED_A, "caption": "Reel",
+            "cover_url": SIGNED_B })
     );
     // A story's video.
     let r = rig().await;
@@ -2672,10 +2704,54 @@ async fn insights_read_post_and_account_counters() {
         .unwrap();
     assert_eq!(media.metrics["reach"], 77);
     assert_eq!(media.metrics["likes"], 5);
+    let asked = m.requests("GET", "/fb/v19.0/17900000000000001/insights");
     assert_eq!(
-        m.request("GET", "/fb/v19.0/17900000000000001/insights")
-            .param("metric"),
+        asked[0].param("metric"),
         Some("reach,likes,comments,saved,shares,total_interactions")
+    );
+}
+
+/// How a reel was watched comes with its counters; a post that is no reel, which Meta refuses
+/// those of, keeps the counters it has.
+#[tokio::test]
+async fn a_reels_watch_time_and_skip_rate_come_with_its_counters() {
+    let r = rig().await;
+    let m = &r.mock;
+    let counters = || ok(json!({ "data": [ { "name": "reach", "values": [ { "value": 77 } ] } ] }));
+    let path = |id: &str| format!("/fb/v19.0/{id}/insights");
+    m.on("GET", &path("17900000000000002"), counters());
+    m.on(
+        "GET",
+        &path("17900000000000002"),
+        ok(json!({ "data": [
+            { "name": "ig_reels_avg_watch_time", "values": [ { "value": 5321 } ] },
+            { "name": "reels_skip_rate", "values": [ { "value": 37.25 } ] },
+        ] })),
+    );
+    m.on("GET", &path("17900000000000003"), counters());
+    m.on(
+        "GET",
+        &path("17900000000000003"),
+        status(400, graph_fixture(m, "error_invalid_parameter")),
+    );
+    let read = async |id: &str| {
+        r.meta
+            .post_metrics(&page_cred(), &public("instagram", Some(IG)), id)
+            .await
+            .unwrap()
+            .metrics
+    };
+    let reel = read("17900000000000002").await;
+    assert_eq!(
+        (reel["reach"], reel["avg_watch_ms"], reel["skip_rate_bp"]),
+        (77, 5321, 3725)
+    );
+    assert_eq!(
+        read("17900000000000003")
+            .await
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec![("reach".to_owned(), 77)]
     );
 }
 

@@ -105,7 +105,7 @@ describe('Takvim', () => {
         ],
         counts: {},
       },
-      'GET /api/studio/shoot-requests': [{ id: 'r1', reason: { kind: 'idea', idea_id: 'i1' }, text: 'Kutudan çıkarma videosu', status: 'open', created_at: '2026-12-12T09:00:00Z' }],
+      'GET /api/studio/shoot-requests': [{ id: 'r1', reason: { kind: 'idea', idea_id: 'i1' }, text: 'Kutudan çıkarma videosu', status: 'open', by: at(5), created_at: '2026-12-12T09:00:00Z' }],
       'POST /api/ideas/i1/plan': idea('i1', 'Kutu açılışı', { day: at(6) }),
       'POST /api/ideas': idea('i4', 'Yeni fikir', { day: at(3) }),
     });

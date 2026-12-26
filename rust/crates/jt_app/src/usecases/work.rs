@@ -446,6 +446,13 @@ pub enum WorkKind {
     /// The public side's work (`usecases::inbox::community`): comments to label, complaints,
     /// a crisis, looks that are due, and what only a person finishes.
     Community(super::inbox::community::CommunityWork),
+    /// A done order whose customer is to be asked for a video and a word, or (`answered`) has
+    /// written since (`super::aftercare`).
+    SalesThanks {
+        order_id: uuid::Uuid,
+        conversation_id: jt_inbox::ConversationId,
+        answered: bool,
+    },
 }
 
 /// Where an item of pending work sits in the module graph (`usecases::flow::graph`): the module
@@ -541,6 +548,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ReconnectConnector { .. }
         | WorkKind::InboundEvents { .. }
         | WorkKind::PhoneOffline { .. }
+        | WorkKind::SalesThanks { .. }
         | WorkKind::FlowInbox { .. } => None,
     }
 }
@@ -561,6 +569,7 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         WorkKind::OwnerlessJourneys { .. }
         | WorkKind::AssignmentStalled { .. }
         | WorkKind::ReopenQuestion { .. }
+        | WorkKind::SalesThanks { .. }
         | WorkKind::MergeSuggested { .. } => "person",
         WorkKind::ProspectsToScore { .. }
         | WorkKind::ProspectsToPromote { .. }
@@ -618,6 +627,7 @@ impl WorkKind {
             WorkKind::AdsCampaignHeld { .. } => "ads.campaign_end",
             WorkKind::StudioMaterialProduction { .. } => "studio.material_production_claim",
             WorkKind::StudioPostRequest { .. } => "studio.posts_propose",
+            WorkKind::SalesThanks { .. } => "sales.order_thanks",
             WorkKind::ReplyDue { .. } => "inbox.reply",
             WorkKind::ReopenQuestion { .. } => "inbox.events.report",
             WorkKind::MergeSuggested { .. } => "inbox.merges.apply",
@@ -1074,6 +1084,28 @@ async fn pending_as_seen(
             });
         }
     }
+    // Customers whose order is done, for the agent that writes to them.
+    if ctx.agent_connection_id.is_some()
+        && ctx.permissions.contains(&Permission::InboxWork)
+        && status_exemption("sales.order_thanks").allows(status)
+    {
+        for due in super::aftercare::due(repos.as_mut(), ctx.now).await? {
+            waiting.push(WorkItem {
+                kind: WorkKind::SalesThanks {
+                    order_id: due.order_id,
+                    conversation_id: due.conversation_id,
+                    answered: due.answered,
+                },
+                priority: 3,
+                hint: if due.answered {
+                    THANKS_ANSWER_HINT
+                } else {
+                    THANKS_ASK_HINT
+                }
+                .into(),
+            });
+        }
+    }
     // The weeks ahead, for the agent that plans them.
     if ctx.agent_connection_id.is_some()
         && super::ideas::READ
@@ -1487,9 +1519,11 @@ async fn pending_as_seen(
             },
             priority: 3,
             hint:
-                "Studio needs this material (jeeta_studio_shoot_list). You cannot shoot it: tell \
-               the owner, or add an AI supporting visual (jeeta_studio_material_add); a real \
-               photo or video is the owner's."
+                "Studio needs this material (jeeta_studio_shoot_list). You cannot shoot it: Jeeta \
+               itself reminds the person who films 7 and 2 days before. When nobody is named and \
+               the owner told you who films, or on which day, record it with \
+               jeeta_studio_shoot_plan (one day for everything open). Or add an AI supporting \
+               visual (jeeta_studio_material_add); a real photo or video is the owner's."
                     .into(),
         }
     }));
@@ -2054,7 +2088,15 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     aspects at step 3 unless the person chose them. For video: write the edit with \
     jeeta_content_edit_plan (stable ids, integer milliseconds), record each piece of work with \
     jeeta_content_run_record (model and declared cost), render each format yourself and register \
-    it with jeeta_content_render_add, and deliver only fresh renders. Never change what the \
+    it with jeeta_content_render_add, and deliver only fresh renders. A video is finished, and \
+    accepted, only when: something is seen or read in its first 3 seconds that says why to stay \
+    (an overlay or a caption there, the idea's hook); every spoken word is captioned; it has a \
+    cover (the edit's cover or a cover render) that reads when cut to 3:4 in the profile's grid; \
+    its music carries a licence (music.rights) or there is none; and no source bears another \
+    platform's watermark. When nobody speaks in the footage, let a narration (voice) or \
+    overlays tell it. Keep words out of the top 14 % and bottom 35 % of a 9:16 frame and out of its \
+    outer 6 %, where the platform's own buttons sit. No moving footage: a reel can be made of \
+    good real photos, each held 2 to 3 seconds with a slow move. Never change what the \
     person locked: propose. Answer standing requests from their node on. In guided mode the \
     server ends your claim after each step: give the area back and wait. Use the effective \
     model of each job kind; see docs/operations/studio.md. (5) Deliver every platform version in \
@@ -2077,7 +2119,10 @@ const UNFILED_ANALYSIS_HINT: &str = "A person uploaded this material with no ola
     each in depicts, then send sensitive_checked true: the owner's own photo becomes shareable by \
     itself only when you checked and found none. Send quality, your verdict on what you see: \
     publishable only for a sharp, natural file the owner would be proud to show, else needs_crop \
-    or unusable. Complete with \
+    or unusable. For a video also send its transcript (who speaks when, in milliseconds, in \
+    their own words; no segment when nobody speaks), its length_ms, and the watermark of any \
+    app or platform burned into it: search, captions and the shorts cut from it live on these. \
+    Complete with \
     jeeta_studio_material_analysis_complete and a filing: olay_id of the \
     existing olay it comes from, or new_olay (kind, title, starts_on, ends_on, and place, occasion \
     or notes when known) when none fits, or genel only for an AI image. Never infer event dates \
@@ -2173,11 +2218,43 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     sell, unless a card says otherwise. `missing` are the purposes a month lacks: the next idea \
     of that month takes one. `topics` counts the ideas by topic: no topic takes more than half of \
     a month while another has none. `unsaid` are ideas without a purpose or a theme: read each \
-    and say both with jeeta_ideas_plan, nothing else about it changes. With `reel_missing`, make one of the week's posts a reel. Mind special days the audience cares about, and no two alike in a row: vary the product, \
+    and say both with jeeta_ideas_plan, nothing else about it changes. \
+    With `reel_missing`, make one of the \
+    week's posts a reel: write its angle as a script, scene by scene with its seconds (0-3 s what stops \
+    the thumb, then what is seen and said, and how it ends), and ask in shoot for those scenes. A \
+    video of a minute or more in the library gives 3 to 5 short reels, each on one thing said or \
+    shown in it: read its transcript and plan them on different weeks, each with its own hook. \
+    One strong idea may go out again as a reel, a carousel and a story, weeks apart. Mind special \
+    days the audience cares about, and no two alike in a row: vary the product, \
     the subject and the format. Never plan what the files or the business cannot show (five stories \
     need five different subjects), and \
-    invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";
+    invent no offer, price, date, customer or way of working: every claim is on a card. A \
+    customer's own words may be a post when jeeta_sales_orders_list (all true) shows them with \
+    thanks.may_share: quote them exactly, with the name only when they allowed it. The production opens by itself days before.";
 
+/// What the agent that writes to customers needs to ask one for a video and a word.
+const THANKS_ASK_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: the customer has had what they ordered for a few days, and the owner wants them asked. \
+    Read the order with jeeta_sales_order_get and the conversation with \
+    jeeta_inbox_messages_list. When something went wrong and is still open there, do not ask: \
+    solve that first. Else write one short, warm message in their language with \
+    jeeta_inbox_reply: thank them, ask for a short phone video or a photo of it in use and one \
+    sentence on what they think, and say plainly that with their yes the business may show these \
+    on its social media, website and ads for 12 months, and that a no is fine. Promise nothing in \
+    return and never ask for a good review. Then record it with jeeta_sales_order_thanks (state \
+    asked); nobody is asked twice. When the channel refuses the message, record state \
+    unreachable and leave the owner a task with jeeta_inbox_tasks_create.";
+/// What it needs once the customer has written back.
+const THANKS_ANSWER_HINT: &str = "The customer has written since they were asked for a video and a \
+    word about their order. Read it with jeeta_inbox_messages_list. When it answers that, record \
+    it with jeeta_sales_order_thanks: state given with their words in review as they wrote them, \
+    stars only when they gave a number, may_share true only when they said yes to being shown, \
+    with that answer word for word in said; state refused when they said no. Files they sent: \
+    only with that yes, take each with jeeta_inbox_message_media, store it with \
+    jeeta_studio_file_upload, add it with jeeta_studio_material_add (origin real, every person \
+    seen in depicts; a person of the business still decides on a file showing people or \
+    children) and name them in material_ids: the permission is kept with each. Thank them in \
+    the conversation. When the message is about something else, answer that and leave this.";
 /// What the agent that plans posts needs to give a finished version its time.
 const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: look at this scheduled post once more before it goes out, as a stranger who meets it in \

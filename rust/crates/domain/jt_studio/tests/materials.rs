@@ -70,6 +70,7 @@ fn material(n: u128, binding: Binding) -> Material {
         erased_at: None,
         upload_for: None,
         composition: None,
+        rights: None,
         unknown: Default::default(),
     }
 }
@@ -82,7 +83,7 @@ fn unknown_material_fields_are_kept_and_cannot_shadow_known_ones() {
     let m = material(1, Binding::Genel);
     let v = serde_json::to_value(&m).unwrap();
     let mut keys: BTreeSet<String> = v.as_object().unwrap().keys().cloned().collect();
-    keys.extend(["upload_for".to_owned(), "composition".to_owned()]);
+    keys.extend(["upload_for", "composition", "rights"].map(str::to_owned));
     let known: BTreeSet<String> = MATERIAL_FIELDS.iter().map(|k| (*k).to_owned()).collect();
     assert_eq!(keys, known);
     let mut later = v.clone();

@@ -185,6 +185,11 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
             for step in &mut o.history {
                 step.note.clear();
             }
+            if let Some(thanks) = &mut o.thanks {
+                thanks.review = None;
+                thanks.said = None;
+                thanks.may_share = false;
+            }
         }
     }
     for a in &mut s.sales.approvals {

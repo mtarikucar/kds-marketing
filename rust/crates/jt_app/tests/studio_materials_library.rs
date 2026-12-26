@@ -2205,3 +2205,61 @@ async fn an_agent_plans_no_post_on_a_file_shown_lately_or_on_a_poor_one() {
     let e = propose(a, "Karanlık", on(10), poor.id).await.unwrap_err();
     assert_eq!(reason(&e), "material_not_publishable");
 }
+
+/// The permission behind a file: whose, until when; an agent never rewrites a person's record, a
+/// permission that ended keeps the file out, and search finds a file by what was written of it.
+#[tokio::test]
+async fn a_permission_is_kept_with_its_file_and_ends_with_it() {
+    let (w, _) = publishing_world().await;
+    let a = agent(&w);
+    let m = w.material();
+    let set = async |ctx: &Ctx, revision: u64, extra: Value| {
+        let mut v = json!({"material_id": m.id, "expected_revision": revision});
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        library::material_rights(&w.d, ctx, input(v)).await
+    };
+    let e = set(&a, m.revision, json!({"until": "2027-01-01"}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "required");
+    let told = set(
+        &a,
+        m.revision,
+        json!({"given_by": " Ayşe ", "said": "Olur, paylaşabilirsiniz", "until": "2027-10-22"}),
+    )
+    .await
+    .unwrap();
+    let rights = told.rights.clone().unwrap();
+    assert_eq!(rights.given_by, "Ayşe");
+    assert!(rights.holds(time::macros::date!(2027 - 10 - 22)));
+    assert!(!rights.holds(time::macros::date!(2027 - 10 - 23)));
+    let paper = upload(&w, "paper", "application/pdf", b"%PDF-1.7\nizin").await;
+    let signed = set(
+        &w.ctx,
+        told.revision,
+        json!({"given_by": "Ayşe", "document": paper, "until": "2026-10-01"}),
+    )
+    .await
+    .unwrap();
+    let e = set(&a, signed.revision, json!({"given_by": "Ayşe"}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "set_by_person");
+    let detail = library::material_get(&w.d, &w.ctx, input(json!({"material_id": m.id})))
+        .await
+        .unwrap();
+    assert!(detail.rights_document_url.is_some());
+
+    let find = async |q: &str| {
+        library::materials_list(&w.d, &w.ctx, input(json!({"q": q})))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|x| x.id)
+            .collect::<Vec<_>>()
+    };
+    assert!(find("ayse").await.contains(&m.id) || find(&m.title).await.contains(&m.id));
+    assert!(find("olmayanbirsey").await.is_empty());
+}

@@ -89,7 +89,9 @@ pub fn schema(name: &str) -> Value {
                 "tagged":{"type":"array","maxItems":jt_studio::MAX_TAGGED,"items":{"type":"string","minLength":1,"maxLength":31},
                     "description":"Usernames to tag on the post (Instagram): only accounts really in it or behind it, and never a customer who has not agreed."},
                 "collaborators":{"type":"array","maxItems":jt_studio::MAX_COLLABORATORS,"items":{"type":"string","minLength":1,"maxLength":31},
-                    "description":"Usernames invited to share the post as theirs too (Instagram; not a story): only a partner the owner's cards or brief name."}
+                    "description":"Usernames invited to share the post as theirs too (Instagram; not a story): only a partner the owner's cards or brief name."},
+                "trial":{"type":"boolean",
+                    "description":"An Instagram reel only: Instagram tries it on people who do not follow the account, and shows it to the followers by itself when it does well. For a new kind of opening or subject you are not sure of. The account needs at least 200 followers (finding trial_not_available)."}
             },"required":["format","text","material_ids"]});
             (
                 json!({"claim_token":token,

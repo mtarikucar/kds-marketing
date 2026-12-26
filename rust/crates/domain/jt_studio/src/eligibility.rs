@@ -37,6 +37,8 @@ pub enum Refusal {
     Unfiled,
     ShareUnset,
     NotShareable,
+    /// The permission behind it ended ([`crate::UsageRights::until`]).
+    RightsEnded,
     SensitiveNeedsHuman,
     /// `product_only` on a material that shows a face, a name or a child, or names a person:
     /// nothing hides them yet (spec D39).
@@ -61,6 +63,7 @@ impl Refusal {
             Self::Unfiled => "unfiled",
             Self::ShareUnset => "share_unset",
             Self::NotShareable => "not_shareable",
+            Self::RightsEnded => "rights_ended",
             Self::SensitiveNeedsHuman => "sensitive_needs_human",
             Self::ProductOnlyShowsPerson => "product_only_shows_person",
             Self::Quality => "quality",
@@ -127,6 +130,12 @@ pub fn check_use(
         None => return Err(Refusal::ShareUnset),
         Some(SharePermission::NotShareable) => return Err(Refusal::NotShareable),
         Some(SharePermission::Shareable | SharePermission::ProductOnly) => {}
+    }
+    if m.rights
+        .as_ref()
+        .is_some_and(|r| !r.holds(istanbul_day(cx.at)))
+    {
+        return Err(Refusal::RightsEnded);
     }
     if m.needs_human_permission() && m.share.as_ref().is_some_and(|s| s.by.is_none()) {
         return Err(Refusal::SensitiveNeedsHuman);

@@ -1037,6 +1037,7 @@ async fn a_special_day_with_no_olay_says_where_it_stands_and_what_the_system_ask
         created_at: FIXED_NOW,
         resolved_by: None,
         resolved_at: None,
+        plan: Default::default(),
     };
     let mut r = w.uow.tenant(w.f.ws).await.unwrap();
     assert!(

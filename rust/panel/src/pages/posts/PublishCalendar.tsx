@@ -8,6 +8,7 @@ import { versionSchedule } from '@/api/social';
 import { Button, cn, SegmentedControl, Skeleton, toast } from '@/components/ui';
 import { IdeaChip, IdeaDialog, ShootList, usePlan, usePlanCopy, type PlannedIdea } from './Plan';
 import { PlanLinkButton } from './PlanLink';
+import { FeedGrid } from './FeedGrid';
 import { refusalText } from './PickTime';
 import { ChannelBadge, StatusPill } from './PostsTable';
 import { useInvalidatePosts } from './queries';
@@ -15,13 +16,13 @@ import { failReason } from './words';
 
 const COPY = {
   tr: {
-    view: 'Görünüm', week: 'Hafta', month: 'Ay', today: 'Bugün', prev: 'Önceki', next: 'Sonraki',
+    view: 'Görünüm', week: 'Hafta', month: 'Ay', grid: 'Profil', today: 'Bugün', prev: 'Önceki', next: 'Sonraki',
     approvals: 'Onayını bekleyenler',
     problems: 'Paylaşılamayanlar', undated: 'Günü belli değil', nothing: 'Bu gün paylaşım yok.',
     days: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'],
   },
   en: {
-    view: 'View', week: 'Week', month: 'Month', today: 'Today', prev: 'Previous', next: 'Next',
+    view: 'View', week: 'Week', month: 'Month', grid: 'Profile', today: 'Today', prev: 'Previous', next: 'Next',
     approvals: 'Waiting for your approval',
     problems: 'Could not post', undated: 'No day yet', nothing: 'Nothing posted this day.',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -76,7 +77,7 @@ function useMove() {
   });
 }
 
-type View = 'month' | 'week';
+type View = 'month' | 'week' | 'grid';
 /** The weeks the month view shows, from the week it stands on; its arrows move by four. */
 const MONTH_WEEKS = 6;
 
@@ -97,7 +98,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
   const { i18n } = useTranslation();
   const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
   const [view, setView] = useState<View>('month');
-  const month = view === 'month';
+  const month = view !== 'week';
   const [start, setStart] = useState(() => mondayOf(new Date()));
   const plan = usePlan(needs);
   const planCopy = usePlanCopy();
@@ -138,13 +139,14 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
     <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start">
       <div className="min-w-0 lg:flex-[999_1_40rem]">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <SegmentedControl<View> aria-label={copy.view} value={view} onChange={setView} options={[{ value: 'week', label: copy.week }, { value: 'month', label: copy.month }]} />
-          <Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
+          <SegmentedControl<View> aria-label={copy.view} value={view} onChange={setView} options={[{ value: 'week', label: copy.week }, { value: 'month', label: copy.month }, { value: 'grid', label: copy.grid }]} />
+          {view !== 'grid' && <><Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
           <Button size="sm" variant="outline" onClick={() => setStart(mondayOf(new Date()))}>{copy.today}</Button>
           <Button size="sm" variant="outline" aria-label={copy.next} onClick={() => shift(1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
-          <span className="text-sm font-semibold">{range}</span>
+          <span className="text-sm font-semibold">{range}</span></>}
           <span className="ms-auto"><PlanLinkButton /></span>
         </div>
+        {view === 'grid' ? <FeedGrid rows={posting} planned={plan.planned} onSelect={onSelect} onIdea={(open, day) => setIdea({ idea: open, day })} /> : <>
         {month && (
           <div aria-hidden="true" className="mb-1 hidden grid-cols-7 gap-1.5 sm:grid">
             {copy.days.map((n) => <span key={n} className="px-1 text-xs font-semibold text-muted-foreground">{n}</span>)}
@@ -187,10 +189,11 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
             );
           })}
         </ol>
+        </>}
         {more && <div className="mt-3">{more}</div>}
       </div>
       <div className="order-first flex w-full flex-col gap-3 empty:hidden lg:order-none lg:w-auto lg:flex-[1_1_16rem]">
-        <ShootList needs={needs} ideaOf={plan.ideaOf} onSelect={onSelect} />
+        <ShootList needs={needs} ideaOf={plan.ideaOf} askOf={plan.askOf} onSelect={onSelect} />
         {approvals.length > 0 && side(copy.approvals, approvals)}
         {failed.length > 0 && side(copy.problems, failed, 'text-danger')}
         {undated.length > 0 && side(copy.undated, undated)}

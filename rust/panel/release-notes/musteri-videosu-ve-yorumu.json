@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Müşteriden video ve yorum",
+    "body": "Satış ve sipariş’te Kapananlar’a geçip “Teslimden sonra müşteriden video ve yorum iste”yi açarsan, bağlı ajanın teslimden 3 gün sonra müşteriye bir kez yazar. Gelen video, yorum ve paylaşım izni siparişin yanında durur; izin 12 ay geçerlidir. Sen açmadan kimseye yazılmaz."
+  },
+  "en": {
+    "title": "Videos and reviews from customers",
+    "body": "In Sales and orders, go to Closed and turn on “Ask customers for a video and a review after delivery”: your connected agent writes to each customer once, 3 days after delivery. Their video, review and permission to share stay with the order; a permission lasts 12 months. Nobody is written to until you turn it on."
+  }
+}

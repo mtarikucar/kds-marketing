@@ -42,7 +42,7 @@
 
 use std::fmt;
 
-use jt_app::ports::connectors::{PostFormat, PublishReceipt, PublishRequest};
+use jt_app::ports::connectors::{PostFormat, PublishReceipt, PublishRequest, ReelCover};
 use jt_connector::{ConnectorError, Credential};
 use serde_json::{Value, json};
 use url::Url;
@@ -400,7 +400,7 @@ async fn instagram(
         }
         [only] => {
             let mut body = if is_video(request, 0) {
-                json!({ "media_type": "REELS", "video_url": only.as_str(), "caption": caption })
+                reel(only, &caption, request)
             } else {
                 image(only, request.alt_text(0), json!({ "caption": caption }))
             };
@@ -438,6 +438,21 @@ async fn instagram(
     };
     let video = (0..media.len()).any(|i| is_video(request, i));
     published(connector, ig, account, &container, video).await
+}
+
+/// The container of the reel `url`: its cover, and whether it is tried on non-followers first
+/// (Instagram then shows it to the followers by itself when it does well).
+fn reel(url: &Url, caption: &str, request: &PublishRequest) -> Value {
+    let mut body = json!({ "media_type": "REELS", "video_url": url.as_str(), "caption": caption });
+    match &request.cover {
+        Some(ReelCover::Picture(cover)) => body["cover_url"] = json!(cover.as_str()),
+        Some(ReelCover::At(ms)) => body["thumb_offset"] = json!(ms),
+        None => {}
+    }
+    if request.trial {
+        body["trial_params"] = json!({ "graduation_strategy": "SS_PERFORMANCE" });
+    }
+    body
 }
 
 /// The container of image `url` with `rest` and its alternative text, which Instagram takes for an

@@ -829,6 +829,14 @@ pub struct PublishRequest {
     /// What an adapter adds where its provider takes it, and never fails the post for.
     #[serde(default, skip_serializing_if = "PublishExtras::is_empty")]
     pub extras: PublishExtras,
+    /// What a reel shows before it plays and in the profile's grid; the platform picks a frame
+    /// itself when absent. An adapter whose provider takes none ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<ReelCover>,
+    /// The reel is tried on people who do not follow the account first, and shown to its
+    /// followers once it does well (Instagram's trial reel); only an Instagram reel carries it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trial: bool,
 }
 
 /// Who and where a post names, beside its text. A provider that refuses one of them (an account
@@ -847,6 +855,15 @@ impl PublishExtras {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// A reel's cover: a picture of its own, or a moment of the video.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReelCover {
+    Picture(Url),
+    /// Milliseconds from the video's start.
+    At(u32),
 }
 
 impl PublishRequest {
@@ -3851,6 +3868,8 @@ mod tests {
             format: None,
             media_mimes: vec![],
             extras: Default::default(),
+            cover: None,
+            trial: false,
         };
         let json = serde_json::to_value(&request).unwrap();
         assert_eq!(

@@ -132,7 +132,20 @@ export interface Material {
    * like any other and reads nothing in it by its role or frame: a later release may add values
    * this panel does not know, so they stay plain strings. */
   composition?: Composition | null;
+  /** The permission behind it; absent while none is recorded. */
+  rights?: UsageRights | null;
 }
+/** Who gave the permission, for what, on which paper, and its last day (`YYYY-MM-DD`). */
+export interface UsageRights {
+  given_by: string;
+  scope?: string | null;
+  said?: string | null;
+  document?: string | null;
+  until?: string | null;
+  by: Actor;
+  at: string;
+}
+export type RightsInput = Partial<Pick<UsageRights, 'given_by' | 'scope' | 'said' | 'document' | 'until'>>;
 /** How the server drew a material (a slide, a story frame, a video): read as data, never
  * matched against a closed list. */
 export interface Composition {
@@ -164,6 +177,8 @@ export interface UsedIn {
 export interface MaterialDetail {
   material: Material;
   used_in: UsedIn[];
+  /** Where the paper behind its permission opens, for a few minutes. */
+  rights_document_url?: string;
 }
 export interface MaterialAddInput {
   request_key: string;
@@ -308,7 +323,16 @@ export interface ShootRequest {
   created_at: string;
   resolved_by: Actor | null;
   resolved_at: string | null;
+  /** Who films it and on which day, as it was planned for this one. */
+  plan?: { person?: ShootPerson; day?: string };
+  /** The last Istanbul day it can be filmed. */
+  by?: string | null;
+  /** Who films it: named for it, or whoever films for the business. */
+  person?: ShootPerson | null;
 }
+export interface ShootPerson { name: string; email?: string }
+/** What is left out stays; no `request_ids`: every open request. */
+export interface ShootPlanInput { request_ids?: string[]; day?: string | null; person?: ShootPerson | null; from_now_on?: boolean }
 
 const root = '/api/studio';
 const olay = (id: string) => `${root}/olays/${seg(id)}`;
@@ -326,7 +350,7 @@ export const olayUpdate = (id: string, expected_revision: number, body: Partial<
 export const olayConfirm = (id: string, expected_revision: number) =>
   request<Olay>('POST', `${olay(id)}/confirm`, { body: { expected_revision } });
 
-export const materialsList = (q: { olay_id?: string; state?: MaterialState } = {}) =>
+export const materialsList = (q: { olay_id?: string; state?: MaterialState; q?: string } = {}) =>
   request<Material[]>('GET', `${root}/materials`, { query: { ...q } });
 export const materialGet = (id: string) => request<MaterialDetail>('GET', material(id));
 export const materialProductions = (source_material_id: string) =>
@@ -429,6 +453,11 @@ export const materialCheckRelease = (slotId: string, expected_revision: number, 
 
 export const shootRequest = (body: { request_key: string; text: string; week_start?: string }) =>
   request<ShootRequest>('POST', `${root}/shoot-requests`, { body });
+/** Who films, and on which one day. */
+export const shootPlan = (body: ShootPlanInput) => request<ShootRequest[]>('POST', `${root}/shoot-plan`, { body });
+/** The permission behind a file, whole; without `given_by` it is taken back. */
+export const materialRights = (id: string, expected_revision: number, body: RightsInput) =>
+  request<Material>('PUT', `${material(id)}/rights`, { body: { ...body, expected_revision } });
 /** The open requests: what the owner has to shoot or upload. */
 export const shootList = () => request<ShootRequest[]>('GET', `${root}/shoot-requests`);
 export const shootResolve = (id: string, status: 'done' | 'dismissed') =>

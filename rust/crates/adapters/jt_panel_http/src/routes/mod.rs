@@ -187,6 +187,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/studio/shoot-requests"),
     ("POST", "/api/studio/shoot-requests"),
     ("POST", "/api/studio/shoot-requests/{request_id}/resolve"),
+    ("POST", "/api/studio/shoot-plan"),
     ("GET", "/api/studio/shoot-link"),
     ("POST", "/api/studio/shoot-link"),
     ("DELETE", "/api/studio/shoot-link"),
@@ -195,6 +196,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/api/shoot/{token}/files"),
     ("POST", "/api/shoot/{token}/requests/{request_id}"),
     ("POST", "/api/studio/olays/{olay_id}/confirm"),
+    ("PUT", "/api/studio/materials/{material_id}/rights"),
     ("PUT", "/api/studio/materials/{material_id}/permission"),
     ("POST", "/api/studio/materials/{material_id}/free"),
     ("POST", "/api/studio/materials/{material_id}/bind"),
@@ -489,6 +491,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sales/orders/{order_id}/move"),
     ("POST", "/api/sales/orders/{order_id}/payments"),
     ("POST", "/api/sales/orders/{order_id}/cancel"),
+    ("PUT", "/api/sales/orders/{order_id}/thanks"),
     ("POST", "/api/approvals"),
     ("POST", "/api/approvals/{approval_id}/answer"),
     ("GET", "/api/approvals"),
@@ -1207,6 +1210,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             studio::shoot_resolve,
         ),
         api_route(
+            "POST",
+            "/studio/shoot-plan",
+            "studio.shoot_plan",
+            studio::shoot_plan,
+        ),
+        api_route(
             "GET",
             "/studio/shoot-link",
             "studio.shoot_link_get",
@@ -1243,6 +1252,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/studio/olays/{olay_id}/confirm",
             "studio.olay_confirm",
             studio::olay_confirm,
+        ),
+        api_route(
+            "PUT",
+            "/studio/materials/{material_id}/rights",
+            "studio.material_rights",
+            studio::material_rights,
         ),
         api_route(
             "PUT",
@@ -2674,6 +2689,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/sales/orders/{order_id}/cancel",
             "sales.order_cancel",
             sales::order_cancel,
+        ),
+        api_route(
+            "PUT",
+            "/sales/orders/{order_id}/thanks",
+            "sales.order_thanks",
+            sales::order_thanks,
         ),
         api_route("POST", "/approvals", "approvals.ask", sales::approval_ask),
         api_route(

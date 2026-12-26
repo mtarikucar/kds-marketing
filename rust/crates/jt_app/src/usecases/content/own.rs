@@ -91,6 +91,7 @@ pub async fn own_make(
         first_comment: None,
         tagged: Vec::new(),
         collaborators: Vec::new(),
+        trial: false,
         looked: None,
     };
     let version = delivery::shaped(0, version)?;
@@ -148,6 +149,7 @@ pub async fn own_make(
         material_ids: version.material_ids,
         hypothesis_id: owner_request::id(ctx.workspace_id),
         content_type: None,
+        trial: false,
         slot_id: None,
         cancelled: None,
         unknown: Default::default(),

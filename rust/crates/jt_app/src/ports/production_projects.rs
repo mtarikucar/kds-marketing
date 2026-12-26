@@ -370,6 +370,9 @@ pub struct PackageVersion {
     pub material_ids: Vec<MaterialId>,
     pub hypothesis_id: HypothesisId,
     pub content_type: Option<String>,
+    /// A reel tried on people who do not follow the account first (`PublishRequest::trial`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trial: bool,
     /// The planned post made of it, once it is scheduled.
     pub slot_id: Option<SlotId>,
     /// A person cancelled the planned post made of it ([`VersionCancel`]): the version keeps that
@@ -888,6 +891,7 @@ mod tests {
                     material_ids: vec![],
                     hypothesis_id: HypothesisId::new_v7(),
                     content_type: None,
+                    trial: false,
                     slot_id: None,
                     cancelled: None,
                     unknown: BTreeMap::new(),

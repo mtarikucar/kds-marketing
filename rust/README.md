@@ -1882,6 +1882,7 @@ kullanır (konu türü ve kimliğiyle).
 | `sales.order_open` | `POST /api/sales/orders`, `jeeta_sales_order_open` | Sipariş açar: `journey_id`, `person_id` ya da `customer {name, phone, email}` alanlarından tam biri alıcıyı söyler, bir konuşma gerekmez; aynı `request_key` aynı siparişi döner |
 | `sales.order_move` | `POST /api/sales/orders/{order_id}/move`, `jeeta_sales_order_move` | Bir sonraki aşamaya geçirir; son aşama siparişi kapatır |
 | `sales.order_pay` | `POST /api/sales/orders/{order_id}/payments`, `jeeta_sales_order_pay` | Alınan ödemeyi yazar |
+| `sales.order_thanks` | `PUT /api/sales/orders/{order_id}/thanks`, `jeeta_sales_order_thanks` | Biten siparişin müşterisinden video ve yorum istendiğini ya da cevabını yazar (`inbox.work`); dosya verildiyse izni 12 ay için dosyanın yanına koyar |
 | `sales.order_cancel` | `POST /api/sales/orders/{order_id}/cancel`, `jeeta_sales_order_cancel` | Siparişi nedeniyle iptal eder (`inbox.manage`); satış kaydı kalır |
 | `approvals.ask` | `POST /api/approvals`, `jeeta_approvals_ask` | Gösterilen sürümü onaya sunar |
 | `approvals.answer` | `POST /api/approvals/{approval_id}/answer`, `jeeta_approvals_answer` | Cevabı bir kez yazar: `approved`, `changes`, `rejected`; `member` yalnızca kişidir |

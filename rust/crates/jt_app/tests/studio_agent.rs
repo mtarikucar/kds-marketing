@@ -213,7 +213,8 @@ fn plan(p: Uuid, token: &str, key: &str, base: u32, source: &Material, out_ms: u
         "kind": "video", "aspects": ["9x16"],
         "items": [{"id": "c1", "material_id": source.id, "in_ms": 0, "out_ms": out_ms,
                    "label": "Opening"}],
-        "captions": [{"id": "k1", "start_ms": 0, "end_ms": 1000, "text": "A first line"}]})
+        "captions": [{"id": "k1", "start_ms": 0, "end_ms": 1000, "text": "A first line"}],
+        "cover": {"item": "c1", "at_ms": 500}})
 }
 
 async fn run(
@@ -246,6 +247,11 @@ struct Ready {
 }
 
 async fn ready(w: &World, key: &str) -> Ready {
+    ready_changed(w, key, |_| ()).await
+}
+
+/// [`ready`], its first plan changed by `change`.
+async fn ready_changed(w: &World, key: &str, change: impl FnOnce(&mut Value)) -> Ready {
     let o = olay(w).await;
     let source = video_source(w, &o, 10_000).await;
     let p = area(w, key, &[&source]).await;
@@ -260,13 +266,9 @@ async fn ready(w: &World, key: &str) -> Ready {
         };
         progress(w, &a, p.id, &token, step, extra).await.unwrap();
     }
-    let out = studio::edit_plan(
-        &w.d,
-        &a,
-        input(plan(p.id, &token, "plan-1", 0, &source, 4000)),
-    )
-    .await
-    .unwrap();
+    let mut first = plan(p.id, &token, "plan-1", 0, &source, 4000);
+    change(&mut first);
+    let out = studio::edit_plan(&w.d, &a, input(first)).await.unwrap();
     for (node, status) in [("edit", "done"), ("voice", "skipped"), ("cover", "skipped")] {
         run(w, &a, p.id, &token, node, status).await;
     }
@@ -386,6 +388,51 @@ async fn a_video_is_planned_rendered_recorded_and_delivered() {
     )
     .await
     .unwrap();
+}
+
+/// A reel goes out finished: something to read in its first seconds, captions for what is said,
+/// a cover, a right to its music.
+#[tokio::test]
+async fn an_unfinished_reel_is_not_delivered() {
+    let voice = json!({"text": "Atölyemizden merhaba"});
+    let cases: [(&str, Value, &str); 4] = [
+        ("opening", json!({"captions": []}), "opening_empty"),
+        (
+            "speech",
+            json!({"captions": [], "voice": voice,
+                "overlays": [{"id": "o1", "start_ms": 0, "end_ms": 2000, "text": "Bak",
+                    "place": "top"}]}),
+            "captions_missing",
+        ),
+        ("cover", json!({"cover": null}), "cover_missing"),
+        (
+            "music",
+            json!({"music": {"label": "Bir şarkı", "start_ms": 0, "source": "library"}}),
+            "music_unlicensed",
+        ),
+    ];
+    for (key, change, refusal) in cases {
+        let (w, _) = publishing_world().await;
+        let r = ready_changed(&w, key, |v| {
+            v.as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+        })
+        .await;
+        let revision = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+        let cut = render(&w, &r, "cut", &mp4(1080, 1920, 4000, true), revision)
+            .await
+            .unwrap();
+        let e = deliver(
+            &w,
+            &r,
+            "deliver",
+            vec![reel(&w, cut.material.material_id, "Our workshop")],
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(e.details["reason"], refusal, "{key}");
+    }
 }
 
 /// What `render_add` refuses, by name and cause.
@@ -1160,7 +1207,7 @@ async fn a_declaration_that_changes_nothing_writes_nothing() {
 #[tokio::test]
 async fn a_cover_with_no_cover_chosen_is_fresh() {
     let (w, _) = publishing_world().await;
-    let r = ready(&w, "cover").await;
+    let r = ready_changed(&w, "cover", |v| v["cover"] = Value::Null).await;
     let file = upload(&w, "cover.png", "image/png", &png(1080, 1920)).await;
     let out = studio::render_add(
         &w.d,
@@ -4024,7 +4071,7 @@ async fn the_agent_s_cover_still_goes_stale() {
         &r.a,
         input(
             json!({"edit_id": r.edit_id, "expected_revision": rev, "claim_token": r.token,
-            "commands": [{"op": "cover_set", "cover": {"item": "c1", "at_ms": 500}}]}),
+            "commands": [{"op": "cover_set", "cover": {"item": "c1", "at_ms": 1500}}]}),
         ),
     )
     .await

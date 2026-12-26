@@ -75,6 +75,76 @@ pub struct ShootRequest {
     pub resolved_by: Option<Actor>,
     #[serde(default, with = "crate::time_compat::option")]
     pub resolved_at: Option<OffsetDateTime>,
+    /// Who films it and when, and which reminder went out.
+    #[serde(default, skip_serializing_if = "ShootPlan::is_empty")]
+    pub plan: ShootPlan,
+}
+
+/// The longest name of who films, in characters.
+pub const MAX_SHOOT_PERSON_CHARS: usize = 80;
+/// How many days before the last day to film the reminders go out, the earliest first.
+pub const SHOOT_REMINDER_DAYS: [i64; 2] = [7, 2];
+/// How far ahead one filming day gathers what has to be shot.
+pub const SHOOT_BATCH_DAYS: i64 = 28;
+
+/// Who films: anyone at the business, with an account or without.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShootPerson {
+    pub name: String,
+    /// Where the reminders go; the people who run the workspace get them when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+/// The last reminder sent for a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShootReminder {
+    /// The last day to film it told; another day is reminded of anew.
+    #[serde(with = "crate::time_compat::date")]
+    pub by: Date,
+    /// Which of [`SHOOT_REMINDER_DAYS`] it was.
+    pub days: i64,
+}
+
+/// What was settled about a request besides what to shoot.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShootPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<ShootPerson>,
+    /// The Istanbul day it is filmed on, when one was chosen.
+    #[serde(
+        default,
+        with = "crate::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminded: Option<ShootReminder>,
+}
+
+impl ShootPlan {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The plan once the last day to film is `last`: a chosen day after it is taken back.
+    pub fn fitting(mut self, last: Date) -> Self {
+        self.day = self.day.filter(|d| *d <= last);
+        self
+    }
+
+    /// The reminder due on `today` for a shoot that has to be done by `by`; `None` when none is
+    /// (too early, too late, or already sent for that day).
+    pub fn reminder(&self, by: Date, today: Date) -> Option<ShootReminder> {
+        let left = (by - today).whole_days();
+        if left < 0 {
+            return None;
+        }
+        let days = SHOOT_REMINDER_DAYS.into_iter().rev().find(|d| left <= *d)?;
+        let sent = self.reminded.is_some_and(|r| r.by == by && r.days <= days);
+        (!sent).then_some(ShootReminder { by, days })
+    }
 }
 
 impl ShootRequest {
@@ -91,6 +161,11 @@ impl ShootRequest {
             || self.resolved_at.is_some() != self.resolved_by.is_some()
         {
             return Err(StudioError::InvalidMaterial("status"));
+        }
+        if let Some(p) = &self.plan.person
+            && !label_ok(&p.name, MAX_SHOOT_PERSON_CHARS, true)
+        {
+            return Err(StudioError::InvalidMaterial("person"));
         }
         Ok(())
     }

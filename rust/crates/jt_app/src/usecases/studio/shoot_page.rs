@@ -32,9 +32,7 @@ use crate::{
         ledger_entry, page_link,
     },
 };
-use jt_studio::{
-    FileId, IdeaStatus, PostFormat, ShootLink, ShootReason, ShootRequest, ShootStatus,
-};
+use jt_studio::{FileId, PostFormat, ShootLink, ShootStatus};
 use jt_tenancy::WorkspaceId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -84,6 +82,13 @@ pub struct ShootPageItem {
     /// The Istanbul day that post goes out.
     #[serde(with = "jt_studio::time_compat::date_option")]
     pub day: Option<Date>,
+    /// The last Istanbul day it can be filmed.
+    #[serde(with = "jt_studio::time_compat::date_option")]
+    pub by: Option<Date>,
+    /// Who films it, when someone was named.
+    pub person: Option<String>,
+    /// How its post opens: the first words or seconds.
+    pub hook: Option<String>,
     /// How many files came for it already.
     pub files: usize,
 }
@@ -208,6 +213,22 @@ async fn issuer(
     }))
 }
 
+/// The open link's path while it can be used, for the reminders of what has to be filmed.
+pub(super) async fn open_path(
+    d: &Deps,
+    r: &mut dyn crate::ports::TenantRepos,
+    ws: WorkspaceId,
+    now: OffsetDateTime,
+) -> Result<Option<String>, AppError> {
+    let Some(link) = r.studio_control().read_control().await?.shoot_link else {
+        return Ok(None);
+    };
+    if issuer(r, ws, &link, now).await?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(format!("{PAGE_PATH}{}", token(d, ws, &link)?)))
+}
+
 /// Whoever holds `token` acts as: the person who opened its link, once the link is the open one
 /// and `use_case` is one their workspace may run now (its status, the module installed).
 async fn holder(
@@ -250,41 +271,27 @@ pub async fn shoot_page(
     let ctx = holder(d, gate, "shoot.page", token).await?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     let business = r.workspace().get().await?.name;
-    let requests: Vec<ShootRequest> = r
-        .studio_materials()
-        .list_shoot_requests()
-        .await?
-        .into_iter()
-        .filter(|q| q.status == ShootStatus::Open)
-        .collect();
+    let requests = super::library::to_film(r.as_mut()).await?;
     let materials = if requests.is_empty() {
         Vec::new()
     } else {
         r.studio_materials().list_materials().await?
     };
     let mut items = Vec::new();
-    for q in requests {
-        let idea = match &q.reason {
-            ShootReason::Idea { idea_id } => r.ideas().get_idea(*idea_id).await?,
-            _ => None,
-        };
-        // Put aside meanwhile: nobody should film for it.
-        if idea
-            .as_ref()
-            .is_some_and(|i| matches!(i.status, IdeaStatus::Parked | IdeaStatus::Rejected))
-        {
-            continue;
-        }
+    for (q, idea) in requests {
         items.push(ShootPageItem {
-            id: q.id,
-            files: sent_for(&materials, q.id),
-            text: q.text,
+            id: q.request.id,
+            files: sent_for(&materials, q.request.id),
+            by: q.by,
+            person: q.person.map(|p| p.name),
+            text: q.request.text,
             title: idea.as_ref().map(|i| i.title.clone()),
             format: idea.as_ref().and_then(|i| i.format),
-            day: idea.and_then(|i| i.day),
+            day: idea.as_ref().and_then(|i| i.day),
+            hook: idea.and_then(|i| i.hook).map(|h| h.text),
         });
     }
-    items.sort_by_key(|i| (i.day.is_none(), i.day));
+    items.sort_by_key(|i| (i.by.is_none(), i.by));
     Ok(ShootPageOut { business, items })
 }
 

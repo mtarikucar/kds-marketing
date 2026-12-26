@@ -388,3 +388,77 @@ async fn the_map_counts_the_orders_something_holds() {
     .unwrap();
     assert_eq!(waits().await, []);
 }
+
+/// A done order's customer is asked once, and only where a person turned it on; what they gave is
+/// kept with their yes, word for word.
+#[tokio::test]
+async fn a_done_orders_customer_is_asked_once_and_answers_with_a_yes() {
+    use jt_app::{ports::sales::ThanksState, usecases::aftercare};
+    let (w, journey) = setup().await;
+    let thanks =
+        async |id, v: Value| aftercare::order_thanks(&w.deps, &w.owner_ctx, id, input(v)).await;
+    // Off until a person turns it on, and nothing to turn on before the stages.
+    let e = sales::stages_set(&w.deps, &w.owner_ctx, input(json!({"ask_customers": true})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    let out = sales::stages_set(
+        &w.deps,
+        &w.owner_ctx,
+        input(json!({"stages": [{"key": "making", "label": "Yapımda"}, {"key": "delivered", "label": "Teslim"}]})),
+    )
+    .await
+    .unwrap();
+    assert!(!out.ask_customers);
+    let out = sales::stages_set(&w.deps, &w.owner_ctx, input(json!({"ask_customers": true})))
+        .await
+        .unwrap();
+    assert!(out.ask_customers && out.set);
+
+    let order = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "k1", 275_000))
+        .await
+        .unwrap()
+        .order;
+    let e = thanks(order.id, json!({"state": "asked"}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "not_done");
+    sales::order_move(
+        &w.deps,
+        &w.owner_ctx,
+        order.id,
+        input(json!({"to": "delivered"})),
+    )
+    .await
+    .unwrap();
+    let asked = thanks(order.id, json!({"state": "asked"})).await.unwrap();
+    assert_eq!(asked.order.thanks.unwrap().state, ThanksState::Asked);
+    let e = thanks(order.id, json!({"state": "asked"}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "already_asked");
+    // A yes comes with its words, and `given` with what was given.
+    for v in [
+        json!({"state": "given"}),
+        json!({"state": "given", "review": "Harika", "may_share": true}),
+        json!({"state": "given", "stars": 6}),
+        json!({"state": "refused", "review": "Harika"}),
+    ] {
+        assert_eq!(
+            thanks(order.id, v).await.unwrap_err().code,
+            ErrorCode::Validation
+        );
+    }
+    let given = thanks(
+        order.id,
+        json!({"state": "given", "review": " Harika oldu ", "stars": 5, "may_share": true,
+            "said": "Tabii paylaşabilirsiniz"}),
+    )
+    .await
+    .unwrap()
+    .order
+    .thanks
+    .unwrap();
+    assert_eq!(given.review.as_deref(), Some("Harika oldu"));
+    assert!(given.until.is_some());
+}
