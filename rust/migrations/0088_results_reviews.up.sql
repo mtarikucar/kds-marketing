@@ -34,21 +34,28 @@ create table if not exists results_work_seen (
     primary key (workspace_id, key)
 );
 
-do $$
-declare
-    t text;
-begin
-    foreach t in array array['results_reviews', 'results_notices', 'results_work_seen'] loop
-        execute format('alter table %I enable row level security', t);
-        execute format('alter table %I force row level security', t);
-        if not exists (select 1 from pg_policies where schemaname = current_schema() and tablename = t and policyname = t || '_ws') then
-            execute format(
-                'create policy %I on %I '
-                'using (workspace_id = nullif(current_setting(''app.workspace_id'', true), '''')::uuid '
-                'or current_setting(''app.platform'', true) = ''on'') '
-                'with check (workspace_id = nullif(current_setting(''app.workspace_id'', true), '''')::uuid '
-                'or current_setting(''app.platform'', true) = ''on'')', t || '_ws', t);
-        end if;
-    end loop;
-end;
-$$;
+alter table results_reviews enable row level security;
+alter table results_reviews force row level security;
+alter table results_notices enable row level security;
+alter table results_notices force row level security;
+alter table results_work_seen enable row level security;
+alter table results_work_seen force row level security;
+
+drop policy if exists results_reviews_ws on results_reviews;
+create policy results_reviews_ws on results_reviews
+    using (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+            or current_setting('app.platform', true) = 'on')
+    with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+            or current_setting('app.platform', true) = 'on');
+drop policy if exists results_notices_ws on results_notices;
+create policy results_notices_ws on results_notices
+    using (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+            or current_setting('app.platform', true) = 'on')
+    with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+            or current_setting('app.platform', true) = 'on');
+drop policy if exists results_work_seen_ws on results_work_seen;
+create policy results_work_seen_ws on results_work_seen
+    using (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+            or current_setting('app.platform', true) = 'on')
+    with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+            or current_setting('app.platform', true) = 'on');
