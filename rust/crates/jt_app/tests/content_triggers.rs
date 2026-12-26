@@ -850,6 +850,7 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
             planned(
                 &w,
                 json!({"title": format!("Fikir {n}{k}"), "format": format,
+                    "purpose": "interest", "theme": "Kış",
                     "day": (g.monday + Duration::days(off)).to_string()}),
             )
             .await;
@@ -861,6 +862,7 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     let late = planned(
         &w,
         json!({"title": "Boyama", "day": (today + Duration::days(3)).to_string(),
+            "purpose": "introduce", "theme": "Kış",
             "shoot": "Boyama videosu"}),
     )
     .await;
@@ -882,6 +884,31 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     .await
     .unwrap();
     assert!(ahead(&next_day).await.is_none_or(|o| o.late.is_empty()));
+
+    // An idea that does not say what it is for is asked about, beside what its month is made of.
+    let day = gaps.weeks[1].monday + Duration::days(2);
+    let unsaid = planned(
+        &w,
+        json!({"title": "Sipariş nasıl verilir", "format": "carousel", "day": day.to_string()}),
+    )
+    .await;
+    let month_of = |o: jt_app::usecases::studio::outlook::Outlook| {
+        let month = day.to_string()[..7].to_owned();
+        o.months.into_iter().find(|m| m.month == month).unwrap()
+    };
+    let m = month_of(ahead(&agent).await.unwrap());
+    assert_eq!(m.unsaid, [unsaid.id]);
+    assert_eq!(m.theme.as_deref(), Some("Kış"));
+    assert!(m.missing.contains(&jt_studio::IdeaPurpose::Sell));
+    ideas::plan(
+        &w.d,
+        &agent,
+        serde_json::from_value(json!({"idea_id": unsaid.id, "purpose": "sell", "theme": "Kış"}))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ahead(&agent).await, None);
 }
 
 #[tokio::test]

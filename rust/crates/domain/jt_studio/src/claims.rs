@@ -2,8 +2,10 @@
 //! Etiketi Yönetmeliği art. 11: the price before it is the lowest of the ten days before) and an
 //! environmental benefit (Ticari Reklam Yönetmeliği art. 17: it has to be provable). A writer that
 //! is not the business may say either only as the business itself wrote it: in its knowledge
-//! cards, or in what it asked for. So is a price, and that a stock runs out. A post marked as an advertisement carries the mark where it is
-//! seen first, never among the hashtags at its end.
+//! cards, or in what it asked for. So is a price, that a stock runs out, a prize draw
+//! (it needs a permit) and what customers say of it. The words the business rules out are not
+//! written at all. A post marked as an advertisement carries the mark where it is seen first,
+//! never among the hashtags at its end.
 use crate::truth::{turkish_fold, words};
 
 /// A claim nothing the business wrote backs, or a mark in the wrong place.
@@ -17,6 +19,12 @@ pub enum ClaimRefusal {
     Price(String),
     /// The stock is said to run out and the business did not write so.
     Stock(String),
+    /// A prize draw the business did not write.
+    Contest(String),
+    /// Customers are said to praise it and the business did not write so.
+    Review(String),
+    /// A word the business rules out.
+    Avoided(String),
     /// The advertisement mark stands below the first line.
     AdMarkLate(String),
 }
@@ -28,6 +36,9 @@ impl ClaimRefusal {
             Self::Green(_) => "green_claim_not_in_cards",
             Self::Price(_) => "price_not_in_cards",
             Self::Stock(_) => "stock_not_in_cards",
+            Self::Contest(_) => "contest_not_in_cards",
+            Self::Review(_) => "review_not_in_cards",
+            Self::Avoided(_) => "word_ruled_out",
             Self::AdMarkLate(_) => "ad_mark_not_first",
         }
     }
@@ -39,6 +50,9 @@ impl ClaimRefusal {
             | Self::Green(m)
             | Self::Price(m)
             | Self::Stock(m)
+            | Self::Contest(m)
+            | Self::Review(m)
+            | Self::Avoided(m)
             | Self::AdMarkLate(m) => m,
         }
     }
@@ -73,6 +87,29 @@ const STOCK: &[&str] = &[
     "selling out",
     "limited stock",
 ];
+/// A prize draw, folded: whole words, the last one with any ending.
+const CONTEST: &[&str] = &["cekilis", "hediye kazan", "giveaway", "sweepstake"];
+/// What customers are said to think, folded: whole words, the last one with any ending.
+const REVIEW: &[&str] = &[
+    "musteri yorum",
+    "musterimizin yorum",
+    "musterilerimizin yorum",
+    "musterimiz diyor",
+    "musterimiz yazdi",
+    "musterilerimiz diyor",
+    "mutlu musteri",
+    "memnun musteri",
+    "5 yildiz",
+    "bes yildiz",
+    "customer review",
+    "happy customer",
+    "testimonial",
+    "5 star",
+    "five star",
+];
+/// How a sentence says that something is not done or not written, folded.
+const RULED_OUT: &[&str] = &["kacin", "yasak", "never", "avoid"];
+const NOT_DONE: &[&str] = &["maz", "mez", "mayiz", "meyiz", "mayin", "meyin"];
 /// What is counted when stock runs out ("son 3 adet"), folded.
 const PIECES: &[&str] = &["adet", "parca", "tane", "urun"];
 /// How a price's currency is written, folded.
@@ -106,6 +143,77 @@ fn last_pieces(text: &[String]) -> Option<String> {
                 && PIECES.iter().any(|p| w[2].starts_with(p))
         })
         .map(|w| w.join(" "))
+}
+
+/// The quoted parts of `text`.
+fn quoted(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['"', '“', '”', '«']) {
+        let open = &rest[at..];
+        let inner = &open[open.chars().next().map_or(1, char::len_utf8)..];
+        let Some(end) = inner.find(['"', '”', '“', '»']) else {
+            break;
+        };
+        out.push(&inner[..end]);
+        rest = &inner[end + inner[end..].chars().next().map_or(1, char::len_utf8)..];
+    }
+    out
+}
+
+/// The words `written` (what the business wrote: its cards, its prohibitions) rules out: the ones
+/// quoted in a sentence that says they are avoided, forbidden or not used. What a parenthesis adds
+/// is not read, and `name`, the business's own, is never one of them.
+pub fn ruled_out(written: &str, name: &str) -> Vec<String> {
+    let name = words(&turkish_fold(name)).concat();
+    let mut out: Vec<String> = Vec::new();
+    for line in written.lines() {
+        let mut depth = 0u32;
+        let plain: String = line
+            .chars()
+            .filter(|c| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
+                    _ => return depth == 0,
+                }
+                false
+            })
+            .collect();
+        for sentence in plain.split(['.', '!', '?']) {
+            // What is quoted says nothing about the sentence around it.
+            let mut around = sentence.to_owned();
+            let named = quoted(sentence);
+            for q in &named {
+                around = around.replacen(q, " ", 1);
+            }
+            let around = words(&turkish_fold(&around));
+            let says_no = around.iter().any(|w| {
+                RULED_OUT.iter().any(|r| w.starts_with(r))
+                    || NOT_DONE.iter().any(|n| w.ends_with(n))
+            });
+            if !says_no {
+                continue;
+            }
+            for q in named {
+                let phrase = words(&turkish_fold(q)).join(" ");
+                if !phrase.is_empty() && phrase.replace(' ', "") != name && !out.contains(&phrase) {
+                    out.push(phrase);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The first of `avoided` ([`ruled_out`]) that `text` or `tags` write, as whole words.
+pub fn check_words(text: &str, tags: &[String], avoided: &[String]) -> Result<(), ClaimRefusal> {
+    let said = words(&turkish_fold(&format!("{text}\n{}", tags.join("\n")))).join(" ");
+    let said = format!(" {said} ");
+    match avoided.iter().find(|a| said.contains(&format!(" {a} "))) {
+        Some(found) => Err(ClaimRefusal::Avoided(found.clone())),
+        None => Ok(()),
+    }
 }
 
 /// The percentages `text` states ("%20", "% 20", "20%", "yüzde 20").
@@ -235,6 +343,24 @@ pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), Cl
     {
         return Err(ClaimRefusal::Stock(found));
     }
+    for claim in CONTEST {
+        if let Some(found) = stands(&said, claim)
+            && stands(&known, claim).is_none()
+        {
+            return Err(ClaimRefusal::Contest(found));
+        }
+    }
+    let stars = |t: &str| t.contains("⭐⭐⭐") || t.contains("★★★");
+    let praise = REVIEW
+        .iter()
+        .find_map(|c| stands(&said, c))
+        .or_else(|| stars(&all).then(|| "⭐⭐⭐".to_owned()));
+    if let Some(found) = praise
+        && !stars(backing)
+        && !REVIEW.iter().any(|c| stands(&known, c).is_some())
+    {
+        return Err(ClaimRefusal::Review(found));
+    }
     let marks = |t: &str| {
         t.split_whitespace()
             .filter_map(|w| w.strip_prefix('#'))
@@ -318,6 +444,37 @@ mod tests {
             says("Sınırlı sayıda", &[], "Her figür sınırlı sayıda basılır."),
             "fine"
         );
+    }
+
+    #[test]
+    fn a_prize_draw_and_a_praise_stand_only_as_the_business_wrote_them() {
+        let contest = "contest_not_in_cards";
+        assert_eq!(says("Çekilişimize katıl!", &[], ""), contest);
+        assert_eq!(says("Yeni figür", &["çekiliş"], ""), contest);
+        let card = "Ocakta izinli bir çekiliş yapıyoruz.";
+        assert_eq!(says("Çekilişimize katıl!", &[], card), "fine");
+        let review = "review_not_in_cards";
+        assert_eq!(says("Binlerce mutlu müşterimiz var", &[], ""), review);
+        assert_eq!(says("⭐⭐⭐⭐⭐ bayıldım", &[], ""), review);
+        let card = "Müşteri yorumu: \"Bayıldık\" ⭐⭐⭐⭐⭐";
+        assert_eq!(says("⭐⭐⭐⭐⭐ Bayıldık", &[], card), "fine");
+        assert_eq!(says("Müşterimiz için hazırladık", &[], ""), "fine");
+    }
+
+    #[test]
+    fn a_word_the_business_rules_out_is_not_written() {
+        let written = "Kaçınılacak sözler: \"illüstrasyon\"; \"reis\" gibi hitaplar (yalnız \
+            \"eskiden\" geçti); marka adı \"Acme\" yazılır.\nKullanılan sözler: \"hikâye\".\n\
+            “En ucuz” denmez.\n\"Sınırlı\" diyebilirsin.";
+        let avoided = ruled_out(written, "ACME");
+        assert_eq!(avoided, ["illustrasyon", "reis", "en ucuz"]);
+        let code = |text: &str, tags: &[String]| {
+            check_words(text, tags, &avoided).map_or_else(|e| e.code(), |()| "fine")
+        };
+        assert_eq!(code("Bir illüstrasyon, bir anı", &[]), "word_ruled_out");
+        assert_eq!(code("Yeni", &["reis".into()]), "word_ruled_out");
+        assert_eq!(code("Şehrin en ucuz figürü", &[]), "word_ruled_out");
+        assert_eq!(code("Reisler hikâyesi, ucuz değil", &[]), "fine");
     }
 
     #[test]

@@ -27,6 +27,10 @@ export interface Idea {
   day?: string;
   /** What the owner has to shoot or upload for it. */
   shoot?: string;
+  /** What the post is for: a month's plan holds all three. */
+  purpose?: 'introduce' | 'interest' | 'sell';
+  /** The theme its month is told under. */
+  theme?: string;
   /** The materials it is made from. */
   material_ids?: string[];
   status: IdeaStatus;

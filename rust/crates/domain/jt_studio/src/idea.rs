@@ -80,6 +80,22 @@ impl IdeaStatus {
     }
 }
 
+/// What a post is for: a month's plan holds all three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdeaPurpose {
+    /// Someone who never heard of the business learns what it does.
+    Introduce,
+    /// Someone who knows it is given something worth their time.
+    Interest,
+    /// Someone who is interested is asked to buy.
+    Sell,
+}
+
+impl IdeaPurpose {
+    pub const ALL: [IdeaPurpose; 3] = [Self::Introduce, Self::Interest, Self::Sell];
+}
+
 /// Who wrote an idea down.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -165,6 +181,12 @@ pub struct Idea {
     /// What has to be shot or uploaded before it can be made, for the owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot: Option<String>,
+    /// What it is for, when it was said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<IdeaPurpose>,
+    /// The theme its month is told under, in a few words the ideas of that month share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     /// The materials it is made from: named when it was planned, or uploaded for its shoot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub material_ids: Vec<MaterialId>,
@@ -233,6 +255,7 @@ impl Idea {
             self.audience.as_deref(),
             self.goal_metric.as_deref(),
             self.channel.as_deref(),
+            self.theme.as_deref(),
             self.reason.as_deref(),
         ];
         if chars(&self.title) > MAX_IDEA_TITLE

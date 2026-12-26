@@ -2455,12 +2455,12 @@ async fn the_plan_is_shown_and_answered_by_its_link_alone() {
             .all(|i| i.row_id.as_ref() != Some(&second))
     );
     let s = w.uow.snapshot();
-    let area = s.projects.projects.iter().find(|x| x.id == p.id).unwrap();
+    let area = s.production_projects.iter().find(|x| x.id == p.id).unwrap();
     assert_eq!(area.redo.as_ref().unwrap().note, "Daha kısa olsun");
     let said: Vec<&str> = s
         .ledger
         .iter()
-        .map(|e| e.action.as_str())
+        .map(|e| e.entry.action.as_str())
         .filter(|a| a.starts_with("social.plan_link."))
         .collect();
     assert_eq!(

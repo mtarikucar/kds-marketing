@@ -2132,7 +2132,16 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
     `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
     photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left; \
-    fewer than the coming days need means asking for a shoot now. With `reel_missing`, make one of the week's posts a reel. Mind special days the audience cares about, and no two alike in a row: vary the product, \
+    fewer than the coming days need means asking for a shoot now. (5) `months` is what each month \
+    is made of. Give a month one theme before its first idea (a season, a day the audience waits \
+    for, a topic of the cards), and write it, in the same few words of the owner's language, as \
+    theme on every idea of that month. Give every idea its purpose: introduce (a stranger learns what the \
+    business does), interest (worth watching or saving without buying), sell (asks for the order, \
+    with what a card says). Every month holds all three; about half interest, at most a third \
+    sell, unless a card says otherwise. `missing` are the purposes a month lacks: the next idea \
+    of that month takes one. `topics` counts the ideas by topic: no topic takes more than half of \
+    a month while another has none. `unsaid` are ideas without a purpose or a theme: read each \
+    and say both with jeeta_ideas_plan, nothing else about it changes. With `reel_missing`, make one of the week's posts a reel. Mind special days the audience cares about, and no two alike in a row: vary the product, \
     the subject and the format. Never plan what the files or the business cannot show (five stories \
     need five different subjects), and \
     invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";

@@ -53,6 +53,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           it came from: a trend, a learning, a customer's question), day (the \
                           day it goes out, YYYY-MM-DD in Istanbul), shoot (what the owner has to \
                           shoot or upload for it, up to 500, in the owner's language), \
+                          purpose (introduce, interest or sell: what the post is for), theme \
+                          (the theme of its month, the same words for every idea of that month), \
                           material_ids (what it is made from): see jeeta_ideas_plan. It starts \
                           as new. Refused with idea_repeats (naming idea_id) when the same idea \
                           (same topic, same title's words) was written in the last 30 days and \
@@ -67,7 +69,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Istanbul, today up to a year ahead; null takes it off the calendar), \
                           shoot (what the owner has to shoot or upload for it: subject, angle, \
                           how many, in the owner's language, up to 500; null: nothing), \
-                          material_ids (the materials it is made from, all of them, up to 20). \
+                          purpose (introduce, interest or sell) and theme (the theme of its \
+                          month), material_ids (the materials it is made from, all of them, up to 20). \
                           A field left out stays as it is. The plan is what the owner sees in \
                           the calendar's month: write it weeks ahead, with varied formats and a \
                           steady rhythm. An idea with shoot and no material is in the owner's \
@@ -156,6 +159,10 @@ fn uuid(description: &str) -> Value {
     json!({ "type": "string", "format": "uuid", "description": description })
 }
 
+fn purpose() -> Value {
+    json!({ "type": "string", "enum": ["introduce", "interest", "sell"] })
+}
+
 fn status() -> Value {
     json!({ "type": "string", "enum": ["new", "accepted", "in_production", "parked", "rejected"] })
 }
@@ -196,6 +203,8 @@ fn propose_schema() -> Schema {
             "hook_pattern": { "type": "string", "maxLength": 60 },
             "day": { "type": "string", "format": "date" },
             "shoot": { "type": "string", "maxLength": 500 },
+            "purpose": purpose(),
+            "theme": { "type": "string", "maxLength": 300 },
             "material_ids": { "type": "array", "items": uuid("A material."), "maxItems": 20 },
         },
         "required": ["title"],
@@ -210,6 +219,8 @@ fn plan_schema() -> Schema {
             "idea_id": uuid("The idea."),
             "day": { "type": ["string", "null"], "format": "date" },
             "shoot": { "type": ["string", "null"], "maxLength": 500 },
+            "purpose": purpose(),
+            "theme": { "type": "string", "maxLength": 300 },
             "material_ids": { "type": "array", "items": uuid("A material."), "maxItems": 20 },
         },
         "required": ["idea_id"],

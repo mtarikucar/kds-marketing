@@ -417,13 +417,14 @@ pub(crate) async fn claims_backed(
     asked: &str,
     posts: &[(&str, &[String])],
 ) -> Result<(), AppError> {
-    let cards = Live::read(r)
-        .await?
-        .map(|live| live.card_texts())
-        .unwrap_or_default();
+    let live = Live::read(r).await?;
+    let cards = live.as_ref().map(Live::card_texts).unwrap_or_default();
+    let avoided = live.as_ref().map(Live::ruled_out).unwrap_or_default();
     let backing = format!("{cards}\n{asked}");
     for (index, (text, tags)) in posts.iter().enumerate() {
-        if let Err(claim) = jt_studio::check_claims(text, tags, &backing) {
+        if let Err(claim) = jt_studio::check_claims(text, tags, &backing)
+            .and_then(|()| jt_studio::check_words(text, tags, &avoided))
+        {
             let message = match claim {
                 ClaimRefusal::Discount(_) => {
                     "the text promises a discount the business did not write in its knowledge cards: write it without the discount, or as the card states it"
@@ -436,6 +437,15 @@ pub(crate) async fn claims_backed(
                 }
                 ClaimRefusal::Stock(_) => {
                     "the text says the stock runs out and the business did not write so: leave it out"
+                }
+                ClaimRefusal::Contest(_) => {
+                    "the text announces a prize draw the business did not write in its knowledge cards: a draw needs a permit, so leave it out"
+                }
+                ClaimRefusal::Review(_) => {
+                    "the text says what customers think and no knowledge card holds such a review: leave it out"
+                }
+                ClaimRefusal::Avoided(_) => {
+                    "the business rules this word out in its knowledge base: say it another way"
                 }
                 ClaimRefusal::AdMarkLate(_) => {
                     "an advertisement or a paid collaboration is marked on the first line of the text, before anything else, not among the hashtags"

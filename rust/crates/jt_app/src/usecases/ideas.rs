@@ -31,9 +31,9 @@ use std::collections::BTreeMap;
 
 use jt_ledger::Actor;
 use jt_studio::{
-    HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, MaterialId, PostFormat,
-    Quality, SharePermission, ShootReason, ShootRequest, ShootRequestId, ShootStatus, SlotState,
-    idea_request_key, istanbul_day,
+    HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaPurpose, IdeaRefusal, IdeaStatus,
+    MaterialId, PostFormat, Quality, SharePermission, ShootReason, ShootRequest, ShootRequestId,
+    ShootStatus, SlotState, idea_request_key, istanbul_day,
 };
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -346,6 +346,12 @@ pub struct ProposeInput {
     /// What the owner has to shoot or upload for it (up to 500 characters).
     #[serde(default)]
     pub shoot: Option<String>,
+    /// What it is for: to introduce the business, to interest, or to sell.
+    #[serde(default)]
+    pub purpose: Option<IdeaPurpose>,
+    /// The theme of its month.
+    #[serde(default)]
+    pub theme: Option<String>,
     /// The materials it is made from.
     #[serde(default)]
     pub material_ids: Vec<MaterialId>,
@@ -728,6 +734,12 @@ pub struct PlanFields {
     /// What the owner has to shoot or upload for it; null: nothing.
     #[serde(default, deserialize_with = "nullable_text")]
     pub shoot: Option<Option<String>>,
+    /// What it is for: to introduce the business, to interest, or to sell.
+    #[serde(default)]
+    pub purpose: Option<IdeaPurpose>,
+    /// The theme of its month.
+    #[serde(default)]
+    pub theme: Option<String>,
     /// The materials it is made from, all of them.
     #[serde(default)]
     pub material_ids: Option<Vec<MaterialId>>,
@@ -743,6 +755,10 @@ pub struct PlanInput {
     #[serde(default, deserialize_with = "nullable_text")]
     pub shoot: Option<Option<String>>,
     #[serde(default)]
+    pub purpose: Option<IdeaPurpose>,
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
     pub material_ids: Option<Vec<MaterialId>>,
 }
 
@@ -752,6 +768,8 @@ impl PlanFields {
             idea_id: IdeaId(idea_id),
             day: self.day,
             shoot: self.shoot,
+            purpose: self.purpose,
+            theme: self.theme,
             material_ids: self.material_ids,
         }
     }
@@ -783,6 +801,8 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
         None => idea.material_ids.clone(),
     };
     let asked = idea.awaits_shoot() && idea.day == day;
+    idea.purpose = i.purpose.or(idea.purpose);
+    idea.theme = clean(i.theme).or(idea.theme);
     idea.plan(day, shoot, materials, ctx.now).map_err(refused)?;
     if !asked {
         room_to_shoot(r.as_mut(), ctx, &idea).await?;
@@ -807,6 +827,8 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
                 "from": from.map(|d| d.to_string()),
                 "day": idea.day.map(|d| d.to_string()),
                 "shoot": idea.shoot.is_some(),
+                "purpose": idea.purpose,
+                "theme": idea.theme,
                 "material_ids": idea.material_ids,
             }),
         )?)
@@ -871,6 +893,8 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
         }),
         day: i.day,
         shoot: clean(i.shoot),
+        purpose: i.purpose,
+        theme: clean(i.theme),
         material_ids: i.material_ids,
         status: IdeaStatus::New,
         reason: None,
@@ -1203,6 +1227,8 @@ pub(crate) async fn for_new_area(
                 hook: None,
                 day: None,
                 shoot: None,
+                purpose: None,
+                theme: None,
                 material_ids: Vec::new(),
                 status: IdeaStatus::New,
                 reason: None,
