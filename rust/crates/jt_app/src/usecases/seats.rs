@@ -586,7 +586,10 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         WorkKind::StudioPostRequest { .. } => vec![modules::IDEAS, modules::SOCIAL],
         // Whoever makes the content plans it too: without an agent of its own the ideas module's
         // plan would stay empty.
-        WorkKind::IdeasPlanAhead(_) => vec![modules::IDEAS, modules::CONTENT],
+        WorkKind::IdeasPlanAhead(_)
+        | WorkKind::IdeasBoard(_)
+        | WorkKind::IdeasHookScore { .. }
+        | WorkKind::IdeasOffer { .. } => vec![modules::IDEAS, modules::CONTENT],
         // Whoever makes the content also accounts for it: without an agent of its own nobody
         // would write the reports.
         WorkKind::ReviewDue(_) => vec![modules::RESULTS, modules::CONTENT],

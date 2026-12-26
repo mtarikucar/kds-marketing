@@ -26,6 +26,7 @@ use super::refused;
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
+use crate::ports::board::BoardKind;
 use crate::ports::results::{ReviewAnswer, ReviewRow};
 use crate::usecases::studio::posts as post_rules;
 use crate::usecases::{Deps, invalid, ledger_entry, modules};
@@ -77,6 +78,8 @@ enum Reads {
     Cards,
     /// Twenty pieces of finished work.
     Sample,
+    /// What the ideas are planned from (`usecases::board`).
+    Board,
     Nothing,
 }
 
@@ -269,8 +272,9 @@ pub const KINDS: &[Kind] = &[
             rows(
                 "competitors",
                 "Rakipler ve akımlar",
-                "Up to five things seen at competitors or in trends worth knowing, each with \
-                 where (its address).",
+                "Up to five things worth knowing from the last review of the competitors \
+                 (jeeta_results_reviews, review rivals) and the trends on the board \
+                 (jeeta_ideas_board), each with where (its address).",
                 (0, 5),
                 &["where"],
                 &[],
@@ -396,6 +400,211 @@ pub const KINDS: &[Kind] = &[
                  person).",
                 (0, 10),
                 &["who"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "search_week",
+        tr: "Haftalık tarama",
+        every: Every::Days { days: 7, look: 7 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::IDEAS,
+        reads: Reads::Board,
+        hint: "Look around for the business as an agency does every week, with whatever you can \
+               read the web and the platforms with. Trends: what people in its field are making \
+               now; write each worth a decision on the board (jeeta_ideas_board_put, kind trend) \
+               with do or skip and why, and turn a do into an idea at once. Questions: read the \
+               week's conversations and comments and make an idea of what several people asked. \
+               Mentions: search for posts that name or tag the business and write each down where \
+               it can be answered (jeeta_inbox_community_open, record outside).",
+        sections: &[
+            rows(
+                "trends",
+                "Akımlar",
+                "Each trend of the week that is on the board (record_id): text what was decided.",
+                (0, 6),
+                &["record_id"],
+                &[],
+            ),
+            rows(
+                "asked",
+                "Müşteri sorularından konular",
+                "What customers asked about this week, never a name or their words: text the \
+                 question, idea_id the idea it became (jeeta_ideas_propose).",
+                (0, 6),
+                &["idea_id"],
+                &["times"],
+            ),
+            rows(
+                "mentions",
+                "Senden söz edenler",
+                "Posts by others that name, tag or show the business: text who and what, where \
+                 its address.",
+                (0, 20),
+                &["where"],
+                &[],
+            ),
+            text(
+                "looked",
+                "Nerelere bakıldı",
+                "Where you looked and with which words; what you could not see, said as such.",
+                5,
+            ),
+        ],
+    },
+    Kind {
+        key: "rivals",
+        tr: "Rakip raporu",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::IDEAS,
+        reads: Reads::Board,
+        hint: "Visit each competitor of facts.rival: its accounts for the last 30 days, and its \
+               ads in the public libraries (facebook.com/ads/library, and TikTok's), which list \
+               them without an account. Compare with this business's own numbers \
+               (jeeta_social_audience, jeeta_results_compare). Copy nothing: say what it tells \
+               this business to do.",
+        sections: &[
+            rows(
+                "rivals",
+                "Rakipler",
+                "One row for each competitor of facts.rival (record_id): text what changed this \
+                 month, rhythm (posts a week and in which formats), best (its post people \
+                 answered most, with its address and why), ads (how many run and what they \
+                 promise, or 'reklam yok', or 'görülemedi').",
+                (0, 12),
+                &["record_id", "rhythm", "best", "ads"],
+                &["followers"],
+            ),
+            rows(
+                "decisions",
+                "Bize ne söylüyor",
+                "What this business does because of it, each with because and the idea it became \
+                 (idea_id) when it is one.",
+                (0, 5),
+                &["because"],
+                &["idea_id"],
+            ),
+        ],
+    },
+    Kind {
+        key: "market",
+        tr: "Aylık pazar notu",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::IDEAS,
+        reads: Reads::Board,
+        hint: "What changed around the business this month. Platform rules: read the platforms' \
+               own announcements and help pages for the accounts in use. The business's name: \
+               search for it and its usual misspellings on the web, on review sites and forums. \
+               Examples: write about ten posts of any field that work, with why, on the board \
+               (jeeta_ideas_board_put, kind example).",
+        sections: &[
+            rows(
+                "rules",
+                "Platform kuralları",
+                "What changed on the platforms in use, where (the announcement), and does, what \
+                 this business does about it.",
+                (0, 8),
+                &["where", "does"],
+                &[],
+            ),
+            rows(
+                "brand",
+                "Adın nerede geçiyor",
+                "Where the business's name was found: text what was said, where, tone (good, bad \
+                 or neutral). One that needs an answer goes to jeeta_inbox_community_open.",
+                (0, 20),
+                &["where", "tone"],
+                &[],
+            ),
+            rows(
+                "examples",
+                "İlham örnekleri",
+                "The examples added this month (record_id), text what this business could take \
+                 from it.",
+                (0, 12),
+                &["record_id"],
+                &[],
+            ),
+            text(
+                "looked",
+                "Nerelere bakıldı",
+                "Where you looked; what you could not see, said as such.",
+                5,
+            ),
+        ],
+    },
+    Kind {
+        key: "words",
+        tr: "Aranan kelimeler ve etiketler",
+        every: Every::Days { days: 90, look: 90 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::IDEAS,
+        reads: Reads::Board,
+        hint: "Which words people type when they look for what the business sells: search \
+               suggestions of the platforms and of Google, the words of customers in \
+               conversations, never a guess. Keep ten to twenty on the board \
+               (jeeta_ideas_board_put, kind search_word) and close the ones nobody looks for \
+               (jeeta_ideas_board_decide). Then one set of three to five hashtags per subject the \
+               business posts about (kind tag_set), each looked at: in use, about this subject, \
+               not blocked.",
+        sections: &[
+            rows(
+                "words",
+                "Aranan kelimeler",
+                "The words kept (record_id): text how it was found, new or kept.",
+                (5, 20),
+                &["record_id"],
+                &[],
+            ),
+            rows(
+                "tags",
+                "Etiket kümeleri",
+                "The sets kept (record_id): text what changed in it.",
+                (1, 15),
+                &["record_id"],
+                &[],
+            ),
+        ],
+    },
+    Kind {
+        key: "profile",
+        tr: "Profil kontrolü",
+        every: Every::Days { days: 30, look: 30 },
+        report: false,
+        asks_satisfaction: false,
+        module: modules::IDEAS,
+        reads: Reads::Board,
+        hint: "Look at each social account's profile as a visitor on a phone does and keep it on \
+               the board (jeeta_ideas_board_put, kind profile, one record per account): for each \
+               part how it reads now and how it should (want). A name holds a word people search \
+               for; the bio one promise and one call; at most five links, each opened; the same \
+               photo, name and phone on every account and on the site; a way to write and the \
+               right category; three pinned posts (who, what, how to buy); highlights for the \
+               questions that come again. Parts a person marked done: look whether they are. \
+               Only a person changes a profile; they see what to paste.",
+        sections: &[
+            rows(
+                "accounts",
+                "Hesaplar",
+                "One row per account looked at (record_id): text what is right and what is not, \
+                 state (good or change).",
+                (1, 12),
+                &["record_id", "state"],
+                &[],
+            ),
+            rows(
+                "differences",
+                "Hesaplar arası farklar",
+                "What does not say the same on two accounts or on the site: text what, where.",
+                (0, 10),
+                &["where"],
                 &[],
             ),
         ],
@@ -703,7 +912,9 @@ pub(crate) async fn due(
             Every::Months(n) if n > 1 => d.to - (d.to - d.from) / 3,
             _ => d.to,
         };
-        if k.module == modules::SOCIAL && first.is_none_or(|f| f > known_by) {
+        if [modules::SOCIAL, modules::IDEAS].contains(&k.module)
+            && first.is_none_or(|f| f > known_by)
+        {
             continue;
         }
         out.push(d);
@@ -966,6 +1177,7 @@ async fn facts_of(
             )
             .await
         }
+        Reads::Board => crate::usecases::board::facts(r, now).await,
         Reads::Nothing => Ok(json!({})),
     }
 }
@@ -1130,6 +1342,24 @@ async fn agreed(
     facts: &Value,
     words: &Map<String, Value>,
 ) -> Result<(), AppError> {
+    for s in kind.sections {
+        for idea in cells(words, s.key, "idea_id") {
+            let known = match Uuid::parse_str(idea) {
+                Ok(id) => r.ideas().get_idea(jt_studio::IdeaId(id)).await?.is_some(),
+                Err(_) => false,
+            };
+            if !known {
+                return Err(refused(
+                    "unknown_idea",
+                    "no such idea",
+                    json!({ "idea_id": idea }),
+                ));
+            }
+        }
+    }
+    if kind.reads == Reads::Board {
+        on_the_board(r, kind, words).await?;
+    }
     if kind.reads == Reads::Numbers {
         let read: Facts = serde_json::from_value(facts.clone())
             .map_err(|_| AppError::internal("a review's numbers cannot be read"))?;
@@ -1158,24 +1388,6 @@ async fn agreed(
                 "a period with posts teaches at least two things",
                 json!({ "posts": read.now.posts }),
             ));
-        }
-        for idea in cells(words, "decisions", "idea_id") {
-            let known = match Uuid::parse_str(idea) {
-                Ok(id) => r
-                    .ideas()
-                    .list_ideas()
-                    .await?
-                    .iter()
-                    .any(|i| i.id == jt_studio::IdeaId(id)),
-                Err(_) => false,
-            };
-            if !known {
-                return Err(refused(
-                    "unknown_idea",
-                    "no such idea",
-                    json!({ "idea_id": idea }),
-                ));
-            }
         }
     }
     if kind.key == "audit" {
@@ -1230,8 +1442,43 @@ async fn agreed(
     Ok(())
 }
 
+/// The records a review of the ideas names are on the board and open, and the review of the
+/// competitors has a row for each of them.
+async fn on_the_board(
+    r: &mut dyn TenantRepos,
+    kind: &Kind,
+    words: &Map<String, Value>,
+) -> Result<(), AppError> {
+    let open = r.board().list(None, false).await?;
+    for s in kind.sections {
+        let named = cells(words, s.key, "record_id");
+        if let Some(id) = named
+            .iter()
+            .find(|id| !open.iter().any(|b| b.id.to_string() == **id))
+        {
+            return Err(refused(
+                "unknown_record",
+                "no such record on the board: write it down first (jeeta_ideas_board_put)",
+                json!({ "section": s.key, "record_id": id }),
+            ));
+        }
+        if s.key == "rivals"
+            && let Some(left) = open
+                .iter()
+                .find(|b| b.kind == BoardKind::Rival && !named.contains(&b.id.to_string().as_str()))
+        {
+            return Err(refused(
+                "rival_missing",
+                "each competitor on the board needs its row",
+                json!({ "record_id": left.id, "title": left.title }),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Whether an agent of another key was here in the last two days.
-async fn others_work(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<bool, AppError> {
+pub(crate) async fn others_work(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<bool, AppError> {
     let all = r.agent_connections().list().await?;
     let mine = all
         .iter()

@@ -3,6 +3,8 @@
 
 use axum::Json;
 use axum::extract::State;
+use jt_app::ports::board::BoardRecord;
+use jt_app::usecases::board::{self, BoardInput, BoardOut, PutInput};
 use jt_app::usecases::ideas::{
     self, DecideFields, IdeaOut, IdeasOut, ListInput, PlanFields, ProposeInput, StartFields,
 };
@@ -34,6 +36,33 @@ pub async fn list(
         limit: q.limit,
     };
     Ok(Json(ideas::list(&state.deps, &ctx, input).await?))
+}
+
+/// `200` with what the ideas are planned from: `?kind=campaign`, `?closed=true`.
+pub async fn board(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(q): ApiQuery<BoardInput>,
+) -> Result<Json<BoardOut>, ApiError> {
+    Ok(Json(board::board(&state.deps, &ctx, q).await?))
+}
+
+/// `200` with the record written or changed.
+pub async fn board_put(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<PutInput>,
+) -> Result<Json<BoardRecord>, ApiError> {
+    Ok(Json(board::put(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the record agreed to, closed or brought back.
+pub async fn board_decide(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<board::DecideInput>,
+) -> Result<Json<BoardRecord>, ApiError> {
+    Ok(Json(board::decide(&state.deps, &ctx, body).await?))
 }
 
 /// `200` with one idea.

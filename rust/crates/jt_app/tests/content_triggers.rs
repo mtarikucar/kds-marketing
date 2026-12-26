@@ -787,7 +787,8 @@ async fn an_agent_asks_for_three_shoots_a_week_at_most() {
             ctx,
             serde_json::from_value(json!({"title": format!("Çekim {n}"), "format": "reel",
                 "day": (monday + Duration::days(7 * week + n)).to_string(),
-                "shoot": "Boyama masasını çek"}))
+                "basis": "Müşteriler soruyor", "hook": format!("Bu masada {n} ne var?"),
+                "hook_options": ["İlk fırça darbesi"], "shoot": "Boyama masasını çek"}))
             .unwrap(),
         )
         .await

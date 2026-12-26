@@ -23,6 +23,7 @@
 
 pub mod ads;
 pub mod billing;
+pub mod board;
 pub mod bridges;
 pub mod calls;
 pub mod community;
@@ -2073,6 +2074,7 @@ pub trait TenantRepos: Send + Sync {
     fn sales(&mut self) -> &mut dyn crate::ports::sales::SalesRepo;
     fn results(&mut self) -> &mut dyn crate::ports::results::ResultsRepo;
     fn community(&mut self) -> &mut dyn crate::ports::community::CommunityRepo;
+    fn board(&mut self) -> &mut dyn crate::ports::board::BoardRepo;
     /// The module graph's shared records and their consumers' marks (`ports::flow`,
     /// `0069_flow_records`).
     fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;

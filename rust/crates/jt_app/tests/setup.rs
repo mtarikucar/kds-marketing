@@ -79,7 +79,7 @@ async fn the_first_thirty_days_are_proven_by_the_records() {
     let w = world().await;
     let s = save(&w, json!({ "start": true })).await.unwrap();
     let day = s.started_on.unwrap();
-    assert_eq!(step(&s, "intake").due, Some(day));
+    assert_eq!(step(&s, "intake").due, Some(day + Duration::days(1)));
     assert_eq!(step(&s, "first_post").due, Some(day + Duration::days(13)));
     assert_eq!(step(&s, "review").due, Some(day + Duration::days(29)));
     assert!(!step(&s, "call").done && !step(&s, "call").late);

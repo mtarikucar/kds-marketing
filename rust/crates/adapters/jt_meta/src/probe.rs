@@ -244,17 +244,19 @@ async fn ad_account_facts(
     let business = connector
         .graph_get(app, token, &[&act], &[("fields", "business{id,name}")])
         .await
-        .map_or(
-            Value::Null,
-            |b| json!({ "id": b["business"]["id"], "name": b["business"]["name"] }),
-        );
-    Ok(json!({
+        .ok()
+        .filter(|b| b["business"]["id"].is_string())
+        .map(|b| json!({ "id": b["business"]["id"], "name": b["business"]["name"] }));
+    let mut facts = json!({
         "account_id": number,
         "name": row["name"],
         "account_status": row["account_status"],
         "currency": row["currency"],
-        "owner_business": business,
-    }))
+    });
+    if let Some(business) = business {
+        facts["owner_business"] = business;
+    }
+    Ok(facts)
 }
 
 /// The connection step (see [`jt_app::ports::connectors::Connector::on_connected`]):

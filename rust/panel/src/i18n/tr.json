@@ -927,6 +927,7 @@
     },
     "pending": {
       "ads_campaign_proposal": "Bir reklam kampanyası önerisi onayını bekliyor.",
+      "ideas_offer": "İndirimli ya da bütçeli bir kampanya onayını bekliyor.",
       "ads_campaign_held": "Ajan bir reklam kampanyasını çözemedi.",
       "title": "Bekleyen işler",
       "empty": "Bekleyen iş yok.",
@@ -6751,6 +6752,7 @@
       "product": "Ürün",
       "amount": "Tutar (₺)",
       "paid": "Alınan kapora (₺)",
+      "code": "İndirim kodu",
       "save": "Siparişi aç"
     },
     "summary_one": "{{count}} sipariş",

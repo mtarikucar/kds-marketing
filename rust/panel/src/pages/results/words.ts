@@ -6,21 +6,24 @@ const TR = {
   kinds: {
     first_month: 'İlk 30 gün', month: 'Aylık rapor', quarter: 'Üç aylık değerlendirme', year: 'Yıllık değerlendirme', audit: 'Hesap denetimi', order_path: 'Siparişe giden yol',
     strategy: 'Strateji değerlendirmesi', swot: 'Güçlü ve zayıf yanlar', questions: 'Sık gelen sorular ve itirazlar', knowledge: 'Bilgi bankası denetimi', quality: 'İş kalitesi denetimi',
+    search_week: 'Haftalık tarama', rivals: 'Rakip raporu', market: 'Aylık pazar notu', words: 'Aranan kelimeler ve etiketler', profile: 'Profil kontrolü',
   } as Record<ReviewKind, string>,
   sections: {
     summary: 'Özet', goals: 'Hedefler', best: 'En iyi paylaşımlar', worst: 'En zayıf paylaşımlar', audience: 'Kitle', learned: 'Öğrenilenler', experiment: 'Sıradaki deneme',
     decisions: 'Kararlar', plan: 'Sırada ne var', competitors: 'Rakipler ve akımlar', questions: 'Sana sorularımız', trends: 'Dönemin gidişi', highlights: 'Yılın öne çıkanları',
     headings: 'Başlıklar', todo: 'Yapılacaklar', steps: 'Adımlar', keep: 'Kalacaklar', change: 'Değişecekler', channels: 'Kanalların rolü', budget: 'Bütçe payı',
-    strengths: 'Güçlü yanlar', weaknesses: 'Zayıf yanlar', opportunities: 'Fırsatlar', threats: 'Tehditler', findings: 'Bulgular', checked: 'Bakılan işler', kept: 'Başta konuştuklarımız',
+    strengths: 'Güçlü yanlar', weaknesses: 'Zayıf yanlar', opportunities: 'Fırsatlar', threats: 'Tehditler', findings: 'Bulgular', checked: 'Bakılan işler',
+    asked: 'Müşteri sorularından konular', mentions: 'Senden söz edenler', looked: 'Nerelere bakıldı', rivals: 'Rakipler', rules: 'Platform kuralları', brand: 'Adın nerede geçiyor',
+    examples: 'İlham örnekleri', words: 'Aranan kelimeler', tags: 'Etiket kümeleri', accounts: 'Hesaplar', differences: 'Hesaplar arası farklar', kept: 'Başta konuştuklarımız',
   } as Record<string, string>,
   fields: {
     now: 'Bugün', next: 'Sırada', because: 'Neden', evidence: 'Dayanak', variable: 'Değişen', a: 'A', b: 'B', measure: 'Ölçüt', last_result: 'Geçen deneme',
-    where: 'Nerede', state: 'Durum', who: 'Kim', purpose: 'Amaç', rhythm: 'Sıklık', share: 'Pay', answer: 'Yanıt', times: 'Kaç kez', card: 'Kart', fix: 'Düzeltme', kind: 'Tür', heading: 'Başlık',
+    where: 'Nerede', state: 'Durum', who: 'Kim', purpose: 'Amaç', rhythm: 'Sıklık', share: 'Pay', answer: 'Yanıt', times: 'Kaç kez', card: 'Kart', fix: 'Düzeltme', kind: 'Tür', heading: 'Başlık', best: 'En iyisi', ads: 'Reklamları', followers: 'Takipçi', does: 'Biz ne yapıyoruz', tone: 'Nasıl',
   } as Record<string, string>,
   values: {
     good: 'İyi', weak: 'Zayıf', missing: 'Yok', slow: 'Yavaş', broken: 'Bozuk', poor: 'Kötü', agent: 'Ajan', person: 'İnsan', stale: 'Eskimiş', contradiction: 'Çelişki',
     question: 'Soru', objection: 'İtiraz', profile: 'Profil', link: 'Bağlantı', look: 'Görünüm', posts: 'Paylaşımlar', formats: 'Biçimler', rhythm: 'Sıklık', audience: 'Kitle',
-    conversation: 'Yanıtlar', fake_followers: 'Sahte takipçi', impostors: 'Taklit hesap', order_path: 'Siparişe yol',
+    conversation: 'Yanıtlar', fake_followers: 'Sahte takipçi', impostors: 'Taklit hesap', order_path: 'Siparişe yol', bad: 'Kötü', neutral: 'Nötr',
   } as Record<string, string>,
   sums: {
     posts: 'Paylaşım', stories: 'Hikâye', reach: 'Erişim', engagements: 'Etkileşim', followers: 'Takipçi', profile_visits: 'Profil ziyareti', link_clicks: 'Bağlantıya tıklama',
@@ -35,21 +38,24 @@ const EN: Words = {
   kinds: {
     first_month: 'First 30 days', month: 'Monthly report', quarter: 'Quarterly review', year: 'Yearly review', audit: 'Account audit', order_path: 'The way to an order',
     strategy: 'Strategy review', swot: 'Strengths and weaknesses', questions: 'Frequent questions and objections', knowledge: 'Knowledge check', quality: 'Work quality check',
+    search_week: 'Weekly look around', rivals: 'Competitor report', market: 'Monthly market note', words: 'Searched words and hashtags', profile: 'Profile check',
   },
   sections: {
     summary: 'Summary', goals: 'Goals', best: 'Best posts', worst: 'Weakest posts', audience: 'Audience', learned: 'Learned', experiment: 'Next experiment',
     decisions: 'Decisions', plan: 'What comes next', competitors: 'Competitors and trends', questions: 'Our questions for you', trends: 'How the period went', highlights: 'Highlights of the year',
     headings: 'Headings', todo: 'To do', steps: 'Steps', keep: 'Stays', change: 'Changes', channels: 'What each channel is for', budget: 'Budget share',
-    strengths: 'Strengths', weaknesses: 'Weaknesses', opportunities: 'Opportunities', threats: 'Threats', findings: 'Findings', checked: 'Work looked at', kept: 'What we agreed at the start',
+    strengths: 'Strengths', weaknesses: 'Weaknesses', opportunities: 'Opportunities', threats: 'Threats', findings: 'Findings', checked: 'Work looked at',
+    asked: 'Topics from customer questions', mentions: 'Who mentions you', looked: 'Where we looked', rivals: 'Competitors', rules: 'Platform rules', brand: 'Where your name appears',
+    examples: 'Examples', words: 'Searched words', tags: 'Hashtag sets', accounts: 'Accounts', differences: 'Differences between accounts', kept: 'What we agreed at the start',
   },
   fields: {
     now: 'Today', next: 'Next', because: 'Why', evidence: 'Evidence', variable: 'What changes', a: 'A', b: 'B', measure: 'Measure', last_result: 'Last experiment',
-    where: 'Where', state: 'State', who: 'Who', purpose: 'Purpose', rhythm: 'Rhythm', share: 'Share', answer: 'Answer', times: 'How often', card: 'Card', fix: 'Fix', kind: 'Kind', heading: 'Heading',
+    where: 'Where', state: 'State', who: 'Who', purpose: 'Purpose', rhythm: 'Rhythm', share: 'Share', answer: 'Answer', times: 'How often', card: 'Card', fix: 'Fix', kind: 'Kind', heading: 'Heading', best: 'Its best', ads: 'Its ads', followers: 'Followers', does: 'What we do', tone: 'Tone',
   },
   values: {
     good: 'Good', weak: 'Weak', missing: 'Missing', slow: 'Slow', broken: 'Broken', poor: 'Poor', agent: 'Agent', person: 'Person', stale: 'Out of date', contradiction: 'Contradiction',
     question: 'Question', objection: 'Objection', profile: 'Profile', link: 'Link', look: 'Look', posts: 'Posts', formats: 'Formats', rhythm: 'Rhythm', audience: 'Audience',
-    conversation: 'Replies', fake_followers: 'Fake followers', impostors: 'Impostors', order_path: 'Way to an order',
+    conversation: 'Replies', fake_followers: 'Fake followers', impostors: 'Impostors', order_path: 'Way to an order', bad: 'Bad', neutral: 'Neutral',
   },
   sums: {
     posts: 'Posts', stories: 'Stories', reach: 'Reach', engagements: 'Engagement', followers: 'Followers', profile_visits: 'Profile visits', link_clicks: 'Link clicks',

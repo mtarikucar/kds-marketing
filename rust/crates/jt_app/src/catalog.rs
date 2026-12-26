@@ -813,6 +813,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("ideas.propose", Exempt, "jeeta_ideas_propose", ("POST", "/api/ideas"), Write),
     twin("ideas.decide", Exempt, "jeeta_ideas_decide", ("POST", "/api/ideas/{idea_id}/decide"), Write),
     twin("ideas.plan", Exempt, "jeeta_ideas_plan", ("POST", "/api/ideas/{idea_id}/plan"), Write),
+    twin("ideas.board", Exempt, "jeeta_ideas_board", ("GET", "/api/ideas/board"), Read),
+    twin("ideas.board_put", Exempt, "jeeta_ideas_board_put", ("POST", "/api/ideas/board"), Write),
+    twin("ideas.board_decide", Exempt, "jeeta_ideas_board_decide", ("POST", "/api/ideas/board/decide"), Write),
     twin("ideas.start", Exempt, "jeeta_ideas_start", ("POST", "/api/ideas/{idea_id}/start"), Write),
     // An idea's hook: scored before anything is made, read back with what came of it, and the
     // workspace's lowest score before production. An agent's work; the panel has no form yet.

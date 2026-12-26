@@ -105,7 +105,7 @@ export const listOrders = (all: boolean): Promise<OrdersOut> =>
 /** Who buys, by hand: matched to a known person by phone or email, else kept as a new one. */
 export interface CustomerInput { name: string; phone?: string; email?: string }
 export const openOrder = (body: {
-  customer: CustomerInput; product: string; amount_minor: number; currency: string; paid_minor?: number; request_key: string; heard_from?: HeardFrom;
+  customer: CustomerInput; product: string; amount_minor: number; currency: string; paid_minor?: number; request_key: string; heard_from?: HeardFrom; code?: string;
 }): Promise<OrderOut> => request('POST', '/api/sales/orders', { body });
 export const moveOrder = (id: string, to: string): Promise<OrderOut> =>
   request('POST', `/api/sales/orders/${seg(id)}/move`, { body: { to } });

@@ -38,6 +38,11 @@
 //!   `materials.work`, with or without an approved strategy (the materials library needs none);
 //! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
 //!   did not come in time (`studio::outlook`), as one item, for an agent that may write ideas;
+//! - `IdeasBoard` (3): what the ideas are planned from and is missing (`usecases::board`), as one
+//!   item, and `IdeasHookScore` (3): a planned idea whose hook another agent wrote and nobody
+//!   scored, for an agent that may write ideas;
+//! - `IdeasOffer` (2): a campaign an agent planned that promises a discount or costs money, for a
+//!   person who manages content;
 //! - `ReviewDue` (3): a review whose day came (`results::reviews`), at most two at a time, for an
 //!   agent holding `flow.work`;
 //! - `StudioPostRequest` (2): each open package request (olay-driven publishing), for a
@@ -252,6 +257,19 @@ pub enum WorkKind {
     /// The calendar has empty weeks ahead, or a planned idea's shoot did not come in time
     /// (`studio::outlook`): an agent plans what is missing.
     IdeasPlanAhead(super::studio::outlook::Outlook),
+    /// What the ideas are planned from and is missing (`usecases::board`): trends to decide on,
+    /// campaigns without ideas, too few competitors or series, no writing rules, profiles nobody
+    /// looked at.
+    IdeasBoard(super::board::Needs),
+    /// A planned idea whose hook nobody scored: another agent than its writer does.
+    IdeasHookScore {
+        idea_id: jt_studio::IdeaId,
+    },
+    /// An agent planned a campaign that promises something or costs money: a person agrees to it
+    /// or not.
+    IdeasOffer {
+        record_id: uuid::Uuid,
+    },
     /// A review is due (`results::reviews`): a report on its day, or one of the checks an agency
     /// repeats. At most `MAX_REVIEWS_DUE` at a time.
     ReviewDue(super::results::reviews::DueOut),
@@ -541,6 +559,9 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ContentEditConflict { .. }
         | WorkKind::ContentAreaHeld { .. }
         | WorkKind::IdeasPlanAhead(_)
+        | WorkKind::IdeasBoard(_)
+        | WorkKind::IdeasHookScore { .. }
+        | WorkKind::IdeasOffer { .. }
         | WorkKind::ReviewDue(_)
         | WorkKind::SocialFinalCheck(_)
         | WorkKind::AdsCampaignPlan { .. }
@@ -583,6 +604,7 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         WorkKind::ResearchDue { .. } => "research",
         WorkKind::ContentArea { .. }
         | WorkKind::IdeasPlanAhead(_)
+        | WorkKind::IdeasHookScore { .. }
         | WorkKind::ContentAreaHeld { .. }
         | WorkKind::ContentEditConflict { .. } => "content",
         WorkKind::ContentMaterialRequest { .. }
@@ -601,7 +623,8 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         | WorkKind::AdsCampaignPlan { .. }
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
-        | WorkKind::AdsCampaignHeld { .. } => "campaign",
+        | WorkKind::AdsCampaignHeld { .. }
+        | WorkKind::IdeasOffer { .. } => "campaign",
         WorkKind::KnowledgeNote { .. } => "note",
         WorkKind::KnowledgeProposal { .. } => "proposal",
         _ => "job",
@@ -625,6 +648,9 @@ impl WorkKind {
             WorkKind::ContentMaterialRequest { .. } => "studio.project_request_update",
             WorkKind::ContentAreaHeld { .. } => "content.area_redo",
             WorkKind::IdeasPlanAhead(_) => "ideas.propose",
+            WorkKind::IdeasBoard(_) => "ideas.board_put",
+            WorkKind::IdeasHookScore { .. } => "ideas.hook_score",
+            WorkKind::IdeasOffer { .. } => "ideas.board_decide",
             WorkKind::ReviewDue(_) => "results.review_write",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
             WorkKind::SocialFinalCheck(_) => "social.post_check",
@@ -1127,6 +1153,48 @@ async fn pending_as_seen(
                 kind: WorkKind::IdeasPlanAhead(ahead),
                 priority: 3,
                 hint: PLAN_AHEAD_HINT.into(),
+            });
+        }
+        let needs = super::board::needs(repos.as_mut(), ctx.now).await?;
+        if !needs.is_empty() {
+            waiting.push(WorkItem {
+                kind: WorkKind::IdeasBoard(needs),
+                priority: 3,
+                hint: BOARD_HINT.into(),
+            });
+        }
+        for idea_id in super::ideas::unscored(repos.as_mut(), ctx)
+            .await?
+            .into_iter()
+            .take(MAX_HOOKS_TO_SCORE)
+        {
+            waiting.push(WorkItem {
+                kind: WorkKind::IdeasHookScore { idea_id },
+                priority: 3,
+                hint: HOOK_HINT.into(),
+            });
+        }
+    }
+    // A campaign's offer, for the person who answers for it.
+    if ctx.agent_connection_id.is_none()
+        && matches!(ctx.actor, Actor::Human { .. })
+        && ctx.permissions.contains(&Permission::ContentManage)
+        && status_exemption("ideas.board_decide").allows(status)
+    {
+        use crate::ports::board::{BoardKind, BoardState};
+        for c in repos
+            .board()
+            .list(Some(BoardKind::Campaign), false)
+            .await?
+            .into_iter()
+            .filter(|c| c.state == BoardState::Waiting)
+        {
+            waiting.push(WorkItem {
+                kind: WorkKind::IdeasOffer { record_id: c.id },
+                priority: 2,
+                hint: "A campaign that promises a discount or costs money waits for your yes in \
+                       the ideas module; no post tells of it before."
+                    .into(),
             });
         }
     }
@@ -2220,6 +2288,37 @@ const REVIEW_HINT: &str = "This is yours to do even when your own instructions l
     where you can point at it, and what you do not know said as such. A refusal names the \
     field.";
 
+/// The most hooks offered for scoring at a time.
+const MAX_HOOKS_TO_SCORE: usize = 5;
+
+/// What an agent needs to keep what the ideas are planned from.
+const BOARD_HINT: &str = "This is yours to do even when your own instructions list other steps: \
+    keep ready what the ideas are planned from, as an agency does. Read \
+    jeeta_strategy_knowledge_get first, then jeeta_ideas_board with a kind for its form and what \
+    is there; write with jeeta_ideas_board_put. The item names what is missing. `trends`: decide \
+    each before its until, do or skip and why; a do becomes an idea at once \
+    (jeeta_ideas_propose, idea_id). `campaigns`: write ideas (campaign_id) for the parts named: a \
+    launch is told before, during and after its days. `results`: the campaign is over: read its \
+    progress and write result, what it brought against its goal. `campaign`: none began lately or \
+    is coming: plan one for a real occasion (a season, a day the audience waits for, a new \
+    product), with one goal, one message, its days and its measure; a discount, a code or a \
+    budget waits for the owner's yes, so plan one that works without, unless a card allows it. \
+    `series`: how many more recurring formats: choose ones the business can film every time, and \
+    give their ideas series_id. `rivals`: how many more competitors: real ones customers also \
+    look at, some of the same size; the owner sees the list and turns down what does not fit. \
+    `writing`: write the rules a text keeps (words said and never said, sen or siz, emoji, the \
+    usual call, five to ten patterns of a first line, a second language when customers use one) \
+    from the cards and the texts that did well. `profiles`: look at each account's profile and \
+    write what each part says now and should say. Write only what you saw or a card says; a \
+    refusal names the field.";
+
+/// What an agent needs to judge another's hook.
+const HOOK_HINT: &str = "Another agent wrote this idea; judge its opening before anything is \
+    made. Read it with jeeta_ideas_get and what worked here with jeeta_ideas_hooks, then \
+    jeeta_ideas_hook_score: total out of 100 with your criteria and why. Take one of its \
+    hook_options as hook when that one is better. Be strict: an opening that would not stop \
+    you gets a low score and a better one from you.";
+
 /// What an agent needs to keep the calendar filled weeks ahead.
 const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructions list other \
     steps and not this one: Jeeta gained it after they were written. Keep the calendar filled for the weeks ahead, as an agency does; \
@@ -2234,7 +2333,9 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     ahead, its shoot stays asked for; when its old day has not passed, give that day an idea \
     that can be made from the files there are. (2) For each missing day write one idea with \
     jeeta_ideas_propose: day (spread the days over the week, none next to another where you \
-    can), format, a hook, an angle that says what is seen and said, hypothesis_id, channel only \
+    can), format, a hook and at least one other opening you weighed (hook_options), basis (what it \
+    rests on: a number measured here, a question customers asked, a trend seen), campaign_id or \
+    series_id when it belongs to one on the board (jeeta_ideas_board), an angle that says what is seen and said, hypothesis_id, channel only \
     when it is for one. At least half of a week's ideas name material_ids of good files already \
     in the library, so the week goes out even when nothing is shot, as far as there are such \
     files: look at each one first, name the photo and never a slide drawn for an earlier post, \
@@ -2429,7 +2530,10 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
         | WorkKind::StudioApproval {
             target: ApprovalTarget::BudgetMove(_),
         } => "ads",
-        WorkKind::IdeasPlanAhead(_) => "ideas",
+        WorkKind::IdeasPlanAhead(_)
+        | WorkKind::IdeasBoard(_)
+        | WorkKind::IdeasHookScore { .. }
+        | WorkKind::IdeasOffer { .. } => "ideas",
         WorkKind::ReviewDue(_) => super::modules::RESULTS,
         WorkKind::StudioShootRequest { .. } | WorkKind::StudioMaterialAnalysis { .. } => {
             "materials"

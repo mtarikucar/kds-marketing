@@ -162,6 +162,8 @@ pub struct MemState {
     pub designs: super::designs::MemDesigns,
     /// The sales module's stages, orders and approvals (`0078_sales`).
     pub sales: super::sales::MemSales,
+    /// What the ideas are planned from (`0092_board`).
+    pub board: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::board::BoardRecord)>,
     /// Complaints, crises, hand jobs and looks (`0088_community`).
     pub community: Vec<(
         jt_tenancy::WorkspaceId,

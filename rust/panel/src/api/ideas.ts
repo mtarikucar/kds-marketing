@@ -33,6 +33,11 @@ export interface Idea {
   theme?: string;
   /** The materials it is made from. */
   material_ids?: string[];
+  /** The campaign or the series it belongs to (`api/board.ts`). */
+  campaign_id?: string;
+  series_id?: string;
+  /** What it rests on: a number measured, a question customers asked, a trend. */
+  basis?: string;
   status: IdeaStatus;
   reason?: string;
   area_id?: string;
