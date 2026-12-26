@@ -1,6 +1,7 @@
 //! What Jeeta does by itself each minute for the public side, always by the workspace's written
 //! rules: hides comments labelled unwanted, sends a comment rule's text when the rule says so,
-//! notes the first answer to a complaint, opens or raises a crisis when the negative voices
+//! tells a customer who writes outside the working hours that the business is
+//! closed, notes the first answer to a complaint, opens or raises a crisis when the negative voices
 //! spike, stops the posts, and tells the managers. No text is composed here.
 
 use jt_inbox::{AnswerState, CommentLabel, Moderation, PublicItem, SendIntent, Visibility};
@@ -8,7 +9,8 @@ use jt_tenancy::{Permission, WorkspaceId};
 use time::{Duration, OffsetDateTime};
 
 use super::*;
-use crate::usecases::inbox::{comment_rules, moderation, notices, replies};
+use crate::ports::inbox::{ConversationListing, ConversationOrder, ConversationQueue};
+use crate::usecases::inbox::{autoreply, comment_rules, moderation, notices, replies};
 use crate::usecases::modules;
 use crate::usecases::studio::weekly_report::mail_all;
 
@@ -19,6 +21,8 @@ const HIDE_RETRY: Duration = Duration::minutes(30);
 const HIDE_WITHIN: Duration = Duration::days(7);
 /// How long after a comment a rule's text still goes by itself; later it is the agents' to send.
 const RULE_WITHIN: Duration = Duration::minutes(10);
+/// How long after a customer wrote they are still told that the business is closed.
+const AWAY_WITHIN: Duration = Duration::minutes(10);
 /// The most complaints told by email in a day.
 const MAX_TOLD: usize = 20;
 
@@ -69,6 +73,9 @@ pub(crate) async fn run_workspace(
             send_rules(deps, &ctx, &policy.inbox.comment_rules).await,
             "rules",
         );
+    }
+    if settings.away.on && !settings.away.text.trim().is_empty() {
+        count(tell_closed(deps, &ctx, &settings.away.text).await, "away");
     }
     count(settle(deps, &ctx).await, "settle");
     count(watch(deps, &ctx, settings).await, "watch");
@@ -195,6 +202,37 @@ async fn send_rules(
                 Err(e) if matches!(e.code, ErrorCode::Forbidden | ErrorCode::Validation) => break,
                 Err(e) => return Err(e),
             }
+        }
+    }
+    Ok(done)
+}
+
+/// Tells the customers who wrote just now, outside their line's working hours, that the business is
+/// closed, in its own words ([`autoreply::away_line`]).
+async fn tell_closed(deps: &Deps, ctx: &Ctx, text: &str) -> Result<u64, AppError> {
+    let since = ctx.now - AWAY_WITHIN;
+    let waiting = {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        let listing = ConversationListing {
+            queue: ConversationQueue::Ours,
+            kinds: Some(
+                jt_knowledge::AUTO_REPLY_KINDS
+                    .iter()
+                    .map(|k| (*k).to_owned())
+                    .collect(),
+            ),
+            order: ConversationOrder::Latest,
+        };
+        r.conversations()
+            .page(&listing, None, MAX_INBOX_PAGE)
+            .await?
+    };
+    let mut done = 0;
+    for c in waiting {
+        if c.last_inbound_at.is_some_and(|at| at >= since)
+            && autoreply::away_line(deps, ctx, c.id, since, text).await?
+        {
+            done += 1;
         }
     }
     Ok(done)

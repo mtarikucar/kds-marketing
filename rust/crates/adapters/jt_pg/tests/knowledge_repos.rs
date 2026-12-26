@@ -286,6 +286,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
                 slot_id: slot,
             }),
             unknown: Default::default(),
+            extras: Default::default(),
         }],
         released: None,
         steps: vec![],
@@ -298,6 +299,13 @@ async fn the_down_refuses_a_cancel_without_a_planned_post_and_round_trips() {
     let db = TestDb::new().await;
     let (ws, _) = db.seed_workspace("kb-down").await;
     let uow = PgUnitOfWork::new(db.pool.clone());
+    // What stands on the cards goes first, as when going back release by release.
+    sqlx::raw_sql(include_str!(
+        "../../../../migrations/0091_agency_numbers.down.sql"
+    ))
+    .execute(&db.pool)
+    .await
+    .unwrap();
     let all = table_count(&db.pool).await;
     let slotless = cancelled_area(ws, None);
     let mut r = uow.tenant(ws).await.unwrap();
@@ -605,6 +613,7 @@ async fn the_rollback_script_clears_the_shares_the_upload_rule_gave_once() {
         by: None,
         at: FIXED_NOW,
         rule: Some(jt_studio::PERSON_UPLOAD_RULE.into()),
+        consent: None,
     });
     m.revision += 1;
     t.studio_materials()

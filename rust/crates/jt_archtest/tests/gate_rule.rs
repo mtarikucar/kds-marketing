@@ -155,6 +155,14 @@ const EXEMPT_IDS: &[&str] = &[
     "social.accounts_list",
     "social.account_get",
     "social.account_pause",
+    // The plan page's link is an owner's to give away; the page is for whoever holds it.
+    "social.plan_link_get",
+    "social.plan_link_open",
+    "social.plan_link_close",
+    "plan.page",
+    "plan.post",
+    "plan.approve",
+    "plan.change",
     "social.own_posts",
     "social.own_post_image",
     "social.own_post",
@@ -268,6 +276,8 @@ const EXEMPT_IDS: &[&str] = &[
     "shoot.file",
     "shoot.file_abort",
     "shoot.send",
+    // A report opened by its link.
+    "report.page",
     "calls.policy_get",
     // How the module gets its line, and whether it has one.
     "calls.line_get",

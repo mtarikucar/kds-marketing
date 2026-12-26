@@ -25,7 +25,7 @@ const tr = {
   },
   answers: {
     none: 'Henüz hazır cevap yok.', start: 'Örneklerle başla', add: 'Cevap ekle', situation: 'Durum', text: 'Metin', approve: 'Onayla', approved: 'Onaylı', waiting: 'Onayını bekliyor',
-    away: 'Çalışma saatleri dışında', awayOn: 'Mesai dışında yazana bu metni gönder', pick: 'Hazır cevap',
+    away: 'Çalışma saatleri dışında', awayOn: 'Mesai dışında yazana bu metni gönder', setHours: 'Çalışma saatini seç', pick: 'Hazır cevap',
     situations: {
       praise: 'Övgü', question: 'Soru', price: 'Fiyat', complaint: 'Şikâyet', abuse: 'Hakaret', sale: 'Satın alma', after_hours: 'Mesai dışı', other: 'Diğer',
       crisis_product: 'Kriz: ürün', crisis_post: 'Kriz: paylaşım', crisis_account: 'Kriz: hesap',
@@ -65,7 +65,7 @@ const en: Words = {
   },
   answers: {
     none: 'No saved replies yet.', start: 'Start with examples', add: 'Add a reply', situation: 'Situation', text: 'Text', approve: 'Approve', approved: 'Approved', waiting: 'Waits for your approval',
-    away: 'Outside working hours', awayOn: 'Send this text to whoever writes outside working hours', pick: 'Saved reply',
+    away: 'Outside working hours', awayOn: 'Send this text to whoever writes outside working hours', setHours: 'Choose working hours', pick: 'Saved reply',
     situations: {
       praise: 'Praise', question: 'Question', price: 'Price', complaint: 'Complaint', abuse: 'Abuse', sale: 'Wants to buy', after_hours: 'After hours', other: 'Other',
       crisis_product: 'Crisis: product', crisis_post: 'Crisis: post', crisis_account: 'Crisis: account',

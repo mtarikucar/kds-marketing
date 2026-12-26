@@ -116,7 +116,7 @@ impl SalesRepo for PgTenantRepos {
         row.map(decode).transpose()
     }
     async fn save_order(&mut self, row: &OrderRow) -> Result<(), AppError> {
-        let done = sqlx::query("update sales_orders set product=$3,amount_minor=$4,currency=$5,paid_minor=$6,stage=$7,history=$8,updated_at=$9,closed_at=$10,cancelled=$11,thanks=$12 where workspace_id=$1 and id=$2")
+        let done = sqlx::query("update sales_orders set product=$3,amount_minor=$4,currency=$5,paid_minor=$6,stage=$7,history=$8,updated_at=$9,closed_at=$10,cancelled=$11,heard_from=$12,thanks=$13 where workspace_id=$1 and id=$2")
             .bind(self.workspace_id().as_uuid())
             .bind(row.id)
             .bind(&row.product)
@@ -128,6 +128,7 @@ impl SalesRepo for PgTenantRepos {
             .bind(row.updated_at)
             .bind(row.closed_at)
             .bind(row.cancelled)
+            .bind(&row.heard_from)
             .bind(row.thanks.as_ref().map(encode).transpose()?)
             .execute(self.tx.conn())
             .await

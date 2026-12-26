@@ -22,13 +22,13 @@ const COPY = {
   tr: {
     state: { shoot: 'Çekim gerek', checking: 'Dosyaya bakılıyor', ready: 'Malzeme var', planned: 'Planlandı', making: 'Hazırlanıyor', late: 'Günü geçti' },
     shoots: 'Çekilecekler', upload: 'Yükle', by: (d: string) => `En geç ${d}`,
-    add: 'Bu güne fikir ekle', newIdea: 'Yeni fikir', title: 'Ne paylaşılacak?', angle: 'Nasıl anlatılacak?', shoot: 'Çekilecek bir şey var mı?', day: 'Yayın günü', format: 'Biçim',
+    add: 'Bu güne fikir ekle', newIdea: 'Yeni fikir', title: 'Ne paylaşılacak?', angle: 'Nasıl anlatılacak?', shoot: 'Çekilecek bir şey var mı?', day: 'Yayın günü', format: 'Biçim', purpose: { introduce: 'Tanıtım', interest: 'İlgi', sell: 'Satış' },
     save: 'Kaydet', close: 'Vazgeç', drop: 'Plandan çıkar',
   },
   en: {
     state: { shoot: 'To shoot', checking: 'Checking the file', ready: 'Material ready', planned: 'Planned', making: 'Being made', late: 'Day has passed' },
     shoots: 'To shoot', upload: 'Upload', by: (d: string) => `By ${d}`,
-    add: 'Add an idea to this day', newIdea: 'New idea', title: 'What will be posted?', angle: 'How will it be told?', shoot: 'Anything to shoot?', day: 'Posting day', format: 'Format',
+    add: 'Add an idea to this day', newIdea: 'New idea', title: 'What will be posted?', angle: 'How will it be told?', shoot: 'Anything to shoot?', day: 'Posting day', format: 'Format', purpose: { introduce: 'Introduce', interest: 'Interest', sell: 'Sell' },
     save: 'Save', close: 'Cancel', drop: 'Take off the plan',
   },
 };
@@ -184,6 +184,12 @@ export function IdeaDialog({ idea, day, onClose }: { idea?: Idea; day: string; o
       <DialogContent className="max-w-lg">
         <DialogTitle className="[overflow-wrap:anywhere]">{idea?.title ?? copy.newIdea}</DialogTitle>
         <DialogDescription className={idea?.angle ? 'whitespace-pre-line [overflow-wrap:anywhere]' : 'sr-only'}>{idea?.angle || (idea?.title ?? copy.newIdea)}</DialogDescription>
+        {(idea?.purpose || idea?.theme) && (
+          <ul className="flex flex-wrap gap-2 text-xs font-medium">
+            {idea.purpose && <li className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">{copy.purpose[idea.purpose]}</li>}
+            {idea.theme && <li className="rounded-full bg-surface-muted px-2.5 py-1 [overflow-wrap:anywhere]">{idea.theme}</li>}
+          </ul>
+        )}
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy) save.mutate(); }}>
           {!idea && (
             <>

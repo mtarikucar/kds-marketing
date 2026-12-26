@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::knowledge::KnowledgeRepo;
+use jt_app::ports::knowledge::{CardCheck, KnowledgeRepo};
 use jt_knowledge::{
     Card, Cause, KnowledgeCardId, KnowledgeNoteId, KnowledgeProposalId, KnowledgeRevisionId,
     KnowledgeSettings, Note, NoteStatus, Proposal, ProposalKind, ProposalStatus, Proposer,
@@ -620,6 +620,51 @@ impl KnowledgeRepo for PgTenantRepos {
         .execute(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "save a knowledge card"))?;
+        if done.rows_affected() == 0 {
+            return Err(AppError::not_found("no such card"));
+        }
+        Ok(())
+    }
+
+    async fn card_checks(&mut self) -> Result<Vec<CardCheck>, AppError> {
+        let rows: Vec<(uuid::Uuid, Option<uuid::Uuid>, Option<OffsetDateTime>, i32)> =
+            sqlx::query_as(
+                "select card_id, owner_user_id, checked_at, every_days from knowledge_card_checks \
+                 where workspace_id = $1",
+            )
+            .bind(self.workspace_id().as_uuid())
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "read the cards' checks"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(card, owner, checked_at, every_days)| CardCheck {
+                card_id: KnowledgeCardId(card),
+                owner: owner.map(UserId),
+                checked_at,
+                every_days: u16::try_from(every_days).unwrap_or(u16::MAX),
+            })
+            .collect())
+    }
+
+    async fn save_card_check(&mut self, c: &CardCheck) -> Result<(), AppError> {
+        let done = sqlx::query(
+            "insert into knowledge_card_checks \
+             (workspace_id, card_id, owner_user_id, checked_at, every_days) \
+             select workspace_id, id, $3, $4, $5 from knowledge_cards \
+             where workspace_id = $1 and id = $2 \
+             on conflict (workspace_id, card_id) do update set \
+             owner_user_id = excluded.owner_user_id, checked_at = excluded.checked_at, \
+             every_days = excluded.every_days",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(c.card_id.0)
+        .bind(c.owner.map(|u| u.0))
+        .bind(c.checked_at)
+        .bind(i32::from(c.every_days))
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "keep a card's check"))?;
         if done.rows_affected() == 0 {
             return Err(AppError::not_found("no such card"));
         }

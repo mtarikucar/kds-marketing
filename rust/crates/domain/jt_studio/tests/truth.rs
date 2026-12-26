@@ -67,6 +67,7 @@ fn material(n: u128, o: &Olay, permission: SharePermission) -> Material {
             by: Some(owner()),
             at: datetime!(2025-01-01 0:00 UTC),
             rule: None,
+            consent: None,
         }),
         tags: Tags {
             quality: Some(Quality::Publishable),

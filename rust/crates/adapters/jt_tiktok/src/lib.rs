@@ -99,7 +99,8 @@
 //! | `scope_not_authorized` (HTTP 401: the grant lacks the scope, so it is not the credential's death), `scope_permission_missed` | `Permission` |
 //! | `unaudited_client_can_only_post_to_private_accounts` (an app TikTok has not audited posting directly to a public account: not the grant's fault, reconnecting does not help) | `Permanent` with `Cause::AppNotAudited` |
 //! | `url_ownership_unverified` (a `PULL_FROM_URL` medium on a host not verified for the app: nothing posted) | `Permanent` with `Cause::MediaUnfetched` |
-//! | `privacy_level_option_mismatch`, `spam_risk_user_banned_from_posting` | `Permission` |
+//! | `spam_risk_user_banned_from_posting` (the creator is barred from posting: reconnecting does not help) | `Permanent` with `Cause::AccountRestricted` |
+//! | `privacy_level_option_mismatch` | `Permission` |
 //! | `rate_limit_exceeded`, `spam_risk_too_many_posts` (also with HTTP 200), `reached_active_user_cap`, `spam_risk_too_many_pending_share` (a draft's daily cap), HTTP 429 | `Throttle` (TikTok names no wait); on the posting screen's read, an HTTP 2xx with one of [`CANNOT_POST_CODES`] is an account that may not post at this moment, not an error |
 //! | `access_token_invalid`; `access_token_expired`, `token_revoked` (v1's names, not in TikTok's current table); HTTP 401 | `Auth`: the owner must reconnect |
 //! | `internal_error`, HTTP 5xx; a read's transport failure or broken answer, a connect failure, a host resolving to no public address | `Transient` |

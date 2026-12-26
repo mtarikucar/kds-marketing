@@ -18,6 +18,8 @@ fn idea(title: &str) -> Idea {
         hook: None,
         day: None,
         shoot: None,
+        purpose: None,
+        theme: None,
         material_ids: vec![],
         status: IdeaStatus::New,
         reason: None,

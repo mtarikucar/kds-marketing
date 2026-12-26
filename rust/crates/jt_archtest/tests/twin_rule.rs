@@ -149,9 +149,8 @@ fn mcp_registry_matches_catalog() {
 /// `social` +2) give 301. What an ad agent reads and sets beyond a campaign (a breakdown, the
 /// placement check, the account's placement controls and its audiences, `ads` +6) gives 307.
 /// A message's original (`jeeta_inbox_message_original`, `inbox` +1) and the second look at a
-/// scheduled post (`jeeta_social_post_check`, `social` +1) came next; who films on which day and
-/// the permission behind a file (`jeeta_studio_shoot_plan`, `material_rights`, `studio` +2) and
-/// what a done order's customer answered (`jeeta_sales_order_thanks`, `sales` +1) are the latest.
+/// scheduled post (`jeeta_social_post_check`, `social` +1) came next, then the reviews and the
+/// reports (`jeeta_results_reviews`, `review_get`, `review_open`, `review_write`, `results` +4).
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
@@ -174,10 +173,10 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("prospects", 15),
     ("research", 5),
     ("design", 6),
-    ("sales", 9),
+    ("sales", 10),
     ("approvals", 3),
     ("ideas", 9),
-    ("results", 5),
+    ("results", 10),
     ("flow", 9),
     ("distribution", 5),
     ("outreach", 18),
@@ -192,9 +191,9 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 362);
+    assert_eq!(specs.len(), 368);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 362);
+    assert_eq!(total, 368);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -203,7 +202,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 362);
+    assert_eq!(catalog, 368);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -220,6 +219,9 @@ fn agent_workflows_are_mcp_only() {
             // An agent proposes an ad campaign; a person opens one in the panel.
             "ads.campaign_propose",
             "work.checkin",
+            // An agent reads a due review's numbers and writes its words; people read it.
+            "results.review_open",
+            "results.review_write",
             // What the map attaches to a module, for the agent that works it.
             "flow.module_context",
             "flow.source_call",
@@ -389,7 +391,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 474);
+    assert_eq!(CATALOG.len(), 492);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

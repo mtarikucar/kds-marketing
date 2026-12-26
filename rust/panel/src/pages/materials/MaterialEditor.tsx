@@ -544,10 +544,16 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
   const [permission, setPermission] = useMaterialDraft<m.SharePermission | ''>(
     material.share?.permission ?? '',
   );
-  const save = useMaterialsMutation(() =>
-    m.materialPermission(material.id, material.revision, permission as m.SharePermission),
-  );
+  const [consent, setConsent] = useMaterialDraft(material.share?.consent ?? '');
   const share = material.share;
+  // Who said yes is asked where somebody can be seen, and only for a yes.
+  const shows = material.tags.depicts.length > 0 || material.people.length > 0;
+  const asks = shows && (permission === 'shareable' || permission === 'product_only');
+  const said = asks ? consent.trim() : '';
+  const save = useMaterialsMutation(() =>
+    m.materialPermission(material.id, material.revision, permission as m.SharePermission, said),
+  );
+  const same = permission === share?.permission && !!share?.by && said === (share?.consent ?? '');
   return (
     <form
       aria-label={t('materials.editor.permission')}
@@ -566,6 +572,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
             })
           : t('materials.noPermission')}
       </p>
+      {share?.consent && !decider ? <p className="text-sm">{share.consent}</p> : null}
       {decider ? (
         <>
           <fieldset className="space-y-2">
@@ -587,10 +594,19 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
               </label>
             ))}
           </fieldset>
-          <button
-            className={primaryClass}
-            disabled={!permission || save.isPending || (permission === share?.permission && !!share?.by)}
-          >
+          {asks ? (
+            <label className="block space-y-1 text-sm font-medium">
+              {t('materials.editor.consent')}
+              <input
+                className={fieldClass}
+                value={consent}
+                maxLength={500}
+                placeholder={t('materials.editor.consentExample')}
+                onChange={(e) => setConsent(e.target.value)}
+              />
+            </label>
+          ) : null}
+          <button className={primaryClass} disabled={!permission || save.isPending || same}>
             {t('materials.editor.savePermission')}
           </button>
         </>

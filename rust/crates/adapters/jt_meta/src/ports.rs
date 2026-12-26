@@ -13,7 +13,7 @@ use jt_app::ports::connectors::{
     InboundEventDraft, InsightsReader, LeadGenFetcher, LeadGenRecord, Media, MessagingSender,
     ModerationAction, OAuthApp, OAuthFlow, OAuthProvider, PlatformScheduled, PostMetrics,
     PrivateReceipt, PublicPoller, PublicSurface, PublicTarget, PublishReceipt, PublishRequest,
-    Publisher, Scheduled, SendReceipt, SubjectFacts,
+    Publisher, Scheduled, SendReceipt, StoryMetrics, SubjectFacts,
 };
 use jt_app::ports::connectors::{
     AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceFill, AudienceSpec, HashedContact,
@@ -130,6 +130,16 @@ impl Publisher for MetaConnector {
         publish::publish(self, cred, public, request).await
     }
 
+    async fn first_comment(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        external_id: &str,
+        text: &str,
+    ) -> Result<(), ConnectorError> {
+        publish::first_comment(self, cred, public, external_id, text).await
+    }
+
     async fn read_back(
         &self,
         cred: &Credential,
@@ -193,6 +203,16 @@ impl InsightsReader for MetaConnector {
         post_id: &str,
     ) -> Result<PostMetrics, ConnectorError> {
         insights::post_metrics(self, cred, public, post_id).await
+    }
+
+    /// An Instagram story's counters; `None` for another kind.
+    async fn story_metrics(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        post_id: &str,
+    ) -> Result<Option<StoryMetrics>, ConnectorError> {
+        insights::story_metrics(self, cred, public, post_id).await
     }
 
     async fn account_metrics(

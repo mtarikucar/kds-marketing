@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Yeni paylaşımın ilk saati boş geçmiyor",
+    "body": "Bir paylaşım çıktığında ajanından ilk saat boyunca yorumlarına bakması istenir. Gelen sorular beklemeden cevap bulur."
+  },
+  "en": {
+    "title": "The first hour of a new post is watched",
+    "body": "When a post goes out, your agent is asked to look at its comments for the first hour, so questions are answered without a wait."
+  }
+}

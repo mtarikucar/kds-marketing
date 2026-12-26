@@ -197,7 +197,7 @@ proxy_set_header CF-Connecting-IP $remote_addr;
 
 Terminate TLS at the reverse proxy and forward to `127.0.0.1:8080`. Route panel
 assets and fallback pages, `/api/`, `/mcp` (and every workspace's own `/mcp/w/<slug>`, and agents' upload links
-`/mcp/upload/<token>`),
+`/mcp/upload/<token>`), the site line `/s/<token>`,
 `/.well-known/` (the OAuth discovery documents), `/oauth/authorize`, `/oauth/token`,
 webhook paths and signed `/files/` transport to the **same release**; a proxy or CDN rule that
 answers `/.well-known/` itself, caches it, or sends it to a static site breaks Claude's
@@ -482,6 +482,45 @@ What is lost: the rows of those files (the down deletes them). Their messages ke
 shows as text with no file; their kept bytes go with the file store's daily sweep of files no row
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
+
+### Release note: agency numbers 0091 (going back to the release before it)
+
+`0091_agency_numbers` adds one column to the orders (where the customer says they heard of the
+business), two tables (the site's visits and carts counted by day and source, and who answers for
+a knowledge card with the day it was last checked), and a budget kind for tools and subscriptions.
+It moves no row. The release before refuses a database holding it (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0091_agency_numbers.down.sql
+delete from _sqlx_migrations where version = 91;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 90 applied. The
+answers, the site's counts and the cards' checks written since are lost; the orders and cards stay.
+
+### Release note: reviews 0090 (going back to the release before it)
+
+`0090_results_reviews` adds three tables of the past-results module: the reports and checks
+written, the notices of the day, and since when each item of the work list waits. It moves no row.
+The release before refuses a database holding it (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0090_results_reviews.down.sql
+delete from _sqlx_migrations where version = 90;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 89 applied. The
+reports written since are lost; the results they were read from stay.
 
 ### Release note: customer thanks 0089 (going back to the release before it)
 

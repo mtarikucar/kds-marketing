@@ -130,6 +130,29 @@ describe('Materyaller · Materyal', () => {
     );
   });
 
+  it('asks who agreed where somebody is seen, and sends it with the permission', async () => {
+    const seen = { ...suggested, tags: { ...suggested.tags, depicts: ['face'] } };
+    const calls = mockFetch({
+      ...answers,
+      'GET /api/studio/materials/m1': { material: seen, used_in: [] },
+      'PUT /api/studio/materials/m1/permission': seen,
+    });
+    open();
+    const editor = await screen.findByTestId('material-editor');
+    await userEvent.click(await within(editor).findByRole('button', { name: 'İzin ve yerleşim' }));
+    expect(within(editor).queryByLabelText('İzni kim, nasıl verdi?')).toBeNull();
+    await userEvent.click(within(editor).getByRole('radio', { name: 'Paylaşılabilir' }));
+    await userEvent.type(within(editor).getByLabelText('İzni kim, nasıl verdi?'), 'Ada, WhatsApp');
+    await userEvent.click(within(editor).getByRole('button', { name: 'İzni kaydet' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith('/permission'))?.body).toEqual({
+        expected_revision: 2,
+        permission: 'shareable',
+        consent: 'Ada, WhatsApp',
+      }),
+    );
+  });
+
   it('sets the permission, frees and rebinds at the current revision', async () => {
     const calls = mockFetch({
       ...answers,

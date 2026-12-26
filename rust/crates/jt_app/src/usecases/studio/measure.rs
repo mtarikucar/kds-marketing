@@ -2,7 +2,7 @@
 use super::chain::{HistoricalTarget, authorize_measurement_at};
 use crate::{
     error::AppError,
-    ports::TenantRepos,
+    ports::{TenantRepos, connectors::StoryMetrics},
     usecases::{
         Deps,
         connector::{adapter_public, open_credential},
@@ -46,7 +46,12 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
         measured_by,
         crate::usecases::modules::RESULTS,
     )?;
-    if changed && learns && m.status == MeasurementStatus::Complete {
+    // A story's counters teach nothing about posts: it has no reward.
+    let teaches = m.status == MeasurementStatus::Complete
+        && reward(&m, &LearningPolicy::default())
+            .map_err(invalid)?
+            .is_some();
+    if changed && learns && teaches {
         let after = r.studio().list_measurements().await?;
         let old = observations(&before).map_err(invalid)?;
         let new = observations(&after).map_err(invalid)?;
@@ -294,8 +299,8 @@ pub(crate) async fn access(
 pub async fn measure_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
     let (publications, bindings, rows, stories) = {
         let mut r = d.uow.tenant(ws).await?;
-        // A story is left out of measurement and learning: its insights last a day only
-        // (Instagram's media insights reference), shorter than the first window's reading.
+        // A story's insights last a day only (Instagram's media insights reference), so it is
+        // read once, just before its day ends, and left out of learning.
         let stories: std::collections::BTreeSet<_> = r
             .studio_posts()
             .list_posts()
@@ -313,17 +318,26 @@ pub async fn measure_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
     };
     let now = d.clock.now();
     let mut changed = 0;
-    for p in publications
-        .into_iter()
-        .filter(|p| !stories.contains(&p.slot_id))
-    {
-        for window in [
-            MeasurementWindow::Hours24,
-            MeasurementWindow::Hours72,
-            MeasurementWindow::Days7,
-        ] {
-            let scheduled = p.published_at + window.delay();
+    for p in publications {
+        let story = stories.contains(&p.slot_id);
+        let windows: &[MeasurementWindow] = if story {
+            &[MeasurementWindow::Hours24]
+        } else {
+            &[
+                MeasurementWindow::Hours24,
+                MeasurementWindow::Hours72,
+                MeasurementWindow::Days7,
+            ]
+        };
+        for window in windows.iter().copied() {
+            let scheduled = p.published_at + window.delay()
+                - if story {
+                    STORY_READ_BEFORE_END
+                } else {
+                    time::Duration::ZERO
+                };
             if scheduled > now
+                || (story && now >= p.published_at + window.delay())
                 || rows.iter().any(|m| {
                     m.publication_id == Some(p.id)
                         && m.window == window
@@ -335,6 +349,14 @@ pub async fn measure_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             let previous = rows
                 .iter()
                 .find(|m| m.publication_id == Some(p.id) && m.window == window);
+            // Counters that were not there yet are asked for again, not at every run.
+            if !story
+                && previous.is_some_and(|m| {
+                    m.status == MeasurementStatus::Missing && now - m.measured_at < MISSING_RETRY
+                })
+            {
+                continue;
+            }
             // A provider's permanent refusal (LinkedIn has no member post metrics; a post with
             // no public id; a deleted post) is final for the window: never asked again.
             if previous
@@ -343,8 +365,16 @@ pub async fn measure_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             {
                 continue;
             }
-            let result = match measure_publication(d, &p, window, scheduled).await {
-                Ok(m) => record(d, m).await,
+            let read = if story {
+                measure_story(d, &p, window, scheduled).await
+            } else {
+                measure_publication(d, &p, window, scheduled)
+                    .await
+                    .map(Some)
+            };
+            let result = match read {
+                Ok(None) => continue,
+                Ok(Some(m)) => record(d, m).await,
                 Err(e) => Err(e),
             };
             match result {
@@ -358,6 +388,13 @@ pub async fn measure_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         }
     }
     for b in bindings {
+        // The run is hourly for the posts' sake; an ad set's numbers are kept every six hours.
+        if rows
+            .iter()
+            .any(|m| m.binding_id == Some(b.id) && now - m.measured_at < BINDING_EVERY)
+        {
+            continue;
+        }
         match measure_binding(d, &b).await {
             Ok(n) => changed += n,
             Err(e) if target_failure(&e) => {
@@ -378,6 +415,70 @@ pub async fn measure_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         }
     }
     Ok(changed)
+}
+/// How long before a story's day ends it is read: late enough to count nearly every viewer,
+/// early enough for the hourly run to come twice.
+const STORY_READ_BEFORE_END: time::Duration = time::Duration::hours(2);
+/// How long an ad set's kept numbers stand before they are read again; a little under six hours,
+/// so that the sixth hourly run is not a moment too early.
+const BINDING_EVERY: time::Duration = time::Duration::minutes(5 * 60 + 45);
+/// How long a post whose counters were missing waits before it is asked about again.
+const MISSING_RETRY: time::Duration = time::Duration::hours(6);
+
+/// A story's counters while it is still up; `None` on a platform that gives none.
+async fn measure_story(
+    d: &Deps,
+    p: &Publication,
+    window: MeasurementWindow,
+    scheduled: time::OffsetDateTime,
+) -> Result<Option<Measurement>, AppError> {
+    let ws = p.chain.workspace_id;
+    let now = d.clock.now();
+    let (c, cred) = {
+        let mut r = d.uow.tenant(ws).await?;
+        access(d, r.as_mut(), HistoricalTarget::Publication(p.id)).await?
+    };
+    let Some(reader) = provider_for_kind(&c.kind_key).and_then(|k| d.connectors.insights(k)) else {
+        return Ok(None);
+    };
+    let (raw, status) = match reader
+        .story_metrics(&cred, &adapter_public(&c), &p.external_id)
+        .await
+        .map_err(provider_failure)?
+    {
+        None => return Ok(None),
+        Some(StoryMetrics::Counted(m)) => (
+            m.metrics.into_iter().map(|(k, v)| (k, Some(v))).collect(),
+            MeasurementStatus::Complete,
+        ),
+        // Known, and not a fault: nobody much saw it.
+        Some(StoryMetrics::TooFewViewers) => (
+            std::collections::BTreeMap::new(),
+            MeasurementStatus::Missing,
+        ),
+    };
+    let key = format!("post:{}:{window:?}", p.id);
+    Ok(Some(Measurement {
+        id: MeasurementId(super::planner::stable_id(ws, &key)),
+        chain: p.chain.clone(),
+        evidence_key: key,
+        publication_id: Some(p.id),
+        binding_id: None,
+        window,
+        evidence_revision: 0,
+        scheduled_at: Some(scheduled),
+        account_timezone: None,
+        minor_unit_exponent: None,
+        measured_at: now,
+        source: c.kind_key,
+        raw_metrics: raw,
+        metric_scope: "post".into(),
+        date: None,
+        currency: None,
+        status,
+        failure: None,
+        rule_version: LEARNING_RULE.into(),
+    }))
 }
 async fn measure_publication(
     d: &Deps,

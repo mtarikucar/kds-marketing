@@ -285,6 +285,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Ne geldiğini gör: jeeta_results_pending bekleyen sonuç ve satış kayıtlarını sayar; bağlı modül yoksa elindeki sayıları jeeta_flow_give ile sonuç ya da satış kaydı olarak ver.",
                 "Karşılaştır: jeeta_results_compare her reklamı, paylaşımı ve kanalı harcama, sonuç, satış ve ciroyla yan yana koyar; lider yalnızca örneği yeten kaynaklar arasından çıkar.",
                 "Öğren: jeeta_results_insight_write ile öğrenileni yaz (learning kaydı olur; bağlı modüller alır); örneği az bir kaynak için reddedilir (small_sample), bekle. Biçim ve saat öğrenmeleri için jeeta_studio_judgment_record da var.",
+                "Raporla ve denetle: günü gelen raporu ya da denetimi (jeeta_results_reviews, due) jeeta_results_review_open ile aç, baktıktan sonra jeeta_results_review_write ile yaz; sayıları sistem okur, sen nedenini ve kararını yazarsın.",
                 "Bitir: okuduğun kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),
@@ -428,6 +429,7 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![
                 "Aşamaları bil: jeeta_sales_stages_get satışa kadarki ve satıştan sonraki aşamaları verir; liste yoksa kişi jeeta_sales_stages_set ile hazır listelerden birini seçer.",
                 "Siparişi aç: müşteri satın alınca jeeta_sales_order_open ile sipariş aç: görüşmesi varsa yolculuğuna (yolculuk kazanıldı olur), yoksa adı ve telefonu ya da e-postasıyla; fiyat bilgi bankasının aralığı dışındaysa reddedilir.",
+                "Nereden duyduğunu yaz: her siparişte müşteriye işletmeyi nereden duyduğunu sor, dediğini jeeta_sales_order_heard ile yaz; tahmin etme.",
                 "Ödemeyi yaz: alınan her ödemeyi jeeta_sales_order_pay ile kaydet; tutardan fazlası reddedilir.",
                 "Onay iste: önizleme, sözleşme ya da dosya gösterince jeeta_approvals_ask ile kaydet; müşterinin cevabını jeeta_approvals_answer ile yaz.",
                 "İlerlet: jeeta_sales_order_move ile yalnızca bir sonraki aşamaya geçir; aşamanın kuralı (onay, kapora, tam ödeme) tutmuyorsa reddedilir, zorlama, nedeni söyle.",

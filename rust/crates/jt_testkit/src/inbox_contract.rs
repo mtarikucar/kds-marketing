@@ -680,6 +680,72 @@ pub async fn conversations_and_message_dedupe(uow: Arc<dyn UnitOfWork>) {
     );
 }
 
+/// A customer's turn waits from its first message until the first answer that went out; a turn
+/// that began outside the time, and a message that never left, count for nothing.
+pub async fn reply_waits(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let p = f.insert_person("Waiting").await;
+    let (one, two) = (f.capability().await, f.capability().await);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let mut talks = Vec::new();
+    for cap in [one, two] {
+        let c = t
+            .conversations()
+            .upsert_on_inbound(f.conversation(p.id, cap))
+            .await
+            .unwrap();
+        talks.push(c.id);
+    }
+    let says = |talk: usize, minute: i64, ours: Option<MsgStatus>| {
+        let mut m = f.message(talks[talk]);
+        m.external_id = None;
+        m.at = FIXED_NOW + Duration::minutes(minute);
+        if let Some(status) = ours {
+            m.direction = Direction::Outbound;
+            m.author = Author::Human(f.user);
+            m.status = status;
+        }
+        m
+    };
+    for m in [
+        says(0, -60, None),
+        says(0, -50, Some(MsgStatus::Sent)),
+        says(0, 0, None),
+        says(0, 5, None),
+        says(
+            0,
+            7,
+            Some(MsgStatus::Refused {
+                reason: "no".into(),
+            }),
+        ),
+        says(0, 30, Some(MsgStatus::Delivered)),
+        says(0, 40, None),
+        says(1, 10, None),
+        says(1, 25, Some(MsgStatus::Sent)),
+        says(1, 26, Some(MsgStatus::Sent)),
+    ] {
+        assert!(t.messages().insert_if_new(m).await.unwrap().is_some());
+    }
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.messages()
+            .reply_waits(FIXED_NOW, FIXED_NOW + Duration::hours(1))
+            .await
+            .unwrap(),
+        [Some(30), Some(15), None]
+    );
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        t.messages()
+            .reply_waits(FIXED_NOW, FIXED_NOW + Duration::hours(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// Domain creation proofs preserve exact initial state, scope and uniqueness on both adapters.
 pub async fn initial_journey_is_scoped_and_immutable(uow: Arc<dyn UnitOfWork>) {
     let f = Fixture::new(uow).await;

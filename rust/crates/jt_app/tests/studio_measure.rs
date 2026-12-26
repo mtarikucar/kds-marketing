@@ -332,10 +332,12 @@ async fn draft_replacement_preserves_derived_and_edits_only_prior() {
 }
 #[tokio::test]
 async fn paid_daily_correction_replaces_reward_and_preserves_currency_exponent() {
-    let w = support::world().await;
+    let mut w = support::world().await;
     let (b, _) = w.paid().await;
     let c = w.ads.clone();
-    for (clicks, spend) in [(20, 100), (80, 200), (80, 200)] {
+    for (run, (clicks, spend)) in [(20, 100), (80, 200), (80, 200)].into_iter().enumerate() {
+        // An ad set's numbers are read again six hours later, not at every hourly run.
+        w.d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::hours(6 * run as i64)));
         c.push_account_context(Ok(jt_app::ports::connectors::AdAccountContext {
             account_id: "act_1".into(),
             currency: "JPY".into(),
@@ -449,7 +451,7 @@ async fn shared_campaign_totals_never_credit_two_arms() {
     );
 }
 #[tokio::test]
-async fn measure_runs_every_six_hours_and_reweight_monday() {
+async fn measuring_has_its_lock_and_reweight_runs_on_monday() {
     use jt_app::usecases::{
         jobs::Job,
         studio::learning::{reweight_week, week_start},

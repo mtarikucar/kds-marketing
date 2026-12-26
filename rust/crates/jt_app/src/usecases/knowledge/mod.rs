@@ -30,6 +30,7 @@
 //! ([`WORK_PERMISSIONS`]) and an agent connection (`FORBIDDEN` `agent_only` for a person).
 
 pub mod cards;
+pub mod checks;
 pub mod derive;
 pub mod frame;
 pub mod notes;

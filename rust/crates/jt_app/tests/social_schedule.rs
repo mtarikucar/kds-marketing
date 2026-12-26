@@ -9,19 +9,19 @@ use jt_app::{
     ports::{
         UnitOfWork,
         connectors::{
-            AccountMailbox, AccountMetrics, OwnPost, OwnPostKind, OwnPostsPage, PublishReceipt,
-            SendReceipt,
+            AccountMailbox, AccountMetrics, MailMessage, OwnPost, OwnPostKind, OwnPostsPage,
+            PublishReceipt, SendReceipt,
         },
         files::StoredFile,
         production_projects::*,
     },
     usecases::{
-        content, social,
+        content, jobs, social,
         studio::{projects, publish},
         work::{self, WorkKind},
     },
 };
-use jt_connector::{MailTls, Provider};
+use jt_connector::{Cause, ConnectorError, MailTls, Provider};
 use jt_ledger::Actor;
 use jt_studio::*;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -1981,6 +1981,117 @@ async fn what_a_picture_shows_goes_out_with_the_post() {
     assert_eq!(request.alt_texts, ["Boyanmış bir figür, ahşap masada"]);
 }
 
+/// The platform's account mailbox, and an owner its emails go to.
+fn mailbox(w: &mut World) -> Arc<ScriptedConnector> {
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
+    w.d.apps = Arc::new(FakeAppConfig {
+        account_mailbox: Some(AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }),
+        ..FakeAppConfig::default()
+    });
+    seat_owner(w);
+    mail
+}
+
+/// The emails sent, oldest first.
+fn mails(mail: &ScriptedConnector) -> Vec<MailMessage> {
+    mail.calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            ConnectorCall::SendMail { message, .. } => Some(message),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The same day the people who run the workspace hear of a post that did not go out and why, and
+/// of an account that needs a new sign-in: once each, an account again when it is lost anew.
+#[tokio::test]
+async fn a_post_that_did_not_go_out_and_a_lost_account_are_told_the_same_day() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "told", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let slot = social::version_schedule(
+        &w.d,
+        &agent(&w),
+        input(schedule_input(&p, 0, &w, WHEN, "t")),
+    )
+    .await
+    .unwrap()
+    .publication
+    .slot;
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Err(ConnectorError::permanent_because(
+        Cause::AccountRestricted,
+        "HTTP 400 OAuthException (#25/2207050)",
+    )));
+    publish::publish_due(&w.d, w.f.ws).await.unwrap();
+    let mail = mailbox(&mut w);
+    let run = async |w: &World, minutes: i64| {
+        let now = WHEN + time::Duration::minutes(minutes);
+        let _ = jobs::run_studio_plan(&w.d, now).await;
+        mails(&mail)
+            .into_iter()
+            .filter(|m| m.message_id.contains(".alert."))
+            .collect::<Vec<_>>()
+    };
+    let received = || {
+        Ok(SendReceipt {
+            provider_id: "smtp-1".into(),
+            cost_minor: None,
+        })
+    };
+    // An email that could not go out is tried again.
+    mail.push_mail(Err(ConnectorError::permanent("550")));
+    assert_eq!(run(&w, 1).await.len(), 1);
+    mail.push_mail(received());
+    let told = run(&w, 11).await;
+    assert_eq!(told.len(), 2);
+    assert!(
+        told[1].subject.ends_with("planlanan bir paylaşım çıkmadı")
+            && told[1].text.contains("platform bu hesabı kısıtlamış")
+            && told[1].text.contains("Yeni sezon başlıyor"),
+        "{:?}",
+        told[1]
+    );
+    assert_eq!(run(&w, 21).await.len(), 2);
+
+    let lose = |w: &World, verified: time::OffsetDateTime| {
+        w.uow.edit(|s| {
+            for c in &mut s.capabilities {
+                if c.capability.id == slot.capability_id {
+                    c.capability.last_verified_at = Some(verified);
+                    c.capability.connector_public["reconnect_required"] = json!(true);
+                }
+            }
+        });
+    };
+    lose(&w, WHEN);
+    mail.push_mail(received());
+    let told = run(&w, 31).await;
+    assert_eq!(told.len(), 3);
+    assert!(
+        told[2]
+            .subject
+            .ends_with("bir hesaba yeniden giriş yapmanız gerekiyor"),
+        "{:?}",
+        told[2]
+    );
+    assert_eq!(run(&w, 41).await.len(), 3);
+    // It worked again and was lost again.
+    lose(&w, WHEN + time::Duration::minutes(45));
+    mail.push_mail(received());
+    assert_eq!(run(&w, 51).await.len(), 4);
+}
+
 /// A post that is out is looked at once, as it stands; what is wrong goes to the people who run
 /// the workspace, and nothing is taken down.
 #[tokio::test]
@@ -2007,21 +2118,7 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
             }
         }
     });
-    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
-    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
-    w.d.apps = Arc::new(FakeAppConfig {
-        account_mailbox: Some(AccountMailbox {
-            smtp_host: "smtp.example.com".into(),
-            smtp_port: 465,
-            tls: MailTls::Implicit,
-            username: "noreply@jeeta.example".into(),
-            password: "app-password".into(),
-            from_address: "noreply@jeeta.example".into(),
-            from_name: "Jeeta".into(),
-        }),
-        ..FakeAppConfig::default()
-    });
-    seat_owner(&w);
+    let mail = mailbox(&mut w);
     let due = checks(&w, &a, later).await;
     assert_eq!(due.len(), 1);
     assert!(due[0].2.contains("this post is out"));
@@ -2173,4 +2270,316 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
         serde_json::to_value(row).unwrap()["changed_there"],
         "removed"
     );
+}
+
+/// What the version names beside its text goes to the platform with the post, its link says where
+/// the visitors come from, and its first comment is written once it is out.
+#[tokio::test]
+async fn what_a_version_names_goes_out_beside_its_text() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(
+        &w,
+        "beside",
+        &[&m],
+        vec![version(
+            &w,
+            &m,
+            json!({"text":"Yeni sezon: https://atolye.example/sezon","link":"https://atolye.example/sezon",
+                "first_comment":" En sevdiğin renk hangisi? ","tagged":["@Seramik.Atolye","seramik.atolye"],
+                "collaborators":["ortak_marka"]}),
+        )],
+    )
+    .await;
+    social::version_schedule(
+        &w.d,
+        &agent(&w),
+        input(schedule_input(&p, 0, &w, WHEN, "t")),
+    )
+    .await
+    .unwrap();
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Ok(sent()));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+    let calls = x.calls();
+    let request = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::Publish { request, .. } => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(request.extras.tagged, ["seramik.atolye"]);
+    assert_eq!(request.extras.collaborators, ["ortak_marka"]);
+    let link = request.link.as_ref().unwrap().as_str();
+    assert!(
+        link.starts_with("https://atolye.example/sezon?utm_source="),
+        "{link}"
+    );
+    assert!(link.ends_with("&utm_medium=social"));
+    assert!(request.text.contains(link), "{}", request.text);
+    assert!(calls.iter().any(
+        |c| matches!(c, ConnectorCall::FirstComment { external_id, text, .. }
+        if external_id == "post-1" && text == "En sevdiğin renk hangisi?")
+    ));
+}
+
+/// A text of an agent's own is sent back to its writer for a price or a shortage nobody at the
+/// business wrote, a tag nobody can read aloud, and a picture AI made that does not say so.
+#[tokio::test]
+async fn a_delivery_that_would_mislead_a_reader_is_refused_with_its_reason() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let drawn = material(&w, true).await;
+    w.uow.edit(|s| {
+        for x in &mut s.materials.materials {
+            if x.id == drawn.id {
+                x.origin = jt_studio::Origin::AiGenerated {
+                    generator: "model".into(),
+                };
+            }
+        }
+    });
+    let p = projects::project_create(
+        &w.d,
+        &w.ctx,
+        input(json!({"request_key":"mislead","brief":"Yeni sezonu duyur","material_ids":[m.id, drawn.id]})),
+    )
+    .await
+    .unwrap();
+    let a = agent(&w);
+    let c = content::area_claim(
+        &w.d,
+        &a,
+        input(json!({"project_id":p.id,"expected_revision":p.revision})),
+    )
+    .await
+    .unwrap();
+    for (n, (shown, patch, reason)) in [
+        (
+            &m,
+            json!({"text":"Figürler 1.250 TL"}),
+            "price_not_in_cards",
+        ),
+        (&m, json!({"text":"Son 3 adet kaldı"}), "stock_not_in_cards"),
+        (
+            &m,
+            json!({"first_comment":"Figürler 1.250 TL"}),
+            "price_not_in_cards",
+        ),
+        (&m, json!({"tags":["elyapımıseramik"]}), "tag_not_readable"),
+        (&drawn, json!({}), "ai_not_said"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let e = content::area_deliver(
+            &w.d,
+            &a,
+            input(json!({"project_id":p.id,"claim_token":c.claim_token,
+                "request_key":format!("try-{n}"),"summary":"Hazır",
+                "versions":[version(&w, shown, patch)]})),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("{reason} was let through"));
+        assert_eq!(e.details["reason"], reason);
+    }
+}
+
+/// On the day a post goes out an agent looks at the news once; `wait` moves the day's posts on and
+/// asks for a new time.
+#[tokio::test]
+async fn the_day_of_a_post_is_looked_at_once_and_a_bad_day_moves_its_posts() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "day", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let a = agent(&w);
+    let slot = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "t")))
+        .await
+        .unwrap()
+        .publication
+        .slot;
+    let look = Ctx {
+        now: FIXED_NOW + time::Duration::hours(1),
+        ..a.clone()
+    };
+    let e = social::post_check(&w.d, &look, verdict(slot.id, slot.revision, "wait"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "not_today");
+    social::post_check(&w.d, &look, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap();
+    assert!(checks(&w, &a, look.now).await.is_empty());
+
+    // The morning of the day: is it a day to post?
+    let morning = WHEN - time::Duration::hours(4);
+    let due = checks(&w, &a, morning).await;
+    assert_eq!(due.len(), 1);
+    assert!(due[0].2.contains("Search today's news"), "{}", due[0].2);
+    let at = Ctx {
+        now: morning,
+        ..a.clone()
+    };
+    let before = w.uow.snapshot();
+    social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap();
+    assert!(checks(&w, &a, morning).await.is_empty());
+
+    // The same morning, on a bad day.
+    w.uow.edit(|s| *s = before);
+    let out = social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "wait"))
+        .await
+        .unwrap();
+    assert_eq!(out.moved_to.as_deref(), Some("2026-10-27"));
+    assert_eq!(out.project_id, Some(p.id));
+    let s = w.uow.snapshot();
+    let gone = s.studio.slots.iter().find(|x| x.id == slot.id).unwrap();
+    assert!(!matches!(gone.state, SlotState::Ready | SlotState::Planned));
+    let p = projects::project_get(&w.d, &w.ctx, projects::ProjectIdInput { project_id: p.id })
+        .await
+        .unwrap()
+        .project;
+    assert_eq!(
+        p.hints.publish_day,
+        Some(time::macros::date!(2026 - 10 - 27))
+    );
+    assert!(p.packages.last().unwrap().versions[0].slot_id.is_none());
+    assert!(p.redo.is_none(), "nothing is wrong with the post itself");
+}
+
+/// Someone with no account sees the coming posts by the owner's link, and answers what waits for
+/// approval only when the owner lets them.
+#[tokio::test]
+async fn the_plan_is_shown_and_answered_by_its_link_alone() {
+    use jt_app::usecases::social::plan_page::*;
+    let gate = jt_app::gate::NoStrategyYet;
+    let (w, _) = social_world().await;
+    seat_owner(&w);
+    w.approval(true).await;
+    // The world's own ready post would be on the plan too.
+    let own = w.f.slot.id;
+    w.uow.edit(|s| s.studio.slots.retain(|x| x.id != own));
+    let (m, other) = (material(&w, true).await, material(&w, true).await);
+    let p = finished(
+        &w,
+        "plan-link",
+        &[&m, &other],
+        vec![
+            version(&w, &m, json!({})),
+            version(&w, &other, json!({"text":"İkinci gönderi"})),
+        ],
+    )
+    .await;
+    let a = agent(&w);
+    let later = datetime!(2026-10-26 10:00 UTC);
+    for (n, at) in [(0, WHEN), (1, later)] {
+        let key = format!("plan-{n}");
+        social::version_schedule(&w.d, &a, input(schedule_input(&p, n, &w, at, &key)))
+            .await
+            .unwrap();
+    }
+
+    // The link is a person's to give away, and at first it only shows.
+    assert!(plan_link_open(&w.d, &a, Default::default()).await.is_err());
+    let open = plan_link_open(&w.d, &w.ctx, Default::default())
+        .await
+        .unwrap();
+    assert!(!open.may_approve);
+    let path = open.path.clone().unwrap();
+    let token = path.strip_prefix(PAGE_PATH).unwrap();
+    let page = plan_page(&w.d, &gate, token).await.unwrap();
+    assert!(
+        page.items.iter().map(|i| (i.title.as_str(), i.state)).eq([
+            ("Yeni sezon başlıyor", PlanPageState::Waiting),
+            ("İkinci gönderi", PlanPageState::Waiting)
+        ]),
+        "{:?}",
+        page.items
+    );
+    let row = page.items[0].row_id.clone().unwrap();
+    let post = plan_page_post(&w.d, &gate, token, &row).await.unwrap();
+    assert!(post.text.contains("#seramik"));
+    assert_eq!((post.media.len(), post.revision), (1, None));
+    let e = plan_page_approve(
+        &w.d,
+        &gate,
+        token,
+        &row,
+        PlanPageApproveInput { revision: 1 },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+
+    // Let to answer, by the same address.
+    let may = plan_link_open(&w.d, &w.ctx, input(json!({"may_approve":true})))
+        .await
+        .unwrap();
+    assert_eq!((may.path.as_deref(), may.may_approve), (Some(&*path), true));
+    let post = plan_page_post(&w.d, &gate, token, &row).await.unwrap();
+    let revision = post.revision.unwrap();
+    // An answer to a text that changed meanwhile is refused.
+    let stale = PlanPageApproveInput {
+        revision: revision + 1,
+    };
+    let e = plan_page_approve(&w.d, &gate, token, &row, stale)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    let page = plan_page_approve(&w.d, &gate, token, &row, PlanPageApproveInput { revision })
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].state, PlanPageState::Ready);
+
+    // A change asked for sends the content back to its maker with the reader's words.
+    let second = page.items[1].row_id.clone().unwrap();
+    let post = plan_page_post(&w.d, &gate, token, &second).await.unwrap();
+    assert!(post.can_ask_change);
+    let page = plan_page_change(
+        &w.d,
+        &gate,
+        token,
+        &second,
+        PlanPageChangeInput {
+            revision: post.revision.unwrap(),
+            note: "Daha kısa olsun".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        page.items
+            .iter()
+            .all(|i| i.row_id.as_ref() != Some(&second))
+    );
+    let s = w.uow.snapshot();
+    let area = s.production_projects.iter().find(|x| x.id == p.id).unwrap();
+    assert_eq!(area.redo.as_ref().unwrap().note, "Daha kısa olsun");
+    let said: Vec<&str> = s
+        .ledger
+        .iter()
+        .map(|e| e.entry.action.as_str())
+        .filter(|a| a.starts_with("social.plan_link."))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "social.plan_link.opened",
+            "social.plan_link.opened",
+            "social.plan_link.approved",
+            "social.plan_link.change_asked"
+        ]
+    );
+
+    // Closed, the address opens nothing, as one that never was.
+    plan_link_close(&w.d, &w.ctx).await.unwrap();
+    for bad in [token, "x"] {
+        assert_eq!(
+            plan_page(&w.d, &gate, bad).await.unwrap_err().message,
+            gone().message
+        );
+    }
 }

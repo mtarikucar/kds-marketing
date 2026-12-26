@@ -88,6 +88,9 @@ pub async fn own_make(
         material_ids: i.material_ids.clone(),
         hypothesis_id: None,
         content_type: None,
+        first_comment: None,
+        tagged: Vec::new(),
+        collaborators: Vec::new(),
         trial: false,
         looked: None,
     };
@@ -150,6 +153,7 @@ pub async fn own_make(
         slot_id: None,
         cancelled: None,
         unknown: Default::default(),
+        extras: Default::default(),
     }];
     let loaded = super::studio::load(r.as_mut(), &p).await?;
     let held =

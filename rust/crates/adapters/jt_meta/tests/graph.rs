@@ -8,7 +8,8 @@ use std::time::Duration as StdDuration;
 
 use jt_app::ports::connectors::{
     AdBudgetWriter, AppSync, Connector, InsightsReader, InstagramApp, LeadGenFetcher,
-    MessagingSender, OAuthApp, OAuthFlow, OAuthProvider, PublishRequest, Publisher, ReelCover,
+    MessagingSender, OAuthApp, OAuthFlow, OAuthProvider, PublishExtras, PublishRequest, Publisher,
+    ReelCover, StoryMetrics,
 };
 use jt_app::ports::message_media::MediaKind;
 use jt_connector::{
@@ -682,6 +683,7 @@ async fn no_appsecret_proof_on_instagram_graph() {
                 tiktok: None,
                 format: None,
                 media_mimes: vec![],
+                extras: Default::default(),
                 cover: None,
                 trial: false,
             },
@@ -1585,6 +1587,7 @@ fn post(text: &str, media: &[&str], link: Option<&str>) -> PublishRequest {
         tiktok: None,
         format: None,
         media_mimes: vec![],
+        extras: Default::default(),
         cover: None,
         trial: false,
     }
@@ -1816,6 +1819,70 @@ async fn alt_texts_and_the_ai_label_go_where_the_platform_takes_them() {
     assert_eq!(
         m.request("POST", "/fb/v19.0/1234567890/photos").json()["alt_text_custom"],
         "Bir figür"
+    );
+}
+
+/// The tagged accounts, the partners and the place go on the container; refused, the post is made
+/// without them. The first comment is a comment under the post.
+#[tokio::test]
+async fn what_a_post_names_goes_on_its_container_or_is_left_out() {
+    let r = rig().await;
+    let m = &r.mock;
+    let mut request = post("x", &["https://cdn.test/a.jpg"], None);
+    request.extras = PublishExtras {
+        tagged: vec!["bir".into()],
+        collaborators: vec!["ortak".into()],
+        place: Some("555".into()),
+    };
+    let media = "/fb/v19.0/17841400000000001/media";
+    m.on(
+        "POST",
+        media,
+        status(400,
+            json!({ "error": { "code": 100, "type": "OAuthException", "message": "Invalid location" } }),
+        ),
+    );
+    m.on("POST", media, ok(json!({ "id": "7" })));
+    m.on(
+        "GET",
+        "/fb/v19.0/7",
+        ok(json!({ "status_code": "FINISHED" })),
+    );
+    m.on(
+        "POST",
+        "/fb/v19.0/17841400000000001/media_publish",
+        ok(json!({ "id": "900" })),
+    );
+    m.on("GET", "/fb/v19.0/900", ok(json!({ "id": "900" })));
+    r.meta
+        .publish(&page_cred(), &public("instagram", Some(IG)), &request)
+        .await
+        .unwrap();
+    let bodies: Vec<Value> = m.requests("POST", media).iter().map(|q| q.json()).collect();
+    assert_eq!(
+        bodies[0]["user_tags"],
+        json!([{ "username": "bir", "x": 0.5, "y": 0.9 }])
+    );
+    assert_eq!(bodies[0]["collaborators"], json!(["ortak"]));
+    assert_eq!(bodies[0]["location_id"], "555");
+    assert_eq!(bodies.len(), 2);
+    for key in ["user_tags", "collaborators", "location_id"] {
+        assert!(bodies[1].get(key).is_none(), "{key}");
+    }
+
+    m.on("POST", "/fb/v19.0/900/comments", ok(json!({ "id": "1" })));
+    r.meta
+        .first_comment(
+            &page_cred(),
+            &public("instagram", Some(IG)),
+            "900",
+            "Merhaba",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        m.request("POST", "/fb/v19.0/900/comments").json(),
+        json!({ "message": "Merhaba" })
     );
 }
 
@@ -2620,6 +2687,7 @@ async fn insights_read_post_and_account_counters() {
         .account_metrics(&page_cred(), &public("instagram", Some(IG)))
         .await
         .unwrap();
+    // The day's numbers were refused (no insights permission): the counts above still stand.
     assert_eq!(ig.metrics.len(), 3);
     m.on(
         "GET",
@@ -2641,6 +2709,101 @@ async fn insights_read_post_and_account_counters() {
     assert_eq!(
         asked[0].param("metric"),
         Some("reach,likes,comments,saved,shares,total_interactions")
+    );
+}
+
+#[tokio::test]
+async fn an_instagram_account_answers_its_day_beside_its_followers() {
+    let r = rig().await;
+    let m = &r.mock;
+    let account = "/fb/v19.0/17841400000000001";
+    m.on("GET", account, ok(json!({ "followers_count": 68 })));
+    m.on(
+        "GET",
+        &format!("{account}/insights"),
+        ok(json!({ "data": [
+            { "name": "reach", "total_value": { "value": 51 } },
+            { "name": "profile_views", "total_value": { "value": 7 } },
+            { "name": "website_clicks", "total_value": { "value": 2 } },
+        ]})),
+    );
+    let day = r
+        .meta
+        .account_metrics(&page_cred(), &public("instagram", Some(IG)))
+        .await
+        .unwrap();
+    assert_eq!(
+        day.metrics.into_iter().collect::<Vec<_>>(),
+        vec![
+            ("followers_count".to_owned(), 68),
+            ("profile_views".to_owned(), 7),
+            ("reach".to_owned(), 51),
+            ("website_clicks".to_owned(), 2),
+        ]
+    );
+    let read = m.request("GET", &format!("{account}/insights"));
+    assert_eq!(read.param("period"), Some("day"));
+    assert_eq!(read.param("metric_type"), Some("total_value"));
+}
+
+#[tokio::test]
+async fn a_story_answers_its_counters_and_how_it_was_left() {
+    let r = rig().await;
+    let m = &r.mock;
+    let path = "/fb/v19.0/17900000000000009/insights";
+    let (cred, account) = (page_cred(), public("instagram", Some(IG)));
+    let read = || r.meta.story_metrics(&cred, &account, "17900000000000009");
+    m.on(
+        "GET",
+        path,
+        ok(json!({ "data": [
+            { "name": "reach", "values": [ { "value": 40 } ] },
+            { "name": "replies", "values": [ { "value": 1 } ] },
+        ]})),
+    );
+    m.on(
+        "GET",
+        path,
+        ok(
+            json!({ "data": [ { "name": "navigation", "total_value": { "value": 30, "breakdowns": [ {
+            "dimension_keys": ["story_navigation_action_type"],
+            "results": [
+                { "dimension_values": ["tap_forward"], "value": 24 },
+                { "dimension_values": ["tap_exit"], "value": 5 },
+                { "dimension_values": ["something_new"], "value": 1 },
+            ] } ] } } ] }),
+        ),
+    );
+    // Fewer than five viewers answers with the code of a missing permission.
+    m.on(
+        "GET",
+        path,
+        status(
+            400,
+            json!({ "error": { "code": 10, "type": "OAuthException",
+                "message": "(#10) Not enough viewers for the media to show insights" } }),
+        ),
+    );
+    let Some(StoryMetrics::Counted(counted)) = read().await.unwrap() else {
+        panic!("counted");
+    };
+    assert_eq!(
+        counted.metrics.into_iter().collect::<Vec<_>>(),
+        vec![
+            ("exits".to_owned(), 5),
+            ("reach".to_owned(), 40),
+            ("replies".to_owned(), 1),
+            ("taps_forward".to_owned(), 24),
+        ]
+    );
+    assert_eq!(read().await.unwrap(), Some(StoryMetrics::TooFewViewers));
+    // A Facebook Page's posts have no story counters of their own.
+    assert_eq!(
+        r.meta
+            .story_metrics(&page_cred(), &public("facebook_page", Some(PAGE)), "1_2")
+            .await
+            .unwrap(),
+        None
     );
 }
 

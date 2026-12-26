@@ -81,14 +81,21 @@ pub enum Cause {
     /// download failed or timed out (TikTok's `video_pull_failed`, `photo_pull_failed`). The
     /// platform's configuration or the file server is at fault, not the content.
     MediaUnfetched,
+    /// The platform limits the account itself: it holds the posts back as spam, or the account is
+    /// restricted, blocked for a while or locked until its owner proves who they are (Instagram's
+    /// `25/2207050` and `4/2207051`, Graph's `368`, TikTok's
+    /// `spam_risk_user_banned_from_posting`). Sending again makes it worse; its owner opens the
+    /// platform's own app and does what it asks.
+    AccountRestricted,
 }
 
 impl Cause {
-    /// The stable key (`"app_not_audited"`, `"media_unfetched"`), as failure details carry it.
+    /// The stable key (`"app_not_audited"`, `"media_unfetched"`, `"account_restricted"`), as failure details carry it.
     pub fn key(self) -> &'static str {
         match self {
             Cause::AppNotAudited => "app_not_audited",
             Cause::MediaUnfetched => "media_unfetched",
+            Cause::AccountRestricted => "account_restricted",
         }
     }
 }

@@ -281,15 +281,25 @@ pub async fn agent_cannot_activate_even_with_valid_code(uow: Arc<dyn UnitOfWork>
 
 pub async fn activate_suspend_resume_revoke_reconfirm_activate(uow: Arc<dyn UnitOfWork>) {
     let (w, code) = confirmed(uow).await;
+    // Since when it is a customer, and whether it left: a paid access not used yet is neither.
+    let customer = async || {
+        let all = platform::list_workspaces(&w.deps, &w.ctx).await.unwrap();
+        let own = all.into_iter().find(|x| x.id == w.f.ws).unwrap();
+        (own.customer_since.is_some(), own.left_at.is_some())
+    };
+    assert_eq!(customer().await, (false, false));
     w.activate(&code).await;
+    assert_eq!(customer().await, (true, false));
     platform::suspend(&w.deps, &w.ctx, w.f.ws, "hold")
         .await
         .unwrap();
+    assert_eq!(customer().await, (true, false), "a hold is not leaving");
     assert!(redeem(&w, &w.owner(), &code).await.is_err());
     platform::resume(&w.deps, &w.ctx, w.f.ws).await.unwrap();
     platform_payments::revoke_activation(&w.deps, &w.ctx, w.f.ws, "refund externally")
         .await
         .unwrap();
+    assert_eq!(customer().await, (true, true));
     assert!(redeem(&w, &w.owner(), &code).await.is_err());
     let next = platform_payments::confirm(&w.deps, &w.ctx, w.f.ws, w.payment.id)
         .await
@@ -298,6 +308,7 @@ pub async fn activate_suspend_resume_revoke_reconfirm_activate(uow: Arc<dyn Unit
         .unwrap();
     assert!(redeem(&w, &w.owner(), &code).await.is_err());
     w.activate(&next.code).await;
+    assert_eq!(customer().await, (true, false), "it came back");
     assert_eq!(challenge(&w).await.attempts, 1);
     assert_eq!(
         w.entries()

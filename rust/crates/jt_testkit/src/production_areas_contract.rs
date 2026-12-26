@@ -146,6 +146,7 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
         slot_id,
         cancelled: None,
         unknown: Default::default(),
+        extras: Default::default(),
     };
     let mut waiting = delivered(area(ws, 300), 300);
     waiting.packages[0].versions = vec![version(Some(jt_studio::SlotId::new_v7())), version(None)];

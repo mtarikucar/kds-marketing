@@ -601,6 +601,7 @@
     "expand": "Expand menu",
     "users": "Users",
     "label": "Main menu",
+    "customers": "Businesses",
     "home": "Home",
     "team": "Team",
     "roles": "Roles",
@@ -947,6 +948,7 @@
         "case_reply": "A complaint waiting for its first answer",
         "crisis_watch": "The open crisis is due another look",
         "crisis_review": "Notes to write on the ended crisis",
+        "first_hour": "First comments of the new post to look at",
         "comments_round": "Time to look at the comments",
         "reviews": "Time to look at the reviews",
         "outside_reply": "A comment elsewhere waits for an answer",
@@ -1125,6 +1127,11 @@
     "workspaces": {
       "title": "Workspaces",
       "description": "Every workspace, newest first.",
+      "loss": {
+        "active": "Active customers",
+        "left": "Left in the last year",
+        "percent": "Loss rate (target 10% at most)"
+      },
       "columns": {
         "name": "Name",
         "slug": "Slug",
@@ -1931,12 +1938,13 @@
       "remaining": "Remaining"
     },
     "kinds": {
-      "cash": "Cash",
+      "cash": "Production and expenses",
       "ad_budget": "Ad budget",
       "sms_budget": "SMS budget",
       "agent_quota": "Agent quota",
       "agent_hours": "Agent hours",
-      "consumable": "Consumable"
+      "consumable": "Consumable",
+      "tools": "Tools"
     },
     "units": {
       "currency": "Currency",
@@ -2598,7 +2606,8 @@
     "inactive": "The workspace is inactive.",
     "forbidden": "You do not have permission for this action.",
     "appNotAudited": "TikTok has not audited Jeeta's app yet, so it cannot post directly to a public account; try sending it to TikTok as a draft.",
-    "mediaUnfetched": "TikTok could not download the media from Jeeta.",
+    "mediaUnfetched": "The platform could not download the media from Jeeta.",
+    "accountRestricted": "The platform has restricted this account. Open its app and do what it asks.",
     "save": "Save",
     "refresh": "Refresh",
     "close": "Close",
@@ -3833,6 +3842,8 @@
       "permissionByPerson": "{{permission}} — given by a person ({{at}})",
       "permissionByAgent": "{{permission}} — given by an agent, AI image ({{at}})",
       "permissionManagerOnly": "Only an owner or manager can change the share permission.",
+      "consent": "Who agreed, and how?",
+      "consentExample": "For example: Ann, 26 December, wrote it on WhatsApp",
       "savePermission": "Save the permission",
       "free": "Usable as general",
       "freeHelp": "A file usable as general may also appear in content about no specific category; never in another category's content.",
@@ -5469,6 +5480,15 @@
       "noMatch": "No card matches your search.",
       "new": "New card",
       "newCard": "New card",
+      "check": {
+        "every": "Every {{n}} days",
+        "right": "Still right",
+        "due": "Due a look",
+        "next": "Next look: {{day}}",
+        "owner": "Who answers for it",
+        "often": "How often to look",
+        "noted": "Noted that it still holds."
+      },
       "newBadge": "New",
       "filed": "The agent added: {{summary}}",
       "filedPlain": "The agent added to this card.",
@@ -5823,7 +5843,8 @@
       "missed_grace": "its time passed",
       "app_not_audited": "TikTok has not audited Jeeta's app yet, so it cannot post directly to a public account; have it prepared again and try sending it to TikTok as a draft",
       "app_not_audited_reconnect": "TikTok has not audited Jeeta's app yet, so it cannot post directly to a public account; reconnect TikTok so drafts are allowed, then have it prepared again and try sending it as a draft",
-      "media_unfetched": "the platform could not download the media from Jeeta"
+      "media_unfetched": "the platform could not download the media from Jeeta",
+      "account_restricted": "the platform has restricted the account; open the platform's own app and do what it asks"
     },
     "panel": {
       "label": "Selected post",
@@ -5855,6 +5876,7 @@
     "redo": {
       "title": "What should change?",
       "placeholder": "E.g. Make it shorter, leave out the price",
+      "slide": "Image",
       "siblings_one": "This content has {{count}} more post ({{list}}); it is prepared again too.",
       "siblings_other": "This content has {{count}} more posts ({{list}}); they are prepared again too.",
       "published": "Posts already live stay as they are.",
@@ -6657,6 +6679,23 @@
     "amount": "Amount",
     "note": "Note",
     "cancel": "Cancel",
+    "heard": {
+      "title": "How they heard of you",
+      "notAsked": "Not asked yet",
+      "from": {
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "tiktok": "TikTok",
+        "google": "Google",
+        "website": "Website",
+        "marketplace": "Marketplace",
+        "friend": "Word of mouth",
+        "returning": "Returning customer",
+        "other": "Other",
+        "unknown": "Does not remember"
+      }
+    },
+    "cameBy": "Came through:",
     "cancelReason": "Why cancel",
     "cancelled": "Cancelled",
     "done": "Done",

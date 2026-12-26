@@ -14,6 +14,11 @@
 //! (`small_sample`). An insight flows on as a `learning` record (Fikir ve kampanya weighs its
 //! ideas by it).
 //!
+//! [`reviews`] are what is written of it on fixed days (the monthly report, the account audit, …),
+//! `facts` the numbers they stand on, `mail` and [`share`] how they reach people, [`site`] what
+//! the posts bring to the business's own site, `watch`
+//! what those people should know the same day.
+//!
 //! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal
 //! and writes what it learned.
 
@@ -26,13 +31,21 @@ use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+pub(crate) mod facts;
+pub(crate) mod mail;
+pub mod numbers;
+pub mod reviews;
+pub mod share;
+pub mod site;
+pub(crate) mod watch;
+
 use super::flow::{self, RecordOut, kind};
 use super::{Deps, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::AppError;
-use crate::ports::TenantRepos;
 use crate::ports::flow::MAX_FLOW_PAGE;
 use crate::ports::results::GoalRow;
+use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::modules::RESULTS;
 
 /// What a workspace may measure its sources by.
@@ -178,6 +191,23 @@ pub struct SourceRow {
     /// Of those, its comments.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comments: Option<i64>,
+    /// Its saves and shares.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saves: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shares: Option<i64>,
+    /// The follows and profile visits it brought, where the platform says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_visits: Option<i64>,
+    /// A story's: how many left the stories at it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exits: Option<i64>,
+    /// What those counters say beside the people reached, the account's own posts and accounts
+    /// of its size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub post: Option<numbers::PostView>,
     /// Where a post can be seen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -237,6 +267,10 @@ pub struct CompareOut {
     /// The sources, the most valuable first.
     pub sources: Vec<SourceRow>,
     pub totals: Totals,
+    /// The posts by account and format, each format's middle post.
+    pub formats: Vec<numbers::FormatRow>,
+    /// Each account that posts, week by week over the last 13 weeks, whatever the window.
+    pub accounts: Vec<facts::Growth>,
     /// The source that brings the most of the goal per spend, among paid sources that each
     /// reached the sample; none while fewer than two did.
     pub leader: Option<String>,
@@ -393,12 +427,20 @@ pub fn tally(records: &[RecordOut], goal: &GoalRow) -> (Vec<SourceRow>, Totals) 
                     num(&m, "impressions").or(num(&m, "reach")),
                 );
                 if row.kind == "post" {
-                    add(&mut row.reach, num(&m, "reach"));
+                    add(
+                        &mut row.reach,
+                        num(&m, "reach").or(num(&m, "post_total_media_view_unique")),
+                    );
                     add(
                         &mut row.engagements,
                         num(&m, "engagements").or(num(&m, "total_interactions")),
                     );
                     add(&mut row.comments, num(&m, "comments"));
+                    add(&mut row.saves, num(&m, "saved"));
+                    add(&mut row.shares, num(&m, "shares"));
+                    add(&mut row.follows, num(&m, "follows"));
+                    add(&mut row.profile_visits, num(&m, "profile_visits"));
+                    add(&mut row.exits, num(&m, "exits"));
                 }
                 add(&mut row.clicks, num(&m, "clicks"));
                 add(&mut row.results, num(&m, "results"));
@@ -486,6 +528,28 @@ pub fn leader(rows: &[SourceRow]) -> (Option<String>, Option<String>) {
     (best, None)
 }
 
+/// Each account's followers as last counted.
+async fn followers(repos: &mut dyn TenantRepos) -> Result<BTreeMap<Uuid, i64>, AppError> {
+    Ok(repos
+        .studio_posts()
+        .latest_account_days()
+        .await?
+        .into_iter()
+        .filter_map(|d| Some((d.capability_id.0, d.numbers.followers?)))
+        .collect())
+}
+
+/// `at` as the day a person in Türkiye reads: 26.12.2026.
+fn day_text(at: OffsetDateTime) -> String {
+    let day = super::studio::posts::local_day(chrono_tz::Europe::Istanbul, at);
+    format!(
+        "{:02}.{:02}.{}",
+        day.day(),
+        u8::from(day.month()),
+        day.year()
+    )
+}
+
 async fn compare_in(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
@@ -508,12 +572,18 @@ async fn compare_in(
     let (mut sources, totals) = tally(&records, &g);
     reported(repos, &records, &mut sources).await?;
     named_posts(repos, &mut sources).await?;
+    numbers::judge(&mut sources, &followers(repos).await?);
     let (leader, no_leader) = leader(&sources);
+    let tz =
+        super::studio::posts::zone_or_default(&repos.studio_posts().posting_settings().await?.tz);
+    let accounts = facts::growth(repos, super::studio::posts::local_day(tz, ctx.now)).await?;
     Ok(CompareOut {
         goal: g.goal,
         min_sample: g.min_sample,
         window_days: days,
         since,
+        formats: numbers::formats(&sources),
+        accounts,
         sources,
         totals,
         leader,
@@ -541,7 +611,7 @@ pub(crate) async fn named_sources(
 }
 
 /// Gives Jeeta's own posts among `rows` what a person knows them by: the first line of their
-/// caption, their page and their day.
+/// caption, their page, their day, their format and the account they went out on.
 pub async fn named_posts(
     repos: &mut dyn TenantRepos,
     rows: &mut [SourceRow],
@@ -566,6 +636,14 @@ pub async fn named_posts(
     // published, and that one has no piece.
     let ids: Vec<_> = posts.iter().map(|(_, p)| p.slot_id).collect();
     let (attempts, _) = repos.studio().slots_evidence(&ids).await?;
+    let planned = repos.studio_posts().get_posts(&ids).await?;
+    let channels: BTreeMap<_, _> = repos
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+        .into_iter()
+        .map(|c| (c.id, c.kind_key))
+        .collect();
     for (i, p) in posts {
         let row = &mut rows[i];
         if let Some(a) = attempts.iter().find(|a| a.piece().id == p.piece_id) {
@@ -576,6 +654,15 @@ pub async fn named_posts(
         }
         row.url = p.url.as_ref().map(ToString::to_string);
         row.published_at = Some(p.published_at);
+        row.post = Some(numbers::PostView {
+            format: planned
+                .iter()
+                .find(|x| x.slot_id == p.slot_id)
+                .map(|x| x.format.key().to_owned()),
+            capability_id: p.capability_id.0,
+            channel: channels.get(&p.capability_id).cloned().unwrap_or_default(),
+            ..numbers::PostView::default()
+        });
     }
     Ok(())
 }

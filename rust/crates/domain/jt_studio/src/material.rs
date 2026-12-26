@@ -15,6 +15,8 @@ use uuid::Uuid;
 pub const MAX_MATERIAL_TITLE_CHARS: usize = 120;
 /// The longest name of what a reference picture shows.
 pub const MAX_REFERENCE_CHARS: usize = 80;
+/// The longest trace of a consent, in characters.
+pub const MAX_CONSENT_CHARS: usize = 500;
 /// The most people a material may name.
 pub const MAX_MATERIAL_PEOPLE: usize = 50;
 /// Maximum number of labels on a material or in one label request.
@@ -200,6 +202,10 @@ pub struct ShareDecision {
     /// The rule that gave it, when no person or agent did. Absent on every other share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
+    /// Who among the people shown said yes, and how: the written trace a business shows when it is
+    /// asked. Taking the permission back is another decision, so the trace of this one goes with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent: Option<String>,
 }
 
 /// The rule of a person's upload for a post (design 2026-11-19 §3.4.4): shared once an analysis

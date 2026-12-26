@@ -146,6 +146,7 @@ export function failReason(t: TFunction, reason: string | null | undefined): str
     case 'missed_grace':
     case 'app_not_audited':
     case 'media_unfetched':
+    case 'account_restricted':
       return t(`postsPage.reasons.${reason}`);
     case 'validation':
     case 'refused':

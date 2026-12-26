@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   MoreHorizontal,
   BookOpen,
+  Building2,
   Bot,
   Plus,
   Layers,
@@ -22,9 +23,10 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { logout, switchWorkspace } from '@/api/auth';
+import { logout } from '@/api/auth';
 import type { MeOut } from '@/api/types';
-import { SESSION_KEY, useSession } from '@/auth/useSession';
+import { useSession } from '@/auth/useSession';
+import { useSwitchWorkspace } from '@/auth/useSwitchWorkspace';
 import { WorkspaceStatusBadge } from '@/components/StatusBadges';
 import { QueryState } from '@/components/QueryState';
 import {
@@ -47,9 +49,7 @@ import {
   DropdownMenuTrigger,
   cn,
   PageFrameContext,
-  toast,
 } from '@/components/ui';
-import { errorMessage } from '@/lib/errors';
 import { currentMembership } from '@/lib/roles';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
@@ -127,6 +127,8 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     return onTheWay(g) ? { done: g.steps.filter((s) => s.done).length, of: g.steps.length } : undefined;
   };
   const core: NavItem[] = [
+    // Whoever runs several businesses sees them all on one page.
+    ...((me?.memberships.length ?? 0) > 1 ? [{ to: '/customers', label: t('nav.customers'), Icon: Building2 }] : []),
     { to: '/', label: t('nav.flow'), Icon: Workflow },
     { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, way: wayOf('strategy') },
   ];
@@ -226,17 +228,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
 
 function WorkspaceSwitcher({ me }: { me: MeOut }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const switching = useMutation({
-    mutationFn: switchWorkspace,
-    onSuccess: async (next) => {
-      queryClient.setQueryData(SESSION_KEY, next);
-      // Everything else belonged to the previous workspace.
-      await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== SESSION_KEY[0] });
-      toast.success(t('shell.switched'));
-    },
-    onError: (err) => toast.error(errorMessage(t, err)),
-  });
+  const switching = useSwitchWorkspace();
   const current = currentMembership(me);
   // A choice is offered whenever there is one to make: several workspaces, or memberships but no
   // current workspace (e.g. after accepting an invitation while signed in elsewhere), which would

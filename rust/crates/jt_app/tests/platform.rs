@@ -291,6 +291,8 @@ async fn list_workspaces_newest_first_with_owner_and_member_count() {
             "created_at": "2026-10-22T10:00:00Z",
             "owner_email": "owner@beta.example",
             "member_count": 1,
+            "customer_since": null,
+            "left_at": null,
         })
     );
 }
