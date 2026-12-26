@@ -1,5 +1,5 @@
 import { request } from './client';
-import type { FormatRow } from './results';
+import type { FormatRow, SiteCount, SiteSource } from './results';
 import type { HeardFrom } from './sales';
 import type { Rfc3339, Uuid } from './types';
 
@@ -48,6 +48,8 @@ export interface Sums {
   shoot_days?: number | null;
   reply_minutes?: number | null;
   unanswered?: number;
+  /** The visits of the business's own site and what was put in its cart, by where they came from. */
+  site?: Partial<Record<SiteSource, SiteCount>>;
 }
 export interface PostFact {
   source: string;

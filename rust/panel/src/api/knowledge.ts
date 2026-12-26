@@ -56,6 +56,16 @@ export interface CardOut {
   revision: number;
   updated_at: Rfc3339;
   filed: FiledMark | null;
+  /** Who answers for it and when it is looked at again; `null` for a card without text. */
+  check?: CardCheck | null;
+}
+
+/** `usecases::knowledge::checks::CheckOut`. */
+export interface CardCheck {
+  owner: Uuid | null;
+  every_days: number;
+  checked_at: Rfc3339;
+  due_at: Rfc3339;
 }
 
 /**
@@ -386,6 +396,11 @@ export function updateCard(
   input: { expected_revision: number; title?: string; body?: string; attachments?: AttachmentInput[]; position?: number },
 ): Promise<StoredCard> {
   return request('PATCH', `/api/knowledge/cards/${seg(id)}`, { body: input });
+}
+
+/** `PUT /api/knowledge/cards/{id}/check`: it still holds, who answers for it, or how often it is looked at. */
+export function checkCard(id: Uuid, input: { right?: boolean; owner?: Uuid; every_days?: number }): Promise<CardCheck> {
+  return request('PUT', `/api/knowledge/cards/${seg(id)}/check`, { body: input });
 }
 
 /** `POST /api/knowledge/cards/{id}/archive`: removes (`archived: true`) or restores a card. */

@@ -485,8 +485,10 @@ were.
 
 ### Release note: agency numbers 0089 (going back to the release before it)
 
-`0089_agency_numbers` adds one column to the orders: where the customer says they heard of the
-business. It moves no row. The release before refuses a database holding it (`VersionMissing`).
+`0089_agency_numbers` adds one column to the orders (where the customer says they heard of the
+business), two tables (the site's visits and carts counted by day and source, and who answers for
+a knowledge card with the day it was last checked), and a budget kind for tools and subscriptions.
+It moves no row. The release before refuses a database holding it (`VersionMissing`).
 
 To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
 release, in one transaction:
@@ -499,7 +501,7 @@ commit;
 ```
 
 Then switch `current` to the release before and start it once; its migrator sees 88 applied. The
-answers written since are lost; the orders stay.
+answers, the site's counts and the cards' checks written since are lost; the orders and cards stay.
 
 ### Release note: reviews 0088 (going back to the release before it)
 

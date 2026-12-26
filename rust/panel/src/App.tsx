@@ -16,6 +16,7 @@ import { ShootPage } from '@/pages/ShootPage';
 import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
 import { AgentsPage } from '@/pages/AgentsPage';
 import { BudgetPage } from '@/pages/BudgetPage';
+import { CustomersPage } from '@/pages/CustomersPage';
 import { CallDetail } from '@/pages/CallDetail';
 import { CallsPage } from '@/pages/CallsPage';
 import { DesignPage } from '@/pages/DesignPage';
@@ -142,6 +143,7 @@ export const routes: RouteObject[] = [
           // Where a provider sends the browser back after signing in (the OAuth redirect URI).
           { path: 'oauth/callback/:provider', element: <OAuthCallbackPage /> },
           { path: 'budget', element: <BudgetPage /> },
+          { path: 'customers', element: <CustomersPage /> },
           { path: 'team', element: <LegacyRedirect to="/users" /> },
           { path: 'team/distribution', element: <DistributionPage /> },
           { path: 'roles', element: <LegacyRedirect to="/users" /> },

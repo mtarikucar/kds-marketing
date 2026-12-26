@@ -18,7 +18,7 @@ const TR = {
   title: 'Raporlar ve denetimler', all: 'Hepsini göster', soon: 'yazılıyor', back: 'Geçmiş sonuçlar', notices: 'Bilmen gerekenler', empty: 'İlk rapor ay bitince burada olur.',
   answered: 'Yanıtladın', wrote: 'yazıldı', answer: 'Yanıtın', answerHint: 'Soruların yanıtı, itirazın, eklemek istediğin', send: 'Yanıtı gönder', again: 'Yanıtı değiştir', content: 'Bu dönemki işten ne kadar memnunsun?',
   share: 'Paylaş', open: 'Bağlantı oluştur', close: 'Bağlantıyı kapat', renew: 'Bağlantıyı yenile', link: 'Rapor bağlantısı', shareBody: 'Bağlantıyı alan herkes raporu hesapsız açar ve PDF olarak kaydeder.',
-  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar',
+  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar', knowledge: 'Bilgi bankası', budget: 'Bütçe',
   notice: {
     account_reconnect: (d) => `${d.s('account')} hesabına yeniden giriş yapman gerekiyor`,
     account_unread: (d) => `${d.s('account')} hesabının sayıları ${d.day('since')} gününden beri gelmiyor`,
@@ -29,13 +29,15 @@ const TR = {
     post_jump: (d) => `“${d.s('title')}” ${d.n('value')} kişiye ulaştı, ortancan ${d.n('usual')}`,
     work_old: (d) => `${d.n('jobs')} iş yedi günden uzun süredir bekliyor`,
     agent_absent: (d) => `${d.s('agent')} ${d.day('since')} gününden beri gelmedi`,
+    cards_due: (d) => `${d.n('cards')} bilgi kartının hâlâ doğru olduğuna bakılmalı`,
+    expense_waiting: (d) => `${d.n('expenses')} harcama onayını bekliyor`,
   } as Record<string, (d: Read) => string>,
 };
 const EN: typeof TR = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
   answered: 'You answered', wrote: 'written', answer: 'Your answer', answerHint: 'Answers to the questions, objections, anything to add', send: 'Send the answer', again: 'Change the answer', content: 'How content are you with the work of this period?',
   share: 'Share', open: 'Create a link', close: 'Close the link', renew: 'Renew the link', link: 'Report link', shareBody: 'Anyone with the link opens the report without an account and can save it as a PDF.',
-  connect: 'Connections', work: 'Waiting work', agents: 'Agents',
+  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget',
   notice: {
     account_reconnect: (d) => `${d.s('account')} needs you to sign in again`,
     account_unread: (d) => `No numbers from ${d.s('account')} since ${d.day('since')}`,
@@ -46,6 +48,8 @@ const EN: typeof TR = {
     post_jump: (d) => `“${d.s('title')}” reached ${d.n('value')} people; your middle post reaches ${d.n('usual')}`,
     work_old: (d) => `${d.n('jobs')} jobs have waited for more than seven days`,
     agent_absent: (d) => `${d.s('agent')} has not come since ${d.day('since')}`,
+    cards_due: (d) => `${d.n('cards')} knowledge cards are due a look`,
+    expense_waiting: (d) => `${d.n('expenses')} expenses wait for your approval`,
   },
 };
 interface Read { s: (k: string) => string; n: (k: string) => string; day: (k: string) => string }
@@ -58,29 +62,35 @@ export function useReviews() {
 }
 
 /** Where a notice is put right. */
-const FIX: Record<string, { to: string; label: 'connect' | 'agents' }> = {
+const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge' | 'budget' }> = {
   account_reconnect: { to: '/connect', label: 'connect' }, reach_missing: { to: '/connect', label: 'connect' }, account_unread: { to: '/connect', label: 'connect' },
   agent_absent: { to: '/agents', label: 'agents' }, work_old: { to: '/agents', label: 'agents' },
+  cards_due: { to: '/knowledge', label: 'knowledge' }, expense_waiting: { to: '/budget', label: 'budget' },
 };
+
+/** A notice in one sentence; `null` for a kind this panel does not know yet. */
+export function noticeWords(notice: Notice, language: string): string | null {
+  const v = notice.data;
+  return (language.startsWith('en') ? EN : TR).notice[notice.kind]?.({
+    s: (k) => String(v[k] ?? ''),
+    n: (k) => countWords(Number(v[k] ?? 0), language),
+    day: (k) => formatDate(String(v[k] ?? ''), language),
+  }) ?? null;
+}
 
 function NoticeRow({ notice }: { notice: Notice }) {
   const copy = useCopy();
   const { i18n } = useTranslation();
   const v = notice.data;
-  const say = copy.notice[notice.kind];
-  if (!say) return null;
-  const read: Read = {
-    s: (k) => String(v[k] ?? ''),
-    n: (k) => countWords(Number(v[k] ?? 0), i18n.language),
-    day: (k) => formatDate(String(v[k] ?? ''), i18n.language),
-  };
+  const text = noticeWords(notice, i18n.language);
+  if (!text) return null;
   const fix = FIX[notice.kind];
   const items = Array.isArray(v.items) ? v.items as { title?: string; url?: string }[] : [];
   const url = typeof v.url === 'string' ? v.url : null;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-warning/20 py-2 first:border-t-0">
       <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
-        {url ? <a href={url} target="_blank" rel="noreferrer" className="hover:underline">{say(read)}</a> : say(read)}
+        {url ? <a href={url} target="_blank" rel="noreferrer" className="hover:underline">{text}</a> : text}
         {items.filter((i) => i.title).length > 0 && <span className="block text-xs text-muted-foreground">{items.filter((i) => i.title).slice(0, 3).map((i) => i.title).join(' · ')}</span>}
       </span>
       {fix && <Link to={fix.to} className="text-sm font-medium text-primary hover:underline">{copy[fix.label]}</Link>}

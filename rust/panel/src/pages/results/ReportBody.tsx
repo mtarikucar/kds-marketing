@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import type { PostFact, ReviewBody, ReviewRow, Sums } from '@/api/reviews';
 import { cn } from '@/components/ui';
 import { formatName, platformName } from '@/pages/posts/words';
+import { SiteSources, siteTotals } from './SiteVisits';
 import { countWords, moneyWords, percentWords, words as wordsIn } from './words';
 
 const TONE: Record<string, string> = {
@@ -49,6 +50,12 @@ function Numbers({ now, before }: { now: Sums; before: Sums }) {
   extra(w.sums.shoot, now.shoot_days, before.shoot_days, (_, v) => `${n(v)} ${w.days}`);
   extra(w.sums.reply, now.reply_minutes, before.reply_minutes, (_, v) => time(v));
   if ((now.unanswered ?? 0) + (before.unanswered ?? 0) > 0) extra(w.sums.unanswered, now.unanswered, before.unanswered, (_, v) => n(v));
+  const site = siteTotals(now.site);
+  if (site.visits > 0) {
+    const was = siteTotals(before.site);
+    extra(w.sums.visits, site.visits, was.visits, (_, v) => n(v));
+    extra(w.sums.carts, site.carts, was.carts, (_, v) => n(v));
+  }
   return (
     <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-4">
       {rows.map((r) => {
@@ -160,6 +167,7 @@ export function ReportBody({ body }: { body: ReviewBody }) {
       {typeof words.summary === 'string' && <p className="whitespace-pre-line text-lg leading-relaxed [overflow-wrap:anywhere]">{words.summary}</p>}
       {facts.now && facts.before && <Section title={w.numbers}><Numbers now={facts.now} before={facts.before} /></Section>}
       {(facts.now?.orders ?? 0) > 0 && <Section title={w.heard}><Heard sums={facts.now!} /></Section>}
+      {siteTotals(facts.now?.site).visits > 0 && <Section title={w.site}><div className="rounded-lg border border-border bg-surface p-4"><SiteSources sources={facts.now!.site!} /></div></Section>}
       {paid.length > 0 && (
         <Section title={w.money}>
           <div className="overflow-x-auto">

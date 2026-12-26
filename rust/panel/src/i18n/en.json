@@ -601,6 +601,7 @@
     "expand": "Expand menu",
     "users": "Users",
     "label": "Main menu",
+    "customers": "Businesses",
     "home": "Home",
     "team": "Team",
     "roles": "Roles",
@@ -1108,6 +1109,11 @@
     "workspaces": {
       "title": "Workspaces",
       "description": "Every workspace, newest first.",
+      "loss": {
+        "active": "Active customers",
+        "left": "Left in the last year",
+        "percent": "Loss rate (target 10% at most)"
+      },
       "columns": {
         "name": "Name",
         "slug": "Slug",
@@ -1914,12 +1920,13 @@
       "remaining": "Remaining"
     },
     "kinds": {
-      "cash": "Cash",
+      "cash": "Production and expenses",
       "ad_budget": "Ad budget",
       "sms_budget": "SMS budget",
       "agent_quota": "Agent quota",
       "agent_hours": "Agent hours",
-      "consumable": "Consumable"
+      "consumable": "Consumable",
+      "tools": "Tools"
     },
     "units": {
       "currency": "Currency",
@@ -5450,6 +5457,15 @@
       "noMatch": "No card matches your search.",
       "new": "New card",
       "newCard": "New card",
+      "check": {
+        "every": "Every {{n}} days",
+        "right": "Still right",
+        "due": "Due a look",
+        "next": "Next look: {{day}}",
+        "owner": "Who answers for it",
+        "often": "How often to look",
+        "noted": "Noted that it still holds."
+      },
       "newBadge": "New",
       "filed": "The agent added: {{summary}}",
       "filedPlain": "The agent added to this card.",

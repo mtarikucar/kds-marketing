@@ -6653,6 +6653,8 @@ async fn flow_records_migration_is_repeatable_and_grants_only_the_system_owner_a
         assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
     }
     for (table, policy) in [
+        ("site_days", "site_days_ws"),
+        ("knowledge_card_checks", "knowledge_card_checks_ws"),
         ("results_reviews", "results_reviews_ws"),
         ("results_notices", "results_notices_ws"),
         ("results_work_seen", "results_work_seen_ws"),

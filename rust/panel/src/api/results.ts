@@ -94,6 +94,20 @@ export interface CompareOut {
   records: number;
 }
 
+/** What came through one source to the business's own site. */
+export interface SiteCount { visits: number; carts: number }
+export type SiteSource = 'instagram' | 'facebook' | 'tiktok' | 'youtube' | 'pinterest' | 'linkedin' | 'x' | 'whatsapp' | 'google' | 'search' | 'email' | 'direct' | 'other';
+export interface SiteOut {
+  /** The line the site's pages carry; `null` while the server has no public address. */
+  snippet: string | null;
+  /** When the line last said anything; `null` until it is on the site. */
+  last_at: string | null;
+  from: string;
+  to: string;
+  sources: Partial<Record<SiteSource, SiteCount>>;
+}
+export const getSite = (): Promise<SiteOut> => request('GET', '/api/results/site');
+
 export const getGoal = (): Promise<GoalOut> => request('GET', '/api/results/goal');
 export const setGoal = (input: Partial<Pick<GoalOut, 'goal' | 'min_sample' | 'window_days'>>): Promise<GoalOut> =>
   request('PUT', '/api/results/goal', { body: input });

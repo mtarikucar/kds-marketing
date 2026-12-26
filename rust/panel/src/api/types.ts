@@ -1,6 +1,8 @@
 // The server's JSON shapes, mirroring the Rust output structs of `jt_app` / `jt_panel_http`.
 // Ids are UUID strings; times are RFC 3339 strings.
 
+import type { Approval as AskedApproval } from './sales';
+
 export type Uuid = string;
 export type Rfc3339 = string;
 
@@ -356,6 +358,10 @@ export interface WorkspaceAdminOut {
   created_at: Rfc3339;
   owner_email: string | null;
   member_count: number;
+  /** When its first access came into use; `null` for one that never had any. */
+  customer_since?: Rfc3339 | null;
+  /** When its last access was taken back; `null` while it has one. */
+  left_at?: Rfc3339 | null;
 }
 
 /** `jt_panel_http::routes::platform::PlatformSignedIn` (the token itself is in the cookie). */
@@ -817,7 +823,7 @@ export interface GroupDeletedOut {
 // ---------------------------------------------------------------------------------------------
 
 /** `jt_capability::BudgetKind`. */
-export type BudgetKind = 'cash' | 'ad_budget' | 'sms_budget' | 'agent_quota' | 'agent_hours' | 'consumable';
+export type BudgetKind = 'cash' | 'ad_budget' | 'sms_budget' | 'agent_quota' | 'agent_hours' | 'consumable' | 'tools';
 export const BUDGET_KINDS: readonly BudgetKind[] = [
   'cash',
   'ad_budget',
@@ -825,6 +831,7 @@ export const BUDGET_KINDS: readonly BudgetKind[] = [
   'agent_quota',
   'agent_hours',
   'consumable',
+  'tools',
 ];
 
 /** `jt_capability::Unit`, adjacently tagged: a currency code, a count label, or minutes. */
@@ -882,6 +889,8 @@ export interface BudgetItemOut {
   item: BudgetItem;
   spent_in_period: number;
   remaining: number;
+  /** The expenses agents asked for from it that nobody has answered; absent when none. */
+  waiting?: AskedApproval[];
 }
 
 /** `jt_capability::SpendSource`, adjacently tagged. */

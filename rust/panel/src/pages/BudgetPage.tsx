@@ -1,4 +1,5 @@
 import { BreakdownPeriod, ItemSpending, SpendingStops, useBudgetBreakdown } from './budget/BudgetBreakdown';
+import { BudgetShares, WaitingExpenses } from './budget/Shares';
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Receipt } from 'lucide-react';
@@ -166,7 +167,7 @@ function AmountInput({
   return <WholeNumberInput id={id} min={0} value={value} onChange={onChange} describedBy={describedBy} />;
 }
 
-function CreateItemDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function CreateItemDialog({ open, startKind, onOpenChange }: { open: boolean; startKind: BudgetKind; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
@@ -188,7 +189,9 @@ function CreateItemDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   });
 
   useEffect(() => {
-    if (!open) {
+    if (open) {
+      setKind(startKind);
+    } else {
       setName('');
       setKind('cash');
       setUnitKind('currency');
@@ -628,7 +631,7 @@ export function BudgetPage() {
   const canManage = can(session.data, 'budget.manage');
   const breakdown = useBudgetBreakdown();
   const items = useQuery({ queryKey: ITEMS_KEY, queryFn: listBudgetItems });
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<BudgetKind | null>(null);
   const [spendFor, setSpendFor] = useState<BudgetItemOut | null>(null);
   const [editing, setEditing] = useState<BudgetItemOut | null>(null);
   const [retiring, setRetiring] = useState<BudgetItemOut | null>(null);
@@ -657,13 +660,15 @@ export function BudgetPage() {
         description={t('budget.description')}
         actions={
           canManage ? (
-            <Button data-tour="budget-create" onClick={() => setCreating(true)}>
+            <Button data-tour="budget-create" onClick={() => setCreating('cash')}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               {t('budget.create')}
             </Button>
           ) : null
         }
       />
+      <WaitingExpenses items={items.data ?? []} manage={canManage} />
+      <BudgetShares items={items.data ?? []} onSet={canManage ? setCreating : undefined} />
       <BreakdownPeriod view={breakdown} />
       <QueryState query={items}>
         {(items.data ?? []).length === 0 ? (
@@ -763,7 +768,7 @@ export function BudgetPage() {
       {breakdown.query.data && <SpendingStops stop={breakdown.query.data.stop} manage={canManage} />}
       {canManage && (
         <>
-          <CreateItemDialog open={creating} onOpenChange={setCreating} />
+          <CreateItemDialog open={creating !== null} startKind={creating ?? 'cash'} onOpenChange={(open) => !open && setCreating(null)} />
           <EditItemDialog entry={editing} onClose={() => setEditing(null)} />
           <ConfirmDialog
             open={retiring !== null}

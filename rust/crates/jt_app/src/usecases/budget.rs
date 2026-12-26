@@ -424,6 +424,7 @@ async fn expense_approved(
 ) -> Result<(), AppError> {
     // The lock makes two spends take turns at what is left of an approval.
     let item = locked_item(repos, item).await?;
+    item_not_retired(&item)?;
     if !needs_approval(&item) {
         return Ok(());
     }

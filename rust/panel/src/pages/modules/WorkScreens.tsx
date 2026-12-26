@@ -18,6 +18,7 @@ import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
 import { Accounts, Formats } from '@/pages/results/Growth';
 import { Notices, ReviewDetail, Reviews, useReviews } from '@/pages/results/Reviews';
+import { SiteVisits } from '@/pages/results/SiteVisits';
 import { percentWords } from '@/pages/results/words';
 import { SpecialDays } from '@/pages/posts/SpecialDays';
 import { usePosts } from '@/pages/posts/queries';
@@ -562,6 +563,7 @@ export function ResultsScreen() {
         </section>
         <aside className="flex min-w-0 flex-col gap-6 self-start">
           {canWork && <Reviews onOpen={(id) => setQuery({ rapor: id })} />}
+          {canWork && <SiteVisits />}
           <section className="min-w-0 rounded-lg border border-border bg-surface p-4 shadow-xs">
           <h2 className="mb-3 text-sm font-semibold">{copy.results.measured}</h2>
           {measured.isLoading ? <Skeleton className="h-16 w-full" /> : (measured.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.results.noMeasured}</p> : (
