@@ -759,6 +759,7 @@ fn catalog_is_the_release_table() {
             "strategy.knowledge_get",
             "strategy.card_create",
             "strategy.card_update",
+            "strategy.card_check",
             "strategy.card_archive",
             "strategy.card_history",
             "strategy.rules_save",
