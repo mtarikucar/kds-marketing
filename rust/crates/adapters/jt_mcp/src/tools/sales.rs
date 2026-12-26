@@ -63,7 +63,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           created_at, updated_at, closed_at, cancelled}, stage_label, next (the \
                           next stage's key; none once closed), blocked_by (needs_approval, \
                           needs_payment or needs_full_payment: what keeps it from the next \
-                          stage; none when nothing does), approvals}. The order tools answer \
+                          stage; none when nothing does), approvals, came_by (the ad, post or link the \
+                          customer's first message came through, when the platform told it)}. \
+                          order.heard_from is where the customer says they heard of the \
+                          business; empty until asked. The order tools answer \
                           the same. [risk: READ]",
             permissions: &[Permission::InboxWork],
             schema: order_id_schema,
@@ -77,7 +80,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           known person by phone or email, else kept as a new one). Then product, amount_minor (in the currency's smallest unit: \
                           275000 is 2,750.00), currency (TRY when left out), paid_minor (a \
                           deposit taken with the sale), request_key (your own key: the same key \
-                          answers the same order, so a retry never opens two), note. A journey \
+                          answers the same order, so a retry never opens two), note, heard_from \
+                          (where the customer says they heard of the business, as \
+                          jeeta_sales_order_heard takes it). A journey \
                           not won yet is reported won first. The order starts at the first \
                           stage after the sale. Refused: no_stages before the stages are set, \
                           out_of_range for an amount outside the knowledge base's price range \
@@ -104,6 +109,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::InboxWork],
             schema: order_pay_schema,
             run: order_pay,
+        },
+        ToolDef {
+            use_case: "sales.order_heard",
+            description: "Record where an order's (order_id) customer heard of the business, as \
+                          they said it (heard_from: instagram, facebook, tiktok, google, \
+                          website, marketplace, friend, returning, other; unknown when they do \
+                          not remember). Also on a closed order. Ask it on every order; never \
+                          guess it. [risk: WRITE]",
+            permissions: &[Permission::InboxWork],
+            schema: order_heard_schema,
+            run: order_heard,
         },
         ToolDef {
             use_case: "sales.order_cancel",
@@ -134,8 +150,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           design, content, or another module's word), subject_id (an order's \
                           id, a design's key ...), version (which version was shown), file_ref, \
                           question. For an order, an open order. Then record the answer with \
-                          jeeta_approvals_answer. Answers the approval {id, ...}. [risk: WRITE]",
-            permissions: &[Permission::InboxWork],
+                          jeeta_approvals_answer. Before you spend money given for production \
+                          or tools: subject_kind expense, subject_id the budget item's id, \
+                          version the amount in its unit, question what it buys; a person \
+                          answers it in the panel. Everything else needs inbox.work. Answers \
+                          the approval {id, ...}. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
             schema: approval_ask_schema,
             run: approval_ask,
         },
@@ -154,7 +174,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "approvals.list",
             description: "List a subject's approvals (subject_kind, subject_id), the oldest \
                           first. [risk: READ]",
-            permissions: &[Permission::InboxWork],
+            permissions: &[Permission::WorkspaceRead],
             schema: approvals_list_schema,
             run: approvals_list,
         },
@@ -245,6 +265,7 @@ fn order_open_schema() -> Schema {
             "paid_minor": { "type": "integer", "minimum": 0 },
             "request_key": { "type": "string", "minLength": 1, "maxLength": 120 },
             "note": text(500, "A note."),
+            "heard_from": heard_from(),
         },
         "required": ["product", "amount_minor", "request_key"],
         "additionalProperties": false,
@@ -273,6 +294,23 @@ fn order_pay_schema() -> Schema {
             "note": text(500, "A note: how it was paid."),
         },
         "required": ["order_id", "amount_minor"],
+        "additionalProperties": false,
+    })
+}
+
+fn heard_from() -> Value {
+    json!({
+        "type": "string",
+        "enum": sales::HEARD_FROM,
+        "description": "Where the customer says they heard of the business.",
+    })
+}
+
+fn order_heard_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": { "order_id": uuid("The order."), "heard_from": heard_from() },
+        "required": ["order_id", "heard_from"],
         "additionalProperties": false,
     })
 }
@@ -406,6 +444,13 @@ fn order_pay<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let (id, rest) = with_id(v, "order_id")?;
         to_json(&sales::order_pay(d, c, id, args(rest)?).await?)
+    })
+}
+
+fn order_heard<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = with_id(v, "order_id")?;
+        to_json(&sales::order_heard(d, c, id, args(rest)?).await?)
     })
 }
 

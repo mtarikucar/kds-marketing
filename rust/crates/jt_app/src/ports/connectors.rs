@@ -888,6 +888,16 @@ pub struct PostMetrics {
     pub metrics: BTreeMap<String, i64>,
 }
 
+/// What a story's counters read as, while its platform still gives them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoryMetrics {
+    /// Its counters, by the provider's metric name; how it was left and moved through under
+    /// `taps_forward`, `taps_back`, `exits` and `swipes_forward`.
+    Counted(PostMetrics),
+    /// Too few people saw it for the platform to give counters (Instagram asks for five).
+    TooFewViewers,
+}
+
 /// An account's counters, by the provider's metric name (e.g. `"followers"`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountMetrics {
@@ -1770,6 +1780,17 @@ pub trait InsightsReader: Send + Sync {
         cred: &Credential,
         public: &Value,
     ) -> Result<AccountMetrics, ConnectorError>;
+    /// The counters of the story `post_id`, for a provider that gives them apart from a post's
+    /// (Instagram, and only while the story is up). `None`, the default, for one that does not.
+    async fn story_metrics(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        post_id: &str,
+    ) -> Result<Option<StoryMetrics>, ConnectorError> {
+        let _ = (cred, public, post_id);
+        Ok(None)
+    }
     /// The account's most recent public posts, newest first, at most `limit` (the provider may
     /// cap it), each with its counters, for a provider that lists them (TikTok's
     /// `/v2/video/list/`). `None`, the default, for one that does not.

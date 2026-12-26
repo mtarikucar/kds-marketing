@@ -98,6 +98,8 @@ pub struct Intervals {
     pub sale_report: Duration,
     /// Follows the workspaces' rules for comments, complaints and crises.
     pub community: Duration,
+    /// Looks for what a workspace's people should know the same day, and mails it and the reports.
+    pub results_watch: Duration,
     pub knowledge_settle: Duration,
     /// The longest random delay before each job's first run.
     pub first_run_jitter: Duration,
@@ -138,7 +140,7 @@ impl Default for Intervals {
             studio_plan: 10 * MINUTE,
             studio_publish: MINUTE,
             studio_publish_recover: MINUTE,
-            studio_measure: HOUR * 6,
+            studio_measure: HOUR,
             studio_reweight: DAY * 7,
             voice_bridge_health: MINUTE,
             call_timers: Duration::from_secs(1),
@@ -162,6 +164,7 @@ impl Default for Intervals {
             flow_run: 5 * MINUTE,
             sale_report: 30 * MINUTE,
             community: MINUTE,
+            results_watch: 30 * MINUTE,
             first_run_jitter: Duration::from_secs(30),
         }
     }
@@ -216,6 +219,7 @@ impl Intervals {
             Job::FlowRun => self.flow_run,
             Job::SaleReport => self.sale_report,
             Job::Community => self.community,
+            Job::ResultsWatch => self.results_watch,
         }
     }
 }
@@ -561,6 +565,7 @@ mod tests {
             flow_run: every,
             sale_report: every,
             community: every,
+            results_watch: every,
             first_run_jitter: Duration::ZERO,
         }
     }
@@ -654,7 +659,7 @@ mod tests {
         assert_eq!(i.of(Job::ResponseSla), MINUTE);
         assert_eq!(i.of(Job::SnoozeWake), MINUTE);
         assert_eq!(i.of(Job::StudioControl), MINUTE);
-        assert_eq!(i.of(Job::StudioMeasure), HOUR * 6);
+        assert_eq!(i.of(Job::StudioMeasure), HOUR);
         assert_eq!(i.of(Job::StudioReweight), DAY * 7);
         assert_eq!(i.of(Job::StudioFilesCleanup), DAY);
         assert_eq!(

@@ -24,6 +24,7 @@ use super::auth::LoginInput;
 use super::{Deps, hash_token, invalid};
 use crate::ctx::PlatformCtx;
 use crate::error::{AppError, ErrorCode};
+use crate::ports::billing::WorkspaceEntitlement;
 use crate::ports::{OperatorRow, PlatformRepos, PlatformSessionRow, WorkspaceRow};
 
 /// How long an operator session lasts from the moment it is opened.
@@ -74,6 +75,12 @@ pub struct WorkspaceAdminOut {
     pub owner_email: Option<Email>,
     /// Active memberships in the workspace.
     pub member_count: i64,
+    /// Since when it is a customer: its first paid or granted access came into use.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub customer_since: Option<OffsetDateTime>,
+    /// When its last access was taken back; `null` while it has one, or never had any.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub left_at: Option<OffsetDateTime>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -252,8 +259,9 @@ pub async fn list_workspaces(
     let mut rows = repos.workspaces_list().await?;
     rows.sort_by_key(|w| Reverse((w.created_at, w.id)));
     let mut out = Vec::with_capacity(rows.len());
+    let paid = repos.payment_entitlements_latest().await?;
     for row in rows {
-        out.push(admin_view(repos.as_mut(), row).await?);
+        out.push(view_with(repos.as_mut(), row, &paid).await?);
     }
     Ok(out)
 }
@@ -342,6 +350,28 @@ pub(crate) async fn admin_view(
     repos: &mut dyn PlatformRepos,
     row: WorkspaceRow,
 ) -> Result<WorkspaceAdminOut, AppError> {
+    let paid = repos.payment_entitlements_latest().await?;
+    view_with(repos, row, &paid).await
+}
+
+/// [`admin_view`] over the grants `paid` of every workspace's payments, revoked ones too.
+async fn view_with(
+    repos: &mut dyn PlatformRepos,
+    row: WorkspaceRow,
+    paid: &[WorkspaceEntitlement],
+) -> Result<WorkspaceAdminOut, AppError> {
+    let open = repos.entitlement_get(row.id).await?;
+    let grants = || {
+        open.iter()
+            .chain(paid.iter().filter(|g| g.workspace_id == row.id))
+            .filter(|g| g.activated_at.is_some())
+    };
+    let customer_since = grants().filter_map(|g| g.activated_at).min();
+    let left_at = if grants().any(|g| g.revoked_at.is_none()) {
+        None
+    } else {
+        grants().filter_map(|g| g.revoked_at).max()
+    };
     let owner_email = repos.workspace_owner_email(row.id).await?;
     let member_count = repos.workspace_member_count(row.id).await?;
     Ok(WorkspaceAdminOut {
@@ -352,6 +382,8 @@ pub(crate) async fn admin_view(
         created_at: row.created_at,
         owner_email,
         member_count,
+        customer_since,
+        left_at,
     })
 }
 

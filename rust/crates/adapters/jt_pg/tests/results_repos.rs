@@ -1,5 +1,6 @@
 //! The past-results module's repository contract (`jt_testkit::results_contract`) against
-//! PostgreSQL (migration `0080_results`), row-level security binding.
+//! PostgreSQL (migrations `0080_results` and
+//! `0090_results_reviews`), row-level security binding.
 
 use std::sync::Arc;
 
@@ -11,4 +12,32 @@ async fn goal_round_trip() {
     let db = TestDb::new().await;
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::results_contract::goal_round_trip(uow).await;
+}
+
+#[tokio::test]
+async fn reviews_round_trip() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::results_contract::reviews_round_trip(uow).await;
+}
+
+#[tokio::test]
+async fn notices_round_trip() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::results_contract::notices_round_trip(uow).await;
+}
+
+#[tokio::test]
+async fn work_ages() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::results_contract::work_ages(uow).await;
+}
+
+#[tokio::test]
+async fn site_counts() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::results_contract::site_counts(uow).await;
 }

@@ -4,8 +4,23 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt } from '@/test/render';
+import { customerLoss } from './WorkspacesPage';
 
 const row = { id: 'workspace-1', name: 'Acme', slug: 'acme', owner_email: 'owner@example.test', member_count: 1, created_at: '2026-10-24T09:00:00Z' };
+describe('customer loss', () => {
+  it('counts who left within a year among them and those who stay', () => {
+    const now = Date.parse('2026-12-26T00:00:00Z');
+    const since = '2025-01-01T00:00:00Z';
+    const list = [
+      ...Array.from({ length: 9 }, () => ({ customer_since: since, left_at: null })),
+      { customer_since: since, left_at: '2026-06-01T00:00:00Z' },
+      { customer_since: since, left_at: '2025-06-01T00:00:00Z' },
+      { customer_since: null, left_at: null },
+    ];
+    expect(customerLoss(list, now)).toEqual({ active: 9, left: 1, percent: 10 });
+    expect(customerLoss([], now).percent).toBeNull();
+  });
+});
 describe('explicit workspace transitions', () => {
   it('cannot activate a pending workspace with an operator status switch', async () => {
     mockFetch({ 'GET /api/platform/workspaces': [{ ...row, status: 'pending_payment' }] });

@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Harcama onayı, siten ve bilgi kartları",
+    "body": "Ajanlar üretim ve araç harcamalarını artık önce sana soruyor: Bütçe sayfasında tek dokunuşla onaylarsın. Sitenin sayfalarına bir satır ekleyince Geçmiş sonuçlar, siteye hangi hesaptan kaç kişi geldiğini ve kaçının sepete ürün eklediğini gösterir. Bilgi kartlarının bir sorumlusu ve bakılma günü var. Birden çok işletmen varsa hepsini İşletmeler sayfasında yan yana görürsün."
+  },
+  "en": {
+    "title": "Expense approvals, your site and knowledge cards",
+    "body": "Agents now ask you before they spend on production or tools: approve with one tap on the Budget page. Add one line to your site and Past results shows how many people came from which account and how many added something to the cart. Knowledge cards have someone who answers for them and a day to be looked at again. If you run several businesses, the Businesses page shows them side by side."
+  }
+}

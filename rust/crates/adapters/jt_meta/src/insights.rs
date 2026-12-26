@@ -4,7 +4,10 @@
 //! - Facebook Page: `GET /{page}?fields=followers_count,fan_count`;
 //! - Instagram media: `GET /{media}/insights?metric=…` ([`INSTAGRAM_MEDIA_METRICS`]),
 //!   and of a reel [`INSTAGRAM_REEL_METRICS`];
-//! - Instagram account: `GET /{ig}?fields=followers_count,follows_count,media_count`.
+//! - Instagram story: `GET /{media}/insights?metric=…` ([`INSTAGRAM_STORY_METRICS`]), then its
+//!   `navigation` broken down by how people moved, both only while the story is up (24 hours);
+//! - Instagram account: `GET /{ig}?fields=followers_count,follows_count,media_count`, then the
+//!   last day's `GET /{ig}/insights?metric=…` ([`INSTAGRAM_DAY_METRICS`]).
 //!
 //! Instagram goes through the Graph API with a Page token, or `graph.instagram.com` with an
 //! Instagram Login token. Counters are kept under the provider's own names; a metric whose value
@@ -13,7 +16,7 @@
 
 use std::fmt;
 
-use jt_app::ports::connectors::{AccountMetrics, PostMetrics};
+use jt_app::ports::connectors::{AccountMetrics, PostMetrics, StoryMetrics};
 use jt_connector::{ConnectorError, Credential};
 use serde_json::Value;
 
@@ -31,6 +34,26 @@ pub(crate) const FACEBOOK_POST_METRICS: &str =
 /// The metrics read for an Instagram media.
 pub(crate) const INSTAGRAM_MEDIA_METRICS: &str =
     "reach,likes,comments,saved,shares,total_interactions";
+
+/// The metrics read for an Instagram story. Likes, comments and saves are not a story's.
+pub(crate) const INSTAGRAM_STORY_METRICS: &str =
+    "reach,views,replies,shares,total_interactions,follows,profile_visits";
+
+/// How people moved through a story: Instagram's action, and the name it is kept under.
+const STORY_MOVES: &[(&str, &str)] = &[
+    ("tap_forward", "taps_forward"),
+    ("tap_back", "taps_back"),
+    ("tap_exit", "exits"),
+    ("swipe_forward", "swipes_forward"),
+];
+
+/// What Instagram answers for a story fewer than five people saw (its error has the code of a
+/// missing permission, so only the text tells them apart).
+const TOO_FEW_VIEWERS: &str = "not enough viewers";
+
+/// The metrics read for an Instagram account: the 24 hours before the reading.
+pub(crate) const INSTAGRAM_DAY_METRICS: &str =
+    "reach,views,accounts_engaged,total_interactions,profile_views,website_clicks";
 
 /// How a reel was watched: the average play time and the share that left in the first three
 /// seconds. Meta gives them for reels alone and refuses them of any other post, so they are asked
@@ -126,31 +149,43 @@ pub(crate) async fn post_metrics(
         FACEBOOK_POST_METRICS
     };
     let path = [node(post_id)?, "insights"];
-    match reader.get(connector, &path, &[("metric", metrics)]).await {
-        Ok(answer) => {
-            let mut out = metrics_of(&answer);
-            if instagram
-                && let Ok(answer) = reader
-                    .get(connector, &path, &[("metric", INSTAGRAM_REEL_METRICS)])
-                    .await
-            {
-                out.metrics.extend(
-                    crate::post_depth::counters(&answer)
-                        .into_iter()
-                        .filter(|(name, _)| {
-                            matches!(name.as_str(), "avg_watch_ms" | "skip_rate_bp")
-                        }),
-                );
-            }
-            Ok(out)
-        }
+    let mut out = metrics_each(connector, &reader, &path, metrics, &[]).await?;
+    if instagram
+        && let Ok(answer) = reader
+            .get(connector, &path, &[("metric", INSTAGRAM_REEL_METRICS)])
+            .await
+    {
+        out.metrics.extend(
+            crate::post_depth::counters(&answer)
+                .into_iter()
+                .filter(|(name, _)| matches!(name.as_str(), "avg_watch_ms" | "skip_rate_bp")),
+        );
+    }
+    Ok(out)
+}
+
+/// The metrics of the list `metrics` at `path`, asked for together with `query`.
+async fn metrics_each(
+    connector: &MetaConnector,
+    reader: &Reader<'_>,
+    path: &[&str],
+    metrics: &str,
+    query: &[(&str, &str)],
+) -> Result<PostMetrics, ConnectorError> {
+    let ask = |metric| {
+        let mut all = vec![("metric", metric)];
+        all.extend_from_slice(query);
+        async move { reader.get(connector, path, &all).await }
+    };
+    match ask(metrics).await {
+        Ok(answer) => Ok(metrics_of(&answer)),
         // Meta refuses the whole read when one metric of the list was retired: each metric is
         // then read on its own, and those still served are kept. Nothing served, the first
         // refusal stands.
         Err(first @ ConnectorError::Permanent { .. }) if metrics.contains(',') => {
             let mut out = PostMetrics::default();
             for metric in metrics.split(',') {
-                if let Ok(answer) = reader.get(connector, &path, &[("metric", metric)]).await {
+                if let Ok(answer) = ask(metric).await {
                     out.metrics.extend(metrics_of(&answer).metrics);
                 }
             }
@@ -162,6 +197,58 @@ pub(crate) async fn post_metrics(
         }
         Err(e) => Err(e),
     }
+}
+
+/// The counters of the story `post_id`; `None` on a kind without stories' counters.
+pub(crate) async fn story_metrics(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    post_id: &str,
+) -> Result<Option<StoryMetrics>, ConnectorError> {
+    let cred = MetaCred::of(cred, "read counters")?;
+    let (instagram, reader) = reader(&cred, public)?;
+    if !instagram {
+        return Ok(None);
+    }
+    let path = [node(post_id)?, "insights"];
+    let mut out = match metrics_each(connector, &reader, &path, INSTAGRAM_STORY_METRICS, &[]).await
+    {
+        Err(e) if e.to_string().to_lowercase().contains(TOO_FEW_VIEWERS) => {
+            return Ok(Some(StoryMetrics::TooFewViewers));
+        }
+        read => read?,
+    };
+    // How it was left is worth having, never worth losing the counters above for.
+    if let Ok(answer) = reader
+        .get(
+            connector,
+            &path,
+            &[
+                ("metric", "navigation"),
+                ("breakdown", "story_navigation_action_type"),
+            ],
+        )
+        .await
+    {
+        out.metrics.extend(moves_of(&answer));
+    }
+    Ok(Some(StoryMetrics::Counted(out)))
+}
+
+/// How people moved through a story, out of `navigation` broken down by action.
+fn moves_of(answer: &Value) -> impl Iterator<Item = (String, i64)> {
+    answer["data"][0]["total_value"]["breakdowns"][0]["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let action = row["dimension_values"][0].as_str()?;
+            let (_, name) = STORY_MOVES
+                .iter()
+                .find(|(theirs, _)| theirs.eq_ignore_ascii_case(action))?;
+            Some(((*name).to_owned(), integer(&row["value"])?))
+        })
 }
 
 /// The counters of the account itself.
@@ -189,6 +276,20 @@ pub(crate) async fn account_metrics(
         if let Some(value) = integer(&answer[field]) {
             out.metrics.insert(field.to_owned(), value);
         }
+    }
+    // The day's reach, visits and clicks need the insights permission; without them the
+    // follower count above still stands.
+    if instagram
+        && let Ok(day) = metrics_each(
+            connector,
+            &reader,
+            &[node(account)?, "insights"],
+            INSTAGRAM_DAY_METRICS,
+            &[("period", "day"), ("metric_type", "total_value")],
+        )
+        .await
+    {
+        out.metrics.extend(day.metrics);
     }
     Ok(out)
 }

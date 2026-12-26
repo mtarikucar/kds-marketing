@@ -167,11 +167,12 @@ pub enum Job {
     /// comments, comment rules that send by themselves, complaints and crises
     /// (`inbox::community::tick`).
     Community,
+    ResultsWatch,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 45] = [
+    pub const ALL: [Job; 46] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -217,6 +218,7 @@ impl Job {
         Job::FlowRun,
         Job::SaleReport,
         Job::Community,
+        Job::ResultsWatch,
     ];
 
     /// The module whose work the job does, if it does one's (owner 2026-12-18, one rule for
@@ -235,6 +237,7 @@ impl Job {
             Job::LeadDistribution | Job::ResponseSla | Job::SnoozeWake => Some("inbox"),
             // Reporting a sale back to the ad platform is advertising's work.
             Job::SaleReport => Some(super::modules::ADS),
+            Job::ResultsWatch => Some(super::modules::RESULTS),
             // The inbox or the comment replies: the job looks at both itself.
             Job::Community
             | Job::RefreshTokens
@@ -327,6 +330,7 @@ impl Job {
             Job::FlowRun => "flow_run",
             Job::SaleReport => "sale_report",
             Job::Community => "community",
+            Job::ResultsWatch => "results_watch",
         }
     }
 
@@ -383,6 +387,7 @@ impl Job {
             Job::FlowRun => run_flow_run(deps, now).await,
             Job::SaleReport => run_sale_report(deps, now).await,
             Job::Community => run_community(deps, now).await,
+            Job::ResultsWatch => run_results_watch(deps, now).await,
         }
     }
 }
@@ -1125,6 +1130,31 @@ pub async fn run_community(deps: &Deps, now: OffsetDateTime) -> JobReport {
             Err(e) => {
                 report.failed += 1;
                 step_failed(job, ws, None, &Failure::App(e));
+            }
+        }
+    }
+    finish(job, report)
+}
+
+/// Looks at what the people who run each workspace should know the same day (numbers that stopped
+/// coming, jumps, work nobody took, an agent that stopped coming) and mails it, and the reports
+/// written since (`usecases::results::watch`, `mail`).
+pub async fn run_results_watch(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::ResultsWatch;
+    let mut report = JobReport::default();
+    for ws in workspaces(deps, job, ACTIVE, &mut report).await {
+        report.touched += 1;
+        // A look that fails holds no report back.
+        for step in [
+            super::results::watch::look(deps, ws, now).await,
+            super::results::mail::run(deps, ws, now).await,
+        ] {
+            match step {
+                Ok(n) => report.changed += n,
+                Err(e) => {
+                    report.failed += 1;
+                    step_failed(job, ws, None, &Failure::App(e));
+                }
             }
         }
     }

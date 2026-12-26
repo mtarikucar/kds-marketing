@@ -24,7 +24,7 @@ use jt_app::ports::connectors::{
 };
 
 use jt_app::ports::connectors::{
-    AccountAudience, ConversionReporter, OwnPostRead, PostImage, SaleReport,
+    AccountAudience, ConversionReporter, OwnPostRead, PostImage, SaleReport, StoryMetrics,
 };
 use jt_app::ports::connectors::{
     AccountMetrics, AdAccountContext, AdBudgetWriter, AdInsights, AdSet, AdSetInsights, AdStatus,
@@ -615,6 +615,9 @@ pub struct ScriptedConnector {
     passing_posted_nothing: Mutex<bool>,
     /// An own post's image answers from here, `Ok(None)` when nothing is queued; the posts and
     /// items asked for (with the largest size allowed) are kept apart from
+    /// [`ScriptedConnector::calls`] (see [`ScriptedConnector::story_metrics_calls`]).
+    story_metrics: Script<Result<Option<StoryMetrics>, ConnectorError>>,
+    story_metrics_calls: Mutex<Vec<String>>,
     /// [`ScriptedConnector::calls`] (see [`ScriptedConnector::own_post_image_calls`]).
     own_post_image: Script<Result<Option<PostImage>, ConnectorError>>,
     own_post_image_calls: Mutex<Vec<(String, u32, usize)>>,
@@ -800,6 +803,8 @@ impl ScriptedConnector {
             own_posts: Script::default(),
             own_posts_calls: Mutex::default(),
             passing_posted_nothing: Mutex::new(true),
+            story_metrics: Script::default(),
+            story_metrics_calls: Mutex::default(),
             own_post_image: Script::default(),
             own_post_image_calls: Mutex::default(),
             own_post: Script::default(),
@@ -1024,6 +1029,16 @@ impl ScriptedConnector {
     /// The queries [`InsightsReader::own_posts`] was asked, in order.
     pub fn own_posts_calls(&self) -> Vec<OwnPostsQuery> {
         lock(&self.own_posts_calls).clone()
+    }
+
+    /// Queues what the next [`InsightsReader::story_metrics`] answers.
+    pub fn push_story_metrics(&self, result: Result<Option<StoryMetrics>, ConnectorError>) {
+        self.story_metrics.push(result);
+    }
+
+    /// The stories [`InsightsReader::story_metrics`] was asked about, in order.
+    pub fn story_metrics_calls(&self) -> Vec<String> {
+        lock(&self.story_metrics_calls).clone()
     }
 
     /// Queues what the next [`InsightsReader::own_post_image`] answers.
@@ -1561,6 +1576,16 @@ impl InsightsReader for ScriptedConnector {
             public: public.clone(),
         });
         self.next(&self.account_metrics, "account metrics result")
+    }
+
+    async fn story_metrics(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        post_id: &str,
+    ) -> Result<Option<StoryMetrics>, ConnectorError> {
+        lock(&self.story_metrics_calls).push(post_id.to_owned());
+        self.story_metrics.try_next().unwrap_or(Ok(None))
     }
 
     async fn recent_posts(

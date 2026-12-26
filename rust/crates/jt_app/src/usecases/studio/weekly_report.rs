@@ -30,6 +30,7 @@ use crate::ports::studio::SlotQuery;
 use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::content::posts::{first_line, platform_name};
 use crate::usecases::inbox::notices::{SEND_TIMEOUT, recipients};
+use crate::usecases::results::facts::{self, Week};
 use crate::usecases::social::watch;
 use crate::usecases::{Deps, modules};
 
@@ -86,6 +87,8 @@ struct Report {
     shoots: Vec<(Option<Date>, String)>,
     /// The accounts that need a new sign-in.
     reconnect: Vec<String>,
+    /// How each account did in the last week, by its name.
+    accounts: Vec<(String, Week)>,
     /// The good files left to post, when they last less than [`FILES_WEEKS`]: how many, and the
     /// weeks they carry.
     files_low: Option<(usize, usize)>,
@@ -294,7 +297,7 @@ pub(crate) async fn mail_all(
 }
 
 fn warn(ws: WorkspaceId, code: &str) {
-    tracing::warn!(job = "studio_plan", workspace_id = %ws, code, "an email about the social media work failed");
+    tracing::warn!(workspace_id = %ws, code, "an email about the social media work failed");
 }
 
 /// The first counter of `keys` the platform gave for the post.
@@ -500,7 +503,17 @@ async fn read(
         })
         .collect();
     reconnect.sort();
+    let last_monday = (monday - Duration::days(7)).to_string();
+    let accounts = facts::growth(r, monday - Duration::days(1))
+        .await?
+        .into_iter()
+        .filter_map(|g| {
+            let week = g.weeks.into_iter().find(|w| w.from == last_monday)?;
+            Some((platform_name(&g.channel).to_owned(), week))
+        })
+        .collect();
     Ok(Report {
+        accounts,
         monday,
         last_week,
         week_before,
@@ -554,6 +567,27 @@ fn total(week: &[Sent]) -> String {
     out
 }
 
+/// "72 takipçi (4 arttı), 31 profil ziyareti, 9 bağlantı tıklaması": only what the platform
+/// counted; `None` when it counted nothing.
+fn account_words(w: &Week) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(n) = w.followers {
+        parts.push(match w.gained {
+            Some(g) if g > 0 => format!("{n} takipçi ({g} arttı)"),
+            Some(g) if g < 0 => format!("{n} takipçi ({} azaldı)", -g),
+            Some(_) => format!("{n} takipçi (değişmedi)"),
+            None => format!("{n} takipçi"),
+        });
+    }
+    if let Some(n) = w.profile_visits {
+        parts.push(format!("{n} profil ziyareti"));
+    }
+    if let Some(n) = w.link_clicks {
+        parts.push(format!("{n} bağlantı tıklaması"));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 /// The email's subject and its text.
 fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String) {
     let subject = format!("{business}: geçen hafta {}", total(&report.last_week));
@@ -598,6 +632,15 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
             }
             t.push('\n');
         }
+    }
+
+    let accounts: Vec<String> = report
+        .accounts
+        .iter()
+        .filter_map(|(name, week)| Some(format!("{name}: {}\n", account_words(week)?)))
+        .collect();
+    if !accounts.is_empty() {
+        let _ = write!(t, "\nHESAPLAR\n{}", accounts.concat());
     }
 
     t.push_str("\nBU HAFTA\n");
@@ -712,6 +755,18 @@ mod tests {
             ],
             shoots: vec![(Some(date!(2027 - 01 - 02)), "Boyama videosu çek".into())],
             reconnect: vec!["Facebook (Dükkân)".into()],
+            accounts: vec![
+                (
+                    "Instagram".into(),
+                    Week {
+                        followers: Some(72),
+                        gained: Some(4),
+                        profile_visits: Some(31),
+                        ..Week::default()
+                    },
+                ),
+                ("Facebook".into(), Week::default()),
+            ],
             files_low: Some((7, 2)),
         };
         let (subject, text) = words(&report, "Dükkân", Some("https://jeeta.example"));
@@ -731,6 +786,9 @@ mod tests {
              \u{20}\u{20}https://example.com/Instagram\n\
              \u{20}\u{20}Facebook: yayında, sayıları henüz gelmedi\n\
              \u{20}\u{20}https://example.com/Facebook\n\
+             \n\
+             HESAPLAR\n\
+             Instagram: 72 takipçi (4 arttı), 31 profil ziyareti\n\
              \n\
              BU HAFTA\n\
              30 Aralık Çarşamba: “2027'de masanda kim dursun?”\n\

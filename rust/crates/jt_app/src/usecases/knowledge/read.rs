@@ -27,6 +27,7 @@ use jt_tenancy::{Permission, UserId};
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
+use super::checks::{CheckOut, check_of};
 use super::rules::GoalsOut;
 use super::{WORK_PERMISSIONS, frame, seed};
 use crate::ctx::Ctx;
@@ -86,6 +87,8 @@ pub struct CardOut {
     pub updated_at: OffsetDateTime,
     /// The last time an agent filed a note into it, with its summary.
     pub filed: Option<Filed>,
+    /// Who answers for it and until when it holds; none for a card without text.
+    pub check: Option<CheckOut>,
 }
 
 /// An attachment of a card or a note, a file with a short-lived link.
@@ -277,6 +280,7 @@ async fn read_in(
 ) -> Result<KnowledgeOut, AppError> {
     let expires_at = ctx.now + Duration::minutes(LINK_MINUTES);
     let all_cards = r.knowledge().cards().await?;
+    let checks = r.knowledge().card_checks().await?;
     let notes = r.knowledge().notes(None, NOTES_READ).await?;
     let mut cards = Vec::new();
     for c in all_cards.iter().filter(|c| c.is_live()) {
@@ -294,6 +298,7 @@ async fn read_in(
             revision: c.revision,
             updated_at: c.updated_at,
             filed: filed(&notes, c.id),
+            check: check_of(c, &checks),
         });
     }
     let capabilities = r.capabilities().list(CapabilityFilter::default()).await?;

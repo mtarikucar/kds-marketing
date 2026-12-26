@@ -601,6 +601,7 @@
     "expand": "Menüyü genişlet",
     "users": "Kullanıcılar",
     "label": "Ana menü",
+    "customers": "İşletmeler",
     "home": "Ana sayfa",
     "team": "Ekip",
     "roles": "Roller",
@@ -1126,6 +1127,11 @@
     "workspaces": {
       "title": "Çalışma alanları",
       "description": "Tüm çalışma alanları, en yenisi önce.",
+      "loss": {
+        "active": "Aktif müşteri",
+        "left": "Son bir yılda ayrılan",
+        "percent": "Kayıp oranı (hedef en çok %10)"
+      },
       "columns": {
         "name": "Ad",
         "slug": "Kısa ad",
@@ -1932,12 +1938,13 @@
       "remaining": "Kalan"
     },
     "kinds": {
-      "cash": "Nakit",
+      "cash": "Üretim ve giderler",
       "ad_budget": "Reklam bütçesi",
       "sms_budget": "SMS bütçesi",
       "agent_quota": "Ajan kotası",
       "agent_hours": "Ajan saati",
-      "consumable": "Sarf malzemesi"
+      "consumable": "Sarf malzemesi",
+      "tools": "Araçlar"
     },
     "units": {
       "currency": "Para birimi",
@@ -5473,6 +5480,15 @@
       "noMatch": "Aramana uyan kart yok.",
       "new": "Yeni kart",
       "newCard": "Yeni kart",
+      "check": {
+        "every": "{{n}} günde bir",
+        "right": "Hâlâ doğru",
+        "due": "Bakma zamanı geldi",
+        "next": "Bakılacak: {{day}}",
+        "owner": "Sorumlusu",
+        "often": "Ne sıklıkla bakılsın",
+        "noted": "Doğru olduğu kaydedildi."
+      },
       "newBadge": "Yeni",
       "filed": "Ajan ekledi: {{summary}}",
       "filedPlain": "Ajan bu karta ekledi.",
@@ -6663,6 +6679,23 @@
     "amount": "Tutar",
     "note": "Not",
     "cancel": "İptal et",
+    "heard": {
+      "title": "Bizi nereden duymuş?",
+      "notAsked": "Henüz sorulmadı",
+      "from": {
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "tiktok": "TikTok",
+        "google": "Google",
+        "website": "Web sitesi",
+        "marketplace": "Pazar yeri",
+        "friend": "Tavsiye",
+        "returning": "Eski müşteri",
+        "other": "Başka",
+        "unknown": "Hatırlamıyor"
+      }
+    },
+    "cameBy": "Geldiği yer:",
     "cancelReason": "İptal nedeni",
     "cancelled": "İptal",
     "done": "Tamamlandı",

@@ -314,6 +314,7 @@ fn every_job_has_a_lock_named_after_it() {
             "flow_run",
             "sale_report",
             "community",
+            "results_watch",
         ]
     );
     for job in Job::ALL {

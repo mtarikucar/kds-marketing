@@ -129,3 +129,59 @@ async fn info_needs_workspace_read_and_a_membership() {
     let e = workspace::info(&deps, &ctx).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
 }
+
+/// Whoever works in several workspaces sees them on one list, each with its week; one that is not
+/// running, or where the role does not see the numbers, has none.
+#[tokio::test]
+async fn customers_lists_every_workspace_of_the_person_with_its_week() {
+    let (uow, deps) = world(&["aaaa", "a1", "bbbb", "b1", "cccc", "c1"]);
+    let a = auth::register(&deps, input("owner@a.example", "Alpha"))
+        .await
+        .unwrap();
+    let b = auth::register(&deps, input("owner@b.example", "Beta"))
+        .await
+        .unwrap();
+    auth::register(&deps, input("owner@c.example", "Gamma"))
+        .await
+        .unwrap();
+    let ws_b = b.me.current_workspace.unwrap();
+    let rep = {
+        let mut t = uow.tenant(ws_b).await.unwrap();
+        t.roles().find_by_key("rep").await.unwrap().unwrap()
+    };
+    let mut u = uow.user().await.unwrap();
+    u.memberships_insert_active(MembershipId::new_v7(), ws_b, a.me.user_id, rep.id, T0)
+        .await
+        .unwrap();
+    u.commit().await.unwrap();
+
+    let list = async || {
+        let principal = auth::resolve_session(&deps, "a1").await.unwrap();
+        let mut out = workspace::customers(&deps, &principal, T0).await.unwrap();
+        out.sort_by(|x, y| x.name.cmp(&y.name));
+        out
+    };
+    let waiting = list().await;
+    assert_eq!(
+        waiting.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+        ["Alpha", "Beta"],
+        "not the one they are no member of"
+    );
+    assert!(waiting.iter().all(|c| c.week.is_none()));
+
+    let by = Actor::Human {
+        user_id: a.me.user_id,
+    };
+    for ws in [a.me.current_workspace.unwrap(), ws_b] {
+        let mut p = uow.platform().await.unwrap();
+        p.workspace_set_status(ws, WorkspaceStatus::Active, "test", &by)
+            .await
+            .unwrap();
+        p.commit().await.unwrap();
+    }
+    let running = list().await;
+    let week = running[0].week.as_ref().unwrap();
+    assert_eq!((week.posts, week.planned, week.orders), (0, 0, 0));
+    assert_eq!((week.followers, week.reach), (None, None), "nobody counted");
+    assert!(running[1].week.is_none(), "a rep does not see the numbers");
+}

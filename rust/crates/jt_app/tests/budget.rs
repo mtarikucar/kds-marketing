@@ -5,8 +5,10 @@
 mod support;
 
 use jt_app::error::ErrorCode;
+use jt_app::ports::sales::ApprovalAnswer;
 use jt_app::usecases::budget::{self, BudgetItemInput, UpdateBudgetItem};
 use jt_app::usecases::capabilities;
+use jt_app::usecases::sales::{self, AnsweredBy, ApprovalAnswerInput, ApprovalAskInput};
 use jt_capability::{BudgetItemId, BudgetKind, BudgetSpendId, Period, SpendSource, Unit};
 use jt_testkit::fakes::FIXED_NOW;
 use serde_json::json;
@@ -165,7 +167,12 @@ async fn create_item_starts_with_nothing_spent() {
 #[tokio::test]
 async fn spend_is_recorded_by_agents_and_people_with_workspace_read() {
     let w = world().await;
-    let item = create(&w, monthly("Kasa", 10_000)).await;
+    // A messages budget: its cap holds before a message goes out, so nobody is asked first.
+    let sms = BudgetItemInput {
+        kind: BudgetKind::SmsBudget,
+        ..monthly("SMS", 10_000)
+    };
+    let item = create(&w, sms).await;
     let agent = w.agent(&["workspace.read"]).await;
     let rep = w.member("rep").await;
 
@@ -212,6 +219,109 @@ async fn spend_is_recorded_by_agents_and_people_with_workspace_read() {
     assert_forbidden(
         &err(budget::record_spend(&w.deps, &auditor, item, 1, None).await),
         "workspace.read",
+    );
+}
+
+/// An agent's expense from a production or tools budget waits for a person's yes in writing, and
+/// goes only as far as that yes.
+#[tokio::test]
+async fn an_agent_spends_from_production_and_tools_only_what_a_person_approved() {
+    let w = world().await;
+    let agent = w.agent(&["workspace.read"]).await;
+    let asked = |item: BudgetItemId, amount: &str| ApprovalAskInput {
+        subject_kind: budget::EXPENSE.into(),
+        subject_id: item.to_string(),
+        version: amount.into(),
+        file_ref: None,
+        question: "Kargo kutusu, 50 adet".into(),
+    };
+    let answer = |answer, by| ApprovalAnswerInput {
+        answer,
+        by,
+        message_id: None,
+        note: String::new(),
+    };
+    let left = |e: &jt_app::error::AppError| {
+        assert_eq!(e.code, ErrorCode::Conflict);
+        assert_eq!(e.details["reason"], "needs_approval");
+        e.details["approved_left"].as_i64().unwrap()
+    };
+    for kind in [BudgetKind::Cash, BudgetKind::Tools] {
+        let item = create(
+            &w,
+            BudgetItemInput {
+                kind,
+                ..monthly(kind.key(), 10_000)
+            },
+        )
+        .await;
+        let spend = |amount| budget::record_spend(&w.deps, &agent, item, amount, None);
+        assert_eq!(left(&err(spend(300).await)), 0);
+        // A person's own expense waits for nobody.
+        budget::record_spend(&w.deps, &w.owner_ctx, item, 100, None)
+            .await
+            .unwrap();
+
+        for bad in ["", "0", "-5", "üç yüz"] {
+            assert_invalid(
+                &err(sales::approval_ask(&w.deps, &agent, asked(item, bad)).await),
+                "version",
+            );
+        }
+        let row = sales::approval_ask(&w.deps, &agent, asked(item, "300"))
+            .await
+            .unwrap();
+        let waiting = || async {
+            let all = budget::list_items(&w.deps, &w.owner_ctx).await.unwrap();
+            all.into_iter()
+                .find(|x| x.item.id == item)
+                .unwrap()
+                .waiting
+                .len()
+        };
+        assert_eq!(waiting().await, 1);
+        assert_eq!(left(&err(spend(300).await)), 0, "asked is not approved");
+
+        // The answer is a person's who runs the budget, never the agent's nor a customer's.
+        let yes = || answer(ApprovalAnswer::Approved, AnsweredBy::Member);
+        let rep = w.agent(&["workspace.read", "budget.manage"]).await;
+        assert!(
+            sales::approval_answer(&w.deps, &rep, row.id, yes())
+                .await
+                .is_err()
+        );
+        let customer = answer(ApprovalAnswer::Approved, AnsweredBy::Customer);
+        let e = err(sales::approval_answer(&w.deps, &w.owner_ctx, row.id, customer).await);
+        assert_eq!(e.details["reason"], "person_only");
+        sales::approval_answer(&w.deps, &w.owner_ctx, row.id, yes())
+            .await
+            .unwrap();
+        assert_eq!(waiting().await, 0);
+
+        assert_eq!(left(&err(spend(301).await)), 300);
+        spend(200).await.unwrap();
+        assert_eq!(left(&err(spend(200).await)), 100, "what is left of the yes");
+        spend(100).await.unwrap();
+        assert_eq!(left(&err(spend(1).await)), 0);
+
+        // A no gives nothing.
+        let row = sales::approval_ask(&w.deps, &agent, asked(item, "900"))
+            .await
+            .unwrap();
+        let no = answer(ApprovalAnswer::Rejected, AnsweredBy::Member);
+        sales::approval_answer(&w.deps, &w.owner_ctx, row.id, no)
+            .await
+            .unwrap();
+        assert_eq!(left(&err(spend(900).await)), 0);
+    }
+    let ads = BudgetItemInput {
+        kind: BudgetKind::AdBudget,
+        ..monthly("Reklam", 10_000)
+    };
+    let ads = create(&w, ads).await;
+    assert_invalid(
+        &err(sales::approval_ask(&w.deps, &agent, asked(ads, "300")).await),
+        "subject_id",
     );
 }
 

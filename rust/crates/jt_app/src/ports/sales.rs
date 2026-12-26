@@ -88,6 +88,10 @@ pub struct OrderRow {
     pub closed_at: Option<OffsetDateTime>,
     #[serde(default)]
     pub cancelled: bool,
+    /// Where the customer says they heard of the business, one of
+    /// `usecases::sales::HEARD_FROM`; `None` until somebody asked.
+    #[serde(default)]
+    pub heard_from: Option<String>,
     /// What the customer was asked for once it was done, and what they answered.
     #[serde(default)]
     pub thanks: Option<Thanks>,

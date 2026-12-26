@@ -9,8 +9,37 @@ import { WorkspaceStatusBadge } from '@/components/StatusBadges';
 import { Button, DataTable, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Textarea, EmptyState, PageHeader, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatNumber } from '@/lib/format';
+import { percentWords } from '@/pages/results/words';
 
 export const PLATFORM_WORKSPACES_KEY = ['platform', 'workspaces'] as const;
+
+const YEAR_MS = 365 * 86_400_000;
+/** The most of its customers an agency may lose in a year, in percent. */
+const MOST_LEFT = 10;
+
+/** Who is a customer now and who left within the last year, with the part that is of them all. */
+export function customerLoss(list: Pick<WorkspaceAdminOut, 'customer_since' | 'left_at'>[], now = Date.now()) {
+  const active = list.filter((w) => w.customer_since && !w.left_at).length;
+  const left = list.filter((w) => w.left_at && now - Date.parse(w.left_at) < YEAR_MS).length;
+  return { active, left, percent: active + left > 0 ? (left / (active + left)) * 100 : null };
+}
+
+function Loss({ list }: { list: WorkspaceAdminOut[] }) {
+  const { t, i18n } = useTranslation();
+  const { active, left, percent } = customerLoss(list);
+  const facts: [string, string, string?][] = [
+    [t('platform.workspaces.loss.active'), formatNumber(active, i18n.language)],
+    [t('platform.workspaces.loss.left'), formatNumber(left, i18n.language)],
+    [t('platform.workspaces.loss.percent'), percent == null ? '—' : percentWords(Math.round(percent * 10) / 10, i18n.language), percent == null ? '' : percent > MOST_LEFT ? 'text-danger' : 'text-success'],
+  ];
+  return (
+    <dl className="grid grid-cols-3 rounded-lg border border-border bg-surface">
+      {facts.map(([label, value, tone]) => (
+        <div key={label} className="border-e border-border px-4 py-3 last:border-e-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className={`text-xl font-semibold tabular-nums ${tone ?? ''}`}>{value}</dd></div>
+      ))}
+    </dl>
+  );
+}
 
 /** Entitlement-preserving suspension and resumption; payment activation is a separate flow. */
 export function WorkspacesPage() {
@@ -117,6 +146,7 @@ export function WorkspacesPage() {
     <>
       <PageHeader title={t('platform.workspaces.title')} description={t('platform.workspaces.description')} />
       <QueryState query={workspaces}>
+        <Loss list={workspaces.data ?? []} />
         <DataTable
           columns={columns}
           data={workspaces.data ?? []}

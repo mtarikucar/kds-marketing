@@ -580,7 +580,7 @@ fn budget_link_rules() {
     assert_eq!(
         BudgetKind::all(),
         [
-            Cash, AdBudget, SmsBudget, AgentQuota, AgentHours, Consumable
+            Cash, AdBudget, SmsBudget, AgentQuota, AgentHours, Consumable, Tools
         ]
     );
     let linkable = |key: &str| -> Vec<BudgetKind> {
@@ -624,7 +624,7 @@ fn budget_link_rules() {
         "notion",
         "other",
     ] {
-        assert_eq!(linkable(key), [Cash], "{key}");
+        assert_eq!(linkable(key), [Cash, Tools], "{key}");
     }
 
     // Across the whole list: how many kinds each budget kind can feed.
@@ -635,6 +635,7 @@ fn budget_link_rules() {
     assert_eq!(feeds(AgentQuota), 4);
     assert_eq!(feeds(AgentHours), 4);
     assert_eq!(feeds(Consumable), 2);
+    assert_eq!(feeds(Tools), 47, "every kind without a budget of its own");
 
     for (b, key) in [
         (Cash, "cash"),
@@ -643,6 +644,7 @@ fn budget_link_rules() {
         (AgentQuota, "agent_quota"),
         (AgentHours, "agent_hours"),
         (Consumable, "consumable"),
+        (Tools, "tools"),
     ] {
         assert_eq!(b.key(), key);
         assert_eq!(BudgetKind::parse(key), Some(b));
@@ -1387,7 +1389,9 @@ fn unit_fits_its_budget_kind() {
             .map(|unit| unit_fits(*kind, unit))
             .collect();
         let expected = match kind {
-            BudgetKind::Cash | BudgetKind::AdBudget | BudgetKind::SmsBudget => [true, false, false],
+            BudgetKind::Cash | BudgetKind::AdBudget | BudgetKind::SmsBudget | BudgetKind::Tools => {
+                [true, false, false]
+            }
             BudgetKind::Consumable | BudgetKind::AgentQuota => [false, true, false],
             BudgetKind::AgentHours => [false, false, true],
         };

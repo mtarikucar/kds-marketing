@@ -31,7 +31,8 @@ use crate::state::AppState;
 /// Panel-only use cases that do not act in the session's current workspace although they are
 /// not status-exempt, so the layer leaves them alone: accepting an invitation acts in the
 /// invitation's workspace (and needs no session at all), whose status the use case checks itself;
-/// so do the shoot page and the plan page, opened by its link's address in the workspace that address names.
+/// so do the shoot page, the plan page and a report's page, opened by their link's address in the
+/// workspace that address names.
 pub const OUTSIDE_CURRENT_WORKSPACE: &[&str] = &[
     "team.accept_invite",
     "shoot.page",
@@ -42,6 +43,7 @@ pub const OUTSIDE_CURRENT_WORKSPACE: &[&str] = &[
     "plan.post",
     "plan.approve",
     "plan.change",
+    "report.page",
 ];
 
 /// What the gate layer of one route needs: the shared state and the route's use case.

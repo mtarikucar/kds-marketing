@@ -42,6 +42,7 @@ export function unitKindsFor(kind: BudgetKind): UnitKind[] {
     case 'cash':
     case 'ad_budget':
     case 'sms_budget':
+    case 'tools':
       return ['currency'];
     case 'consumable':
     case 'agent_quota':
@@ -54,12 +55,12 @@ export function unitKindsFor(kind: BudgetKind): UnitKind[] {
 /** `can_link_budget`: whether a capability of kind `key` may spend from a `budgetKind` item. */
 export function canLinkBudget(key: string, budgetKind: BudgetKind): boolean {
   const kind = kindOf(key);
-  if (!kind) return budgetKind === 'cash';
+  if (!kind) return budgetKind === 'cash' || budgetKind === 'tools';
   if (kind.group === 'ads') return budgetKind === 'ad_budget' || budgetKind === 'cash';
   if (kind.group === 'agent_connection') return budgetKind === 'agent_quota' || budgetKind === 'agent_hours';
   if (kind.key === 'sms_line') return budgetKind === 'sms_budget' || budgetKind === 'cash';
   if (kind.key === 'printer' || kind.key === 'printer_3d') {
     return budgetKind === 'consumable' || budgetKind === 'cash';
   }
-  return budgetKind === 'cash';
+  return budgetKind === 'cash' || budgetKind === 'tools';
 }

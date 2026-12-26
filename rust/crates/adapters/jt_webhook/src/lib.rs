@@ -1,6 +1,6 @@
 //! The webhook gate (spec §4.4, §11): where providers call the system, and where a commercial
 //! email's recipient follows its public links ([`links`]). An inbound HTTP adapter beside the
-//! panel's: `jeeta serve` merges [`router`] into its server at `/hooks/*`, `/u/*` and `/c/*`,
+//! panel's: `jeeta serve` merges [`router`] into its server at `/hooks/*`, `/u/*`, `/c/*` and `/s/*`,
 //! outside the panel's session and request-header checks (a provider or a recipient holds no
 //! session) but inside the server's security headers and access log, which names a route by its
 //! template, so no hook token or link MAC reaches the log.
@@ -16,6 +16,7 @@
 //! | `POST /hooks/verimor/{workspace_id}/{token}` | `200` once the event is stored or dropped; see **Verimor** below |
 //! | `GET`, `POST /u/{workspace_id}/{token}/{mac}` | a commercial email's one-click unsubscribe; see [`links`] |
 //! | `GET`, `HEAD /c/{workspace_id}/{token}/{link}/{mac}` | an outreach email's click redirect; see [`links`] |
+//! | `GET`, `POST /s/{token}` | the line on a business's own site and what it counts; see [`site`] |
 //!
 //! **Meta** (synchronous: a delivery is answered only after its events are stored, so a lost
 //! answer is a redelivery, never a lost event): no Meta app configured, or no
@@ -133,6 +134,7 @@ pub mod links;
 mod meta;
 mod netgsm;
 mod raw;
+pub mod site;
 mod telegram;
 mod tiktok;
 mod tiktok_dm;
@@ -295,5 +297,6 @@ pub fn router(state: WebhookState) -> Router {
             get(links::unsubscribe_page).post(links::unsubscribe),
         )
         .route(links::CLICK_ROUTE, get(links::click))
+        .route(site::SITE_ROUTE, get(site::script).post(site::hit))
         .with_state(state)
 }

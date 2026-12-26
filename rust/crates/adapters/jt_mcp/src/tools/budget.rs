@@ -24,9 +24,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "budget.items.list",
             description: "List the workspace's budget items, its own money and caps (cash, \
-                          ad_budget, sms_budget, agent_quota, agent_hours, consumable), oldest \
-                          first, each with what was spent from it in its current period and \
-                          what remains (negative when over the cap). Returns {items: [...]}. \
+                          ad_budget, sms_budget, agent_quota, agent_hours, consumable, tools), \
+                          oldest first, each with what was spent from it in its current period \
+                          and what remains (negative when over the cap), and the expenses \
+                          waiting for a person's yes. Returns {items: [...]}. \
                           [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -35,7 +36,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "budget.items.create",
             description: "Create a budget item: a name, a kind, a unit that fits the kind \
-                          ({kind: currency, value: TRY} for cash, ad and SMS budgets; {kind: \
+                          ({kind: currency, value: TRY} for cash (production), tools, ad and SMS budgets; {kind: \
                           count, value: a label such as spools} for consumables and agent \
                           quotas; {kind: minutes} for agent hours), a cap per period in that \
                           unit (minor units of a currency, so 100000 is 1000.00 TRY) and a \
@@ -79,7 +80,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Record what you spent from a budget item, in its unit (minor units of \
                           a currency), with an optional reference (an invoice number, a \
                           campaign id). The spend is recorded as yours. Spending over the cap is \
-                          recorded and flagged, not refused. Returns the spend and what remains \
+                          recorded and flagged, not refused. From a cash or tools item only \
+                          what a person approved is recorded (needs_approval, with \
+                          approved_left): ask first with jeeta_approvals_ask, subject_kind \
+                          expense. Returns the spend and what remains \
                           in the period. [risk: SPEND]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<SpendRecordArgs>,

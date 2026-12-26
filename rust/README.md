@@ -1302,7 +1302,7 @@ sayısı (`followers`, `reach`, `views`, `engagement`, `profile_visits`), bir pa
 (`reach`, `views`, `engagement`) ve dönem toplamları (içinde hiç sayı olmayan toplam `null`). Okunamayan
 gün satırsız kalır (boşluk), sıfır yazılmaz.
 
-**Hesabın günlük sayıları.** `studio_measure` işi (6 saatte bir), `social` kurulu çalışma alanlarında,
+**Hesabın günlük sayıları.** `studio_measure` işi (saatte bir), `social` kurulu çalışma alanlarında,
 bugünün satırı olmayan her canlı sosyal hesap için `InsightsReader::account_metrics` çağırır ve
 günün ilk başarılı okumasını `social_account_days`'e yazar (ham sayaçlarla birlikte). Duraklatılmış,
 okuma izni olmayan ya da kimlik bilgisi kullanılamayan hesap okunmaz; başarısız okuma bir sonraki
@@ -2029,6 +2029,7 @@ zamanlayıcı (`bin/jeeta/src/scheduler.rs`) onu aralığında, kilidinin altın
 | `tiktok_dm_poll` | 10 dakika | TikTok mesajlarının yedeği (`usecases::inbox::tiktok`): `active` ve `pending_payment` alanlarda her doğrulanmış `tiktok_dm` kabiliyeti için TikTok'un son bir saatte etkin listelediği konuşmaları (iki türün birer sayfası) okur, en yeniden en çok onunu hesabın kendi jetonuyla geri okur ve mesajlarını gelen olay olarak saklar (`tiktok-dm:<mesaj kimliği>`: webhook'un okuduğu mesaj ikinci kez yazılmaz; ham gövde yoktur). Sağlayıcı işlem açıkken çağrılmaz | `jeeta.jobs.tiktok_dm_poll` |
 | `flow_run` | 5 dakika | Modül grafiğinin çalıştırıcıları (`usecases::flow_run`): `active` alanlarda her doğrulanmış `tool_mcp` kabiliyetinin açık çalıştırıcısı, modülünün gelen kutusunda bekleyen en çok 10 kaydı araca gönderir; cevabı modülün kaydı olarak bırakır, kaydı `used` ya da `skipped` işaretler. Araç işlem açıkken çağrılmaz | `jeeta.jobs.flow_run` |
 | `sale_report` | 30 dakika | Kazanılan satışları müşteriyi getiren reklam platformuna bildirir (`usecases::ads::conversions`): Reklam modülü kurulu `active` alanlarda, gelen kutusundan Reklam'a çizgiyle gelen ve müşterisi ilk mesajını bir reklamdan yazmış her satış, son yedi gün içindeyse bir kez Meta'ya gider (Conversions API, `business_messaging`: WhatsApp'ta reklamın tıklama kimliği, Messenger ve Instagram'da konuşmanın kişi kimliği; müşterinin sözü asla). Alınan satış `used`, bildirilmeyen nedeniyle `skipped` işaretlenir (`not_from_ad`, `too_old`, `no_click_id`, …); bağlantının izni yoksa ya da Meta meşgulse satış işaretsiz kalır ve sonraki çalışmada yeniden denenir. Messenger ya da Instagram bağlantısının kendi izni yoksa satış, izni olan Facebook sayfası bağlantısıyla gider: Messenger'da aynı sayfanın, Instagram'da Meta'nın o hesaba bağlı olduğunu söylediği sayfanın. Alınıp alınmadığı belirsiz bir gönderim asla yinelenmez. Sağlayıcı işlem açıkken çağrılmaz; `ads.sale.reported` / `ads.sale.not_reported` yazar | `jeeta.jobs.sale_report` |
+| `results_watch` | 30 dakika | Geçmiş sonuçlar kurulu `active` alanlarda işletmeyi yönetenlerin aynı gün bilmesi gerekeni arar (`usecases::results::watch`): gelmeyen ölçüm, yeniden giriş isteyen ya da iki gündür okunamayan hesap, ani düşüş ya da sıçrama, yedi günden uzun bekleyen iş, her zamanki saatinde gelmeyen ajan. Bulduğunu bildirim olarak saklar, geçince kapatır; günde en çok bir e-postada toplar ve yeni yazılan raporları bağlantısıyla gönderir (`usecases::results::mail`, yerel saatle 08.00-21.00, haftalık e-postanın anahtarına uyar) | `jeeta.jobs.results_watch` |
 | `knowledge_settle` | 10 dakika | `active` ve `pending_payment` her alanda, alanın kendi işleminde (tasarım 2026-11-19 §4.10.6): bilgi bankası henüz tohumlanmadıysa tohumlar; çerçevesi olmayan ama kartında metin olan bir alanda (yalnız atlanmış bir ilk kurulumdan sonra) ilk çerçeveyi yazar; çerçevenin sistem alanları bilgi bankasının söylediğinden farklıysa (kanallar `[any]` değil, bir konu `any` dışında ya da organik kadansı yok, kanal karışımı var, bütçe hatları Kurallar'ın sınırlarından farklı) her konuyu koruyarak `normalize` nedenli yeni bir sürüm yazar; artık hiçbir paylaşımın, bağlamanın, bütçe hareketinin ya da reklamın anmadığı kapanan konuları emekliye ayırır (`close`); süresi geçmiş önerileri `expired` yapar. Hiçbir ajanı uyandırmaz. `strategy.frame_applied {cause}` ve gerektiğinde `research.task_carried` yazar | `jeeta.jobs.knowledge_settle` |
 
 - **Kilit: üst üste binme yok.** Her tıkta iş kendi kilidini ister
@@ -3780,7 +3781,7 @@ optional `hypothesis_id`/`lane`; intervals are half-open. Judgments require a
 nonempty list of same-hypothesis measurement IDs, text and an idempotency key.
 They are typed ledger entries and never change measured results or confidence.
 
-`studio_measure` runs every six hours under its advisory lock. Since 2026-11-10 it also reads,
+`studio_measure` runs every hour under its advisory lock. Since 2026-11-10 it also reads,
 once a day, what each live social account's platform says of the account (`social_account_days`,
 "Sosyal medya yönetimi" above). It reads each
 publication's 24-hour, 72-hour and seven-day windows independently, including
@@ -3870,7 +3871,7 @@ An accepted send with no reported actual cost retains its upper bound as exposur
 Measurement corrections replace the provider's ad-set/day/currency bucket and adjust
 cap accounting atomically with evidence. Complete elapsed buckets transfer reserved
 exposure to observed spend; uncertain and overlapping buckets remain conservatively
-held. The six-hour measurement cycle brakes only the paid lane on budget/status drift,
+held. The measurement cycle (an ad set's numbers at most every six hours) brakes only the paid lane on budget/status drift,
 exposes a work item in `studio.pending.paid_alerts`, and requests `Paused` status.
 The comparison uses the latest Applied reservation, including brake-release resumes
 and their authorised daily budget. Publication access/provider failures persist a
