@@ -340,6 +340,7 @@ fn a_material_changes_when_added_and_when_its_permission_is_set() {
         upload_for: None,
         composition: None,
         rights: None,
+        reference: None,
         unknown: Default::default(),
     };
     assert_eq!(material_changed_at(&m), now());

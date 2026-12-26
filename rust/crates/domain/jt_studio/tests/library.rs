@@ -228,6 +228,7 @@ fn material(n: u128, binding: Binding) -> Material {
         upload_for: None,
         composition: None,
         rights: None,
+        reference: None,
         unknown: Default::default(),
     }
 }

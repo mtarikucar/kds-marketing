@@ -1072,6 +1072,7 @@ async fn store(
             unknown: Default::default(),
         }),
         rights: jt_studio::UsageRights::of_sources(&photo_materials),
+        reference: None,
         unknown: Default::default(),
     };
     if material.validate().is_err() {

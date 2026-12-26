@@ -1559,6 +1559,16 @@ pub struct NodeEdit {
     pub renders: BTreeMap<String, RenderOut>,
 }
 
+/// One delivery of the content, as [`StudioNodeOut::deliveries`] shows it: its first version.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeliveryOut {
+    pub revision: u32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub delivered_at: OffsetDateTime,
+    pub text: String,
+    pub material_ids: Vec<MaterialId>,
+}
+
 /// `content.studio_node`'s answer: everything the side panel draws of one node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StudioNodeOut {
@@ -1572,6 +1582,10 @@ pub struct StudioNodeOut {
     /// The area's materials a clip may be replaced with (`Değiştir`).
     pub choices: Vec<MaterialId>,
     pub history: Vec<HistoryItem>,
+    /// On the formats and the post, once the content was delivered more than once: each delivery kept,
+    /// newest first, to be seen side by side.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<DeliveryOut>,
     pub total: Vec<Money>,
     pub requests: Vec<NodeRequest>,
     pub model: Option<ModelNodeOut>,
@@ -2193,6 +2207,35 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
         }
         shown.extend(choices.iter().copied());
     }
+    // A delivered version's own row (`publish:version:…`) is no stage of the pipeline.
+    let last = stage_id.starts_with("publish:")
+        || matches!(
+            read.pipeline.node(stage_id).map(|n| n.key),
+            Some(NodeKey::Versions | NodeKey::Publish)
+        );
+    let deliveries: Vec<DeliveryOut> = if last && read.p.packages.len() > 1 {
+        read.p
+            .packages
+            .iter()
+            .rev()
+            .filter_map(|k| {
+                let first = k.versions.first()?;
+                Some(DeliveryOut {
+                    revision: k.revision,
+                    delivered_at: k.delivered_at,
+                    text: first.text.clone(),
+                    material_ids: first.material_ids.clone(),
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    shown.extend(
+        deliveries
+            .iter()
+            .flat_map(|k| k.material_ids.iter().copied()),
+    );
     let expires = read.now + PREVIEW_LIFE;
     let mut media = BTreeMap::new();
     for id in shown {
@@ -2290,6 +2333,7 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
         files,
         choices,
         history,
+        deliveries,
         total: graph.total.clone(),
         requests,
         model,

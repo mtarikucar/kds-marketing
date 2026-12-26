@@ -21,6 +21,7 @@ import {
   useMaterialsMutation,
 } from './MaterialsShared';
 import { MaterialProduction } from './MaterialProduction';
+import { MaterialReference } from './MaterialReference';
 import { MaterialRights } from './MaterialRights';
 import { UsedInList } from './MaterialsUsedIn';
 
@@ -137,6 +138,7 @@ export function MaterialEditor({
             <>
               <div hidden={group !== 'content'} className="space-y-4">
                 <IntelligenceSection key={`intelligence-${material.id}`} material={material} />
+                {material.mime.startsWith('image/') && <MaterialReference key={`reference-${material.id}-${material.reference ?? ''}`} material={material} />}
                 <MaterialProduction material={material} onOpen={onOpenMaterial} />
               </div>
               <div hidden={group !== 'review'} className="space-y-4">

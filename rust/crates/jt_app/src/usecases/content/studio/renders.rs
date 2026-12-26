@@ -806,6 +806,7 @@ async fn new_material(
             unknown: Default::default(),
         }),
         rights: jt_studio::UsageRights::of_sources(&shown),
+        reference: None,
         unknown: Default::default(),
     };
     if material.validate().is_err() {
