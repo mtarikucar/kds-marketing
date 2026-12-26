@@ -226,6 +226,7 @@ async fn status_labels_policy_contract_fake_and_pg() {
             agent_checkin_interval_minutes: 60,
             inbox: jt_app::ports::InboxPolicy {
                 comment_rules: Vec::new(),
+                community: Default::default(),
                 status_labels: [("new".into(), "Yeni".into())].into(),
                 unreachable_threshold: 5,
                 // A stored policy reads with every default response time it lacks: the whole

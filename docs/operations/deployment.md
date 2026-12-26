@@ -483,6 +483,28 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: Comments 0088 (going back to the release before it)
+
+`0088_community` adds the label and the topic of a comment (`public_items.label`, `topic`) and one
+table, `community_records`: complaints, crises, jobs for a phone, comments and reviews read outside
+Jeeta, and looks taken. It moves no row. The release before refuses a database holding 0088
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0087's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0088_community.down.sql
+delete from _sqlx_migrations where version = 88;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 87 applied.
+
+What is lost: the labels and every record of the table. The comments, their answers and the
+workspace's settings stay (the release before ignores the settings it does not know).
+
 ### Release note: Verimor events 0087 (going back to the release before it)
 
 `0087_verimor_events` widens the same check by `verimor`: what a Verimor cloud PBX tells of its

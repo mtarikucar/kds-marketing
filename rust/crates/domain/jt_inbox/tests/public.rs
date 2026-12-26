@@ -393,6 +393,8 @@ fn item_under(rules_of: &PublicRules) -> PublicItem {
         moderation: Moderation::Visible,
         private_reply_message_id: None,
         agent_answers: 0,
+        label: None,
+        topic: None,
         checked_at: None,
         updated_at: T0,
     }

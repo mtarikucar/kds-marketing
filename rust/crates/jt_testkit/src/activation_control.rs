@@ -156,6 +156,9 @@ impl TenantRepos for Tenant {
     fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
         self.inner.sales()
     }
+    fn community(&mut self) -> &mut dyn jt_app::ports::community::CommunityRepo {
+        self.inner.community()
+    }
     fn results(&mut self) -> &mut dyn jt_app::ports::results::ResultsRepo {
         self.inner.results()
     }

@@ -32,6 +32,8 @@ export function workItemText(t: TFunction, item: WorkItem, tiktokWaiting = false
       });
     case 'unprocessed_messages':
       return t('home.pending.unprocessed_messages', { count: item.count, n: item.count });
+    case 'community':
+      return t(`home.pending.community.${item.task}`, { count: item.count, n: item.count });
     default:
       return t(`home.pending.${item.kind}`);
   }
@@ -76,6 +78,8 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
     case 'reply_due':
     case 'reopen_question':
       return `/inbox/${encodeURIComponent(item.conversation_id)}`;
+    case 'community':
+      return communityLink(item);
     case 'merge_suggested':
       return `/inbox/merges?merge=${encodeURIComponent(item.merge_id)}`;
     case 'task_due':
@@ -111,6 +115,34 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
       return null;
     default:
       return '/capabilities';
+  }
+}
+
+/** The part of Yorum yanıtlayıcı where a public-side item is acted on. */
+function communityLink(item: Extract<WorkItem, { kind: 'community' }>): string {
+  switch (item.task) {
+    case 'case':
+    case 'case_reply':
+    case 'reviews':
+    case 'outside_reply':
+      return '/replies?tab=cases';
+    case 'crisis':
+    case 'crisis_watch':
+    case 'crisis_review':
+      return '/replies?tab=crisis';
+    case 'hands':
+    case 'engage':
+      return '/replies?tab=hands';
+    case 'statements':
+    case 'prepare':
+      return '/replies?tab=answers';
+    case 'loyal':
+      return '/replies?tab=numbers';
+    case 'follow_up':
+      return item.conversation_id ? `/inbox/${encodeURIComponent(item.conversation_id)}` : '/inbox';
+    case 'label':
+    case 'comments_round':
+      return '/replies';
   }
 }
 
