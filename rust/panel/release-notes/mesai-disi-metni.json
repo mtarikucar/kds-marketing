@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Mesai dışı metni artık tek başına çalışıyor",
+    "body": "Yorum yanıtlayıcıdaki mesai dışı metnini açarsan, çalışma saatlerin dışında mesaj yazan müşteriye otomatik cevap kapalıyken de gider. Aynı kişiye 12 saatte bir kez gönderilir ve konuşma cevap bekleyenlerde kalır."
+  },
+  "en": {
+    "title": "The after-hours text now works by itself",
+    "body": "If you turn on the after-hours text in Comment replies, a customer who messages outside your working hours gets it even when automatic replies are off. It goes to the same person once in 12 hours, and the conversation stays among those waiting for an answer."
+  }
+}

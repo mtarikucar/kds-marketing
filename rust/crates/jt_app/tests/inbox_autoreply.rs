@@ -16,7 +16,7 @@ use jt_app::ports::reply_model::{
     RunRow, Speaker, Usage, WORKSPACE_DAILY_SPEND_MICRO_USD,
 };
 use jt_app::usecases::inbox::autoreply::SAFE_LINE;
-use jt_app::usecases::inbox::{context, conversations, public, replies};
+use jt_app::usecases::inbox::{community, context, conversations, public, replies};
 use jt_app::usecases::jobs::{self, JobReport};
 use jt_app::usecases::knowledge::{cards, read, rules};
 use jt_capability::{Capability, CapabilityId, NewCapability, StoredStatus};
@@ -950,6 +950,94 @@ async fn outside_the_working_hours_the_owner_is_asked() {
         ["outside_active_hours"]
     );
     assert!(texts_sent(&t).is_empty());
+}
+
+/// Working hours that exclude the fixed time (09:00 UTC, 12:00 in Istanbul) on every line.
+fn closed(t: &T) {
+    t.w.uow.edit(|st| {
+        for c in &mut st.capabilities {
+            c.capability.policy.active_hours = Some(
+                serde_json::from_value(json!({
+                    "tz": "Europe/Istanbul",
+                    "days": [1, 2, 3, 4, 5, 6, 7],
+                    "from": 20,
+                    "to": 22
+                }))
+                .unwrap(),
+            );
+        }
+    });
+}
+
+/// The business writes and turns on its own after-hours text.
+async fn away_text(t: &T, text: &str) {
+    community::set(
+        &t.w.deps,
+        &t.w.owner_ctx,
+        serde_json::from_value(json!({ "away": { "on": true, "text": text } })).unwrap(),
+    )
+    .await
+    .unwrap();
+}
+
+const CLOSED: &str = "Şu an kapalıyız, sabah yazacağız.";
+
+#[tokio::test]
+async fn the_after_hours_text_goes_once_without_automatic_replies_and_the_customer_stays_owed() {
+    // No model and no automatic replies.
+    let t = setup_with(false, true).await;
+    closed(&t);
+    inbound(&t, 0, 0).await;
+    jobs::run_community(&t.w.deps, due(0)).await;
+    assert!(
+        texts_sent(&t).is_empty(),
+        "off until the business turns it on"
+    );
+
+    away_text(&t, CLOSED).await;
+    let report = jobs::run_community(&t.w.deps, due(0)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    assert_eq!(texts_sent(&t), [CLOSED]);
+    let c = t.w.uow.snapshot().inbox.conversations[0].clone();
+    assert_eq!(c.state, ConvState::Ours, "told, not answered");
+    assert!(c.last_outbound_at.is_none());
+
+    // Another message the same night: not told again.
+    inbound_as(&t, "wamid.AGAIN", 120).await;
+    jobs::run_community(&t.w.deps, due(120)).await;
+    assert_eq!(texts_sent(&t), [CLOSED]);
+}
+
+#[tokio::test]
+async fn the_after_hours_text_keeps_quiet_in_hours_for_old_messages_and_with_a_person() {
+    // Open: no working hours at all.
+    let t = setup_with(false, true).await;
+    away_text(&t, CLOSED).await;
+    inbound(&t, 0, 0).await;
+    jobs::run_community(&t.w.deps, due(0)).await;
+    assert!(texts_sent(&t).is_empty());
+    // Closed, but the message is from an hour ago.
+    closed(&t);
+    jobs::run_community(&t.w.deps, due(3_600)).await;
+    assert!(texts_sent(&t).is_empty());
+    // Closed, but a person took the conversation over.
+    t.w.uow
+        .edit(|st| st.inbox.conversations[0].executor = Executor::Human { user_id: None });
+    jobs::run_community(&t.w.deps, due(0)).await;
+    assert!(texts_sent(&t).is_empty());
+}
+
+#[tokio::test]
+async fn the_after_hours_text_is_not_doubled_by_the_automatic_replies() {
+    let t = setup().await;
+    away_text(&t, CLOSED).await;
+    closed(&t);
+    inbound(&t, 0, 0).await;
+    job(&t, due(0)).await;
+    jobs::run_community(&t.w.deps, due(0)).await;
+    assert_eq!(texts_sent(&t), [CLOSED]);
+    let c = t.w.uow.snapshot().inbox.conversations[0].clone();
+    assert_eq!(c.state, ConvState::Ours);
 }
 
 /// `n` earlier runs today of `outcome` costing `cost` each, on `conversation`.

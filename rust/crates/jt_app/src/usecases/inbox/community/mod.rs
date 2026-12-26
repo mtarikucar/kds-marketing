@@ -277,6 +277,9 @@ pub struct CommunityOut {
     /// Visible comments of the last week nobody has labelled.
     pub unlabelled: usize,
     pub signals: Signals,
+    /// Whether some message line has working hours: without them nobody writes outside them, and
+    /// the text for it (`settings.away`) never goes.
+    pub hours_set: bool,
 }
 
 fn open_first(mut rows: Vec<CommunityRecord>) -> Vec<CommunityRecord> {
@@ -316,6 +319,19 @@ async fn last_checks(
     Ok(out)
 }
 
+/// Whether a live message line of the workspace has working hours.
+async fn hours_set(r: &mut dyn TenantRepos) -> Result<bool, AppError> {
+    Ok(r.capabilities()
+        .list(crate::ports::CapabilityFilter::default())
+        .await?
+        .iter()
+        .any(|c| {
+            c.status != jt_capability::StoredStatus::Retired
+                && jt_knowledge::AUTO_REPLY_KINDS.contains(&c.kind_key.as_str())
+                && c.policy.active_hours.is_some()
+        }))
+}
+
 /// `inbox.community.get`: everything above, in one read.
 pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<CommunityOut, AppError> {
     ctx.require_any(&[Permission::InboxWork, Permission::InboxManage])?;
@@ -346,6 +362,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<CommunityOut, AppError> {
         gaps: gaps(&settings),
         unlabelled: unlabelled(r.as_mut(), ctx.now).await?.len(),
         signals: signals(r.as_mut(), ctx.now, &settings.crisis).await?,
+        hours_set: hours_set(r.as_mut()).await?,
         settings,
         cases,
         crises,

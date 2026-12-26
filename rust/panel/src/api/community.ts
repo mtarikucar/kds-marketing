@@ -91,6 +91,8 @@ export interface CommunityOut {
   checks: Record<string, Rfc3339>;
   unlabelled: number;
   signals: { now: number; before: number; level: number };
+  /** Whether some message line has working hours; without them the after-hours text never goes. */
+  hours_set: boolean;
 }
 export interface OpenInput {
   kind: RecordKind;

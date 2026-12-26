@@ -23,7 +23,7 @@ const community: CommunityOut = {
   cases: [row('case', 'c1', { title: 'Kargo gelmedi', topic: 'kargo' })],
   crises: [row('crisis', 'k1', { title: 'Ürün şikâyetleri', level: 2, posts_stopped: true })],
   hands: [row('hand', 'h1', { title: 'En iyi yorumu sabitle', job: 'pin', url: 'https://example.com/p/1' })],
-  outside: [], checks: {}, unlabelled: 0, signals: { now: 8, before: 1, level: 2 },
+  outside: [], checks: {}, unlabelled: 0, signals: { now: 8, before: 1, level: 2 }, hours_set: false,
 };
 const registry = {
   ...legacyModules,
@@ -84,6 +84,12 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
     expect(replies).toHaveLength(13);
     expect(replies.filter((r) => r.situation.startsWith('crisis_'))).toHaveLength(3);
     expect(replies.some((r) => r.approved)).toBe(false);
+  });
+
+  it('leads to the working hours when the after-hours text has none to go by', async () => {
+    mockFetch(answers({ settings: { ...community.settings, away: { on: true, text: 'Kapalıyız' } } }));
+    renderAt('/replies?tab=answers');
+    expect(await screen.findByRole('link', { name: 'Çalışma saatini seç' })).toHaveAttribute('href', '/capabilities');
   });
 
   it('finishes a job left to the phone', async () => {

@@ -301,7 +301,8 @@ pub struct Contact {
     pub phone: String,
 }
 
-/// What a customer who writes outside the working hours is told by the automatic replies.
+/// What a customer who writes outside the working hours is told, with or without the automatic
+/// replies (`inbox::community::tick`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Away {
