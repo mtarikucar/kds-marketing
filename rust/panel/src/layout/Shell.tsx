@@ -13,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
+  Sparkles,
   Users,
   Wallet,
   Workflow,
@@ -58,6 +59,7 @@ import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo } from
 import { useFlowGraph } from '@/lib/flow';
 import { installModule, type WorkspaceModule } from '@/api/modules';
 import { guideOf, onTheWay, useGuide } from '@/lib/guide';
+import { useAddAgency } from '@/pages/guide/AgencySetup';
 import { fill, useGuideWords } from '@/pages/guide/words';
 import { moduleGroups } from '@/pages/flow/flowLayout';
 
@@ -112,6 +114,12 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       void client.invalidateQueries();
     },
   });
+  // The whole social media work in one choice, also for whoever started with another module.
+  const agency = useAddAgency(modules.data?.modules ?? [], () => {
+    navigate('/');
+    onNavigate?.();
+  });
+  const adding = add.isPending || agency.add.isPending;
   const location = useLocation();
   /** How far the person is on the module's first steps; nothing once they are over. */
   const wayOf = (id: string): NavItem['way'] => {
@@ -195,7 +203,12 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     </div>
     {!collapsed && addable.length > 0 && <div className="space-y-0.5">
       <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.available')}</p>
-      {addable.map(m => <button key={m.blueprint.id} type="button" disabled={add.isPending} onClick={() => add.mutate(m)}
+      {agency.offered && items.length > 0 && <button type="button" disabled={adding} onClick={() => agency.add.mutate()}
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm font-medium text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-8">
+        <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+        <span className="min-w-0 break-words">{copy.start.agency}</span>
+      </button>}
+      {addable.map(m => <button key={m.blueprint.id} type="button" disabled={adding} onClick={() => add.mutate(m)}
         title={m.blueprint.description}
         className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-8">
         <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />

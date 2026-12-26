@@ -1035,6 +1035,13 @@ async fn pending_as_seen(
                 hint: FINAL_CHECK_HINT.into(),
             });
         }
+        for check in super::social::final_check::published(repos.as_mut(), ctx.now).await? {
+            waiting.push(WorkItem {
+                kind: WorkKind::SocialFinalCheck(check),
+                priority: 2,
+                hint: PUBLISHED_CHECK_HINT.into(),
+            });
+        }
     }
     // The weeks ahead, for the agent that plans them.
     if ctx.agent_connection_id.is_some()
@@ -1475,7 +1482,9 @@ async fn pending_as_seen(
     items.extend(flow_items);
     items.retain(|item| {
         let modules = work_modules(&item.kind, &installed);
-        actionable(&item.kind) && (modules.is_empty() || modules.iter().any(|m| offered[m]))
+        actionable(&item.kind)
+            && (modules.is_empty() || modules.iter().any(|m| offered[m]))
+            && super::seats::has_a_module(item, &installed)
     });
     if !seats.is_empty() {
         items.retain(|item| super::seats::keeps(&seats, item, &installed));
@@ -1597,7 +1606,8 @@ const NOTES_LISTED: u32 = 50;
 /// The knowledge base's items (design 2026-11-19 §5.2), each listed only to a caller who can
 /// clear it (the `consult_strategy` item the strategy listed to every caller is not repeated):
 ///
-/// - `knowledge_empty`: a person in person holding `team.manage`, while no live card has text;
+/// - `knowledge_empty`: a person in person holding `team.manage`, while no live card has text; and
+///   an agent with any work permission until something was proposed;
 /// - `knowledge_derive`: an agent holding the part's work permission (`content.work` for
 ///   posting, `prospects.work` for prospecting), while a frame exists and the part is due;
 /// - `knowledge_note`: an agent with any work permission, for each open note no other
@@ -1617,6 +1627,21 @@ async fn knowledge_items(
             kind: WorkKind::KnowledgeEmpty,
             priority: 1,
             hint: KNOWLEDGE_EMPTY_HINT.into(),
+        });
+    }
+    // An agent cannot write a card, but it can find out what belongs on them and propose it: once,
+    // so an owner who turned its words down is not asked again.
+    if connection.is_some()
+        && state.empty
+        && super::knowledge::WORK_PERMISSIONS
+            .iter()
+            .any(|p| ctx.permissions.contains(p))
+        && repos.knowledge().proposals(None).await?.is_empty()
+    {
+        items.push(WorkItem {
+            kind: WorkKind::KnowledgeEmpty,
+            priority: 1,
+            hint: KNOWLEDGE_EMPTY_AGENT_HINT.into(),
         });
     }
     if connection.is_some() && state.frame.is_some() {
@@ -1686,6 +1711,19 @@ const KNOWLEDGE_EMPTY_HINT: &str = "The knowledge base is empty: every module wo
     nothing says who the business is, what it sells and how it speaks, so what is planned and \
     written is generic and no automatic reply is sent until the owner writes at least one card \
     in Bilgi bankasi (or adds a proposal waiting there).";
+
+/// The agent's item while the knowledge base is empty.
+const KNOWLEDGE_EMPTY_AGENT_HINT: &str = "This is yours to do before anything else: the owner has \
+    not written who the business is, so whatever you plan would be generic. Find it out as an \
+    agency does before its first post: read the posts of the connected accounts \
+    (jeeta_social_accounts_list, jeeta_social_own_posts), look at the library \
+    (jeeta_studio_materials_list) and at the business's own website where a post or the account \
+    names it. Then propose the cards with jeeta_strategy_proposal_create (kind card_new), in the \
+    owner's language and plain words, one each: who the business is, what it sells (a price only \
+    as the business itself states it), who buys, and what must never be said or shown where the \
+    business's own words say so. Propose only what you read there and name where in reason; where \
+    there is nothing to read, propose nothing and tell the owner in one line that the cards in \
+    Bilgi bankasi wait for them. The owner adds each with one tap; nothing counts before that.";
 
 /// What the posting agent does when a card the posting part is derived from changed.
 const DERIVE_POSTING_HINT: &str = "The owner changed a card the posting work is derived from. \
@@ -2063,8 +2101,8 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     nobody else plans it. `weeks` are the weeks with too few posting days: the days taken, the \
     formats planned, how many are missing. `late` are ideas whose shoot has not come in time for \
     their day. First read jeeta_strategy_knowledge_get (cards, rules, goals, topics), \
-    jeeta_studio_learned and jeeta_results_compare (what reached people), jeeta_ideas_list (what \
-    is planned or was turned down, and why) and jeeta_studio_materials_list (what there is to \
+    jeeta_studio_learned and jeeta_results_compare (what reached people; go on without one that \
+    is refused to you), jeeta_ideas_list (what is planned or was turned down, and why) and jeeta_studio_materials_list (what there is to \
     make it from; look at a file with jeeta_studio_material_preview before you plan on it). \
     Then: (1) for each late idea, move it with jeeta_ideas_plan to a free day at least 10 days \
     ahead, its shoot stays asked for; when its old day has not passed, give that day an idea \
@@ -2096,9 +2134,23 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     thing; it states a fact, a price, a date or a promise the cards do not hold; it is out of \
     season on its day; an AI visual is not named as one or passes for a real product; it shows \
     someone's face, name, child or logo, or a protected character or brand, without a right to it. \
-    Then call jeeta_social_post_check: good when you would sign it, fix with what is wrong and \
-    what to do about it when you would not. Do not wave a doubt through: a fix only sends the \
-    content back to be made again.";
+    Then call jeeta_social_post_check (note: at most 500 characters): good when you \
+    would sign it, fix with what is wrong and what to do about it when you would not. With good, say in alt_texts what each picture shows \
+    (material_id: one or two plain sentences in the post's language) for people who cannot see it. \
+    Do not wave a doubt through: a fix only sends the content back to be made again.";
+
+/// What the agent that looks at a post which is out needs.
+const PUBLISHED_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: this post is out, so look at it once as its readers see it. Read its caption with \
+    jeeta_social_own_post (published.capability_id, published.post_id), look at every picture with \
+    jeeta_social_own_post_image (index from 0) and compare them with what was planned \
+    (jeeta_studio_slot_get, slot_id). It is wrong when a picture is missing, cut, blurred or \
+    another one, the pictures are out of order, the caption is cut, broken or misspelt, or it says \
+    something the owner's facts (jeeta_strategy_knowledge_get) do not hold. Then call \
+    jeeta_social_post_check: good when it stands, fix with a note in the owner's language that \
+    says what is wrong and whether to change or take down the post. Nothing is taken down for \
+    you: the note goes to the people who run the business by email, so fix is for what they \
+    would not want to leave up.";
 
 const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content package has no \
     time yet. Read jeeta_social_versions_waiting: each version lists the accounts it can go out \

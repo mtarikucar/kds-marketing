@@ -10,7 +10,7 @@ import { Button } from '@/components/ui';
 import { modulePath, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { Choice } from './parts';
-import { AGENCY, AgencySetup, useAgencySteps } from './AgencySetup';
+import { AgencySetup, useAddAgency, useAgencySteps } from './AgencySetup';
 import { useGuideWords, type GuideWords } from './words';
 
 type Job = Exclude<keyof GuideWords['start'], 'title' | 'agency' | 'other' | 'back' | 'map'>;
@@ -55,15 +55,7 @@ function StartScreen({ modules, onMap }: { modules: WorkspaceModule[]; onMap: ()
       await client.invalidateQueries();
     },
   });
-  const agency = AGENCY.flatMap((id) => modules.find((m) => m.blueprint.id === id) ?? []);
-  const addAgency = useMutation({
-    mutationFn: async () => {
-      let out;
-      for (const m of agency) out = await installModule(m.blueprint.id);
-      return out;
-    },
-    onSettled: () => client.invalidateQueries(),
-  });
+  const { add: addAgency, offered: agency } = useAddAgency(modules);
   const busy = add.isPending || addAgency.isPending;
   const jobs = JOBS.flatMap(([id, icon]) => {
     const module = modules.find((m) => m.blueprint.id === id);
@@ -78,7 +70,7 @@ function StartScreen({ modules, onMap }: { modules: WorkspaceModule[]; onMap: ()
         <Button variant="ghost" size="sm" onClick={onMap}><Workflow aria-hidden="true" className="h-4 w-4" />{copy.map}</Button>
       </div>
       <div aria-busy={busy} aria-label={busy ? t('common.loading') : undefined} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {!others && agency.length === AGENCY.length && <Choice icon={Sparkles} title={copy.agency} disabled={busy} onClick={() => addAgency.mutate()} />}
+        {!others && agency && <Choice icon={Sparkles} title={copy.agency} disabled={busy} onClick={() => addAgency.mutate()} />}
         {others
           ? rest.map((m) => <Choice key={m.blueprint.id} icon={Layers} title={m.blueprint.name} sub={m.blueprint.description} disabled={busy} onClick={() => add.mutate(m)} />)
           : jobs.map((j) => <Choice key={j.module.blueprint.id} icon={j.icon} title={j.title} disabled={busy} onClick={() => add.mutate(j.module)} />)}

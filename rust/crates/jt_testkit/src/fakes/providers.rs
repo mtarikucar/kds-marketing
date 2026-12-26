@@ -605,6 +605,8 @@ pub struct ScriptedConnector {
     /// (see [`ScriptedConnector::own_posts_calls`]).
     own_posts: Script<Result<Option<OwnPostsPage>, ConnectorError>>,
     own_posts_calls: Mutex<Vec<OwnPostsQuery>>,
+    /// What [`Publisher::passing_failure_posted_nothing`] answers; `true` until set.
+    passing_posted_nothing: Mutex<bool>,
     /// An own post's image answers from here, `Ok(None)` when nothing is queued; the posts and
     /// items asked for (with the largest size allowed) are kept apart from
     /// [`ScriptedConnector::calls`] (see [`ScriptedConnector::own_post_image_calls`]).
@@ -791,6 +793,7 @@ impl ScriptedConnector {
             recent_posts_calls: Mutex::default(),
             own_posts: Script::default(),
             own_posts_calls: Mutex::default(),
+            passing_posted_nothing: Mutex::new(true),
             own_post_image: Script::default(),
             own_post_image_calls: Mutex::default(),
             own_post: Script::default(),
@@ -1003,6 +1006,10 @@ impl ScriptedConnector {
         lock(&self.recent_posts_calls).clone()
     }
 
+    /// Sets what [`Publisher::passing_failure_posted_nothing`] answers.
+    pub fn set_passing_failure_posted_nothing(&self, promises: bool) {
+        *self.passing_posted_nothing.lock().unwrap() = promises;
+    }
     /// Queues what the next [`InsightsReader::own_posts`] answers.
     pub fn push_own_posts(&self, result: Result<Option<OwnPostsPage>, ConnectorError>) {
         self.own_posts.push(result);
@@ -1397,6 +1404,10 @@ impl MailboxPoller for ScriptedConnector {
 
 #[async_trait]
 impl Publisher for ScriptedConnector {
+    fn passing_failure_posted_nothing(&self) -> bool {
+        *self.passing_posted_nothing.lock().unwrap()
+    }
+
     async fn publish(
         &self,
         cred: &Credential,

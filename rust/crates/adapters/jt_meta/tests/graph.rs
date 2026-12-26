@@ -672,6 +672,7 @@ async fn no_appsecret_proof_on_instagram_graph() {
             &cred,
             &p,
             &PublishRequest {
+                alt_texts: Vec::new(),
                 ai_generated: false,
                 text: "Merhaba".into(),
                 media_urls: vec![Url::parse("https://cdn.test/a.jpg").unwrap()],
@@ -1572,6 +1573,7 @@ async fn on_connected_overrides_nothing_without_a_verify_token() {
 
 fn post(text: &str, media: &[&str], link: Option<&str>) -> PublishRequest {
     PublishRequest {
+        alt_texts: Vec::new(),
         ai_generated: false,
         text: text.into(),
         media_urls: media.iter().map(|m| Url::parse(m).unwrap()).collect(),
@@ -1747,6 +1749,70 @@ const SIGNED_B: &str =
 fn typed(mut request: PublishRequest, mimes: &[&str]) -> PublishRequest {
     request.media_mimes = mimes.iter().map(|m| (*m).to_owned()).collect();
     request
+}
+
+/// What a picture shows goes with it, on each item of a carousel; the AI label goes on the post.
+#[tokio::test]
+async fn alt_texts_and_the_ai_label_go_where_the_platform_takes_them() {
+    let r = rig().await;
+    let m = &r.mock;
+    let mut request = post(
+        "x",
+        &["https://cdn.test/a.jpg", "https://cdn.test/b.jpg"],
+        None,
+    );
+    request.alt_texts = vec!["Bir figür".into(), String::new()];
+    request.ai_generated = true;
+    for id in ["1", "2", "3"] {
+        m.on(
+            "POST",
+            "/fb/v19.0/17841400000000001/media",
+            ok(json!({ "id": id })),
+        );
+        m.on(
+            "GET",
+            &format!("/fb/v19.0/{id}"),
+            ok(json!({ "status_code": "FINISHED" })),
+        );
+    }
+    m.on(
+        "POST",
+        "/fb/v19.0/17841400000000001/media_publish",
+        ok(json!({ "id": "900" })),
+    );
+    m.on("GET", "/fb/v19.0/900", ok(json!({ "id": "900" })));
+    r.meta
+        .publish(&page_cred(), &public("instagram", Some(IG)), &request)
+        .await
+        .unwrap();
+    let bodies: Vec<Value> = m
+        .recorded()
+        .iter()
+        .filter(|q| q.method == "POST" && q.path.ends_with("/media"))
+        .map(|q| q.json())
+        .collect();
+    assert_eq!(bodies[0]["alt_text"], "Bir figür");
+    assert!(bodies[1].get("alt_text").is_none());
+    assert!(bodies[0].get("is_ai_generated").is_none());
+    assert_eq!(bodies[2]["is_ai_generated"], true);
+    assert!(bodies[2].get("alt_text").is_none());
+
+    m.clear();
+    let mut one = post("x", &["https://cdn.test/a.jpg"], None);
+    one.alt_texts = vec!["Bir figür".into()];
+    m.on(
+        "POST",
+        "/fb/v19.0/1234567890/photos",
+        ok(json!({ "id": "5" })),
+    );
+    r.meta
+        .publish(&page_cred(), &public("facebook_page", Some(PAGE)), &one)
+        .await
+        .unwrap();
+    assert_eq!(
+        m.request("POST", "/fb/v19.0/1234567890/photos").json()["alt_text_custom"],
+        "Bir figür"
+    );
 }
 
 /// A video is told from its type, not its URL: Studio's signed URLs have no file ending.

@@ -2650,6 +2650,7 @@
     "mediaImage": "Görsel {{n}}: {{name}}",
     "uploadedFile": "Yüklenmiş dosya",
     "processing": "Sağlayıcı paylaşımı işliyor; görünmesi birkaç dakika sürebilir.",
+    "retrying": "Platform o an yanıt vermedi; birkaç dakika içinde yeniden deneniyor.",
     "postLink": "Yayınlanan paylaşımı gör",
     "tiktok": {
       "screen": "TikTok'ta paylaş",

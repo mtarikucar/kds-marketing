@@ -6,19 +6,25 @@ mod support;
 use jt_app::{
     ctx::Ctx,
     error::ErrorCode,
-    ports::{UnitOfWork, connectors::PublishReceipt, files::StoredFile, production_projects::*},
+    ports::{
+        UnitOfWork,
+        connectors::{AccountMailbox, PublishReceipt, SendReceipt},
+        files::StoredFile,
+        production_projects::*,
+    },
     usecases::{
         content, social,
         studio::{projects, publish},
         work::{self, WorkKind},
     },
 };
-use jt_connector::Provider;
+use jt_connector::{MailTls, Provider};
 use jt_ledger::Actor;
 use jt_studio::*;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
 use jt_testkit::fakes::{
-    FIXED_NOW, FixedClock, ScriptedConnector, ScriptedRegistry, files::MemoryFiles,
+    ConnectorCall, FIXED_NOW, FakeAppConfig, FixedClock, ScriptedConnector, ScriptedRegistry,
+    files::MemoryFiles,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -1871,4 +1877,132 @@ async fn a_hashtag_already_in_the_text_is_not_written_again() {
         .find(|(id, _)| *id == slot.id)
         .unwrap();
     assert_eq!(piece.text, "Yeni sezon başlıyor #Seramik\n\n#atölye");
+}
+
+/// With its good word the agent leaves what the picture shows, and it goes out with the post.
+#[tokio::test]
+async fn what_a_picture_shows_goes_out_with_the_post() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, true).await;
+    let other = material(&w, true).await;
+    let p = finished(&w, "alt", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let a = agent(&w);
+    let slot = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "t")))
+        .await
+        .unwrap()
+        .publication
+        .slot;
+    let at = Ctx {
+        now: FIXED_NOW + time::Duration::hours(1),
+        ..a.clone()
+    };
+    let good = |id: MaterialId| {
+        input::<social::final_check::PostCheckInput>(json!({"slot_id":slot.id,
+            "expected_revision":slot.revision,"verdict":"good","note":"baktım",
+            "alt_texts":{id.to_string():"Boyanmış bir figür, ahşap masada"}}))
+    };
+    let e = social::post_check(&w.d, &at, good(other.id))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["field"], "alt_texts");
+    social::post_check(&w.d, &at, good(m.id)).await.unwrap();
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Ok(sent()));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+    let request = x
+        .calls()
+        .into_iter()
+        .find_map(|c| match c {
+            ConnectorCall::Publish { request, .. } => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(request.alt_texts, ["Boyanmış bir figür, ahşap masada"]);
+}
+
+/// A post that is out is looked at once, as it stands; what is wrong goes to the people who run
+/// the workspace, and nothing is taken down.
+#[tokio::test]
+async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "out", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let a = agent(&w);
+    let slot = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "t")))
+        .await
+        .unwrap()
+        .publication
+        .slot;
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Ok(sent()));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+    let later = WHEN + time::Duration::hours(1);
+    // An account whose posts no agent can see offers none.
+    assert!(checks(&w, &a, later).await.is_empty());
+    w.uow.edit(|s| {
+        for c in &mut s.capabilities {
+            if c.capability.id == slot.capability_id {
+                c.capability.kind_key = "instagram".into();
+            }
+        }
+    });
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    w.d.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail.clone()));
+    w.d.apps = Arc::new(FakeAppConfig {
+        account_mailbox: Some(AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }),
+        ..FakeAppConfig::default()
+    });
+    seat_owner(&w);
+    let due = checks(&w, &a, later).await;
+    assert_eq!(due.len(), 1);
+    assert!(due[0].2.contains("this post is out"));
+    let at = Ctx {
+        now: later,
+        ..a.clone()
+    };
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-1".into(),
+        cost_minor: None,
+    }));
+    let out = social::post_check(&w.d, &at, verdict(slot.id, due[0].1, "fix"))
+        .await
+        .unwrap();
+    assert!(out.told && out.project_id.is_none());
+    let mails: Vec<_> = mail
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            ConnectorCall::SendMail { message, .. } => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(mails.len(), 1);
+    assert!(
+        mails[0].text.contains("yüzü kapatıyor"),
+        "{}",
+        mails[0].text
+    );
+    assert!(checks(&w, &a, later).await.is_empty());
+    let s = w.uow.snapshot();
+    let kept = s.studio.slots.iter().find(|x| x.id == slot.id).unwrap();
+    assert_eq!(kept.state, SlotState::Published);
+    // Two days on nobody is asked any more.
+    w.uow.edit(|s| {
+        s.ledger
+            .retain(|r| !r.entry.action.as_str().contains("published_check"))
+    });
+    assert_eq!(checks(&w, &a, later).await.len(), 1);
+    assert!(
+        checks(&w, &a, WHEN + time::Duration::days(2))
+            .await
+            .is_empty()
+    );
 }

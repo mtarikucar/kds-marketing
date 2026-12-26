@@ -633,7 +633,14 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         | WorkKind::UnprocessedMessages { .. }
         | WorkKind::OwnerlessJourneys { .. }
         | WorkKind::AssignmentStalled { .. } => vec!["inbox"],
-        WorkKind::KnowledgeEmpty | WorkKind::KnowledgeProposal { .. } => vec![modules::STRATEGY],
+        // Whoever plans or writes for the business asks first who it is.
+        WorkKind::KnowledgeEmpty => vec![
+            modules::STRATEGY,
+            modules::IDEAS,
+            modules::CONTENT,
+            modules::SOCIAL,
+        ],
+        WorkKind::KnowledgeProposal { .. } => vec![modules::STRATEGY],
         WorkKind::KnowledgeDerive { part, .. } => match part {
             DerivePart::Posting => vec![modules::STRATEGY, modules::CONTENT, modules::IDEAS],
             DerivePart::Prospecting => vec![modules::STRATEGY, "prospects"],
@@ -677,6 +684,14 @@ pub fn keeps(seats: &[String], item: &WorkItem, installed: &[String]) -> bool {
     item_modules(&item.kind, installed)
         .iter()
         .any(|m| seats.iter().any(|s| s == m))
+}
+
+/// Whether a module whose work `item` is stands in the workspace: the work of a module nobody
+/// added is no work. An item of no module of its own is everybody's, and what a customer or
+/// another system sent is never hidden.
+pub fn has_a_module(item: &WorkItem, installed: &[String]) -> bool {
+    let of = item_modules(&item.kind, installed);
+    of.is_empty() || of.contains(&"inbox") || of.iter().any(|m| installed.iter().any(|i| i == m))
 }
 
 /// One module the agent sits on, as `agent.seat` answers it.

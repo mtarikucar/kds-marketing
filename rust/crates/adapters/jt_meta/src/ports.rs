@@ -117,6 +117,10 @@ impl OAuthProvider for MetaConnector {
 
 #[async_trait]
 impl Publisher for MetaConnector {
+    fn passing_failure_posted_nothing(&self) -> bool {
+        true
+    }
+
     async fn publish(
         &self,
         cred: &Credential,

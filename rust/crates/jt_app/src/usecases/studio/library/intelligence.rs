@@ -120,6 +120,10 @@ pub struct MaterialAnalysisCompleteOut {
     pub olay: Option<Olay>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filed: Option<Filed>,
+    /// The fields a person had set, which kept theirs: what the analysis sent for them was not
+    /// taken.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
 }
 
 /// How a filing placed the material.
@@ -358,7 +362,7 @@ pub(crate) fn intelligence_of(
         .unwrap_or_else(|| legacy_record(material, now).intelligence)
 }
 
-pub(super) async fn record(
+pub(crate) async fn record(
     r: &mut dyn TenantRepos,
     material: &Material,
     now: OffsetDateTime,
@@ -782,6 +786,27 @@ pub async fn material_analysis_complete(
     let mut row = record(r.as_mut(), &material, ctx.now).await?;
     owns(&row, ctx, &i.claim_token, i.expected_revision)?;
     let locked = row.intelligence.manual_fields.clone();
+    let kept = [
+        (
+            "title",
+            title.as_ref().is_some_and(|t| *t != material.title),
+        ),
+        ("labels", labels != material.tags.labels),
+        (
+            "quality",
+            i.quality.is_some() && i.quality != material.tags.quality,
+        ),
+        (
+            "captured_at",
+            i.captured_at.is_some() && i.captured_at != material.captured_at,
+        ),
+        ("description", description != row.intelligence.description),
+        ("group_name", group_name != row.intelligence.group_name),
+    ]
+    .into_iter()
+    .filter(|(field, differs)| *differs && locked.contains(*field))
+    .map(|(field, _)| field.to_owned())
+    .collect();
     if !locked.contains("title")
         && let Some(title) = title
     {
@@ -913,6 +938,7 @@ pub async fn material_analysis_complete(
         intelligence: row.intelligence,
         filed: filed.as_ref().map(|(_, how)| *how),
         olay: filed.and_then(|(o, _)| o),
+        kept,
     })
 }
 

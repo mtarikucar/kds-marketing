@@ -126,6 +126,22 @@ describe('an empty workspace’s home', () => {
     expect(screen.getByRole('link', { name: 'Claude hesabını çalıştır' })).toHaveAttribute('href', '/agents');
   });
 
+  it('offers the whole social media work in the menu to whoever started with another module', async () => {
+    const parts = ['materials', 'ideas', 'content', 'social', 'results'];
+    const some: ModulesOut = { ...coreModules, modules: [
+      ...coreModules.modules.filter((m) => !parts.includes(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })),
+      { ...inbox, installed: true, blueprint: { ...inbox.blueprint, id: 'prospects', name: 'Aday havuzu' } },
+      ...parts.map((id) => ({ ...inbox, installed: id === 'materials', blueprint: { ...inbox.blueprint, id, name: id } })),
+    ] };
+    const calls = mockFetch(at({ modules: [] }, {
+      'GET /api/workspace/modules': some,
+      ...Object.fromEntries(parts.map((id) => [`PUT /api/workspace/modules/${id}`, some])),
+    }));
+    renderAt('/');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sosyal medyamı yürüt' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path.split('/').at(-1))).toEqual(parts.slice(1)));
+  });
+
   it('is the map for whoever may not add one', async () => {
     const worker = { ...activeMe, memberships: activeMe.memberships.map((m) => ({ ...m, permissions: m.permissions.filter((p) => p !== 'capabilities.manage') })) };
     const calls = mockFetch(at({ modules: [] }, { 'GET /api/auth/me': worker, 'GET /api/workspace/modules': empty }));

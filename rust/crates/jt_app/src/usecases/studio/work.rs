@@ -192,6 +192,16 @@ pub(crate) async fn pending_in(
             .ok_or_else(|| AppError::not_found("capability"))?;
         let drafts = super::tiktok::drafts_granted(&cap);
         for a in &attempts {
+            // It failed in passing and is sent again by itself: nothing for anyone to do.
+            if a.retry_at().is_some() {
+                out.blockers.push(Blocker {
+                    details: None,
+                    target,
+                    reason: "publish_retrying".into(),
+                    next_action: None,
+                });
+                continue;
+            }
             let category = match a.outcome() {
                 Some(
                     jt_studio::PublishOutcome::Failed(e)

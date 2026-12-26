@@ -153,6 +153,15 @@ fn keys<T: jt_studio::TagKey>() -> Vec<&'static str> {
 fn tag_set<T: jt_studio::TagKey>() -> Value {
     json!({"type":"array","uniqueItems":true,"items":{"type":"string","enum":keys::<T>()}})
 }
+/// [`tag_set`] of a fixed list that speaks of one trade (figures and dioramas made to order).
+fn trade_set<T: jt_studio::TagKey>() -> Value {
+    let mut set = tag_set::<T>();
+    set["description"] = json!(
+        "Only for a workshop that makes figures to order; every other business leaves it out and \
+         says what a file shows in labels, in its own words."
+    );
+    set
+}
 fn quality() -> Value {
     let mut values: Vec<Value> = keys::<jt_studio::Quality>()
         .into_iter()
@@ -295,9 +304,9 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 ]},
                 "title":{"type":"string","maxLength":jt_studio::MAX_MATERIAL_TITLE_CHARS},
                 "labels":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":64}},
-                "product_groups":tag_set::<jt_studio::ProductGroup>(),
-                "doors":tag_set::<jt_studio::Door>(),
-                "content_types":tag_set::<jt_studio::ContentType>(),
+                "product_groups":trade_set::<jt_studio::ProductGroup>(),
+                "doors":trade_set::<jt_studio::Door>(),
+                "content_types":trade_set::<jt_studio::ContentType>(),
                 "quality":quality(),
                 "depicts":{"type":["array","null"],"uniqueItems":true,"items":{"type":"string","enum":keys::<jt_studio::Depicts>()}},
                 "people":people(),
@@ -310,9 +319,9 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "title":{"type":"string","maxLength":jt_studio::MAX_MATERIAL_TITLE_CHARS},
                 "labels":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":64}},
                 "captured_at":{"type":["string","null"],"format":"date-time"},
-                "product_groups":tag_set::<jt_studio::ProductGroup>(),
-                "doors":tag_set::<jt_studio::Door>(),
-                "content_types":tag_set::<jt_studio::ContentType>(),
+                "product_groups":trade_set::<jt_studio::ProductGroup>(),
+                "doors":trade_set::<jt_studio::Door>(),
+                "content_types":trade_set::<jt_studio::ContentType>(),
                 "quality":quality(),"depicts":tag_set::<jt_studio::Depicts>(),"people":people()}),
             &["material_id", "expected_revision"],
         ),

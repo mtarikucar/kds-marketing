@@ -123,10 +123,10 @@ pub struct PublicationFact {
     #[serde(with = "jt_studio::time_compat::option")]
     pub published_at: Option<OffsetDateTime>,
     pub url: Option<String>,
-    /// It did not go out and will not: its one attempt failed or was refused (a planned post is
-    /// attempted once, never retried), or it passed its grace unsent (`missed_grace`). A post
-    /// that was taken back on purpose (a person's cancellation, a redo, a strategy change, a
-    /// replanning) is not failed, whatever its attempt did.
+    /// It did not go out and will not: it failed for good or was refused (one that failed in
+    /// passing and is tried again is not failed yet), or it passed its grace unsent
+    /// (`missed_grace`). A post that was taken back on purpose (a person's cancellation, a redo,
+    /// a strategy change, a replanning) is not failed, whatever its attempt did.
     pub failed: bool,
     /// Why it was retired unsent, when it was and its post recorded why: `cancelled`,
     /// `missed_grace`, `replanned`, `hypothesis_retired`, `strategy_archived`, `week_ended`
@@ -606,14 +606,16 @@ impl PostReads {
                 .get(&slot.id)
                 .copied()
                 .filter(|_| slot.state == SlotState::Retired);
-            // A planned post has one attempt (`studio_publish_attempts` is unique by slot) and
-            // is never sent again once it failed or was refused: such a post failed for good.
+            // A planned post has one attempt (`studio_publish_attempts` is unique by slot), sent
+            // again only after a passing failure: any other that failed or was refused did so
+            // for good.
             let unsent = !attempts.is_empty()
                 && attempts.iter().all(|a| {
-                    matches!(
-                        a.outcome(),
-                        Some(PublishOutcome::Failed(_) | PublishOutcome::Refused(_))
-                    )
+                    a.retry_at().is_none()
+                        && matches!(
+                            a.outcome(),
+                            Some(PublishOutcome::Failed(_) | PublishOutcome::Refused(_))
+                        )
                 });
             let failed = publication.is_none()
                 && match retirement {

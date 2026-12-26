@@ -22,7 +22,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.install",
-            description: "Install an existing or bounded custom declarative blueprint. A custom blueprint may declare consumes and produces (record kinds: knowledge, trend, idea, olay, material, content_package, post, result, engagement, lead, person, sale, design, learning, brief): the module graph then connects it to every installed module that produces what it consumes or consumes what it produces (jeeta_flow_graph). Does not execute code or grant permissions. [risk: WRITE]",
+            description: "Install an existing or bounded custom declarative blueprint. A custom blueprint may declare consumes and produces (record kinds: knowledge, trend, idea, olay, material, content_package, post, result, engagement, lead, person, sale, design, learning, brief): the module graph then connects it to every installed module that produces what it consumes or consumes what it produces (jeeta_flow_graph). Returns the module as it stands and its availability; every module: jeeta_modules_list. Does not execute code or grant permissions. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<InstallArgs>,
             run: install,
@@ -228,17 +228,21 @@ fn read_guide<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn install<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let a: InstallArgs = args(v)?;
-        to_json(
-            &modules::install(
-                d,
-                c,
-                &a.module_id,
-                modules::InstallInput {
-                    blueprint: a.blueprint.map(Into::into),
-                },
-            )
-            .await?,
+        let mut out = modules::install(
+            d,
+            c,
+            &a.module_id,
+            modules::InstallInput {
+                blueprint: a.blueprint.map(Into::into),
+            },
         )
+        .await?;
+        // The module just added; the whole registry is `modules.list`'s.
+        out.modules.retain(|m| m.blueprint.id == a.module_id);
+        to_json(&serde_json::json!({
+            "module": out.modules.pop(),
+            "availability": out.availability.remove(&a.module_id),
+        }))
     })
 }
 fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

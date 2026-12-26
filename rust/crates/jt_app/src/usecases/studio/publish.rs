@@ -1,10 +1,14 @@
-//! System-only publication. Sending is durable before I/O; no outcome is ever rescheduled.
+//! System-only publication. Sending is durable before I/O. A post is sent again only after a
+//! passing failure that posted nothing (`PublishAttempt::retry_at`); one whose outcome is unknown
+//! is first looked for on its account (`settle_unknown`).
 use super::chain::{self, ExecutionInput, authorize_execution_at};
 use crate::{
     error::AppError,
     ports::{
         TenantRepos,
-        connectors::{PublishReceipt, PublishRequest, PublishResolution, Publisher, Scheduled},
+        connectors::{
+            OwnPostsQuery, PublishReceipt, PublishRequest, PublishResolution, Publisher, Scheduled,
+        },
         studio::{ApprovalTarget, PublishOutcome, SlotId, SlotQuery},
     },
     usecases::{
@@ -101,12 +105,13 @@ async fn request(
     p.validate_persisted()
         .map_err(|_| AppError::validation("invalid piece", json!({"reason":"invalid_piece"})))?;
     let (text, media, link, privacy) = content(p, c);
-    let ai_generated = ai_made(d, ws, media).await?;
+    let (ai_generated, alt_texts) = told_of(d, ws, media).await?;
     let (media_urls, media_mimes, media) =
         super::files::resolve_typed_media(d, ws, media, &c.kind_key).await?;
     let out = match tiktok {
         // A draft names no privacy: it is chosen in TikTok.
         Some(post) => PublishRequest {
+            alt_texts: alt_texts.clone(),
             ai_generated,
             text: post.title.clone(),
             link: None,
@@ -118,6 +123,7 @@ async fn request(
             media_mimes: media_mimes.clone(),
         },
         None => PublishRequest {
+            alt_texts,
             ai_generated,
             text: text.to_owned(),
             link: link.cloned(),
@@ -131,29 +137,41 @@ async fn request(
     };
     Ok(out)
 }
-/// Whether a file of `media` is a material made by AI (`Origin::AiGenerated`, a composition with
-/// an AI source included): the post then carries the AI-generated label where the provider
-/// takes one.
-async fn ai_made(d: &Deps, ws: WorkspaceId, media: &[MediaAsset]) -> Result<bool, AppError> {
-    let files: Vec<_> = media
-        .iter()
-        .filter_map(|m| match m {
-            MediaAsset::File { id } => Some(*id),
-            _ => None,
-        })
-        .collect();
-    if files.is_empty() {
-        return Ok(false);
+/// What the library knows of `media` that goes out with the post: whether a file is a material
+/// made by AI (`Origin::AiGenerated`, a composition with an AI source included), for the
+/// AI-generated label where the provider takes one, and what each file shows in words
+/// (`PublishRequest::alt_texts`).
+async fn told_of(
+    d: &Deps,
+    ws: WorkspaceId,
+    media: &[MediaAsset],
+) -> Result<(bool, Vec<String>), AppError> {
+    if !media.iter().any(|m| matches!(m, MediaAsset::File { .. })) {
+        return Ok((false, Vec::new()));
     }
     let mut r = d.uow.tenant(ws).await?;
-    for id in files {
-        if let Some(m) = r.studio_materials().material_by_file(id).await?
-            && m.is_ai()
-        {
-            return Ok(true);
+    let mut ai = false;
+    let mut words = Vec::with_capacity(media.len());
+    for m in media {
+        let material = match m {
+            MediaAsset::File { id } => r.studio_materials().material_by_file(*id).await?,
+            _ => None,
+        };
+        let mut said = None;
+        if let Some(material) = material {
+            ai |= material.is_ai();
+            said = r
+                .studio_materials()
+                .get_intelligence(material.id)
+                .await?
+                .and_then(|row| row.intelligence.alt_text);
         }
+        words.push(said.unwrap_or_default());
     }
-    Ok(false)
+    if words.iter().all(String::is_empty) {
+        words.clear();
+    }
+    Ok((ai, words))
 }
 /// The posting screen's choice approved for `s`'s revision, for a TikTok slot; `None` otherwise.
 async fn screen_choice(
@@ -187,6 +205,13 @@ async fn record_daily_cap(
     r.ledger().append(entry).await?;
     Ok(())
 }
+/// Whether `slot` is to be sent now: never attempted, or its attempt failed in passing and the
+/// wait before the next send is over.
+fn sendable(slot: &jt_studio::Slot, attempts: &[PublishAttempt], now: OffsetDateTime) -> bool {
+    attempts
+        .iter()
+        .all(|a| a.slot_revision() == slot.revision && a.retry_at().is_some_and(|at| at <= now))
+}
 /// Each iteration releases discovery locks for media preparation, then checks the current
 /// frame under the claim fence. A racing worker can win the claim; it cannot duplicate I/O.
 pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
@@ -209,7 +234,7 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
                 let mut r = d.uow.tenant(ws).await?;
                 if skipped.contains(&s.id)
                     || s.state != SlotState::Ready
-                    || !r.studio().slot_evidence(s.id).await?.0.is_empty()
+                    || !sendable(&s, &r.studio().slot_evidence(s.id).await?.0, d.clock.now())
                 {
                     continue;
                 }
@@ -361,7 +386,10 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
                 &c,
                 Some(slot.chain.clone()),
                 Some(1),
-                format!("publish:{}:{}", slot.id, slot.revision),
+                match a.retries() {
+                    0 => format!("publish:{}:{}", slot.id, slot.revision),
+                    n => format!("publish:{}:{}:retry{n}", slot.id, slot.revision),
+                },
                 d.clock.now(),
             )
             .await
@@ -379,7 +407,16 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         };
         let result = publisher
             .publish(&cred, &public, &req.expect("prepared request"))
-            .await;
+            .await
+            .map_err(|e| match e {
+                // The provider answered an error of its own: it may have taken the post before.
+                ConnectorError::Transient { ref reason, .. }
+                    if reason.contains("HTTP ") && !publisher.passing_failure_posted_nothing() =>
+                {
+                    ConnectorError::unknown(reason.clone())
+                }
+                e => e,
+            });
         if let Some(spend) = spend {
             let mut r = d.uow.tenant(ws).await?;
             r.strategy().lock_execution_frame().await?;
@@ -619,9 +656,97 @@ pub async fn recover_publications(d: &Deps, ws: WorkspaceId) -> Result<u32, AppE
             && recover_observed(d, ws, &a, receipt).await?
         {
             count += 1;
+        } else if matches!(a.outcome(), Some(jt_studio::PublishOutcome::Unknown(_)))
+            && settle_unknown(d, ws, &a).await?
+        {
+            count += 1;
         }
     }
     Ok(count)
+}
+
+/// How long after its send a post of unknown outcome is first looked for on its account, and how
+/// long it is looked for: a platform shows a post within minutes, or did not take it.
+const LOOK_AFTER: Duration = Duration::minutes(5);
+const LOOK_UNTIL: Duration = Duration::hours(2);
+/// How far a platform's clock may run behind Jeeta's when it names a post's time.
+const CLOCK_SLACK: Duration = Duration::minutes(2);
+/// How many of the account's latest posts are read.
+const LOOK_AT: u32 = 25;
+
+/// A send whose outcome was lost is looked for among the account's own latest posts, on a
+/// platform that lists them: exactly one post since the send with the text sent is that post (the
+/// attempt succeeds with it); no post at all since the send says it was not taken, so the attempt
+/// failed in passing and is sent again. Anything between (another post there, a story, which no
+/// list shows, a platform that lists nothing) stays unknown, for a person. `true` once settled.
+async fn settle_unknown(d: &Deps, ws: WorkspaceId, a: &PublishAttempt) -> Result<bool, AppError> {
+    let now = d.clock.now();
+    let age = now - a.claimed_at();
+    if a.held_until().is_some() || age < LOOK_AFTER || age > LOOK_UNTIL {
+        return Ok(false);
+    }
+    let (c, cred, sent) = {
+        let mut r = d.uow.tenant(ws).await?;
+        let format = r.studio_posts().get_post(a.slot_id()).await?;
+        if format.is_some_and(|p| p.format == jt_studio::PostFormat::Story) {
+            return Ok(false);
+        }
+        let Ok(c) = chain::authorize_publication_recovery(r.as_mut(), a, now).await else {
+            return Ok(false);
+        };
+        if jt_studio::requires_posting_screen(&c.kind_key) {
+            return Ok(false);
+        }
+        let cred = credential(d, r.as_mut(), &c).await?;
+        let sent = words(content(a.piece(), &c).0);
+        (c, cred, sent)
+    };
+    let Some((provider, reader)) = provider_for_kind(&c.kind_key)
+        .and_then(|p| d.connectors.insights(p).map(|reader| (p, reader)))
+    else {
+        return Ok(false);
+    };
+    let query = OwnPostsQuery {
+        limit: LOOK_AT,
+        cursor: None,
+        insights: false,
+    };
+    let Ok(Some(page)) = reader.own_posts(&cred, &adapter_public(&c), &query).await else {
+        return Ok(false);
+    };
+    // A post without a time may be the one: nothing is concluded beside it.
+    let since: Vec<_> = page
+        .posts
+        .iter()
+        .filter(|p| {
+            p.published_at
+                .is_none_or(|at| at >= a.claimed_at() - CLOCK_SLACK)
+        })
+        .collect();
+    if since.is_empty() {
+        let e = ConnectorError::transient("the post is not on the account: it was not taken");
+        fail(d, ws, a, provider, &e).await?;
+        return Ok(true);
+    }
+    let mut own = since.iter().filter(|p| {
+        !sent.is_empty()
+            && p.caption
+                .as_deref()
+                .is_some_and(|text| words(text).starts_with(&sent))
+    });
+    let (Some(post), None) = (own.next(), own.next()) else {
+        return Ok(false);
+    };
+    let receipt = PublishReceipt {
+        external_id: post.id.clone(),
+        url: post.permalink.clone(),
+    };
+    finish(d, ws, a, PublishOutcome::Succeeded(receipt)).await?;
+    Ok(true)
+}
+/// `text`'s words, one space between them: a platform changes a caption's white space.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A hand-over that never learnt whether the platform took the post (`Unknown`, its time kept)

@@ -649,13 +649,14 @@ async fn the_owner_is_asked_for_a_first_card_and_for_each_proposal() {
             .iter()
             .any(|i| i.kind == WorkKind::KnowledgeEmpty)
     );
-    assert!(
-        !pending(&w, &content)
-            .await
-            .items
-            .iter()
-            .any(|i| i.kind == WorkKind::KnowledgeEmpty)
-    );
+    // Nor is an agent asked to write one: it proposes what it can read of the business.
+    let asked = pending(&w, &content).await;
+    let item = asked
+        .items
+        .iter()
+        .find(|i| i.kind == WorkKind::KnowledgeEmpty)
+        .expect("the agent is asked for proposals");
+    assert!(item.hint.contains("jeeta_strategy_proposal_create"));
     // Without a frame there is nothing to derive, and no area is offered.
     assert!(derive_items(&pending(&w, &content).await).is_empty());
     assert!(
@@ -692,6 +693,14 @@ async fn the_owner_is_asked_for_a_first_card_and_for_each_proposal() {
     assert_eq!(listed(&pending(&w, &w.owner_ctx).await), [3]);
     assert!(listed(&pending(&w, &content).await).is_empty());
     assert!(listed(&pending(&w, &rep).await).is_empty());
+    // Once proposed it waits for the owner: no agent is asked again.
+    let asked = pending(&w, &content).await;
+    assert!(
+        !asked
+            .items
+            .iter()
+            .any(|i| i.kind == WorkKind::KnowledgeEmpty)
+    );
 
     // The first card text: the frame exists, the knowledge base is no longer empty.
     edit(&w, "who_we_are", "Küçük bir kahve kavurma atölyesi.").await;
