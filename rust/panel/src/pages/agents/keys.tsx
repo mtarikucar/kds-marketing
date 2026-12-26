@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createKey } from '@/api/apiKeys';
 import { PERMISSIONS, type KeyOut, type Permission } from '@/api/types';
+import { useMcpUrl } from '@/auth/useMcpUrl';
 import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -216,10 +217,6 @@ export function ConnectAgentDialog({ open, onOpenChange }: { open: boolean; onOp
   );
 }
 
-/** This deployment's MCP endpoint: the panel, its API and /mcp share one origin. */
-export function mcpUrl(): string {
-  return `${window.location.origin}/mcp`;
-}
 
 /**
  * How an agent reaches this workspace: with a fresh key the ready Claude Code command, and the
@@ -228,7 +225,7 @@ export function mcpUrl(): string {
  */
 export function ConnectAgent({ plaintext, missingKey }: { plaintext?: string; missingKey?: string }) {
   const copy = useAgentCopy();
-  const url = mcpUrl();
+  const url = useMcpUrl();
   const other = (
     <>
       <CopyField label={copy('mcpUrl')} value={url} />

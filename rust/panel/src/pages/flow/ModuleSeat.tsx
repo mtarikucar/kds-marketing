@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Armchair, Bot, Plug } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getModuleSeat } from '@/api/flow';
+import { useMcpUrl } from '@/auth/useMcpUrl';
 import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
 import { QueryState } from '@/components/QueryState';
@@ -18,6 +19,7 @@ export function ModuleSeat({ moduleId }: { moduleId: string }) {
   const copy = useFlowCopy();
   const words = useKindWords();
   const workspaceId = useSession().data?.current_workspace;
+  const mcp = useMcpUrl();
   const registry = useModules();
   const nameOf = (id: string) => registry.data?.catalog.find(b => b.id === id)?.name ?? id;
   const seat = useQuery({ queryKey: ['module-seat', workspaceId, moduleId], queryFn: () => getModuleSeat(moduleId), enabled: !!workspaceId, refetchInterval: 30_000 });
@@ -41,7 +43,7 @@ export function ModuleSeat({ moduleId }: { moduleId: string }) {
       {seat.data.tools.length > 0 && <Disclosure title={copy('toolsN', seat.data.tools.length)}>
         <ul className="flex flex-wrap gap-1.5">{seat.data.tools.map(t => <li key={t}><code className="rounded bg-surface-muted px-1.5 py-0.5 text-xs">{t}</code></li>)}</ul>
       </Disclosure>}
-      <CopyField label={copy('moduleAddress')} value={`${window.location.origin}/mcp/m/${moduleId}`} />
+      <CopyField label={copy('moduleAddress')} value={`${mcp}/m/${moduleId}`} />
     </>}</QueryState>
   </section>;
 }

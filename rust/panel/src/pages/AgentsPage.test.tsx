@@ -194,7 +194,7 @@ describe('the agents page', () => {
     owner();
     renderAt('/agents');
     const row = await openRow('Yeni ajan');
-    expect(within(row).getByLabelText(c.mcpUrl)).toHaveValue(`${window.location.origin}/mcp`);
+    expect(within(row).getByLabelText(c.mcpUrl)).toHaveValue(`${window.location.origin}/mcp/w/alfa-atolye`);
     expect(within(row).getByText(c.keyShownOnce)).toBeInTheDocument();
   });
 

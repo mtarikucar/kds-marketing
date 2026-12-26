@@ -342,6 +342,8 @@ const POST_M4_ADDED: [(&str, &str); 238] = [
     ("strategy.note_file", "jeeta_strategy_note_file"),
     ("strategy.note_release", "jeeta_strategy_note_release"),
     ("strategy.proposal_create", "jeeta_strategy_proposal_create"),
+    // An agent's second look at a scheduled post.
+    ("social.post_check", "jeeta_social_post_check"),
     // A connected account's own posts, for the brand scan (docs/operations/brand-scan.md).
     ("social.own_posts", "jeeta_social_own_posts"),
     ("social.own_post_image", "jeeta_social_own_post_image"),

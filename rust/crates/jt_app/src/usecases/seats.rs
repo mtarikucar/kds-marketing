@@ -573,6 +573,7 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
     match kind {
         WorkKind::StudioSlot { .. }
         | WorkKind::SocialSchedule { .. }
+        | WorkKind::SocialFinalCheck(_)
         | WorkKind::StudioApproval {
             target: ApprovalTarget::Slot(_),
         } => vec![modules::SOCIAL],

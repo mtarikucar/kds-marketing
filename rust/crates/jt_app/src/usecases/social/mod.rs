@@ -3,11 +3,13 @@
 //! posting engine plans it, checks it and publishes it. Nothing here publishes by itself.
 pub mod accounts;
 pub mod approval;
+pub mod final_check;
 pub mod own_posts;
 pub mod plan;
 pub mod ready;
 pub mod schedule;
 pub use accounts::{account_get, account_pause, accounts_list};
+pub use final_check::post_check;
 pub use own_posts::{audience, own_post, own_post_image, own_posts};
 pub use plan::post_plan;
 pub use schedule::{version_schedule, versions_waiting};
@@ -49,6 +51,14 @@ pub fn schema(name: &str) -> Value {
                 "material_ids",
                 "request_key",
             ],
+        ),
+        "post_check" => (
+            json!({"slot_id":uuid,"expected_revision":{"type":"integer","minimum":0},
+                   "verdict":{"type":"string","enum":["good","fix"],
+                       "description":"good: it goes out as it is. fix: it does not; its content goes back to be made again with note."},
+                   "note":{"type":"string","minLength":1,"maxLength":500,
+                       "description":"What you looked at; with fix, what is wrong and what to do about it, picture by picture."}}),
+            vec!["slot_id", "expected_revision", "verdict", "note"],
         ),
         "versions_waiting" | "accounts_list" => (json!({}), vec![]),
         "account_get" => (

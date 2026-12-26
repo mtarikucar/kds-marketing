@@ -148,7 +148,8 @@ fn mcp_registry_matches_catalog() {
 /// One own post in depth and the account's audience (`jeeta_social_own_post`, `audience`,
 /// `social` +2) give 301. What an ad agent reads and sets beyond a campaign (a breakdown, the
 /// placement check, the account's placement controls and its audiences, `ads` +6) gives 307.
-/// A message's original (`jeeta_inbox_message_original`, `inbox` +1) is the latest.
+/// A message's original (`jeeta_inbox_message_original`, `inbox` +1) and the second look at a
+/// scheduled post (`jeeta_social_post_check`, `social` +1) are the latest.
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
@@ -182,7 +183,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("inbox", 56),
     ("studio", 59),
     ("content", 12),
-    ("social", 9),
+    ("social", 10),
     ("ads", 18),
 ];
 
@@ -236,6 +237,8 @@ fn agent_workflows_are_mcp_only() {
             "strategy.note_file",
             "strategy.note_release",
             "strategy.proposal_create",
+            // An agent's second look at a scheduled post; a person reads it in the calendar.
+            "social.post_check",
             // A connected account's own posts, read for the brand scan.
             "social.own_posts",
             "social.own_post_image",

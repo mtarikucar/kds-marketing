@@ -316,6 +316,8 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("social.account_pause", Exempt, ("POST", "/api/social/accounts/{capability_id}/pause"), Write),
     // A connected account's own posts as its platform published them, read on demand for the
     // brand scan (docs/operations/brand-scan.md); nothing is stored. Agent reads: no panel route.
+    // An agent's second look at a scheduled post; a person reads and cancels it in the calendar.
+    mcp_only("social.post_check", GateMode::Gated, "jeeta_social_post_check", Write),
     mcp_only("social.own_posts", Exempt, "jeeta_social_own_posts", Read),
     mcp_only("social.own_post_image", Exempt, "jeeta_social_own_post_image", Read),
     mcp_only("social.own_post", Exempt, "jeeta_social_own_post", Read),

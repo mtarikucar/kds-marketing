@@ -321,16 +321,9 @@ pub fn max_hashtags(kind_key: &str) -> Option<usize> {
     }
 }
 
-/// The hashtags a post carries: its tags, and each `#word` written in its text that is not also
-/// one of its tags (compared without `#` and ignoring case).
-pub fn hashtag_count(text: &str, tags: &[String]) -> usize {
-    let bare = |t: &str| t.trim().trim_start_matches('#').to_lowercase();
-    let mut seen: std::collections::BTreeSet<String> = tags
-        .iter()
-        .map(|t| bare(t))
-        .filter(|t| !t.is_empty())
-        .collect();
-    let mut n = seen.len();
+/// Each `#word` written in `text`, without `#` and in lower case.
+pub fn hashtags_in(text: &str) -> std::collections::BTreeSet<String> {
+    let mut seen = std::collections::BTreeSet::new();
     let mut rest = text;
     while let Some(at) = rest.find('#') {
         let after = &rest[at + 1..];
@@ -342,12 +335,24 @@ pub fn hashtag_count(text: &str, tags: &[String]) -> usize {
             .chars()
             .next_back()
             .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '&'));
-        if !word.is_empty() && before_ok && seen.insert(word.to_lowercase()) {
-            n += 1;
+        if !word.is_empty() && before_ok {
+            seen.insert(word.to_lowercase());
         }
         rest = &after[word.len()..];
     }
-    n
+    seen
+}
+
+/// The hashtags a post carries: its tags, and each `#word` written in its text that is not also
+/// one of its tags (compared without `#` and ignoring case).
+pub fn hashtag_count(text: &str, tags: &[String]) -> usize {
+    let mut seen = hashtags_in(text);
+    seen.extend(
+        tags.iter()
+            .map(|t| t.trim().trim_start_matches('#').to_lowercase())
+            .filter(|t| !t.is_empty()),
+    );
+    seen.len()
 }
 
 /// Whether a post of `text` and `tags` stays within the hashtag cap of a channel of kind

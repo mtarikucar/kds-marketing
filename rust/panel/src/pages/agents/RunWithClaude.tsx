@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CopyField } from '@/components/CopyField';
 import { Button, cn } from '@/components/ui';
 import { useAgentCopy } from './copy';
-import { mcpUrl } from './keys';
+import { useMcpUrl } from '@/auth/useMcpUrl';
 
 /**
  * What a scheduled run is told. It names no kind of work: Jeeta's own list says what to do and
@@ -49,12 +49,13 @@ function Open({ href, label }: { href: string; label: string }) {
  */
 export function RunWithClaude({ connected }: { connected: boolean }) {
   const copy = useAgentCopy();
+  const url = useMcpUrl();
   return (
     <section aria-label={copy('runTitle')} className="min-w-0 max-w-3xl rounded-lg border border-border bg-surface p-4 sm:p-5">
       <h2 className="mb-4 font-display text-h3">{copy('runTitle')}</h2>
       <ol className="space-y-5">
         <Step n={1} done={connected} title={copy('runConnect')}>
-          <CopyField label={copy('mcpUrl')} value={mcpUrl()} />
+          <CopyField label={copy('mcpUrl')} value={url} />
           <Open href={CONNECTORS} label={copy('runOpenConnectors')} />
         </Step>
         <Step n={2} done={false} title={copy('runTask')}>
