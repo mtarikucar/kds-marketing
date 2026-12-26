@@ -5,7 +5,7 @@ import * as m from '@/api/materials';
 import { filesAdd, specialDaySkip, type MaterialRef, type SpecialDayLine } from '@/api/postsPage';
 import { Button, toast } from '@/components/ui';
 import { abandonUpload } from '@/api/fileStream';
-import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
+import { fileAccepted, LIMITS, SHOOT_LIMITS, streamFile } from '../content/uploads';
 import { MaterialsError } from '../materials/MaterialsShared';
 import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
 import { dayWords, foundWords } from './words';
@@ -21,7 +21,8 @@ export interface SendOptions {
  * hands them to `content.files_add` for `target`.
  */
 export async function addFiles(files: File[], target: Parameters<typeof filesAdd>[0]['target'], options: SendOptions = {}) {
-  const fit = files.filter(fileAccepted).slice(0, 10);
+  const limits = target.kind === 'need' ? SHOOT_LIMITS : LIMITS;
+  const fit = files.filter((f) => fileAccepted(f, limits)).slice(0, 10);
   if (!fit.length) throw new Error('no_accepted_file');
   const total = fit.reduce((sum, f) => sum + f.size, 0);
   let done = 0;
@@ -79,13 +80,15 @@ export function SendProgress({ percent, onCancel }: { percent: number | null; on
 }
 
 /** A hidden file input and the button that opens it; the files picked go to `onFiles`. */
-export function PickFiles({ label, onFiles, loading, variant = 'outline', progress }: {
+export function PickFiles({ label, onFiles, loading, variant = 'outline', progress, limits = LIMITS }: {
   label: string;
   onFiles: (files: File[]) => void;
   loading?: boolean;
   variant?: 'outline' | 'ghost' | 'primary';
   /** The send under way, shown beside the button. */
   progress?: { percent: number | null; cancel: () => void };
+  /** The types it takes (`SHOOT_LIMITS` for a shoot request's). */
+  limits?: Record<string, number>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -96,7 +99,7 @@ export function PickFiles({ label, onFiles, loading, variant = 'outline', progre
         ref={input}
         type="file"
         multiple
-        accept={ACCEPT}
+        accept={Object.keys(limits).join(',')}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"

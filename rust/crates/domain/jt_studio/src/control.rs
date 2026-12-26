@@ -46,6 +46,21 @@ pub struct StudioControl {
     /// derived; absent from a control stored before it existed, and never written when empty.
     #[serde(default, skip_serializing_if = "SpendStop::is_empty")]
     pub spend_stopped: SpendStop,
+    /// The shoot page's open link (`usecases::studio::shoot_page`); `None` while none is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shoot_link: Option<ShootLink>,
+}
+/// The link to the page where anyone at the business sees what has to be shot and sends it from
+/// their phone, without an account. The address is a MAC of `nonce`, so neither this record nor
+/// what shows it gives the address away, and a new nonce ends every address given before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShootLink {
+    pub nonce: uuid::Uuid,
+    /// The owner or manager who opened it: what is sent through it is sent on their behalf, and
+    /// it ends with their role.
+    pub by: UserId,
+    #[serde(with = "crate::time_compat")]
+    pub at: OffsetDateTime,
 }
 /// The spending a person stopped: all of it, or that of single modules (their ids: `inbox`,
 /// `outreach`, `calls`, `social`). Advertising is not listed here: stopping it is the paid

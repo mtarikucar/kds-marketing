@@ -35,6 +35,7 @@ impl StudioControlRepo for PgTenantRepos {
         let ws = self.workspace_id();
         let initial = StudioControl {
             spend_stopped: Default::default(),
+            shoot_link: None,
             workspace_id: ws,
             brake_engaged: false,
             revision: 0,
@@ -78,6 +79,7 @@ impl StudioControlRepo for PgTenantRepos {
             Some(row) => decode(row)?,
             None => StudioControl {
                 spend_stopped: Default::default(),
+                shoot_link: None,
                 workspace_id: ws,
                 brake_engaged: false,
                 revision: 0,
@@ -162,5 +164,16 @@ impl StudioControlRepo for PgTenantRepos {
             .await
             .map_err(|e| map_sqlx(e, "set spend stop"))?;
         Ok(c)
+    }
+    async fn set_shoot_link(&mut self, link: Option<jt_studio::ShootLink>) -> Result<(), AppError> {
+        let mut c = self.lock_control().await?;
+        c.shoot_link = link;
+        sqlx::query("update studio_control set data=$2 where workspace_id=$1")
+            .bind(self.workspace_id().0)
+            .bind(encode(&c)?)
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "set shoot link"))?;
+        Ok(())
     }
 }

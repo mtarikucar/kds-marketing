@@ -186,6 +186,7 @@ impl StudioControlRepo for MemTenant {
         }
         let c = StudioControl {
             spend_stopped: Default::default(),
+            shoot_link: None,
             workspace_id: self.ws,
             brake_engaged: false,
             revision: 0,
@@ -220,6 +221,7 @@ impl StudioControlRepo for MemTenant {
             Some(c) => StudioControl { removed, ..c },
             None => StudioControl {
                 spend_stopped: Default::default(),
+                shoot_link: None,
                 workspace_id: self.ws,
                 brake_engaged: false,
                 revision: 0,
@@ -303,6 +305,17 @@ impl StudioControlRepo for MemTenant {
             Ok(())
         })?;
         Ok(c)
+    }
+    async fn set_shoot_link(&mut self, link: Option<jt_studio::ShootLink>) -> Result<(), AppError> {
+        let c = self.lock_control().await?;
+        self.studio_write(|s, _| {
+            s.controls
+                .iter_mut()
+                .find(|r| r.workspace_id == c.workspace_id)
+                .expect("locked")
+                .shoot_link = link;
+            Ok(())
+        })
     }
 }
 #[async_trait]

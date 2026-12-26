@@ -123,6 +123,9 @@ const EXEMPT: &[&str] = &[
     "shoot_list",
     "shoot_request",
     "shoot_resolve",
+    "shoot_link_get",
+    "shoot_link_open",
+    "shoot_link_close",
     "olay_confirm",
     "material_permission",
     "material_free",
@@ -161,6 +164,10 @@ const PANEL_ONLY: &[&str] = &[
     // A person's streamed upload (design 2026-11-29 §5.6.5); agents upload with `file_upload`.
     "file_stream",
     "file_stream_abort",
+    // The link to the shoot page.
+    "shoot_link_get",
+    "shoot_link_open",
+    "shoot_link_close",
 ];
 fn set<'a>(values: impl IntoIterator<Item = &'a str>) -> BTreeSet<&'a str> {
     values.into_iter().collect()
@@ -172,7 +179,7 @@ async fn studio_exact_catalog_and_gate_set() {
         .iter()
         .filter(|r| r.id.starts_with("studio."))
         .collect();
-    assert_eq!(rows.len(), 76);
+    assert_eq!(rows.len(), 79);
     assert_eq!(
         set(rows.iter().map(|r| r.id.strip_prefix("studio.").unwrap())),
         set(ACTIONS.iter().chain(PANEL_ONLY).copied())
@@ -395,6 +402,9 @@ fn all_studio_rows_have_handler_tool_and_schema_parity() {
                 "shoot_list" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_request" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "shoot_resolve" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "shoot_link_get" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "shoot_link_open" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "shoot_link_close" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "piece_submit" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "slot_materials" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_check_release" => &[jt_tenancy::Permission::MaterialsWork][..],

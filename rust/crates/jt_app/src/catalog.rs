@@ -383,6 +383,15 @@ pub static CATALOG: &[UseCase] = &[
     twin("studio.shoot_list", Exempt, "jeeta_studio_shoot_list", ("GET", "/api/studio/shoot-requests"), Read),
     twin("studio.shoot_request", Exempt, "jeeta_studio_shoot_request", ("POST", "/api/studio/shoot-requests"), Write),
     twin("studio.shoot_resolve", Exempt, "jeeta_studio_shoot_resolve", ("POST", "/api/studio/shoot-requests/{request_id}/resolve"), Write),
+    // The shoot page (`usecases::studio::shoot_page`): a person opens its link; whoever holds the
+    // link sees what is to be shot and sends it, with no account and no agent.
+    panel_only("studio.shoot_link_get", Exempt, ("GET", "/api/studio/shoot-link"), Read),
+    panel_only("studio.shoot_link_open", Exempt, ("POST", "/api/studio/shoot-link"), Write),
+    panel_only("studio.shoot_link_close", Exempt, ("DELETE", "/api/studio/shoot-link"), Write),
+    panel_only("shoot.page", Exempt, ("GET", "/api/shoot/{token}"), Read),
+    panel_only("shoot.file", Exempt, ("POST", "/api/shoot/{token}/files"), Write),
+    panel_only("shoot.file_abort", Exempt, ("DELETE", "/api/shoot/{token}/files"), Write),
+    panel_only("shoot.send", Exempt, ("POST", "/api/shoot/{token}/requests/{request_id}"), Write),
     // A human's decisions (D4): an owner or manager in the panel, never an agent.
     panel_only("studio.olay_confirm", Exempt, ("POST", "/api/studio/olays/{olay_id}/confirm"), Write),
     panel_only("studio.material_permission", Exempt, ("PUT", "/api/studio/materials/{material_id}/permission"), Write),

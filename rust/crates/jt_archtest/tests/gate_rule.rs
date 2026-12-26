@@ -250,6 +250,14 @@ const EXEMPT_IDS: &[&str] = &[
     "studio.shoot_list",
     "studio.shoot_request",
     "studio.shoot_resolve",
+    // The shoot page and its link: footage needs no strategy.
+    "studio.shoot_link_get",
+    "studio.shoot_link_open",
+    "studio.shoot_link_close",
+    "shoot.page",
+    "shoot.file",
+    "shoot.file_abort",
+    "shoot.send",
     "calls.policy_get",
     // How the module gets its line, and whether it has one.
     "calls.line_get",

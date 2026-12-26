@@ -387,7 +387,7 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 86] = [
+const POST_M4_PANEL_ONLY: [&str; 93] = [
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
     "connector.sign_ins",
     // A person's choice to open a module without its first steps.
@@ -417,6 +417,14 @@ const POST_M4_PANEL_ONLY: [&str; 86] = [
     // A person's streamed upload (design 2026-11-29 §5.6.5).
     "studio.file_stream",
     "studio.file_stream_abort",
+    // The shoot page's link is an owner's to give away; the page is for whoever holds it.
+    "studio.shoot_link_get",
+    "studio.shoot_link_open",
+    "studio.shoot_link_close",
+    "shoot.page",
+    "shoot.file",
+    "shoot.file_abort",
+    "shoot.send",
     "studio.project_production",
     "studio.tiktok_posting",
     "studio.tiktok_post",

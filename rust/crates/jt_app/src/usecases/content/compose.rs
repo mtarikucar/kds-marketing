@@ -129,7 +129,8 @@ pub(crate) async fn prepare(
     prepare_for(d, ctx, ids, false).await
 }
 
-/// [`prepare`], a QuickTime video taken when the files are a production's `source`.
+/// [`prepare`], a QuickTime video taken when the files are what a production is made of (its
+/// `source`, a shoot request's answer).
 async fn prepare_for(
     d: &Deps,
     ctx: &Ctx,
@@ -599,7 +600,7 @@ async fn day_olay(
 ///   when there is none); once a file is shared and the day's preparation started, its calendar
 ///   trigger runs in that same write and the content agent is woken.
 /// - `need {shoot_request_id}`: genel, freed by the person; the request is answered `done` with
-///   its first shared file.
+///   its first shared file. A phone's QuickTime video is taken here too.
 /// - `capture {project_id, request_id}`: bound to the content's olay, or genel freed; the
 ///   content's sources and pending files; the capture answered `done`. The content goes back to
 ///   its agent only once its files are shared.
@@ -628,7 +629,13 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
             return files_answer(d, r.as_mut(), ctx, &i.target).await;
         }
     }
-    let source = matches!(&i.target, FilesTarget::Node { node_id, .. } if node_id == "source");
+    // What was shot for a request is what its content is made of, a production's source: an
+    // iPhone records QuickTime.
+    let source = match &i.target {
+        FilesTarget::Node { node_id, .. } => node_id == "source",
+        FilesTarget::Need { .. } => true,
+        FilesTarget::Capture { .. } | FilesTarget::SpecialDay { .. } => false,
+    };
     let files = prepare_for(d, ctx, &i.file_ids, source).await?;
     // A node's files: checked first; a delivered content's posts are taken back before when a
     // file is shared already (an unshared one takes them back when its share is set, §7.7).

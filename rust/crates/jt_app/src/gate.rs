@@ -105,6 +105,9 @@ pub fn studio_module(id: &str) -> Option<&'static str> {
         | "shoot_list"
         | "shoot_request"
         | "shoot_resolve"
+        | "shoot_link_get"
+        | "shoot_link_open"
+        | "shoot_link_close"
         // Delivering a piece, finding its materials and releasing a check are what all three
         // modules do with the library, so they belong to it and not to one of them.
         | "piece_submit"
@@ -187,6 +190,8 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
         "social" => Some("social"),
         "ads" => Some("ads"),
         "materials" => Some("materials"),
+        // The shoot page answers the library's çekim listesi.
+        "shoot" => Some(MATERIALS),
         "outreach" => Some("outreach"),
         "prospects" | "research" => Some("prospects"),
         "calls" => Some("calls"),

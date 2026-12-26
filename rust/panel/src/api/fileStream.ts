@@ -136,14 +136,14 @@ export function forgetUploadKey(file: Pick<File, 'name' | 'size' | 'lastModified
 
 // --- Open uploads, given up when the page goes away ----------------------------------------------
 
-/** The keys of uploads with bytes staged at the server and no file back yet. */
-const open = new Set<string>();
+/** The uploads with bytes staged at the server and no file back yet: each key and its address. */
+const open = new Map<string, string>();
 let listening = false;
 function listen() {
   if (listening || typeof window === 'undefined') return;
   listening = true;
   window.addEventListener('pagehide', () => {
-    for (const key of open) {
+    for (const [key, route] of open) {
       // `keepalive` lets the request outlive the page; nothing waits for its answer.
       void fetch(route, {
         method: 'DELETE',
@@ -157,7 +157,7 @@ function listen() {
   });
 }
 /** The keys of the uploads now open (for tests and the page's own checks). */
-export const openUploads = (): ReadonlySet<string> => open;
+export const openUploads = (): ReadonlySet<string> => new Set(open.keys());
 
 /** A cancel by the person: nothing more is sent and the staged bytes are given up. */
 export class UploadCancelled extends Error {
@@ -186,9 +186,11 @@ export interface UploadOptions {
   timeout?: (bytes: number) => number;
   /** The clock (tests move it). */
   now?: () => number;
+  /** Where it goes, when not to the signed-in person's store (the shoot page's own address). */
+  route?: string;
 }
 
-const route = '/api/studio/files/stream';
+const STREAM = '/api/studio/files/stream';
 
 function headersOf(file: File, key: string, range?: string): Record<string, string> {
   const headers: Record<string, string> = {
@@ -279,7 +281,7 @@ const retryAfter = (err: unknown) => {
 };
 
 /** One request, cut off as lost after `ms` (distinct from the person's cancel). */
-async function send(file: File, type: string, key: string, body: Blob, range: string | undefined, signal: AbortSignal | undefined, ms: number) {
+async function send(route: string, file: File, type: string, key: string, body: Blob, range: string | undefined, signal: AbortSignal | undefined, ms: number) {
   const cut = new AbortController();
   let lost = false;
   const timer = setTimeout(() => {
@@ -368,7 +370,7 @@ function timeoutFor(rate: number) {
  * wrong type) or after `GIVE_UP_MS` with no byte landing.
  */
 async function streamOne(file: File, options: UploadOptions): Promise<StoredFile> {
-  const { onProgress, signal } = options;
+  const { onProgress, signal, route = STREAM } = options;
   const now = options.now ?? Date.now;
   let key = options.requestKey;
   let rekeyed = false;
@@ -412,7 +414,7 @@ async function streamOne(file: File, options: UploadOptions): Promise<StoredFile
     for (;;) {
       if (signal?.aborted) throw new UploadCancelled();
       try {
-        const out = await send(file, type, key, file, undefined, signal, timeout()(total));
+        const out = await send(route, file, type, key, file, undefined, signal, timeout()(total));
         if (!isStored(out)) throw new ApiError('INTERNAL', 'unexpected answer', {}, 200);
         onProgress?.(total, total);
         return out;
@@ -429,7 +431,7 @@ async function streamOne(file: File, options: UploadOptions): Promise<StoredFile
     }
   }
 
-  open.add(key);
+  open.set(key, route);
   listen();
   let part = Math.min(options.limits?.first ?? FIRST_PART, PART_LIMIT);
   const full = Math.min(options.limits?.part ?? PART_SIZE, PART_LIMIT);
@@ -443,7 +445,7 @@ async function streamOne(file: File, options: UploadOptions): Promise<StoredFile
     if (signal?.aborted) throw new UploadCancelled();
     try {
       if (ask) {
-        const held = await send(file, type, key, new Blob([]), `bytes */${total}`, signal, timeout()(0));
+        const held = await send(route, file, type, key, new Blob([]), `bytes */${total}`, signal, timeout()(0));
         if (isStored(held)) {
           open.delete(key);
           onProgress?.(total, total);
@@ -469,7 +471,7 @@ async function streamOne(file: File, options: UploadOptions): Promise<StoredFile
       }
       const end = Math.min(at + part, total) - 1;
       const started = now();
-      const out = await send(file, type, key, file.slice(at, end + 1), `bytes ${at}-${end}/${total}`, signal, timeout()(end + 1 - at));
+      const out = await send(route, file, type, key, file.slice(at, end + 1), `bytes ${at}-${end}/${total}`, signal, timeout()(end + 1 - at));
       const took = Math.max(1, now() - started);
       rate = Math.max(4 * 1024, ((end + 1 - at) * 1000) / took);
       if (isStored(out)) {
@@ -489,7 +491,7 @@ async function streamOne(file: File, options: UploadOptions): Promise<StoredFile
       if (isApiError(err) && err.details.reason === 'not_finishing') throw err;
       if (next.rekey) {
         rekey(err);
-        open.add(key);
+        open.set(key, route);
         at = 0;
       }
       if (next.slow && part <= minPart && (slow += 1) >= MAX_TOO_SLOW) throw err;
@@ -508,7 +510,7 @@ async function streamOne(file: File, options: UploadOptions): Promise<StoredFile
  * `studio.file_stream_abort`: gives up the person's staged upload under `requestKey` (a file the
  * key finished stays). Waits out a part still being written; best effort, never throws.
  */
-export async function abortUpload(requestKey: string, sleep: (ms: number) => Promise<void> = (ms) => wait(ms)): Promise<boolean> {
+export async function abortUpload(requestKey: string, sleep: (ms: number) => Promise<void> = (ms) => wait(ms), route = STREAM): Promise<boolean> {
   open.delete(requestKey);
   for (let tries = 0; tries < 3; tries += 1) {
     try {
@@ -523,10 +525,10 @@ export async function abortUpload(requestKey: string, sleep: (ms: number) => Pro
 }
 
 /** Gives up `file`'s upload, if it has one in this tab: its staged bytes and its key. */
-export function abandonUpload(file: Pick<File, 'name' | 'size' | 'lastModified'>) {
+export function abandonUpload(file: Pick<File, 'name' | 'size' | 'lastModified'>, route?: string) {
   const key = readKeys()[fileIdentity(file)];
   forgetUploadKey(file);
-  if (key) void abortUpload(key);
+  if (key) void abortUpload(key, undefined, route);
 }
 
 /** The person's words for an upload that could not go: the server's reason, else none. */

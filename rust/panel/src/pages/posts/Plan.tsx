@@ -12,6 +12,8 @@ import { useInstalled } from '@/lib/modules';
 import { can, canAny } from '@/lib/roles';
 import { StudioError } from '../StudioShared';
 import { usePostsMutation } from './queries';
+import { SHOOT_LIMITS } from '../content/uploads';
+import { ShootLinkButton } from './ShootLink';
 import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { formatName, statusLine } from './words';
 
@@ -121,7 +123,7 @@ function ShootItem({ row, idea, onSelect }: { row: PostRow; idea?: Idea; onSelec
       <button type="button" onClick={() => onSelect(row)} className="block w-full text-left text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere] hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{row.title}</button>
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
         <span>{waitsFile ? [when, formatName(t, idea?.format)].filter(Boolean).join(' · ') : statusLine(t, row, i18n.language)}</span>
-        {target && waitsFile && <PickFiles label={copy.upload} loading={add.isPending} onFiles={(f) => add.mutate(f)} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />}
+        {target && waitsFile && <PickFiles label={copy.upload} loading={add.isPending} onFiles={(f) => add.mutate(f)} limits={SHOOT_LIMITS} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />}
       </div>
       <StudioError error={add.error} />
     </li>
@@ -137,6 +139,7 @@ export function ShootList({ needs, ideaOf, onSelect }: { needs: PostRow[]; ideaO
   return (
     <section aria-label={copy.shoots} className="rounded-lg border border-border bg-surface p-3">
       <h2 className="flex items-center justify-between text-sm font-semibold">{copy.shoots}<span className="rounded-full bg-warning-subtle px-2 text-xs text-warning">{needs.length}</span></h2>
+      <ShootLinkButton />
       <ul className="mt-2 flex max-h-[32rem] flex-col gap-2 overflow-y-auto">
         {sorted.map((r) => <ShootItem key={r.id} row={r} idea={ideaOf.get(r.id)} onSelect={onSelect} />)}
       </ul>
