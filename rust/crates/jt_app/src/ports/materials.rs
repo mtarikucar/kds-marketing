@@ -72,6 +72,10 @@ pub struct MaterialIntelligence {
     #[serde(default)]
     pub manual_fields: std::collections::BTreeSet<String>,
     pub description: String,
+    /// What the file shows, in the words its audience reads: it goes out with a post for people
+    /// who cannot see it, unlike `description`, which stays in the library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
     pub group_name: Option<String>,
     pub date_source: DateSource,
     pub attempts: u32,
@@ -108,6 +112,7 @@ impl MaterialAnalysisRecord {
                 status: AnalysisStatus::Pending,
                 manual_fields: Default::default(),
                 description: String::new(),
+                alt_text: None,
                 group_name: None,
                 date_source,
                 attempts: 0,

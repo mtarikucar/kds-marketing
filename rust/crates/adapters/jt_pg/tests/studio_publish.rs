@@ -1,7 +1,11 @@
-use jt_app::ports::{UnitOfWork, studio::PublishOutcome};
+use jt_app::{
+    error::AppError,
+    ports::{UnitOfWork, studio::PublishOutcome},
+};
 use jt_pg::PgUnitOfWork;
 use jt_studio::{PublishReceipt, PublishState};
 use jt_testkit::{TestDb, fakes::FIXED_NOW, studio_contract::ready};
+use time::Duration;
 #[tokio::test]
 async fn receipt_checkpoint_survives_restart_and_completion_replay() {
     let db = TestDb::new().await;
@@ -526,5 +530,57 @@ async fn a_claim_ahead_of_its_time_is_the_slots_one_attempt_and_keeps_its_hold()
         saved.held_until(),
         Some(at),
         "the record keeps that it was held"
+    );
+}
+
+/// A post that failed in passing is claimed again for its own slot once its wait is over: the
+/// same attempt, never a second one, and never by the general queue.
+#[tokio::test]
+async fn a_passing_failure_is_claimed_again_after_its_wait() {
+    let db = TestDb::new().await;
+    let uow = PgUnitOfWork::new(db.pool.clone());
+    let f = ready(&uow).await;
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    let mut now = FIXED_NOW;
+    let mut first = None;
+    for (retries, wait) in [(0, 5), (1, 15), (2, 45), (3, 600)] {
+        let a = r
+            .studio()
+            .claim_publication_for(f.slot.id, now)
+            .await
+            .unwrap()
+            .expect("its turn");
+        assert_eq!(a.retries(), retries);
+        assert_eq!(*first.get_or_insert(a.id()), a.id());
+        let error = AppError::validation(
+            "publication failed",
+            serde_json::json!({"provider_error": "transient"}),
+        );
+        r.studio()
+            .finish_publication(a.id(), PublishOutcome::Failed(error), now)
+            .await
+            .unwrap();
+        let early = now + Duration::minutes(wait) - Duration::seconds(1);
+        assert!(
+            r.studio()
+                .claim_publication_for(f.slot.id, early)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        now += Duration::minutes(wait);
+        assert!(r.studio().claim_publication(now).await.unwrap().is_none());
+    }
+    // Every wait is used up.
+    assert!(
+        r.studio()
+            .claim_publication_for(f.slot.id, now)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        r.studio().slot_evidence(f.slot.id).await.unwrap().0.len(),
+        1
     );
 }

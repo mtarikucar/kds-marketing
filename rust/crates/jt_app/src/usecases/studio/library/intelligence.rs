@@ -358,7 +358,7 @@ pub(crate) fn intelligence_of(
         .unwrap_or_else(|| legacy_record(material, now).intelligence)
 }
 
-pub(super) async fn record(
+pub(crate) async fn record(
     r: &mut dyn TenantRepos,
     material: &Material,
     now: OffsetDateTime,

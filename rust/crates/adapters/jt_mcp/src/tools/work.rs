@@ -71,7 +71,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           with jeeta_social_version_schedule), \
                           social_final_check with slot_id, expected_revision and publish_at (to \
                           an agent with social.work: a scheduled post to look at once more \
-                          before it goes out, answered with jeeta_social_post_check), content_material_request with \
+                          before it goes out, or with published one that is out, to look at as its \
+                          readers see it; answered with jeeta_social_post_check), content_material_request with \
                           project_id and request_id and content_area_held with project_id (to \
                           a person: a capture an agent asked for, and an area whose delivery \
                           was refused three times), \

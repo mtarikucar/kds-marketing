@@ -141,6 +141,8 @@ export function Reason({ reason }: { reason: string }) {
       ? 'waitingApproval'
       : reason === 'publish_processing'
         ? 'processing'
+        : reason === 'publish_retrying'
+          ? 'retrying'
         : reason === 'publish_app_not_audited'
           ? 'appNotAudited'
           : reason === 'publish_media_unfetched'

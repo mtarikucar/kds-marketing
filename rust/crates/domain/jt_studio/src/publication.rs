@@ -6,7 +6,7 @@ use jt_capability::CapabilityId;
 use jt_ledger::Actor;
 use jt_strategy::StrategyVersionId;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use url::Url;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,9 +164,27 @@ pub struct PublishAttempt {
         skip_serializing_if = "Option::is_none"
     )]
     held_until: Option<OffsetDateTime>,
+    /// How many earlier sends of this attempt ended with nothing posted and were made again
+    /// ([`PublishAttempt::retry`]). Never written when zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    retries: u32,
+    /// The provider named this post once ([`PublishOutcome::Observed`]): it took it, so whatever
+    /// is learnt later, the post is never sent again. Never written when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    taken: bool,
+}
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 /// The longest failure reason an attempt keeps.
 pub const MAX_FAILURE_REASON: usize = 300;
+/// How long after a passing failure a post is sent again, one wait for each time: three tries
+/// after the first, over about an hour.
+pub const RETRY_WAITS: [Duration; 3] = [
+    Duration::minutes(5),
+    Duration::minutes(15),
+    Duration::minutes(45),
+];
 impl PublishAttempt {
     pub fn claim(
         id: PublishAttemptId,
@@ -198,9 +216,60 @@ impl PublishAttempt {
             outcome: None,
             failure_reason: None,
             held_until: None,
+            retries: 0,
+            taken: false,
         };
         attempt.validate()?;
         Ok(attempt)
+    }
+    /// How many times this post was sent again after a passing failure.
+    pub fn retries(&self) -> u32 {
+        self.retries
+    }
+    /// When this post is sent again: it failed in passing (the provider was unreachable or asked
+    /// to wait), which says nothing was posted, and waits are left. A post the provider's own
+    /// scheduler did not take is sent by Jeeta, at its time. `None` for any other attempt: one
+    /// refused for good fails the same way again, and one whose outcome is unknown may be out.
+    pub fn retry_at(&self) -> Option<OffsetDateTime> {
+        let Some(PublishOutcome::Failed(
+            RedactedPublishError::Transient | RedactedPublishError::Throttle,
+        )) = self.outcome
+        else {
+            return None;
+        };
+        if self.taken {
+            return None;
+        }
+        let wait = RETRY_WAITS.get(usize::try_from(self.retries).ok()?)?;
+        let at = self.observed_at.unwrap_or(self.claimed_at) + *wait;
+        Some(self.held_until.map_or(at, |held| held.max(at)))
+    }
+    /// The next send of this attempt, from its [`PublishAttempt::retry_at`] on: the same post of
+    /// the same slot revision, under the authority of now.
+    pub fn retry(
+        &self,
+        slot: &Slot,
+        executed_version_id: StrategyVersionId,
+        control_revision: u64,
+        now: OffsetDateTime,
+    ) -> Result<Self, StudioError> {
+        if self.slot_id != slot.id || self.capability_id != slot.capability_id {
+            return Err(StudioError::ChainMismatch("retry slot/capability"));
+        }
+        if self.retry_at().is_none_or(|at| at > now) {
+            return Err(StudioError::InvalidTransition);
+        }
+        let mut next = Self::claim(
+            self.id,
+            slot,
+            &self.piece,
+            executed_version_id,
+            control_revision,
+            self.actor.clone(),
+            now,
+        )?;
+        next.retries = self.retries + 1;
+        Ok(next)
     }
     /// Keep the provider's failure line on a failed, uncertain or refused attempt, without
     /// control characters and cut to [`MAX_FAILURE_REASON`]; `None` keeps the one it has. Any
@@ -311,7 +380,8 @@ impl PublishAttempt {
         self.outcome.as_ref()
     }
 
-    /// No transition ever returns to Queued/Sending. Unknown may be resolved by read-back
+    /// No outcome returns to Queued/Sending; only [`Self::retry`] sends again, after a failure
+    /// that posted nothing. Unknown may be resolved by read-back
     /// evidence, never by retrying publication. Replaying the same outcome is a no-op.
     pub fn finish(&self, outcome: &PublishOutcome) -> Result<Self, StudioError> {
         self.validate()?;
@@ -335,6 +405,7 @@ impl PublishAttempt {
             PublishOutcome::Unknown(_) => PublishState::Unknown,
             PublishOutcome::Refused(_) => PublishState::Refused,
         };
+        next.taken |= matches!(outcome, PublishOutcome::Observed(_));
         next.outcome = Some(outcome.clone());
         Ok(next)
     }

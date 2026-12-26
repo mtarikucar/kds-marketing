@@ -3,7 +3,7 @@ mod support;
 use jt_app::{
     ports::{
         UnitOfWork,
-        connectors::PublishReceipt,
+        connectors::{OwnPost, OwnPostKind, OwnPostsPage, PublishReceipt},
         studio::{ApprovalTarget, PublishOutcome},
     },
     usecases::studio::{publish::*, work},
@@ -144,7 +144,7 @@ fn errors() -> Vec<ConnectorError> {
     ]
 }
 #[tokio::test]
-async fn all_publish_error_classes_have_zero_automatic_retries() {
+async fn no_publish_error_is_sent_again_at_once() {
     for e in errors() {
         let (w, c) = world().await;
         c.push_publish(Err(e));
@@ -167,12 +167,12 @@ async fn auth_permission_permanent_throttle_transient_are_distinct() {
         let value = serde_json::to_value(s.studio.attempts[0].outcome()).unwrap();
         assert_eq!(value["evidence"], kind);
         let pending = work::pending(&w.d, &w.ctx).await.unwrap();
-        assert!(
-            pending
-                .blockers
-                .iter()
-                .any(|b| b.reason == format!("publish_{kind}"))
-        );
+        // A passing failure is tried again by itself.
+        let blocker = match kind {
+            "transient" | "throttle" => "publish_retrying".to_owned(),
+            kind => format!("publish_{kind}"),
+        };
+        assert!(pending.blockers.iter().any(|b| b.reason == blocker));
     }
 }
 #[tokio::test]
@@ -1026,4 +1026,116 @@ fn tiktok_videos_are_pulled_only_behind_the_switch() {
     }
     // TikTok gives up an hour after it starts downloading; the URL lives far past that.
     assert!(PROVIDER_URL_LIFETIME >= TIKTOK_PULL_WINDOW * 2);
+}
+
+/// Runs the two publishing jobs `after` the fixed time.
+async fn at(w: &mut support::World, after: Duration) {
+    w.d.clock = Arc::new(FixedClock(FIXED_NOW + after));
+    recover_publications(&w.d, w.f.ws).await.unwrap();
+    publish_due(&w.d, w.f.ws).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_passing_failure_is_sent_again_after_its_wait_and_publishes_once() {
+    let (mut w, c) = world().await;
+    c.push_publish(Err(ConnectorError::transient("offline")));
+    publish_due(&w.d, w.f.ws).await.unwrap();
+    let first = w.uow.snapshot().studio.attempts[0].clone();
+    at(&mut w, Duration::minutes(4)).await;
+    assert_eq!(sends(&c), 1, "its wait is not over");
+    c.push_publish(Ok(receipt()));
+    at(&mut w, Duration::minutes(5)).await;
+    let s = w.uow.snapshot();
+    assert_eq!(sends(&c), 2);
+    assert_eq!(s.studio.attempts.len(), 1);
+    assert_eq!(s.studio.attempts[0].id(), first.id());
+    assert_eq!(s.studio.attempts[0].retries(), 1);
+    assert_eq!(s.studio.publications.len(), 1);
+    assert_eq!(s.studio.slots[0].state, SlotState::Published);
+    at(&mut w, Duration::hours(1)).await;
+    assert_eq!(sends(&c), 2);
+}
+
+#[tokio::test]
+async fn a_failure_that_keeps_coming_is_sent_three_more_times() {
+    let (mut w, c) = world().await;
+    let mut after = Duration::ZERO;
+    for (sent, wait) in [(1, 5), (2, 15), (3, 45), (4, 600), (4, 600)] {
+        c.push_publish(Err(ConnectorError::transient("offline")));
+        at(&mut w, after).await;
+        assert_eq!(sends(&c), sent);
+        after += Duration::minutes(wait);
+    }
+    let pending = work::pending(&w.d, &w.ctx).await.unwrap();
+    assert!(
+        pending
+            .blockers
+            .iter()
+            .any(|b| b.reason == "publish_transient")
+    );
+}
+
+/// The provider answered a server error of its own: unless it promises that nothing was posted,
+/// the post may be out.
+#[tokio::test]
+async fn a_server_error_of_a_provider_that_promises_nothing_leaves_the_outcome_unknown() {
+    for (promises, state) in [(true, PublishState::Failed), (false, PublishState::Unknown)] {
+        let (w, c) = world().await;
+        c.set_passing_failure_posted_nothing(promises);
+        c.push_publish(Err(ConnectorError::transient("HTTP 503")));
+        publish_due(&w.d, w.f.ws).await.unwrap();
+        assert_eq!(w.uow.snapshot().studio.attempts[0].state(), state);
+    }
+}
+
+fn own_posts(caption: Option<&str>) -> OwnPostsPage {
+    OwnPostsPage {
+        posts: caption
+            .map(|caption| OwnPost {
+                id: "found".into(),
+                permalink: Some("https://x.com/i/status/found".parse().unwrap()),
+                kind: OwnPostKind::Image,
+                caption: Some(caption.into()),
+                published_at: Some(FIXED_NOW),
+                items: None,
+                metrics: Default::default(),
+            })
+            .into_iter()
+            .collect(),
+        next_cursor: None,
+        unavailable: Default::default(),
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_outcome_is_settled_by_the_accounts_own_posts() {
+    // It is there: published, and never sent again.
+    let (mut w, c) = world().await;
+    c.push_publish(Err(ConnectorError::unknown("answer lost")));
+    publish_due(&w.d, w.f.ws).await.unwrap();
+    let text = w.uow.snapshot().studio.attempts[0].piece().text.clone();
+    c.push_own_posts(Ok(Some(own_posts(Some(&text)))));
+    at(&mut w, Duration::minutes(6)).await;
+    let s = w.uow.snapshot();
+    assert_eq!(s.studio.publications[0].external_id, "found");
+    assert_eq!(sends(&c), 1);
+
+    // Another post is there: nothing is concluded.
+    let (mut w, c) = world().await;
+    c.push_publish(Err(ConnectorError::unknown("answer lost")));
+    publish_due(&w.d, w.f.ws).await.unwrap();
+    c.push_own_posts(Ok(Some(own_posts(Some("something else entirely")))));
+    at(&mut w, Duration::minutes(6)).await;
+    assert_eq!(
+        w.uow.snapshot().studio.attempts[0].state(),
+        PublishState::Unknown
+    );
+    // Nothing went out since: it was not taken, and it is sent again after its wait.
+    c.push_own_posts(Ok(Some(own_posts(None))));
+    at(&mut w, Duration::minutes(7)).await;
+    assert_eq!(sends(&c), 1);
+    c.push_publish(Ok(receipt()));
+    at(&mut w, Duration::minutes(13)).await;
+    assert_eq!(sends(&c), 2);
+    assert_eq!(w.uow.snapshot().studio.publications.len(), 1);
 }

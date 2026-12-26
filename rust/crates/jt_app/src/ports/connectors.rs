@@ -821,6 +821,21 @@ pub struct PublishRequest {
     /// provider takes an AI-generated label sets it (TikTok's `is_aigc`); the others ignore it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_generated: bool,
+    /// What each of the media shows, in words, in their order (`""` where nobody wrote it): an
+    /// adapter whose provider takes an alternative text sends it, for people who cannot see the
+    /// picture; the others ignore it. Empty when none has one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alt_texts: Vec<String>,
+}
+
+impl PublishRequest {
+    /// The alternative text of medium `index`, when it has one.
+    pub fn alt_text(&self, index: usize) -> Option<&str> {
+        self.alt_texts
+            .get(index)
+            .map(String::as_str)
+            .filter(|text| !text.is_empty())
+    }
 }
 
 // Shared pure transport records; existing Publisher and FileStore signatures are unchanged.
@@ -1551,6 +1566,12 @@ pub trait Publisher: Send + Sync {
         public: &Value,
         request: &PublishRequest,
     ) -> Result<PublishReceipt, ConnectorError>;
+    /// Whether a `Transient` answer of [`Self::publish`] promises that nothing was posted, so that
+    /// the post may be sent again. `false`, the default: a server error the provider answered may
+    /// have come after it took the post, and its outcome is then unknown.
+    fn passing_failure_posted_nothing(&self) -> bool {
+        false
+    }
     /// Whether the post `external_id` (a receipt's id) is on the provider, read back by its id
     /// alone (Meta: `GET /{id}?fields=id`): how an observed attempt whose post has no counters to
     /// read (an Instagram story) is confirmed. `Err` when it cannot be read, is another post, or
@@ -3780,6 +3801,7 @@ mod tests {
     #[test]
     fn publish_request_media_bytes_are_never_serialised() {
         let request = PublishRequest {
+            alt_texts: Vec::new(),
             ai_generated: false,
             text: "Merhaba".into(),
             media_urls: vec![Url::parse("https://cdn.test/a.png").unwrap()],

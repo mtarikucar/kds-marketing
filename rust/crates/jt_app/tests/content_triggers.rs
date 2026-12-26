@@ -574,38 +574,6 @@ async fn a_channel_the_plan_reaches_soon_is_not_quiet() {
     assert!(opened(&w, AreaTrigger::Floor).is_empty());
 }
 
-/// The world's owner as an active member with the owner's role.
-fn seat_owner(w: &World) {
-    let Actor::Human { user_id: owner } = w.ctx.actor else {
-        panic!("the owner in person")
-    };
-    let role = jt_tenancy::RoleDef {
-        id: jt_tenancy::RoleId::new_v7(),
-        key: "owner".into(),
-        name: "Owner".into(),
-        permissions: w.ctx.permissions.clone(),
-        is_system: false,
-    };
-    w.uow.edit(|s| {
-        s.memberships.push(jt_app::ports::MembershipRow {
-            id: jt_tenancy::MembershipId::new_v7(),
-            workspace_id: w.f.ws,
-            user_id: Some(owner),
-            role_id: role.id,
-            status: jt_tenancy::MembershipStatus::Active,
-            invited_email: None,
-            invite_token_hash: None,
-            invite_expires_at: None,
-            invited_by: None,
-            created_at: FIXED_NOW,
-        });
-        s.roles.push(jt_testkit::fakes::StoredRole {
-            workspace_id: w.f.ws,
-            role: role.clone(),
-        });
-    });
-}
-
 /// The shoot page (26 December 2026): the owner's one link shows whoever holds it what is to be
 /// shot, the nearest day first, takes an iPhone's video for it with no account, and ends when it
 /// is closed, replaced, or its opener loses the role.

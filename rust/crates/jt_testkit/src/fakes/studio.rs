@@ -1523,12 +1523,16 @@ impl MemTenant {
             .find(|s| {
                 target.is_none_or(|id| s.id == id)
                     && s.state == SlotState::Ready
-                    && !self
-                        .state()
-                        .studio
-                        .attempts
-                        .iter()
-                        .any(|a| a.piece().chain.workspace_id == self.ws && a.slot_id() == s.id)
+                    // As `jt_pg`: a claim made for this very slot sends it again after a
+                    // passing failure, once its wait is over.
+                    && !self.state().studio.attempts.iter().any(|a| {
+                        a.piece().chain.workspace_id == self.ws
+                            && a.slot_id() == s.id
+                            && (target.is_none()
+                                || hold.is_some()
+                                || a.slot_revision() != s.revision
+                                || a.retry_at().is_none_or(|at| at > now))
+                    })
                     // A planned post past its grace is never sent (spec 2026-11-03 D28).
                     && !self.state().posts.posts.iter().any(|p| {
                         p.workspace_id == self.ws && p.slot_id == s.id && p.grace_until < now
@@ -1549,6 +1553,7 @@ impl MemTenant {
                 .filter(|a| {
                     a.piece().chain.workspace_id == self.ws
                         && a.capability_id() == slot.capability_id
+                        && a.slot_id() != slot.id
                         && a.held_until()
                             .unwrap_or(a.claimed_at())
                             .to_offset(offset)
@@ -1580,6 +1585,28 @@ impl MemTenant {
             .iter()
             .find(|c| c.capability.workspace_id == self.ws && c.capability.id == slot.capability_id)
             .and_then(|c| c.capability.external_id.clone());
+        let earlier = self
+            .state()
+            .studio
+            .attempts
+            .iter()
+            .find(|a| a.piece().chain.workspace_id == self.ws && a.slot_id() == slot.id)
+            .cloned();
+        if let Some(earlier) = earlier {
+            let a = earlier
+                .retry(&slot, v.id, control.revision, now)
+                .map_err(invalid)?
+                .with_account(account);
+            self.studio_write(|s, _| {
+                *s.attempts
+                    .iter_mut()
+                    .find(|r| r.id() == a.id())
+                    .expect("loaded") = a.clone();
+                Ok(())
+            })?;
+            self.attempt_ledger(&a, "studio.publish.claimed", now)?;
+            return Ok(Some(a));
+        }
         let a = PublishAttempt::claim(
             PublishAttemptId::new_v7(),
             &slot,

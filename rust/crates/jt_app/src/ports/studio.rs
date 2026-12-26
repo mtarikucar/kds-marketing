@@ -294,6 +294,8 @@ pub trait StudioRepo: Send + Sync {
     ) -> Result<Option<PublishAttempt>, AppError>;
     /// Claim only the candidate authorized by the dispatcher. Existing generic claim callers
     /// retain their contract; unsupported wrappers fail closed rather than claim another slot.
+    /// A slot whose attempt failed in passing is claimed again once its wait is over
+    /// (`PublishAttempt::retry_at`): the same attempt, sending again.
     async fn claim_publication_for(
         &mut self,
         slot: SlotId,

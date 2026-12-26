@@ -5,15 +5,24 @@
 //! taken back and its content goes back to its maker with what to fix; one nobody looked at still
 //! goes out at its time, so a workspace whose agent stopped does not fall silent.
 //!
+//! A post that is out is looked at once more within [`PUBLISHED_FOR`], as its platform shows it
+//! (cut, blurred, a wrong picture, a broken caption: what only the published post tells). Nothing
+//! is taken back by an agent then: a problem goes to the people who run the workspace by email.
+//!
+//! With its good word the agent may leave what each picture shows in words (`alt_texts`): they go
+//! out with the post for people who cannot see it.
+//!
 //! What was checked is read from the ledger: the slot at its revision, so a post whose piece
 //! changed is looked at again.
 use std::collections::{BTreeMap, BTreeSet};
 
-use jt_studio::{PlannedPost, Slot, SlotId};
+use jt_capability::CapabilityId;
+use jt_studio::{MaterialId, PlannedPost, PostFormat, Slot, SlotId};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
+use url::Url;
 use uuid::Uuid;
 
 use super::schedule::{area_of, withdraw_planned, withdrawable};
@@ -28,8 +37,10 @@ use crate::{
         studio::{ApprovalTarget, SlotQuery},
     },
     usecases::{
-        Deps, content, ledger_entry,
-        studio::{projects, publish, work::gated},
+        Deps,
+        content::{self, posts::platform_name},
+        ledger_entry,
+        studio::{library, projects, publish, weekly_report, work::gated},
         wake,
     },
 };
@@ -45,7 +56,16 @@ const MAX_SENT_BACK: usize = 3;
 const ACTIONS: &str = "social.post_check.";
 const GOOD: &str = "social.post_check.good";
 const FIX: &str = "social.post_check.fix";
+const PUBLISHED: &str = "social.published_check.";
+const PUBLISHED_GOOD: &str = "social.published_check.good";
+const PUBLISHED_FIX: &str = "social.published_check.fix";
 const LEDGER_PAGE: u32 = 500;
+/// How long a post that is out is offered for a look at it.
+const PUBLISHED_FOR: Duration = Duration::hours(48);
+/// The longest alternative text, in characters (Instagram's limit).
+const MAX_ALT_CHARS: usize = 1_000;
+/// The kinds whose published posts an agent can see (`social.own_post_image`).
+const SEEN_PUBLISHED: &[&str] = &["instagram"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,6 +84,9 @@ pub struct PostCheckInput {
     pub verdict: Verdict,
     /// What was looked at, or what is wrong and how to fix it.
     pub note: String,
+    /// With `good`: what each picture shows, by material, for people who cannot see it.
+    #[serde(default)]
+    pub alt_texts: BTreeMap<MaterialId, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -76,6 +99,9 @@ pub struct PostCheckOut {
     /// It was sent back too often: a person looks at it now.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// The post was already out, and the people who run the workspace were told what is wrong.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub told: bool,
 }
 
 /// A post that waits for its second look.
@@ -85,6 +111,17 @@ pub struct DueCheck {
     pub expected_revision: u64,
     #[serde(with = "time::serde::rfc3339")]
     pub publish_at: OffsetDateTime,
+    /// The post is out: where to look at it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published: Option<PublishedPost>,
+}
+
+/// A post of a connected account that is out, as `social.own_post_image` takes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PublishedPost {
+    pub capability_id: CapabilityId,
+    pub post_id: String,
+    pub url: Option<Url>,
 }
 
 /// The looks recorded for the posts still ahead at `now`: the slots with their revision, and how
@@ -201,10 +238,173 @@ pub(crate) async fn due(
             slot_id: slot.id,
             expected_revision: slot.revision,
             publish_at: post.publish_at,
+            published: None,
         });
     }
     out.sort_by_key(|c| (c.publish_at, c.slot_id));
     Ok(out)
+}
+
+/// The posts that went out within [`PUBLISHED_FOR`] and nobody looked at since, the newest first.
+pub(crate) async fn published(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+) -> Result<Vec<DueCheck>, AppError> {
+    let out: Vec<_> = r
+        .studio()
+        .list_publications()
+        .await?
+        .into_iter()
+        .filter(|p| p.published_at <= now && p.published_at + PUBLISHED_FOR > now)
+        .collect();
+    if out.is_empty() {
+        return Ok(Vec::new());
+    }
+    let seen: BTreeSet<String> = r
+        .ledger()
+        .list(LedgerFilter {
+            action_prefix: Some(PUBLISHED.into()),
+            actor_kind: None,
+            agent_connection_id: None,
+            limit: LEDGER_PAGE,
+            before_id: None,
+        })
+        .await?
+        .into_iter()
+        .filter_map(|row| row.entry.subject.map(|s| s.id))
+        .collect();
+    let mut due = Vec::new();
+    for p in out {
+        if seen.contains(&p.slot_id.to_string()) {
+            continue;
+        }
+        let Some(slot) = r.studio().get_slot(p.slot_id).await? else {
+            continue;
+        };
+        let shown = r
+            .capabilities()
+            .find(p.capability_id)
+            .await?
+            .is_some_and(|c| {
+                SEEN_PUBLISHED.contains(&c.kind_key.as_str())
+                    && c.connector_public["reconnect_required"] != true
+            });
+        // A story is on no list of the account's posts, and is gone in a day.
+        let story = r
+            .studio_posts()
+            .get_post(slot.id)
+            .await?
+            .is_some_and(|post| post.format == PostFormat::Story);
+        if !shown || story {
+            continue;
+        }
+        due.push(DueCheck {
+            slot_id: slot.id,
+            expected_revision: slot.revision,
+            publish_at: p.published_at,
+            published: Some(PublishedPost {
+                capability_id: p.capability_id,
+                post_id: p.external_id,
+                url: p.url,
+            }),
+        });
+    }
+    due.sort_by_key(|c| (std::cmp::Reverse(c.publish_at), c.slot_id));
+    Ok(due)
+}
+
+/// An agent's look at the published post `due`: `fix` tells the people who run the workspace.
+async fn check_published(
+    d: &Deps,
+    ctx: &Ctx,
+    i: &PostCheckInput,
+    note: &str,
+    by: Uuid,
+    post: PublishedPost,
+) -> Result<PostCheckOut, AppError> {
+    let platform = {
+        let mut r = d.uow.tenant(ctx.workspace_id).await?;
+        // One look per post: two agents at once tell the people once.
+        r.studio_control().lock_control().await?;
+        if !published(r.as_mut(), ctx.now)
+            .await?
+            .iter()
+            .any(|c| c.slot_id == i.slot_id)
+        {
+            return Err(refused(
+                "already_checked",
+                "this post was looked at already",
+            ));
+        }
+        let c = r.capabilities().find(post.capability_id).await?;
+        let action = match i.verdict {
+            Verdict::Good => PUBLISHED_GOOD,
+            Verdict::Fix => PUBLISHED_FIX,
+        };
+        r.ledger()
+            .append(ledger_entry(
+                ctx,
+                action,
+                "studio_slot",
+                i.slot_id,
+                json!({"revision": i.expected_revision, "note": note, "by": by}),
+            )?)
+            .await?;
+        r.commit().await?;
+        platform_name(c.as_ref().map_or("", |c| &c.kind_key))
+    };
+    let told = i.verdict == Verdict::Fix
+        && weekly_report::mail_published_problem(
+            d,
+            ctx.workspace_id,
+            i.slot_id,
+            platform,
+            post.url.as_ref(),
+            note,
+        )
+        .await?;
+    Ok(PostCheckOut {
+        slot_id: i.slot_id,
+        verdict: i.verdict,
+        project_id: None,
+        held: false,
+        told,
+    })
+}
+
+/// Leaves `alt_texts` on the post's own materials.
+async fn describe(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+    slot: &Slot,
+    alt_texts: BTreeMap<MaterialId, String>,
+) -> Result<(), AppError> {
+    if alt_texts.is_empty() {
+        return Ok(());
+    }
+    let shown = r
+        .studio_posts()
+        .get_post(slot.id)
+        .await?
+        .map(|p| p.material_ids)
+        .unwrap_or_default();
+    for (id, text) in alt_texts {
+        let text = projects::text(&text, "alt_texts", MAX_ALT_CHARS, true)?;
+        let material = match shown.contains(&id) {
+            true => r.studio_materials().get_material(id).await?,
+            false => None,
+        }
+        .ok_or_else(|| {
+            AppError::validation(
+                "alt_texts name materials of this post only",
+                json!({"field": "alt_texts", "material_id": id}),
+            )
+        })?;
+        let mut row = library::record(r, &material, now).await?;
+        row.intelligence.alt_text = Some(text);
+        r.studio_materials().save_intelligence(row).await?;
+    }
+    Ok(())
 }
 
 /// `social.post_check`: an agent's second look at a scheduled post. `good` lets it go out; `fix`
@@ -222,6 +422,15 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
     {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;
         gated(r.as_mut(), ctx, &[Permission::SocialWork]).await?;
+        let out = published(r.as_mut(), ctx.now)
+            .await?
+            .into_iter()
+            .find(|c| c.slot_id == i.slot_id && c.expected_revision == i.expected_revision)
+            .and_then(|c| c.published);
+        if let Some(post) = out {
+            drop(r);
+            return check_published(d, ctx, &i, &note, agent.0, post).await;
+        }
         let (_, p) = checkable(r.as_mut(), ctx, &i).await?;
         drop(r);
         // A post waiting at its platform's scheduler is taken back there first, as for a person's
@@ -243,7 +452,10 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
     let (slot, p) = checkable(r.as_mut(), ctx, &i).await?;
     let project_id = p.id;
     let (action, held) = match i.verdict {
-        Verdict::Good => (GOOD, false),
+        Verdict::Good => {
+            describe(r.as_mut(), ctx.now, &slot, i.alt_texts).await?;
+            (GOOD, false)
+        }
         Verdict::Fix => {
             let before = looks(r.as_mut(), ctx.now)
                 .await?
@@ -272,6 +484,7 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
         verdict: i.verdict,
         project_id: (i.verdict == Verdict::Fix).then_some(project_id),
         held,
+        told: false,
     })
 }
 

@@ -86,12 +86,9 @@ struct Report {
 /// Sends the report of the week before `now`'s Monday when it is due: `true` when it went out (or
 /// may have).
 pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<bool, AppError> {
-    let (Some(mailbox), Some(sender)) = (
-        d.apps.account_mailbox(),
-        d.connectors.mail_sender(Provider::Mail),
-    ) else {
+    if d.apps.account_mailbox().is_none() || d.connectors.mail_sender(Provider::Mail).is_none() {
         return Ok(false);
-    };
+    }
     let mut r = d.uow.tenant(ws).await?;
     let settings = r.studio_posts().posting_settings().await?;
     let tz = post_rules::zone_or_default(&settings.tz);
@@ -138,39 +135,7 @@ pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result
         .public_base_url()
         .map(|u| u.as_str().trim_end_matches('/').to_owned());
     let (subject, text) = words(&report, &business, base.as_deref());
-    let domain = mailbox
-        .from_address
-        .rsplit_once('@')
-        .map_or("jeeta.invalid", |(_, d)| d);
-    let mut reached = false;
-    if let Err(e) = d.hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
-        warn(ws, e.code.as_str());
-    } else {
-        for (n, address) in to.into_iter().enumerate() {
-            let mail = MailMessage {
-                to: address,
-                cc: Vec::new(),
-                bcc: Vec::new(),
-                subject: subject.clone(),
-                text: text.clone(),
-                message_id: format!("<{ID_PREFIX}{ws}.{monday}.{n}@{domain}>"),
-                in_reply_to: None,
-                references: Vec::new(),
-                attachments: Vec::new(),
-                from_name: Some(mailbox.from_name.clone()),
-                list_unsubscribe: None,
-                attachment_files: Vec::new(),
-                auto_submitted: true,
-                notice_marker: None,
-            };
-            let credential = mailbox.credential();
-            let sending = sender.send(ACCOUNT_MAIL_SCOPE, &credential, mail);
-            match tokio::time::timeout(SEND_TIMEOUT, sending).await {
-                Ok(Ok(_)) | Ok(Err(ConnectorError::Unknown { .. })) | Err(_) => reached = true,
-                Ok(Err(_)) => warn(ws, "send_failed"),
-            }
-        }
-    }
+    let reached = send(d, ws, to, (&subject, &text), &monday.to_string()).await;
     if !reached {
         let mut r = d.uow.tenant(ws).await?;
         if r.studio_control().lock_control().await?.weekly_report == Some(claimed) {
@@ -186,8 +151,93 @@ pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result
     Ok(reached)
 }
 
+/// Tells the people who run the workspace of a post that is out and should not stay as it is
+/// (`social.post_check` on a published post): what was found, and the post's own address, since
+/// only they can take it down or change it there. `slot`: one email to each of them per post.
+/// `true` when it went out (or may have); not at all while the weekly report is turned off.
+pub(crate) async fn mail_published_problem(
+    d: &Deps,
+    ws: WorkspaceId,
+    slot: jt_studio::SlotId,
+    platform: &str,
+    url: Option<&url::Url>,
+    note: &str,
+) -> Result<bool, AppError> {
+    let (to, business) = {
+        let mut r = d.uow.tenant(ws).await?;
+        let settings = r.studio_posts().posting_settings().await?;
+        if !settings.policy.weekly_report {
+            return Ok(false);
+        }
+        (
+            recipients(r.as_mut()).await?,
+            r.workspace().get().await?.name,
+        )
+    };
+    let subject = format!("{business}: yayındaki bir paylaşıma bakmanız gerekiyor");
+    let mut text = format!(
+        "{platform} paylaşımı yayına çıktıktan sonra yeniden incelendi. Görülen sorun:\n\n{note}\n"
+    );
+    if let Some(url) = url {
+        let _ = write!(text, "\nPaylaşım: {url}\n");
+    }
+    text.push_str("\nPaylaşımı platformun kendisinde düzeltebilir veya kaldırabilirsiniz.");
+    Ok(send(d, ws, to, (&subject, &text), &format!("post.{slot}")).await)
+}
+
+/// One email of `subject` and `text` to each of `to` from the platform's account mailbox, its
+/// `Message-ID` naming `about`: `true` when one went out, or may have.
+async fn send(
+    d: &Deps,
+    ws: WorkspaceId,
+    to: Vec<String>,
+    (subject, text): (&str, &str),
+    about: &str,
+) -> bool {
+    let (Some(mailbox), Some(sender)) = (
+        d.apps.account_mailbox(),
+        d.connectors.mail_sender(Provider::Mail),
+    ) else {
+        return false;
+    };
+    if let Err(e) = d.hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
+        warn(ws, e.code.as_str());
+        return false;
+    }
+    let domain = mailbox
+        .from_address
+        .rsplit_once('@')
+        .map_or("jeeta.invalid", |(_, d)| d);
+    let mut reached = false;
+    for (n, address) in to.into_iter().enumerate() {
+        let mail = MailMessage {
+            to: address,
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: subject.to_owned(),
+            text: text.to_owned(),
+            message_id: format!("<{ID_PREFIX}{ws}.{about}.{n}@{domain}>"),
+            in_reply_to: None,
+            references: Vec::new(),
+            attachments: Vec::new(),
+            from_name: Some(mailbox.from_name.clone()),
+            list_unsubscribe: None,
+            attachment_files: Vec::new(),
+            auto_submitted: true,
+            notice_marker: None,
+        };
+        let credential = mailbox.credential();
+        let sending = sender.send(ACCOUNT_MAIL_SCOPE, &credential, mail);
+        match tokio::time::timeout(SEND_TIMEOUT, sending).await {
+            Ok(Ok(_)) | Ok(Err(ConnectorError::Unknown { .. })) | Err(_) => reached = true,
+            Ok(Err(_)) => warn(ws, "send_failed"),
+        }
+    }
+    reached
+}
+
 fn warn(ws: WorkspaceId, code: &str) {
-    tracing::warn!(job = "studio_plan", workspace_id = %ws, code, "a weekly report failed");
+    tracing::warn!(job = "studio_plan", workspace_id = %ws, code, "an email about the social media work failed");
 }
 
 /// The first counter of `keys` the platform gave for the post.

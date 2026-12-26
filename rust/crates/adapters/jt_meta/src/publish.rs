@@ -21,6 +21,10 @@
 //!   `appsecret_proof` (the account is `public["external_id"]`, else `me`). A link is appended to
 //!   the caption (Instagram does not link captions).
 //!
+//! The call that makes a post public is one Meta takes once ([`MetaConnector::graph_post_once`]):
+//! an answer that neither took nor refused it is `Unknown`. A lost answer to a step before it is
+//! `Transient`: nothing was posted.
+//!
 //! The kind is `public["kind_key"]`, never guessed: without a Meta kind the post is refused
 //! (`Permanent`, "kind_key missing") before anything is sent, so a Page token of an Instagram
 //! capability can never post to the Page by default.
@@ -207,7 +211,7 @@ async fn facebook(
                 body["link"] = json!(link.as_str());
             }
             connector
-                .graph_post(&app, token, &[page, "feed"], &[], body)
+                .graph_post_once(&app, token, &[page, "feed"], &[], body)
                 .await?
         }
         (1, 1) => {
@@ -216,30 +220,32 @@ async fn facebook(
                 "description": with_link(&request.text, request.link.as_ref()),
             });
             connector
-                .graph_post(&app, token, &[page, "videos"], &[], body)
+                .graph_post_once(&app, token, &[page, "videos"], &[], body)
                 .await?
         }
         (_, 0) if media.len() == 1 => {
-            let body = json!({
+            let mut body = json!({
                 "url": media[0].as_str(),
                 "caption": with_link(&request.text, request.link.as_ref()),
             });
+            if let Some(alt) = request.alt_text(0) {
+                body["alt_text_custom"] = json!(alt);
+            }
             connector
-                .graph_post(&app, token, &[page, "photos"], &[], body)
+                .graph_post_once(&app, token, &[page, "photos"], &[], body)
                 .await?
         }
         (_, 0) => {
             let mut attached = Vec::with_capacity(media.len());
-            for url in media {
+            for (index, url) in media.iter().enumerate() {
+                let mut body = json!({ "url": url.as_str(), "published": false });
+                if let Some(alt) = request.alt_text(index) {
+                    body["alt_text_custom"] = json!(alt);
+                }
                 let photo = connector
-                    .graph_post(
-                        &app,
-                        token,
-                        &[page, "photos"],
-                        &[],
-                        json!({ "url": url.as_str(), "published": false }),
-                    )
-                    .await?;
+                    .graph_post(&app, token, &[page, "photos"], &[], body)
+                    .await
+                    .map_err(nothing_posted)?;
                 let id = text(&photo["id"]).ok_or_else(|| missing("photo id"))?;
                 attached.push(json!({ "media_fbid": id }));
             }
@@ -248,7 +254,7 @@ async fn facebook(
                 "attached_media": attached,
             });
             connector
-                .graph_post(&app, token, &[page, "feed"], &[], body)
+                .graph_post_once(&app, token, &[page, "feed"], &[], body)
                 .await?
         }
         _ => {
@@ -325,6 +331,34 @@ impl Ig<'_> {
             Ig::Login { token } => connector.instagram_post(token, segments, body).await,
         }
     }
+
+    /// [`Ig::post`] for the call that makes a post public, which Meta takes once.
+    async fn post_once(
+        &self,
+        connector: &MetaConnector,
+        segments: &[&str],
+        body: Value,
+    ) -> Result<Value, ConnectorError> {
+        match self {
+            Ig::Graph { app, token } => {
+                connector
+                    .graph_post_once(app, token, segments, &[], body)
+                    .await
+            }
+            Ig::Login { token } => connector.instagram_post_once(token, segments, body).await,
+        }
+    }
+}
+
+/// A step before anything is public (a container, an unpublished photo) whose answer was lost: the
+/// post is not out, so the failure is a passing one and the post may be sent again.
+fn nothing_posted(e: ConnectorError) -> ConnectorError {
+    match e {
+        ConnectorError::Unknown { .. } => ConnectorError::transient(
+            "a step before the post was not confirmed; nothing was posted",
+        ),
+        e => e,
+    }
 }
 
 /// A post on the Instagram account `account`.
@@ -342,11 +376,12 @@ async fn instagram(
                 "an Instagram story is one image or one video",
             ));
         };
-        let body = if is_video(request, 0) {
+        let mut body = if is_video(request, 0) {
             json!({ "media_type": "STORIES", "video_url": only.as_str() })
         } else {
             json!({ "media_type": "STORIES", "image_url": only.as_str() })
         };
+        label_ai(&mut body, request);
         let container = create(connector, ig, account, body).await?;
         return published(connector, ig, account, &container, is_video(request, 0)).await;
     }
@@ -358,11 +393,12 @@ async fn instagram(
             ));
         }
         [only] => {
-            let body = if is_video(request, 0) {
+            let mut body = if is_video(request, 0) {
                 json!({ "media_type": "REELS", "video_url": only.as_str(), "caption": caption })
             } else {
-                json!({ "image_url": only.as_str(), "caption": caption })
+                image(only, request.alt_text(0), json!({ "caption": caption }))
             };
+            label_ai(&mut body, request);
             create(connector, ig, account, body).await?
         }
         items => {
@@ -371,22 +407,42 @@ async fn instagram(
                 let body = if is_video(request, index) {
                     json!({ "media_type": "VIDEO", "video_url": item.as_str(), "is_carousel_item": true })
                 } else {
-                    json!({ "image_url": item.as_str(), "is_carousel_item": true })
+                    let alt = request.alt_text(index);
+                    image(item, alt, json!({ "is_carousel_item": true }))
                 };
                 let child = create(connector, ig, account, body).await?;
                 wait_finished(connector, ig, &child, is_video(request, index)).await?;
                 children.push(child);
             }
-            let body = json!({
+            let mut body = json!({
                 "media_type": "CAROUSEL",
                 "children": children.join(","),
                 "caption": caption,
             });
+            label_ai(&mut body, request);
             create(connector, ig, account, body).await?
         }
     };
     let video = (0..media.len()).any(|i| is_video(request, i));
     published(connector, ig, account, &container, video).await
+}
+
+/// The container of image `url` with `rest` and its alternative text, which Instagram takes for an
+/// image alone (not for a reel, a story or a carousel as a whole).
+fn image(url: &Url, alt: Option<&str>, mut rest: Value) -> Value {
+    rest["image_url"] = json!(url.as_str());
+    if let Some(alt) = alt {
+        rest["alt_text"] = json!(alt);
+    }
+    rest
+}
+
+/// Instagram's own AI label, on the container that is published (it takes none on a carousel's
+/// items), when a material of the post was made by AI.
+fn label_ai(body: &mut Value, request: &PublishRequest) {
+    if request.ai_generated {
+        body["is_ai_generated"] = json!(true);
+    }
 }
 
 /// Reads `container` (holding a video when `video`) until it is `FINISHED`, publishes it on
@@ -400,7 +456,7 @@ async fn published(
 ) -> Result<PublishReceipt, ConnectorError> {
     wait_finished(connector, ig, container, video).await?;
     let published = ig
-        .post(
+        .post_once(
             connector,
             &[account, "media_publish"],
             json!({ "creation_id": container }),
@@ -435,7 +491,10 @@ async fn create(
     account: &str,
     body: Value,
 ) -> Result<String, ConnectorError> {
-    let answer = ig.post(connector, &[account, "media"], body).await?;
+    let answer = ig
+        .post(connector, &[account, "media"], body)
+        .await
+        .map_err(nothing_posted)?;
     text(&answer["id"]).ok_or_else(|| missing("container id"))
 }
 

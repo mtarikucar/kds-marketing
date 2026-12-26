@@ -2650,6 +2650,7 @@
     "mediaImage": "Image {{n}}: {{name}}",
     "uploadedFile": "Uploaded file",
     "processing": "The provider is processing the post; it may take a few minutes to appear.",
+    "retrying": "The platform did not answer just then; it is tried again in a few minutes.",
     "postLink": "View the published post",
     "tiktok": {
       "screen": "Post to TikTok",
