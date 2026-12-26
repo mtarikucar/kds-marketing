@@ -363,6 +363,10 @@ async fn moderate(
             outcome: "skipped",
         });
     };
+    let mut next = next;
+    if action == ModerationAction::Unhide {
+        super::community::shown_again(&mut next);
+    }
     r.public_items().update(next.clone()).await?;
     settle_state(r.as_mut(), next.conversation_id).await?;
     record(

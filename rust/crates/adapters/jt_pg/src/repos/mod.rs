@@ -25,6 +25,7 @@ pub(crate) mod autoreply;
 mod budget;
 pub(crate) mod calls;
 pub(crate) mod capabilities;
+mod community;
 mod consultation;
 mod designs;
 pub(crate) mod device_pairings;

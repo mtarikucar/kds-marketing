@@ -1,5 +1,5 @@
 //! After an order is done, its customer is asked for a video or photo of what they bought and a
-//! word about it (`sales.order_thanks`, migration `0088_customer_thanks`).
+//! word about it (`sales.order_thanks`, migration `0089_customer_thanks`).
 //!
 //! Off until a person turns it on ([`super::sales::stages_set`] with `ask_customers`): it writes
 //! to customers. The agent that answers them is then offered each order [`ASK_AFTER`] it closed

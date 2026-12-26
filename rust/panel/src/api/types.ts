@@ -977,7 +977,15 @@ export type WorkKind =
   /** A campaign stopped by a fence or an auto-pause (`reason`). */
   | { kind: 'campaign_blocked'; campaign_id: Uuid; reason: string }
   /** Enrollments of a campaign wait for their `custom.*` values. */
-  | { kind: 'personalization_due'; campaign_id: Uuid; count: number };
+  | { kind: 'personalization_due'; campaign_id: Uuid; count: number }
+  /** The public side (`inbox.community`): what a person ends or approves, and what an agent reads. */
+  | { kind: 'community'; task: CommunityTask; record_id?: Uuid; conversation_id?: Uuid; count: number };
+
+/** `jt_app::usecases::inbox::community::CommunityTask`; the last four are a person's. */
+export type CommunityTask =
+  | 'label' | 'case_reply' | 'crisis_watch' | 'crisis_review' | 'comments_round' | 'reviews'
+  | 'outside_reply' | 'engage' | 'follow_up' | 'loyal' | 'prepare'
+  | 'case' | 'crisis' | 'hands' | 'statements';
 
 /** `jt_app::usecases::work::WorkItem`: the kind flattened beside its priority and hint. */
 export type WorkItem = WorkKind & {
@@ -1347,6 +1355,9 @@ export type PublicAnswer =
   | { state: 'rejected'; reason: string; message_id: Uuid | null; at: Rfc3339 }
   | { state: 'handled'; by: unknown; reason: HandledReason; at: Rfc3339 }
   | { state: 'expired'; at: Rfc3339 };
+/** What a comment is (`jt_inbox::CommentLabel`). */
+export const COMMENT_LABELS = ['question', 'praise', 'complaint', 'sale', 'spam', 'abuse', 'other'] as const;
+export type CommentLabel = (typeof COMMENT_LABELS)[number];
 /** One comment of a public conversation: ids, states and times only (its text is its message's). */
 export interface PublicItem {
   id: Uuid;
@@ -1368,6 +1379,8 @@ export interface PublicItem {
   moderation: PublicModeration;
   private_reply_message_id: Uuid | null;
   agent_answers: number;
+  label?: CommentLabel | null;
+  topic?: string | null;
   checked_at: Rfc3339 | null;
   updated_at: Rfc3339;
 }

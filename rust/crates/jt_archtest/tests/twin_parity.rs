@@ -4948,6 +4948,8 @@ async fn public_item(
         moderation: Moderation::Visible,
         private_reply_message_id: None,
         agent_answers: 0,
+        label: None,
+        topic: None,
         checked_at: None,
         updated_at: now,
     };

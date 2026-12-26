@@ -443,6 +443,9 @@ pub enum WorkKind {
         count: u64,
         kinds: Vec<String>,
     },
+    /// The public side's work (`usecases::inbox::community`): comments to label, complaints,
+    /// a crisis, looks that are due, and what only a person finishes.
+    Community(super::inbox::community::CommunityWork),
     /// A done order whose customer is to be asked for a video and a word, or (`answered`) has
     /// written since (`super::aftercare`).
     SalesThanks {
@@ -487,6 +490,15 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         WorkKind::ReplyDue { .. } | WorkKind::AnswerDeadline { .. } => {
             one("inbox", Some(("inbox", ENGAGEMENT)))
         }
+        WorkKind::Community(w) => many(
+            if w.task.about_comments() {
+                super::modules::REPLIES
+            } else {
+                "inbox"
+            },
+            None,
+            w.count,
+        ),
         WorkKind::UnprocessedMessages { count } => {
             many("inbox", Some(("inbox", ENGAGEMENT)), *count)
         }
@@ -546,6 +558,9 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
 pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
     match kind {
         WorkKind::ReplyDue { comment: true, .. } | WorkKind::AnswerDeadline { .. } => "comment",
+        WorkKind::Community(w) if w.task == super::inbox::community::CommunityTask::Label => {
+            "comment"
+        }
         WorkKind::ReplyDue { .. }
         | WorkKind::UnprocessedMessages { .. }
         | WorkKind::PersonalizationDue { .. } => "message",
@@ -643,6 +658,7 @@ impl WorkKind {
             WorkKind::CampaignApproval { .. } => "outreach.campaigns_approve",
             WorkKind::PromotedNotContacted { .. } => "outreach.enroll",
             WorkKind::FlowInbox { .. } => "flow.ack",
+            WorkKind::Community(w) => w.task.cleared_by(),
         }
     }
 }
@@ -733,6 +749,17 @@ async fn pending_as_seen(
         Some(super::inbox::context::pending_in(deps, repos.as_mut(), ctx).await?)
     } else {
         None
+    };
+    let community = if ctx.permissions.contains(&Permission::InboxWork)
+        && status_exemption("inbox.pending").allows(status)
+    {
+        let comments_on = capabilities.iter().any(|c| {
+            c.capability.status != jt_capability::StoredStatus::Retired
+                && super::inbox::public::comments_enabled(deps.apps.as_ref(), &c.capability)
+        });
+        super::inbox::community::work::pending_in(repos.as_mut(), ctx, comments_on).await?
+    } else {
+        Vec::new()
     };
     let studio = if [
         Permission::SocialWork,
@@ -1279,6 +1306,11 @@ async fn pending_as_seen(
             }
         }));
     }
+    items.extend(community.into_iter().map(|w| WorkItem {
+        priority: w.task.priority(),
+        hint: w.task.hint().into(),
+        kind: WorkKind::Community(w),
+    }));
     items.extend(enable_comment_items(deps, &capabilities));
     if let Some(p) = studio {
         items.extend(

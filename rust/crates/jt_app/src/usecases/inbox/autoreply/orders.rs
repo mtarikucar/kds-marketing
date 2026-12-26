@@ -1270,6 +1270,7 @@ async fn finish_order(
                             .await?
                             .activity_revision,
                         quote: None,
+                        after_hours: false,
                     };
                     enqueue(deps, ctx, r.as_mut(), c, &message, &send).await?
                 }

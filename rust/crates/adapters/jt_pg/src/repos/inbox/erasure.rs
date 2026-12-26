@@ -50,6 +50,16 @@ impl ErasureRepo for PgTenantRepos {
             self.scrub_one(person).await?;
             jt_app::ports::inbox::PersonRepo::set_erased(self, person, log.at).await?;
         }
+        // The complaints and the words kept about them (0088).
+        sqlx::query(
+            "delete from community_records where workspace_id=$1 and (person_id=any($2) or \
+             conversation_id in (select id from conversations where workspace_id=$1 and person_id=any($2)))",
+        )
+        .bind(ws.as_uuid())
+        .bind(&family)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "erase community records"))?;
         // Inactive sender keys can remain on an alias while its messages live on the survivor.
         // Clear the entire family's references before deleting any of those keys.
         sqlx::query("delete from identities where workspace_id=$1 and person_id=any($2)")

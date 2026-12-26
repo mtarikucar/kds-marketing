@@ -5,13 +5,14 @@ fn inbox_tools_publish_strict_schemas_and_permissions() {
         .into_iter()
         .filter(|s| s.name.starts_with("jeeta_inbox_"))
         .collect();
-    assert_eq!(tools.len(), 56);
+    assert_eq!(tools.len(), 63);
     for tool in tools {
         assert_eq!(tool.input_schema.as_value()["additionalProperties"], false);
         let manage = matches!(
             tool.use_case,
             "inbox.people.erase"
                 | "inbox.comment_rules.set"
+                | "inbox.community.set"
                 | "inbox.suppressions.add"
                 | "inbox.suppressions.remove"
                 | "inbox.journeys.assign_owner"
