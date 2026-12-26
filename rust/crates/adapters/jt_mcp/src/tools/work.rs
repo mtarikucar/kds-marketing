@@ -61,8 +61,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           an agent with content.work: a production area whose start time has \
                           come; take it with jeeta_content_area_claim and carry it to a \
                           package; it leaves the list while an agent holds it), \
-                          ideas_plan_ahead with weeks (the weeks ahead with too few posts \
-                          planned) and late (ideas whose shoot did not come in time): fill them \
+                          ideas_plan_ahead with weeks (the weeks ahead with too few posts, \
+                          stories or no reel planned) and late (ideas whose shoot did not come in time): fill them \
                           with jeeta_ideas_propose and jeeta_ideas_plan, as the hint says, \
                           review_due with review, from and to (a report or a repeated check \
                           whose day came: jeeta_results_review_open, then \

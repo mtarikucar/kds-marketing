@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod approval;
 pub mod final_check;
+pub mod good_hours;
 pub mod own_posts;
 pub mod plan;
 pub mod ready;
@@ -24,6 +25,9 @@ pub fn schema(name: &str) -> Value {
         "version_schedule" => (
             json!({"project_id":uuid,"version_id":uuid,"capability_id":uuid,
                    "publish_at":{"type":"string","format":"date-time"},
+                   "move_from":{"type":["string","null"],"format":"uuid",
+                       "description":"To move the version's planned post: its slot_id. It is taken \
+                       back and planned at publish_at; refused, it stays as it was."},
                    "request_key":{"type":"string","minLength":1,"maxLength":200}}),
             vec![
                 "project_id",

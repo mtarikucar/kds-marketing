@@ -16,7 +16,7 @@ import { whenWords } from './words';
 /** The posting engine's refusal codes a person can read; any other shows as the server says it. */
 const REFUSALS = [
   'lead_too_short', 'beyond_horizon', 'quiet_hours', 'cap_per_day', 'spacing', 'format_unsupported', 'media_count', 'media_type',
-  'version_already_scheduled', 'area_redo_open', 'version_made_for_another_account', 'account_paused', 'channel_unavailable',
+  'version_already_scheduled', 'post_not_there', 'post_going_out', 'area_redo_open', 'version_made_for_another_account', 'account_paused', 'channel_unavailable',
 ] as const;
 
 /** Why the server refused a time: the first refused post's reason, in words when it is known. */
@@ -49,7 +49,7 @@ export function PickTime({ pick, format }: { pick: PickRef; format: PostFormat |
     mutationFn: (publishAt: string) => {
       const choice = `${account}|${publishAt}`;
       if (requestKey.current?.choice !== choice) requestKey.current = { choice, key: crypto.randomUUID() };
-      return social.versionSchedule({ project_id: pick.project_id, version_id: pick.version_id, capability_id: account, publish_at: publishAt, request_key: requestKey.current.key });
+      return social.versionSchedule({ project_id: pick.project_id, version_id: pick.version_id, capability_id: account, publish_at: publishAt, ...(pick.move_from && { move_from: pick.move_from }), request_key: requestKey.current.key });
     },
     onSuccess: async () => {
       requestKey.current = null;

@@ -194,6 +194,8 @@ export interface PickRef {
   project_id: Uuid;
   version_id: Uuid;
   accounts: Uuid[];
+  /** The planned post a new time moves. */
+  move_from?: Uuid;
 }
 export interface AreaRef {
   project_id: Uuid;
