@@ -57,8 +57,9 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// past-results module's goal of `0080_results`; and the ad-sharing decisions of
 /// `0082_ad_sharing`; and the call queues' items and workers of `0083_call_queues`;
 /// and the record of the calls that came in of `0084_call_inbound`; and the stored call
-/// recordings of `0085_call_recordings`.
-const TABLES_AFTER_ALL: i64 = 147;
+/// recordings of `0085_call_recordings`; and the past-results module's reviews, notices and work
+/// ages of `0088_results_reviews`.
+const TABLES_AFTER_ALL: i64 = 150;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -66,8 +67,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0087_verimor_events`.
-const MIGRATIONS: i64 = 87;
+/// Migrations `0001_foundation` through `0088_results_reviews`.
+const MIGRATIONS: i64 = 88;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -285,6 +286,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0088_results_reviews",
         "0087_verimor_events",
         "0086_telegram_events",
         "0085_call_recordings",
@@ -1468,6 +1470,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0085_call_recordings.up.sql"),
         include_str!("../../../../migrations/0086_telegram_events.up.sql"),
         include_str!("../../../../migrations/0087_verimor_events.up.sql"),
+        include_str!("../../../../migrations/0088_results_reviews.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1505,6 +1508,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0088_results_reviews.down.sql"),
         include_str!("../../../../migrations/0087_verimor_events.down.sql"),
         include_str!("../../../../migrations/0086_telegram_events.down.sql"),
         include_str!("../../../../migrations/0085_call_recordings.down.sql"),
@@ -2999,6 +3003,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5068,6 +5073,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5294,6 +5300,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5493,6 +5500,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5693,6 +5701,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5860,6 +5869,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6446,6 +6456,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "reviews 0088", "0088_results_reviews").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6589,6 +6600,9 @@ async fn flow_records_migration_is_repeatable_and_grants_only_the_system_owner_a
         assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
     }
     for (table, policy) in [
+        ("results_reviews", "results_reviews_ws"),
+        ("results_notices", "results_notices_ws"),
+        ("results_work_seen", "results_work_seen_ws"),
         ("flow_records", "flow_records_ws"),
         ("flow_receipts", "flow_receipts_ws"),
     ] {

@@ -638,7 +638,12 @@ pub(crate) async fn due(
                 first
             }
         };
-        if k.module == modules::SOCIAL && first.is_none_or(|f| f > d.to) {
+        // Several months of which only the end is known are no quarter and no year.
+        let known_by = match k.every {
+            Every::Months(n) if n > 1 => d.to - (d.to - d.from) / 3,
+            _ => d.to,
+        };
+        if k.module == modules::SOCIAL && first.is_none_or(|f| f > known_by) {
             continue;
         }
         out.push(d);

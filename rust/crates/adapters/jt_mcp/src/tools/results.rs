@@ -55,7 +55,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           clicks, results (the platform's own count), sales \
                           (traced to it by first touch), revenue_minor, currency, sample, enough \
                           (sample reached min_sample), value (the goal's), \
-                          value_per_100_spent}], most valuable first, then most seen; totals (with \
+                          value_per_100_spent, a post's post (format, engagement_rate, save_rate and \
+                          share_rate of 100 reached, own_median and against_own: the middle of \
+                          the account's 10 posts before it and the difference in percent, usual \
+                          and against_usual: accounts of its size)}], most valuable first, then \
+                          most seen; formats (each format's middle post by account); accounts \
+                          (each week's followers, gained, reach, profile_visits, link_clicks); \
+                          totals (with \
                           untraced_sales); leader (most of the goal per spend among paid sources \
                           that each have enough; none with no_leader small_sample or \
                           nothing_to_compare). Read from the result and sale records the \

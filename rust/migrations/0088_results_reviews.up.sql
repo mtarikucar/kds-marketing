@@ -41,10 +41,12 @@ begin
     foreach t in array array['results_reviews', 'results_notices', 'results_work_seen'] loop
         execute format('alter table %I enable row level security', t);
         execute format('alter table %I force row level security', t);
-        if not exists (select 1 from pg_policies where tablename = t and policyname = t || '_ws') then
+        if not exists (select 1 from pg_policies where schemaname = current_schema() and tablename = t and policyname = t || '_ws') then
             execute format(
                 'create policy %I on %I '
-                'using (workspace_id = nullif(current_setting(''app.workspace_id'', true), )::uuid or current_setting(app.platform, true) = on) with check (workspace_id = nullif(current_setting(app.workspace_id, true), )::uuid '
+                'using (workspace_id = nullif(current_setting(''app.workspace_id'', true), '''')::uuid '
+                'or current_setting(''app.platform'', true) = ''on'') '
+                'with check (workspace_id = nullif(current_setting(''app.workspace_id'', true), '''')::uuid '
                 'or current_setting(''app.platform'', true) = ''on'')', t || '_ws', t);
         end if;
     end loop;

@@ -267,6 +267,8 @@ pub struct CompareOut {
     pub totals: Totals,
     /// The posts by account and format, each format's middle post.
     pub formats: Vec<numbers::FormatRow>,
+    /// Each account that posts, week by week over the last 13 weeks, whatever the window.
+    pub accounts: Vec<facts::Growth>,
     /// The source that brings the most of the goal per spend, among paid sources that each
     /// reached the sample; none while fewer than two did.
     pub leader: Option<String>,
@@ -570,12 +572,16 @@ async fn compare_in(
     named_posts(repos, &mut sources).await?;
     numbers::judge(&mut sources, &followers(repos).await?);
     let (leader, no_leader) = leader(&sources);
+    let tz =
+        super::studio::posts::zone_or_default(&repos.studio_posts().posting_settings().await?.tz);
+    let accounts = facts::growth(repos, super::studio::posts::local_day(tz, ctx.now)).await?;
     Ok(CompareOut {
         goal: g.goal,
         min_sample: g.min_sample,
         window_days: days,
         since,
         formats: numbers::formats(&sources),
+        accounts,
         sources,
         totals,
         leader,

@@ -223,6 +223,128 @@ pub(crate) async fn accounts(
     Ok(out)
 }
 
+/// How many weeks an account's growth is shown over.
+const WEEKS: i64 = 13;
+
+/// One week of an account, from its Monday.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Week {
+    pub from: String,
+    /// Followers as last counted in the week, and how many more than at the end of the last
+    /// counted week before it.
+    pub followers: Option<i64>,
+    pub gained: Option<i64>,
+    pub reach: Option<i64>,
+    pub profile_visits: Option<i64>,
+    pub link_clicks: Option<i64>,
+}
+
+/// An account week by week.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Growth {
+    pub capability_id: Uuid,
+    pub name: String,
+    pub channel: String,
+    pub weeks: Vec<Week>,
+    /// How much its followers grew in percent a year at the pace of these weeks; unset below
+    /// four weeks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yearly_percent: Option<i64>,
+    /// What accounts of its size grow in a year, in percent, where that is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usual_yearly_percent: Option<i64>,
+}
+
+/// Instagram accounts of 1,000 to 5,000 followers grow about this much a year (Socialinsider's
+/// benchmark); for other sizes nothing dependable is published.
+const USUAL_YEARLY_PERCENT: i64 = 22;
+
+/// `days` (by day) in weeks from `first`, a Monday.
+fn weeks(days: &[crate::ports::posts::AccountDay], first: Date) -> Vec<Week> {
+    let mut out: Vec<Week> = Vec::new();
+    let mut last: Option<i64> = days
+        .iter()
+        .filter(|d| d.day < first)
+        .filter_map(|d| d.numbers.followers)
+        .next_back();
+    for n in 0..WEEKS {
+        let from = first + Duration::days(7 * n);
+        let inside = || {
+            days.iter()
+                .filter(move |d| d.day >= from && d.day < from + Duration::days(7))
+        };
+        if inside().next().is_none() {
+            continue;
+        }
+        let followers = inside().filter_map(|d| d.numbers.followers).next_back();
+        out.push(Week {
+            from: from.to_string(),
+            followers,
+            gained: followers.zip(last).map(|(is, was)| is - was),
+            reach: sum(inside().map(|d| d.numbers.reach)),
+            profile_visits: sum(inside().map(|d| d.numbers.profile_visits)),
+            link_clicks: sum(inside().map(|d| d.raw.get("website_clicks").copied())),
+        });
+        last = followers.or(last);
+    }
+    out
+}
+
+/// The pace of `weeks` in percent a year.
+fn yearly(weeks: &[Week]) -> Option<i64> {
+    let known: Vec<(Date, i64)> = weeks
+        .iter()
+        .filter_map(|w| {
+            let day = Date::parse(
+                &w.from,
+                time::macros::format_description!("[year]-[month]-[day]"),
+            )
+            .ok()?;
+            Some((day, w.followers?))
+        })
+        .collect();
+    let ((first, was), (last, is)) = (*known.first()?, *known.last()?);
+    let days = (last - first).whole_days();
+    (days >= 28 && was > 0)
+        .then(|| ((is - was) as f64 / was as f64 * 100.0 * 365.0 / days as f64).round() as i64)
+}
+
+/// Every account that posts, week by week until `today`.
+pub(crate) async fn growth(r: &mut dyn TenantRepos, today: Date) -> Result<Vec<Growth>, AppError> {
+    let monday = today - Duration::days(i64::from(today.weekday().number_days_from_monday()));
+    let first = monday - Duration::days(7 * (WEEKS - 1));
+    let mut out = Vec::new();
+    for c in r
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+        .into_iter()
+        .filter(|c| c.status != StoredStatus::Retired && !supported_formats(&c.kind_key).is_empty())
+    {
+        let days = r
+            .studio_posts()
+            .account_days(c.id, first - Duration::days(7), today)
+            .await?;
+        let weeks = weeks(&days, first);
+        if weeks.is_empty() {
+            continue;
+        }
+        let size = weeks.iter().filter_map(|w| w.followers).next_back();
+        out.push(Growth {
+            capability_id: c.id.0,
+            name: c.name.clone(),
+            yearly_percent: yearly(&weeks),
+            usual_yearly_percent: (c.kind_key == "instagram"
+                && size.is_some_and(|n| (1_000..5_000).contains(&n)))
+            .then_some(USUAL_YEARLY_PERCENT),
+            channel: c.kind_key,
+            weeks,
+        });
+    }
+    out.sort_by_key(|g| std::cmp::Reverse(g.weeks.last().and_then(|w| w.followers)));
+    Ok(out)
+}
+
 struct Period {
     sums: Sums,
     posts: Vec<SourceRow>,
@@ -466,6 +588,45 @@ mod tests {
             date!(2025 - 12 - 01)
         );
         assert_eq!(months_in(date!(2026 - 10 - 01), date!(2026 - 12 - 31)), 3);
+    }
+
+    #[test]
+    fn an_account_grows_week_by_week() {
+        let day = |day: Date, followers: Option<i64>| crate::ports::posts::AccountDay {
+            workspace_id: jt_tenancy::WorkspaceId(Uuid::nil()),
+            capability_id: jt_capability::CapabilityId(Uuid::nil()),
+            day,
+            numbers: crate::ports::posts::AccountNumbers {
+                followers,
+                reach: Some(10),
+                ..Default::default()
+            },
+            raw: [("website_clicks".to_owned(), 1)].into(),
+            read_at: OffsetDateTime::UNIX_EPOCH,
+        };
+        let first = date!(2026 - 10 - 05);
+        let days = [
+            day(date!(2026 - 10 - 04), Some(100)),
+            day(date!(2026 - 10 - 05), Some(101)),
+            day(date!(2026 - 10 - 11), Some(103)),
+            day(date!(2026 - 10 - 13), None),
+            day(date!(2026 - 11 - 04), Some(113)),
+        ];
+        let w = weeks(&days, first);
+        assert_eq!(
+            w.iter()
+                .map(|w| (w.from.as_str(), w.followers, w.gained, w.reach))
+                .collect::<Vec<_>>(),
+            [
+                ("2026-10-05", Some(103), Some(3), Some(20)),
+                ("2026-10-12", None, None, Some(10)),
+                ("2026-11-02", Some(113), Some(10), Some(10)),
+            ]
+        );
+        assert_eq!(w[0].link_clicks, Some(2));
+        // 10 on 103 in 28 days.
+        assert_eq!(yearly(&w), Some(127));
+        assert_eq!(yearly(&w[..1]), None);
     }
 
     #[test]

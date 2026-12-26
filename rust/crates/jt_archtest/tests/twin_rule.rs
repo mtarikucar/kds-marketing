@@ -219,6 +219,9 @@ fn agent_workflows_are_mcp_only() {
             // An agent proposes an ad campaign; a person opens one in the panel.
             "ads.campaign_propose",
             "work.checkin",
+            // An agent reads a due review's numbers and writes its words; people read it.
+            "results.review_open",
+            "results.review_write",
             // What the map attaches to a module, for the agent that works it.
             "flow.module_context",
             "flow.source_call",

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Clock, Minus, BookText, Send, Plus, Settings, Trophy } from 'lucide-react';
 import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
 import { getFlowRecords, type FlowRecord } from '@/api/flow';
@@ -16,6 +16,9 @@ import { Button, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, 
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
+import { Accounts, Formats } from '@/pages/results/Growth';
+import { Notices, ReviewDetail, Reviews, useReviews } from '@/pages/results/Reviews';
+import { percentWords } from '@/pages/results/words';
 import { SpecialDays } from '@/pages/posts/SpecialDays';
 import { usePosts } from '@/pages/posts/queries';
 import { placeSearch, usePostsPlace } from '@/pages/posts/location';
@@ -41,7 +44,7 @@ const TR = {
     learned: 'Öğrenilenler', empty: 'Henüz öğrenilen bir şey yok.',
     up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
-    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', reach: 'Erişim', engagements: 'Etkileşim', comments: 'Yorum', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
+    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', reach: 'Erişim', engagements: 'Etkileşim', comments: 'Yorum', rates: 'Oran', ratesHint: 'Etkileşim, kaydetme ve gönderme: ulaşılan 100 kişide', own: 'önceki 10 paylaşımının ortancasına göre', usual: 'Bu boyuttaki hesaplarda ortanca erişim', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
     noSources: 'Bu dönemde ölçülen kaynak yok.', untraced: 'kaynağı bilinmeyen satış', leader: 'Önde',
     smallSample: 'Örnek az', reported: 'Meta\'ya bildirildi', reportWaiting: 'Meta\'ya bildirilmeyi bekliyor', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
     kinds: { ad: 'Reklam', post: 'Paylaşım', channel: 'Kanal', unknown: 'Bilinmiyor' },
@@ -65,7 +68,7 @@ const EN: typeof TR = {
     learned: 'Learned', empty: 'Nothing learned yet.',
     up: 'rose', down: 'fell', same: 'held', chance: 'Chance of being picked', measured: 'Latest measurements', noMeasured: 'No measurement yet.',
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
-    sources: 'Sources', days: 'days', spent: 'Spend', reach: 'Reach', engagements: 'Engagement', comments: 'Comments', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
+    sources: 'Sources', days: 'days', spent: 'Spend', reach: 'Reach', engagements: 'Engagement', comments: 'Comments', rates: 'Rates', ratesHint: 'Engagement, saves and shares of 100 people reached', own: 'against the middle of your 10 posts before it', usual: 'Middle reach of accounts this size', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
     noSources: 'No source measured in this period.', untraced: 'sales of unknown source', leader: 'Ahead',
     smallSample: 'Small sample', reported: 'Reported to Meta', reportWaiting: 'Waiting to be reported to Meta', goals: { revenue: 'Revenue', sales: 'Sales', leads: 'Leads', conversations: 'Conversations' },
     kinds: { ad: 'Ad', post: 'Post', channel: 'Channel', unknown: 'Unknown' },
@@ -399,16 +402,29 @@ function SourcesCompare() {
   const has = (f: (r: SourceRow) => unknown) => (c?.sources ?? []).some((r) => !!f(r));
   const cols = {
     seen: has((r) => r.reach != null || r.engagements != null),
+    rates: has((r) => r.post?.engagement_rate != null),
     spent: has((r) => r.spent_minor),
     results: has((r) => r.results),
     sales: has((r) => r.sales),
   };
   const window = days ?? goal.data?.window_days ?? 30;
+  // How far a post's reach is from the middle, as a small signed percent.
+  const against = (v: number | undefined) => (v == null ? null : (
+    <span aria-label={`${percentWords(v, i18n.language)} ${copy.results.own}`} className={cn('block text-[11px]', v === 0 ? 'text-muted-foreground' : v > 0 ? 'text-success' : 'text-danger')}>
+      {v > 0 ? '+' : ''}{percentWords(v, i18n.language)}
+    </span>
+  ));
+  // What accounts of the same size reach, once per account.
+  const usual = new Map((c?.sources ?? []).flatMap((r) => (r.post?.usual == null ? [] : [[r.post.capability_id, r.post.usual] as const])));
+  const legend = [
+    has((r) => r.post?.against_own != null) && `% ${copy.results.own}`,
+    ...[...usual.values()].map((v) => `${copy.results.usual}: ${v}`),
+  ].filter(Boolean).join(' · ');
   const row = (r: SourceRow) => {
     const leader = c?.leader === r.source;
     return (
       <tr key={r.source} className={cn('border-t border-border align-top', leader && 'bg-success-subtle/40')}>
-        <td className="py-2 pr-3">
+        <td className="min-w-[17rem] py-2 pr-3">
           <div className="flex items-center gap-2">
             {leader && <Trophy aria-label={copy.results.leader} className="h-4 w-4 shrink-0 text-success" />}
             <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium">{copy.results.kinds[r.kind] ?? r.kind}</span>
@@ -418,9 +434,10 @@ function SourcesCompare() {
           </div>
           <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough || !valued ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((weight(r) / top) * 100)}%` }} /></div>
         </td>
-        {cols.seen && <td className="py-2 pr-3 text-right font-medium tabular-nums">{r.reach ?? '—'}</td>}
+        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums"><span className="font-medium">{r.reach ?? '—'}</span>{against(r.post?.against_own)}</td>}
         {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.engagements ?? '—'}</td>}
         {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.comments ?? '—'}</td>}
+        {cols.rates && <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{r.post?.engagement_rate == null ? '—' : [r.post.engagement_rate, r.post.save_rate, r.post.share_rate].filter((v): v is number => v != null).map((v) => percentWords(v, i18n.language)).join(' · ')}</td>}
         {cols.spent && <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency, i18n.language)}</td>}
         {cols.results && <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>}
         {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">
@@ -440,6 +457,7 @@ function SourcesCompare() {
     );
   };
   return (
+    <>
     <section aria-labelledby="results-sources" className="min-w-0 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <h2 id="results-sources" className="text-sm font-semibold">{copy.results.sources}</h2>
@@ -467,6 +485,7 @@ function SourcesCompare() {
                     {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
                     {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
                     {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
+                    {cols.rates && <th className="pb-2 pr-3 text-right font-medium" title={copy.results.ratesHint}>{copy.results.rates}</th>}
                     {cols.spent && <th className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>}
                     {cols.results && <th className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>}
                     {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>}
@@ -477,11 +496,16 @@ function SourcesCompare() {
                 <tbody>{c.sources.map(row)}</tbody>
               </table>
             </div>
+            {legend && <p className="mt-2 text-xs text-muted-foreground">{legend}</p>}
             {c.totals.untraced_sales > 0 && <p className="mt-2 text-xs text-muted-foreground">{c.totals.untraced_sales} {copy.results.untraced}</p>}
           </>
         )}
       </QueryState>
     </section>
+    {c && (c.accounts.length > 0 || c.formats.length > 0) && (
+      <div className={cn('grid min-w-0 items-start gap-6', c.accounts.length > 0 && c.formats.length > 0 && 'xl:grid-cols-2')}><Accounts accounts={c.accounts} /><Formats rows={c.formats} /></div>
+    )}
+    </>
   );
 }
 
@@ -495,6 +519,10 @@ export function ResultsScreen() {
   const learned = useRecords('results', 'produced');
   const ideas = useInstalled('ideas');
   const measured = useRecords('results', 'arrived', 20);
+  const reviews = useReviews();
+  // The report the email's address names (`/results?rapor=<id>`).
+  const [query, setQuery] = useSearchParams();
+  const open = query.get('rapor');
   const named = new Map((compare.data?.sources ?? []).map((r) => [r.source, r.label]));
   const counts = (r: FlowRecord) => {
     const m = (r.data.metrics ?? {}) as Record<string, unknown>;
@@ -508,8 +536,10 @@ export function ResultsScreen() {
     if (Math.abs(m) < 0.005) acc.same += 1; else if (m > 0) acc.up += 1; else acc.down += 1;
     return acc;
   }, { up: 0, down: 0, same: 0 });
+  if (open) return <ReviewDetail key={open} id={open} onBack={() => setQuery({})} />;
   return (
     <Frame id="results" fallback={copy.results} main={canWork && <AddResult sources={compare.data?.sources ?? []} />}>
+      <Notices notices={reviews.data?.notices ?? []} />
       <SourcesCompare />
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-labelledby="results-learned" className="min-w-0 self-start rounded-lg bg-surface-muted p-3">
@@ -530,7 +560,9 @@ export function ResultsScreen() {
           {/* What each topic drew: the results' own reading (owner 2026-12-11), no longer on Bilgi bankası. */}
           <div className="mt-5"><Learned /></div>
         </section>
-        <aside className="min-w-0 self-start rounded-lg border border-border bg-surface p-4 shadow-xs">
+        <aside className="flex min-w-0 flex-col gap-6 self-start">
+          {canWork && <Reviews onOpen={(id) => setQuery({ rapor: id })} />}
+          <section className="min-w-0 rounded-lg border border-border bg-surface p-4 shadow-xs">
           <h2 className="mb-3 text-sm font-semibold">{copy.results.measured}</h2>
           {measured.isLoading ? <Skeleton className="h-16 w-full" /> : (measured.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.results.noMeasured}</p> : (
             <ul className="flex flex-col gap-2 text-sm">
@@ -543,6 +575,7 @@ export function ResultsScreen() {
               ))}
             </ul>
           )}
+          </section>
         </aside>
       </div>
     </Frame>

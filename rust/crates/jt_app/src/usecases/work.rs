@@ -1152,7 +1152,7 @@ async fn pending_as_seen(
     }
     let mut offered = std::collections::BTreeMap::new();
     let installed = super::seats::installed_ids(repos.as_mut()).await?;
-    for module in ["content", "social", "ads", "materials", "ideas"] {
+    for module in ["content", "social", "ads", "materials", "ideas", "results"] {
         offered.insert(
             module,
             module_work_offered(repos.as_mut(), ctx, module).await?,

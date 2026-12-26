@@ -261,7 +261,7 @@ fn report_words(
         let _ = write!(t, "\nRaporun tamamı: {page}\n");
     }
     if let Some(base) = base {
-        let _ = writeln!(t, "Yanıtlamak için: {base}/m/results?rapor={}", row.id);
+        let _ = writeln!(t, "Yanıtlamak için: {base}/results?rapor={}", row.id);
     }
     (subject, t.trim_end().to_owned())
 }
@@ -275,7 +275,7 @@ fn notice_words(notices: &[NoticeRow], business: &str, base: Option<&str>) -> (S
     };
     let mut t = lines.join("\n\n");
     if let Some(base) = base {
-        let _ = write!(t, "\n\nAyrıntılar: {base}/m/results");
+        let _ = write!(t, "\n\nAyrıntılar: {base}/results");
     }
     (subject.trim_end_matches('.').to_owned(), t)
 }
@@ -381,7 +381,7 @@ mod tests {
             subject,
             "Dükkân: Instagram (Dükkân) hesabı 1 Ocak günü 1.250 kişiye ulaştı"
         );
-        assert!(text.ends_with("ortancası 90.\n\nAyrıntılar: https://jeeta.example/m/results"));
+        assert!(text.ends_with("ortancası 90.\n\nAyrıntılar: https://jeeta.example/results"));
         let old = notice("work_old", json!({ "jobs": 3 }));
         let (subject, text) = notice_words(&[jump, old], "Dükkân", None);
         assert_eq!(subject, "Dükkân: bilmeniz gereken 2 konu");

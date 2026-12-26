@@ -2676,6 +2676,16 @@ async fn a_story_answers_its_counters_and_how_it_was_left() {
             ] } ] } } ] }),
         ),
     );
+    // Fewer than five viewers answers with the code of a missing permission.
+    m.on(
+        "GET",
+        path,
+        status(
+            400,
+            json!({ "error": { "code": 10, "type": "OAuthException",
+                "message": "(#10) Not enough viewers for the media to show insights" } }),
+        ),
+    );
     let Some(StoryMetrics::Counted(counted)) = read().await.unwrap() else {
         panic!("counted");
     };
@@ -2687,16 +2697,6 @@ async fn a_story_answers_its_counters_and_how_it_was_left() {
             ("replies".to_owned(), 1),
             ("taps_forward".to_owned(), 24),
         ]
-    );
-    // Fewer than five viewers answers with the code of a missing permission.
-    m.on(
-        "GET",
-        path,
-        status(
-            400,
-            json!({ "error": { "code": 10, "type": "OAuthException",
-                "message": "(#10) Not enough viewers for the media to show insights" } }),
-        ),
     );
     assert_eq!(read().await.unwrap(), Some(StoryMetrics::TooFewViewers));
     // A Facebook Page's posts have no story counters of their own.

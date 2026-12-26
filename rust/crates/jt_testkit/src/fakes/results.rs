@@ -1,5 +1,5 @@
 //! The in-memory past-results module (`ports::results`, migrations `0080_results`
-//! and `0091_results_reviews`).
+//! and `0088_results_reviews`).
 
 use async_trait::async_trait;
 use jt_app::error::AppError;

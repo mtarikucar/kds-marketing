@@ -247,3 +247,5 @@
   }
 }
 
+/* A page saved as PDF (a shared report) keeps its margins and leaves the screen's helpers out. */
+@page { margin: 14mm; }

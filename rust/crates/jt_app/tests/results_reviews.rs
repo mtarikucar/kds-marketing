@@ -8,7 +8,7 @@ use std::sync::Arc;
 use jt_app::ctx::Ctx;
 use jt_app::error::{AppError, ErrorCode};
 use jt_app::ports::UnitOfWork;
-use jt_app::ports::connectors::{AccountMailbox, MailMessage};
+use jt_app::ports::connectors::{AccountMailbox, MailMessage, SendReceipt};
 use jt_app::ports::posts::{AccountDay, AccountNumbers};
 use jt_app::usecases::jobs::Job;
 use jt_app::usecases::results::reviews::{self, ReviewWriteInput};
@@ -58,6 +58,16 @@ async fn world() -> (World, Arc<ScriptedConnector>) {
     jt_testkit::studio_contract::install_all_modules(&w.uow, w.f.ws).await;
     seat_owner(&w);
     (w, mail)
+}
+
+/// The mail server takes the next `n` emails.
+fn takes(mail: &ScriptedConnector, n: usize) {
+    for i in 0..n {
+        mail.push_mail(Ok(SendReceipt {
+            provider_id: format!("smtp-{i}"),
+            cost_minor: None,
+        }));
+    }
 }
 
 fn sent(mail: &ScriptedConnector) -> Vec<MailMessage> {
@@ -192,7 +202,12 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
     );
     let now = &form.facts["now"];
     assert_eq!(
-        (&now["posts"], &now["reach"], &now["followers"], &now["gained"]),
+        (
+            &now["posts"],
+            &now["reach"],
+            &now["followers"],
+            &now["gained"]
+        ),
         (&json!(1), &json!(40), &json!(72), &json!(12))
     );
     assert_eq!(form.facts["before"]["reach"], Value::Null);
@@ -220,6 +235,7 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
 
     // Mailed once; a server that is busy is tried again.
     mail.push_mail(Err(ConnectorError::transient("busy")));
+    takes(&mail, 2);
     assert_eq!(Job::ResultsWatch.run(&w.d, NOVEMBER).await.failed, 0);
     Job::ResultsWatch
         .run(&w.d, NOVEMBER + Duration::minutes(30))
@@ -282,6 +298,7 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
 #[tokio::test]
 async fn numbers_that_stop_and_jump_are_told_once_the_same_day() {
     let (w, mail) = world().await;
+    takes(&mail, 2);
     // Published on 22 October 2026 and never measured; its account read each day since the 10th.
     w.publish_evidence().await;
     for n in 0..14 {

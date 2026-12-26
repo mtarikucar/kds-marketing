@@ -483,6 +483,25 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: reviews 0088 (going back to the release before it)
+
+`0088_results_reviews` adds three tables of the past-results module: the reports and checks
+written, the notices of the day, and since when each item of the work list waits. It moves no row.
+The release before refuses a database holding it (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0088_results_reviews.down.sql
+delete from _sqlx_migrations where version = 88;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 87 applied. The
+reports written since are lost; the results they were read from stay.
+
 ### Release note: Verimor events 0087 (going back to the release before it)
 
 `0087_verimor_events` widens the same check by `verimor`: what a Verimor cloud PBX tells of its
