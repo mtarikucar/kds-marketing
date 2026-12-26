@@ -405,7 +405,7 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 98] = [
+const POST_M4_PANEL_ONLY: [&str; 105] = [
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
     "connector.sign_ins",
     // A person's choice to open a module without its first steps.
@@ -481,6 +481,14 @@ const POST_M4_PANEL_ONLY: [&str; 98] = [
     "content.analysis_queue",
     "content.areas",
     "social.account_pause",
+    // The plan page's link is an owner's to give away; the page is for whoever holds it.
+    "social.plan_link_get",
+    "social.plan_link_open",
+    "social.plan_link_close",
+    "plan.page",
+    "plan.post",
+    "plan.approve",
+    "plan.change",
     "budget.stop",
     "ads.campaign_open",
     "ads.campaign_update",

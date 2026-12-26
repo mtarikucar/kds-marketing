@@ -379,6 +379,9 @@ pub struct PackageVersion {
     /// retired post and is never planned again. Absent on every other version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<VersionCancel>,
+    /// What goes out with it beside its text and pictures.
+    #[serde(default, skip_serializing_if = "jt_studio::PostExtras::is_empty")]
+    pub extras: jt_studio::PostExtras,
     /// Fields a later release added, kept as they were read (D47).
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,
@@ -892,6 +895,7 @@ mod tests {
                     slot_id: None,
                     cancelled: None,
                     unknown: BTreeMap::new(),
+                    extras: Default::default(),
                 }],
                 released: None,
                 steps: vec![step],

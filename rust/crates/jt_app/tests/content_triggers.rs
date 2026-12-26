@@ -773,10 +773,10 @@ async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
     assert_eq!(o.spare, [spare.id]);
 }
 
-/// One person of the business films: an agent asks for two shoots a week at most, a person for as
+/// One person of the business films: an agent asks for three shoots a week at most, a person for as
 /// many as they like.
 #[tokio::test]
-async fn an_agent_asks_for_two_shoots_a_week_at_most() {
+async fn an_agent_asks_for_three_shoots_a_week_at_most() {
     let w = content_world().await;
     let agent = agent_at(&w, FIXED_NOW);
     let day = istanbul_day(FIXED_NOW) + Duration::days(21);
@@ -794,11 +794,12 @@ async fn an_agent_asks_for_two_shoots_a_week_at_most() {
     };
     ask(&agent, 0, 0).await.unwrap();
     let second = ask(&agent, 1, 0).await.unwrap();
-    let e = ask(&agent, 2, 0).await.unwrap_err();
+    ask(&agent, 2, 0).await.unwrap();
+    let e = ask(&agent, 3, 0).await.unwrap_err();
     assert_eq!(e.details["reason"], "shoot_week_full");
-    ask(&w.ctx, 3, 0).await.unwrap();
+    ask(&w.ctx, 4, 0).await.unwrap();
     // Another week has room, and a shoot already asked for is not asked twice.
-    ask(&agent, 4, 1).await.unwrap();
+    ask(&agent, 5, 1).await.unwrap();
     ideas::plan(
         &w.d,
         &agent,
@@ -850,6 +851,7 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
             planned(
                 &w,
                 json!({"title": format!("Fikir {n}{k}"), "format": format,
+                    "purpose": "interest", "theme": "Kış",
                     "day": (g.monday + Duration::days(off)).to_string()}),
             )
             .await;
@@ -861,6 +863,7 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     let late = planned(
         &w,
         json!({"title": "Boyama", "day": (today + Duration::days(3)).to_string(),
+            "purpose": "introduce", "theme": "Kış",
             "shoot": "Boyama videosu"}),
     )
     .await;
@@ -882,6 +885,31 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     .await
     .unwrap();
     assert!(ahead(&next_day).await.is_none_or(|o| o.late.is_empty()));
+
+    // An idea that does not say what it is for is asked about, beside what its month is made of.
+    let day = gaps.weeks[1].monday + Duration::days(2);
+    let unsaid = planned(
+        &w,
+        json!({"title": "Sipariş nasıl verilir", "format": "carousel", "day": day.to_string()}),
+    )
+    .await;
+    let month_of = |o: jt_app::usecases::studio::outlook::Outlook| {
+        let month = day.to_string()[..7].to_owned();
+        o.months.into_iter().find(|m| m.month == month).unwrap()
+    };
+    let m = month_of(ahead(&agent).await.unwrap());
+    assert_eq!(m.unsaid, [unsaid.id]);
+    assert_eq!(m.theme.as_deref(), Some("Kış"));
+    assert!(m.missing.contains(&jt_studio::IdeaPurpose::Sell));
+    ideas::plan(
+        &w.d,
+        &agent,
+        serde_json::from_value(json!({"idea_id": unsaid.id, "purpose": "sell", "theme": "Kış"}))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ahead(&agent).await, None);
 }
 
 #[tokio::test]

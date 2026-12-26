@@ -11,6 +11,7 @@ import { AppRoot } from '@/layout/AppRoot';
 import { PlatformShell } from '@/layout/PlatformShell';
 import { PublicLayout } from '@/layout/PublicLayout';
 import { Shell } from '@/layout/Shell';
+import { PlanPage } from '@/pages/PlanPage';
 import { ReportPage } from '@/pages/ReportPage';
 import { ShootPage } from '@/pages/ShootPage';
 import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
@@ -87,6 +88,7 @@ export const routes: RouteObject[] = [
       },
       // What has to be shot, for whoever holds the owner's link: no account, no shell.
       { path: '/cek/:token', element: <ShootPage /> },
+      { path: '/plan/:token', element: <PlanPage /> },
       // A report, for whoever holds its link: no account, no shell.
       { path: '/rapor/:token', element: <ReportPage /> },
       {

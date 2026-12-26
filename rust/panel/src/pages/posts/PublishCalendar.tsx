@@ -7,6 +7,7 @@ import { stageOf, type PostRow } from '@/api/postsPage';
 import { versionSchedule } from '@/api/social';
 import { Button, cn, SegmentedControl, Skeleton, toast } from '@/components/ui';
 import { IdeaChip, IdeaDialog, ShootList, usePlan, usePlanCopy, type PlannedIdea } from './Plan';
+import { PlanLinkButton } from './PlanLink';
 import { FeedGrid } from './FeedGrid';
 import { refusalText } from './PickTime';
 import { ChannelBadge, StatusPill } from './PostsTable';
@@ -143,6 +144,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
           <Button size="sm" variant="outline" onClick={() => setStart(mondayOf(new Date()))}>{copy.today}</Button>
           <Button size="sm" variant="outline" aria-label={copy.next} onClick={() => shift(1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
           <span className="text-sm font-semibold">{range}</span></>}
+          <span className="ms-auto"><PlanLinkButton /></span>
         </div>
         {view === 'grid' ? <FeedGrid rows={posting} planned={plan.planned} onSelect={onSelect} onIdea={(open, day) => setIdea({ idea: open, day })} /> : <>
         {month && (

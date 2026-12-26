@@ -141,6 +141,7 @@ function communityLink(item: Extract<WorkItem, { kind: 'community' }>): string {
     case 'follow_up':
       return item.conversation_id ? `/inbox/${encodeURIComponent(item.conversation_id)}` : '/inbox';
     case 'label':
+    case 'first_hour':
     case 'comments_round':
       return '/replies';
   }

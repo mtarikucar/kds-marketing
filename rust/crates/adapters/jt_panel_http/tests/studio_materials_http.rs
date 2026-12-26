@@ -82,7 +82,7 @@ async fn olays_calendar_and_the_shoot_list_answer_without_a_strategy() {
     )
     .await;
 
-    // The calendar: a lunar holiday waits for its dates; the owner enters them.
+    // The calendar: a religious holiday has its published dates; the owner moves them.
     let calendar = ok_json(p.get("/api/studio/calendar?year=2027", &owner).await).await;
     let ramazan = |c: &serde_json::Value| {
         c["entries"]
@@ -93,7 +93,7 @@ async fn olays_calendar_and_the_shoot_list_answer_without_a_strategy() {
             .cloned()
             .unwrap()
     };
-    assert_eq!(ramazan(&calendar)["window_start"], serde_json::Value::Null);
+    assert_eq!(ramazan(&calendar)["window_end"], "2027-03-09");
     ok_json(
         p.send(
             Method::PUT,

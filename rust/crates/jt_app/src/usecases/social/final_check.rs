@@ -12,21 +12,26 @@
 //! With its good word the agent may leave what each picture shows in words (`alt_texts`): they go
 //! out with the post for people who cannot see it.
 //!
+//! On the day a post goes out an agent looks at the news once more (the owner's agency list,
+//! 14.11): on a day of mourning or after a disaster a cheerful post hurts. `wait` moves what
+//! agents have planned for the day a few days on; a person's own posts stay theirs.
+//!
 //! What was checked is read from the ledger: the slot at its revision, so a post whose piece
 //! changed is looked at again.
 use std::collections::{BTreeMap, BTreeSet};
 
+use chrono_tz::Tz;
 use jt_capability::CapabilityId;
 use jt_studio::{MaterialId, PlannedPost, PostFormat, Slot, SlotId};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use time::{Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime};
 use url::Url;
 use uuid::Uuid;
 
 use super::{
-    schedule::{area_of, withdraw_planned, withdrawable},
+    schedule::{area_of, withdraw, withdraw_planned, withdrawable},
     watch,
 };
 use crate::{
@@ -42,8 +47,13 @@ use crate::{
     usecases::{
         Deps,
         content::{self, posts::platform_name},
-        ledger_entry,
-        studio::{library, projects, publish, weekly_report, work::gated},
+        ideas, ledger_entry,
+        studio::{
+            library,
+            posts::{local_day, zone_or_default},
+            projects, publish, weekly_report,
+            work::gated,
+        },
         wake,
     },
 };
@@ -59,6 +69,11 @@ const MAX_SENT_BACK: usize = 3;
 const ACTIONS: &str = "social.post_check.";
 const GOOD: &str = "social.post_check.good";
 const FIX: &str = "social.post_check.fix";
+const DAYS: &str = "social.day_check.";
+const DAY_GOOD: &str = "social.day_check.good";
+const DAY_WAIT: &str = "social.day_check.wait";
+/// How far a day's posts move when the day is no day to post.
+const WAITS: Duration = Duration::days(3);
 const PUBLISHED: &str = "social.published_check.";
 const PUBLISHED_GOOD: &str = "social.published_check.good";
 const PUBLISHED_FIX: &str = "social.published_check.fix";
@@ -77,6 +92,9 @@ pub enum Verdict {
     Good,
     /// It does not go out: `note` says what is wrong.
     Fix,
+    /// Nothing is wrong with it, but today is no day to post: `note` says why. Only on the day it
+    /// goes out.
+    Wait,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -102,6 +120,9 @@ pub struct PostCheckOut {
     /// It was sent back too often: a person looks at it now.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// The day the posts of today were moved to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
     /// The post was already out, and the people who run the workspace were told what is wrong.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub told: bool,
@@ -117,6 +138,9 @@ pub struct DueCheck {
     /// The post is out: where to look at it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published: Option<PublishedPost>,
+    /// The post was looked at and goes out today: is today a day to post?
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub day: bool,
 }
 
 /// A post of a connected account that is out, as `social.own_post_image` takes it.
@@ -201,12 +225,12 @@ async fn agents_content(
     Ok(Some(p))
 }
 
-/// The posts that wait for a second look at `now`, the soonest first.
-pub(crate) async fn due(
+/// The posts agents made that wait to go out after `now`, with their slots, the soonest first.
+async fn agents_posts(
     r: &mut dyn TenantRepos,
     now: OffsetDateTime,
-) -> Result<Vec<DueCheck>, AppError> {
-    let slots: BTreeMap<SlotId, Slot> = r
+) -> Result<Vec<(PlannedPost, Slot)>, AppError> {
+    let mut slots: BTreeMap<SlotId, Slot> = r
         .studio()
         .list_slots(SlotQuery {
             from: now,
@@ -223,29 +247,159 @@ pub(crate) async fn due(
         return Ok(Vec::new());
     }
     let posts: Vec<PlannedPost> = r.studio_posts().list_posts().await?;
-    let seen = looks(r, now).await?.seen;
     let mut out = Vec::new();
     for post in posts {
-        let Some(slot) = slots.get(&post.slot_id) else {
+        let Some(slot) = slots.remove(&post.slot_id) else {
             continue;
         };
         if post.retired.is_some()
             || post.publish_at <= now
-            || post.created_at + SETTLES > now
-            || seen.contains(&(slot.id.to_string(), slot.revision))
-            || agents_content(r, slot).await?.is_none()
+            || agents_content(r, &slot).await?.is_none()
         {
             continue;
         }
+        out.push((post, slot));
+    }
+    out.sort_by_key(|(post, _)| (post.publish_at, post.slot_id));
+    Ok(out)
+}
+
+/// The day it is at `now` where the workspace posts, and that zone.
+async fn today(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<(Date, Tz), AppError> {
+    let tz = zone_or_default(&r.studio_posts().posting_settings().await?.tz);
+    Ok((local_day(tz, now), tz))
+}
+
+/// The posts that wait for a look at `now`: a second one at a post nobody else read, and for the
+/// first of today's one at the day, unless today was looked at.
+pub(crate) async fn due(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+) -> Result<Vec<DueCheck>, AppError> {
+    let posts = agents_posts(r, now).await?;
+    if posts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let seen = looks(r, now).await?.seen;
+    let (today, tz) = today(r, now).await?;
+    let mut day_seen = day_checked(r, today).await?;
+    let mut out = Vec::new();
+    for (post, slot) in posts {
+        let looked = seen.contains(&(slot.id.to_string(), slot.revision));
+        let day = looked && !day_seen && local_day(tz, post.publish_at) == today;
+        if looked && !day || !looked && post.created_at + SETTLES > now {
+            continue;
+        }
+        day_seen |= day;
         out.push(DueCheck {
             slot_id: slot.id,
             expected_revision: slot.revision,
             publish_at: post.publish_at,
             published: None,
+            day,
         });
     }
-    out.sort_by_key(|c| (c.publish_at, c.slot_id));
     Ok(out)
+}
+
+/// Whether an agent looked at `day` already.
+async fn day_checked(r: &mut dyn TenantRepos, day: Date) -> Result<bool, AppError> {
+    Ok(r.ledger()
+        .list(LedgerFilter {
+            action_prefix: Some(DAYS.into()),
+            actor_kind: None,
+            agent_connection_id: None,
+            limit: 1,
+            before_id: None,
+        })
+        .await?
+        .first()
+        .is_some_and(|row| row.entry.payload["day"] == day.to_string()))
+}
+
+/// An agent's look at the day the post `i` names goes out: `wait` moves every post agents have
+/// planned for it, each to be given its time again on a day [`WAITS`] on.
+async fn check_day(
+    d: &Deps,
+    ctx: &Ctx,
+    i: &PostCheckInput,
+    note: &str,
+    by: Uuid,
+) -> Result<PostCheckOut, AppError> {
+    let of_today = async |r: &mut dyn TenantRepos| -> Result<(Date, Vec<Slot>), AppError> {
+        let (today, tz) = today(r, ctx.now).await?;
+        let mut slots = agents_posts(r, ctx.now).await?;
+        slots.retain(|(post, _)| local_day(tz, post.publish_at) == today);
+        let slots: Vec<Slot> = slots.into_iter().map(|(_, slot)| slot).collect();
+        if !slots.iter().any(|s| s.id == i.slot_id) {
+            return Err(refused(
+                "not_today",
+                "wait is for a post that goes out today; say fix when the post itself is wrong",
+            ));
+        }
+        Ok((today, slots))
+    };
+    if i.verdict == Verdict::Wait {
+        let slots = {
+            let mut r = d.uow.tenant(ctx.workspace_id).await?;
+            of_today(r.as_mut()).await?.1
+        };
+        for slot in slots {
+            publish::withdraw_for_person(d, ctx.workspace_id, slot.id, "day_check").await?;
+        }
+    }
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    let frame = gated(r.as_mut(), ctx, &[Permission::SocialWork]).await?;
+    r.studio_control().lock_control().await?;
+    let (today, slots) = of_today(r.as_mut()).await?;
+    let to = today + WAITS;
+    let mut moved = Vec::new();
+    let mut project_id = None;
+    if i.verdict == Verdict::Wait {
+        for slot in &slots {
+            let Some(area) = area_of(r.as_mut(), slot.id).await? else {
+                continue;
+            };
+            if !withdraw(r.as_mut(), ctx, Some(frame.id), slot.id, "day_check").await? {
+                continue;
+            }
+            let mut p = projects::load(r.as_mut(), area, None, true).await?;
+            for v in p.packages.iter_mut().flat_map(|k| &mut k.versions) {
+                if v.slot_id == Some(slot.id) {
+                    v.slot_id = None;
+                }
+            }
+            p.hints.publish_day = Some(to);
+            projects::save(r.as_mut(), ctx, p, "social.version.postponed").await?;
+            ideas::moved_with_its_post(r.as_mut(), ctx, area, to).await?;
+            if slot.id == i.slot_id {
+                project_id = Some(area);
+            }
+            moved.push(slot.id);
+        }
+    }
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            if i.verdict == Verdict::Wait {
+                DAY_WAIT
+            } else {
+                DAY_GOOD
+            },
+            "studio_slot",
+            i.slot_id,
+            json!({"day": today.to_string(), "note": note, "by": by, "moved": moved}),
+        )?)
+        .await?;
+    r.commit().await?;
+    Ok(PostCheckOut {
+        slot_id: i.slot_id,
+        verdict: i.verdict,
+        project_id,
+        held: false,
+        moved_to: (!moved.is_empty()).then(|| to.to_string()),
+        told: false,
+    })
 }
 
 /// The posts that went out within [`PUBLISHED_FOR`] and nobody looked at since, the newest first.
@@ -313,6 +467,7 @@ pub(crate) async fn published(
                 post_id: p.external_id,
                 url: p.url,
             }),
+            day: false,
         });
     }
     due.sort_by_key(|c| (std::cmp::Reverse(c.publish_at), c.slot_id));
@@ -344,7 +499,7 @@ async fn check_published(
         }
         let c = r.capabilities().find(post.capability_id).await?;
         let action = match i.verdict {
-            Verdict::Good => PUBLISHED_GOOD,
+            Verdict::Good | Verdict::Wait => PUBLISHED_GOOD,
             Verdict::Fix => PUBLISHED_FIX,
         };
         r.ledger()
@@ -374,6 +529,7 @@ async fn check_published(
         verdict: i.verdict,
         project_id: None,
         held: false,
+        moved_to: None,
         told,
     })
 }
@@ -435,7 +591,19 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
             .and_then(|c| c.published);
         if let Some(post) = out {
             drop(r);
+            if i.verdict == Verdict::Wait {
+                return Err(refused("not_today", "this post is out already"));
+            }
             return check_published(d, ctx, &i, &note, agent.0, post).await;
+        }
+        let day = i.verdict == Verdict::Wait
+            || i.verdict == Verdict::Good
+                && due(r.as_mut(), ctx.now).await?.iter().any(|c| {
+                    c.day && c.slot_id == i.slot_id && c.expected_revision == i.expected_revision
+                });
+        if day {
+            drop(r);
+            return check_day(d, ctx, &i, &note, agent.0).await;
         }
         let (_, p) = checkable(r.as_mut(), ctx, &i).await?;
         drop(r);
@@ -458,7 +626,7 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
     let (slot, p) = checkable(r.as_mut(), ctx, &i).await?;
     let project_id = p.id;
     let (action, held) = match i.verdict {
-        Verdict::Good => {
+        Verdict::Good | Verdict::Wait => {
             describe(r.as_mut(), ctx.now, &slot, i.alt_texts).await?;
             (GOOD, false)
         }
@@ -490,6 +658,7 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
         verdict: i.verdict,
         project_id: (i.verdict == Verdict::Fix).then_some(project_id),
         held,
+        moved_to: None,
         told: false,
     })
 }

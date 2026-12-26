@@ -992,7 +992,7 @@ export type WorkKind =
 
 /** `jt_app::usecases::inbox::community::CommunityTask`; the last four are a person's. */
 export type CommunityTask =
-  | 'label' | 'case_reply' | 'crisis_watch' | 'crisis_review' | 'comments_round' | 'reviews'
+  | 'label' | 'case_reply' | 'crisis_watch' | 'crisis_review' | 'first_hour' | 'comments_round' | 'reviews'
   | 'outside_reply' | 'engage' | 'follow_up' | 'loyal' | 'prepare'
   | 'case' | 'crisis' | 'hands' | 'statements';
 

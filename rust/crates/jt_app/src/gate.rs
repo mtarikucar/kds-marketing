@@ -189,7 +189,8 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
         "inbox" => Some("inbox"),
         "studio" => studio_module(id),
         "content" => Some("content"),
-        "social" => Some("social"),
+        // The plan page is the calendar, for someone outside.
+        "social" | "plan" => Some("social"),
         "ads" => Some("ads"),
         "materials" => Some("materials"),
         // The shoot page answers the library's çekim listesi.

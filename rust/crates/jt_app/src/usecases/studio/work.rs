@@ -593,6 +593,7 @@ pub(crate) fn publish_next_action(
         E::AppNotAudited if drafts => "send_as_tiktok_draft",
         E::AppNotAudited => "reconnect_for_tiktok_drafts",
         E::MediaUnfetched => "check_media_url_verification",
+        E::AccountRestricted => "open_platform_app",
         _ => "review_publication_duplicate_risk",
     }
 }

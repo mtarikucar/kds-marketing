@@ -2307,13 +2307,21 @@ async fn error_mapping_scope() {
     // The creator may not post that way.
     r.mock
         .set("POST", CREATOR_INFO, answer("creator_info_public"));
-    for reply in [
-        api_error(
-            403,
-            "privacy_level_option_mismatch",
-            "privacy_level is missing",
+    for (reply, kind, cause) in [
+        (
+            api_error(
+                403,
+                "privacy_level_option_mismatch",
+                "privacy_level is missing",
+            ),
+            "permission",
+            None,
         ),
-        api_error(403, "spam_risk_user_banned_from_posting", "banned"),
+        (
+            api_error(403, "spam_risk_user_banned_from_posting", "banned"),
+            "permanent",
+            Some(Cause::AccountRestricted),
+        ),
     ] {
         r.mock.set("POST", VIDEO_INIT, reply.clone());
         r.mock.set("POST", CONTENT_INIT, reply.clone());
@@ -2322,8 +2330,8 @@ async fn error_mapping_scope() {
                 r.tt.publish(&cred(), &public(), &request)
                     .await
                     .unwrap_err();
-            assert_eq!(e.kind(), "permission", "{reply:?}: {e}");
-            assert_eq!(e.cause(), None);
+            assert_eq!(e.kind(), kind, "{reply:?}: {e}");
+            assert_eq!(e.cause(), cause);
         }
     }
     assert!(r.mock.requests("PUT", UPLOAD).is_empty());

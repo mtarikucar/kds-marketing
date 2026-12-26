@@ -19,6 +19,12 @@ const WEEKEND_ROUND: Duration = Duration::hours(12);
 /// How often an open crisis is looked at.
 const CRISIS_ROUND: Duration = Duration::minutes(30);
 const DAILY: Duration = Duration::hours(20);
+/// A post is watched over this long after it is out, a look this often: what comes then decides
+/// how far the platform carries it, and a question answered at once is the one that sells.
+const FIRST_HOUR: Duration = Duration::hours(1);
+const FIRST_HOUR_ROUND: Duration = Duration::minutes(15);
+/// A post nobody has looked at since it went out still gets its look this long.
+const FRESH: Duration = Duration::hours(12);
 /// The days after which a silent customer is left alone.
 const FOLLOW_UNTIL: Duration = Duration::days(7);
 /// The most records of one kind offered one by one.
@@ -36,6 +42,8 @@ pub enum CommunityTask {
     CrisisWatch,
     /// An ended crisis has no lessons written.
     CrisisReview,
+    /// A post just went out: its first comments are answered while it is fresh.
+    FirstHour,
     /// The accounts' comments are due a look.
     CommentsRound,
     /// The places the business is reviewed at are due a look.
@@ -94,7 +102,7 @@ impl CommunityTask {
         use CommunityTask::*;
         match self {
             CaseReply | CrisisWatch | Crisis | Case => 1,
-            Label | CrisisReview | OutsideReply | FollowUp | Hands | Statements => 2,
+            Label | FirstHour | CrisisReview | OutsideReply | FollowUp | Hands | Statements => 2,
             CommentsRound | Reviews | Engage | Loyal | Prepare => 3,
         }
     }
@@ -104,7 +112,7 @@ impl CommunityTask {
         use CommunityTask::*;
         matches!(
             self,
-            Label | CommentsRound | Reviews | OutsideReply | Engage | Loyal
+            Label | FirstHour | CommentsRound | Reviews | OutsideReply | Engage | Loyal
         )
     }
 
@@ -114,7 +122,7 @@ impl CommunityTask {
         match self {
             Label => "inbox.public.label",
             CaseReply => "inbox.reply",
-            CrisisWatch | CommentsRound | Reviews | Engage | Loyal | FollowUp => {
+            CrisisWatch | FirstHour | CommentsRound | Reviews | Engage | Loyal | FollowUp => {
                 "inbox.community.check"
             }
             Prepare | Statements => "inbox.community.set",
@@ -151,6 +159,13 @@ impl CommunityTask {
                 "The crisis is over. Within 48 hours write what set it off, how fast it was \
                  answered, what worked and what changes, with jeeta_inbox_community_update \
                  (action: review)."
+            }
+            FirstHour => {
+                "A post went out just now and its first hour counts most. Read its new comments \
+                 (jeeta_inbox_conversations_list, jeeta_inbox_context), answer the questions at \
+                 once and thank who wrote, each in its own words, and label them. Then record the \
+                 look with jeeta_inbox_community_check (what: comments), also when nobody has \
+                 written yet; the work comes back until the hour is over."
             }
             CommentsRound => {
                 "The accounts' comments are due a look: read the newest conversations on posts, \
@@ -320,7 +335,9 @@ pub(crate) async fn pending_in(
         Weekday::Saturday | Weekday::Sunday => WEEKEND_ROUND,
         _ => ROUND,
     };
-    if comments_on && every("comments", round) {
+    if comments_on && fresh_post(r, checks.get("comments").copied(), now).await? {
+        out.push(CommunityWork::many(CommunityTask::FirstHour, 1));
+    } else if comments_on && every("comments", round) {
         out.push(CommunityWork::many(CommunityTask::CommentsRound, 1));
     }
     if !s.review_places.is_empty() && every("reviews", DAILY) {
@@ -367,6 +384,32 @@ pub(crate) async fn pending_in(
         out.push(CommunityWork::many(CommunityTask::Loyal, 1));
     }
     Ok(out)
+}
+
+/// Whether a post that just went out waits for a look at its comments, last looked at `looked`.
+async fn fresh_post(
+    r: &mut dyn TenantRepos,
+    looked: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> Result<bool, AppError> {
+    for p in r.studio().list_publications().await? {
+        let since = now - p.published_at;
+        let unseen = looked.is_none_or(|at| at < p.published_at);
+        let again = since < FIRST_HOUR && looked.is_none_or(|at| now - at >= FIRST_HOUR_ROUND);
+        if since.is_negative() || since >= FRESH || !(unseen || again) {
+            continue;
+        }
+        // A story takes no comments.
+        let story = r
+            .studio_posts()
+            .get_post(p.slot_id)
+            .await?
+            .is_some_and(|post| post.format == jt_studio::PostFormat::Story);
+        if !story {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The customers who wrote, were answered soon after, and have not written since `days` days:
