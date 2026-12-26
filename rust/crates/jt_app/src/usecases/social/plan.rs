@@ -109,6 +109,9 @@ pub async fn post_plan(d: &Deps, ctx: &Ctx, i: PostPlanInput) -> Result<PostOut,
     {
         return Err(chain::refuse("too_many_hashtags"));
     }
+    if !matches!(ctx.actor, Actor::Human { .. }) && i.format != PostFormat::Story {
+        content::delivery::claims_backed(r.as_mut(), "", &[(&i.text, &i.tags)]).await?;
+    }
     let mut shown = Vec::new();
     for id in &i.material_ids {
         shown.push(projects::material(r.as_mut(), *id).await?);

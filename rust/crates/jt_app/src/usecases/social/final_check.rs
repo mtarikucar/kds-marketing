@@ -25,7 +25,10 @@ use time::{Duration, OffsetDateTime};
 use url::Url;
 use uuid::Uuid;
 
-use super::schedule::{area_of, withdraw_planned, withdrawable};
+use super::{
+    schedule::{area_of, withdraw_planned, withdrawable},
+    watch,
+};
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -273,9 +276,12 @@ pub(crate) async fn published(
         .into_iter()
         .filter_map(|row| row.entry.subject.map(|s| s.id))
         .collect();
+    let changes = watch::changes(r).await?;
     let mut due = Vec::new();
     for p in out {
-        if seen.contains(&p.slot_id.to_string()) {
+        if seen.contains(&p.slot_id.to_string())
+            || changes.get(&p.slot_id) == Some(&watch::Change::Removed)
+        {
             continue;
         }
         let Some(slot) = r.studio().get_slot(p.slot_id).await? else {

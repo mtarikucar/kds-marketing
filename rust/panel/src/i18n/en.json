@@ -5660,7 +5660,11 @@
       "scheduling": "Being scheduled",
       "scheduled": "Scheduled",
       "published": "Live",
-      "tiktokSent": "Sent to TikTok"
+      "tiktokSent": "Sent to TikTok",
+      "there": {
+        "removed": "Taken down",
+        "text": "Live, text edited"
+      }
     },
     "format": {
       "story": "Story",

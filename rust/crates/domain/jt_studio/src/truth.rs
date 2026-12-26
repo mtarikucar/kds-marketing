@@ -108,7 +108,7 @@ pub fn turkish_fold(text: &str) -> String {
 }
 
 /// The words of folded text: its runs of letters and digits.
-fn words(folded: &str) -> Vec<String> {
+pub(crate) fn words(folded: &str) -> Vec<String> {
     folded
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())

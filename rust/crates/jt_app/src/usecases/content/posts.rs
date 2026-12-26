@@ -24,6 +24,7 @@ use crate::{
     usecases::{
         Deps,
         social::schedule::{VersionAccounts, area_key, caption},
+        social::watch::{self, Change},
         studio::{chain, control, library, materials, posts as studio_posts},
         wake::{self, AgentReach, ReachState},
     },
@@ -376,6 +377,10 @@ pub struct PostRow {
     #[serde(with = "time::serde::rfc3339::option")]
     pub published_at: Option<OffsetDateTime>,
     pub url: Option<String>,
+    /// What became of a published post on its own platform (`removed`, `text`); absent while it
+    /// stands as it was sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed_there: Option<Change>,
     pub status: RowStatus,
     /// A TikTok post that was sent to the creator's drafts, also once it reads `published`.
     pub tiktok_draft: bool,
@@ -685,6 +690,8 @@ struct Facts {
     posts: BTreeMap<SlotId, PlannedPost>,
     /// The slots of no content to list (posts and weekly slots).
     loose: Vec<SlotId>,
+    /// The published posts that no longer stand as they were sent.
+    changes: BTreeMap<SlotId, Change>,
     reads: PostReads,
     pieces: BTreeMap<SlotId, jt_studio::Piece>,
     materials: BTreeMap<MaterialId, Material>,
@@ -911,6 +918,7 @@ impl Facts {
             areas,
             posts,
             loose,
+            changes: watch::changes(r).await?,
             reads,
             pieces,
             materials,
@@ -1267,6 +1275,7 @@ fn content_row(f: &Facts, v: &Viewer, p: &ProductionProject) -> Built {
             publish_at: None,
             published_at: None,
             url: None,
+            changed_there: None,
             status,
             tiktok_draft: false,
             sub_state,
@@ -1602,6 +1611,7 @@ fn post_row(
             publish_at: Some(slot.scheduled_at),
             published_at,
             url: fact.publication.url.clone(),
+            changed_there: f.changes.get(&slot_id).copied(),
             status,
             tiktok_draft: draft,
             sub_state: None,
@@ -1749,6 +1759,7 @@ fn version_row(f: &Facts, v: &Viewer, p: &ProductionProject, ver: &PackageVersio
             publish_at: None,
             published_at: None,
             url: None,
+            changed_there: None,
             status,
             tiktok_draft: false,
             sub_state: None,
@@ -1834,6 +1845,7 @@ fn need_row(f: &Facts, v: &Viewer, q: &ShootRequest) -> Built {
             publish_at: None,
             published_at: None,
             url: None,
+            changed_there: None,
             status,
             tiktok_draft: false,
             sub_state: analysing.then_some(SubState::FilesAnalysing),
@@ -2600,6 +2612,7 @@ async fn gone_row(
                     publish_at: Some(fact.publication.scheduled_at),
                     published_at: fact.publication.published_at,
                     url: fact.publication.url.clone(),
+                    changed_there: facts.changes.get(&slot).copied(),
                     status,
                     tiktok_draft: false,
                     sub_state: None,
