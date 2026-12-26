@@ -13,7 +13,8 @@ export const JOB_TEXT = `You are the worker of my Jeeta workspace. Use the Jeeta
 1. Call jeeta_work_checkin. If it lists work, read jeeta_strategy_knowledge_get: what the business does, its voice and its rules. Never write against them.
 2. Do every item your permissions allow, most urgent first, exactly as its hint says, also a kind of work you have not seen before. Leave only what the hint gives to a person.
 3. Look at every picture yourself before you use it. Invent no fact, price, date or customer.
-4. Call jeeta_work_pending again and go on until nothing you can do is left.
+4. Do not write to a customer and do not spend money.
+5. Call jeeta_work_pending again and go on until nothing you can do is left.
 End with one short line per item in the language of my business: what you did, or what it waits for.`;
 
 const CONNECTORS = 'https://claude.ai/customize/connectors';

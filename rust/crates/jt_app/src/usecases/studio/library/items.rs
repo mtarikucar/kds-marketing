@@ -587,8 +587,8 @@ fn decide(ctx: &Ctx, i: &MaterialAddInput) -> Result<Decided, AppError> {
             at: ctx.now,
             rule: None,
         }),
-        // An unfiled upload carries no form: its permission is given later, by a person, and
-        // until then nothing may use it anyway.
+        // An unfiled upload carries no form: its permission is given later, by the analysis's
+        // rule or a person, and until then nothing may use it anyway.
         (None, Some(_)) if binding == Binding::Unfiled => None,
         (None, Some(_)) => {
             return Err(refused(
@@ -669,6 +669,12 @@ pub async fn material_add(
     // and without holding the file (D41).
     let embedded_capture = super::capture::capture_time_of(d, &file).await?;
     let captured_at = embedded_capture.or(i.captured_at);
+    // An owner's or manager's own upload with no form needs no permission of its own: the analysis
+    // shares it by the person-upload rule when it shows no person and no mark. Anything it finds,
+    // and any other person's upload, waits for `İzin ver`.
+    let upload_for = decider(ctx)
+        .filter(|_| binding == Binding::Unfiled && share.is_none() && origin == Origin::Real)
+        .map(|by| crate::usecases::content::pending::upload_for(by, ctx.now));
     let material = Material {
         id: MaterialId(d.ids.uuid()),
         workspace_id: ctx.workspace_id,
@@ -697,7 +703,7 @@ pub async fn material_add(
         revision: 1,
         created_at: ctx.now,
         erased_at: None,
-        upload_for: None,
+        upload_for,
         composition: None,
         unknown: Default::default(),
     };

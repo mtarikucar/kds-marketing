@@ -296,7 +296,7 @@ async fn filing_a_persons_real_upload_into_a_new_olay_confirms_it_by_rule() {
         ledger(&w, "studio.material.filed")[0]["olay_id"],
         json!(o.id)
     );
-    // The olay confirmed, the material is filed: still no permission, so still not usable.
+    // Filed by an analysis that did not look for people: still no permission, so not usable.
     assert!(out.material.share.is_none());
     // A second filing of the same material is refused.
     let again = library::material_analysis_retry(
@@ -313,6 +313,43 @@ async fn filing_a_persons_real_upload_into_a_new_olay_confirms_it_by_rule() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Conflict);
     assert_eq!(e.details["reason"], "material_already_filed");
+}
+
+/// The owner's own photo needs no permission of its own: checked and showing no one, it is shared
+/// by the person-upload rule; one with a face, or a poor picture, waits for a person.
+#[tokio::test]
+async fn an_owners_drop_is_shared_by_rule_unless_it_shows_someone_or_is_poor() {
+    let (w, _) = publishing_world().await;
+    members(&w).await;
+    let a = agent(&w);
+    for (n, extra, shared) in [
+        (1, json!({"sensitive_checked":true}), true),
+        (
+            2,
+            json!({"sensitive_checked":true,"depicts":["face"]}),
+            false,
+        ),
+        (
+            3,
+            json!({"sensitive_checked":true,"quality":"unusable"}),
+            false,
+        ),
+        (4, json!({}), false),
+    ] {
+        let m = dropped(&w, &format!("own-{n}"), n, json!({"kind":"real"})).await;
+        assert!(m.share.is_none(), "nothing is shared before its analysis");
+        let c = claim(&w, &a, &m).await;
+        let mut v = complete(&c, Some(new_olay()));
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        let out = library::material_analysis_complete(&w.d, &a, input(v))
+            .await
+            .unwrap();
+        let rule = out.material.share.as_ref().and_then(|s| s.rule.as_deref());
+        assert_eq!(rule.is_some(), shared, "{extra}");
+    }
+    assert_eq!(ledger(&w, "studio.material.shared_by_rule").len(), 1);
 }
 
 #[tokio::test]
