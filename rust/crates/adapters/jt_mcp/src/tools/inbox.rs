@@ -370,7 +370,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "inbox.community.set",
-            description: "Replace the parts given of the public side's settings; a part left out stays, and a list given replaces the whole list, so send back what is to be kept. replies: key, situation, text, approved. A crisis statement is approved by a person only: an agent's new or changed words wait for their approval. away: the text a customer who writes outside the working hours is told by the automatic replies. [risk: WRITE]",
+            description: "Replace the parts given of the public side's settings; a part left out stays, and so does a field left out of guard, crisis or away (null clears decides or backup). A list given replaces the whole list, so send back what is to be kept. replies: key, situation, text, approved. A crisis statement is approved by a person only: an agent's new or changed words wait for their approval. away: the text a customer who writes outside the working hours is told, also while the automatic replies are off. [risk: WRITE]",
             permissions: &[Permission::InboxManage],
             schema: || Schema::try_from(schema::tool("community.set")).expect("inbox schema"),
             run: community_set,

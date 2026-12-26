@@ -662,6 +662,33 @@ async fn eligible(
     if !auto.serves(c.capability_id.as_uuid()) || auto.price.is_none() {
         return Ok(Err("setting_off"));
     }
+    if let Err(reason) = open_to_automatic(r, c).await? {
+        return Ok(Err(reason));
+    }
+    // The inbox answers messages, and without it the replies module does.
+    if crate::usecases::modules::installed(r, "inbox").await? {
+        if !crate::usecases::modules::missing_for(r, "inbox")
+            .await?
+            .is_empty()
+        {
+            return Ok(Err("inbox_unavailable"));
+        }
+    } else if !crate::usecases::modules::installed(r, crate::usecases::modules::REPLIES).await? {
+        return Ok(Err("inbox_removed"));
+    }
+    if standard_text(&r.knowledge().cards().await?).is_none() {
+        return Ok(Err("standard_missing"));
+    }
+    Ok(Ok(()))
+}
+
+/// Whether conversation `c` may get an automatic message at all, whoever's words it is: it waits
+/// for the business, no person took it over, and its customer is still there. `Err` with the code
+/// of the first condition that fails.
+async fn open_to_automatic(
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+) -> Result<Result<(), &'static str>, AppError> {
     if c.executor != Executor::Agent {
         return Ok(Err("executor_changed"));
     }
@@ -682,20 +709,6 @@ async fn eligible(
         .is_some_and(|j| j.status == JourneyStatus::Lost)
     {
         return Ok(Err("journey_lost"));
-    }
-    // The inbox answers messages, and without it the replies module does.
-    if crate::usecases::modules::installed(r, "inbox").await? {
-        if !crate::usecases::modules::missing_for(r, "inbox")
-            .await?
-            .is_empty()
-        {
-            return Ok(Err("inbox_unavailable"));
-        }
-    } else if !crate::usecases::modules::installed(r, crate::usecases::modules::REPLIES).await? {
-        return Ok(Err("inbox_removed"));
-    }
-    if standard_text(&r.knowledge().cards().await?).is_none() {
-        return Ok(Err("standard_missing"));
     }
     Ok(Ok(()))
 }
@@ -6152,6 +6165,8 @@ async fn fixed_line(
         || around.messages().iter().any(|m| {
             m.direction == Direction::Outbound && m.at >= since && m.body.trim() == text.trim()
         })
+        // One that is on its way, or could not go, is not tried again either.
+        || (after_hours && around.unbound_says(text, since))
     {
         return Ok(None);
     }
@@ -6189,6 +6204,44 @@ async fn fixed_line(
             Ok(None)
         }
     }
+}
+
+/// The business's own words for a customer who writes while it is closed (`Away`), to conversation
+/// `id` when its last message came since `since` outside its line's working hours: with or without
+/// the automatic replies, which send the same line under the same gap. The customer is told, not
+/// answered: the conversation stays owed. Answers whether the line was queued.
+pub(crate) async fn away_line(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: ConversationId,
+    since: OffsetDateTime,
+    text: &str,
+) -> Result<bool, AppError> {
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    r.people().lock_workspace().await?;
+    r.people().set_write_time(ctx.now).await?;
+    let Some(c) = r.conversations().lock(id).await? else {
+        return Ok(false);
+    };
+    if !AUTO_REPLY_KINDS.contains(&c.kind_key.as_str())
+        || c.last_inbound_at.is_none_or(|at| at < since)
+        || open_to_automatic(r.as_mut(), &c).await?.is_err()
+    {
+        return Ok(false);
+    }
+    let Some(capability) = r.capabilities().find(c.capability_id).await? else {
+        return Ok(false);
+    };
+    if crate::usecases::calls::within_hours(&capability, ctx.now)? {
+        return Ok(false);
+    }
+    let line = fixed_line(deps, ctx, r.as_mut(), &c, None, text, AWAY_LINE_GAP, true).await?;
+    if line.is_none() {
+        return Ok(false);
+    }
+    r.commit().await?;
+    send_line(deps, ctx, line).await;
+    Ok(true)
 }
 
 /// Whether owner item `item` is open: its task is, or it has none (the person had no journey).

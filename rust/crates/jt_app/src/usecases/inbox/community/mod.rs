@@ -24,8 +24,9 @@ use jt_inbox::{CommentLabel, ConversationId, Moderation, PersonId, PublicItem, P
 use jt_ledger::Actor;
 use jt_strategy::LaneKind;
 use jt_tenancy::{Permission, UserId};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -277,6 +278,9 @@ pub struct CommunityOut {
     /// Visible comments of the last week nobody has labelled.
     pub unlabelled: usize,
     pub signals: Signals,
+    /// Whether some message line has working hours: without them nobody writes outside them, and
+    /// the text for it (`settings.away`) never goes.
+    pub hours_set: bool,
 }
 
 fn open_first(mut rows: Vec<CommunityRecord>) -> Vec<CommunityRecord> {
@@ -316,6 +320,19 @@ async fn last_checks(
     Ok(out)
 }
 
+/// Whether a live message line of the workspace has working hours.
+async fn hours_set(r: &mut dyn TenantRepos) -> Result<bool, AppError> {
+    Ok(r.capabilities()
+        .list(crate::ports::CapabilityFilter::default())
+        .await?
+        .iter()
+        .any(|c| {
+            c.status != jt_capability::StoredStatus::Retired
+                && jt_knowledge::AUTO_REPLY_KINDS.contains(&c.kind_key.as_str())
+                && c.policy.active_hours.is_some()
+        }))
+}
+
 /// `inbox.community.get`: everything above, in one read.
 pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<CommunityOut, AppError> {
     ctx.require_any(&[Permission::InboxWork, Permission::InboxManage])?;
@@ -346,6 +363,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<CommunityOut, AppError> {
         gaps: gaps(&settings),
         unlabelled: unlabelled(r.as_mut(), ctx.now).await?.len(),
         signals: signals(r.as_mut(), ctx.now, &settings.crisis).await?,
+        hours_set: hours_set(r.as_mut()).await?,
         settings,
         cases,
         crises,
@@ -359,14 +377,15 @@ pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<CommunityOut, AppError> {
 // Settings
 // ---------------------------------------------------------------------------------------------
 
-/// The parts to replace; a part left out stays.
+/// The parts to replace; a part left out stays, and so does a field left out of `guard`, `crisis`
+/// or `away` (`merged`).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SetInput {
-    pub guard: Option<Guard>,
+    pub guard: Option<Map<String, Value>>,
     pub replies: Option<Vec<SavedReply>>,
-    pub crisis: Option<CrisisPlan>,
-    pub away: Option<Away>,
+    pub crisis: Option<Map<String, Value>>,
+    pub away: Option<Map<String, Value>>,
     pub review_places: Option<Vec<ReviewPlace>>,
     pub recovery: Option<Vec<RecoveryContact>>,
     pub engage_per_day: Option<u8>,
@@ -396,6 +415,19 @@ fn contact(field: &str, c: Contact) -> Result<Contact, AppError> {
         name: trimmed(field, &c.name, 1, 100)?,
         phone: trimmed(field, &c.phone, 0, 40)?,
     })
+}
+
+/// `current` with the fields given in `part`; the others stay.
+fn merged<T: Serialize + DeserializeOwned>(
+    field: &str,
+    current: &T,
+    part: Map<String, Value>,
+) -> Result<T, AppError> {
+    let mut whole = serde_json::to_value(current)?;
+    if let Value::Object(fields) = &mut whole {
+        fields.extend(part);
+    }
+    serde_json::from_value(whole).map_err(|e| invalid(field, &e.to_string()))
 }
 
 fn cleaned_guard(g: Guard) -> Result<Guard, AppError> {
@@ -490,15 +522,16 @@ fn applied(
     by_person: bool,
 ) -> Result<CommunitySettings, AppError> {
     if let Some(g) = input.guard {
-        s.guard = cleaned_guard(g)?;
+        s.guard = cleaned_guard(merged("guard", &s.guard, g)?)?;
     }
     if let Some(replies) = input.replies {
         s.replies = cleaned_replies(replies, &s.replies, by_person)?;
     }
     if let Some(plan) = input.crisis {
-        s.crisis = cleaned_crisis(plan)?;
+        s.crisis = cleaned_crisis(merged("crisis", &s.crisis, plan)?)?;
     }
     if let Some(away) = input.away {
+        let away = merged("away", &s.away, away)?;
         s.away = Away {
             text: trimmed("away.text", &away.text, usize::from(away.on), MAX_TEXT)?,
             on: away.on,
