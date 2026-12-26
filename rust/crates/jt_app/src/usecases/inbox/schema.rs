@@ -201,7 +201,7 @@ pub fn input(action: &str) -> Value {
                         "thresholds":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":1,"maximum":10000}},
                         "stop_posts_from":{"type":"integer","minimum":0,"maximum":3},
                         "decides":contact,"backup":contact}), &[]),
-                    "away":object(json!({"on":{"type":"boolean"},"text":{"type":"string","maxLength":1000}}), &["on","text"]),
+                    "away":object(json!({"on":{"type":"boolean"},"text":{"type":"string","maxLength":1000}}), &[]),
                     "review_places":{"type":"array","maxItems":20,"items":object(json!({"platform":{"type":"string","minLength":1,"maxLength":60},"url":{"type":"string","minLength":1,"maxLength":500}}),&["platform","url"])},
                     "recovery":{"type":"array","maxItems":20,"items":object(json!({"platform":{"type":"string","minLength":1,"maxLength":60},"backup":{"type":"string","maxLength":100},"note":{"type":"string","maxLength":200},"two_step":{"type":"boolean"}}),&["platform","backup"])},
                     "engage_per_day":{"type":"integer","minimum":0,"maximum":20},
