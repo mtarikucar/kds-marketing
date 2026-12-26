@@ -8,8 +8,8 @@ use crate::{
 };
 use axum::{Json, extract::State};
 use jt_app::usecases::inbox::{
-    JourneyId, MergeId, PersonId, TaskId, dictionaries, email_settings, journeys, merge, people,
-    tasks,
+    JourneyId, MergeId, PersonId, TaskId, comment_rules, community, dictionaries, email_settings,
+    journeys, merge, people, tasks,
 };
 use serde_json::Value;
 
@@ -466,6 +466,61 @@ pub async fn people_erase(
 }
 
 use jt_app::usecases::inbox::{PublicItemId, public};
+pub async fn public_label(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(input): ApiJson<community::LabelInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&community::label(&state.deps, &ctx, input).await?)
+}
+pub async fn comment_rules_list(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&comment_rules::list(&state.deps, &ctx).await?)
+}
+pub async fn comment_rules_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(input): ApiJson<comment_rules::SetInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&comment_rules::set(&state.deps, &ctx, input).await?)
+}
+pub async fn community_get(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&community::get(&state.deps, &ctx).await?)
+}
+pub async fn community_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(input): ApiJson<community::SetInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&community::set(&state.deps, &ctx, input).await?)
+}
+pub async fn community_open(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(input): ApiJson<community::OpenInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&community::open(&state.deps, &ctx, input).await?)
+}
+pub async fn community_update(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<uuid::Uuid>,
+    ApiJson(input): ApiJson<community::UpdateInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&community::update(&state.deps, &ctx, id, input).await?)
+}
+pub async fn community_report(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(input): ApiQuery<community::ReportInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&community::report(&state.deps, &ctx, input).await?)
+}
 pub async fn public_hide(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

@@ -161,6 +161,9 @@ impl TenantRepos for MemTenant {
     fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
         self
     }
+    fn community(&mut self) -> &mut dyn jt_app::ports::community::CommunityRepo {
+        self
+    }
     fn results(&mut self) -> &mut dyn jt_app::ports::results::ResultsRepo {
         self
     }

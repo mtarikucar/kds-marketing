@@ -82,9 +82,8 @@ fn mcp_only_use_cases_have_no_panel_route() {
             "studio.post_render",
             "studio.brand_get",
             "studio.brand_set",
-            "inbox.comment_rules.list",
-            "inbox.comment_rules.set",
             "inbox.comment_rules.due",
+            "inbox.community.check",
             "inbox.ad_share.record",
             "agents.seat",
             "strategy.frame_apply",
@@ -423,9 +422,16 @@ fn catalog_is_the_release_table() {
         ("inbox.public.mark_handled", Some("jeeta_inbox_public_mark_handled"), Some(("POST", "/api/inbox/items/handled")), false, Risk::Write),
         ("inbox.public.approve", Some("jeeta_inbox_public_approve"), Some(("POST", "/api/inbox/replies/{outbox_id}/approve")), false, Risk::Write),
         ("inbox.public.discard", Some("jeeta_inbox_public_discard"), Some(("POST", "/api/inbox/replies/{outbox_id}/discard")), false, Risk::Write),
-        ("inbox.comment_rules.list", Some("jeeta_inbox_comment_rules_list"), None, false, Risk::Read),
-        ("inbox.comment_rules.set", Some("jeeta_inbox_comment_rules_set"), None, false, Risk::Write),
+        ("inbox.public.label", Some("jeeta_inbox_public_label"), Some(("POST", "/api/inbox/items/labels")), false, Risk::Write),
+        ("inbox.comment_rules.list", Some("jeeta_inbox_comment_rules_list"), Some(("GET", "/api/inbox/comment-rules")), false, Risk::Read),
+        ("inbox.comment_rules.set", Some("jeeta_inbox_comment_rules_set"), Some(("PUT", "/api/inbox/comment-rules")), false, Risk::Write),
         ("inbox.comment_rules.due", Some("jeeta_inbox_comment_rules_due"), None, false, Risk::Read),
+        ("inbox.community.get", Some("jeeta_inbox_community_get"), Some(("GET", "/api/inbox/community")), false, Risk::Read),
+        ("inbox.community.set", Some("jeeta_inbox_community_set"), Some(("PUT", "/api/inbox/community")), false, Risk::Write),
+        ("inbox.community.open", Some("jeeta_inbox_community_open"), Some(("POST", "/api/inbox/community/records")), false, Risk::Write),
+        ("inbox.community.update", Some("jeeta_inbox_community_update"), Some(("POST", "/api/inbox/community/records/{id}")), false, Risk::Write),
+        ("inbox.community.report", Some("jeeta_inbox_community_report"), Some(("GET", "/api/inbox/community/report")), false, Risk::Read),
+        ("inbox.community.check", Some("jeeta_inbox_community_check"), None, false, Risk::Write),
         ("inbox.ad_share.record", Some("jeeta_inbox_ad_share_record"), None, false, Risk::Write),
         ("auth.register", None, Some(("POST", "/api/auth/register")), true, Risk::Write),
         ("auth.login", None, Some(("POST", "/api/auth/login")), true, Risk::Write),
@@ -693,7 +699,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 471);
+    assert_eq!(CATALOG.len(), 478);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

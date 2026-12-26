@@ -68,9 +68,9 @@ pub use message::{Author, Direction, Message, MsgStatus};
 pub use note::Note;
 pub use person::{EventSource, FirstTouch, Person, RecipientKind, Source};
 pub use public::{
-    AnswerState, AnsweredBy, HandledReason, ItemEvent, ItemTransitionError, Moderation,
-    PrivateRule, PublicItem, PublicKind, PublicRefusal, PublicRules, PublicSubject, SubjectKind,
-    TextBounds, Visibility,
+    AnswerState, AnsweredBy, CommentLabel, HandledReason, ItemEvent, ItemTransitionError,
+    Moderation, PrivateRule, PublicItem, PublicKind, PublicRefusal, PublicRules, PublicSubject,
+    SubjectKind, TextBounds, Visibility,
 };
 pub use quote::{Quote, QuoteError, QuoteState};
 pub use relay::{Relay, RelayRefusal};

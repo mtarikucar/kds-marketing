@@ -242,6 +242,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Bekleyen görüşmeyi al: jeeta_inbox_pending yanıt bekleyenleri, görevleri ve süresi dolanları verir.",
                 "Görüşmeyi incele: jeeta_inbox_context ile kişiyi, geçmişi ve bilgi bankasını oku.",
                 "Yanıtla ve takip et: jeeta_inbox_reply ile yanıtla, gerekirse jeeta_inbox_tasks_create ile görev aç, bitince jeeta_inbox_close; emin değilsen jeeta_inbox_notes_add ile not bırak ve kişiye bırak.",
+                "Şikâyeti ve krizi izle: mesajla gelen şikâyeti jeeta_inbox_community_open ile aç, jeeta_inbox_community_get ile durumunu ve hazır cevapları oku; bitiren kişidir.",
             ],
         ),
         (
@@ -256,6 +257,8 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Yorumu ya da mesajı oku: jeeta_inbox_context ile konuşmayı, kişiyi ve bilgi bankasını oku.",
                 "Yanıtla: jeeta_inbox_reply ile yanıtla; tutulan yanıtı kişi onaylar, vazgeçtiğin taslağı jeeta_inbox_public_discard ile kaldır.",
                 "Yanıt gerekmeyeni kapat: jeeta_inbox_public_mark_handled ile işaretle (yanıt gerekmez, spam, yinelenen, başka yerde yanıtlandı); uygunsuz yorumu jeeta_inbox_public_hide ile gizle. Silmek kişinindir.",
+                "Etiketle: jeeta_inbox_public_label ile her yorumun ne olduğunu yaz (soru, övgü, şikâyet, satış, spam, hakaret); şikâyet kendi dosyasını açar, spam ve hakareti sistem gizler.",
+                "Hazır cevapları, şikâyetleri ve krizi izle: jeeta_inbox_community_get ile oku, telefonda bitecek işi ya da dışarıda okuduğun yorumu jeeta_inbox_community_open ile yaz, ilerleyeni jeeta_inbox_community_update ile işle, baktığını jeeta_inbox_community_check ile bildir.",
                 "Satışa dönen görüşmeyi sürdür: aynı konuşmadan jeeta_inbox_reply ile devam et; Gelen kutusu kuruluysa görüşme orada da görünür.",
             ],
         ),

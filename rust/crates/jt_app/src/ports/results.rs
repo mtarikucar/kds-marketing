@@ -1,5 +1,5 @@
 //! The past-results module's persistence (`usecases::results`, migrations `0080_results` and
-//! `0088_results_reviews`): what
+//! `0089_results_reviews`): what
 //! the workspace measures its sources by ([`GoalRow`]). The numbers it compares are not kept
 //! here: they are the result and sale records that flow into the module, and what it learns
 //! flows on as learning records.
