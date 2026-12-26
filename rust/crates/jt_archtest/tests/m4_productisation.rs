@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 239] = [
+const POST_M4_ADDED: [(&str, &str); 243] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.guide", "jeeta_modules_guide"),
     ("modules.install", "jeeta_modules_install"),
@@ -142,6 +142,8 @@ const POST_M4_ADDED: [(&str, &str); 239] = [
     ("results.pending", "jeeta_results_pending"),
     ("results.compare", "jeeta_results_compare"),
     ("results.insight_write", "jeeta_results_insight_write"),
+    ("results.review_open", "jeeta_results_review_open"),
+    ("results.review_write", "jeeta_results_review_write"),
     ("results.reviews", "jeeta_results_reviews"),
     ("results.review_get", "jeeta_results_review_get"),
     ("flow.graph", "jeeta_flow_graph"),
@@ -391,7 +393,7 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 93] = [
+const POST_M4_PANEL_ONLY: [&str; 96] = [
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
     "connector.sign_ins",
     // A person's choice to open a module without its first steps.
