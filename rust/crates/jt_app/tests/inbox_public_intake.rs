@@ -2116,4 +2116,45 @@ mod public_side {
         assert_eq!((out.hands.len(), out.outside.len()), (1, 1));
         assert_eq!(out.signals.now, 1);
     }
+
+    #[tokio::test]
+    async fn a_setting_left_out_stays_and_null_clears_a_contact() {
+        let r = side().await;
+        let owner = at(&r.w.owner_ctx, now(0));
+        let agent = agent(&r);
+        let person = jt_inbox::PersonId::new_v7();
+        set(
+            &r,
+            &owner,
+            json!({
+                "guard": {"words": ["dolandırıcı"], "people": [{"person_id": person}]},
+                "crisis": {"stop_posts_from": 3, "decides": {"name": "Ada"}, "backup": {"name": "Bora"}},
+                "away": {"on": true, "text": "Kapalıyız"},
+            }),
+        )
+        .await;
+        let s = set(
+            &r,
+            &agent,
+            json!({
+                "guard": {"rule": "Hakaret eden"},
+                "crisis": {"thresholds": [2, 5, 9], "backup": null},
+                "away": {"on": false},
+            }),
+        )
+        .await
+        .settings;
+        assert_eq!(s.guard.words.len(), 1);
+        assert_eq!(s.guard.people.len(), 1);
+        assert_eq!(s.guard.rule, "Hakaret eden");
+        assert_eq!(s.crisis.thresholds, [2, 5, 9]);
+        assert_eq!(s.crisis.stop_posts_from, 3);
+        assert_eq!(s.crisis.decides.unwrap().name, "Ada");
+        assert!(s.crisis.backup.is_none());
+        assert_eq!((s.away.on, s.away.text.as_str()), (false, "Kapalıyız"));
+        let refused = community::set(&r.w.deps, &agent, from(json!({"guard": {"wrods": ["x"]}})))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Validation);
+    }
 }

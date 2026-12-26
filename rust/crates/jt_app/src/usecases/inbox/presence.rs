@@ -122,6 +122,14 @@ pub(crate) struct Around {
 }
 
 impl Around {
+    /// Whether a send of Jeeta's since `since` with the words of `text` has no provider id yet: on
+    /// its way, waiting, or it could not go.
+    pub(crate) fn unbound_says(&self, text: &str, since: OffsetDateTime) -> bool {
+        self.unbound
+            .iter()
+            .any(|m| m.at >= since && m.body.trim() == text.trim())
+    }
+
     /// Conversation `c`'s messages that arrived or left us since `from` (and [`OWN_ECHO_WINDOW`]
     /// before it, what the rule weighs a message at `from` against), the latest
     /// [`MAX_INBOX_PAGE`], and Jeeta's sends of the same time no provider id is bound to yet: two

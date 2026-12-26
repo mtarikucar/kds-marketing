@@ -463,6 +463,9 @@ describe('keeping a connected mailbox alive', () => {
       // The guard above must not turn into "only refresh what has already
       // expired": that is the dead minute REFRESH_WINDOW_MS exists to close,
       // and it would push every refresh into the window where a send races it.
+      // One expiry for both reads: two clock reads a millisecond apart look like a
+      // token another lane replaced in between.
+      const soon = SOON();
       prisma.channel.findMany.mockResolvedValue([
         {
           id: 'c1',
@@ -471,7 +474,7 @@ describe('keeping a connected mailbox alive', () => {
             oauthProvider: 'GOOGLE',
             oauthRefreshToken: 'rt',
             oauthAccessToken: 'at-1',
-            oauthExpiresAt: SOON(), // alive, but inside the window
+            oauthExpiresAt: soon, // alive, but inside the window
           }),
         },
       ]);
@@ -482,7 +485,7 @@ describe('keeping a connected mailbox alive', () => {
           oauthProvider: 'GOOGLE',
           oauthRefreshToken: 'rt',
           oauthAccessToken: 'at-1',
-          oauthExpiresAt: SOON(),
+          oauthExpiresAt: soon,
         }),
       });
       refreshMock.mockResolvedValue({ accessToken: 'at-2', expiresAt: 999, refreshToken: null, error: null });

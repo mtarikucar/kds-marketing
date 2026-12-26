@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { isCrisisSituation, SITUATIONS, type SavedReply, type Situation } from '@/api/community';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -41,7 +42,7 @@ function Editor({ reply, all, onClose }: { reply: SavedReply | null; all: SavedR
   );
 }
 
-function AwayText({ away }: { away: { on: boolean; text: string } }) {
+function AwayText({ away, hoursSet }: { away: { on: boolean; text: string }; hoursSet: boolean }) {
   const w = useWords();
   const [on, setOn] = useState(away.on);
   const [text, setText] = useState(away.text);
@@ -52,7 +53,10 @@ function AwayText({ away }: { away: { on: boolean; text: string } }) {
       <label className="flex min-h-11 items-center gap-3"><Switch checked={on} onCheckedChange={setOn} aria-label={w.answers.awayOn} />{w.answers.awayOn}</label>
       <Textarea aria-label={w.answers.away} rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
       <ErrorCallout error={save.error} />
-      <Button type="submit" size="sm" loading={save.isPending} disabled={!ready}>{save.isSuccess ? w.saved : w.save}</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" loading={save.isPending} disabled={!ready}>{save.isSuccess ? w.saved : w.save}</Button>
+        {on && !hoursSet && <Button asChild size="sm" variant="outline"><Link to="/capabilities">{w.answers.setHours}</Link></Button>}
+      </div>
     </form>
   );
 }
@@ -100,7 +104,7 @@ export function Answers({ data, manage }: PartProps) {
         ))}
         {save.error && <div className="p-4"><ErrorCallout error={save.error} /></div>}
       </Section>
-      {manage && <Section title={w.answers.away}><AwayText away={data.settings.away} /></Section>}
+      {manage && <Section title={w.answers.away}><AwayText away={data.settings.away} hoursSet={data.hours_set} /></Section>}
       {editing && <Editor reply={editing === 'new' ? null : editing} all={all} onClose={() => setEditing(null)} />}
     </div>
   );

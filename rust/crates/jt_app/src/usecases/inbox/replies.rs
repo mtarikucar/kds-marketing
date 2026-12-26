@@ -736,6 +736,9 @@ pub(crate) async fn enqueue_in(
                 "run_id": a.run_id,
                 "activity_revision": a.activity_revision,
             });
+            if a.after_hours {
+                intent["auto_reply"]["after_hours"] = json!(true);
+            }
             if let Some(quote) = a.quote {
                 intent["quote_id"] = json!(quote.id);
                 intent["quote_response"] = serde_json::to_value(quote)?;
@@ -2580,6 +2583,8 @@ async fn record_result_with(
                 // conversation to a person, leaves it owed to that person: it does not answer the
                 // customer.
                 && row.intent["auto_reply"]["handing_over"] != true
+                // The customer was told the business is closed, not answered.
+                && row.intent["auto_reply"]["after_hours"] != true
             {
                 // Coalesced sends reconcile receipts and journeys but never conversation activity,
                 // even if undo has restored the original conversation before this receipt.
