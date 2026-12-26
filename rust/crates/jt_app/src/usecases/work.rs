@@ -2098,8 +2098,9 @@ const ADS_REVIEW_HINT: &str = "A running ad campaign has had no look today. Read
 /// What an agent needs to keep the calendar filled weeks ahead.
 const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructions list other \
     steps and not this one: Jeeta gained it after they were written. Keep the calendar filled for the weeks ahead, as an agency does; \
-    nobody else plans it. `weeks` are the weeks with too few posting days: the days taken, the \
-    formats planned, how many are missing. `late` are ideas whose shoot has not come in time for \
+    nobody else plans it. `weeks` are the weeks that hold less than their rhythm: `days` a feed post \
+    already goes out on, their formats, how many days are `missing`; `story_days`, how many \
+    `stories_missing`; `reel_missing` when no post of the week is a reel. `late` are ideas whose shoot has not come in time for \
     their day. First read jeeta_strategy_knowledge_get (cards, rules, goals, topics), \
     jeeta_studio_learned and jeeta_results_compare (what reached people; go on without one that \
     is refused to you), jeeta_ideas_list (what is planned or was turned down, and why) and jeeta_studio_materials_list (what there is to \
@@ -2114,10 +2115,20 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     files: look at each one first, name the photo and never a slide drawn for an earlier post, \
     and only one whose season fits the day; a file is shown once in three weeks at most, and \
     then with a new idea around it. When no good file is left, ask for a shoot instead of \
-    planning on a poor one. The others say in shoot, in one or two plain \
+    planning on a poor one. (3) For each missing story day write one idea with format story: on a \
+    day a post goes out, a story that sends people to that post (the same photo is fine there); on \
+    the other days one thing of its own, a customer's question answered, a piece on the \
+    bench, before and after. One picture or a clip of at most 60 seconds and a few words on it, \
+    never a repeat of the post's text, and nothing in it that has to be tapped: Instagram \
+    takes no sticker or link from here. A story needs no shoot when a photo there is does it. \
+    The other posts say in shoot, in one or two plain \
     sentences in the owner's language, what to film with a phone, where from and how long: a \
-    thing that happens at the business anyway. One reel a week at least where the accounts take \
-    reels, special days the audience cares about, and no two alike in a row: vary the product, \
+    thing that happens at the business anyway; at most two shoots a week, because one person films \
+    them. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
+    with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
+    `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
+    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left; \
+    fewer than the coming days need means asking for a shoot now. With `reel_missing`, make one of the week's posts a reel. Mind special days the audience cares about, and no two alike in a row: vary the product, \
     the subject and the format. Never plan what the files or the business cannot show (five stories \
     need five different subjects), and \
     invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";
@@ -2159,7 +2170,9 @@ const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content pac
     apply as jeeta_studio_posts_list shows them under settings: the lead before a post, quiet \
     hours, the daily cap and the spacing between posts of an account, and the planning horizon. \
     A package with a publish_day was planned for that day: choose a time on it; when the limits \
-    leave none there, move the idea first with jeeta_ideas_plan. \
+    leave none there, move the idea first with jeeta_ideas_plan. good_hours names the hours worth \
+    posting at on each account, best first (own_posts: what its own posts reached; most_accounts: \
+    what holds elsewhere): take one of them unless the content or another post speaks against it. \
     A refusal names the limit: choose another time. Every account the version lists may be \
     scheduled: where its choice names a human_gate, the post waits after scheduling for the \
     owner (their approval, or TikTok's posting screen) and goes out once they have done it; \

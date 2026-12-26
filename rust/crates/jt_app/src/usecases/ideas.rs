@@ -388,12 +388,15 @@ const SAME_FILE_DAYS: i64 = 21;
 /// slide or a story drawn for a post is that post (its sources are the files), a file whose
 /// analysis found it poor or that a person closed goes nowhere, and a file shown within
 /// [`SAME_FILE_DAYS`] of the day, by a post or by another idea's plan, would be the same post
-/// again. A person plans what they like. `idea` is the one being planned, when it is stored.
+/// again. Stories are held against stories only, posts against posts: the story that sends people
+/// to a post shows its photo. A person plans what they like. `idea` is the one being planned, when
+/// it is stored.
 async fn fresh_for(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     ids: &[MaterialId],
     day: Option<Date>,
+    format: Option<PostFormat>,
     idea: Option<IdeaId>,
 ) -> Result<(), AppError> {
     if ids.is_empty() || crate::usecases::studio::library::person(ctx).is_some() {
@@ -432,6 +435,15 @@ async fn fresh_for(
     let Some(day) = day else {
         return Ok(());
     };
+    let story = |f: Option<PostFormat>| f == Some(PostFormat::Story);
+    let stories: std::collections::BTreeSet<_> = r
+        .studio_posts()
+        .list_posts()
+        .await?
+        .into_iter()
+        .filter(|p| story(Some(p.format)))
+        .map(|p| p.slot_id)
+        .collect();
     let near = |other: Date| (other - day).whole_days().abs() < SAME_FILE_DAYS;
     let planned: Vec<_> = r
         .ideas()
@@ -440,6 +452,7 @@ async fn fresh_for(
         .into_iter()
         .filter(|o| {
             Some(o.id) != idea
+                && story(o.format) == story(format)
                 && !matches!(o.status, IdeaStatus::Parked | IdeaStatus::Rejected)
                 && o.day.is_some_and(near)
         })
@@ -464,7 +477,8 @@ async fn fresh_for(
                     .is_some_and(|c| c.sources.contains(id))
         }) {
             for u in r.studio_materials().uses_of(m.id).await? {
-                if let Some(slot) = r.studio().get_slot(u.slot_id).await?
+                if stories.contains(&u.slot_id) == story(format)
+                    && let Some(slot) = r.studio().get_slot(u.slot_id).await?
                     && (slot.state != SlotState::Retired || published.contains(&u.piece_id))
                 {
                     let on = istanbul_day(slot.scheduled_at);
@@ -485,6 +499,42 @@ async fn fresh_for(
         }
     }
     Ok(())
+}
+
+/// The most shoots an agent asks for in one week: a person of the business films them beside their
+/// own work.
+const SHOOTS_PER_WEEK: usize = 2;
+
+/// Whether the week of `idea` still has room for its shoot, for an agent: a plan nobody has the
+/// hands for does not go out. A person asks for what they like.
+async fn room_to_shoot(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Result<(), AppError> {
+    let (true, Some(day)) = (idea.awaits_shoot(), idea.day) else {
+        return Ok(());
+    };
+    if crate::usecases::studio::library::person(ctx).is_some() {
+        return Ok(());
+    }
+    let monday = crate::usecases::studio::posts::monday(day);
+    let asked = r
+        .ideas()
+        .list_ideas()
+        .await?
+        .into_iter()
+        .filter(|o| {
+            o.id != idea.id
+                && o.awaits_shoot()
+                && o.day
+                    .is_some_and(|d| crate::usecases::studio::posts::monday(d) == monday)
+        })
+        .count();
+    if asked < SHOOTS_PER_WEEK {
+        return Ok(());
+    }
+    Err(AppError::conflict_with(
+        "that week already has two shoots, and one person films them: plan this one from files \
+         there are, or in another week",
+        json!({"reason": "shoot_week_full", "week": monday.to_string(), "most": SHOOTS_PER_WEEK}),
+    ))
 }
 
 /// Keeps the çekim listesi's request of `idea` as the idea says it now, in the caller's
@@ -727,12 +777,16 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
     let materials = match i.material_ids {
         Some(ids) => {
             let ids = named_materials(r.as_mut(), ids).await?;
-            fresh_for(r.as_mut(), ctx, &ids, day, Some(idea.id)).await?;
+            fresh_for(r.as_mut(), ctx, &ids, day, idea.format, Some(idea.id)).await?;
             ids
         }
         None => idea.material_ids.clone(),
     };
+    let asked = idea.awaits_shoot() && idea.day == day;
     idea.plan(day, shoot, materials, ctx.now).map_err(refused)?;
+    if !asked {
+        room_to_shoot(r.as_mut(), ctx, &idea).await?;
+    }
     r.ideas().update_idea(&idea).await?;
     sync_shoot(r.as_mut(), ctx, &idea, ShootRequestId(d.ids.uuid())).await?;
     if day != from
@@ -760,6 +814,35 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
     let out = out_of(d, r.as_mut(), ctx, idea).await?;
     r.commit().await?;
     Ok(out)
+}
+
+/// The planned post made from the idea of production `area` was moved to `day`: the idea's day
+/// goes with it, in the caller's transaction.
+pub(crate) async fn moved_with_its_post(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    area: Uuid,
+    day: Date,
+) -> Result<(), AppError> {
+    let ideas = r.ideas().list_ideas().await?;
+    let Some(mut idea) = ideas.into_iter().find(|i| i.area_id == Some(area)) else {
+        return Ok(());
+    };
+    let from = idea.day;
+    let (shoot, materials) = (idea.shoot.clone(), idea.material_ids.clone());
+    idea.plan(Some(day), shoot, materials, ctx.now)
+        .map_err(refused)?;
+    r.ideas().update_idea(&idea).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "ideas.planned",
+            "idea",
+            idea.id,
+            json!({"from": from.map(|d| d.to_string()), "day": day.to_string()}),
+        )?)
+        .await?;
+    Ok(())
 }
 
 fn clean(s: Option<String>) -> Option<String> {
@@ -801,7 +884,16 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     topic_ok(r.as_mut(), idea.hypothesis_id).await?;
     idea.material_ids = named_materials(r.as_mut(), std::mem::take(&mut idea.material_ids)).await?;
-    fresh_for(r.as_mut(), ctx, &idea.material_ids, idea.day, None).await?;
+    fresh_for(
+        r.as_mut(),
+        ctx,
+        &idea.material_ids,
+        idea.day,
+        idea.format,
+        None,
+    )
+    .await?;
+    room_to_shoot(r.as_mut(), ctx, &idea).await?;
     if let Some(same) = r
         .ideas()
         .list_ideas()

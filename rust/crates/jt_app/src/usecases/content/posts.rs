@@ -226,6 +226,9 @@ pub struct PickRef {
     pub project_id: Uuid,
     pub version_id: Uuid,
     pub accounts: Vec<CapabilityId>,
+    /// The planned post a new time moves; absent for a version that has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_from: Option<SlotId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -1560,6 +1563,18 @@ fn post_row(
             expected_revision: slot.revision,
         });
     }
+    if unsent
+        && v.has(Permission::SocialWork)
+        && let (Some(p), Some(ver)) = (area.filter(|p| !p.archived && p.redo.is_none()), version)
+        && ver.slot_id == Some(slot_id)
+    {
+        actions.pick_time = Some(PickRef {
+            project_id: p.id,
+            version_id: ver.id,
+            accounts: vec![cap],
+            move_from: Some(slot_id),
+        });
+    }
     if let Some(p) = area.filter(|p| !p.archived)
         && v.person()
         && v.has(Permission::ContentManage)
@@ -1716,6 +1731,7 @@ fn version_row(f: &Facts, v: &Viewer, p: &ProductionProject, ver: &PackageVersio
                     project_id: p.id,
                     version_id: ver.id,
                     accounts: accounts.clone(),
+                    move_from: None,
                 });
             }
         }
