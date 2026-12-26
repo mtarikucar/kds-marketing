@@ -200,7 +200,8 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
         "design" => Some(DESIGN),
         "sales" => Some(crate::usecases::modules::SALES),
         "ideas" => Some(crate::usecases::modules::IDEAS),
-        "results" => Some(crate::usecases::modules::RESULTS),
+        // A report's own page shows what the module wrote.
+        "results" | "report" => Some(crate::usecases::modules::RESULTS),
         _ => None,
     }
 }

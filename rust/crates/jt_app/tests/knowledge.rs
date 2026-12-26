@@ -18,6 +18,7 @@ use jt_app::usecases::knowledge::cards::{
     CardArchiveInput, CardCreateInput, CardUpdateInput, card_archive, card_create, card_history,
     card_update,
 };
+use jt_app::usecases::knowledge::checks::card_check;
 use jt_app::usecases::knowledge::notes::{
     DismissInput, ExistingCardInput, FiledCardInput, NewCard, NewCardInput, NoteAddInput,
     NoteClaimInput, NoteFileInput, NoteReleaseInput, NoteWithdrawInput, note_add, note_claim,
@@ -26,6 +27,7 @@ use jt_app::usecases::knowledge::notes::{
 use jt_app::usecases::knowledge::proposals::{
     ProposalCreateInput, proposal_accept, proposal_create, proposal_skip,
 };
+use jt_app::usecases::knowledge::read::knowledge_get;
 use jt_app::usecases::knowledge::rules::{
     GoalsInput, PostApprovalInput, RulesInput, goals_save, post_approval_set, rules_save,
 };
@@ -244,6 +246,73 @@ async fn stored_file(w: &World, mime: &str) -> FileId {
 // ---------------------------------------------------------------------------------------------
 // Seeding
 // ---------------------------------------------------------------------------------------------
+
+/// A card with text is its writer's to keep right: it falls due by its own days, a person's
+/// "still right" starts them again, and writing the card counts as one.
+#[tokio::test]
+async fn a_card_has_an_owner_and_a_day_to_be_looked_at_again() {
+    let w = world().await;
+    let o = &w.owner_ctx;
+    let card = card_create(
+        &w.deps,
+        o,
+        serde_json::from_value(json!({ "title": "Teslimat", "body": "Üç iş günü" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let shown = async |now| {
+        let out = knowledge_get(&w.deps, &at(o, now)).await.unwrap();
+        out.cards
+            .into_iter()
+            .find(|c| c.id == card.id)
+            .unwrap()
+            .check
+    };
+    let first = shown(FIXED_NOW).await.unwrap();
+    assert_eq!(first.owner, Some(w.owner));
+    assert_eq!(first.due_at, FIXED_NOW + Duration::days(90));
+
+    let check = |now, v: Value| {
+        let ctx = at(o, now);
+        let deps = &w.deps;
+        async move { card_check(deps, &ctx, card.id, serde_json::from_value(v).unwrap()).await }
+    };
+    let e = err(check(FIXED_NOW, json!({})).await);
+    assert_eq!(e.code, ErrorCode::Validation);
+    let e = err(check(FIXED_NOW, json!({ "every_days": 3 })).await);
+    assert_eq!(e.details["field"], "every_days");
+    let e = err(check(FIXED_NOW, json!({ "owner": UserId::new_v7() })).await);
+    assert_eq!(e.details["field"], "owner");
+
+    let Actor::Human { user_id: manager } = w.member("manager").await.actor else {
+        panic!("a member in person")
+    };
+    let later = FIXED_NOW + Duration::days(20);
+    let out = check(
+        later,
+        json!({ "right": true, "owner": manager, "every_days": 30 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (out.owner, out.checked_at, out.due_at),
+        (Some(manager), later, later + Duration::days(30))
+    );
+    assert_eq!(shown(later).await, Some(out));
+    // A card without text has nothing to be right about.
+    let blank = card_of(&w, "voice").await;
+    assert!(
+        card_check(
+            &w.deps,
+            o,
+            blank.id,
+            serde_json::from_value(json!({ "right": true })).unwrap()
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(w.entries("strategy.card_check").len(), 1);
+}
 
 #[tokio::test]
 async fn a_workspace_without_a_strategy_is_seeded_with_blank_cards_once() {

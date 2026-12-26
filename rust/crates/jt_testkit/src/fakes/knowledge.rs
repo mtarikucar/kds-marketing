@@ -15,7 +15,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::knowledge::KnowledgeRepo;
+use jt_app::ports::knowledge::{CardCheck, KnowledgeRepo};
 use jt_knowledge::{
     Card, KnowledgeCardId, KnowledgeNoteId, KnowledgeProposalId, KnowledgeSettings,
     MAX_CARD_ATTACHMENTS, MAX_CARD_BODY_CHARS, MAX_CARD_TITLE_CHARS, MAX_GOALS, MAX_NOTE_FILES,
@@ -34,6 +34,7 @@ use super::tenant::MemTenant;
 pub struct MemKnowledge {
     pub settings: Vec<KnowledgeSettings>,
     pub cards: Vec<(WorkspaceId, Card)>,
+    pub checks: Vec<(WorkspaceId, CardCheck)>,
     pub revisions: Vec<(WorkspaceId, Revision)>,
     pub notes: Vec<(WorkspaceId, Note)>,
     pub proposals: Vec<(WorkspaceId, Proposal)>,
@@ -290,6 +291,38 @@ impl KnowledgeRepo for MemTenant {
                     c.updated_by = card.updated_by.clone();
                     c.archived_at = card.archived_at;
                 }
+            });
+            Ok(())
+        })
+    }
+
+    async fn card_checks(&mut self) -> Result<Vec<CardCheck>, AppError> {
+        Ok(self
+            .kb()
+            .checks
+            .iter()
+            .filter(|(w, _)| *w == self.ws)
+            .map(|(_, c)| c.clone())
+            .collect())
+    }
+
+    async fn save_card_check(&mut self, check: &CardCheck) -> Result<(), AppError> {
+        let check = check.clone();
+        self.call(|this| {
+            let ws = this.ws;
+            if !this
+                .kb()
+                .cards
+                .iter()
+                .any(|(w, c)| *w == ws && c.id == check.card_id)
+            {
+                return Err(AppError::not_found("no such card"));
+            }
+            this.tx.write(move |s| {
+                s.knowledge
+                    .checks
+                    .retain(|(w, c)| *w != ws || c.card_id != check.card_id);
+                s.knowledge.checks.push((ws, check.clone()));
             });
             Ok(())
         })

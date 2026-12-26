@@ -290,6 +290,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/billing/activate"),
     ("POST", "/api/billing/payments"),
     ("GET", "/api/workspace"),
+    ("GET", "/api/workspace/customers"),
     ("GET", "/api/workspace/modules"),
     ("PUT", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/workspace/guide"),
@@ -321,6 +322,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/knowledge"),
     ("POST", "/api/knowledge/cards"),
     ("PATCH", "/api/knowledge/cards/{card_id}"),
+    ("PUT", "/api/knowledge/cards/{card_id}/check"),
     ("POST", "/api/knowledge/cards/{card_id}/archive"),
     ("GET", "/api/knowledge/cards/{card_id}/history"),
     ("PUT", "/api/knowledge/rules"),
@@ -482,6 +484,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sales/orders"),
     ("POST", "/api/sales/orders/{order_id}/move"),
     ("POST", "/api/sales/orders/{order_id}/payments"),
+    ("PUT", "/api/sales/orders/{order_id}/heard"),
     ("POST", "/api/sales/orders/{order_id}/cancel"),
     ("PUT", "/api/sales/orders/{order_id}/thanks"),
     ("POST", "/api/approvals"),
@@ -498,6 +501,12 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/results/pending"),
     ("GET", "/api/results/compare"),
     ("POST", "/api/results/insights"),
+    ("GET", "/api/results/site"),
+    ("GET", "/api/results/reviews"),
+    ("GET", "/api/results/reviews/{review_id}"),
+    ("PUT", "/api/results/reviews/{review_id}/answer"),
+    ("PUT", "/api/results/reviews/{review_id}/link"),
+    ("GET", "/api/report/{token}"),
     ("GET", "/api/flow"),
     ("GET", "/api/flow/modules/{module_id}/records"),
     ("POST", "/api/flow/records"),
@@ -1708,6 +1717,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             billing::report_payment,
         ),
         api_route("GET", "/workspace", "workspace.info", workspace::info),
+        api_route(
+            "GET",
+            "/workspace/customers",
+            "workspace.customers",
+            workspace::customers,
+        ),
         api_route("GET", "/workspace/modules", "modules.list", modules::list),
         api_route(
             "PUT",
@@ -1818,6 +1833,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/knowledge/cards/{card_id}",
             "strategy.card_update",
             knowledge::card_update,
+        ),
+        api_route(
+            "PUT",
+            "/knowledge/cards/{card_id}/check",
+            "strategy.card_check",
+            knowledge::card_check,
         ),
         api_route(
             "POST",
@@ -2640,6 +2661,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             sales::order_pay,
         ),
         api_route(
+            "PUT",
+            "/sales/orders/{order_id}/heard",
+            "sales.order_heard",
+            sales::order_heard,
+        ),
+        api_route(
             "POST",
             "/sales/orders/{order_id}/cancel",
             "sales.order_cancel",
@@ -2704,6 +2731,37 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/results/insights",
             "results.insight_write",
             results::insight_write,
+        ),
+        api_route("GET", "/results/site", "results.site", results::site),
+        api_route(
+            "GET",
+            "/results/reviews",
+            "results.reviews",
+            results::reviews,
+        ),
+        api_route(
+            "GET",
+            "/results/reviews/{review_id}",
+            "results.review_get",
+            results::review_get,
+        ),
+        api_route(
+            "PUT",
+            "/results/reviews/{review_id}/answer",
+            "results.review_answer",
+            results::review_answer,
+        ),
+        api_route(
+            "PUT",
+            "/results/reviews/{review_id}/link",
+            "results.report_link",
+            results::report_link,
+        ),
+        api_route(
+            "GET",
+            "/report/{token}",
+            "report.page",
+            results::report_page,
         ),
         api_route("GET", "/flow", "flow.graph", flow::graph),
         api_route(
@@ -2947,14 +3005,21 @@ mod tests {
                 .unwrap();
             let response = app.clone().oneshot(req).await.unwrap();
             let status = response.status();
-            // The shoot page's handler answers any token but an open link's as one not found: it
+            // The pages opened by a link answer any token but an open link's as one not found: one
             // was reached when the answer is its own.
-            if path.starts_with("/api/shoot/") && status == StatusCode::NOT_FOUND {
+            if ["/api/shoot/", "/api/report/"]
+                .iter()
+                .any(|p| path.starts_with(p))
+                && status == StatusCode::NOT_FOUND
+            {
                 let body = axum::body::to_bytes(response.into_body(), 4096)
                     .await
                     .unwrap();
                 assert!(
-                    method == "HEAD" || String::from_utf8_lossy(&body).contains("shoot link"),
+                    method == "HEAD"
+                        || ["no such shoot link", "no such report"]
+                            .iter()
+                            .any(|own| String::from_utf8_lossy(&body).contains(own)),
                     "{method} {path}"
                 );
                 continue;

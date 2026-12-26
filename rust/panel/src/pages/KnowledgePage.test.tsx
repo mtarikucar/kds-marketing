@@ -291,6 +291,25 @@ describe('KnowledgePage', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  it('says whose a card is, and one past its day is held right in one press', async () => {
+    const user = userEvent.setup();
+    const check = { owner: me.user_id, every_days: 90, checked_at: '2026-01-01T09:00:00Z', due_at: '2026-04-01T09:00:00Z' };
+    const [first, ...rest] = knowledge.cards;
+    const data = { ...knowledge, cards: [{ ...first, check }, ...rest] };
+    const path = `/api/knowledge/cards/${CARD_WHO}/check`;
+    const calls = mockFetch(routes({ [`PUT ${path}`]: check, 'GET /api/team': [{ membership_id: 'm1', user_id: me.user_id, email: me.email, display_name: 'Deniz', status: 'active' }] }, data));
+    renderAt('/knowledge');
+    await page();
+    expect(await screen.findByText('Deniz ·')).toBeInTheDocument();
+    expect(screen.getAllByText(k.cards.check.due)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: k.cards.check.right }));
+    await waitFor(() => expect(writes(calls, 'PUT', path)[0]?.body).toEqual({ right: true }));
+    await user.click(cardButton('Biz kimiz'));
+    await user.click(screen.getByRole('combobox', { name: k.cards.check.often }));
+    await user.click(await screen.findByRole('option', { name: '180 günde bir' }));
+    await waitFor(() => expect(writes(calls, 'PUT', path)[1]?.body).toEqual({ every_days: 180 }));
+  });
+
   it('asks for prices in digits with their currency on the price cards only', async () => {
     const user = userEvent.setup();
     mockFetch(routes({}));

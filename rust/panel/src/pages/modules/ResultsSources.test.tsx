@@ -22,6 +22,7 @@ const source = (id: string, spent: number, sales: number, enough: boolean) => ({
 const compare: CompareOut = {
   goal: 'sales', min_sample: 3, window_days: 30, since: '2026-11-19T00:00:00Z',
   sources: [source('A', 10_000, 5, true), source('B', 10_000, 3, true), source('C', 5_000, 1, false)],
+  formats: [], accounts: [],
   totals: { spent_minor: 25_000, results: 30, sales: 10, revenue_minor: 3_000_000, untraced_sales: 1 },
   leader: 'ad:A', records: 12,
 };

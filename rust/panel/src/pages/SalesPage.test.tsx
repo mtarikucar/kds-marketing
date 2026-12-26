@@ -72,6 +72,19 @@ describe('SalesPage', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sales/orders/b/move')).toBe(true));
   });
 
+  it('shows_where_the_customer_heard_of_the_business_and_takes_the_answer', async () => {
+    const calls: FetchCall[] = mockFetch({
+      ...answers(set, [{ ...order('a', 'deposit', 100_000, null, 'proof'), came_by: { channel: 'instagram_dm', kind: 'ad', source_url: null, headline: 'Yılbaşı figürü' } }]),
+      'PUT /api/sales/orders/a/heard': order('a', 'deposit', 100_000, null, 'proof'),
+    });
+    renderAt('/sales');
+    await userEvent.click(await screen.findByText('Figür a', undefined, LOADED));
+    expect(await screen.findByText('Instagram · Yılbaşı figürü')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Bizi nereden duymuş?' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Tavsiye' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/sales/orders/a/heard')?.body).toEqual({ heard_from: 'friend' }));
+  });
+
   it('asks_customers_only_once_turned_on_and_keeps_what_one_said_with_their_yes', async () => {
     const done = order('c', 'production', 300_000, null, '');
     done.order.closed_at = '2026-12-19T20:00:00Z';

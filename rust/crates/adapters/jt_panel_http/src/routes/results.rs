@@ -3,11 +3,18 @@
 
 use axum::Json;
 use axum::extract::State;
+use axum::response::Response;
+use jt_app::usecases::results::reviews::{self, ReviewAnswerInput, ReviewOut, ReviewsOut};
+use jt_app::usecases::results::share::{self, ReportLinkInput, ReportLinkOut};
+use jt_app::usecases::results::site::{self, SiteOut};
 use jt_app::usecases::results::{
     self, CompareInput, CompareOut, GoalOut, GoalSetInput, InsightInput, InsightOut, PendingOut,
 };
 
-use crate::error::{ApiError, ApiJson, ApiQuery};
+use uuid::Uuid;
+
+use super::shoot::no_store;
+use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
 use crate::session::WorkspaceCtx;
 use crate::state::AppState;
 
@@ -52,4 +59,61 @@ pub async fn insight_write(
     ApiJson(body): ApiJson<InsightInput>,
 ) -> Result<Json<InsightOut>, ApiError> {
     Ok(Json(results::insight_write(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the site's line and what came through it.
+pub async fn site(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<SiteOut>, ApiError> {
+    Ok(Json(site::site(&state.deps, &ctx).await?))
+}
+
+/// `200` with the reviews written, those due and what should be known now.
+pub async fn reviews(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<ReviewsOut>, ApiError> {
+    Ok(Json(reviews::reviews(&state.deps, &ctx).await?))
+}
+
+/// `200` with one review whole.
+pub async fn review_get(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<ReviewOut>, ApiError> {
+    Ok(Json(reviews::review_get(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with the review as answered.
+pub async fn review_answer(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReviewAnswerInput>,
+) -> Result<Json<ReviewOut>, ApiError> {
+    Ok(Json(
+        reviews::review_answer(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the report's link, opened, renewed or closed.
+pub async fn report_link(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReportLinkInput>,
+) -> Result<Json<ReportLinkOut>, ApiError> {
+    Ok(Json(share::report_link(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the report its link opens, never stored on the way; reads no session.
+pub async fn report_page(
+    State(state): State<AppState>,
+    ApiPath(token): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    Ok(no_store(Json(
+        share::report_page(&state.deps, &token).await?,
+    )))
 }

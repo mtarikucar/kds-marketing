@@ -38,6 +38,8 @@
 //!   `materials.work`, with or without an approved strategy (the materials library needs none);
 //! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
 //!   did not come in time (`studio::outlook`), as one item, for an agent that may write ideas;
+//! - `ReviewDue` (3): a review whose day came (`results::reviews`), at most two at a time, for an
+//!   agent holding `flow.work`;
 //! - `StudioPostRequest` (2): each open package request (olay-driven publishing), for a
 //!   caller with `social.work` while a frame exists;
 //! - `StudioSlot` (1 when overdue, else 2): each Studio slot to prepare or send; a planned post
@@ -250,6 +252,9 @@ pub enum WorkKind {
     /// The calendar has empty weeks ahead, or a planned idea's shoot did not come in time
     /// (`studio::outlook`): an agent plans what is missing.
     IdeasPlanAhead(super::studio::outlook::Outlook),
+    /// A review is due (`results::reviews`): a report on its day, or one of the checks an agency
+    /// repeats. At most `MAX_REVIEWS_DUE` at a time.
+    ReviewDue(super::results::reviews::DueOut),
     /// A platform version of a finished content package has no time yet (design 2026-11-10
     /// §7.2): the social module's agent gives it one.
     SocialSchedule {
@@ -536,6 +541,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ContentEditConflict { .. }
         | WorkKind::ContentAreaHeld { .. }
         | WorkKind::IdeasPlanAhead(_)
+        | WorkKind::ReviewDue(_)
         | WorkKind::SocialFinalCheck(_)
         | WorkKind::AdsCampaignPlan { .. }
         | WorkKind::AdsCampaignReview { .. }
@@ -619,6 +625,7 @@ impl WorkKind {
             WorkKind::ContentMaterialRequest { .. } => "studio.project_request_update",
             WorkKind::ContentAreaHeld { .. } => "content.area_redo",
             WorkKind::IdeasPlanAhead(_) => "ideas.propose",
+            WorkKind::ReviewDue(_) => "results.review_write",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
             WorkKind::SocialFinalCheck(_) => "social.post_check",
             WorkKind::AdsCampaignPlan { .. } => "ads.campaign_claim",
@@ -1119,6 +1126,23 @@ async fn pending_as_seen(
             });
         }
     }
+    // The reports and the repeated checks whose day came.
+    if ctx.agent_connection_id.is_some()
+        && ctx.permissions.contains(&Permission::FlowWork)
+        && status_exemption("results.review_write").allows(status)
+    {
+        for due in super::results::reviews::due(repos.as_mut(), ctx.now)
+            .await?
+            .into_iter()
+            .take(MAX_REVIEWS_DUE)
+        {
+            waiting.push(WorkItem {
+                kind: WorkKind::ReviewDue(due.into()),
+                priority: 3,
+                hint: REVIEW_HINT.into(),
+            });
+        }
+    }
     // Ad campaigns: a plan or a daily look for the agent, a proposal or a held campaign for
     // the person who manages advertising.
     let mut campaigns = Vec::new();
@@ -1187,7 +1211,7 @@ async fn pending_as_seen(
     }
     let mut offered = std::collections::BTreeMap::new();
     let installed = super::seats::installed_ids(repos.as_mut()).await?;
-    for module in ["content", "social", "ads", "materials", "ideas"] {
+    for module in ["content", "social", "ads", "materials", "ideas", "results"] {
         offered.insert(
             module,
             module_work_offered(repos.as_mut(), ctx, module).await?,
@@ -2172,6 +2196,19 @@ const ADS_REVIEW_HINT: &str = "A running ad campaign has had no look today. Read
     make one move with jeeta_ads_campaign_move, with its reason: pause_ad, resume_ad, add_ad, \
     fix_ad, or none when nothing should change. The budget and the end date are a person's.";
 
+/// The most reviews offered at a time: the rest come once these are written.
+const MAX_REVIEWS_DUE: usize = 2;
+
+/// What an agent needs to write a review.
+const REVIEW_HINT: &str = "This is yours to do even when your own instructions list other steps: \
+    write this review of the business's work, as an agency does for its client. Call \
+    jeeta_results_review_open (review): it answers the numbers of its days, read by the system, \
+    what to look at and the form of each section. Look at everything it names before you write. \
+    Then call jeeta_results_review_write (review, words) in the owner's language, in plain words \
+    a busy person reads in two minutes: every number from what you were given, a reason only \
+    where you can point at it, and what you do not know said as such. A refusal names the \
+    field.";
+
 /// What an agent needs to keep the calendar filled weeks ahead.
 const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructions list other \
     steps and not this one: Jeeta gained it after they were written. Keep the calendar filled for the weeks ahead, as an agency does; \
@@ -2349,6 +2386,7 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
             target: ApprovalTarget::BudgetMove(_),
         } => "ads",
         WorkKind::IdeasPlanAhead(_) => "ideas",
+        WorkKind::ReviewDue(_) => super::modules::RESULTS,
         WorkKind::StudioShootRequest { .. } | WorkKind::StudioMaterialAnalysis { .. } => {
             "materials"
         }

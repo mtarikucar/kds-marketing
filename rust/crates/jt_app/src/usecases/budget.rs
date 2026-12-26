@@ -33,7 +33,8 @@ use super::capabilities::{append, capability_error, version_in_force};
 use super::{Deps, invalid, keyset_cursor, nothing_to_change};
 use crate::ctx::Ctx;
 use crate::error::AppError;
-use crate::ports::TenantRepos;
+use crate::ports::sales::{ApprovalAnswer, ApprovalRow, Approver};
+use crate::ports::{MAX_SPEND_PAGE, TenantRepos};
 
 const NO_SUCH_BUDGET_ITEM: &str = "no such budget item";
 
@@ -92,6 +93,9 @@ pub struct BudgetItemOut {
     pub item: BudgetItem,
     pub spent_in_period: i64,
     pub remaining: i64,
+    /// The expenses asked for from it that nobody has answered yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<ApprovalRow>,
 }
 
 /// A spend just recorded, with what remains of its item's cap in the period (negative when over
@@ -179,6 +183,7 @@ pub async fn create_item(
     Ok(BudgetItemOut {
         spent_in_period: 0,
         remaining: item.cap,
+        waiting: Vec::new(),
         item,
     })
 }
@@ -358,6 +363,9 @@ pub async fn list_items(deps: &Deps, ctx: &Ctx) -> Result<Vec<BudgetItemOut>, Ap
 /// (payload `item_id`, `amount`, `source` and, when given, `reference`) and, when the spend takes
 /// the item over its cap for the period, `budget.over_cap` about the item (payload `item_id`,
 /// `remaining`).
+///
+/// An agent's expense from a production or tools budget is recorded only within what a person
+/// approved for it ([`EXPENSE`]), else `CONFLICT` `needs_approval`.
 pub async fn record_spend(
     deps: &Deps,
     ctx: &Ctx,
@@ -367,9 +375,105 @@ pub async fn record_spend(
 ) -> Result<BudgetSpendOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    if matches!(ctx.actor, Actor::Agent { .. }) {
+        expense_approved(repos.as_mut(), item, amount).await?;
+    }
     let out = spend_in(deps, ctx, repos.as_mut(), item, amount, reference).await?;
     repos.commit().await?;
     Ok(out)
+}
+
+/// The subject an expense is asked for under (`approvals.ask`): the budget item is the subject's
+/// id, the amount in its unit the version, what it is for the question.
+pub const EXPENSE: &str = "expense";
+
+/// Whether an agent spends from `item` only what a person approved: money given for production or
+/// tools. Advertising and messages have caps of their own that hold before anything is spent.
+pub(crate) fn needs_approval(item: &BudgetItem) -> bool {
+    matches!(item.kind, BudgetKind::Cash | BudgetKind::Tools)
+        && matches!(item.unit, Unit::Currency(_))
+}
+
+/// The amount an expense's approval names.
+pub(crate) fn expense_amount(version: &str) -> Option<i64> {
+    version.trim().parse().ok().filter(|n| *n > 0)
+}
+
+/// The expenses asked for from `item` that nobody has answered.
+pub(crate) async fn waiting_expenses(
+    repos: &mut dyn TenantRepos,
+    item: &BudgetItem,
+) -> Result<Vec<ApprovalRow>, AppError> {
+    if !needs_approval(item) {
+        return Ok(Vec::new());
+    }
+    let mut rows = repos
+        .sales()
+        .approvals_for(EXPENSE, &item.id.to_string())
+        .await?;
+    rows.retain(|a| a.answer.is_none());
+    Ok(rows)
+}
+
+/// `CONFLICT` `needs_approval` unless what people approved from the item, less what agents spent
+/// from it since, covers `amount`.
+async fn expense_approved(
+    repos: &mut dyn TenantRepos,
+    item: BudgetItemId,
+    amount: i64,
+) -> Result<(), AppError> {
+    // The lock makes two spends take turns at what is left of an approval.
+    let item = locked_item(repos, item).await?;
+    item_not_retired(&item)?;
+    if !needs_approval(&item) {
+        return Ok(());
+    }
+    let approved: Vec<ApprovalRow> = repos
+        .sales()
+        .approvals_for(EXPENSE, &item.id.to_string())
+        .await?
+        .into_iter()
+        .filter(|a| {
+            a.answer == Some(ApprovalAnswer::Approved)
+                && matches!(a.approver, Some(Approver::Member { .. }))
+        })
+        .collect();
+    let given: i64 = approved
+        .iter()
+        .filter_map(|a| expense_amount(&a.version))
+        .sum();
+    let mut used = 0;
+    if let Some(since) = approved.iter().filter_map(|a| a.answered_at).min() {
+        let mut before = None;
+        loop {
+            let page = repos
+                .budget()
+                .list_spend(item.id, MAX_SPEND_PAGE, before)
+                .await?;
+            used += page
+                .iter()
+                .filter(|s| s.at >= since && s.source == SpendSource::Agent)
+                .map(|s| s.amount)
+                .sum::<i64>();
+            match page.last() {
+                Some(s) if s.at >= since && page.len() == MAX_SPEND_PAGE as usize => {
+                    before = Some((s.at, s.id));
+                }
+                _ => break,
+            }
+        }
+    }
+    let left = (given - used).max(0);
+    if amount <= left {
+        return Ok(());
+    }
+    Err(AppError {
+        details: json!({ "reason": "needs_approval", "approved_left": left }),
+        ..AppError::conflict(
+            "a person approves this expense first: ask with approvals.ask, subject_kind expense, \
+             subject_id the budget item, version the amount in its unit, question what it is for",
+        )
+    })
 }
 
 /// [`record_spend`] inside the caller's bundle, which commits it (a call's spend is recorded in
@@ -519,6 +623,7 @@ async fn item_out(
 ) -> Result<BudgetItemOut, AppError> {
     let spent_in_period = spent_in_period(repos, &item, now).await?;
     Ok(BudgetItemOut {
+        waiting: waiting_expenses(repos, &item).await?,
         remaining: remaining(item.cap, spent_in_period),
         spent_in_period,
         item,

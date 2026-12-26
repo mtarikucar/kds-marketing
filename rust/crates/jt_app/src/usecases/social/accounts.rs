@@ -612,8 +612,8 @@ pub async fn account_pause(
 }
 
 /// Reads today's numbers of each live social account of `ws` that has none yet, and forgets
-/// the snapshots older than [`ACCOUNT_DAYS_KEPT`] days (the `studio_measure` job, every six
-/// hours). Only where the social module is installed; a paused account is not read. A read that
+/// the snapshots older than [`ACCOUNT_DAYS_KEPT`] days (the `studio_measure` job, every
+/// hour). Only where the social module is installed; a paused account is not read. A read that
 /// fails stores nothing and is tried again by the next run: a missing day is a gap, never a
 /// zero. Answers how many snapshots were stored.
 pub async fn read_days(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u32, AppError> {

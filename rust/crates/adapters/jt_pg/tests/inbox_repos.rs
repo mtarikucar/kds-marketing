@@ -20,6 +20,13 @@ async fn people_identities_and_tombstones() {
 }
 
 #[tokio::test]
+async fn reply_waits() {
+    let db = jt_testkit::TestDb::new().await;
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::inbox_contract::reply_waits(uow).await;
+}
+
+#[tokio::test]
 async fn conversations_and_message_dedupe() {
     let db = jt_testkit::TestDb::new().await;
     let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));

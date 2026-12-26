@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, BadgeCheck, CheckCircle2, Plus, ShieldCheck, Wallet, XCircle } from 'lucide-react';
+import { ArrowRight, BadgeCheck, CheckCircle2, Ear, Plus, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import {
-  answerApproval, cancelOrder, listOrders, moveOrder, openOrder, payOrder, recordCustomerAnswer, setStages,
-  type ApprovalAnswer, type Blocker, type ListedStage, type OrderOut, type StageRow, type StagesOut,
+  answerApproval, cancelOrder, listOrders, moveOrder, openOrder, payOrder, recordCustomerAnswer, setHeardFrom, setStages, HEARD_FROM,
+  type ApprovalAnswer, type Blocker, type CameBy, type HeardFrom, type ListedStage, type OrderOut, type StageRow, type StagesOut,
 } from '@/api/sales';
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
 import {
   Badge, Button, EmptyState, Input, PageHeader, Progress, SegmentedControl, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { AskCustomers, OrderThanks, ReviewList } from './sales/OrderThanks';
@@ -21,6 +22,10 @@ export const ordersKey = (all: boolean) => ['sales-orders', all] as const;
 
 const BLOCKER_ICON: Record<Blocker, typeof Wallet> = {
   needs_approval: ShieldCheck, needs_payment: Wallet, needs_full_payment: BadgeCheck,
+};
+
+const CHANNEL_NAMES: Record<string, string> = {
+  whats_app: 'WhatsApp', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram_dm: 'Instagram', instagram: 'Instagram',
 };
 
 const REFUSALS = [
@@ -87,6 +92,22 @@ export function Templates({ stages, onChosen }: { stages: StagesOut; onChosen?: 
   );
 }
 
+/** "Where did you hear about us?" and its answer. */
+function Heard({ value, disabled, onChange }: { value: HeardFrom | ''; disabled?: boolean; onChange: (from: HeardFrom) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-1 text-sm">
+      <span className="font-medium">{t('sales.heard.title')}</span>
+      <Select value={value} disabled={disabled} onValueChange={(v) => onChange(v as HeardFrom)}>
+        <SelectTrigger aria-label={t('sales.heard.title')}><SelectValue placeholder={t('sales.heard.notAsked')} /></SelectTrigger>
+        <SelectContent>
+          {HEARD_FROM.map((from) => <SelectItem key={from} value={from}>{t(`sales.heard.from.${from}`)}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: ListedStage[]; onOpen: () => void }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
@@ -106,6 +127,9 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
         <p className="font-medium leading-5">{order.product}</p>
         <p className="mt-2 flex items-baseline justify-between gap-2"><span className="text-base font-semibold">{formatMoney(order.amount_minor, order.currency, i18n.language)}</span><span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{t('sales.paidShare', { share })}</span></p>
         <Progress value={share} tone={share >= 100 ? 'success' : 'primary'} className="mt-1.5 h-1" />
+        <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+          <Ear aria-label={t('sales.heard.title')} className="h-3.5 w-3.5" />{t(order.heard_from ? `sales.heard.from.${order.heard_from}` : 'sales.heard.notAsked')}
+        </p>
       </button>
       {(item.blocked_by || next) && <div className="border-t border-border">
         {Blocked && item.blocked_by
@@ -127,6 +151,9 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
   );
 }
 
+/** "Instagram · Yılbaşı figürü": the channel and the words of what the customer came through. */
+const cameBy = (c: CameBy) => [CHANNEL_NAMES[c.channel] ?? c.channel, c.headline].filter(Boolean).join(' · ');
+
 function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: ListedStage[]; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
@@ -142,6 +169,11 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
   const cancel = useMutation({
     mutationFn: ({ id, note }: { id: string; note: string }) => cancelOrder(id, note),
     onSuccess: () => { setReason(''); onClose(); return done(); },
+    onError: refused,
+  });
+  const heard = useMutation({
+    mutationFn: ({ id, from }: { id: string; from: HeardFrom }) => setHeardFrom(id, from),
+    onSuccess: done,
     onError: refused,
   });
   const answer = useMutation({
@@ -179,6 +211,15 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                 <Input aria-label={t('sales.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
                 <Button type="submit" disabled={!minor || pay.isPending}><Wallet aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.pay')}</Button>
               </form>
+            )}
+            <Heard value={order.heard_from ?? ''} disabled={heard.isPending} onChange={(from) => heard.mutate({ id: order.id, from })} />
+            {item.came_by && (
+              <p className="text-sm text-muted-foreground">
+                {t('sales.cameBy')}{' '}
+                {item.came_by.source_url
+                  ? <a href={item.came_by.source_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{cameBy(item.came_by)}</a>
+                  : <span className="text-foreground">{cameBy(item.came_by)}</span>}
+              </p>
             )}
             {byHand && (
               <section aria-label={t('sales.blocked.needs_approval')} className="rounded-md border border-warning/40 bg-warning-subtle p-3">
@@ -262,6 +303,7 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
   const client = useQueryClient();
   const refused = useRefusal();
   const [form, setForm] = useState(NEW_ORDER);
+  const [heard, setHeard] = useState<HeardFrom | ''>('');
   // One key per form: a second press answers the same order.
   const key = useRef(crypto.randomUUID());
   const digits = minorDigits(CURRENCY);
@@ -274,10 +316,12 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
     mutationFn: () => openOrder({
       customer: { name: form.name.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined },
       product: form.product.trim(), amount_minor: amount!, currency: CURRENCY, paid_minor: paid || undefined, request_key: key.current,
+      heard_from: heard || undefined,
     }),
     onSuccess: async (out) => {
       key.current = crypto.randomUUID();
       setForm(NEW_ORDER);
+      setHeard('');
       await client.invalidateQueries({ queryKey: ['sales-orders'] });
       await onOpened(out.order.id);
     },
@@ -301,6 +345,7 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
         {field('amount', { required: true, inputMode: 'decimal' })}
         {field('paid', { inputMode: 'decimal' })}
       </div>
+      <Heard value={heard} onChange={setHeard} />
       <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{t('sales.new.save')}</Button>
     </form>
   );

@@ -22,6 +22,7 @@
 //!
 //! The work needs `inbox.work`; the stage list and a cancellation need `inbox.manage`.
 
+use jt_capability::BudgetItemId;
 use jt_inbox::{IdentityChannel, JourneyId, JourneyStatus, PersonId, Source};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -37,6 +38,7 @@ use crate::ports::sales::{
     ApprovalAnswer, ApprovalRow, Approver, MAX_HISTORY, MAX_ORDER_PAGE, MAX_STAGES, OrderRow,
     OrderStep, StageRow,
 };
+use crate::usecases::budget;
 use crate::usecases::inbox::people;
 use crate::usecases::modules::SALES;
 
@@ -52,6 +54,32 @@ pub const BEFORE_SALE: &[&str] = &[
     "won",
     "lost",
 ];
+
+/// What a customer answers to "where did you hear about us?" (`0091_agency_numbers`): one word
+/// for each way, so orders can be counted by it. `unknown`: asked, and they do not remember.
+pub const HEARD_FROM: &[&str] = &[
+    "instagram",
+    "facebook",
+    "tiktok",
+    "google",
+    "website",
+    "marketplace",
+    "friend",
+    "returning",
+    "other",
+    "unknown",
+];
+
+fn heard_ok(from: &str) -> Result<(), AppError> {
+    if HEARD_FROM.contains(&from) {
+        Ok(())
+    } else {
+        Err(invalid(
+            "heard_from",
+            "heard_from is one of the listed ways",
+        ))
+    }
+}
 
 /// A ready-made list of stages after the sale.
 #[derive(Clone, Debug, Serialize)]
@@ -379,6 +407,9 @@ pub struct OrderOpenInput {
     pub request_key: String,
     #[serde(default)]
     pub note: String,
+    /// Where the customer says they heard of the business ([`HEARD_FROM`]).
+    #[serde(default)]
+    pub heard_from: Option<String>,
 }
 
 /// A customer as whoever opens the order knows them: a name and a phone or an email.
@@ -401,6 +432,10 @@ pub struct OrderOut {
     pub next: Option<String>,
     pub blocked_by: Option<String>,
     pub approvals: Vec<ApprovalRow>,
+    /// What brought the customer as the platform told it (`inbox::touches`): the ad, post or link
+    /// their first message came through. Beside `order.heard_from`, the customer's own answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub came_by: Option<Value>,
 }
 
 /// The approval the order's current stage waits for: its latest one.
@@ -457,7 +492,11 @@ pub(super) async fn order_out(
     let at = stages.iter().position(|s| s.key == order.stage);
     let here = at.map(|i| &stages[i]);
     let closed = order.closed_at.is_some();
+    let came_by = crate::usecases::inbox::touches::first(repos, order.journey_id)
+        .await?
+        .map(|t| crate::usecases::inbox::touches::as_record(&t));
     Ok(OrderOut {
+        came_by,
         stage_label: here.map_or_else(|| order.stage.clone(), |s| s.label.clone()),
         next: if closed {
             None
@@ -557,6 +596,7 @@ async fn put_record(
             "amount_minor": order.amount_minor, "currency": order.currency,
             "paid_minor": order.paid_minor, "stage": order.stage, "event": event,
             "closed": order.closed_at.is_some(), "cancelled": order.cancelled,
+            "heard_from": order.heard_from,
         }),
     )
     .await
@@ -647,6 +687,9 @@ pub async fn order_open(
     text("product", &product, 1, 200)?;
     text("note", &input.note, 0, 500)?;
     text("request_key", &input.request_key, 1, 120)?;
+    if let Some(from) = &input.heard_from {
+        heard_ok(from)?;
+    }
     let currency = input.currency.unwrap_or_else(|| "TRY".into());
     if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(invalid("currency", "currency is three capital letters"));
@@ -719,6 +762,7 @@ pub async fn order_open(
         updated_at: ctx.now,
         closed_at: None,
         cancelled: false,
+        heard_from: input.heard_from,
         thanks: None,
     };
     let mut opened = step(ctx, "opened", input.note);
@@ -949,6 +993,50 @@ pub async fn order_cancel(
     Ok(out)
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderHeardInput {
+    /// One of [`HEARD_FROM`].
+    pub heard_from: String,
+}
+
+/// Records where order `id`'s customer heard of the business, or corrects it; on a closed order
+/// too, since it is often asked after the delivery.
+pub async fn order_heard(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: OrderHeardInput,
+) -> Result<OrderOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    heard_ok(&input.heard_from)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut order = repos
+        .sales()
+        .lock_order(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such order"))?;
+    if order.heard_from.as_deref() == Some(input.heard_from.as_str()) {
+        return order_out(repos.as_mut(), order).await;
+    }
+    order.heard_from = Some(input.heard_from);
+    order.updated_at = ctx.now;
+    repos.sales().save_order(&order).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.order.heard",
+            "order",
+            order.id,
+            json!({"heard_from": order.heard_from}),
+        )?)
+        .await?;
+    let out = order_out(repos.as_mut(), order).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrdersListInput {
@@ -1023,13 +1111,22 @@ pub struct ApprovalAskInput {
     pub question: String,
 }
 
+/// What asking for an approval and reading it needs: an expense is anyone's who may record one.
+fn asks_with(subject_kind: &str) -> Permission {
+    if subject_kind == budget::EXPENSE {
+        Permission::WorkspaceRead
+    } else {
+        Permission::InboxWork
+    }
+}
+
 /// Records that something was shown for approval. An order must exist and be open.
 pub async fn approval_ask(
     deps: &Deps,
     ctx: &Ctx,
     input: ApprovalAskInput,
 ) -> Result<ApprovalRow, AppError> {
-    ctx.require(Permission::InboxWork)?;
+    ctx.require(asks_with(&input.subject_kind))?;
     key_ok("subject_kind", &input.subject_kind)?;
     text("subject_id", &input.subject_id, 1, 120)?;
     text("version", &input.version, 1, 60)?;
@@ -1044,6 +1141,27 @@ pub async fn approval_ask(
             .parse()
             .map_err(|_| invalid("subject_id", "an order's id"))?;
         locked(repos.as_mut(), id).await?;
+    }
+    if input.subject_kind == budget::EXPENSE {
+        let id: Uuid = input
+            .subject_id
+            .parse()
+            .map_err(|_| invalid("subject_id", "a budget item's id"))?;
+        let item = budget::locked_item(repos.as_mut(), BudgetItemId(id)).await?;
+        budget::item_not_retired(&item)?;
+        if !budget::needs_approval(&item) {
+            return Err(invalid(
+                "subject_id",
+                "only an expense from a production or tools budget is asked for",
+            ));
+        }
+        if budget::expense_amount(&input.version).is_none() {
+            return Err(invalid(
+                "version",
+                "an expense's version is its amount in the budget item's unit",
+            ));
+        }
+        text("question", &input.question, 1, 1000)?;
     }
     let row = ApprovalRow {
         id: deps.ids.uuid(),
@@ -1098,14 +1216,15 @@ pub struct ApprovalAnswerInput {
 }
 
 /// Records approval `id`'s answer, once. `by: member` is the person calling, never an agent;
-/// `by: customer` is the customer's answer as a person or an agent read it.
+/// `by: customer` is the customer's answer as a person or an agent read it. An expense
+/// ([`budget::EXPENSE`]) is answered by a person who may manage the budget.
 pub async fn approval_answer(
     deps: &Deps,
     ctx: &Ctx,
     id: Uuid,
     input: ApprovalAnswerInput,
 ) -> Result<ApprovalRow, AppError> {
-    ctx.require(Permission::InboxWork)?;
+    ctx.require(Permission::WorkspaceRead)?;
     text("note", &input.note, 0, 1000)?;
     let approver = match input.by {
         AnsweredBy::Customer => Approver::Customer {
@@ -1127,6 +1246,18 @@ pub async fn approval_answer(
         .approval(id)
         .await?
         .ok_or_else(|| AppError::not_found("no such approval"))?;
+    if row.subject_kind == budget::EXPENSE {
+        ctx.require(Permission::BudgetManage)?;
+        if !matches!(approver, Approver::Member { .. }) {
+            return Err(refused(
+                "person_only",
+                "a person of the workspace approves an expense",
+                json!({}),
+            ));
+        }
+    } else {
+        ctx.require(Permission::InboxWork)?;
+    }
     if row.answer.is_some() {
         return Err(refused(
             "already_answered",
@@ -1168,7 +1299,7 @@ pub async fn approvals_list(
     ctx: &Ctx,
     input: ApprovalsListInput,
 ) -> Result<Vec<ApprovalRow>, AppError> {
-    ctx.require(Permission::InboxWork)?;
+    ctx.require(asks_with(&input.subject_kind))?;
     key_ok("subject_kind", &input.subject_kind)?;
     text("subject_id", &input.subject_id, 1, 120)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;

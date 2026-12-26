@@ -268,6 +268,8 @@ const EXEMPT_IDS: &[&str] = &[
     "shoot.file",
     "shoot.file_abort",
     "shoot.send",
+    // A report opened by its link.
+    "report.page",
     "calls.policy_get",
     // How the module gets its line, and whether it has one.
     "calls.line_get",

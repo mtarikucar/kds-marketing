@@ -529,6 +529,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("modules.update", Exempt, "jeeta_modules_update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
     twin("workspace.info", Exempt, "jeeta_workspace_info", ("GET", "/api/workspace"), Read),
+    panel_only("workspace.customers", Exempt, ("GET", "/api/workspace/customers"), Read),
     panel_only("workspace.switch", Exempt, ("POST", "/api/auth/switch-workspace"), Write),
     twin("team.list", Exempt, "jeeta_team_list", ("GET", "/api/team"), Read),
     twin("team.invite", Exempt, "jeeta_team_invite", ("POST", "/api/team/invites"), Write),
@@ -559,6 +560,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("strategy.knowledge_get", Exempt, "jeeta_strategy_knowledge_get", ("GET", "/api/knowledge"), Read),
     panel_only("strategy.card_create", Exempt, ("POST", "/api/knowledge/cards"), Write),
     panel_only("strategy.card_update", Exempt, ("PATCH", "/api/knowledge/cards/{card_id}"), Write),
+    panel_only("strategy.card_check", Exempt, ("PUT", "/api/knowledge/cards/{card_id}/check"), Write),
     panel_only("strategy.card_archive", Exempt, ("POST", "/api/knowledge/cards/{card_id}/archive"), Write),
     panel_only("strategy.card_history", Exempt, ("GET", "/api/knowledge/cards/{card_id}/history"), Read),
     // The ad budget's ceiling and the paid-message limit are spend (design §4.6).
@@ -771,6 +773,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("sales.order_open", Exempt, "jeeta_sales_order_open", ("POST", "/api/sales/orders"), Write),
     twin("sales.order_move", Exempt, "jeeta_sales_order_move", ("POST", "/api/sales/orders/{order_id}/move"), Write),
     twin("sales.order_pay", Exempt, "jeeta_sales_order_pay", ("POST", "/api/sales/orders/{order_id}/payments"), Write),
+    twin("sales.order_heard", Exempt, "jeeta_sales_order_heard", ("PUT", "/api/sales/orders/{order_id}/heard"), Write),
     twin("sales.order_cancel", Exempt, "jeeta_sales_order_cancel", ("POST", "/api/sales/orders/{order_id}/cancel"), Write),
     twin("sales.order_thanks", Exempt, "jeeta_sales_order_thanks", ("PUT", "/api/sales/orders/{order_id}/thanks"), Write),
     twin("approvals.ask", Exempt, "jeeta_approvals_ask", ("POST", "/api/approvals"), Write),
@@ -797,6 +800,15 @@ pub static CATALOG: &[UseCase] = &[
     twin("results.pending", Exempt, "jeeta_results_pending", ("GET", "/api/results/pending"), Read),
     twin("results.compare", Exempt, "jeeta_results_compare", ("GET", "/api/results/compare"), Read),
     twin("results.insight_write", Exempt, "jeeta_results_insight_write", ("POST", "/api/results/insights"), Write),
+    twin("results.site", Exempt, "jeeta_results_site", ("GET", "/api/results/site"), Read),
+    twin("results.reviews", Exempt, "jeeta_results_reviews", ("GET", "/api/results/reviews"), Read),
+    twin("results.review_get", Exempt, "jeeta_results_review_get", ("GET", "/api/results/reviews/{review_id}"), Read),
+    // An agent writes a review; a person reads it, answers it and shares it.
+    mcp_only("results.review_open", Exempt, "jeeta_results_review_open", Read),
+    mcp_only("results.review_write", Exempt, "jeeta_results_review_write", Write),
+    panel_only("results.review_answer", Exempt, ("PUT", "/api/results/reviews/{review_id}/answer"), Write),
+    panel_only("results.report_link", Exempt, ("PUT", "/api/results/reviews/{review_id}/link"), Write),
+    panel_only("report.page", Exempt, ("GET", "/api/report/{token}"), Read),
     // The module graph (`usecases::flow`): the map of what each module consumes and produces,
     // and the shared records a workspace's own modules take and put down. No approved strategy is
     // needed: the graph is any module's, marketing or not.

@@ -285,6 +285,14 @@ pub trait MessageRepo: Send + Sync {
         &mut self,
         conversations: &[ConversationId],
     ) -> Result<Vec<LatestMessage>, AppError>;
+    /// How long each turn of a customer waited for its first answer, in minutes (`None`: no answer
+    /// yet): the first message of every run of inbound ones that begins at `from` or later and
+    /// before `to`. An answer is an outbound message `Sent` or `Delivered`.
+    async fn reply_waits(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<Option<i64>>, AppError>;
     /// When a person last wrote in conversation `id`: the time of its latest message authored
     /// `Author::Human` (in the panel) or `Author::BusinessApp` (from the phone), an automatic
     /// reply a person approved (its outbox row's intent holds `auto_reply`) not counted, however

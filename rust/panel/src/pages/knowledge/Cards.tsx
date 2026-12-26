@@ -6,10 +6,12 @@ import { FileText, Link2, Paperclip, Plus, Search, X } from 'lucide-react';
 import {
   archiveCard,
   cardHistory,
+  checkCard,
   createCard,
   LIMITS,
   updateCard,
   type AttachmentInput,
+  type CardCheck,
   type CardOut,
   type KnowledgeAttachment,
   type RevisionOut,
@@ -25,6 +27,11 @@ import {
   ConfirmDialog,
   IconButton,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -34,7 +41,7 @@ import {
   cn,
   toast,
 } from '@/components/ui';
-import { formatWhen } from '@/lib/format';
+import { formatDate, formatWhen } from '@/lib/format';
 import { useModules } from '@/lib/modules';
 import { can } from '@/lib/roles';
 import { isHttpsLink } from './NoteComposer';
@@ -456,12 +463,58 @@ function HistorySheet({ card, editable, onClose }: { card: CardOut | undefined; 
   );
 }
 
+/** How often a card may be looked at, in days. */
+const EVERY = [30, 90, 180, 365] as const;
+
+/** Who answers for a card and how often it is looked at; each choice is kept as it is made. */
+function CardUpkeep({ card, check, names }: { card: CardOut; check: CardCheck; names: ReadonlyMap<string, string> }) {
+  const { t } = useTranslation();
+  const save = useKnowledgeMutation((input: { owner?: string; every_days?: number }) => checkCard(card.id, input));
+  const every = [...new Set<number>([...EVERY, check.every_days])].sort((a, b) => a - b);
+  const field = 'flex min-w-0 flex-col gap-1.5 text-caption text-muted-foreground';
+  return (
+    <div className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+      {names.size > 0 && (
+        <div className={field}>
+          <span aria-hidden="true">{t('knowledge.cards.check.owner')}</span>
+          <Select value={check.owner && names.has(check.owner) ? check.owner : undefined} onValueChange={(owner) => save.mutate({ owner })} disabled={save.isPending}>
+            <SelectTrigger aria-label={t('knowledge.cards.check.owner')}><SelectValue /></SelectTrigger>
+            <SelectContent>{[...names].map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      )}
+      <div className={field}>
+        <span aria-hidden="true">{t('knowledge.cards.check.often')}</span>
+        <Select value={String(check.every_days)} onValueChange={(n) => save.mutate({ every_days: Number(n) })} disabled={save.isPending}>
+          <SelectTrigger aria-label={t('knowledge.cards.check.often')}><SelectValue /></SelectTrigger>
+          <SelectContent>{every.map((n) => <SelectItem key={n} value={String(n)}>{t('knowledge.cards.check.every', { n })}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      {save.error && <p role="alert" className="text-sm text-danger sm:col-span-2">{knowledgeError(t, save.error)}</p>}
+    </div>
+  );
+}
+
+/** A card's foot: whose it is and its next look; past that day, one press says it still holds. */
+function CardFoot({ card, check, owner, editable, now }: { card: CardOut; check: CardCheck; owner?: string; editable: boolean; now: number }) {
+  const { t, i18n } = useTranslation();
+  const right = useKnowledgeMutation((id: string) => checkCard(id, { right: true }), () => void toast.success(t('knowledge.cards.check.noted')));
+  const due = Date.parse(check.due_at) <= now;
+  return (
+    <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-caption text-muted-foreground">
+      {owner && <span className="min-w-0 truncate">{owner} ·</span>}
+      <span className={cn(due && 'font-medium text-warning')}>{due ? t('knowledge.cards.check.due') : t('knowledge.cards.check.next', { day: formatDate(check.due_at.slice(0, 10), i18n.language) })}</span>
+      {due && editable && <Button size="sm" variant="outline" className="relative z-10 ms-auto" loading={right.isPending} onClick={() => right.mutate(card.id)}>{t('knowledge.cards.check.right')}</Button>}
+    </div>
+  );
+}
+
 /**
  * One card as read: its title, its text cut to four lines, its attachments, "Yeni" after an agent
  * filed. For an editor the title is a button inside the heading that covers the whole card (its
  * text describes it), so the heading and the text read as they are.
  */
-function CardView({ card, editable, onOpen, now }: { card: CardOut; editable: boolean; onOpen: () => void; now: number }) {
+function CardView({ card, owner, editable, onOpen, now }: { card: CardOut; owner?: string; editable: boolean; onOpen: () => void; now: number }) {
   const { t } = useTranslation();
   const fresh = card.filed && now - Date.parse(card.filed.at) < NEW_FOR_MS;
   const bodyId = `card-body-${card.id}`;
@@ -499,6 +552,7 @@ function CardView({ card, editable, onOpen, now }: { card: CardOut; editable: bo
           {card.attachments.map((a, i) => <AttachmentChip key={i} attachment={a} />)}
         </ul>
       )}
+      {card.check && <CardFoot card={card} check={card.check} owner={owner} editable={editable} now={now} />}
     </article>
   );
 }
@@ -525,6 +579,9 @@ export function Cards({
 }) {
   const { t } = useTranslation();
   const phone = useIsPhone();
+  const workspace = useSession().data?.current_workspace;
+  const team = useQuery({ queryKey: ['knowledge', 'team', workspace], queryFn: listTeam, enabled: editable && !!workspace && cards.some((c) => c.check), retry: false, staleTime: 5 * 60_000 });
+  const names = useMemo(() => memberNames(team.data), [team.data]);
   const [query, setQuery] = useState('');
   const [removing, setRemoving] = useState<CardOut | null>(null);
   // The card as the removal answered it: "Geri al" restores it at that revision.
@@ -569,7 +626,7 @@ export function Cards({
     return () => window.clearTimeout(id);
   }, [undo]);
 
-  const editor = (card: CardOut | null) => (
+  const editor = (card: CardOut | null) => (<>
     <CardEditor
       key={card?.id ?? 'new'}
       card={card}
@@ -586,7 +643,8 @@ export function Cards({
         setRemoving(card);
       }}
     />
-  );
+    {card?.check && <CardUpkeep card={card} check={card.check} names={names} />}
+  </>);
   const sheet = phone && editable && (open || creating);
 
   return (
@@ -611,7 +669,7 @@ export function Cards({
           !phone && editable && card.id === openId ? (
             <div key={card.id} className="col-span-full rounded-lg border border-primary bg-surface p-4">{editor(card)}</div>
           ) : (
-            <CardView key={card.id} card={card} editable={editable} now={now} onOpen={() => onOpen(card.id)} />
+            <CardView key={card.id} card={card} owner={card.check?.owner ? names.get(card.check.owner) : undefined} editable={editable} now={now} onOpen={() => onOpen(card.id)} />
           ),
         )}
         {creating && !phone && <div className="col-span-full rounded-lg border border-primary bg-surface p-4">{editor(null)}</div>}
