@@ -32,7 +32,8 @@ use std::collections::BTreeMap;
 use jt_ledger::Actor;
 use jt_studio::{
     HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, MaterialId, PostFormat,
-    ShootReason, ShootRequest, ShootRequestId, ShootStatus, idea_request_key, istanbul_day,
+    Quality, SharePermission, ShootReason, ShootRequest, ShootRequestId, ShootStatus, SlotState,
+    idea_request_key, istanbul_day,
 };
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -380,6 +381,112 @@ async fn named_materials(
     Ok(out)
 }
 
+/// How far apart two posts of the same file are planned by an agent, in days.
+const SAME_FILE_DAYS: i64 = 21;
+
+/// Whether an agent may plan an idea for `day` on `ids`, the first refusal naming its file: a
+/// slide or a story drawn for a post is that post (its sources are the files), a file whose
+/// analysis found it poor or that a person closed goes nowhere, and a file shown within
+/// [`SAME_FILE_DAYS`] of the day, by a post or by another idea's plan, would be the same post
+/// again. A person plans what they like. `idea` is the one being planned, when it is stored.
+async fn fresh_for(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    ids: &[MaterialId],
+    day: Option<Date>,
+    idea: Option<IdeaId>,
+) -> Result<(), AppError> {
+    if ids.is_empty() || crate::usecases::studio::library::person(ctx).is_some() {
+        return Ok(());
+    }
+    let refuse = |reason: &str, message: &str, id: MaterialId, day: Option<Date>| {
+        AppError::conflict_with(
+            message,
+            json!({"reason": reason, "material_id": id, "day": day.map(|d| d.to_string())}),
+        )
+    };
+    let library = r.studio_materials().list_materials().await?;
+    for m in library.iter().filter(|m| ids.contains(&m.id)) {
+        if m.composition.is_some() {
+            return Err(refuse(
+                "material_is_a_post",
+                "a slide drawn for an earlier post: name the photos it was drawn from",
+                m.id,
+                None,
+            ));
+        }
+        if matches!(m.tags.quality, Some(Quality::NeedsCrop | Quality::Unusable))
+            || m.share
+                .as_ref()
+                .is_some_and(|s| s.permission == SharePermission::NotShareable)
+        {
+            return Err(refuse(
+                "material_not_publishable",
+                "this file is not good enough or not allowed to go out: plan on another one or \
+                 ask for a shoot",
+                m.id,
+                None,
+            ));
+        }
+    }
+    let Some(day) = day else {
+        return Ok(());
+    };
+    let near = |other: Date| (other - day).whole_days().abs() < SAME_FILE_DAYS;
+    let planned: Vec<_> = r
+        .ideas()
+        .list_ideas()
+        .await?
+        .into_iter()
+        .filter(|o| {
+            Some(o.id) != idea
+                && !matches!(o.status, IdeaStatus::Parked | IdeaStatus::Rejected)
+                && o.day.is_some_and(near)
+        })
+        .collect();
+    let published: std::collections::BTreeSet<_> = r
+        .studio()
+        .list_publications()
+        .await?
+        .into_iter()
+        .map(|p| p.piece_id)
+        .collect();
+    for id in ids {
+        let mut shown = planned
+            .iter()
+            .find(|o| o.material_ids.contains(id))
+            .and_then(|o| o.day);
+        // The file itself, and every slide drawn from it.
+        for m in library.iter().filter(|m| {
+            m.id == *id
+                || m.composition
+                    .as_ref()
+                    .is_some_and(|c| c.sources.contains(id))
+        }) {
+            for u in r.studio_materials().uses_of(m.id).await? {
+                if let Some(slot) = r.studio().get_slot(u.slot_id).await?
+                    && (slot.state != SlotState::Retired || published.contains(&u.piece_id))
+                {
+                    let on = istanbul_day(slot.scheduled_at);
+                    if near(on) {
+                        shown = Some(on);
+                    }
+                }
+            }
+        }
+        if shown.is_some() {
+            return Err(refuse(
+                "material_used_near",
+                "this file is shown by another post less than 21 days from this day: plan on \
+                 another one, another day, or ask for a shoot",
+                *id,
+                shown,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Keeps the çekim listesi's request of `idea` as the idea says it now, in the caller's
 /// transaction: open while the idea waits for its shoot, with its words and its week; done once
 /// it has a material or its production is open; dismissed when it asks for nothing any more.
@@ -618,7 +725,11 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
     }
     let shoot = i.shoot.map_or_else(|| idea.shoot.clone(), clean);
     let materials = match i.material_ids {
-        Some(ids) => named_materials(r.as_mut(), ids).await?,
+        Some(ids) => {
+            let ids = named_materials(r.as_mut(), ids).await?;
+            fresh_for(r.as_mut(), ctx, &ids, day, Some(idea.id)).await?;
+            ids
+        }
         None => idea.material_ids.clone(),
     };
     idea.plan(day, shoot, materials, ctx.now).map_err(refused)?;
@@ -690,6 +801,7 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     topic_ok(r.as_mut(), idea.hypothesis_id).await?;
     idea.material_ids = named_materials(r.as_mut(), std::mem::take(&mut idea.material_ids)).await?;
+    fresh_for(r.as_mut(), ctx, &idea.material_ids, idea.day, None).await?;
     if let Some(same) = r
         .ideas()
         .list_ideas()

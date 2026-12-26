@@ -56,7 +56,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           material_ids (what it is made from): see jeeta_ideas_plan. It starts \
                           as new. Refused with idea_repeats (naming idea_id) when the same idea \
                           (same topic, same title's words) was written in the last 30 days and \
-                          not rejected. [risk: WRITE]",
+                          not rejected; and, for its files, as jeeta_ideas_plan says. [risk: WRITE]",
             permissions: READ,
             schema: propose_schema,
             run: propose,
@@ -76,8 +76,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           itself once it has what it needs, and its versions are scheduled on \
                           that day. An idea already in production only moves its day. A day \
                           that passed with nothing made: give it a new day or park it. Refused \
-                          with status_change_not_allowed for a parked or rejected idea. \
-                          [risk: WRITE]",
+                          with status_change_not_allowed for a parked or rejected idea; and, \
+                          naming material_id, with material_is_a_post (a slide drawn for a \
+                          post: name its photos), material_not_publishable, or \
+                          material_used_near (another post shows the file within 21 days of \
+                          the day; day says when). [risk: WRITE]",
             permissions: READ,
             schema: plan_schema,
             run: plan,
