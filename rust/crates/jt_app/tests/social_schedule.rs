@@ -1711,3 +1711,164 @@ async fn an_agent_schedules_a_planned_content_on_its_day() {
         .await
         .unwrap();
 }
+
+/// The post's second look: what `work.pending` offers `a` at `now`.
+async fn checks(w: &World, a: &Ctx, now: OffsetDateTime) -> Vec<(SlotId, u64, String)> {
+    let ctx = Ctx { now, ..a.clone() };
+    work::pending(&w.d, &ctx)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .filter_map(|i| match i.kind {
+            WorkKind::SocialFinalCheck(c) => Some((c.slot_id, c.expected_revision, i.hint)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn verdict(slot: SlotId, revision: u64, verdict: &str) -> social::final_check::PostCheckInput {
+    input(
+        json!({"slot_id":slot,"expected_revision":revision,"verdict":verdict,
+        "note":"İkinci görselde yazı yüzü kapatıyor"}),
+    )
+}
+
+#[tokio::test]
+async fn a_scheduled_post_is_looked_at_once_more_on_a_later_visit() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "look", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let a = agent(&w);
+    let slot = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "t")))
+        .await
+        .unwrap()
+        .publication
+        .slot;
+
+    // Whoever made it does not judge it: nothing is offered yet, and a check is refused.
+    assert!(checks(&w, &a, FIXED_NOW).await.is_empty());
+    let e = social::post_check(&w.d, &a, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "just_made");
+
+    // On a later visit it is the agent's, said first; a person is not asked.
+    let later = FIXED_NOW + time::Duration::hours(1);
+    let due = checks(&w, &a, later).await;
+    assert_eq!(due.len(), 1);
+    assert_eq!((due[0].0, due[0].1), (slot.id, slot.revision));
+    assert!(due[0].2.starts_with("This is yours to do"));
+    assert!(checks(&w, &w.ctx, later).await.is_empty());
+
+    // Good: it goes out as it is, and is not offered again.
+    let at = Ctx {
+        now: later,
+        ..a.clone()
+    };
+    let out = social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap();
+    assert!(!out.held && out.project_id.is_none());
+    assert!(checks(&w, &a, later).await.is_empty());
+    let s = w.uow.snapshot();
+    let kept = s.studio.slots.iter().find(|x| x.id == slot.id).unwrap();
+    assert_eq!(kept.state, SlotState::Ready);
+}
+
+#[tokio::test]
+async fn a_post_found_wanting_goes_back_to_its_maker_and_the_third_time_to_a_person() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let mut p = finished(&w, "back", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let a = agent(&w);
+    let mut now = FIXED_NOW;
+    for round in 1..=3 {
+        let at = Ctx { now, ..a.clone() };
+        let slot = social::version_schedule(
+            &w.d,
+            &at,
+            input(schedule_input(&p, 0, &w, WHEN, &format!("round-{round}"))),
+        )
+        .await
+        .unwrap()
+        .publication
+        .slot;
+        now += time::Duration::hours(1);
+        let at = Ctx { now, ..a.clone() };
+        let out = social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "fix"))
+            .await
+            .unwrap();
+        assert_eq!(out.project_id, Some(p.id));
+        assert_eq!(out.held, round == 3);
+        // It does not go out, and its maker reads what to change.
+        let s = w.uow.snapshot();
+        let gone = s.studio.slots.iter().find(|x| x.id == slot.id).unwrap();
+        assert!(!matches!(gone.state, SlotState::Ready | SlotState::Planned));
+        p = projects::project_get(&w.d, &w.ctx, projects::ProjectIdInput { project_id: p.id })
+            .await
+            .unwrap()
+            .project;
+        let redo = p.redo.as_ref().expect("the note stands on the content");
+        assert!(
+            serde_json::to_string(redo)
+                .unwrap()
+                .contains("yüzü kapatıyor")
+        );
+        assert_eq!(p.needs_agent(now), round != 3);
+        if round == 3 {
+            break;
+        }
+        let c = content::area_claim(
+            &w.d,
+            &at,
+            input(json!({"project_id":p.id,"expected_revision":p.revision})),
+        )
+        .await
+        .unwrap();
+        p = content::area_deliver(
+            &w.d,
+            &at,
+            input(json!({"project_id":p.id,"claim_token":c.claim_token,
+                "request_key":format!("again-{round}"),"summary":"Düzeltildi",
+                "versions":[version(&w, &m, json!({}))]})),
+        )
+        .await
+        .unwrap()
+        .project;
+    }
+}
+
+#[tokio::test]
+async fn a_hashtag_already_in_the_text_is_not_written_again() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(
+        &w,
+        "tags",
+        &[&m],
+        vec![version(
+            &w,
+            &m,
+            json!({"text":"Yeni sezon başlıyor #Seramik","tags":["seramik","#atölye","atölye"]}),
+        )],
+    )
+    .await;
+    let slot = social::version_schedule(
+        &w.d,
+        &agent(&w),
+        input(schedule_input(&p, 0, &w, WHEN, "t")),
+    )
+    .await
+    .unwrap()
+    .publication
+    .slot;
+    let s = w.uow.snapshot();
+    let (_, piece) = s
+        .studio
+        .pieces
+        .iter()
+        .find(|(id, _)| *id == slot.id)
+        .unwrap();
+    assert_eq!(piece.text, "Yeni sezon başlıyor #Seramik\n\n#atölye");
+}

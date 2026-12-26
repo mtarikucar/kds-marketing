@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Her çalışma alanının kendi bağlantı adresi",
+    "body": "Ajanlar sayfası artık açık olan çalışma alanının kendine özel adresini verir. Birden çok çalışma alanını aynı Claude hesabına yan yana ekleyebilirsin."
+  },
+  "en": {
+    "title": "Every workspace has its own connection address",
+    "body": "The Agents page now gives the open workspace's own address, so you can add several workspaces to the same Claude account side by side."
+  }
+}

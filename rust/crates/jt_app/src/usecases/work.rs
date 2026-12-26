@@ -256,6 +256,9 @@ pub enum WorkKind {
         project_id: uuid::Uuid,
         version_id: uuid::Uuid,
     },
+    /// A scheduled post its maker has left: an agent looks at it once more before it goes out
+    /// (`social::final_check`).
+    SocialFinalCheck(super::social::final_check::DueCheck),
     /// An ad campaign waits for its plan, or the provider turned one of its ads down (design
     /// 2026-11-10 §8): the ads module's agent claims it.
     AdsCampaignPlan {
@@ -514,6 +517,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ContentEditConflict { .. }
         | WorkKind::ContentAreaHeld { .. }
         | WorkKind::IdeasPlanAhead(_)
+        | WorkKind::SocialFinalCheck(_)
         | WorkKind::AdsCampaignPlan { .. }
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
@@ -556,6 +560,7 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         | WorkKind::StudioMaterialAnalysis { .. }
         | WorkKind::StudioMaterialProduction { .. } => "file",
         WorkKind::SocialSchedule { .. }
+        | WorkKind::SocialFinalCheck(_)
         | WorkKind::StudioSlot { .. }
         | WorkKind::StudioPostRequest { .. }
         | WorkKind::StudioApproval {
@@ -591,6 +596,7 @@ impl WorkKind {
             WorkKind::ContentAreaHeld { .. } => "content.area_redo",
             WorkKind::IdeasPlanAhead(_) => "ideas.propose",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
+            WorkKind::SocialFinalCheck(_) => "social.post_check",
             WorkKind::AdsCampaignPlan { .. } => "ads.campaign_claim",
             WorkKind::AdsCampaignReview { .. } => "ads.campaign_move",
             WorkKind::AdsCampaignProposal { .. } => "ads.campaign_approve",
@@ -1014,6 +1020,20 @@ async fn pending_as_seen(
                     hint: SOCIAL_SCHEDULE_HINT.into(),
                 });
             }
+        }
+    }
+    // Scheduled posts, looked at once more by whoever comes after their maker.
+    if ctx.agent_connection_id.is_some()
+        && ctx.permissions.contains(&Permission::SocialWork)
+        && status_exemption("social.post_check").allows(status)
+        && frame.is_some()
+    {
+        for check in super::social::final_check::due(repos.as_mut(), ctx.now).await? {
+            waiting.push(WorkItem {
+                kind: WorkKind::SocialFinalCheck(check),
+                priority: 2,
+                hint: FINAL_CHECK_HINT.into(),
+            });
         }
     }
     // The weeks ahead, for the agent that plans them.
@@ -2065,6 +2085,21 @@ const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructio
     invent no offer, price, date, customer or way of working: every claim is on a card. The production opens by itself days before.";
 
 /// What the agent that plans posts needs to give a finished version its time.
+const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: look at this scheduled post once more before it goes out, as a stranger who meets it in \
+    the feed and as an editor who did not make it. Read it with jeeta_studio_slot_get (slot_id: \
+    text, media, day), look at EVERY picture with jeeta_studio_material_preview (post.material_ids), \
+    and read the owner's facts and prohibitions with jeeta_strategy_knowledge_get. It fails when: a \
+    face, a head or the product is covered by text or cut at an edge; a picture is dark, blurred, \
+    cluttered or was in a recent post (jeeta_social_own_posts); the pictures are not one series; a \
+    word is misspelt; a hashtag or a link is written twice; it asks the reader for more than one \
+    thing; it states a fact, a price, a date or a promise the cards do not hold; it is out of \
+    season on its day; an AI visual is not named as one or passes for a real product; it shows \
+    someone's face, name, child or logo, or a protected character or brand, without a right to it. \
+    Then call jeeta_social_post_check: good when you would sign it, fix with what is wrong and \
+    what to do about it when you would not. Do not wave a doubt through: a fix only sends the \
+    content back to be made again.";
+
 const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content package has no \
     time yet. Read jeeta_social_versions_waiting: each version lists the accounts it can go out \
     on. Choose an account and a time and call jeeta_social_version_schedule (project_id, \
@@ -2128,6 +2163,7 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
         WorkKind::StudioSlot { .. }
         | WorkKind::StudioPostRequest { .. }
         | WorkKind::SocialSchedule { .. }
+        | WorkKind::SocialFinalCheck(_)
         | WorkKind::StudioApproval {
             target: ApprovalTarget::Slot(_),
         } => "social",

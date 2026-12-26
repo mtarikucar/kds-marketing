@@ -72,12 +72,13 @@ pub(crate) fn caption(v: &PackageVersion) -> String {
     caption_of(&v.text, &v.tags)
 }
 
-/// [`caption`] of `text` and `tags`.
+/// [`caption`] of `text` and `tags`: each hashtag once, one the text already carries not again.
 pub(crate) fn caption_of(text: &str, tags: &[String]) -> String {
+    let mut written = jt_studio::hashtags_in(text);
     let tags: Vec<String> = tags
         .iter()
         .map(|t| t.trim().trim_start_matches('#'))
-        .filter(|t| !t.is_empty())
+        .filter(|t| !t.is_empty() && written.insert(t.to_lowercase()))
         .map(|t| format!("#{t}"))
         .collect();
     match (text.is_empty(), tags.is_empty()) {

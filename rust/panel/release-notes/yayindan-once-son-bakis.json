@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Her gönderiye yayından önce bir kez daha bakılır",
+    "body": "Ajanın hazırladığı gönderiyi, zamanı verildikten sonra bir sonraki ziyarette yeniden okuyup görsellerine bakan bir son kontrol var. Yüzü kapanan, yazım hatası ya da doğrulanmamış bilgi içeren gönderi çıkmaz, düzeltilmek üzere geri döner. Aynı etiket ve bağlantı da artık iki kez yazılmaz."
+  },
+  "en": {
+    "title": "Every post gets a second look before it goes out",
+    "body": "After an agent schedules a post, it is read and its pictures looked at once more on a later visit. A post with a covered face, a spelling mistake or an unverified claim does not go out and returns to be fixed. The same hashtag or link is no longer written twice either."
+  }
+}

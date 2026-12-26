@@ -68,7 +68,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           declared its generation models: jeeta_content_models_declare), \
                           social_schedule with project_id and version_id (to an agent with \
                           social.work: a finished platform version without a time; give it one \
-                          with jeeta_social_version_schedule), content_material_request with \
+                          with jeeta_social_version_schedule), \
+                          social_final_check with slot_id, expected_revision and publish_at (to \
+                          an agent with social.work: a scheduled post to look at once more \
+                          before it goes out, answered with jeeta_social_post_check), content_material_request with \
                           project_id and request_id and content_area_held with project_id (to \
                           a person: a capture an agent asked for, and an area whose delivery \
                           was refused three times), \

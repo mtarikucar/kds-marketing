@@ -69,9 +69,18 @@ pub(crate) fn is_video(request: &PublishRequest, index: usize) -> bool {
 pub(crate) fn with_link(text: &str, link: Option<&Url>) -> String {
     match link {
         Some(link) if text.trim().is_empty() => link.to_string(),
+        Some(link) if names_link(text, link) => text.to_owned(),
         Some(link) => format!("{text}\n\n{link}"),
         None => text.to_owned(),
     }
+}
+
+/// Whether `text` already carries `link` as a word of its own.
+fn names_link(text: &str, link: &Url) -> bool {
+    text.split_whitespace().any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '/');
+        Url::parse(w).is_ok_and(|u| u == *link)
+    })
 }
 
 /// Publishes `request` for the capability `public` describes (see the module docs).
@@ -474,6 +483,18 @@ async fn wait_finished(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_the_text_already_carries_is_not_written_again() {
+        let link = Url::parse("https://ornek.test/urun").unwrap();
+        for text in ["Bak: https://ornek.test/urun", "(https://ornek.test/urun)."] {
+            assert_eq!(with_link(text, Some(&link)), text);
+        }
+        assert_eq!(
+            with_link("Bak: https://ornek.test/urunler", Some(&link)),
+            "Bak: https://ornek.test/urunler\n\nhttps://ornek.test/urun"
+        );
+    }
 
     #[test]
     fn debug_masks_the_token() {

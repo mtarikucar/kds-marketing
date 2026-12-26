@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 238] = [
+const POST_M4_ADDED: [(&str, &str); 239] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.guide", "jeeta_modules_guide"),
     ("modules.install", "jeeta_modules_install"),
@@ -342,6 +342,8 @@ const POST_M4_ADDED: [(&str, &str); 238] = [
     ("strategy.note_file", "jeeta_strategy_note_file"),
     ("strategy.note_release", "jeeta_strategy_note_release"),
     ("strategy.proposal_create", "jeeta_strategy_proposal_create"),
+    // An agent's second look at a scheduled post.
+    ("social.post_check", "jeeta_social_post_check"),
     // A connected account's own posts, for the brand scan (docs/operations/brand-scan.md).
     ("social.own_posts", "jeeta_social_own_posts"),
     ("social.own_post_image", "jeeta_social_own_post_image"),
