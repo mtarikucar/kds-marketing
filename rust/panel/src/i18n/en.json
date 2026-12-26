@@ -418,6 +418,8 @@
       "media_count": "the number of files does not fit the format",
       "media_type": "a file’s type does not fit the format",
       "version_already_scheduled": "this post already has a time",
+      "post_not_there": "the post’s plan changed meanwhile",
+      "post_going_out": "the post is going out right now",
       "area_redo_open": "a change was asked for in the content",
       "too_many_hashtags": "this account takes at most 5 hashtags",
       "version_made_for_another_account": "the post was made for another account",
@@ -5605,6 +5607,9 @@
       "done": "I finished it",
       "pickTime": "Pick a time",
       "pickMyself": "Let me pick the time",
+      "move": "Change its time",
+      "moved": "Post moved.",
+      "moveRefused": "The post was not moved: {{reason}}.",
       "studio": "Open in the studio"
     },
     "days": {

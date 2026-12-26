@@ -816,6 +816,35 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
     Ok(out)
 }
 
+/// The planned post made from the idea of production `area` was moved to `day`: the idea's day
+/// goes with it, in the caller's transaction.
+pub(crate) async fn moved_with_its_post(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    area: Uuid,
+    day: Date,
+) -> Result<(), AppError> {
+    let ideas = r.ideas().list_ideas().await?;
+    let Some(mut idea) = ideas.into_iter().find(|i| i.area_id == Some(area)) else {
+        return Ok(());
+    };
+    let from = idea.day;
+    let (shoot, materials) = (idea.shoot.clone(), idea.material_ids.clone());
+    idea.plan(Some(day), shoot, materials, ctx.now)
+        .map_err(refused)?;
+    r.ideas().update_idea(&idea).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "ideas.planned",
+            "idea",
+            idea.id,
+            json!({"from": from.map(|d| d.to_string()), "day": day.to_string()}),
+        )?)
+        .await?;
+    Ok(())
+}
+
 fn clean(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }

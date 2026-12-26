@@ -76,7 +76,7 @@ pub struct Outlook {
     pub late: Vec<LateIdea>,
     /// The ideas ready to take a day whose post fell through: made from files there are, no day.
     pub spare: Vec<IdeaId>,
-    /// How many more of them the good files left can carry, up to [`SPARE_WEEKS`] of posts.
+    /// How many more of them the good files left can carry, up to two weeks of posts.
     pub spare_missing: usize,
     /// The good files no post showed lately and no idea is made from.
     pub fresh_files: usize,

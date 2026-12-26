@@ -418,6 +418,8 @@
       "media_count": "dosya sayısı biçime uymuyor",
       "media_type": "dosya türü biçime uymuyor",
       "version_already_scheduled": "bu paylaşıma zaten zaman verilmiş",
+      "post_not_there": "paylaşımın planı bu arada değişmiş",
+      "post_going_out": "paylaşım şu an yayına çıkıyor",
       "area_redo_open": "içerikte bir değişiklik istendi",
       "too_many_hashtags": "bu hesap en çok 5 etiket alıyor",
       "version_made_for_another_account": "paylaşım başka bir hesap için hazırlandı",
@@ -5605,6 +5607,9 @@
       "done": "Tamamladım",
       "pickTime": "Zaman seç",
       "pickMyself": "Zamanı ben seçeyim",
+      "move": "Zamanını değiştir",
+      "moved": "Paylaşım taşındı.",
+      "moveRefused": "Paylaşım taşınamadı: {{reason}}.",
       "studio": "Stüdyoda aç"
     },
     "days": {

@@ -203,6 +203,9 @@ async fn a_finished_version_waits_is_scheduled_ready_and_goes_out_through_the_pu
     let v = &waiting[0].versions[0];
     assert_eq!(v.version_id, p.packages[0].versions[0].id);
     assert_eq!(v.accounts, [w.f.slot.capability_id]);
+    // Nothing of the account is measured yet: the hours that hold for most accounts.
+    let hours = &v.good_hours[&w.f.slot.capability_id];
+    assert!(hours.iter().map(|h| h.hour).eq([18, 12, 9]));
     let items = work::pending(&w.d, &a).await.unwrap().items;
     let item = items
         .iter()
@@ -287,6 +290,61 @@ async fn a_finished_version_waits_is_scheduled_ready_and_goes_out_through_the_pu
     assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
     let s = w.uow.snapshot();
     assert!(s.studio.publications.iter().any(|x| x.slot_id == slot.id));
+}
+
+#[tokio::test]
+async fn a_planned_post_moves_to_another_time_in_one_step_or_stays_where_it_was() {
+    let (w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let p = finished(&w, "move", &[&m], vec![version(&w, &m, json!({}))]).await;
+    let first = social::version_schedule(
+        &w.d,
+        &agent(&w),
+        input(schedule_input(&p, 0, &w, WHEN, "first")),
+    )
+    .await
+    .unwrap()
+    .publication
+    .slot;
+    let to = |at: OffsetDateTime, from: SlotId, key: &str| {
+        let mut v = schedule_input(&p, 0, &w, at, key);
+        v["move_from"] = json!(from);
+        input(v)
+    };
+    let state = |id: SlotId| {
+        let s = w.uow.snapshot();
+        s.studio
+            .slots
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.state)
+            .unwrap()
+    };
+    let next = WHEN + time::Duration::days(1);
+
+    // A time the limits refuse leaves the post as it was.
+    let far = FIXED_NOW + time::Duration::days(400);
+    social::version_schedule(&w.d, &w.ctx, to(far, first.id, "far"))
+        .await
+        .unwrap_err();
+    assert_eq!(state(first.id), SlotState::Ready);
+
+    let moved = social::version_schedule(&w.d, &w.ctx, to(next, first.id, "next"))
+        .await
+        .unwrap();
+    let slot = moved.publication.slot;
+    assert_ne!(slot.id, first.id);
+    assert_eq!(moved.publication.post.publish_at, next);
+    assert_eq!(slot.state, SlotState::Ready);
+    assert_ne!(state(first.id), SlotState::Ready);
+    let held = &moved.project.packages[0].versions[0];
+    assert!(held.slot_id == Some(slot.id) && held.cancelled.is_none());
+
+    // The old plan is not there to be moved again.
+    let e = social::version_schedule(&w.d, &w.ctx, to(WHEN, first.id, "stale"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "post_not_there");
 }
 
 #[tokio::test]

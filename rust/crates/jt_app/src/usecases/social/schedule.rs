@@ -52,6 +52,10 @@ pub struct VersionScheduleInput {
     pub capability_id: CapabilityId,
     #[serde(with = "time::serde::rfc3339")]
     pub publish_at: OffsetDateTime,
+    /// The version's planned post, to move it: it is taken back and planned at the new time at
+    /// once, or, when the new time is refused, stays as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_from: Option<SlotId>,
     pub request_key: String,
 }
 
@@ -176,8 +180,26 @@ pub async fn version_schedule(
     if version.cancelled.is_some() {
         return Err(chain::refuse("version_cancelled"));
     }
-    if version.slot_id.is_some() {
-        return Err(chain::refuse("version_already_scheduled"));
+    match (version.slot_id, i.move_from) {
+        (None, None) => {}
+        (Some(held), Some(from)) if held == from => {
+            if !withdraw(r.as_mut(), ctx, Some(frame.id), held, "moved").await? {
+                return Err(chain::refuse("post_going_out"));
+            }
+            if let Some(package) = project.packages.last_mut() {
+                package.versions[index].slot_id = None;
+            }
+            // The plan follows the post.
+            let day = jt_studio::istanbul_day(i.publish_at);
+            if project.hints.publish_day.is_some_and(|d| d != day) {
+                project.hints.publish_day = Some(day);
+                crate::usecases::ideas::moved_with_its_post(r.as_mut(), ctx, project.id, day)
+                    .await?;
+            }
+        }
+        (Some(_), None) => return Err(chain::refuse("version_already_scheduled")),
+        // It was moved, cancelled or asked to change meanwhile.
+        (_, Some(_)) => return Err(chain::refuse("post_not_there")),
     }
     if version.capability_id.is_some_and(|c| c != i.capability_id) {
         return Err(invalid("capability_id", "version_made_for_another_account"));
@@ -407,31 +429,45 @@ pub(crate) async fn withdraw_planned(
         let Some(slot_id) = version.slot_id else {
             continue;
         };
-        let Some(slot) = r.studio().get_slot(slot_id).await? else {
-            continue;
-        };
-        if !withdrawable(&slot, &r.studio().slot_evidence(slot.id).await?.0) {
-            continue;
+        if withdraw(r, ctx, frame, slot_id, "content_redo").await? {
+            version.slot_id = None;
+            cancelled.push(slot_id);
         }
-        let retired = r
-            .studio()
-            .retire_slot(slot.id, slot.revision, "cancelled")
-            .await?;
-        retire_post_of(r, retired.id, RetirementReason::Cancelled, ctx.now).await?;
-        let mut entry = ledger_entry(
-            ctx,
-            "studio.slot_cancel",
-            "studio_slot",
-            retired.id,
-            json!({"reason":"content_redo","born_version_id":retired.chain.born_version_id,
-                   "executed_version_id":frame,"revision":retired.revision}),
-        )?;
-        entry.strategy_version_id = frame.map(|id| id.0);
-        r.ledger().append(entry).await?;
-        version.slot_id = None;
-        cancelled.push(retired.id);
     }
     Ok(cancelled)
+}
+
+/// Cancels the planned post `slot` for `reason`, unless it went out or may be going out now:
+/// whether it did.
+async fn withdraw(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    frame: Option<jt_strategy::StrategyVersionId>,
+    slot: SlotId,
+    reason: &str,
+) -> Result<bool, AppError> {
+    let Some(slot) = r.studio().get_slot(slot).await? else {
+        return Ok(false);
+    };
+    if !withdrawable(&slot, &r.studio().slot_evidence(slot.id).await?.0) {
+        return Ok(false);
+    }
+    let retired = r
+        .studio()
+        .retire_slot(slot.id, slot.revision, "cancelled")
+        .await?;
+    retire_post_of(r, retired.id, RetirementReason::Cancelled, ctx.now).await?;
+    let mut entry = ledger_entry(
+        ctx,
+        "studio.slot_cancel",
+        "studio_slot",
+        retired.id,
+        json!({"reason":reason,"born_version_id":retired.chain.born_version_id,
+               "executed_version_id":frame,"revision":retired.revision}),
+    )?;
+    entry.strategy_version_id = frame.map(|id| id.0);
+    r.ledger().append(entry).await?;
+    Ok(true)
 }
 
 /// Whether a redo takes back the planned post `slot` with its `attempts` ([`withdraw_planned`]):
@@ -632,6 +668,8 @@ pub struct WaitingVersion {
     pub accounts: Vec<CapabilityId>,
     /// The same accounts, each with what stands between a time and the post going out there.
     pub choices: Vec<AccountChoice>,
+    /// The hours worth posting at on each of those accounts, best first.
+    pub good_hours: BTreeMap<CapabilityId, Vec<super::good_hours::GoodHour>>,
     /// Why no account can take it now, when none can: `material_removed` (a material it shows was
     /// deleted: only a revision helps), `braked` (posting is stopped for every account: the
     /// organic brake), `knowledge_empty` (no frame yet: the knowledge base has no card text),
@@ -991,9 +1029,14 @@ pub(crate) async fn waiting(
     r: &mut dyn TenantRepos,
     now: OffsetDateTime,
 ) -> Result<Vec<WaitingPackage>, AppError> {
+    let areas = r.studio_projects().list_areas_waiting().await?;
+    if areas.is_empty() {
+        return Ok(Vec::new());
+    }
     let reader = VersionAccounts::load(d, r, now).await?;
+    let hours = super::good_hours::GoodHours::load(r).await?;
     let mut out = Vec::new();
-    for area in r.studio_projects().list_areas_waiting().await? {
+    for area in areas {
         let Some(package) = area.packages.last() else {
             continue;
         };
@@ -1006,6 +1049,10 @@ pub(crate) async fn waiting(
                 text: v.text.clone(),
                 material_ids: v.material_ids.clone(),
                 accounts: choices.iter().map(|c| c.capability_id).collect(),
+                good_hours: choices
+                    .iter()
+                    .map(|c| (c.capability_id, hours.of(c.capability_id)))
+                    .collect(),
                 choices,
                 blocked,
             });

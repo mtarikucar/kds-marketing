@@ -2170,7 +2170,9 @@ const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content pac
     apply as jeeta_studio_posts_list shows them under settings: the lead before a post, quiet \
     hours, the daily cap and the spacing between posts of an account, and the planning horizon. \
     A package with a publish_day was planned for that day: choose a time on it; when the limits \
-    leave none there, move the idea first with jeeta_ideas_plan. \
+    leave none there, move the idea first with jeeta_ideas_plan. good_hours names the hours worth \
+    posting at on each account, best first (own_posts: what its own posts reached; most_accounts: \
+    what holds elsewhere): take one of them unless the content or another post speaks against it. \
     A refusal names the limit: choose another time. Every account the version lists may be \
     scheduled: where its choice names a human_gate, the post waits after scheduling for the \
     owner (their approval, or TikTok's posting screen) and goes out once they have done it; \

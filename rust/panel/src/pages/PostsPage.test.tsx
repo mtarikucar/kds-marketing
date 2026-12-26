@@ -327,6 +327,33 @@ describe('every wait, its sentence and its action', () => {
   });
 });
 
+describe('moving a planned post', () => {
+  const at = new Date(Date.now() + 2 * 86_400_000);
+  at.setHours(19, 0, 0, 0);
+  const next = new Date(at);
+  next.setDate(next.getDate() + 1);
+  const row = postRow('slot:m1', { title: 'Taşınacak', status: 'scheduled', publish_at: at.toISOString(), actions: { pick_time: { project_id: 'area-1', version_id: 'v1', accounts: ['cap-ig'], move_from: 'm1' } } });
+
+  it('takes it to the day it is dropped on, at the same hour', async () => {
+    const { calls } = open('/social', postsOut({ rows: [row] }), { 'POST /api/social/versions/schedule': {} });
+    const entry = (await screen.findByText('Taşınacak')).closest('button')!;
+    const days = [...document.querySelectorAll('[data-tour="posts-list"] > li')];
+    const data = new Map<string, string>();
+    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? '', get types() { return [...data.keys()]; } };
+    fireEvent.dragStart(entry, { dataTransfer });
+    const target = days[days.findIndex((d) => d.contains(entry)) + 1];
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+    await waitFor(() => expect(sent(calls, 'POST', '/api/social/versions/schedule')?.body).toMatchObject({ version_id: 'v1', capability_id: 'cap-ig', publish_at: next.toISOString(), move_from: 'm1' }));
+    expect(await screen.findByText(P.actions.moved)).toBeInTheDocument();
+  });
+
+  it('offers another time in its panel', async () => {
+    open('/social?slot=m1', postsOut({ rows: [row] }));
+    expect(await within(await panel()).findByRole('button', { name: P.actions.move })).toBeInTheDocument();
+  });
+});
+
 describe('a post that did not go out', () => {
   it.each([
     ['auth', { reconnect: 'cap-ig' }, 'Instagram bu paylaşımı almadı: bağlantının izni bitti.', 'link', P.actions.reconnect],

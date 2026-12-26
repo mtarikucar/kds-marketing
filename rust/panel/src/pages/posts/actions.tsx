@@ -338,7 +338,7 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
   // A version an account can take: a person may give its time now (§2.12 #23).
   const quiets: Act[] = [];
   if (secondary) quiets.push(secondary);
-  if (a.pick_time && wait?.code !== 'pick_time') quiets.push(quiet('pickMyself', t('postsPage.actions.pickMyself'), () => setDialog({ kind: 'pick' })));
+  if (a.pick_time && wait?.code !== 'pick_time') quiets.push(quiet('pickMyself', t(a.pick_time.move_from ? 'postsPage.actions.move' : 'postsPage.actions.pickMyself'), () => setDialog({ kind: 'pick' })));
 
   const errors = [approve, permit, useAnyway, without, accept, acknowledge, resume, add, dismiss].map((x) => x.error).find((e) => e != null);
   const dialogs = (
