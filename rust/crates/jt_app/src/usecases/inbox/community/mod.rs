@@ -4,7 +4,7 @@
 //! a phone (pinning, blocking, commenting under others' posts).
 //!
 //! Who does what: whoever sits in the inbox or the replies module reads and labels; Jeeta itself
-//! only follows the workspace's written rules ([`tick`]: hiding what was labelled unwanted,
+//! only follows the workspace's written rules (`tick`: hiding what was labelled unwanted,
 //! counting the negative voices, stopping the posts, telling the managers). A person alone ends
 //! a complaint or a crisis and approves a crisis statement's words.
 //!
@@ -679,7 +679,7 @@ async fn open_case(
 }
 
 /// `inbox.public.label`: says what each comment is. A complaint opens a case; spam and abuse are
-/// hidden within a minute ([`tick`]).
+/// hidden within a minute (`tick`).
 pub async fn label(deps: &Deps, ctx: &Ctx, input: LabelInput) -> Result<LabelOut, AppError> {
     ctx.require(Permission::InboxWork)?;
     if input.labels.is_empty() || input.labels.len() > MAX_LABELS {
