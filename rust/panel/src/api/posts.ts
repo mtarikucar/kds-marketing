@@ -31,6 +31,9 @@ export interface PostingPolicy {
   horizon_days: number;
   /** The week's account by email on Monday; sent only once it is turned off. */
   weekly_report?: boolean;
+  /** The days of a week an agent keeps a post, and a story, planned on; sent only when not three. */
+  post_days_per_week?: number;
+  story_days_per_week?: number;
 }
 /** The posting policy and the IANA zone its hours and days are read in. */
 export interface PostingSettings {

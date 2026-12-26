@@ -1,15 +1,16 @@
 //! How the plan stands over the weeks ahead (the owner, 26 December 2026: the calendar is filled
 //! weeks ahead without them). Read, never stored: `work.pending` offers it to an agent as one item
-//! (`ideas_plan_ahead`) while a week has fewer than [`POSTING_DAYS`] posting days, or while an
-//! idea's shoot did not come in time to make it. The agent plans what is missing
+//! (`ideas_plan_ahead`) while a week has fewer posting or story days than the workspace's rhythm
+//! asks for (`PostingPolicy`), or no reel where an account takes them, or while an idea's shoot
+//! did not come in time to make it. The agent plans what is missing
 //! (`ideas.propose`) and moves what cannot be made (`ideas.plan`); the item goes away by itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use jt_strategy::{LaneKind, StrategyVersion};
 use jt_studio::{
-    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, SlotId, SlotState,
-    istanbul_day, supported_formats,
+    IDEA_PREP_DAYS, IDEA_SHOOT_DAYS, Idea, IdeaId, IdeaStatus, PostFormat, Quality,
+    SharePermission, SlotId, SlotState, istanbul_day, supported_formats,
 };
 use serde::Serialize;
 use time::{Date, Duration, OffsetDateTime};
@@ -22,22 +23,41 @@ use crate::usecases::{Deps, modules};
 
 /// The weeks kept filled ahead, from the first Monday a new idea can still be made for.
 pub const WEEKS: i64 = 4;
-/// The days of a week something goes out on.
-pub const POSTING_DAYS: usize = 3;
+/// The weeks of posts kept written without a day, to fill a day whose post fell through.
+const SPARE_WEEKS: usize = 2;
+/// How long a file shown counts as just shown.
+const SHOWN_LATELY: Duration = Duration::days(21);
 /// How long an idea whose day passed without its shoot is still worth a new day.
 const LATE_FOR: Duration = Duration::days(14);
 
-/// A week with fewer than [`POSTING_DAYS`] posting days.
+/// What a week is meant to hold.
+#[derive(Clone, Copy, Debug)]
+struct Rhythm {
+    /// The days a feed post goes out on.
+    posts: usize,
+    /// The days a story goes out on: none where no account takes stories.
+    stories: usize,
+    /// Whether one of its posts is a reel.
+    reel: bool,
+}
+
+/// A week that holds less than its rhythm.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct WeekGap {
     #[serde(with = "jt_studio::time_compat::date")]
     pub monday: Date,
-    /// The days something already goes out on.
+    /// The days a feed post already goes out on.
     pub days: Vec<String>,
     /// The formats planned for them, as far as they are known.
     pub formats: Vec<PostFormat>,
-    /// How many more days need an idea.
+    /// How many more days need an idea for a feed post.
     pub missing: usize,
+    /// The days a story already goes out on.
+    pub story_days: Vec<String>,
+    /// How many more days need an idea for a story.
+    pub stories_missing: usize,
+    /// None of its posts is a reel, where an account takes them.
+    pub reel_missing: bool,
 }
 
 /// An idea that cannot be made for its day: what had to be shot for it has not come.
@@ -54,22 +74,125 @@ pub struct LateIdea {
 pub struct Outlook {
     pub weeks: Vec<WeekGap>,
     pub late: Vec<LateIdea>,
+    /// The ideas ready to take a day whose post fell through: made from files there are, no day.
+    pub spare: Vec<IdeaId>,
+    /// How many more of them the good files left can carry, up to two weeks of posts.
+    pub spare_missing: usize,
+    /// The good files no post showed lately and no idea is made from.
+    pub fresh_files: usize,
 }
 
 impl Outlook {
+    /// Whether the plan asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.weeks.is_empty() && self.late.is_empty()
+        self.weeks.is_empty() && self.late.is_empty() && self.spare_missing == 0
     }
 }
 
+/// The ideas that can fill a day at once: open, without a day, made from files there are.
+fn spares(ideas: &[Idea]) -> Vec<IdeaId> {
+    ideas
+        .iter()
+        .filter(|i| {
+            i.is_open()
+                && i.day.is_none()
+                && !i.material_ids.is_empty()
+                && i.format != Some(PostFormat::Story)
+        })
+        .map(|i| i.id)
+        .collect()
+}
+
+/// How many good files are left to plan a post on: analysed as good, shared, not drawn for a
+/// post, named by no idea still ahead, shown by no post in the last [`SHOWN_LATELY`] or
+/// scheduled.
+pub(crate) async fn fresh_files(
+    r: &mut dyn TenantRepos,
+    ideas: &[Idea],
+    now: OffsetDateTime,
+) -> Result<usize, AppError> {
+    let today = istanbul_day(now);
+    let named: BTreeSet<_> = ideas
+        .iter()
+        .filter(|i| {
+            (i.is_open() || i.status == IdeaStatus::InProduction)
+                && i.day.is_none_or(|d| d >= today - SHOWN_LATELY)
+        })
+        .flat_map(|i| i.material_ids.iter().copied())
+        .collect();
+    let library = r.studio_materials().list_materials().await?;
+    let mut drawn: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for m in &library {
+        for source in m.composition.iter().flat_map(|c| &c.sources) {
+            drawn.entry(*source).or_default().push(m.id);
+        }
+    }
+    // Every slot that shows something from a while ago on, whatever became of it.
+    let slots: BTreeSet<SlotId> = r
+        .studio()
+        .list_slots(SlotQuery {
+            from: now - SHOWN_LATELY,
+            until: now + Duration::days(60),
+            hypothesis_id: None,
+            lane: None,
+        })
+        .await?
+        .into_iter()
+        .filter(|s| s.state != SlotState::Retired)
+        .map(|s| s.id)
+        .collect();
+    let mut left = 0;
+    for m in library.iter().filter(|m| {
+        m.erased_at.is_none()
+            && m.composition.is_none()
+            && m.tags.quality == Some(Quality::Publishable)
+            && m.share.as_ref().is_some_and(|s| {
+                matches!(
+                    s.permission,
+                    SharePermission::Shareable | SharePermission::ProductOnly
+                )
+            })
+            && !named.contains(&m.id)
+    }) {
+        let mut shown = false;
+        for id in std::iter::once(&m.id).chain(drawn.get(&m.id).into_iter().flatten()) {
+            shown = r
+                .studio_materials()
+                .uses_of(*id)
+                .await?
+                .iter()
+                .any(|u| slots.contains(&u.slot_id));
+            if shown {
+                break;
+            }
+        }
+        left += usize::from(!shown);
+    }
+    Ok(left)
+}
+
 /// The plan of `ideas` and the `posts` already scheduled (day and format), as it stands on `today`.
-fn outlook_of(today: Date, ideas: &[Idea], posts: &[(Date, PostFormat)]) -> Outlook {
+fn outlook_of(
+    today: Date,
+    ideas: &[Idea],
+    posts: &[(Date, PostFormat)],
+    rhythm: Rhythm,
+) -> Outlook {
     let ready = today + Duration::days(IDEA_PREP_DAYS);
     let late =
         |i: &Idea, day: Date| i.awaits_shoot() && day < today + Duration::days(IDEA_SHOOT_DAYS);
     let mut held: BTreeMap<Date, BTreeSet<PostFormat>> = BTreeMap::new();
+    let mut stories: BTreeSet<Date> = BTreeSet::new();
+    let mut hold = |day: Date, format: Option<PostFormat>| {
+        if format == Some(PostFormat::Story) {
+            stories.insert(day);
+        } else {
+            // An idea that names no format is one for the feed.
+            held.entry(day).or_default().extend(format);
+        }
+    };
     for (day, format) in posts {
-        held.entry(*day).or_default().insert(*format);
+        hold(*day, Some(*format));
     }
     let mut out = Outlook::default();
     for i in ideas {
@@ -83,7 +206,7 @@ fn outlook_of(today: Date, ideas: &[Idea], posts: &[(Date, PostFormat)]) -> Outl
                 });
             }
         } else if i.is_open() || i.status == IdeaStatus::InProduction {
-            held.entry(day).or_default().extend(i.format);
+            hold(day, i.format);
         }
     }
     out.late.sort_by_key(|l| (l.day, l.idea_id));
@@ -97,15 +220,23 @@ fn outlook_of(today: Date, ideas: &[Idea], posts: &[(Date, PostFormat)]) -> Outl
     };
     for w in 0..WEEKS {
         let monday = first + Duration::days(7 * w);
-        let week: Vec<_> = held.range(monday..monday + Duration::days(7)).collect();
-        if week.len() >= POSTING_DAYS {
+        let next = monday + Duration::days(7);
+        let week: Vec<_> = held.range(monday..next).collect();
+        let told: Vec<_> = stories.range(monday..next).collect();
+        let missing = rhythm.posts.saturating_sub(week.len());
+        let stories_missing = rhythm.stories.saturating_sub(told.len());
+        let reel_missing = rhythm.reel && !week.iter().any(|(_, f)| f.contains(&PostFormat::Reel));
+        if missing == 0 && stories_missing == 0 && !reel_missing {
             continue;
         }
         out.weeks.push(WeekGap {
             monday,
             days: week.iter().map(|(d, _)| d.to_string()).collect(),
             formats: week.iter().flat_map(|(_, f)| f.iter().copied()).collect(),
-            missing: POSTING_DAYS - week.len(),
+            missing,
+            story_days: told.iter().map(|d| d.to_string()).collect(),
+            stories_missing,
+            reel_missing,
         });
     }
     out
@@ -134,14 +265,25 @@ pub(crate) async fn read(
     {
         return Ok(Outlook::default());
     }
-    let feed = |kind: &str| supported_formats(kind).iter().any(|f| f.is_feed());
-    if !post_rules::channels(d, r, frame, now)
+    let takes: BTreeSet<PostFormat> = post_rules::channels(d, r, frame, now)
         .await?
         .iter()
-        .any(|c| feed(&c.capability.kind_key))
-    {
+        .flat_map(|c| supported_formats(&c.capability.kind_key))
+        .copied()
+        .collect();
+    if !takes.iter().any(|f| f.is_feed()) {
         return Ok(Outlook::default());
     }
+    let policy = r.studio_posts().posting_settings().await?.policy;
+    let rhythm = Rhythm {
+        posts: policy.post_days_per_week.into(),
+        stories: if takes.contains(&PostFormat::Story) {
+            policy.story_days_per_week.into()
+        } else {
+            0
+        },
+        reel: takes.contains(&PostFormat::Reel),
+    };
     let state_of: BTreeMap<SlotId, SlotState> = r
         .studio()
         .list_slots(SlotQuery {
@@ -161,7 +303,7 @@ pub(crate) async fn read(
         .into_iter()
         .filter(|p| {
             p.retired.is_none()
-                && p.format.is_feed()
+                && (p.format.is_feed() || p.format == PostFormat::Story)
                 && state_of
                     .get(&p.slot_id)
                     .is_some_and(|s| matches!(s, SlotState::Planned | SlotState::Ready))
@@ -169,5 +311,65 @@ pub(crate) async fn read(
         .map(|p| (istanbul_day(p.publish_at), p.format))
         .collect();
     let ideas = r.ideas().list_ideas().await?;
-    Ok(outlook_of(istanbul_day(now), &ideas, &posts))
+    let mut out = outlook_of(istanbul_day(now), &ideas, &posts, rhythm);
+    out.fresh_files = fresh_files(r, &ideas, now).await?;
+    out.spare = spares(&ideas);
+    // Files the missing days need first are not kept back for spares.
+    let first: usize = out.weeks.iter().map(|w| w.missing).sum();
+    out.spare_missing = (SPARE_WEEKS * rhythm.posts)
+        .saturating_sub(out.spare.len())
+        .min(out.fresh_files.saturating_sub(first));
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use time::macros::date;
+
+    use super::*;
+
+    const TODAY: Date = date!(2026 - 12 - 26);
+
+    /// The first week planned for: Monday 4 January 2027.
+    fn first_week(posts: &[(Date, PostFormat)], rhythm: Rhythm) -> Option<WeekGap> {
+        outlook_of(TODAY, &[], posts, rhythm)
+            .weeks
+            .into_iter()
+            .find(|w| w.monday == date!(2027 - 01 - 04))
+    }
+
+    #[test]
+    fn a_week_holds_its_posts_its_stories_and_a_reel() {
+        let full = Rhythm {
+            posts: 3,
+            stories: 2,
+            reel: true,
+        };
+        let w = first_week(&[], full).unwrap();
+        assert_eq!((w.missing, w.stories_missing, w.reel_missing), (3, 2, true));
+
+        // A story is no posting day, and two on one day are one day.
+        let mut posts = vec![
+            (date!(2027 - 01 - 04), PostFormat::FeedPost),
+            (date!(2027 - 01 - 04), PostFormat::Story),
+            (date!(2027 - 01 - 04), PostFormat::Story),
+            (date!(2027 - 01 - 06), PostFormat::Carousel),
+        ];
+        let w = first_week(&posts, full).unwrap();
+        assert_eq!((w.missing, w.stories_missing, w.reel_missing), (1, 1, true));
+        assert_eq!(w.days, ["2027-01-04", "2027-01-06"]);
+        assert_eq!(w.story_days, ["2027-01-04"]);
+
+        posts.push((date!(2027 - 01 - 09), PostFormat::Reel));
+        posts.push((date!(2027 - 01 - 07), PostFormat::Story));
+        assert_eq!(first_week(&posts, full), None);
+
+        // Where no account takes stories or reels, neither is missed.
+        let feed = Rhythm {
+            posts: 1,
+            stories: 0,
+            reel: false,
+        };
+        assert_eq!(first_week(&posts[..1], feed), None);
+    }
 }

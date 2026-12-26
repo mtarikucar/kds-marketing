@@ -67,6 +67,11 @@ interface Rule {
 
 const withPolicy = (s: Settings, policy: Partial<Policy>): Settings => ({ ...s, policy: { ...s.policy, ...policy } });
 
+/** The rhythm nobody chose (`jt_studio::USUAL_DAYS_PER_WEEK`). */
+const USUAL_DAYS = 3;
+const postDays = (s: Settings) => s.policy.post_days_per_week ?? USUAL_DAYS;
+const storyDays = (s: Settings) => s.policy.story_days_per_week ?? USUAL_DAYS;
+
 function rules(t: TFunction, lang: string): { main: { group: string; rules: Rule[] }[]; advanced: { group: string; rules: Rule[] }[] } {
   const n = (v: number) => formatNumber(v, lang);
   const h = (m: number) => new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { maximumFractionDigits: 2 }).format(m / 60);
@@ -131,6 +136,19 @@ function rules(t: TFunction, lang: string): { main: { group: string; rules: Rule
       {
         group: t('socialAccounts.rules.calendar'),
         rules: [
+          {
+            id: 'rhythm',
+            text: (s) => t('socialAccounts.rules.rhythm', { posts: postDays(s), stories: storyDays(s) }),
+            fields: [
+              { key: 'posts', label: t('posts.settings.postDays'), value: (s) => String(postDays(s)) },
+              { key: 'stories', label: t('posts.settings.storyDays'), value: (s) => String(storyDays(s)) },
+            ],
+            apply: (v, s) => {
+              const posts = whole(v.posts, 1, 7);
+              const stories = whole(v.stories, 0, 7);
+              return posts === null || stories === null ? null : withPolicy(s, { post_days_per_week: posts, story_days_per_week: stories });
+            },
+          },
           {
             id: 'quiet',
             text: (s) => (s.policy.quiet_start_hour === s.policy.quiet_end_hour

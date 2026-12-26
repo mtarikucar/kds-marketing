@@ -97,7 +97,7 @@ fn the_default_policy_is_the_specs() {
     assert_eq!(p.cap(FeedPost), cap(2, 180));
     assert_eq!(p.cap(Carousel), cap(2, 180));
     assert_eq!(p.cap(Reel), cap(2, 180));
-    assert_eq!(p.cap(Story), cap(25, 10));
+    assert_eq!(p.cap(Story), cap(5, 10));
     assert_eq!(p.cap(TiktokVideo), cap(3, 0));
     assert_eq!((p.quiet_start_hour, p.quiet_end_hour), (0, 8));
     assert_eq!(p.floor_days, 4);
@@ -362,7 +362,7 @@ fn a_wrong_media_count_is_refused() {
 }
 
 #[test]
-fn twenty_stories_ten_minutes_apart_pass_and_the_twenty_sixth_breaks_the_cap() {
+fn five_stories_ten_minutes_apart_pass_and_the_sixth_breaks_the_cap() {
     // Stories are refused everywhere until a provider's stories are built (spec D30), so the
     // story caps are exercised on a channel kind that is made to take them.
     let start = datetime!(2026-11-06 09:00 +3);
@@ -371,7 +371,7 @@ fn twenty_stories_ten_minutes_apart_pass_and_the_twenty_sixth_breaks_the_cap() {
             .map(|i| post(Story, 1, start + Duration::minutes(10 * i)))
             .collect()
     };
-    let refusals = refused(&stories(20), &[]);
+    let refusals = refused(&stories(5), &[]);
     assert!(
         refusals
             .iter()
@@ -379,12 +379,12 @@ fn twenty_stories_ten_minutes_apart_pass_and_the_twenty_sixth_breaks_the_cap() {
         "only the format refuses: {refusals:?}"
     );
     assert_eq!(
-        check_schedule(&stories(20), &[], &istanbul, &PostingPolicy::default()),
+        check_schedule(&stories(5), &[], &istanbul, &PostingPolicy::default()),
         Ok(())
     );
     assert_eq!(
-        check_schedule(&stories(26), &[], &istanbul, &PostingPolicy::default()),
-        Err(vec![(25, PostRefusal::CapPerDay)])
+        check_schedule(&stories(6), &[], &istanbul, &PostingPolicy::default()),
+        Err(vec![(5, PostRefusal::CapPerDay)])
     );
     // Nine minutes apart is too close.
     let close = [

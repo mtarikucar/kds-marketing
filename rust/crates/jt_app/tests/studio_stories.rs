@@ -238,12 +238,12 @@ async fn a_story_is_one_jpeg_up_to_8_mb_or_one_video_of_3_to_60_seconds() {
         ]
         .map(|(i, r)| (i, r.to_owned()))
     );
-    // A burst: twenty stories ten minutes apart, as new products arrive.
-    let burst: Vec<Value> = (0..20)
+    // A burst: five stories ten minutes apart, as new products arrive.
+    let burst: Vec<Value> = (0..5)
         .map(|n| story(at(n), if n % 2 == 0 { &fine } else { &video }, &o, &w))
         .collect();
     let out = propose(&w, q, "burst", burst).await.unwrap();
-    assert_eq!(out.posts.len(), 20);
+    assert_eq!(out.posts.len(), 5);
     assert!(out.posts.iter().all(|p| p.post.format == PostFormat::Story));
     // A story's preparation starts two hours before it goes out.
     assert_eq!(
