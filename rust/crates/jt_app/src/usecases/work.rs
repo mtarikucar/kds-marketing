@@ -2272,7 +2272,12 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     Then call jeeta_social_post_check (note: at most 500 characters): good when you \
     would sign it, fix with what is wrong and what to do about it when you would not. With good, say in alt_texts what each picture shows \
     (material_id: one or two plain sentences in the post's language) for people who cannot see it. \
-    Do not wave a doubt through: a fix only sends the content back to be made again.";
+    Do not wave a doubt through: a fix only sends the content back to be made again. A file whose \
+    share permission is shareable has the business's word that it may be shown: do not send a post \
+    back to ask for that again. When the answer says held, this content is given up after three \
+    tries and its day is empty: in the same run write a simpler idea for that day with \
+    jeeta_ideas_propose (one good photo instead of several, or another photo; say in the angle what \
+    went wrong) and open it with jeeta_ideas_start.";
 
 /// What the agent that looks at the day a post goes out on needs.
 const DAY_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
