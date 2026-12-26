@@ -444,7 +444,7 @@ pub enum WorkKind {
         kinds: Vec<String>,
     },
     /// A done order whose customer is to be asked for a video and a word, or (`answered`) has
-    /// written since ([`super::aftercare::due`]).
+    /// written since (`super::aftercare`).
     SalesThanks {
         order_id: uuid::Uuid,
         conversation_id: jt_inbox::ConversationId,

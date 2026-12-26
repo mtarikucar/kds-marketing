@@ -3,7 +3,7 @@
 //!
 //! Off until a person turns it on ([`super::sales::stages_set`] with `ask_customers`): it writes
 //! to customers. The agent that answers them is then offered each order [`ASK_AFTER`] it closed
-//! ([`due`]), writes the message in the customer's own conversation, and records what came of it.
+//! (`due`), writes the message in the customer's own conversation, and records what came of it.
 //! Nobody is asked twice, and an order closed longer than [`ASK_WITHIN`] ago is left alone.
 //!
 //! What the customer sends becomes a material of the library with the permission beside it: who
