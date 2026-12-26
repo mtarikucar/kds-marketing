@@ -48,6 +48,32 @@ pub struct MaterialProductionClaimOut {
     pub claim_token: String,
     #[serde(with = "jt_studio::time_compat")]
     pub lease_expires_at: OffsetDateTime,
+    /// The fixed pictures of the products and characters: what shows one is made from its own.
+    pub references: Vec<ReferenceOut>,
+}
+/// A product or character and the picture every new one of it is made from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReferenceOut {
+    pub name: String,
+    pub material_id: MaterialId,
+}
+/// The workspace's references by name, the latest marked first within one.
+pub async fn references(r: &mut dyn TenantRepos) -> Result<Vec<ReferenceOut>, AppError> {
+    let mut out: Vec<_> = r
+        .studio_materials()
+        .list_materials()
+        .await?
+        .into_iter()
+        .filter(|m| m.erased_at.is_none())
+        .filter_map(|m| {
+            Some(ReferenceOut {
+                name: m.reference?,
+                material_id: m.id,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.name, b.material_id.0).cmp(&(&b.name, a.material_id.0)));
+    Ok(out)
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -341,11 +367,13 @@ pub async fn material_production_claim(
     row.production.status = ProductionStatus::Running;
     row.production.last_error_code = None;
     let production = save(r.as_mut(), ctx, row, "studio.material.production_claimed").await?;
+    let references = references(r.as_mut()).await?;
     r.commit().await?;
     Ok(MaterialProductionClaimOut {
         production,
         claim_token,
         lease_expires_at,
+        references,
     })
 }
 pub async fn material_production_complete(

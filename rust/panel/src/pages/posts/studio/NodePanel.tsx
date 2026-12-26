@@ -37,6 +37,7 @@ import { waitSentence } from '../words';
 import { AskBox } from './AskBox';
 import { Candidates } from './Candidates';
 import { ClipList, Poster } from './ClipList';
+import { Deliveries } from './Deliveries';
 import { CropEditor } from './CropEditor';
 import { cropStyle, EditPreview, frameStyle } from './EditPreview';
 import { History } from './History';
@@ -589,6 +590,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
     <>
       {consequence.map((line) => <p key={line} data-testid="node-consequence" className="text-sm text-muted-foreground">{line}</p>)}
       {main}
+      <Deliveries projectId={projectId} node={node} items={detail.deliveries ?? []} media={detail.media} canAsk={graph.nodes.some((n) => n.actions.ask)} />
       {conflicts.map((c) => <ConflictBox key={c.id} conflict={c} canEdit={canEdit} send={send} />)}
       {proposals.map((p) => <ProposalBox key={p.id} proposal={p} canEdit={canEdit} send={send} />)}
       {node.actions.ask && node.key !== 'publish' && node.key !== 'model' && (

@@ -265,6 +265,22 @@ describe('Ne değişsin?', () => {
   });
 });
 
+describe('the deliveries kept', () => {
+  it('shows an earlier one beside the current one, and asks the agent for it back', async () => {
+    const user = userEvent.setup();
+    const node = graphOf().nodes.find((n) => n.id === 'versions:9x16')!;
+    const delivery = (revision: number, text: string) => ({ revision, delivered_at: `2026-12-2${revision}T09:00:00Z`, text, material_ids: ['m1'] });
+    const { calls } = open(node.id, graphOf(), { [node.id]: nodeOut(node, { deliveries: [delivery(3, 'Şimdiki metin'), delivery(2, 'İkinci metin'), delivery(1, 'İlk metin')] }) });
+    const both = within(await within(await panel()).findByRole('region', { name: 'Sürümler' }, { timeout: 5000 }));
+    expect(both.getByRole('region', { name: 'Şimdiki' })).toHaveTextContent('Şimdiki metin');
+    expect(both.getByRole('region', { name: '2. sürüm' })).toHaveTextContent('İkinci metin');
+    await user.click(both.getByRole('button', { name: '1. sürüm' }));
+    expect(both.getByRole('region', { name: '1. sürüm' })).toHaveTextContent('İlk metin');
+    await user.click(both.getByRole('button', { name: 'Buna dön' }));
+    await waitFor(() => expect(sent(calls, 'POST', `/api/content/areas/${AREA}/redo`)?.body).toMatchObject({ package_revision: 3, note: expect.stringContaining('1. sürüme geri dön') }));
+  });
+});
+
 describe('what a node waits for, and its one action', () => {
   it('a blocked format names the account it lacks, with Hesap bağla', async () => {
     const user = userEvent.setup();

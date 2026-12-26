@@ -146,6 +146,10 @@ pub struct MaterialTagInput {
     pub depicts: Option<BTreeSet<Depicts>>,
     #[serde(default)]
     pub people: Option<BTreeSet<Uuid>>,
+    /// The product or character the picture is the fixed example of ([`Material::reference`]);
+    /// null: of none any more.
+    #[serde(default, deserialize_with = "nullable")]
+    pub reference: Option<Option<String>>,
 }
 
 fn nullable_capture_time<'de, D: serde::Deserializer<'de>>(
@@ -172,6 +176,8 @@ pub enum MaterialState {
     /// Live, and waiting for a person: no share permission, an AI image that depicts something or
     /// names a person and whose permission an agent set, no quality, or tags no person reviewed.
     NeedsReview,
+    /// Live, and the fixed example of a product or character ([`Material::reference`]).
+    Reference,
     All,
 }
 
@@ -449,6 +455,7 @@ pub async fn materials_list(
             MaterialState::Live => m.erased_at.is_none(),
             MaterialState::Erased => m.erased_at.is_some(),
             MaterialState::NeedsReview => needs_review(m),
+            MaterialState::Reference => m.erased_at.is_none() && m.reference.is_some(),
             MaterialState::All => true,
         })
         .collect();
@@ -768,6 +775,7 @@ pub async fn material_add(
         upload_for,
         composition: None,
         rights: None,
+        reference: None,
         unknown: Default::default(),
     };
     material.validate().map_err(invalid)?;
@@ -896,6 +904,7 @@ pub async fn material_tag(d: &Deps, ctx: &Ctx, i: MaterialTagInput) -> Result<Ma
         ("quality", i.quality.is_some()),
         ("depicts", i.depicts.is_some()),
         ("people", i.people.is_some()),
+        ("reference", i.reference.is_some()),
     ];
     let fields: Vec<&str> = given.iter().filter(|(_, g)| *g).map(|(f, _)| *f).collect();
     if fields.is_empty() {
@@ -950,6 +959,9 @@ pub async fn material_tag(d: &Deps, ctx: &Ctx, i: MaterialTagInput) -> Result<Ma
     }
     if let Some(v) = i.people {
         m.people = v;
+    }
+    if let Some(v) = i.reference {
+        m.reference = v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     }
     if super::is_agent(ctx) {
         let metadata = super::intelligence::record(r.as_mut(), &current, ctx.now).await?;

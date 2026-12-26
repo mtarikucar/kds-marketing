@@ -391,6 +391,14 @@ export interface MediaRef {
   by: 'agent' | 'person' | 'system';
 }
 
+/** `graph::DeliveryOut`: one delivery of the content, by its first version. */
+export interface DeliveryOut {
+  revision: number;
+  delivered_at: Rfc3339;
+  text: string;
+  material_ids: Uuid[];
+}
+
 /** `graph::NodeStep` (§7.3): every step of the node's span, reported or not (`at` `null`). */
 export interface NodeStep {
   step: number;
@@ -509,6 +517,8 @@ export interface StudioNodeOut {
   /** The area's videos a clip may be replaced with (`Değiştir`). */
   choices: Uuid[];
   history: HistoryItem[];
+  /** On the formats and the post: each delivery kept, newest first, once there are two. */
+  deliveries?: DeliveryOut[];
   total: Money[];
   requests: NodeRequest[];
   model: ModelNodeOut | null;

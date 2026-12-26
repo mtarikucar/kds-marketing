@@ -210,7 +210,7 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
             &["olay_id", "expected_revision"],
         ),
         "materials_list" => (
-            json!({"olay_id":uuid(),"state":{"type":"string","enum":["live","erased","needs_review","all"]},
+            json!({"olay_id":uuid(),"state":{"type":"string","enum":["live","erased","needs_review","reference","all"]},
                 "q":{"type":"string","maxLength":200}}),
             &[],
         ),
@@ -343,7 +343,8 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "product_groups":trade_set::<jt_studio::ProductGroup>(),
                 "doors":trade_set::<jt_studio::Door>(),
                 "content_types":trade_set::<jt_studio::ContentType>(),
-                "quality":quality(),"depicts":tag_set::<jt_studio::Depicts>(),"people":people()}),
+                "quality":quality(),"depicts":tag_set::<jt_studio::Depicts>(),"people":people(),
+                "reference":{"type":["string","null"],"maxLength":jt_studio::MAX_REFERENCE_CHARS,"description":"The product or character this picture is the fixed example of; every new picture of it is made from this one. null: none."}}),
             &["material_id", "expected_revision"],
         ),
         "slot_materials" => (json!({"slot_id":uuid()}), &["slot_id"]),
