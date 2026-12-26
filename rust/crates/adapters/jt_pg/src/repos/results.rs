@@ -2,7 +2,7 @@
 //! `0088_results_reviews`).
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::results::{GoalRow, NoticeRow, ResultsRepo, ReviewRow};
+use jt_app::ports::results::{GoalRow, NoticeRow, ResultsRepo, ReviewRow, SiteDay};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use time::{Date, OffsetDateTime};
@@ -169,5 +169,52 @@ impl ResultsRepo for PgTenantRepos {
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "read work ages"))
+    }
+
+    async fn count_site(
+        &mut self,
+        day: Date,
+        source: &str,
+        cart: bool,
+        at: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into site_days(workspace_id,day,source,visits,carts,last_at) \
+             values($1,$2,$3,$4,$5,$6) on conflict (workspace_id,day,source) do update set \
+             visits=site_days.visits+excluded.visits,carts=site_days.carts+excluded.carts,\
+             last_at=greatest(site_days.last_at,excluded.last_at)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(day)
+        .bind(source)
+        .bind(i64::from(!cart))
+        .bind(i64::from(cart))
+        .bind(at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count a site visit"))?;
+        Ok(())
+    }
+    async fn site_days(&mut self, from: Date, to: Date) -> Result<Vec<SiteDay>, AppError> {
+        let rows: Vec<(Date, String, i64, i64, OffsetDateTime)> = sqlx::query_as(
+            "select day,source,visits,carts,last_at from site_days \
+             where workspace_id=$1 and day between $2 and $3 order by day,source",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(from)
+        .bind(to)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read the site's days"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(day, source, visits, carts, last_at)| SiteDay {
+                day,
+                source,
+                visits,
+                carts,
+                last_at,
+            })
+            .collect())
     }
 }

@@ -44,6 +44,8 @@ pub enum BudgetKind {
     AgentHours,
     /// Supplies a device uses up (paper, filament).
     Consumable,
+    /// Money for tools and subscriptions.
+    Tools,
 }
 
 const ALL_BUDGET_KINDS: &[BudgetKind] = &[
@@ -53,6 +55,7 @@ const ALL_BUDGET_KINDS: &[BudgetKind] = &[
     BudgetKind::AgentQuota,
     BudgetKind::AgentHours,
     BudgetKind::Consumable,
+    BudgetKind::Tools,
 ];
 
 impl BudgetKind {
@@ -65,6 +68,7 @@ impl BudgetKind {
             BudgetKind::AgentQuota => "agent_quota",
             BudgetKind::AgentHours => "agent_hours",
             BudgetKind::Consumable => "consumable",
+            BudgetKind::Tools => "tools",
         }
     }
 
@@ -396,7 +400,7 @@ pub fn validate_unit(unit: &Unit) -> Result<(), CapabilityError> {
 pub fn unit_fits(kind: BudgetKind, unit: &Unit) -> bool {
     use BudgetKind::*;
     match unit {
-        Unit::Currency(_) => matches!(kind, Cash | AdBudget | SmsBudget),
+        Unit::Currency(_) => matches!(kind, Cash | AdBudget | SmsBudget | Tools),
         Unit::Count(_) => matches!(kind, Consumable | AgentQuota),
         Unit::Minutes => kind == AgentHours,
     }
@@ -413,7 +417,7 @@ pub fn can_link_budget(kind: &CapabilityKind, budget_kind: BudgetKind) -> bool {
         (KindGroup::AgentConnection, _) => matches!(budget_kind, AgentQuota | AgentHours),
         (KindGroup::Messaging, "sms_line") => matches!(budget_kind, SmsBudget | Cash),
         (KindGroup::Device, "printer" | "printer_3d") => matches!(budget_kind, Consumable | Cash),
-        _ => budget_kind == Cash,
+        _ => matches!(budget_kind, Cash | Tools),
     }
 }
 

@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::results::{GoalRow, NoticeRow, ResultsRepo, ReviewRow};
+use jt_app::ports::results::{GoalRow, NoticeRow, ResultsRepo, ReviewRow, SiteDay};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -149,6 +149,55 @@ impl ResultsRepo for MemTenant {
             .map(|(_, k, at)| (k.clone(), *at))
             .collect();
         out.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+        Ok(out)
+    }
+
+    async fn count_site(
+        &mut self,
+        day: Date,
+        source: &str,
+        cart: bool,
+        at: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        let source = source.to_owned();
+        self.call(|t| {
+            let ws = t.ws;
+            t.tx.write(move |s: &mut MemState| {
+                let i = s
+                    .site_days
+                    .iter()
+                    .position(|(w, d)| *w == ws && d.day == day && d.source == source)
+                    .unwrap_or_else(|| {
+                        s.site_days.push((
+                            ws,
+                            SiteDay {
+                                day,
+                                source: source.clone(),
+                                visits: 0,
+                                carts: 0,
+                                last_at: at,
+                            },
+                        ));
+                        s.site_days.len() - 1
+                    });
+                let d = &mut s.site_days[i].1;
+                d.visits += i64::from(!cart);
+                d.carts += i64::from(cart);
+                d.last_at = d.last_at.max(at);
+            });
+            Ok(())
+        })
+    }
+    async fn site_days(&mut self, from: Date, to: Date) -> Result<Vec<SiteDay>, AppError> {
+        let ws = self.ws;
+        let mut out: Vec<_> = self
+            .state()
+            .site_days
+            .iter()
+            .filter(|(w, d)| *w == ws && d.day >= from && d.day <= to)
+            .map(|(_, d)| d.clone())
+            .collect();
+        out.sort_by(|a, b| (a.day, &a.source).cmp(&(b.day, &b.source)));
         Ok(out)
     }
 }

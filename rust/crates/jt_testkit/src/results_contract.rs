@@ -166,3 +166,38 @@ pub async fn work_ages(uow: Arc<dyn UnitOfWork>) {
         [(a, later)]
     );
 }
+
+/// The site's visits and carts add up by day and source, each workspace's its own.
+pub async fn site_counts(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow.clone()).await;
+    let (first, second) = (date!(2026 - 12 - 01), date!(2026 - 12 - 02));
+    let later = FIXED_NOW + Duration::hours(1);
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    for (day, source, cart, at) in [
+        (first, "instagram", false, FIXED_NOW),
+        (first, "instagram", false, later),
+        (first, "instagram", true, FIXED_NOW),
+        (first, "google", false, FIXED_NOW),
+        (second, "google", true, later),
+    ] {
+        r.results().count_site(day, source, cart, at).await.unwrap();
+    }
+    r.commit().await.unwrap();
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    let rows = r.results().site_days(first, second).await.unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|d| (d.day, d.source.as_str(), d.visits, d.carts, d.last_at))
+            .collect::<Vec<_>>(),
+        [
+            (first, "google", 1, 0, FIXED_NOW),
+            (first, "instagram", 2, 1, later),
+            (second, "google", 0, 1, later),
+        ]
+    );
+    assert_eq!(r.results().site_days(second, second).await.unwrap().len(), 1);
+    drop(r);
+    let other = Fixture::new(uow.clone()).await;
+    let mut r = uow.tenant(other.ws).await.unwrap();
+    assert_eq!(r.results().site_days(first, second).await.unwrap(), []);
+}

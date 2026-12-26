@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 244] = [
+const POST_M4_ADDED: [(&str, &str); 245] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.guide", "jeeta_modules_guide"),
     ("modules.install", "jeeta_modules_install"),
@@ -147,6 +147,7 @@ const POST_M4_ADDED: [(&str, &str); 244] = [
     ("results.review_write", "jeeta_results_review_write"),
     ("results.reviews", "jeeta_results_reviews"),
     ("results.review_get", "jeeta_results_review_get"),
+    ("results.site", "jeeta_results_site"),
     ("flow.graph", "jeeta_flow_graph"),
     ("flow.records", "jeeta_flow_records"),
     ("flow.emit", "jeeta_flow_emit"),
@@ -394,7 +395,7 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 96] = [
+const POST_M4_PANEL_ONLY: [&str; 98] = [
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.
     "connector.sign_ins",
     // A person's choice to open a module without its first steps.
@@ -436,6 +437,8 @@ const POST_M4_PANEL_ONLY: [&str; 96] = [
     "results.review_answer",
     "results.report_link",
     "report.page",
+    // A person's own workspaces side by side: an agent is of one workspace.
+    "workspace.customers",
     "studio.project_production",
     "studio.tiktok_posting",
     "studio.tiktok_post",
@@ -484,6 +487,7 @@ const POST_M4_PANEL_ONLY: [&str; 96] = [
     "strategy.card_create",
     "strategy.card_update",
     "strategy.card_archive",
+    "strategy.card_check",
     "strategy.card_history",
     "strategy.rules_save",
     "strategy.goals_save",

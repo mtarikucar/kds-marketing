@@ -24,10 +24,22 @@ use jt_knowledge::{
     Card, KnowledgeCardId, KnowledgeNoteId, KnowledgeProposalId, KnowledgeSettings, Note,
     NoteStatus, Proposal, ProposalStatus, Revision, Subject,
 };
-use jt_tenancy::AgentConnectionId;
+use jt_tenancy::{AgentConnectionId, UserId};
 use time::OffsetDateTime;
 
 use crate::error::AppError;
+
+/// Who answers for a card and when somebody last said it is still right (`0089_agency_numbers`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardCheck {
+    pub card_id: KnowledgeCardId,
+    /// Unset: whoever wrote it last.
+    pub owner: Option<UserId>,
+    /// Unset until somebody said so apart from writing it.
+    pub checked_at: Option<OffsetDateTime>,
+    /// 7 to 365.
+    pub every_days: u16,
+}
 
 /// The knowledge base of the bundle's workspace.
 #[async_trait]
@@ -52,6 +64,11 @@ pub trait KnowledgeRepo: Send + Sync {
     /// Replaces the card's title, body, attachments, position, revision, update and removal; its
     /// key and creation never change.
     async fn save_card(&mut self, card: &Card) -> Result<(), AppError>;
+
+    /// The checks of the cards that have one, in no order.
+    async fn card_checks(&mut self) -> Result<Vec<CardCheck>, AppError>;
+    /// Keeps `check`, replacing its card's; a card that is not the workspace's is `NOT_FOUND`.
+    async fn save_card_check(&mut self, check: &CardCheck) -> Result<(), AppError>;
 
     /// Appends one revision row.
     async fn append_revision(&mut self, revision: &Revision) -> Result<(), AppError>;

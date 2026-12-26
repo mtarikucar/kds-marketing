@@ -58,8 +58,9 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// `0082_ad_sharing`; and the call queues' items and workers of `0083_call_queues`;
 /// and the record of the calls that came in of `0084_call_inbound`; and the stored call
 /// recordings of `0085_call_recordings`; and the past-results module's reviews, notices and work
-/// ages of `0088_results_reviews`.
-const TABLES_AFTER_ALL: i64 = 150;
+/// ages of `0088_results_reviews`; and the site counts and the knowledge cards' checks of
+/// `0089_agency_numbers`.
+const TABLES_AFTER_ALL: i64 = 152;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -5816,7 +5817,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 26);
     // The registered clients' table, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 29);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 31);
     let mut t = uow.tenant(ws).await.unwrap();
     let keys = t.api_keys().list().await.unwrap();
     drop(t);
@@ -6555,7 +6556,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 23);
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 25);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 27);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
         .await

@@ -165,6 +165,7 @@ pub struct MemState {
     pub results_reviews: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::results::ReviewRow)>,
     pub results_notices: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::results::NoticeRow)>,
     pub results_work_seen: Vec<(jt_tenancy::WorkspaceId, String, OffsetDateTime)>,
+    pub site_days: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::results::SiteDay)>,
     /// The module graph's shared records and their marks (`0069_flow_records`).
     pub flow: super::flow::MemFlow,
     /// The content studio's edit documents, their log, runs, models and model settings

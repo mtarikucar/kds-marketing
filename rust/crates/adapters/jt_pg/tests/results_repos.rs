@@ -34,3 +34,10 @@ async fn work_ages() {
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::results_contract::work_ages(uow).await;
 }
+
+#[tokio::test]
+async fn site_counts() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::results_contract::site_counts(uow).await;
+}
