@@ -227,7 +227,7 @@ pub(crate) async fn accounts(
 const WEEKS: i64 = 13;
 
 /// One week of an account, from its Monday.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Week {
     pub from: String,
     /// Followers as last counted in the week, and how many more than at the end of the last
