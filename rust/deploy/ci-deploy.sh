@@ -48,9 +48,10 @@ LANDING_ROOT=${JEETA_LANDING_ROOT:-/var/www}
 LANDING_MAX_BYTES=16777216
 # The only names provider-apps may write: OAuth apps of the platform, never database, sealing or
 # deploy settings.
+# JEETA_INSTAGRAM_COMMENT_SCOPES is that app's switch for its comment permission.
 # JEETA_SENTRY_DSN rides along: it is Sentry's client key (write-only, meant to sit in shipped
 # apps), an https URL with the key before the @.
-PROVIDER_APP_VARS="JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET JEETA_SENTRY_DSN"
+PROVIDER_APP_VARS="JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET JEETA_INSTAGRAM_COMMENT_SCOPES JEETA_SENTRY_DSN"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true; }
 die() { log "ERROR: $1"; exit "${2:-1}"; }

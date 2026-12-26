@@ -170,6 +170,11 @@ async fn a_render_is_a_stored_file_and_a_composed_material() {
         Some(SharePermission::Shareable)
     );
     assert_eq!(out.material.tags.quality, Some(Quality::Publishable));
+    // The picture itself comes with the answer: the agent sees what it is about to use.
+    let shown = render::rendered_image(&w.d, &w.ctx, &out).await.unwrap();
+    assert_eq!(shown.mime_type, out.file.mime);
+    assert!(!shown.data.is_empty());
+    assert!(out.next.contains("Look at the picture"));
     let c = out.material.composition.as_ref().expect("composition");
     assert_eq!(c.sources, vec![photo.id]);
     assert_eq!(c.variant, "full_bottom");
@@ -1396,8 +1401,25 @@ async fn a_content_area_takes_a_composed_image_of_its_own_photos() {
     .unwrap();
     let version = |m: &Material| {
         json!({"format":"feed_post","text":"Masadan yeni bir düzen","material_ids":[m.id],
-            "hypothesis_id":w.f.slot.chain.hypothesis_id})
+            "hypothesis_id":w.f.slot.chain.hypothesis_id,"looked":true})
     };
+    // A drawn picture nobody looked at is not delivered, and that is no refused delivery.
+    let mut unseen = version(&cover);
+    unseen["looked"] = json!(null);
+    let e = jt_app::usecases::content::area_deliver(
+        &w.d,
+        &a,
+        input(
+            json!({"project_id":p.id,"claim_token":claim.claim_token,"request_key":"unseen",
+            "summary":"Hazırlandı","versions":[unseen]}),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
+    assert_eq!(e.details["reason"], "look_required");
+    assert_eq!(e.details["field"], "versions[0].looked");
+    assert_eq!(e.details["material_ids"], json!([cover.id]));
     let e = jt_app::usecases::content::area_deliver(
         &w.d,
         &a,

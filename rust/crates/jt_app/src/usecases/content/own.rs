@@ -88,6 +88,7 @@ pub async fn own_make(
         material_ids: i.material_ids.clone(),
         hypothesis_id: None,
         content_type: None,
+        looked: None,
     };
     let version = delivery::shaped(0, version)?;
     let now = projects::whole_micros(ctx.now);

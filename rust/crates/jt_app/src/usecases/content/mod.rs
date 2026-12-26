@@ -81,7 +81,9 @@ pub fn schema(name: &str) -> Value {
                 "hypothesis_id":{"type":"string","format":"uuid",
                     "description":"The topic this content is about: a topic id of jeeta_strategy_knowledge_get frame.topics. Required for an area an agent or the system opened. For an area a person asked for (requested_by) leave it out: the post is the owner's request and is measured on its own; name a topic only when the request is plainly that topic. Never the owner's request's id."},
                 "content_type":{"type":["string","null"],"maxLength":MAX_CONTENT_TYPE_CHARS,
-                    "description":"One of the hypothesis's organic content types, when it names any; otherwise leave out."}
+                    "description":"One of the hypothesis's organic content types, when it names any; otherwise leave out."},
+                "looked":{"type":["boolean","null"],
+                    "description":"True once you have looked at every picture of this version as it goes out: no face or product covered by the text or cut at an edge, the text readable, the pictures one series. Required true when the version shows a rendered slide or frame (VALIDATION look_required)."}
             },"required":["format","text","material_ids"]});
             (
                 json!({"claim_token":token,
