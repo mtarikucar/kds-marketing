@@ -16,6 +16,7 @@ import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { InboxPublic } from './InboxPublic';
+import { ReplyPicker } from './replies/shared';
 import { MailCopyFields, MailCopyLine, NO_COPIES, addressesIn, othersOn, type CopyText } from './inbox/MailCopies';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
 import { ReplyAttach, fileMime, type ReplyFile } from './inbox/ReplyAttach';
@@ -355,7 +356,8 @@ export function InboxConversation({ id }: { id: string }) {
                       />
                     </label>
                     <div className="flex items-center justify-between gap-2 px-2 pb-2">
-                      <div className="min-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
+                  {!disabled && ctx && <ReplyPicker onPick={(saved) => { setText(saved); composer.current?.focus(); }} />}
                   {fileTable && (
                     <ReplyAttach
                       channel={row.kind_key}

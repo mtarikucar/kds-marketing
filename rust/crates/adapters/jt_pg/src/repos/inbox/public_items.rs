@@ -19,7 +19,7 @@ use uuid::Uuid;
 const COLUMNS: &str = "workspace_id,id,capability_id,conversation_id,message_id,subject_id,kind,\
     external_id,parent_external_id,root_external_id,created_at,taken_at,deadline,\
     private_reply_until,live,answer,moderation,private_reply_message_id,agent_answers,checked_at,\
-    updated_at";
+    updated_at,label,topic";
 
 /// The workspace's message and subject references of `item`, each `NOT_FOUND` when missing.
 async fn references(r: &mut PgTenantRepos, item: &PublicItem) -> Result<(), AppError> {
@@ -132,7 +132,8 @@ impl PublicItemRepo for PgTenantRepos {
             sqlx::query(
                 "update public_items set message_id=$3,subject_id=$4,deadline=$5,\
                  private_reply_until=$6,answer=$7,moderation=$8,private_reply_message_id=$9,\
-                 agent_answers=$10,checked_at=$11,updated_at=$12 where workspace_id=$1 and id=$2",
+                 agent_answers=$10,checked_at=$11,updated_at=$12,label=$13,topic=$14 \
+                 where workspace_id=$1 and id=$2",
             )
             .bind(ws.as_uuid())
             .bind(item.id.as_uuid())
@@ -146,6 +147,8 @@ impl PublicItemRepo for PgTenantRepos {
             .bind(i16::from(item.agent_answers))
             .bind(item.checked_at)
             .bind(item.updated_at)
+            .bind(item.label.map(|l| l.key()))
+            .bind(&item.topic)
             .execute(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "update public item"))?,

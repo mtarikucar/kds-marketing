@@ -510,6 +510,8 @@ pub(crate) async fn intake(
         agent_answers: 0,
         checked_at: None,
         updated_at: ctx.now,
+        label: super::community::guard_label(r, &env.text, person.id).await?,
+        topic: None,
     };
     // The item was looked for under the workspace lock: a replay here is a broken invariant.
     if !r.public_items().insert(item).await? {
@@ -967,13 +969,16 @@ pub(crate) fn refusal(reason: impl std::fmt::Display) -> AppError {
 
 /// Why `text` may not be sent as a reply of `visibility` on public `conversation` (on
 /// `channel`): spec §3.6 rule 5 (`jt_inbox::public::check_text`) against the person's own active
-/// phone numbers and email addresses; `None` when it may.
+/// phone numbers and email addresses; and, `by_agent`, against any phone number, email address
+/// or account number the business does not give out itself (its knowledge cards and the answers
+/// it keeps ready); `None` when it may.
 pub(crate) async fn text_refusal(
     r: &mut dyn TenantRepos,
     conversation: &Conversation,
     channel: Channel,
     visibility: Visibility,
     text: &str,
+    by_agent: bool,
 ) -> Result<Option<PublicRefusal>, AppError> {
     let rules = jt_inbox::public::rules(channel)
         .ok_or_else(|| AppError::internal("a public conversation without rules"))?;
@@ -987,7 +992,34 @@ pub(crate) async fn text_refusal(
         })
         .map(|i| i.value_normalized)
         .collect();
-    Ok(jt_inbox::public::check_text(&rules, visibility, text, &contacts).err())
+    if let Err(refused) = jt_inbox::public::check_text(&rules, visibility, text, &contacts) {
+        return Ok(Some(refused));
+    }
+    if !by_agent || visibility == Visibility::Private {
+        return Ok(None);
+    }
+    let named = jt_inbox::public::contacts_in(text);
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let mut own: Vec<String> = r
+        .knowledge()
+        .cards()
+        .await?
+        .into_iter()
+        .filter(|c| c.is_live())
+        .map(|c| c.body)
+        .collect();
+    let community = r.workspace_policy().read().await?.inbox.community;
+    own.extend(community.replies.into_iter().map(|a| a.text));
+    let own: Vec<String> = own
+        .iter()
+        .flat_map(|text| jt_inbox::public::contacts_in(text))
+        .collect();
+    Ok(named
+        .iter()
+        .any(|c| !own.contains(c))
+        .then_some(PublicRefusal::ContactDataInPublicReply))
 }
 
 /// What a reply on a public conversation answers, once fenced ([`reply_fence`]).
@@ -1056,7 +1088,9 @@ pub(crate) async fn reply_fence(
         return Err(refusal("reply_in_flight"));
     }
     // 5. The text: bounds, the person's own contact data.
-    if let Some(refused) = text_refusal(r, conversation, channel, visibility, text).await? {
+    if let Some(refused) =
+        text_refusal(r, conversation, channel, visibility, text, by_agent).await?
+    {
         return Err(refusal(refused));
     }
     // 6. The capability's daily cap on the agent's public replies, counted under its lock with

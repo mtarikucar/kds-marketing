@@ -25,6 +25,7 @@ pub mod ads;
 pub mod billing;
 pub mod bridges;
 pub mod calls;
+pub mod community;
 pub mod compliance;
 pub mod compose;
 pub mod connectors;
@@ -1331,6 +1332,8 @@ pub struct InboxPolicy {
     /// (`usecases::inbox::comment_rules`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub comment_rules: Vec<CommentRule>,
+    /// How the workspace looks after its public side (`usecases::inbox::community`).
+    pub community: community::CommunitySettings,
 }
 
 /// A workspace's rule for comments: a comment that carries one of `keywords` (on `subject`'s
@@ -1352,6 +1355,10 @@ pub struct CommentRule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_text: Option<String>,
     pub active: bool,
+    /// Whether Jeeta sends the rule's texts itself, the minute the comment arrives. Otherwise
+    /// whoever answers comments sends them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 impl Default for InboxPolicy {
     fn default() -> Self {
@@ -1371,6 +1378,7 @@ impl Default for InboxPolicy {
             unreachable_threshold: 3,
             status_labels: BTreeMap::new(),
             comment_rules: Vec::new(),
+            community: community::CommunitySettings::default(),
         }
     }
 }
@@ -2043,6 +2051,7 @@ pub trait TenantRepos: Send + Sync {
     fn designs(&mut self) -> &mut dyn crate::ports::designs::DesignRepo;
     fn sales(&mut self) -> &mut dyn crate::ports::sales::SalesRepo;
     fn results(&mut self) -> &mut dyn crate::ports::results::ResultsRepo;
+    fn community(&mut self) -> &mut dyn crate::ports::community::CommunityRepo;
     /// The module graph's shared records and their consumers' marks (`ports::flow`,
     /// `0069_flow_records`).
     fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;

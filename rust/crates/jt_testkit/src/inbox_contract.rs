@@ -2340,6 +2340,8 @@ impl Fixture {
             private_reply_message_id: None,
             live: false,
             agent_answers: 0,
+            label: None,
+            topic: None,
             checked_at: None,
             updated_at: at,
         }

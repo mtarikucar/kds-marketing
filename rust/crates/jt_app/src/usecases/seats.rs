@@ -127,6 +127,8 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_inbox_comment_rules_due",
             "jeeta_inbox_comment_rules_list",
             "jeeta_inbox_comment_rules_set",
+            "jeeta_inbox_public_label",
+            "jeeta_inbox_community_*",
             "jeeta_inbox_quotes_accept",
             "jeeta_inbox_quotes_list",
             "jeeta_inbox_quotes_send",
@@ -617,6 +619,9 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         | WorkKind::EnableComments { .. }
         | WorkKind::ReplyDue { comment: true, .. }
         | WorkKind::AnswerDeadline { .. } => vec!["inbox", modules::REPLIES],
+        WorkKind::Community(w) if w.task.about_comments() => vec!["inbox", modules::REPLIES],
+        WorkKind::Community(_) if has("inbox") => vec!["inbox"],
+        WorkKind::Community(_) => vec!["inbox", modules::REPLIES],
         // Without the inbox a message is answered where the comments are.
         WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. }
             if !has("inbox") && has(modules::REPLIES) =>

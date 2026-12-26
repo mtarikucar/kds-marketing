@@ -84,7 +84,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           with task_id and remaining_today (research businesses for that task \
                           with your own tools and record them; to a key with prospects.work), \
                           prospects_to_score with count (new prospects to score under the \
-                          frame's rubric)), a priority \
+                          frame's rubric), \
+                          community with task, record_id, conversation_id and count (comments, \
+                          complaints, a crisis and looks that are due, as the hint says)), a priority \
                           (1 is the most urgent) and a hint saying what to do. No item asks you \
                           to redo what a person already approved. agent says when an agent was \
                           last seen, the \

@@ -79,7 +79,7 @@ pub async fn order_pay(
     Ok(Json(sales::order_pay(&state.deps, &ctx, id, body).await?))
 }
 
-/// `200` with the order cancelled.
+/// `200` with the order, saying where the customer heard of the business.
 pub async fn order_heard(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

@@ -163,12 +163,16 @@ pub enum Job {
     TiktokDmPoll,
     FlowRun,
     SaleReport,
+    /// Follows the workspaces' written rules for their public side, each minute: unwanted
+    /// comments, comment rules that send by themselves, complaints and crises
+    /// (`inbox::community::tick`).
+    Community,
     ResultsWatch,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 45] = [
+    pub const ALL: [Job; 46] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -213,6 +217,7 @@ impl Job {
         Job::TiktokDmPoll,
         Job::FlowRun,
         Job::SaleReport,
+        Job::Community,
         Job::ResultsWatch,
     ];
 
@@ -233,7 +238,9 @@ impl Job {
             // Reporting a sale back to the ad platform is advertising's work.
             Job::SaleReport => Some(super::modules::ADS),
             Job::ResultsWatch => Some(super::modules::RESULTS),
-            Job::RefreshTokens
+            // The inbox or the comment replies: the job looks at both itself.
+            Job::Community
+            | Job::RefreshTokens
             | Job::RefreshTenantHosts
             | Job::ProbeAll
             | Job::NetgsmDlrPoll
@@ -322,6 +329,7 @@ impl Job {
             Job::TiktokDmPoll => "tiktok_dm_poll",
             Job::FlowRun => "flow_run",
             Job::SaleReport => "sale_report",
+            Job::Community => "community",
             Job::ResultsWatch => "results_watch",
         }
     }
@@ -378,6 +386,7 @@ impl Job {
             Job::TiktokDmPoll => run_tiktok_dm_poll(deps, now).await,
             Job::FlowRun => run_flow_run(deps, now).await,
             Job::SaleReport => run_sale_report(deps, now).await,
+            Job::Community => run_community(deps, now).await,
             Job::ResultsWatch => run_results_watch(deps, now).await,
         }
     }
@@ -1096,6 +1105,27 @@ pub async fn run_sale_report(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 report.touched += r.sent;
                 report.changed += r.reported;
                 report.skipped += r.skipped;
+            }
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
+        }
+    }
+    finish(job, report)
+}
+
+/// Follows each active workspace's written rules for its public side
+/// (`inbox::community::tick::run_workspace`).
+pub async fn run_community(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::Community;
+    let mut report = JobReport::default();
+    for ws in workspaces(deps, job, ACTIVE, &mut report).await {
+        report.touched += 1;
+        match super::inbox::community::tick::run_workspace(deps, ws, now).await {
+            Ok(t) => {
+                report.changed += t.done;
+                report.failed += t.failed;
             }
             Err(e) => {
                 report.failed += 1;

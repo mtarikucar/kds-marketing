@@ -4,7 +4,7 @@
 //!
 //! Each look ([`look`], the `results_watch` job) answers what holds now as findings. One that
 //! lasts (`holds`) is a notice until it is over; one that happened (a jump) is a notice of its
-//! day. A notice is mailed once, gathered into at most one email a day ([`super::mail`]), and
+//! day. A notice is mailed once, gathered into at most one email a day (`super::mail`), and
 //! stands on the module's screen while it holds.
 use std::collections::BTreeSet;
 

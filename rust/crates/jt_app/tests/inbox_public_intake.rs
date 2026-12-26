@@ -1662,3 +1662,414 @@ async fn a_comment_that_carries_a_rules_keyword_is_owed_its_private_reply() {
     .unwrap_err();
     assert_eq!(e.code, jt_app::error::ErrorCode::NotFound);
 }
+
+// ---------------------------------------------------------------------------------------------
+// The public side: labels, complaints, crises (`usecases::inbox::community`)
+// ---------------------------------------------------------------------------------------------
+
+mod public_side {
+    use super::*;
+    use jt_app::ctx::Ctx;
+    use jt_app::error::ErrorCode;
+    use jt_app::ports::community::{CommunityRecord, RecordKind};
+    use jt_app::ports::connectors::{PrivateReceipt, SendReceipt};
+    use jt_app::usecases::inbox::{comment_rules, community};
+    use jt_app::usecases::jobs::{self, JobReport};
+    use jt_app::usecases::work::{self, WorkKind};
+    use jt_strategy::LaneKind;
+
+    /// A rig whose workspace answers its comments.
+    async fn side() -> Rig {
+        let r = rig().await;
+        use jt_app::usecases::modules;
+        for id in [modules::REPLIES, modules::SOCIAL] {
+            modules::install(&r.w.deps, &r.w.owner_ctx, id, Default::default())
+                .await
+                .unwrap();
+        }
+        r
+    }
+
+    fn at(ctx: &Ctx, now: OffsetDateTime) -> Ctx {
+        Ctx { now, ..ctx.clone() }
+    }
+
+    fn agent(r: &Rig) -> Ctx {
+        let jt_ledger::Actor::Human { user_id } = r.w.owner_ctx.actor else {
+            panic!("the owner is a person")
+        };
+        let connection_id = jt_tenancy::AgentConnectionId::new_v7();
+        Ctx {
+            actor: jt_ledger::Actor::Agent {
+                connection_id,
+                user_id,
+            },
+            agent_connection_id: Some(connection_id),
+            ..at(&r.w.owner_ctx, now(0))
+        }
+    }
+
+    fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
+        serde_json::from_value(value).unwrap()
+    }
+
+    async fn set(r: &Rig, ctx: &Ctx, input: Value) -> community::CommunityOut {
+        community::set(&r.w.deps, ctx, from(input)).await.unwrap()
+    }
+
+    async fn label(r: &Rig, ctx: &Ctx, id: &str, label: &str, topic: &str) -> community::LabelOut {
+        let item = item(&r.w.uow.snapshot(), id);
+        community::label(
+            &r.w.deps,
+            ctx,
+            from(json!({"labels":[{"item_id":item.id,"label":label,"topic":topic}]})),
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn tick(r: &Rig, now: OffsetDateTime) -> JobReport {
+        jobs::run_community(&r.w.deps, now).await
+    }
+
+    fn records(r: &Rig, kind: RecordKind) -> Vec<CommunityRecord> {
+        r.w.uow
+            .snapshot()
+            .community
+            .iter()
+            .map(|(_, c)| c.clone())
+            .filter(|c| c.kind == kind)
+            .collect()
+    }
+
+    fn said(id: &str, author: &str, text: &str) -> PublicEnvelope {
+        PublicEnvelope {
+            text: text.into(),
+            ..comment(id, Some(author))
+        }
+    }
+
+    async fn tasks(r: &Rig, ctx: &Ctx) -> Vec<community::CommunityTask> {
+        work::pending(&r.w.deps, ctx)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .filter_map(|i| match i.kind {
+                WorkKind::Community(w) => Some(w.task),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_guard_labels_as_a_comment_arrives_and_the_job_hides_it() {
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        let owner = at(&r.w.owner_ctx, now(0));
+        set(
+            &r,
+            &owner,
+            json!({"guard":{"words":["Dolandırıcı"],"links":true}}),
+        )
+        .await;
+        deliver(&r, &ig, "comment:1", said("1", "f1", "DOLANDIRICI bunlar!")).await;
+        deliver(&r, &ig, "comment:2", said("2", "f2", "takipci.shop hemen")).await;
+        deliver(
+            &r,
+            &ig,
+            "comment:3",
+            said("3", "f3", "Bayıldım, 1.500 TL mi?"),
+        )
+        .await;
+        let s = r.w.uow.snapshot();
+        assert_eq!(item(&s, "1").label, Some(CommentLabel::Abuse));
+        assert_eq!(item(&s, "2").label, Some(CommentLabel::Spam));
+        assert_eq!(item(&s, "3").label, None);
+
+        for _ in 0..3 {
+            r.surface.push_moderate(Ok(()));
+        }
+        let out = tick(&r, now(60)).await;
+        assert_eq!((out.failed, out.changed), (0, 2));
+        let s = r.w.uow.snapshot();
+        assert_eq!(item(&s, "1").moderation, Moderation::Hidden);
+        assert_eq!(item(&s, "2").moderation, Moderation::Hidden);
+        assert_eq!(item(&s, "3").moderation, Moderation::Visible);
+
+        // Shown again by a person, it stays shown.
+        jt_app::usecases::inbox::public::hide(
+            &r.w.deps,
+            &at(&owner, now(70)),
+            item(&s, "2").id,
+            from(json!({"hidden":false})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(tick(&r, now(120)).await.changed, 0);
+        assert_eq!(
+            item(&r.w.uow.snapshot(), "2").moderation,
+            Moderation::Visible
+        );
+    }
+
+    #[tokio::test]
+    async fn a_complaint_has_a_case_that_its_answer_moves_and_only_a_person_ends() {
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        let agent = agent(&r);
+        deliver(&r, &ig, "comment:1", said("1", FAN, "Kargom gelmedi")).await;
+        assert!(
+            tasks(&r, &agent)
+                .await
+                .contains(&community::CommunityTask::Label)
+        );
+        let out = label(&r, &agent, "1", "complaint", "kargo").await;
+        assert_eq!(out.cases.len(), 1);
+        let case = &out.cases[0];
+        assert_eq!(case.data.title, "Kargom gelmedi");
+        assert_eq!(case.due_at, Some(agent.now + Duration::hours(2)));
+        // Labelled again, and a second complaint in the same conversation: still one case.
+        assert!(
+            label(&r, &agent, "1", "complaint", "kargo")
+                .await
+                .cases
+                .is_empty()
+        );
+        deliver(&r, &ig, "comment:2", said("2", FAN, "Cevap verin")).await;
+        assert!(
+            label(&r, &agent, "2", "complaint", "kargo")
+                .await
+                .cases
+                .is_empty()
+        );
+        let mine = tasks(&r, &agent).await;
+        assert!(mine.contains(&community::CommunityTask::CaseReply));
+        assert!(!mine.contains(&community::CommunityTask::Label));
+        assert!(
+            tasks(&r, &at(&r.w.owner_ctx, now(0)))
+                .await
+                .contains(&community::CommunityTask::Case)
+        );
+
+        // Our own answer on the platform is the first answer.
+        let mut reply = own_reply("9", "1", "Hemen bakıyoruz, mesaj attık");
+        reply.created_at = now(300);
+        deliver(&r, &ig, "comment:9", reply).await;
+        assert!(records(&r, RecordKind::Case)[0].data.replied_at.is_none());
+        tick(&r, now(600)).await;
+        assert!(records(&r, RecordKind::Case)[0].data.replied_at.is_some());
+        assert!(
+            !tasks(&r, &agent)
+                .await
+                .contains(&community::CommunityTask::CaseReply)
+        );
+
+        let close = json!({"action":"close","outcome":"Yeniden gönderildi"});
+        let e = community::update(&r.w.deps, &agent, case.id, from(close.clone()))
+            .await
+            .unwrap_err();
+        assert_eq!(e.details["reason"], "human_required");
+        let owner = at(&r.w.owner_ctx, now(700));
+        let e = community::update(&r.w.deps, &owner, case.id, from(json!({"action":"close"})))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Validation);
+        let ended = community::update(&r.w.deps, &owner, case.id, from(close))
+            .await
+            .unwrap();
+        assert_eq!(ended.closed_at, Some(owner.now));
+
+        let report = community::report(&r.w.deps, &owner, from(json!({"days":7})))
+            .await
+            .unwrap();
+        assert_eq!(report.labels["complaint"], 2);
+        assert_eq!((report.cases_opened, report.cases_closed), (1, 1));
+        assert_eq!(report.complaint_topics[0].topic, "kargo");
+        assert!(report.times[0].comments);
+    }
+
+    #[tokio::test]
+    async fn a_spike_opens_a_crisis_stops_the_posts_and_a_person_ends_it() {
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        let owner = at(&r.w.owner_ctx, now(0));
+        set(
+            &r,
+            &owner,
+            json!({"crisis":{"thresholds":[2,3,20],"stop_posts_from":2}}),
+        )
+        .await;
+        for n in 1..=3 {
+            let id = n.to_string();
+            deliver(
+                &r,
+                &ig,
+                &format!("comment:{id}"),
+                said(&id, &format!("fan{n}"), "Berbat"),
+            )
+            .await;
+        }
+        label(&r, &agent(&r), "1", "complaint", "ürün").await;
+        tick(&r, now(60)).await;
+        assert!(records(&r, RecordKind::Crisis).is_empty(), "one voice");
+        label(&r, &agent(&r), "2", "complaint", "ürün").await;
+        tick(&r, now(120)).await;
+        let crisis = records(&r, RecordKind::Crisis);
+        assert_eq!(crisis.len(), 1);
+        assert_eq!(crisis[0].data.level, Some(1));
+        assert!(!crisis[0].data.posts_stopped);
+        label(&r, &agent(&r), "3", "complaint", "ürün").await;
+        tick(&r, now(180)).await;
+        let crisis = records(&r, RecordKind::Crisis);
+        assert_eq!(crisis.len(), 1, "raised, not opened twice");
+        assert_eq!(crisis[0].data.level, Some(2));
+        assert!(crisis[0].data.posts_stopped);
+        let braked = async || {
+            let mut t = r.w.uow.tenant(r.w.ws).await.unwrap();
+            t.studio_control()
+                .lock_control()
+                .await
+                .unwrap()
+                .is_braked(LaneKind::Organic)
+        };
+        assert!(braked().await);
+        let mine = tasks(&r, &agent(&r)).await;
+        assert!(mine.contains(&community::CommunityTask::CrisisWatch));
+        assert!(!mine.contains(&community::CommunityTask::Engage));
+
+        let end = at(&owner, now(3_600));
+        community::update(
+            &r.w.deps,
+            &end,
+            crisis[0].id,
+            from(json!({"action":"close","outcome":"Ürünler değişti","resume_posting":true})),
+        )
+        .await
+        .unwrap();
+        assert!(!braked().await);
+        // The same voices open no second one; its lessons are asked for.
+        tick(&r, now(3_660)).await;
+        assert_eq!(records(&r, RecordKind::Crisis).len(), 1);
+        let later = Ctx {
+            now: now(3_700),
+            ..agent(&r)
+        };
+        assert!(
+            tasks(&r, &later)
+                .await
+                .contains(&community::CommunityTask::CrisisReview)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rule_that_sends_by_itself_sends_once_and_only_for_a_new_comment() {
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        let owner = at(&r.w.owner_ctx, now(0));
+        let rules = json!({"rules":[{"key":"fiyat","keywords":["fiyat","fiyatı"],
+            "private_text":"Liste: ...","public_text":"Mesaj kutuna gönderdik",
+            "active":true,"auto":true}]});
+        comment_rules::set(&r.w.deps, &owner, from(rules))
+            .await
+            .unwrap();
+        let mut fresh = said("1", FAN, "Fiyatı nedir?");
+        fresh.created_at = now(0);
+        deliver(&r, &ig, "comment:1", fresh).await;
+        // Ten minutes and more before it arrived: the agents' to answer.
+        let mut old = said("2", "f2", "Fiyatı nedir?");
+        old.created_at = now(0) - Duration::minutes(30);
+        deliver(&r, &ig, "comment:2", old).await;
+        r.surface.push_reply_private(Ok(PrivateReceipt {
+            provider_id: "m1".into(),
+            recipient_id: None,
+        }));
+        r.surface.push_reply_public(Ok(SendReceipt {
+            provider_id: "c1".into(),
+            cost_minor: None,
+        }));
+        let out = tick(&r, now(30)).await;
+        assert_eq!((out.failed, out.changed), (0, 2));
+        tick(&r, now(90)).await;
+        let s = r.w.uow.snapshot();
+        let sent: Vec<_> = s
+            .inbox
+            .messages
+            .iter()
+            .filter(|m| m.direction == Direction::Outbound)
+            .map(|m| m.body.as_str())
+            .collect();
+        assert_eq!(sent, ["Liste: ...", "Mesaj kutuna gönderdik"]);
+        assert!(item(&s, "2").private_reply_message_id.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_agents_public_answer_gives_out_only_the_business_own_contacts() {
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        deliver(&r, &ig, "comment:1", said("1", FAN, "Nasıl ulaşırım?")).await;
+        let it = item(&r.w.uow.snapshot(), "1");
+        let reply = |text: &str| -> jt_app::usecases::inbox::replies::ReplyInput {
+            from(json!({"text":text,"intent":"reply","item_id":it.id}))
+        };
+        let send = async |text: &str| {
+            jt_app::usecases::inbox::replies::enqueue(
+                &r.w.deps,
+                &agent(&r),
+                it.conversation_id,
+                reply(text),
+            )
+            .await
+        };
+        let e = send("Bizi 0532 111 22 33 numarasından arayın")
+            .await
+            .unwrap_err();
+        assert_eq!(e.details["reason"], "contact_data_in_public_reply");
+        set(
+            &r,
+            &at(&r.w.owner_ctx, now(0)),
+            json!({"replies":[{"key":"tel","situation":"question",
+                "text":"Bize +90 532 111 22 33 numarasından ulaşabilirsin."}]}),
+        )
+        .await;
+        send("Bizi 0532 111 22 33 numarasından arayın")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn blocking_someone_hides_what_they_write_next_and_one_address_is_one_record() {
+        let r = side().await;
+        let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+        deliver(&r, &ig, "comment:1", said("1", FAN, "...")).await;
+        let agent = agent(&r);
+        let it = item(&r.w.uow.snapshot(), "1");
+        community::open(
+            &r.w.deps,
+            &agent,
+            from(
+                json!({"kind":"hand","job":"block","title":"Sürekli hakaret",
+                "conversation_id":it.conversation_id}),
+            ),
+        )
+        .await
+        .unwrap();
+        deliver(&r, &ig, "comment:2", said("2", FAN, "Merhaba")).await;
+        assert_eq!(
+            item(&r.w.uow.snapshot(), "2").label,
+            Some(CommentLabel::Spam)
+        );
+        let seen = json!({"kind":"outside","title":"Geç geldi","rating":2,
+            "platform":"Google","url":"https://maps.example/r/1"});
+        let first = community::open(&r.w.deps, &agent, from(seen.clone()))
+            .await
+            .unwrap();
+        let again = community::open(&r.w.deps, &agent, from(seen))
+            .await
+            .unwrap();
+        assert_eq!(first.id, again.id);
+        let out = community::get(&r.w.deps, &agent).await.unwrap();
+        assert_eq!((out.hands.len(), out.outside.len()), (1, 1));
+        assert_eq!(out.signals.now, 1);
+    }
+}

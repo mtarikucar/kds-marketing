@@ -483,9 +483,9 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: agency numbers 0089 (going back to the release before it)
+### Release note: agency numbers 0090 (going back to the release before it)
 
-`0089_agency_numbers` adds one column to the orders (where the customer says they heard of the
+`0090_agency_numbers` adds one column to the orders (where the customer says they heard of the
 business), two tables (the site's visits and carts counted by day and source, and who answers for
 a knowledge card with the day it was last checked), and a budget kind for tools and subscriptions.
 It moves no row. The release before refuses a database holding it (`VersionMissing`).
@@ -495,17 +495,17 @@ release, in one transaction:
 
 ```sql
 begin;
-\i rust/migrations/0089_agency_numbers.down.sql
-delete from _sqlx_migrations where version = 89;
+\i rust/migrations/0090_agency_numbers.down.sql
+delete from _sqlx_migrations where version = 90;
 commit;
 ```
 
-Then switch `current` to the release before and start it once; its migrator sees 88 applied. The
+Then switch `current` to the release before and start it once; its migrator sees 89 applied. The
 answers, the site's counts and the cards' checks written since are lost; the orders and cards stay.
 
-### Release note: reviews 0088 (going back to the release before it)
+### Release note: reviews 0089 (going back to the release before it)
 
-`0088_results_reviews` adds three tables of the past-results module: the reports and checks
+`0089_results_reviews` adds three tables of the past-results module: the reports and checks
 written, the notices of the day, and since when each item of the work list waits. It moves no row.
 The release before refuses a database holding it (`VersionMissing`).
 
@@ -514,13 +514,35 @@ release, in one transaction:
 
 ```sql
 begin;
-\i rust/migrations/0088_results_reviews.down.sql
+\i rust/migrations/0089_results_reviews.down.sql
+delete from _sqlx_migrations where version = 89;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 88 applied. The
+reports written since are lost; the results they were read from stay.
+
+### Release note: Comments 0088 (going back to the release before it)
+
+`0088_community` adds the label and the topic of a comment (`public_items.label`, `topic`) and one
+table, `community_records`: complaints, crises, jobs for a phone, comments and reviews read outside
+Jeeta, and looks taken. It moves no row. The release before refuses a database holding 0088
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0087's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0088_community.down.sql
 delete from _sqlx_migrations where version = 88;
 commit;
 ```
 
-Then switch `current` to the release before and start it once; its migrator sees 87 applied. The
-reports written since are lost; the results they were read from stay.
+Then switch `current` to the release before and start it once; its migrator sees 87 applied.
+
+What is lost: the labels and every record of the table. The comments, their answers and the
+workspace's settings stay (the release before ignores the settings it does not know).
 
 ### Release note: Verimor events 0087 (going back to the release before it)
 

@@ -96,6 +96,8 @@ pub struct Intervals {
     pub flow_run: Duration,
     /// Reports won sales whose customer came from an ad back to the ad platform.
     pub sale_report: Duration,
+    /// Follows the workspaces' rules for comments, complaints and crises.
+    pub community: Duration,
     /// Looks for what a workspace's people should know the same day, and mails it and the reports.
     pub results_watch: Duration,
     pub knowledge_settle: Duration,
@@ -161,6 +163,7 @@ impl Default for Intervals {
             tiktok_dm_poll: 10 * MINUTE,
             flow_run: 5 * MINUTE,
             sale_report: 30 * MINUTE,
+            community: MINUTE,
             results_watch: 30 * MINUTE,
             first_run_jitter: Duration::from_secs(30),
         }
@@ -215,6 +218,7 @@ impl Intervals {
             Job::TiktokDmPoll => self.tiktok_dm_poll,
             Job::FlowRun => self.flow_run,
             Job::SaleReport => self.sale_report,
+            Job::Community => self.community,
             Job::ResultsWatch => self.results_watch,
         }
     }
@@ -560,6 +564,7 @@ mod tests {
             tiktok_dm_poll: every,
             flow_run: every,
             sale_report: every,
+            community: every,
             results_watch: every,
             first_run_jitter: Duration::ZERO,
         }
