@@ -50,6 +50,7 @@ pub(crate) fn share_by_rule(at: OffsetDateTime) -> ShareDecision {
         by: None,
         at,
         rule: Some(PERSON_UPLOAD_RULE.into()),
+        consent: None,
     }
 }
 

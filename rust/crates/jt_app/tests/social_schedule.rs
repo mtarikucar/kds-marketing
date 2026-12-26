@@ -2360,6 +2360,7 @@ async fn the_plan_is_shown_and_answered_by_its_link_alone() {
     use jt_app::usecases::social::plan_page::*;
     let gate = jt_app::gate::NoStrategyYet;
     let (w, _) = social_world().await;
+    seat_owner(&w);
     w.approval(true).await;
     let (m, other) = (material(&w, true).await, material(&w, true).await);
     let p = finished(

@@ -96,6 +96,8 @@ export interface ShareDecision {
   permission: SharePermission;
   by: string | null;
   at: string;
+  /** Who among the people shown said yes, and how. */
+  consent?: string;
 }
 export type Origin = { kind: 'real' } | { kind: 'ai_generated'; generator: string };
 // `unfiled`: a person's upload waiting in the analysis queue to be filed (design 2026-11-18).
@@ -354,9 +356,14 @@ export const materialAdd = (body: MaterialAddInput) =>
 export const materialTag = (id: string, expected_revision: number, body: MaterialTagInput) =>
   request<Material>('PATCH', `${material(id)}/tags`, { body: { ...body, expected_revision } });
 /** Owner or manager (panel only); revoking is `not_shareable`. */
-export const materialPermission = (id: string, expected_revision: number, permission: SharePermission) =>
+export const materialPermission = (
+  id: string,
+  expected_revision: number,
+  permission: SharePermission,
+  consent?: string,
+) =>
   request<Material>('PUT', `${material(id)}/permission`, {
-    body: { expected_revision, permission },
+    body: { expected_revision, permission, ...(consent ? { consent } : {}) },
   });
 /** Owner or manager (panel only): "genel kullanılabilir" on a real material, or taken back. */
 export const materialFree = (id: string, expected_revision: number, free: boolean) =>

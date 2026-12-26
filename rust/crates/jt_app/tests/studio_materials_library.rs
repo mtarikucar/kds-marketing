@@ -1006,10 +1006,20 @@ async fn a_new_privacy_marker_reopens_a_humans_permission() {
     library::material_permission(
         &w.d,
         &w.ctx,
-        input(json!({"material_id":m.id,"expected_revision":3,"permission":"shareable"})),
+        input(
+            json!({"material_id":m.id,"expected_revision":3,"permission":"shareable",
+            "consent":"  Ada, 26 Aralık, WhatsApp  "}),
+        ),
     )
     .await
     .unwrap();
+    // Who said yes is kept with the permission, trimmed, and goes with it.
+    let kept = w.uow.snapshot().library;
+    let kept = kept.materials.iter().find(|x| x.id == m.id).unwrap();
+    assert_eq!(
+        kept.share.as_ref().unwrap().consent.as_deref(),
+        Some("Ada, 26 Aralık, WhatsApp")
+    );
     let ada = people::create(
         &w.d,
         &w.ctx,

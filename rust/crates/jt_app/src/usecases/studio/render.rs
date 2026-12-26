@@ -829,7 +829,8 @@ pub async fn post_render(
             SourceImage {
                 bytes: bytes.bytes,
                 mime: m.mime.clone(),
-                focus: (p.focus_x.unwrap_or(0.5), p.focus_y.unwrap_or(0.5)),
+                // What stands in a picture has its head in the upper half: a crop keeps that.
+                focus: (p.focus_x.unwrap_or(0.5), p.focus_y.unwrap_or(0.4)),
             },
         );
     }

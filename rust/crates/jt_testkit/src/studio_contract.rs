@@ -231,6 +231,7 @@ pub fn eligible_material(olay: &jt_studio::Olay, file: FileId) -> jt_studio::Mat
             by: Some(by),
             at: FIXED_NOW,
             rule: None,
+            consent: None,
         }),
         tags: jt_studio::Tags {
             quality: Some(jt_studio::Quality::Publishable),

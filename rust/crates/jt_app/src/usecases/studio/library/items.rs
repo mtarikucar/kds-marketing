@@ -192,6 +192,9 @@ pub struct MaterialPermissionInput {
     pub material_id: MaterialId,
     pub expected_revision: u64,
     pub permission: SharePermission,
+    /// Who among the people shown said yes, and how.
+    #[serde(default)]
+    pub consent: Option<String>,
 }
 
 /// `studio.material_free`'s input.
@@ -586,6 +589,7 @@ fn decide(ctx: &Ctx, i: &MaterialAddInput) -> Result<Decided, AppError> {
             by: Some(by),
             at: ctx.now,
             rule: None,
+            consent: None,
         }),
         // An unfiled upload carries no form: its permission is given later, by the analysis's
         // rule or a person, and until then nothing may use it anyway.
@@ -604,6 +608,7 @@ fn decide(ctx: &Ctx, i: &MaterialAddInput) -> Result<Decided, AppError> {
                 by: None,
                 at: ctx.now,
                 rule: None,
+                consent: None,
             })
         }
         (Some(_), None) => return Err(human_required()),
@@ -980,6 +985,14 @@ pub async fn material_permission(
         "studio.material_permission",
     ))?;
     let by = super::super::control::human_approver(ctx)?;
+    let consent = i
+        .consent
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    if consent.is_some_and(|c| c.chars().count() > jt_studio::MAX_CONSENT_CHARS) {
+        return Err(refused("consent", "too_long", "at most 500 characters"));
+    }
     // A person's own file for a node of a delivered content: its posts are taken back at their
     // platforms before the share stands the redo (design 2026-11-29 §7.7).
     if matches!(
@@ -996,6 +1009,7 @@ pub async fn material_permission(
         by: Some(by),
         at: ctx.now,
         rule: None,
+        consent: consent.map(str::to_owned),
     });
     m.validate().map_err(invalid)?;
     r.studio_materials()

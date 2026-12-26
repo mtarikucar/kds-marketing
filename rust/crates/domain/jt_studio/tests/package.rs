@@ -347,6 +347,7 @@ fn a_material_changes_when_added_and_when_its_permission_is_set() {
         by: Some(by),
         at: now() + Duration::minutes(20),
         rule: None,
+        consent: None,
     });
     assert_eq!(material_changed_at(&m), now() + Duration::minutes(20));
 }
