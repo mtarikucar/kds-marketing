@@ -313,6 +313,7 @@ fn every_job_has_a_lock_named_after_it() {
             "tiktok_dm_poll",
             "flow_run",
             "sale_report",
+            "community",
         ]
     );
     for job in Job::ALL {

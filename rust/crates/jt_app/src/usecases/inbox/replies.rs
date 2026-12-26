@@ -321,6 +321,8 @@ pub(crate) struct AutoSend<'a> {
     pub activity_revision: i64,
     /// The quote it delivers, when it is one.
     pub quote: Option<&'a crate::ports::compliance::QuoteRow>,
+    /// The line that says the business is closed: the one message its working hours do not hold.
+    pub after_hours: bool,
 }
 
 /// A test email's facts (spec 2026-10-30-leads-pool-outreach-design.md §7.1
@@ -643,7 +645,7 @@ pub(crate) async fn enqueue_in(
     )
     .await
     {
-        Ok(passed) => match auto_policy(r, ctx, &cap, auto.is_some()).await {
+        Ok(passed) => match auto_policy(r, ctx, &cap, auto.map(|a| a.after_hours)).await {
             Ok(()) => commercial_identity(r, &cap, input.intent)
                 .await
                 .map(|identity| (passed, identity)),
@@ -1176,12 +1178,12 @@ async fn auto_policy(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     cap: &Capability,
-    auto: bool,
+    auto: Option<bool>,
 ) -> Result<(), AppError> {
-    if !auto {
+    let Some(after_hours) = auto else {
         return Ok(());
-    }
-    if !crate::usecases::calls::within_hours(cap, ctx.now)? {
+    };
+    if !after_hours && !crate::usecases::calls::within_hours(cap, ctx.now)? {
         return Err(refused("outside_active_hours"));
     }
     let locked = crate::usecases::capabilities::locked(r, cap.id).await?;
@@ -2746,7 +2748,7 @@ pub(super) async fn approve_in(
         && let Some(public) = &public
         && let Some(channel) = public_channel_for_kind(&c.kind_key)
         && let Some(refused) =
-            super::public::text_refusal(r, &c, channel, public.visibility, &text).await?
+            super::public::text_refusal(r, &c, channel, public.visibility, &text, false).await?
     {
         return Err(AppError::validation(
             refused.to_string(),

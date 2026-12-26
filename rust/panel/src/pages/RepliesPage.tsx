@@ -1,16 +1,55 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, MessageCircle, MessagesSquare, Settings } from 'lucide-react';
 import * as api from '@/api/inbox';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, PageHeader } from '@/components/ui';
+import { Button, cn, PageHeader, Tabs, TabsList, TabsTrigger } from '@/components/ui';
 import { can } from '@/lib/roles';
 import { moduleMissing, moduleSettingsPath, useModules } from '@/lib/modules';
 import { connectForModule } from '@/lib/requirements';
 import { InboxConversation } from './InboxConversation';
 import { InboxTime, useInboxKey } from './InboxShared';
+import type { CommunityOut, Gap } from '@/api/community';
+import { Answers } from './replies/Answers';
+import { Cases } from './replies/Cases';
+import { Crisis } from './replies/Crisis';
+import { Hands } from './replies/Hands';
+import { Numbers } from './replies/Numbers';
+import { Rules } from './replies/Rules';
+import { useCommunity } from './replies/shared';
+import { useWords } from './replies/words';
+
+const TABS = ['comments', 'cases', 'hands', 'crisis', 'answers', 'rules', 'numbers'] as const;
+type Tab = (typeof TABS)[number];
+
+/** What waits in each part, shown on its tab. */
+function waiting(data: CommunityOut | undefined): Partial<Record<Tab, number>> {
+  if (!data) return {};
+  const open = (rows: CommunityOut['cases']) => rows.filter((r) => !r.closed_at).length;
+  return { cases: open(data.cases) + open(data.outside), hands: open(data.hands), crisis: open(data.crises) };
+}
+
+/** Where each thing that is not prepared yet is prepared. */
+const GAP_TAB: Record<Gap, Tab> = {
+  replies: 'answers', crisis_statements: 'answers', approve_statements: 'answers', guard_rule: 'rules', deciders: 'crisis', recovery: 'crisis',
+};
+
+function Gaps({ data, go }: { data: CommunityOut; go: (tab: Tab) => void }) {
+  const w = useWords();
+  if (!data.gaps.length) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted-foreground">{w.missing}</span>
+      {data.gaps.map((gap) => (
+        <button key={gap} type="button" onClick={() => go(GAP_TAB[gap])} className="rounded-full bg-warning-subtle px-3 py-1 font-medium text-warning hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {w.gaps[gap]}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const COPY = {
   tr: {
@@ -38,6 +77,14 @@ export function RepliesPage() {
   const key = useInboxKey();
   const { conversationId } = useParams();
   const navigate = useNavigate();
+  const w = useWords();
+  const [params] = useSearchParams();
+  const asked = params.get('tab') as Tab | null;
+  const tab: Tab = !conversationId && asked && TABS.includes(asked) ? asked : 'comments';
+  const go = (next: Tab) => navigate(next === 'comments' ? '/replies' : `/replies?tab=${next}`);
+  const community = useCommunity(allowed);
+  const manage = can(session.data, 'inbox.manage');
+  const counts = waiting(community.data);
   const list = useInfiniteQuery({
     queryKey: [...key, 'replies', 'comments'],
     queryFn: ({ pageParam }) => api.listConversations({ queue: 'all', platform: 'comments', order: 'latest' }, pageParam),
@@ -64,7 +111,30 @@ export function RepliesPage() {
   return (
     <>
       <PageHeader title={title} description={blueprint?.description ?? copy.subtitle} actions={actions} />
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <Tabs value={tab} onValueChange={(next) => go(next as Tab)}>
+        <TabsList className="mb-4 overflow-x-auto" aria-label={title}>
+          {TABS.map((id) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="shrink-0 gap-2"
+              // On a phone the row scrolls: the open part is always in sight.
+              ref={id === tab ? (el) => el?.scrollIntoView?.({ block: 'nearest', inline: 'center' }) : undefined}
+            >
+              {w.tabs[id]}
+              {!!counts[id] && <span className={cn('rounded-full px-1.5 text-xs font-semibold tabular-nums', id === 'crisis' ? 'bg-danger-subtle text-danger' : 'bg-warning-subtle text-warning')}>{counts[id]}</span>}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      {community.data && manage && !conversationId && <Gaps data={community.data} go={go} />}
+      {tab === 'numbers' && <Numbers />}
+      {tab !== 'comments' && tab !== 'numbers' && (
+        <QueryState query={community}>
+          {community.data && <Part tab={tab} data={community.data} manage={manage} />}
+        </QueryState>
+      )}
+      {tab === 'comments' && <div className="grid min-w-0 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <section aria-label={title} className={cn('min-w-0 rounded-lg border border-border bg-surface', conversationId && 'max-lg:hidden')}>
           <QueryState query={list}>
             {rows.length === 0 ? (unconnected ? (
@@ -106,7 +176,13 @@ export function RepliesPage() {
             </div>
           ) : <p className="p-6 text-sm text-muted-foreground">{copy.pick}</p>}
         </section>
-      </div>
+      </div>}
     </>
   );
+}
+
+function Part({ tab, data, manage }: { tab: Exclude<Tab, 'comments' | 'numbers'>; data: CommunityOut; manage: boolean }) {
+  const parts = { cases: Cases, hands: Hands, crisis: Crisis, answers: Answers, rules: Rules };
+  const Shown = parts[tab];
+  return <Shown data={data} manage={manage} />;
 }

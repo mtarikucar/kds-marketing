@@ -414,6 +414,8 @@ impl ErasureRepo for MemTenant {
                     }
                     family.extend(added);
                 }
+                s.community
+                    .retain(|(w, c)| *w != ws || c.person_id.is_none_or(|p| !family.contains(&p)));
                 for person in family {
                     if !s
                         .inbox

@@ -96,6 +96,8 @@ pub struct Intervals {
     pub flow_run: Duration,
     /// Reports won sales whose customer came from an ad back to the ad platform.
     pub sale_report: Duration,
+    /// Follows the workspaces' rules for comments, complaints and crises.
+    pub community: Duration,
     pub knowledge_settle: Duration,
     /// The longest random delay before each job's first run.
     pub first_run_jitter: Duration,
@@ -159,6 +161,7 @@ impl Default for Intervals {
             tiktok_dm_poll: 10 * MINUTE,
             flow_run: 5 * MINUTE,
             sale_report: 30 * MINUTE,
+            community: MINUTE,
             first_run_jitter: Duration::from_secs(30),
         }
     }
@@ -212,6 +215,7 @@ impl Intervals {
             Job::TiktokDmPoll => self.tiktok_dm_poll,
             Job::FlowRun => self.flow_run,
             Job::SaleReport => self.sale_report,
+            Job::Community => self.community,
         }
     }
 }
@@ -556,6 +560,7 @@ mod tests {
             tiktok_dm_poll: every,
             flow_run: every,
             sale_report: every,
+            community: every,
             first_run_jitter: Duration::ZERO,
         }
     }
