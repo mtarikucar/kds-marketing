@@ -378,7 +378,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<CommunityOut, AppError> {
 // ---------------------------------------------------------------------------------------------
 
 /// The parts to replace; a part left out stays, and so does a field left out of `guard`, `crisis`
-/// or `away` ([`merged`]).
+/// or `away` (`merged`).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SetInput {
