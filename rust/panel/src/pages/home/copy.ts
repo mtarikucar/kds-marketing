@@ -754,6 +754,7 @@ const youTr: Record<string, string | null> = {
   'studio.material.tagged': 'bir materyali etiketledin',
   'studio.material.permission_set': 'bir materyalin paylaşım iznini belirledin',
   'studio.material.rights_set': 'bir materyalin izin belgesini kaydettin',
+  'studio.material.rights_ending': null,
   'studio.material.policy_set': 'materyal kurallarını güncelledin',
   'studio.material.bound': 'bir materyali başka bir olaya bağladın ya da genel yaptın',
   'studio.material.freed': 'bir materyalin genel kullanımını değiştirdin',

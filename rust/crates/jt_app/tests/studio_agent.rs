@@ -247,11 +247,11 @@ struct Ready {
 }
 
 async fn ready(w: &World, key: &str) -> Ready {
-    ready_with(w, key, |_| ()).await
+    ready_changed(w, key, |_| ()).await
 }
 
 /// [`ready`], its first plan changed by `change`.
-async fn ready_with(w: &World, key: &str, change: impl FnOnce(&mut Value)) -> Ready {
+async fn ready_changed(w: &World, key: &str, change: impl FnOnce(&mut Value)) -> Ready {
     let o = olay(w).await;
     let source = video_source(w, &o, 10_000).await;
     let p = area(w, key, &[&source]).await;
@@ -413,7 +413,7 @@ async fn an_unfinished_reel_is_not_delivered() {
     ];
     for (key, change, refusal) in cases {
         let (w, _) = publishing_world().await;
-        let r = ready_with(&w, key, |v| {
+        let r = ready_changed(&w, key, |v| {
             v.as_object_mut()
                 .unwrap()
                 .extend(change.as_object().unwrap().clone());
@@ -1207,7 +1207,7 @@ async fn a_declaration_that_changes_nothing_writes_nothing() {
 #[tokio::test]
 async fn a_cover_with_no_cover_chosen_is_fresh() {
     let (w, _) = publishing_world().await;
-    let r = ready_with(&w, "cover", |v| v["cover"] = Value::Null).await;
+    let r = ready_changed(&w, "cover", |v| v["cover"] = Value::Null).await;
     let file = upload(&w, "cover.png", "image/png", &png(1080, 1920)).await;
     let out = studio::render_add(
         &w.d,

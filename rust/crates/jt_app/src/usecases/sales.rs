@@ -280,7 +280,8 @@ async fn ask(repos: &mut dyn TenantRepos, ctx: &Ctx, on: bool) -> Result<(), App
             ctx.workspace_id,
             json!({ "on": on }),
         )?)
-        .await
+        .await?;
+    Ok(())
 }
 
 /// Sets the stages after the sale, whole: from `stages` or a template. An open order's stage
