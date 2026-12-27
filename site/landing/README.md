@@ -18,7 +18,7 @@ The `Landing pages` step of `.github/workflows/rust.yml` sends `index.html`, `en
 
 ## Pictures
 
-`{inbox,studio,social,sales,results}-{tr,en}[-phone].webp` are the real panel, rendered on 25 December 2026 with the sample data of an invented pottery workshop. Nothing in them is a customer or a measured result, and the page says so above them. The work and the numbers on the story's cards are invented and the page says so. `poster.webp` and `plugged.webp` are renders of `story/scene.mjs`. `share-{tr,en}.png` is what a shared link shows. `mark-*.png` come from `rust/panel/public/brand/jeeta-mark.png`; the fonts from `rust/panel/public/fonts/` (SIL OFL, license beside them). The line icons are Lucide's (ISC), as in the panel.
+`{inbox,studio,sales}-{tr,en}[-phone].webp` are the real panel, rendered on 25 December 2026 with the sample data of an invented pottery workshop. Nothing in them is a customer or a measured result, and the page says so above them. The work and the numbers on the story's cards are invented and the page says so. `poster.webp` and `plugged.webp` are renders of `story/scene.mjs`. `share-{tr,en}.png` is what a shared link shows. `mark-*.png` come from `rust/panel/public/brand/jeeta-mark.png`; the fonts from `rust/panel/public/fonts/` (SIL OFL, license beside them). The line icons are Lucide's (ISC), as in the panel.
 
 ## What the page may say
 
@@ -28,10 +28,7 @@ Only what the running product does. Where the claims come from:
 | --- | --- |
 | The fourteen modules, each working alone | `rust/crates/jt_app/src/usecases/modules.rs` |
 | Which work waits for a person: posts and comment replies when the account asks for it, an agent's new ad campaign always, ordinary DM and email replies never | `inbox/replies.rs`, `ads/mod.rs`; rust/README.md, Onay (S18, B35) |
-| An order cannot skip a stage whose rule is not met | `usecases/sales.rs`, templates and `needs_payment`, `needs_full_payment` |
-| No winner under 20 results | `usecases/results.rs`, `DEFAULT_MIN_SAMPLE` |
 | A campaign ends when its budget is spent, and is bound by the general ad budget | `usecases/ads/watch.rs`, `usecases/ads/mod.rs` |
-| The WhatsApp Business app keeps working beside Jeeta | `usecases/whatsapp_app.rs` |
 | Claude, Codex and Gemini connected and did work | tried by hand in December 2026 |
 | An agent learns the job from its module (job, what it takes and gives, tools), and is swapped by seating another | `usecases/seats.rs`, `jeeta_agent_seat`, `jeeta_flow_module_context` |
 | A tool of the workspace's own works a module over MCP, one waiting record at a time | `usecases/flow_run.rs` |
@@ -42,6 +39,10 @@ Only what the running product does. Where the claims come from:
 Design tools, machines, robots, ports, transport and brokers are the owner's direction (25 December 2026). They are drawn as outlines and the card says they are not here yet; keep it that way until one works.
 
 Left out on purpose, until each has worked once with a real account: Telegram, live phone calls, LinkedIn, Google and X ads, reporting sales back to Meta. Also no customer names, quotes, ratings or results.
+
+## Length
+
+The owner asked on 27 December 2026 for a short lower part: a visitor should not tire. Below the story there are only the screens, the module names, four folded questions and the start. Do not add explanations there; facts about a module belong in the panel.
 
 ## Search engines and AI assistants
 
