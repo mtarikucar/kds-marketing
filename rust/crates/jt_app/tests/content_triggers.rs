@@ -745,7 +745,7 @@ async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
     let olay = workshop(&w).await;
     let agent = agent_at(&w, FIXED_NOW);
     let mut files = Vec::new();
-    for _ in 0..14 {
+    for _ in 0..18 {
         files.push(material(&w, &olay, FIXED_NOW).await.id);
     }
     let spare = async || {
@@ -758,22 +758,30 @@ async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
             })
             .unwrap()
     };
-    // Twelve missing days need a file each first.
+    // Sixteen missing days need a file each first: twelve of the weeks ahead, one that is left of
+    // this week and three of the next.
     let (missing, kept) = spare().await;
     assert_eq!((missing, kept.len()), (2, 2));
-    // An empty day is offered with photos no other day is offered.
-    let offered: Vec<_> = plan_jobs(&w, &agent)
+    // An empty day is offered with photos no other day is offered; the nearest ones, too near for a
+    // shoot, are offered because there are photos.
+    let days: Vec<_> = plan_jobs(&w, &agent)
         .await
         .into_iter()
         .filter_map(|j| match j {
-            PlanJob::Day(d) => Some(d.files),
+            PlanJob::Day(d) => Some(d),
             _ => None,
         })
-        .flatten()
-        .chain(kept)
         .collect();
+    let today = istanbul_day(FIXED_NOW);
+    assert_eq!(days.len(), 3);
+    assert!(days.iter().all(|d| !d.reel));
+    // Four days are all it takes for a shoot to be too late.
+    let near = today + Duration::days(jt_studio::IDEA_PREP_DAYS);
+    assert!(days.iter().all(|d| d.soon == (d.day < near)));
+    assert!(days[0].soon && days[0].day >= today + Duration::days(2));
+    let offered: std::collections::BTreeSet<_> =
+        days.iter().flat_map(|d| &d.files).chain(&kept).collect();
     assert_eq!(offered.len(), 14);
-    assert!(files.iter().all(|f| offered.contains(f)));
 
     planned(
         &w,
@@ -852,9 +860,10 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     // A person is not asked to plan.
     assert_eq!(plan_jobs(&w, &w.ctx).await, []);
 
-    // Four weeks of three posts, three days at a time.
+    // Next week and four more of three posts, three days at a time. Without a photo in hand the days
+    // too near for a shoot are not asked for.
     let mut filled = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         let jobs = plan_jobs(&w, &agent).await;
         assert_eq!(jobs.len(), 3);
         let before = filled.clone();
