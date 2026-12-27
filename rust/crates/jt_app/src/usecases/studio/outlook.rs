@@ -9,6 +9,9 @@
 //! The plan is offered in small jobs (`jobs`): one empty day, with the photos that can fill it,
 //! is work an agent finishes in one go, while the whole plan as one item was passed over for
 //! smaller ones (seen live, 27 December 2026).
+//!
+//! The week under way and the next are kept filled too, from the files that are there: a business
+//! that starts today posts this week, and a post that fell through leaves no hole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,7 +29,8 @@ use crate::ports::TenantRepos;
 use crate::ports::studio::SlotQuery;
 use crate::usecases::{Deps, modules};
 
-/// The weeks kept filled ahead, from the first Monday a new idea can still be made for.
+/// The weeks kept filled ahead, from the first Monday a shoot can still be made for. The days before
+/// it are filled from what is there (`SOONEST`).
 pub const WEEKS: i64 = 4;
 /// The weeks of posts kept written without a day, to fill a day whose post fell through.
 const SPARE_WEEKS: usize = 2;
@@ -34,6 +38,8 @@ const SPARE_WEEKS: usize = 2;
 const SHOWN_LATELY: Duration = Duration::days(21);
 /// How long an idea whose day passed without its shoot is still worth a new day.
 const LATE_FOR: Duration = Duration::days(14);
+/// The nearest day still offered: two days are enough to make a post of a photo in hand.
+const SOONEST: Duration = Duration::days(2);
 /// The most empty days offered at a time, the nearest first: the next ones follow as they fill.
 const DAYS_AT_ONCE: usize = 3;
 /// The most weeks whose stories are offered at a time.
@@ -158,6 +164,8 @@ pub enum PlanJob {
 pub struct DayJob {
     #[serde(with = "jt_studio::time_compat::date")]
     pub day: Date,
+    /// It is too near for a shoot: only a file that is there can fill it.
+    pub soon: bool,
     /// Its week has no reel yet: this one is it.
     pub reel: bool,
     /// The formats its week already holds.
@@ -186,6 +194,11 @@ pub(crate) fn jobs(today: Date, o: Outlook) -> Vec<PlanJob> {
     let mut files = files.into_iter();
     for w in &o.weeks {
         for (n, day) in w.free.iter().enumerate() {
+            // No shoot comes in time for a near day: it is made of what is there, or stays empty.
+            let soon = *day < today + Duration::days(IDEA_PREP_DAYS);
+            if soon && files.len() == 0 && o.spare.is_empty() {
+                continue;
+            }
             if out.iter().filter(|j| matches!(j, PlanJob::Day(_))).count() == DAYS_AT_ONCE {
                 break;
             }
@@ -194,6 +207,7 @@ pub(crate) fn jobs(today: Date, o: Outlook) -> Vec<PlanJob> {
             let reel = w.reel_missing && n == 0;
             out.push(PlanJob::Day(DayJob {
                 day: *day,
+                soon,
                 reel,
                 week_formats: w.formats.clone(),
                 theme: month.and_then(|m| m.theme.clone()),
@@ -240,25 +254,36 @@ pub(crate) fn jobs(today: Date, o: Outlook) -> Vec<PlanJob> {
     out
 }
 
-/// `n` more days of the week from `monday`, each as far as can be from `held`, from the days
-/// before the picked ones and from the week's own ends.
-fn spread(monday: Date, held: &BTreeSet<Date>, n: usize) -> Vec<Date> {
-    let mut held = held.clone();
-    held.insert(monday - Duration::days(1));
-    held.insert(monday + Duration::days(7));
-    let mut out = Vec::new();
-    for _ in 0..n {
-        let far = |d: Date| held.iter().map(|h| (*h - d).whole_days().abs()).min();
-        let best = (0..7)
-            .map(|k| monday + Duration::days(k))
-            .filter(|d| !held.contains(d))
-            .max_by_key(|d| (far(*d), std::cmp::Reverse(*d)));
-        let Some(day) = best else { break };
-        held.insert(day);
-        out.push(day);
-    }
-    out.sort_unstable();
-    out
+/// `n` more days of the week from `monday`, none before `soonest`, spread as evenly as the days
+/// `held` and the week's own ends allow, the later ones when two choices are as even; fewer when
+/// the week has no room.
+fn spread(monday: Date, soonest: Date, held: &BTreeSet<Date>, n: usize) -> Vec<Date> {
+    let week: Vec<Date> = (0..7).map(|k| monday + Duration::days(k)).collect();
+    let free: Vec<Date> = week
+        .iter()
+        .copied()
+        .filter(|d| *d >= soonest && !held.contains(d))
+        .collect();
+    let n = n.min(free.len());
+    let mut fixed = vec![monday - Duration::days(1), monday + Duration::days(7)];
+    fixed.extend(week.iter().filter(|d| held.contains(d)));
+    // At most 2^7 choices: the shortest gap decides, then the next shortest.
+    (0..1_u32 << free.len())
+        .filter(|pick| pick.count_ones() as usize == n)
+        .map(|pick| {
+            let days: Vec<Date> = (0..free.len())
+                .filter(|k| pick & (1 << k) != 0)
+                .map(|k| free[k])
+                .collect();
+            let mut all = [&fixed[..], &days].concat();
+            all.sort_unstable();
+            let mut gaps: Vec<i64> = all.windows(2).map(|p| (p[1] - p[0]).whole_days()).collect();
+            gaps.sort_unstable();
+            (gaps, days)
+        })
+        .max()
+        .map(|(_, days)| days)
+        .unwrap_or_default()
 }
 
 /// The months from `today`'s on, by the ideas planned in them.
@@ -448,30 +473,39 @@ fn outlook_of(
             monday
         }
     };
-    for w in 0..WEEKS {
-        let monday = first + Duration::days(7 * w);
+    let soonest = today + SOONEST;
+    let begun = post_rules::monday(soonest);
+    for w in 0..(first - begun).whole_weeks() + WEEKS {
+        let monday = begun + Duration::days(7 * w);
         let next = monday + Duration::days(7);
         let week: Vec<_> = held.range(monday..next).collect();
         let told: Vec<_> = stories.range(monday..next).collect();
-        let missing = rhythm.posts.saturating_sub(week.len());
-        let stories_missing = rhythm.stories.saturating_sub(told.len());
-        let reel_missing = rhythm.reel && !week.iter().any(|(_, f)| f.contains(&PostFormat::Reel));
+        // The days that are left of a week that has begun hold their share of its posts.
+        let left = (next - soonest).whole_days().clamp(0, 7) as usize;
+        let share = |of: usize, held: usize| of.saturating_sub(held).min((of * left).div_ceil(7));
+        let missing = share(rhythm.posts, week.len());
+        let stories_missing = share(rhythm.stories, told.len());
+        // A reel is filmed: none is asked for in a week too near for it.
+        let reel_missing = rhythm.reel
+            && monday >= first
+            && !week.iter().any(|(_, f)| f.contains(&PostFormat::Reel));
         if missing == 0 && stories_missing == 0 && !reel_missing {
             continue;
         }
         let days: BTreeSet<Date> = held.keys().copied().collect();
         // A week whose days are all taken by other formats gets its reel on one more day.
-        let free = spread(monday, &days, missing.max(reel_missing.into()));
+        let free = spread(monday, soonest, &days, missing.max(reel_missing.into()));
         // A post's own day first; then days of their own.
         let mut story_free: Vec<Date> = week
             .iter()
             .map(|(d, _)| **d)
-            .filter(|d| !stories.contains(d))
+            .filter(|d| *d >= soonest && !stories.contains(d))
             .take(stories_missing)
             .collect();
         let told_days: BTreeSet<Date> = stories.iter().chain(&story_free).copied().collect();
         story_free.extend(spread(
             monday,
+            soonest,
             &told_days,
             stories_missing - story_free.len(),
         ));
@@ -616,8 +650,14 @@ mod tests {
         assert_eq!(first_week(&posts, full), None);
 
         // The days to fill keep away from the ones taken, over the week's ends too.
-        let days =
-            |held: &[Date], n| spread(date!(2027 - 01 - 04), &held.iter().copied().collect(), n);
+        let days = |held: &[Date], n| {
+            spread(
+                date!(2027 - 01 - 04),
+                TODAY,
+                &held.iter().copied().collect(),
+                n,
+            )
+        };
         assert_eq!(
             days(&[], 3),
             [
@@ -630,6 +670,20 @@ mod tests {
             days(&[date!(2027 - 01 - 05), date!(2027 - 01 - 09)], 1),
             [date!(2027 - 01 - 07)]
         );
+
+        // The week two days away is filled from Tuesday on, without a reel nobody can film in time.
+        let near = |today: Date| {
+            let posts = [(date!(2026 - 12 - 30), PostFormat::FeedPost)];
+            outlook_of(today, &[], &posts, full).weeks.remove(0)
+        };
+        let w = near(date!(2026 - 12 - 27));
+        assert_eq!((w.monday, w.reel_missing), (date!(2026 - 12 - 28), false));
+        assert_eq!(w.free, [date!(2027 - 01 - 01), date!(2027 - 01 - 03)]);
+        assert_eq!(w.story_free, [date!(2026 - 12 - 30), date!(2027 - 01 - 02)]);
+        // On Thursday the two days that are left take one post, not the whole week's.
+        let w = near(date!(2026 - 12 - 31));
+        assert_eq!((w.missing, w.free.len(), w.story_free.len()), (1, 1, 1));
+        assert!(w.free[0] >= date!(2027 - 01 - 02));
 
         // Where no account takes stories or reels, neither is missed.
         let feed = Rhythm {
