@@ -182,6 +182,9 @@ const LEARNED: Section = rows(
 /// The review at the end of a new business's first thirty days (`usecases::setup`).
 pub const FIRST_MONTH: &str = "first_month";
 
+/// The report on the competitors watched.
+const RIVALS: &str = "rivals";
+
 /// The week's advertising summary.
 pub const ADS_WEEK: &str = "ads_week";
 
@@ -559,7 +562,7 @@ pub const KINDS: &[Kind] = &[
         ],
     },
     Kind {
-        key: "rivals",
+        key: RIVALS,
         tr: "Rakip raporu",
         every: Every::Days { days: 30, look: 30 },
         report: false,
@@ -1025,6 +1028,15 @@ pub(crate) async fn due(
         };
         if [modules::SOCIAL, modules::IDEAS].contains(&k.module)
             && first.is_none_or(|f| f > known_by)
+        {
+            continue;
+        }
+        // No competitor on the board: finding one is the board's own work.
+        if k.key == RIVALS
+            && r.board()
+                .list(Some(BoardKind::Rival), false)
+                .await?
+                .is_empty()
         {
             continue;
         }

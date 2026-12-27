@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Rakip raporu, rakip eklenince geliyor",
+    "body": "Fikir ve kampanya sayfasında izlenen rakip yokken rakip raporu artık istenmiyor. İlk rakip eklendiğinde sıraya girer."
+  },
+  "en": {
+    "title": "The competitor report waits for a competitor",
+    "body": "With no competitor watched on the ideas page, the competitor report is no longer asked for. It joins the list once the first one is added."
+  }
+}

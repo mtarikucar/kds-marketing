@@ -11,6 +11,7 @@ use jt_app::error::{AppError, ErrorCode};
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::connectors::{AccountMailbox, MailMessage, SendReceipt};
 use jt_app::ports::posts::{AccountDay, AccountNumbers};
+use jt_app::usecases::board;
 use jt_app::usecases::jobs::Job;
 use jt_app::usecases::results::reviews::{self, ReviewWriteInput};
 use jt_app::usecases::results::share::{self, ReportLinkInput};
@@ -242,6 +243,29 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
     assert_eq!(offered(&w, &me).await[0].1, 3);
     let later = agent(&w, NOVEMBER + Duration::hours(3));
     assert_eq!(offered(&w, &later).await[0].1, 2);
+
+    // The competitors' report waits for a competitor to look at.
+    let due = |w: &World| {
+        let (d, me) = (w.d.clone(), me.clone());
+        async move {
+            reviews::reviews(&d, &me)
+                .await
+                .unwrap()
+                .due
+                .iter()
+                .any(|d| d.review == "rivals")
+        }
+    };
+    assert!(!due(&w).await);
+    board::put(
+        &w.d,
+        &owner(&w, NOVEMBER),
+        input(json!({ "kind": "rival", "title": "Minik Heykel",
+            "data": { "accounts": ["https://example.com/a"], "why": "Aynı ürünü satıyor" } })),
+    )
+    .await
+    .unwrap();
+    assert!(due(&w).await);
 
     // The checks take turns by the hour, and only those the key can look at are offered.
     let mut blind = me.clone();
