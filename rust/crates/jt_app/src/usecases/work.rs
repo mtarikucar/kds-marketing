@@ -2472,7 +2472,8 @@ const PLAN_DAY_HINT: &str = "Nothing goes out on `day` yet: write its idea with 
     with a phone, where from and how long, of something that happens at the business anyway. When \
     `spare` names ideas, give one of them the day with jeeta_ideas_plan instead. ";
 const PLAN_SOON_HINT: &str = "Nothing goes out on `day` yet, and it is only days away: no shoot \
-    comes in time. When `spare` names ideas, give one of them the day with jeeta_ideas_plan. Else \
+    comes in time. When `spare` names ideas, give one of them the day with jeeta_ideas_plan; \
+    one that has a later day comes forward, unless it is about that later date. Else \
     look at each of `files` with jeeta_studio_material_preview (good photos nothing shows yet), \
     take one whose subject and season fit the day and write its idea with jeeta_ideas_propose: \
     format feed_post, material_ids that photo, no shoot. One you would not post (a finished \
