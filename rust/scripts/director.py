@@ -34,7 +34,7 @@ OWNER = """İşin sahibi sana yazdı ya da bir önerine karar verdi:
 {what}
 
 Sahibinin sorusuna gerçek kayıtlara bakarak cevap ver. Bir şeyin yapılmasını ya da değişmesini istiyorsa hazırla ve onayına
-sun. Önerini nedenini yazarak geri çevirdiyse ve kusur düzeltilebilirse düzeltip yeniden sun. Kabul ettiği fikrin ilk adımını
+sun. Bir değişiklik uygulandıysa haritayı güncelle. Önerini nedenini yazarak geri çevirdiyse ve kusur düzeltilebilirse düzeltip yeniden sun. Kabul ettiği fikrin ilk adımını
 hazırla. Bekleyen önerinin metni artık doğru değilse düzelterek yeniden sun. Tarih ve saatler işletmenin saat dilimindedir. Son
 yazın sayfasında ona cevap olarak görünür: Türkçe, önce sonuç, en çok on kısa satır; ayrıntı isterse sorar. Başlık, tablo, kod,
 araç adı ve kimlik numarası geçmesin.
@@ -43,9 +43,9 @@ WORK = """İşletmede az önce şunlar oldu (tür, kaç kez, en son ne zaman, ne
 
 {what}
 
-Gerekenleri kayıtlardan oku ve ne anlama geldiğini düşün: sahibinin şimdi bilmesi gereken bir şey var mı, bir iş takılıyor mu,
-aynı el işi tekrar mı ediyor, büyümeye bir kapı açılıyor mu? Kalıcı öğrendiğini yaz. Değer katacaksa en çok bir öneri hazırla;
-aynı konu zaten bekliyorsa yenisini açma. Son yazın sahibinin sayfasında mesaj olarak görünür: yalnız gerçekten bilmesi gereken
+Gerekenleri kayıtlardan oku ve bunun işin baştan sona yürümesi için ne anlama geldiğini düşün. Haritandan farklı bir şey
+gördüysen haritayı düzelt, kalıcı öğrendiğini yaz. Değer katacaksa en çok bir öneri hazırla; aynı konu zaten bekliyorsa yenisini
+açma. Son yazın sahibinin sayfasında mesaj olarak görünür: yalnız gerçekten bilmesi gereken
 yeni bir şey varsa, en çok üç kısa cümle yaz; yoksa yalnızca yok yaz. Rutin işleri ve daha önce söylediğini bir daha yazma."""
 LEARN = """Bu işin gerçekte nasıl yürüdüğünü {why}. Rehberindeki gibi kendin çıkar, haritasını yaz ve kalıcı öğrendiklerini kaydet.
 Bu seferde öneri hazırlama. Son yazın sahibinin sayfasında mesaj olarak görünür: haritayı tekrar etme (yanında duruyor); işin en

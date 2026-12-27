@@ -152,10 +152,10 @@ function BusinessMap({ page }: { page: DirectorPageOut }) {
       </div>
       {!shown ? <p className="flex items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">{page.open && page.busy === 'looking' ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{copy.mapping}</> : copy.mapNone}</p> : (
         <div className="overflow-hidden rounded-lg border border-border bg-surface">
-          <ol className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">{map.map((s, i) => {
+          <ol className="-me-px grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">{map.map((s, i) => {
             const { icon: Icon, tone, bar } = COVER[s.state];
             const on = s.key === shown.key;
-            return <li key={s.key} className="flex bg-surface">
+            return <li key={s.key} className="flex border-b border-e border-border">
               <button type="button" aria-pressed={on} onClick={() => setAt(s.key)} className={cn('relative flex w-full flex-col gap-1.5 px-3 pb-3 pt-4 text-start hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', on && 'bg-surface-muted')}>
                 <span className={cn('absolute inset-x-0 top-0', on ? 'h-1.5' : 'h-1', bar)} aria-hidden="true" />
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className={cn('h-4 w-4 shrink-0', tone)} aria-hidden="true" />{i + 1}{prepared(s.key) && <Lightbulb className="ms-auto h-4 w-4 text-primary" aria-label={copy.closing} />}</span>
@@ -164,7 +164,7 @@ function BusinessMap({ page }: { page: DirectorPageOut }) {
               </button>
             </li>;
           })}</ol>
-          <div className="flex flex-col gap-3 border-t border-border p-4" aria-live="polite">
+          <div className="flex flex-col gap-3 p-4" aria-live="polite">
             <p className="text-sm leading-6"><span className="font-semibold">{shown.title}:</span> {shown.how}</p>
             {shown.gap && <dl><dt className="text-xs font-medium text-muted-foreground">{copy.gap}</dt><dd className="mt-0.5 max-w-3xl whitespace-pre-line text-sm leading-6">{shown.gap}</dd></dl>}
             {ready && <a href={`#oneri-${ready.id}`} className="inline-flex items-center gap-2 self-start text-sm font-medium text-primary underline-offset-4 hover:underline"><Lightbulb className="h-4 w-4" aria-hidden="true" />{ready.title}</a>}
