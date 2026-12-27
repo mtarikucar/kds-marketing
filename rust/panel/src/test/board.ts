@@ -17,6 +17,13 @@ export const board: BoardOut = {
     record('s1', 'series', 'Fotoğraftan figüre', { what: 'Müşterinin fotoğrafından boyamaya kadar bir siparişin yolu', rhythm: 'İki haftada bir salı', format: 'reel', opening: 'Gelen fotoğraf' }, {
       progress: { ideas: 2, missing: [], posts: 1, published: 1, measured: {}, orders: 0, sold: {} },
     }),
+    record('c3', 'campaign', 'Yılbaşı çekilişi', { type: 'contest', message: 'Bir figür kazan', goal: '300 katılım', measure: 'Katılım', from: '2027-01-02', to: '2027-01-09', prize: 'Kişiye özel figür', rules: ['Hesabı takip et', '18 yaşından küçükler katılamaz'], permit: 'needed', draw_on: '2027-01-10' }, {
+      progress: { ideas: 0, missing: ['before', 'during', 'after'], posts: 0, published: 0, measured: {}, orders: 0, sold: {} }, step: { step: 'permit', by: 'person', until: '2027-01-02' },
+    }),
+    record('o1', 'partner', 'Ada Okur', { type: 'creator', account: 'https://example.com/ada', why: 'Takipçileri kitap hediyesi arıyor', followers: 12000, views: 5400, likes: 410, real: 'real', real_why: 'Yorumlar konuyla ilgili', offer: 'Merhaba Ada, kitaplık videonu izledik.', gives: 'Bir figür' }, { step: { step: 'send_offer', by: 'person' } }),
+    record('o2', 'team_post', 'Kedi figürü', { link: 'https://www.instagram.com/p/abc', text: 'Atölyede bu hafta bunu yaptık.' }),
+    record('n1', 'channel', 'YouTube', { channel: 'youtube', use: 'yes', why: 'Reels buraya da konur', per_month: 4, advice: 'close', advice_why: 'Üç ayda 40 izlenme' }, { step: { step: 'close_channel', by: 'person' } }),
+    record('h1', 'hand_post', 'Kedi figürü Shorts', { channel: 'youtube', day: '2026-12-26', text: 'Bir kedi, üç saat, on saniye', how: 'Shorts olarak yükle' }, { step: { step: 'hand_post', by: 'person', until: '2026-12-26' } }),
     record('r1', 'rival', 'Mini Heykel', { accounts: ['https://www.instagram.com/miniheykel'], why: 'Aynı ürünü aynı fiyata satıyor', good_at: 'Boyama videoları', weak_at: 'Teslim süresini söylemiyor' }, { state: 'waiting' }),
     record('t1', 'trend', 'Eller önce, yüz sonra', { what: 'Önce işi yapan eller, son saniyede yapan kişi', where: 'https://www.instagram.com/reel/abc' }),
     record('t2', 'trend', 'Yılın özeti', { what: 'On iki kare, on iki ay', where: 'https://www.instagram.com/reel/def', decision: 'do', because: 'Elimizde on iki sipariş fotoğrafı var' }),

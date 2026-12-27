@@ -295,13 +295,18 @@ async fn a_campaign_goes_from_a_goal_to_a_running_ad_a_read_a_stop_and_an_end() 
         .mock
         .request("POST", &format!("{ACCOUNT}/adcreatives"))
         .json();
+    // The site learns which campaign sent the visitor.
+    let link = format!(
+        "https://ornek.example/kayit?utm_source=facebook&utm_medium=paid&utm_campaign={}",
+        &id.to_string().replace('-', "")[24..]
+    );
     assert_eq!(
         creative["object_story_spec"],
         json!({"page_id":"1234567890","link_data":{
-            "link":"https://ornek.example/kayit",
+            "link":link,
             "message":"The weekend workshop is open for booking.",
             "name":"Book your place","image_hash":"abc123",
-            "call_to_action":{"type":"LEARN_MORE","value":{"link":"https://ornek.example/kayit"}}}})
+            "call_to_action":{"type":"LEARN_MORE","value":{"link":link}}}})
     );
     assert_eq!(
         creative["degrees_of_freedom_spec"]["creative_features_spec"]["product_extensions"]["enroll_status"],
@@ -340,9 +345,18 @@ async fn a_campaign_goes_from_a_goal_to_a_running_ad_a_read_a_stop_and_an_end() 
         (totals.spent_minor, totals.results, totals.impressions),
         (1_234, Some(31), Some(1_000))
     );
-    let insights = f.mock.request("GET", "/fb/v27.0/1001/insights");
-    assert_eq!(insights.param("level"), Some("ad"));
-    assert_eq!(insights.param("time_increment"), Some("1"));
+    // One read of each ad's days, and one of how many people the whole campaign reached: a person
+    // who saw it on two days counts once, so that one is not cut by day.
+    let insights = f.mock.requests("GET", "/fb/v27.0/1001/insights");
+    let asked: Vec<_> = insights
+        .iter()
+        .map(|r| (r.param("level"), r.param("time_increment")))
+        .collect();
+    assert_eq!(
+        asked,
+        [(Some("ad"), Some("1")), (Some("campaign"), None)],
+        "{insights:?}"
+    );
     let budget_item = &budget::list_items(&f.deps, &f.owner).await.unwrap()[0];
     assert_eq!(budget_item.spent_in_period, 1_234);
 

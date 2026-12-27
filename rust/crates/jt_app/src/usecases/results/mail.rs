@@ -17,6 +17,7 @@ use super::{reviews, share};
 use crate::error::AppError;
 use crate::ports::results::{NoticeRow, ReviewRow};
 use crate::usecases::Deps;
+use crate::usecases::ads::report::AdSums;
 use crate::usecases::inbox::notices::recipients;
 use crate::usecases::studio::{posts as post_rules, weekly_report::mail_all};
 
@@ -159,6 +160,26 @@ fn money(minor: i64, currency: Option<&str>) -> String {
 }
 
 /// The period's numbers beside those before it, one line each; only what was counted.
+/// The week's advertising as the email's lines.
+fn ad_sums(now: &AdSums, before: &AdSums, currency: &str) -> String {
+    let mut t = String::new();
+    let mut line = |name: &str, of: fn(&AdSums, &str) -> Option<String>| {
+        if let Some(is) = of(now, currency) {
+            let was = of(before, currency).unwrap_or_else(|| "yok".to_owned());
+            let _ = writeln!(t, "{name}: {is} (önceki dönem: {was})");
+        }
+    };
+    line("Harcama", |s, c| Some(money(s.spent_minor, Some(c))));
+    line("Vergiyle", |s, c| s.paid_minor.map(|n| money(n, Some(c))));
+    line("Gösterim", |s, _| s.impressions.map(count));
+    line("Tıklama", |s, _| s.clicks.map(count));
+    line("Sonuç", |s, _| s.results.map(count));
+    line("Sonuç başına", |s, c| {
+        s.cost_per_result_minor.map(|n| money(n, Some(c)))
+    });
+    t
+}
+
 fn sums(now: &Sums, before: &Sums) -> String {
     let mut t = String::new();
     let mut line = |name: &str, is: Option<String>, was: Option<String>| {
@@ -244,7 +265,16 @@ fn report_words(
     if let Some(summary) = row.words["summary"].as_str() {
         let _ = writeln!(t, "{summary}");
     }
-    if let Ok(facts) = serde_json::from_value::<Facts>(row.facts.clone()) {
+    if row.kind == reviews::ADS_WEEK {
+        let of =
+            |k: &str| serde_json::from_value::<AdSums>(row.facts[k].clone()).unwrap_or_default();
+        let currency = row.facts["currency"].as_str().unwrap_or("TRY");
+        let _ = write!(
+            t,
+            "\nSAYILAR\n{}",
+            ad_sums(&of("now"), &of("before"), currency)
+        );
+    } else if let Ok(facts) = serde_json::from_value::<Facts>(row.facts.clone()) {
         let _ = write!(t, "\nSAYILAR\n{}", sums(&facts.now, &facts.before));
     }
     let heading = |key: &str| {
@@ -410,6 +440,19 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
         "keep_past" => format!(
             "Saklama süresi dolan {} kişi var. Silmek için Kurulum ekranını açın.",
             number("people")
+        ),
+        "ad_stopped_by_rule" => format!(
+            "“{}” reklamı kendi durdurma kuralıyla durdu: {} harcadı, sonuç çok pahalıya geldi. Devam edip etmeyeceğine siz karar verirsiniz.",
+            text("campaign"),
+            money(v["spent_minor"].as_i64().unwrap_or_default(), v["currency"].as_str())
+        ),
+        "ad_rejected" => format!(
+            "“{}” reklamının bir görselini ya da metnini reklam platformu reddetti. Ajan yenisini hazırlıyor.",
+            text("campaign")
+        ),
+        "ad_page_broken" => format!(
+            "“{}” reklamının götürdüğü sayfa açılmıyor. Düzelene kadar reklamı durdurun.",
+            text("campaign")
         ),
         "expense_waiting" => format!(
             "{} harcama onayınızı bekliyor. Onaylamadan yapılmaz.",

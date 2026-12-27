@@ -3505,7 +3505,7 @@ async fn a_meta_campaign_runs_a_video_a_carousel_and_a_published_reel() {
     assert_eq!(cards[1].video.as_deref(), Some("v-2"));
     assert_eq!(
         cards[1].url.as_ref().unwrap().as_str(),
-        "https://ornek.example/iki"
+        "https://ornek.example/iki?utm_source=facebook&utm_medium=paid&utm_campaign=00000002"
     );
     assert_eq!(
         creatives[2].format,
@@ -4227,4 +4227,54 @@ async fn an_added_ad_the_provider_refuses_fails_alone_and_the_campaign_runs_on()
     assert!(built.failed.is_none());
     assert!(built.ads[1].failed.is_some());
     assert_ne!(Ads::state(&healed), CampaignState::Held);
+}
+
+#[tokio::test]
+async fn a_plans_own_rule_stops_it_and_the_book_says_what_it_really_cost() {
+    let t = ads_world().await;
+    let a = agent(&t.w);
+    let c = t.open("rule", 50_000).await.unwrap();
+    t.limits();
+    t.build(1);
+    let mut plan = t.plan(vec![t.ad("Bir")]);
+    plan["stop_rule"] = json!({"max_cost_per_result_minor": 2_000, "after_spend_minor": 5_000});
+    let c = t.submit(&a, &c, "rule-plan", plan).await.unwrap();
+    assert!(c.built.is_some());
+    let active = [("ad-0", ProviderAdStatus::Active, None)];
+
+    // Dear, but too little spent to say so.
+    t.provider(&active, vec![day("ad-0", 0, 4_000, Some(1))]);
+    watch_all(&t.w.d, t.w.f.ws, FIXED_NOW + Duration::hours(2))
+        .await
+        .unwrap();
+    assert_eq!(Ads::state(&t.get(c.id).await), CampaignState::Live);
+
+    // 60 a result where the plan allows 20.
+    t.w.ads.push_set_status(Ok(()));
+    t.provider(&active, vec![day("ad-0", 0, 6_000, Some(1))]);
+    watch_all(&t.w.d, t.w.f.ws, FIXED_NOW + Duration::hours(4))
+        .await
+        .unwrap();
+    let stopped = t.get(c.id).await;
+    assert_eq!(Ads::state(&stopped), CampaignState::Paused);
+    assert_eq!(stopped.stop.as_ref().unwrap().by, StopBy::Rule);
+    assert_eq!(
+        t.statuses().last().unwrap(),
+        &("cmp-1".to_owned(), AdStatus::Paused)
+    );
+
+    // Once the tax is known, the month shows what the business really pays.
+    let book = ads::book::tax_set(&t.w.d, &t.w.ctx, input(json!({"tax_percent": 20})))
+        .await
+        .unwrap();
+    assert_eq!(book.months[0].spent_minor, 6_000);
+    let month = serde_json::to_value(&book.months[0]).unwrap();
+    assert!(
+        month
+            .as_object()
+            .unwrap()
+            .values()
+            .any(|v| v == &json!(7_200)),
+        "{month}"
+    );
 }

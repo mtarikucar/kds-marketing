@@ -1,7 +1,8 @@
 //! What the ideas are planned from (`ideas.board*`, migration `0092_board`): the competitors
 //! watched, the trends seen and what was decided on them, the campaigns, the series, the hashtag
 //! sets, the words people search for, posts worth learning from, the proofs, the writing rules
-//! and each account's profile.
+//! and each account's profile; the creators and brands worked with, and the posts the people of
+//! the business share.
 //!
 //! **One shape for all.** A record has a [`Kind`]: its fields, what makes it one of its kind and
 //! whether a person answers for it. The form an agent reads, the checks and the panel's page
@@ -21,7 +22,7 @@ use std::collections::BTreeMap;
 
 use jt_capability::{CapabilityId, StoredStatus};
 use jt_ledger::Actor;
-use jt_studio::{Idea, IdeaStatus, PostFormat, fold, istanbul_day};
+use jt_studio::{Idea, IdeaStatus, PostFormat, SlotState, fold, istanbul_day};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use time::{Date, Duration, OffsetDateTime};
@@ -32,6 +33,7 @@ use super::{Deps, invalid, ledger_entry, modules};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::board::{BoardKind, BoardRecord, BoardState};
+use crate::ports::studio::SlotQuery;
 use crate::ports::{CapabilityFilter, TenantRepos};
 
 /// What a field holds.
@@ -90,6 +92,10 @@ pub struct Kind {
     pub kind: BoardKind,
     asks: Asks,
     one_by: OneBy,
+    /// The fields that go on after a person agreed: an agent writes them without another yes.
+    after: &'static [&'static str],
+    /// The fields an agent may add to an agreed record once: the record then waits for a new yes.
+    adds: &'static [&'static str],
     pub fields: &'static [Field],
 }
 
@@ -125,12 +131,54 @@ pub const PARTS: &[(&str, usize, usize)] = &[
     ("highlights", 600, 12),
 ];
 
+/// The places a business can post in. Jeeta publishes in the first ones, once their account is
+/// connected ([`PUBLISHED_IN`]); in the others a person posts what an agent prepared.
+const CHANNELS: &[&str] = &[
+    "instagram",
+    "facebook",
+    "tiktok",
+    "x",
+    "linkedin",
+    "youtube",
+    "pinterest",
+    "threads",
+    "google_business",
+    "whatsapp_channel",
+    "whatsapp_status",
+    "telegram_channel",
+    "instagram_channel",
+    "facebook_groups",
+    "shop",
+];
+/// The kinds of account each published channel goes out through.
+const PUBLISHED_IN: &[(&str, &[&str])] = &[
+    ("instagram", &["instagram"]),
+    ("facebook", &["facebook_page"]),
+    ("tiktok", &["tiktok"]),
+    ("x", &["x"]),
+    ("linkedin", &["linkedin_page", "linkedin_member"]),
+];
+/// A channel is kept or closed by a look at its numbers once in so many days.
+const CHANNEL_LOOK_DAYS: i64 = 90;
+/// How far ahead a channel's posts should be there.
+const CHANNEL_AHEAD_DAYS: i64 = 14;
+
+/// What an agreement with a creator or a brand settles, a line each.
+const TERMS: usize = 14;
+const TERMS_ASK: &str = "the 14 things settled, one per line as subject: what was agreed: who, \
+    what is made and how many, platform, days, what each gives, brief and messages, draft and \
+    changes, approval before it goes out, advertising label, who may use the content where and \
+    how long, other brands meanwhile, numbers shared afterwards, personal data, what happens when \
+    one of them stops";
+
 /// The kinds, in the order they are listed in.
 pub const KINDS: &[Kind] = &[
     Kind {
         kind: BoardKind::Rival,
         asks: Asks::Always,
         one_by: OneBy::Title,
+        after: &[],
+        adds: &[],
         fields: &[
             must(
                 "accounts",
@@ -146,6 +194,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Trend,
         asks: Asks::Never,
         one_by: OneBy::Title,
+        after: &[],
+        adds: &[],
         fields: &[
             must("what", LONG, "what people do, as seen: shape, sound, words"),
             must("where", Shape::Link, "a post that shows it"),
@@ -162,11 +212,15 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Campaign,
         asks: Asks::Offer,
         one_by: OneBy::TitleAnd("from"),
+        after: &["result", "announced"],
+        adds: &[],
         fields: &[
             must(
                 "type",
-                Shape::Choice(&["campaign", "launch", "sale_day"]),
-                "launch: a new product, told before, on and after its day",
+                Shape::Choice(&["campaign", "launch", "sale_day", "contest", "event", "live"]),
+                "launch: a new product; contest: a prize draw; event: a fair, a workshop, an \
+                 opening; live: a live stream. All of these but campaign and sale_day are told before, \
+                 on and after their days",
             ),
             must("goal", SHORT, "what it is for, with a number"),
             must("message", SHORT, "the one thing every post of it says"),
@@ -189,6 +243,50 @@ pub const KINDS: &[Kind] = &[
                 Shape::Text(40),
                 "the code a customer gives; orders opened with it are counted",
             ),
+            may(
+                "prize",
+                SHORT,
+                "contest: what is won, never money or gold; a person agrees to it",
+            ),
+            may(
+                "rules",
+                Shape::Lines(12, 300),
+                "contest: who may join and how, until when, how many win, how the winner is drawn, \
+                 one per line; one says that nobody under 18 may join",
+            ),
+            may(
+                "permit",
+                Shape::Choice(&["needed", "given", "not_needed"]),
+                "contest: the permit of the lottery authority (in Türkiye Milli Piyango İdaresi). \
+                 No post tells of a contest whose permit is still needed",
+            ),
+            may(
+                "permit_why",
+                SHORT,
+                "contest: the permit's number, or the rule that says none is needed",
+            ),
+            may(
+                "draw_on",
+                Shape::Day,
+                "contest: the day the winner is drawn",
+            ),
+            may(
+                "announced",
+                SHORT,
+                "contest: where and when the winners were told, within 7 days of the draw; never \
+                 their full names without their permission",
+            ),
+            may(
+                "place",
+                SHORT,
+                "event: where it is and where the business stands",
+            ),
+            may(
+                "tasks",
+                Shape::Lines(20, 200),
+                "event, live: what is done before, on the day (what is filmed, who asks whom for \
+                 permission) and after, one per line, each with its day",
+            ),
             may("result", LONG, "what it brought, once it is over"),
         ],
     },
@@ -196,6 +294,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Series,
         asks: Asks::Never,
         one_by: OneBy::Title,
+        after: &[],
+        adds: &[],
         fields: &[
             must("what", LONG, "what each part shows and how it is told"),
             must(
@@ -208,9 +308,241 @@ pub const KINDS: &[Kind] = &[
         ],
     },
     Kind {
+        kind: BoardKind::Partner,
+        asks: Asks::Always,
+        one_by: OneBy::Field("account"),
+        after: &[
+            "stage",
+            "post_on",
+            "brief",
+            "sent_on",
+            "draft",
+            "feedback",
+            "post",
+            "label",
+            "code",
+            "reach",
+            "messages",
+            "result",
+            "reuse",
+            "followers",
+            "views",
+            "likes",
+            "real",
+            "real_why",
+            "why",
+        ],
+        adds: &["offer", "gives", "terms"],
+        fields: &[
+            must(
+                "type",
+                Shape::Choice(&["creator", "brand"]),
+                "a content creator, or another business to do something together with",
+            ),
+            must("account", Shape::Link, "its account or site"),
+            must("why", SHORT, "why its audience is this business's audience"),
+            may("followers", Shape::Number(0, 2_000_000_000), "followers"),
+            may(
+                "views",
+                Shape::Number(0, 2_000_000_000),
+                "the middle one of the views of its last ten posts",
+            ),
+            may(
+                "likes",
+                Shape::Number(0, 2_000_000_000),
+                "likes and comments of a post, the middle one of its last ten",
+            ),
+            may(
+                "real",
+                Shape::Choice(&["real", "doubt", "fake"]),
+                "whether its followers look real; needed for a creator",
+            ),
+            may(
+                "real_why",
+                SHORT,
+                "what that was read from: likes and comments against followers, what the comments \
+                 say, sudden growth",
+            ),
+            may(
+                "offer",
+                LONG,
+                "the first message, written for this one: what of theirs was seen, what is \
+                 proposed. A person sends it, never an agent",
+            ),
+            may(
+                "gives",
+                SHORT,
+                "what the business gives: its product or service; money only when a card says the \
+                 business pays",
+            ),
+            may(
+                "stage",
+                Shape::Choice(&["candidate", "offered", "agreed"]),
+                "offered: the message went out; agreed: they said yes",
+            ),
+            may("terms", Shape::Lines(14, 300), TERMS_ASK),
+            may(
+                "signed_on",
+                Shape::Day,
+                "the day both agreed to the terms; a person writes it",
+            ),
+            may("post_on", Shape::Day, "the day its post goes out"),
+            may(
+                "brief",
+                LONG,
+                "what the post is about: two or three messages, what must be seen, what is not \
+                 said; 14 days before",
+            ),
+            may("sent_on", Shape::Day, "the day the product went to them"),
+            may("draft", Shape::Link, "their draft, 7 days before"),
+            may(
+                "feedback",
+                LONG,
+                "what to change in the draft, or that it is good; 3 days before",
+            ),
+            may(
+                "post",
+                Shape::Link,
+                "the post, a joint one where the platform has it",
+            ),
+            may(
+                "label",
+                Shape::Choice(&["shown", "missing"]),
+                "whether the post says in plain sight that it is advertising or a collaboration; \
+                 a product given for free needs it too",
+            ),
+            may(
+                "code",
+                Shape::Text(40),
+                "the code their followers give; orders opened with it are counted",
+            ),
+            may(
+                "reach",
+                Shape::Number(0, 2_000_000_000),
+                "how many it reached",
+            ),
+            may(
+                "messages",
+                Shape::Number(0, 1_000_000),
+                "how many wrote because of it",
+            ),
+            may(
+                "result",
+                LONG,
+                "what it brought and whether to work together again",
+            ),
+            may(
+                "reuse",
+                SHORT,
+                "where its content was used again within 30 to 90 days, or why it was not",
+            ),
+        ],
+    },
+    Kind {
+        kind: BoardKind::TeamPost,
+        asks: Asks::Never,
+        one_by: OneBy::Field("link"),
+        after: &[],
+        adds: &[],
+        fields: &[
+            must("link", Shape::Link, "the post that went out"),
+            must(
+                "text",
+                LONG,
+                "what a person of the business may write above it, in their own voice; it says \
+                 that they work there",
+            ),
+            may("until", Shape::Day, "the last day it is worth sharing"),
+        ],
+    },
+    Kind {
+        kind: BoardKind::Channel,
+        asks: Asks::Always,
+        one_by: OneBy::Field("channel"),
+        after: &["looked_on", "numbers", "advice", "advice_why", "link"],
+        adds: &[],
+        fields: &[
+            must(
+                "channel",
+                Shape::Choice(CHANNELS),
+                "shop: the products of the shop shown on Instagram and Facebook",
+            ),
+            must(
+                "use",
+                Shape::Choice(&["yes", "no"]),
+                "whether the business posts there; a no is worth writing too, so nobody asks again",
+            ),
+            must(
+                "why",
+                SHORT,
+                "which of its customers are there and what for, or why it is not worth it",
+            ),
+            may(
+                "per_month",
+                Shape::Number(0, 120),
+                "how many posts a month. As an agency plans: tiktok 10, x 12, linkedin 8 (two of \
+                 them documents), youtube 4 (the reels without a watermark), pinterest 12, threads \
+                 12, google_business 4, facebook_groups 8, whatsapp_channel 8, instagram_channel 4 \
+                 (from 1,000 followers on); instagram and facebook follow the calendar's own rhythm",
+            ),
+            may("link", Shape::Link, "its address"),
+            may(
+                "looked_on",
+                Shape::Day,
+                "the last look at whether it is worth it",
+            ),
+            may(
+                "numbers",
+                SHORT,
+                "what that look saw: posts, reach, followers, messages and orders since the last",
+            ),
+            may(
+                "advice",
+                Shape::Choice(&["keep", "close"]),
+                "what the look says; a person closes a channel",
+            ),
+            may("advice_why", SHORT, "why"),
+        ],
+    },
+    Kind {
+        kind: BoardKind::HandPost,
+        asks: Asks::Never,
+        one_by: OneBy::Nothing,
+        after: &[],
+        adds: &[],
+        fields: &[
+            must(
+                "channel",
+                Shape::Choice(CHANNELS),
+                "where a person posts it",
+            ),
+            must("day", Shape::Day, "the day it is posted"),
+            must(
+                "text",
+                Shape::Text(5_000),
+                "the whole text, ready to paste, written for this channel. A thread on X: its \
+                 posts one after another, an empty line between them, each at most 280 characters",
+            ),
+            may("material_ids", Shape::Ids(10), "its files in the library"),
+            may(
+                "how",
+                SHORT,
+                "what to choose there: the group, the board, the title, the button, a document",
+            ),
+            may(
+                "done_on",
+                Shape::Day,
+                "the day it went out; a person says it",
+            ),
+            may("link", Shape::Link, "where it stands"),
+        ],
+    },
+    Kind {
         kind: BoardKind::TagSet,
         asks: Asks::Never,
         one_by: OneBy::Title,
+        after: &[],
+        adds: &[],
         fields: &[
             must(
                 "tags",
@@ -224,6 +556,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::SearchWord,
         asks: Asks::Never,
         one_by: OneBy::Title,
+        after: &[],
+        adds: &[],
         fields: &[
             must(
                 "seen",
@@ -237,6 +571,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Example,
         asks: Asks::Never,
         one_by: OneBy::Field("link"),
+        after: &[],
+        adds: &[],
         fields: &[
             must("link", Shape::Link, "the post"),
             must("why", SHORT, "why it works"),
@@ -247,6 +583,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Proof,
         asks: Asks::Never,
         one_by: OneBy::Nothing,
+        after: &[],
+        adds: &[],
         fields: &[
             must(
                 "type",
@@ -273,6 +611,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Writing,
         asks: Asks::Always,
         one_by: OneBy::Workspace,
+        after: &[],
+        adds: &[],
         fields: &[
             may(
                 "use",
@@ -322,6 +662,8 @@ pub const KINDS: &[Kind] = &[
         kind: BoardKind::Profile,
         asks: Asks::Never,
         one_by: OneBy::Field("capability_id"),
+        after: &[],
+        adds: &[],
         fields: &[
             must("capability_id", Shape::Id, "the account"),
             must(
@@ -361,6 +703,12 @@ const CAMPAIGN_GAP: i64 = 150;
 const CAMPAIGN_IDEAS_DAYS: i64 = 21;
 /// How much of a text a reader sees before it is opened.
 const FIRST_LINES: usize = 125;
+/// The creators looked for in 30 days, and the most that may wait for an answer.
+const CREATORS: usize = 10;
+/// A brand to work with is looked for once in so many days.
+const BRAND_DAYS: i64 = 90;
+/// The winners are told within so many days of the draw.
+const TELL_WINNERS_DAYS: i64 = 7;
 
 fn conflict(reason: &str, message: &str, mut details: Value) -> AppError {
     details["reason"] = json!(reason);
@@ -554,6 +902,25 @@ fn merged(
                     &format!("from its first day to {CAMPAIGN_DAYS} days later"),
                 ));
             }
+            if out["type"] == json!("contest") {
+                contest_ok(&out, to)?;
+            }
+        }
+        BoardKind::Partner => partner_ok(&out)?,
+        BoardKind::Channel
+            if out["use"] == json!("yes") && !out.contains_key("per_month") && by_hand(&out) =>
+        {
+            return Err(invalid("data.per_month", "how many posts a month"));
+        }
+        BoardKind::HandPost if out["channel"] == json!("x") => {
+            let long = |p: &str| p.trim().chars().count() > 280;
+            let text = out["text"].as_str().unwrap_or_default();
+            if text.split("\n\n").any(long) {
+                return Err(invalid(
+                    "data.text",
+                    "each post of a thread at most 280 characters, an empty line between them",
+                ));
+            }
         }
         BoardKind::Writing if out.is_empty() => {
             return Err(invalid("data", "at least one rule"));
@@ -579,9 +946,71 @@ fn merged(
     Ok(out)
 }
 
+/// Whether a person posts in the channel, as Jeeta has no way to.
+fn by_hand(data: &Map<String, Value>) -> bool {
+    let of = data["channel"].as_str().unwrap_or_default();
+    !PUBLISHED_IN.iter().any(|(c, _)| *c == of)
+}
+
+/// A prize draw says what is won, by which rules, when it is drawn and what the permit is.
+fn contest_ok(data: &Map<String, Value>, to: Date) -> Result<(), AppError> {
+    if let Some(f) = ["prize", "rules", "permit", "draw_on"]
+        .into_iter()
+        .find(|f| !data.contains_key(*f))
+    {
+        return Err(invalid(&format!("data.{f}"), "a contest needs it"));
+    }
+    if data["permit"] != json!("needed") && !data.contains_key("permit_why") {
+        return Err(invalid(
+            "data.permit_why",
+            "the permit's number, or why none is needed",
+        ));
+    }
+    if day("data.draw_on", &data["draw_on"])? < to {
+        return Err(invalid("data.draw_on", "on its last day or later"));
+    }
+    if !lines_of(&data["rules"]).any(|l| l.contains("18")) {
+        return Err(invalid(
+            "data.rules",
+            "one of them says that nobody under 18 may join",
+        ));
+    }
+    Ok(())
+}
+
+fn partner_ok(data: &Map<String, Value>) -> Result<(), AppError> {
+    let has = |f: &str| data.contains_key(f);
+    if data["type"] == json!("creator") && !(has("real") && has("real_why")) {
+        return Err(invalid(
+            "data.real",
+            "look at its last posts: whether its followers are real, and what says so",
+        ));
+    }
+    if let Some(terms) = data.get("terms") {
+        let full = |l: &str| {
+            l.split_once(':')
+                .is_some_and(|(a, b)| !a.trim().is_empty() && !b.trim().is_empty())
+        };
+        if lines_of(terms).count() != TERMS || !lines_of(terms).all(full) {
+            return Err(invalid(
+                "data.terms",
+                &format!("{TERMS} lines, each subject: what was agreed"),
+            ));
+        }
+        if !has("post_on") {
+            return Err(invalid("data.post_on", "the agreement names the day"));
+        }
+    }
+    Ok(())
+}
+
+fn lines_of(v: &Value) -> impl Iterator<Item = &str> {
+    v.as_array().into_iter().flatten().filter_map(Value::as_str)
+}
+
 /// Whether the record promises something or costs money.
 fn offers(data: &Map<String, Value>) -> bool {
-    ["budget", "discount", "code"]
+    ["budget", "discount", "code", "prize"]
         .iter()
         .any(|k| data.contains_key(*k))
 }
@@ -635,9 +1064,140 @@ pub struct BoardItem {
     /// A profile's parts still to change or to look at.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub due: Vec<PartDue>,
+    /// What comes next in a collaboration, a contest, a channel or a post by hand, when it is time for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
     /// What does not hold in it: `name_without_search_word`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<&'static str>,
+}
+
+/// What comes next in a record that goes on for weeks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Step {
+    /// A collaboration: `offer`, `send_offer`, `answer`, `terms`, `sign`, `brief`, `send_product`,
+    /// `ask_draft`, `feedback`, `post`, `label`, `fix_label`, `result`, `reuse`. A contest:
+    /// `permit`, `draw`, `announce`. A channel: `close_channel`. A post by hand: `hand_post`.
+    pub step: &'static str,
+    /// `agent` or `person`: what reaches somebody outside is a person's.
+    pub by: &'static str,
+    /// The last day for it.
+    #[serde(
+        with = "jt_studio::time_compat::date_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub until: Option<Date>,
+}
+
+/// What comes next in `rec` on `today`; nothing while it waits for a yes or before its time.
+fn step(rec: &BoardRecord, today: Date) -> Option<Step> {
+    if rec.state != BoardState::Active {
+        return None;
+    }
+    match rec.kind {
+        BoardKind::Partner => partner_step(rec, today),
+        BoardKind::Campaign if rec.text("type") == Some("contest") => contest_step(rec, today),
+        BoardKind::Channel
+            if rec.text("use") == Some("yes") && rec.text("advice") == Some("close") =>
+        {
+            Some(Step {
+                step: "close_channel",
+                by: "person",
+                until: None,
+            })
+        }
+        BoardKind::HandPost if rec.text("done_on").is_none() => {
+            let due = day_of(rec, "day").filter(|d| *d <= today)?;
+            Some(Step {
+                step: "hand_post",
+                by: "person",
+                until: Some(due),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn day_of(rec: &BoardRecord, field: &str) -> Option<Date> {
+    rec.data.get(field).and_then(|v| day(field, v).ok())
+}
+
+fn contest_step(rec: &BoardRecord, today: Date) -> Option<Step> {
+    let person = |step, until| {
+        Some(Step {
+            step,
+            by: "person",
+            until,
+        })
+    };
+    if rec.text("permit") == Some("needed") {
+        return person("permit", day_of(rec, "from"));
+    }
+    let draw = day_of(rec, "draw_on")?;
+    if today < draw || rec.text("announced").is_some() {
+        return None;
+    }
+    if today == draw {
+        return person("draw", Some(draw));
+    }
+    person("announce", Some(draw + Duration::days(TELL_WINNERS_DAYS)))
+}
+
+fn partner_step(rec: &BoardRecord, today: Date) -> Option<Step> {
+    let has = |f: &str| rec.data.contains_key(f);
+    let to = |step, by, until| Some(Step { step, by, until });
+    match rec.text("stage").unwrap_or("candidate") {
+        "candidate" if !has("offer") => return to("offer", "agent", None),
+        "candidate" => return to("send_offer", "person", None),
+        "offered" => return to("answer", "person", None),
+        _ => {}
+    }
+    if !has("terms") {
+        return to("terms", "agent", None);
+    }
+    if !has("signed_on") {
+        return to("sign", "person", None);
+    }
+    let out = day_of(rec, "post_on")?;
+    // How many days before its post a step ends; it is shown a week earlier.
+    let before = |days: i64| Some(out - Duration::days(days));
+    let near = |days: i64| out - today <= Duration::days(days + 7);
+    if has("post") {
+        return match rec.text("label") {
+            None => to("label", "agent", Some(out + Duration::days(1))),
+            Some("missing") => to("fix_label", "person", Some(out + Duration::days(1))),
+            _ if today - out < Duration::days(7) => None,
+            _ if !has("result") => to("result", "agent", Some(out + Duration::days(14))),
+            _ if !has("reuse") && today - out >= Duration::days(30) => {
+                to("reuse", "agent", Some(out + Duration::days(90)))
+            }
+            _ => None,
+        };
+    }
+    if today >= out {
+        return to("post", "person", Some(out));
+    }
+    if !has("brief") {
+        return if near(14) {
+            to("brief", "agent", before(14))
+        } else {
+            None
+        };
+    }
+    if has("gives") && !has("sent_on") {
+        return to("send_product", "person", before(14));
+    }
+    if !has("draft") {
+        return if near(7) {
+            to("ask_draft", "person", before(7))
+        } else {
+            None
+        };
+    }
+    if !has("feedback") {
+        return to("feedback", "agent", before(3));
+    }
+    None
 }
 
 /// A field as the form shows it.
@@ -768,7 +1328,10 @@ fn phases_missing(rec: &BoardRecord, ideas: &[&Idea]) -> Vec<&'static str> {
     };
     let days: Vec<Date> = ideas.iter().filter_map(|i| i.day).collect();
     let mut out = Vec::new();
-    let launch = rec.text("type") == Some("launch");
+    let launch = matches!(
+        rec.text("type"),
+        Some("launch" | "contest" | "event" | "live")
+    );
     if launch && !days.iter().any(|d| *d < from) {
         out.push("before");
     }
@@ -813,7 +1376,9 @@ pub async fn board(d: &Deps, ctx: &Ctx, i: BoardInput) -> Result<BoardOut, AppEr
     };
     let mut records = Vec::with_capacity(rows.len());
     for rec in rows {
-        let progress = if matches!(rec.kind, BoardKind::Campaign | BoardKind::Series) {
+        let counted = matches!(rec.kind, BoardKind::Campaign | BoardKind::Series)
+            || rec.kind == BoardKind::Partner && rec.text("code").is_some();
+        let progress = if counted {
             let mine: Vec<Idea> = ideas.iter().filter(|x| belongs(x, &rec)).cloned().collect();
             let mut p = Progress {
                 ideas: mine.len(),
@@ -845,6 +1410,7 @@ pub async fn board(d: &Deps, ctx: &Ctx, i: BoardInput) -> Result<BoardOut, AppEr
             (Vec::new(), Vec::new())
         };
         records.push(BoardItem {
+            step: step(&rec, istanbul_day(ctx.now)),
             record: rec,
             progress,
             due,
@@ -954,14 +1520,18 @@ pub async fn put(d: &Deps, ctx: &Ctx, i: PutInput) -> Result<BoardRecord, AppErr
     let none = Map::new();
     let before = old.as_ref().map_or(&none, |o| &o.data);
     let data = merged(k, before, &i.data)?;
-    // What a campaign brought is not part of the offer a person agreed to.
-    let outcome = old.is_some()
-        && of == BoardKind::Campaign
+    // What goes on after the yes is not part of what a person agreed to.
+    let outcome =
+        old.is_some() && i.title.is_none() && i.data.keys().all(|f| k.after.contains(&f.as_str()));
+    // What was not there when they agreed is added, and waits for a new yes.
+    let addition = old.is_some()
         && i.title.is_none()
-        && i.data.keys().all(|f| f == "result");
+        && i.data.keys().all(|f| {
+            k.after.contains(&f.as_str()) || k.adds.contains(&f.as_str()) && !before.contains_key(f)
+        });
     let asks = match k.asks {
         Asks::Never => false,
-        Asks::Always => true,
+        Asks::Always => !outcome,
         Asks::Offer => !outcome && (offers(&data) || offers(before)),
     };
     if let Some(o) = &old {
@@ -972,7 +1542,7 @@ pub async fn put(d: &Deps, ctx: &Ctx, i: PutInput) -> Result<BoardRecord, AppErr
                 json!({ "why": o.reason }),
             ));
         }
-        if asks && !person && by_person(o) {
+        if asks && !addition && !person && by_person(o) {
             return Err(conflict(
                 "person_wrote",
                 "a person wrote this or agreed to it: leave it as it is",
@@ -1005,7 +1575,7 @@ pub async fn put(d: &Deps, ctx: &Ctx, i: PutInput) -> Result<BoardRecord, AppErr
         data,
         reason: None,
         written_by: match &old {
-            Some(o) if outcome => o.written_by.clone(),
+            Some(o) if outcome && !person => o.written_by.clone(),
             _ => ctx.actor.clone(),
         },
         created_at: old.as_ref().map_or(ctx.now, |o| o.created_at),
@@ -1152,6 +1722,26 @@ pub struct TrendDue {
     pub until: OffsetDateTime,
 }
 
+/// What is an agent's to do next in a collaboration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StepDue {
+    pub record_id: Uuid,
+    pub title: String,
+    #[serde(flatten)]
+    pub step: Step,
+}
+
+/// A channel whose next two weeks hold less than was decided.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChannelDue {
+    pub record_id: Uuid,
+    pub channel: String,
+    pub missing: usize,
+    /// Write its posts as `hand_post` records: Jeeta does not publish there, or no account of it
+    /// is connected.
+    pub by_hand: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CampaignDue {
     pub record_id: Uuid,
@@ -1181,6 +1771,27 @@ pub struct Needs {
     /// How many more competitors.
     #[serde(skip_serializing_if = "is_zero")]
     pub rivals: usize,
+    /// The collaborations an agent goes on with.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepDue>,
+    /// How many more creators to look at this month.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub creators: usize,
+    /// No brand to work with was found in three months.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub brand: bool,
+    /// A campaign is on and the people of the business have nothing of it to share.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub team_post: bool,
+    /// Nobody said yet where the business posts and where not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub channels: bool,
+    /// The channels with too few posts ahead.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub channel_posts: Vec<ChannelDue>,
+    /// The channels in use nobody looked at for three months.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub channel_looks: Vec<Uuid>,
     /// There are no writing rules.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub writing: bool,
@@ -1267,6 +1878,49 @@ pub(crate) async fn needs(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Resul
     if of(BoardKind::Rival).count() < RIVALS_SEEN {
         out.rivals = RIVALS.saturating_sub(open(BoardKind::Rival).count());
     }
+    for p in open(BoardKind::Partner) {
+        if let Some(step) = step(p, today).filter(|s| s.by == "agent") {
+            out.steps.push(StepDue {
+                record_id: p.id,
+                title: p.title.clone(),
+                step,
+            });
+        }
+    }
+    let partners = |of_type: &'static str, days: i64| {
+        of(BoardKind::Partner)
+            .filter(move |p| {
+                p.text("type") == Some(of_type) && now - p.created_at < Duration::days(days)
+            })
+            .count()
+    };
+    let unanswered = open(BoardKind::Partner)
+        .filter(|p| p.state == BoardState::Waiting)
+        .count();
+    out.creators = CREATORS
+        .saturating_sub(partners("creator", 30))
+        .min(CREATORS.saturating_sub(unanswered));
+    out.brand = partners("brand", BRAND_DAYS) == 0;
+    // What is on now, told since it began.
+    let on = open(BoardKind::Campaign)
+        .filter(|c| c.state == BoardState::Active && at(c, "to").is_some_and(|d| d >= today))
+        .filter_map(|c| at(c, "from").filter(|d| *d <= today))
+        .min();
+    out.team_post =
+        on.is_some_and(|from| !of(BoardKind::TeamPost).any(|p| istanbul_day(p.created_at) >= from));
+    out.channels = of(BoardKind::Channel).next().is_none();
+    let used: Vec<&BoardRecord> = open(BoardKind::Channel)
+        .filter(|c| c.state == BoardState::Active && c.text("use") == Some("yes"))
+        .collect();
+    out.channel_looks = used
+        .iter()
+        .filter(|c| {
+            let seen = at(c, "looked_on").unwrap_or_else(|| istanbul_day(c.created_at));
+            today - seen >= Duration::days(CHANNEL_LOOK_DAYS)
+        })
+        .map(|c| c.id)
+        .collect();
+    out.channel_posts = channel_posts(r, &used, &rows, now).await?;
     out.writing = of(BoardKind::Writing).next().is_none();
     out.profiles = accounts
         .into_iter()
@@ -1275,6 +1929,83 @@ pub(crate) async fn needs(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Resul
             !of(BoardKind::Profile).any(|p| p.key.as_deref() == Some(&key))
         })
         .collect();
+    Ok(out)
+}
+
+/// Which of the channels `used` hold too few posts for the next two weeks. Instagram and Facebook
+/// are left to the calendar's rhythm (`studio::outlook`).
+async fn channel_posts(
+    r: &mut dyn TenantRepos,
+    used: &[&BoardRecord],
+    rows: &[BoardRecord],
+    now: OffsetDateTime,
+) -> Result<Vec<ChannelDue>, AppError> {
+    let used: Vec<(&BoardRecord, i64)> = used
+        .iter()
+        .filter(|c| !matches!(c.text("channel"), Some("instagram" | "facebook")))
+        .filter_map(|c| Some((*c, c.data.get("per_month")?.as_i64()?)))
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    if used.is_empty() {
+        return Ok(Vec::new());
+    }
+    let today = istanbul_day(now);
+    let until = now + Duration::days(CHANNEL_AHEAD_DAYS);
+    let accounts: BTreeMap<CapabilityId, String> = r
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+        .into_iter()
+        .filter(|c| c.status == StoredStatus::Verified)
+        .map(|c| (c.id, c.kind_key.as_str().to_owned()))
+        .collect();
+    let planned: Vec<CapabilityId> = r
+        .studio()
+        .list_slots(SlotQuery {
+            from: now,
+            until,
+            hypothesis_id: None,
+            lane: None,
+        })
+        .await?
+        .into_iter()
+        .filter(|s| s.state != SlotState::Retired)
+        .map(|s| s.capability_id)
+        .collect();
+    let mut out = Vec::new();
+    for (c, per_month) in used {
+        let channel = c.text("channel").unwrap_or_default();
+        let kinds = PUBLISHED_IN
+            .iter()
+            .find(|(of, _)| *of == channel)
+            .map_or(&[][..], |(_, kinds)| *kinds);
+        let of_it = |id: &CapabilityId| {
+            accounts
+                .get(id)
+                .is_some_and(|k| kinds.contains(&k.as_str()))
+        };
+        let by_hand = !accounts.keys().any(of_it);
+        let ahead = planned.iter().filter(|id| of_it(id)).count()
+            + rows
+                .iter()
+                .filter(|p| {
+                    p.kind == BoardKind::HandPost
+                        && p.is_open()
+                        && p.text("channel") == Some(channel)
+                        && day_of(p, "day").is_some_and(|d| d >= today && d <= istanbul_day(until))
+                })
+                .count();
+        // Two weeks of a month, a part of a post counted as one.
+        let wanted = usize::try_from((per_month * CHANNEL_AHEAD_DAYS + 29) / 30).unwrap_or(0);
+        if ahead < wanted {
+            out.push(ChannelDue {
+                record_id: c.id,
+                channel: channel.to_owned(),
+                missing: wanted - ahead,
+                by_hand,
+            });
+        }
+    }
     Ok(out)
 }
 
@@ -1362,7 +2093,11 @@ pub(crate) async fn offers_in_force(
             .get("to")
             .and_then(|v| day("to", v).ok())
             .is_none_or(|to| to < today);
-        if c.state != BoardState::Active || over || !offers(&c.data) {
+        if c.state != BoardState::Active
+            || over
+            || !offers(&c.data)
+            || c.text("permit") == Some("needed")
+        {
             continue;
         }
         out.push_str(&format!(
@@ -1372,6 +2107,9 @@ pub(crate) async fn offers_in_force(
         ));
         if let Some(n) = c.data.get("discount").and_then(Value::as_i64) {
             out.push_str(&format!("%{n} indirim\n"));
+        }
+        if let Some(prize) = c.text("prize") {
+            out.push_str(&format!("çekiliş ödülü {prize}\n"));
         }
         if let Some(code) = c.text("code") {
             out.push_str(&format!("indirim kodu {code}\n"));

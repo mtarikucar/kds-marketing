@@ -16,8 +16,8 @@ use jt_app::ports::connectors::{
     Publisher, Scheduled, SendReceipt, StoryMetrics, SubjectFacts,
 };
 use jt_app::ports::connectors::{
-    AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceFill, AudienceSpec, HashedContact,
-    PlacementControls, SavedAudience,
+    AdBreakdown, AdBreakdownRow, AdReach, AppliedPlacements, AudienceFill, AudienceSpec,
+    HashedContact, PlacementControls, SavedAudience, SiteSignal,
 };
 use jt_app::ports::connectors::{OwnPostsPage, OwnPostsQuery, PostImage, SourceVideo};
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
@@ -632,6 +632,26 @@ impl AdCampaignWriter for MetaConnector {
         until: Date,
     ) -> Result<Option<Vec<AdBreakdownRow>>, ConnectorError> {
         crate::ad_reach::breakdown(self, cred, public, campaign_id, objective, by, since, until)
+            .await
+            .map(Some)
+    }
+    async fn reach(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        campaign_id: &str,
+        since: Date,
+        until: Date,
+    ) -> Result<Option<AdReach>, ConnectorError> {
+        crate::ad_reach::reach(self, cred, public, campaign_id, since, until).await
+    }
+    async fn site_signals(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        since: OffsetDateTime,
+    ) -> Result<Option<Vec<SiteSignal>>, ConnectorError> {
+        crate::ad_reach::site_signals(self, cred, public, since)
             .await
             .map(Some)
     }

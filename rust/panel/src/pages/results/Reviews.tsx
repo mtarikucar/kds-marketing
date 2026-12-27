@@ -18,7 +18,7 @@ const TR = {
   title: 'Raporlar ve denetimler', all: 'Hepsini göster', soon: 'yazılıyor', back: 'Geçmiş sonuçlar', notices: 'Bilmen gerekenler', empty: 'İlk rapor ay bitince burada olur.',
   answered: 'Yanıtladın', wrote: 'yazıldı', answer: 'Yanıtın', answerHint: 'Soruların yanıtı, itirazın, eklemek istediğin', send: 'Yanıtı gönder', again: 'Yanıtı değiştir', content: 'Bu dönemki işten ne kadar memnunsun?',
   share: 'Paylaş', open: 'Bağlantı oluştur', close: 'Bağlantıyı kapat', renew: 'Bağlantıyı yenile', link: 'Rapor bağlantısı', shareBody: 'Bağlantıyı alan herkes raporu hesapsız açar ve PDF olarak kaydeder.',
-  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar', knowledge: 'Bilgi bankası', budget: 'Bütçe', setup: 'Kurulum',
+  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar', knowledge: 'Bilgi bankası', budget: 'Bütçe', setup: 'Kurulum', ads: 'Reklam yönetimi',
   notice: {
     account_reconnect: (d) => `${d.s('account')} hesabına yeniden giriş yapman gerekiyor`,
     account_unread: (d) => `${d.s('account')} hesabının sayıları ${d.day('since')} gününden beri gelmiyor`,
@@ -36,13 +36,16 @@ const TR = {
     access_review: () => 'Kimin nereye erişebildiğine bakma zamanı geldi',
     data_request_due: (d) => `${d.n('requests')} kişisel veri isteği yanıt bekliyor, son gün ${d.day('due')}`,
     keep_past: (d) => `${d.n('people')} kişi, saklama süresini geçti`,
+    ad_stopped_by_rule: (d) => `“${d.s('campaign')}” reklamı durdurma kuralıyla durdu`,
+    ad_rejected: (d) => `“${d.s('campaign')}” reklamını platform reddetti`,
+    ad_page_broken: (d) => `“${d.s('campaign')}” reklamının götürdüğü sayfa açılmıyor`,
   } as Record<string, (d: Read) => string>,
 };
 const EN: typeof TR = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
   answered: 'You answered', wrote: 'written', answer: 'Your answer', answerHint: 'Answers to the questions, objections, anything to add', send: 'Send the answer', again: 'Change the answer', content: 'How content are you with the work of this period?',
   share: 'Share', open: 'Create a link', close: 'Close the link', renew: 'Renew the link', link: 'Report link', shareBody: 'Anyone with the link opens the report without an account and can save it as a PDF.',
-  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget', setup: 'Setup',
+  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget', setup: 'Setup', ads: 'Advertising',
   notice: {
     account_reconnect: (d) => `${d.s('account')} needs you to sign in again`,
     account_unread: (d) => `No numbers from ${d.s('account')} since ${d.day('since')}`,
@@ -60,6 +63,9 @@ const EN: typeof TR = {
     access_review: () => 'It is time to look over who can reach what',
     data_request_due: (d) => `${d.n('requests')} personal data requests wait for an answer, the first by ${d.day('due')}`,
     keep_past: (d) => `${d.n('people')} people are past the time you keep them`,
+    ad_stopped_by_rule: (d) => `The ad “${d.s('campaign')}” was stopped by its stop rule`,
+    ad_rejected: (d) => `The platform rejected the ad “${d.s('campaign')}”`,
+    ad_page_broken: (d) => `The page behind the ad “${d.s('campaign')}” does not open`,
   },
 };
 interface Read { s: (k: string) => string; n: (k: string) => string; day: (k: string) => string }
@@ -72,11 +78,12 @@ export function useReviews() {
 }
 
 /** Where a notice is put right. */
-const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge' | 'budget' | 'setup' }> = {
+const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge' | 'budget' | 'setup' | 'ads' }> = {
   account_reconnect: { to: '/connect', label: 'connect' }, reach_missing: { to: '/connect', label: 'connect' }, account_unread: { to: '/connect', label: 'connect' },
   agent_absent: { to: '/agents', label: 'agents' }, work_old: { to: '/agents', label: 'agents' },
   cards_due: { to: '/knowledge', label: 'knowledge' }, expense_waiting: { to: '/budget', label: 'budget' },
   setup_late: { to: '/setup', label: 'setup' }, one_manager: { to: '/setup?tab=access', label: 'setup' }, access_review: { to: '/setup?tab=access', label: 'setup' },
+  ad_stopped_by_rule: { to: '/ads', label: 'ads' }, ad_rejected: { to: '/ads', label: 'ads' }, ad_page_broken: { to: '/ads', label: 'ads' },
   data_request_due: { to: '/setup?tab=data', label: 'setup' }, keep_past: { to: '/setup?tab=data', label: 'setup' },
 };
 

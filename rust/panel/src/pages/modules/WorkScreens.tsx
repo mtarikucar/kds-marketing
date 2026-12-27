@@ -260,12 +260,13 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ideas = useIdeas();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
   const board = useBoard();
   const names = new Map((board.data?.records ?? []).map((r) => [r.id, r.title]));
   const waits = boardWaits(board.data?.records ?? []);
+  const total = Object.values(waits).reduce((a, b) => a + b, 0);
   const [params, setParams] = useSearchParams();
   const tab = BOARD_TABS.find((id) => id === params.get('tab')) ?? 'ideas';
   const w = boardWords(i18n.language);
@@ -294,7 +295,7 @@ export function IdeasScreen() {
   const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
   const counts = ideas.data?.counts ?? {};
   return (
-    <Frame id="ideas" fallback={copy.ideas} main={canWork && tab === 'ideas' && (
+    <Frame id="ideas" fallback={copy.ideas} summary={total > 0 && <span className="font-medium text-warning">{t('place.waits', { what: t('place.units.job', { count: total, shown: total }) })}</span>} main={canWork && tab === 'ideas' && (
       <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
     )}>
       <Tabs value={tab} onValueChange={(next) => setParams(next === 'ideas' ? {} : { tab: next })}>

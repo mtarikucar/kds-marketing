@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { CampaignQueue } from './CampaignQueue';
 import { CampaignPage } from './CampaignPage';
+import { AdBook } from './AdBook';
 import { FormLeads } from './FormLeads';
 import { Button } from '@/components/ui';
 import { ModuleStatusLine } from '@/components/ModuleStatusLine';
@@ -41,7 +42,7 @@ export function AdsPage() {
         <button type="button" className={TAB(!legacy)} aria-pressed={!legacy} onClick={() => setParams({})}>{t('adCampaigns.queue')}</button>
         <button type="button" className={TAB(legacy)} aria-pressed={legacy} onClick={() => setParams({ tab: 'external' })}>{t('adCampaigns.legacy')}</button>
       </nav>
-      {!legacy ? <><CampaignQueue creating={creating} setCreating={setCreating} /><FormLeads /></> : <>
+      {!legacy ? <><CampaignQueue creating={creating} setCreating={setCreating} /><FormLeads /><AdBook manage={manage} /></> : <>
       <StudioReadStatus query={overview} />
       {data && <>
         {data.lane_support.paid.visible ? <>

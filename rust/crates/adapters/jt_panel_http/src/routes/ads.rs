@@ -10,7 +10,8 @@ use axum::{Json, extract::State};
 use jt_app::{
     ports::ads::AdCampaign,
     usecases::ads::{
-        self, CampaignDetail, CampaignList, ClaimOut, ListQuery, OpenInput, PreviewOut,
+        self, BookOut, CampaignDetail, CampaignList, ClaimOut, InvoiceInput, ListQuery, OpenInput,
+        PreviewOut, TaxInput,
     },
 };
 use serde_json::{Value, json};
@@ -20,6 +21,26 @@ fn with_id(body: Value, id: Uuid) -> Result<Value, ApiError> {
     super::studio::path_body(body, &[("campaign_id", json!(id))])
 }
 
+pub async fn book_get(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<BookOut>, ApiError> {
+    Ok(Json(ads::book_get(&s.deps, &ctx).await?))
+}
+pub async fn invoice_save(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<InvoiceInput>,
+) -> Result<Json<BookOut>, ApiError> {
+    Ok(Json(ads::invoice_save(&s.deps, &ctx, body).await?))
+}
+pub async fn tax_set(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<TaxInput>,
+) -> Result<Json<BookOut>, ApiError> {
+    Ok(Json(ads::tax_set(&s.deps, &ctx, body).await?))
+}
 pub async fn campaigns_list(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

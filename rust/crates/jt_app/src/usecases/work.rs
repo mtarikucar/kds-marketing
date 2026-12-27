@@ -294,6 +294,9 @@ pub enum WorkKind {
     AdsCampaignReview {
         campaign_id: uuid::Uuid,
     },
+    /// A post did much better than the account's others and no campaign promotes it: the agent
+    /// proposes one, which spends nothing until a person approves it.
+    AdsBoost(super::ads::report::GoodPost),
     /// An agent proposed an ad campaign: a person approves or declines it.
     AdsCampaignProposal {
         campaign_id: uuid::Uuid,
@@ -565,6 +568,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::ReviewDue(_)
         | WorkKind::SocialFinalCheck(_)
         | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsBoost(_)
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
         | WorkKind::AdsCampaignHeld { .. } => work_module(kind).and_then(|m| one(m, None)),
@@ -621,6 +625,7 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         WorkKind::CampaignBlocked { .. }
         | WorkKind::CampaignApproval { .. }
         | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsBoost(_)
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
         | WorkKind::AdsCampaignHeld { .. }
@@ -656,6 +661,7 @@ impl WorkKind {
             WorkKind::SocialFinalCheck(_) => "social.post_check",
             WorkKind::AdsCampaignPlan { .. } => "ads.campaign_claim",
             WorkKind::AdsCampaignReview { .. } => "ads.campaign_move",
+            WorkKind::AdsBoost(_) => "ads.campaign_propose",
             WorkKind::AdsCampaignProposal { .. } => "ads.campaign_approve",
             WorkKind::AdsCampaignHeld { .. } => "ads.campaign_end",
             WorkKind::StudioMaterialProduction { .. } => "studio.material_production_claim",
@@ -1280,6 +1286,22 @@ async fn pending_as_seen(
                 _ => {}
             }
         }
+    }
+    if ads_agent
+        && frame.is_some()
+        && let Some(post) = super::ads::report::good_post(repos.as_mut(), ctx.now).await?
+        && repos
+            .budget()
+            .list_items()
+            .await?
+            .iter()
+            .any(|i| i.general && i.retired_at.is_none())
+    {
+        campaigns.push(WorkItem {
+            kind: WorkKind::AdsBoost(post),
+            priority: 5,
+            hint: ADS_BOOST_HINT.into(),
+        });
     }
     let mut offered = std::collections::BTreeMap::new();
     let installed = super::seats::installed_ids(repos.as_mut()).await?;
@@ -2264,6 +2286,9 @@ const ADS_PLAN_HINT: &str = "An ad campaign waits for its plan. Read it with \
     one to six ads, and deliver them with jeeta_ads_plan_submit (campaign_id, claim_token, \
     request_key, plan). You only decide: Jeeta checks the plan, holds the campaign's whole \
     budget against every limit and builds the campaign at the ad platform itself, paused first. \
+    Name a stop_rule (what a result may cost and still pay) and a stage; keep the business's \
+    customers out with a customer list no older than 90 days, and unwanted places out of the \
+    account before the start (jeeta_ads_placement_controls_set); test one difference at a time. \
     A refusal names each field to fix; the third in a row hands the campaign to a person. If \
     rejected is set, the platform turned an ad down: read why in the campaign and replace that \
     ad with jeeta_ads_campaign_move (kind fix_ad).";
@@ -2271,9 +2296,20 @@ const ADS_PLAN_HINT: &str = "An ad campaign waits for its plan. Read it with \
 /// What the agent needs for its daily look at a running campaign.
 const ADS_REVIEW_HINT: &str = "A running ad campaign has had no look today. Read it with \
     jeeta_ads_campaign_get: each ad's state, the daily numbers per ad (spend, impressions, \
-    clicks, results; a number the platform does not give is null) and the earlier moves. Then \
+    clicks, results; a number the platform does not give is null), the earlier moves and signs, \
+    which name what is wrong with it now: an old or tired ad gets a new one in its place (add_ad \
+    from the library, then pause_ad), and what only a person can change goes to the owner. Then \
     make one move with jeeta_ads_campaign_move, with its reason: pause_ad, resume_ad, add_ad, \
     fix_ad, or none when nothing should change. The budget and the end date are a person's.";
+
+/// What the agent needs to put money behind a post that did well.
+const ADS_BOOST_HINT: &str = "A post of the business did much better than its others (against_own: \
+    percent of the account's middle post) and no campaign promotes it. Read it \
+    (jeeta_social_own_post) and ask whether more of the right people seeing it would bring orders. \
+    If so, propose one small campaign (jeeta_ads_campaign_propose) with boosts set to post_id: say \
+    in reason what the post did, who should see it and why this budget. It spends nothing until a \
+    person approves it. If the post's day has passed, or it shows something no longer sold, leave \
+    it: it is offered for two weeks and then no more.";
 
 /// The most reviews offered at a time: the rest come once these are written.
 const MAX_REVIEWS_DUE: usize = 2;
@@ -2301,10 +2337,23 @@ const BOARD_HINT: &str = "This is yours to do even when your own instructions li
     launch is told before, during and after its days. `results`: the campaign is over: read its \
     progress and write result, what it brought against its goal. `campaign`: none began lately or \
     is coming: plan one for a real occasion (a season, a day the audience waits for, a new \
-    product), with one goal, one message, its days and its measure; a discount, a code or a \
+    product, an event it goes to, a prize draw), with one goal, one message, its days and its measure; a discount, a code or a \
     budget waits for the owner's yes, so plan one that works without, unless a card allows it. \
     `series`: how many more recurring formats: choose ones the business can film every time, and \
-    give their ideas series_id. `rivals`: how many more competitors: real ones customers also \
+    give their ideas series_id. `creators`: how many more content creators to look at this month: \
+    real accounts whose audience is this business's, with followers, views and likes of the last \
+    posts, whether the followers look real, and an offer written for that one; `brand`: one \
+    business to do something together with. They wait for the owner. `steps`: what comes next in \
+    a collaboration (kind partner) until its day; write the field of that name. Never write to a \
+    creator or a brand yourself: a person sends the offer, the agreement and the product. \
+    `team_post`: a campaign is on: write what the people of the business may share of it, above \
+    the post that went out. `channels`: say for each place customers could look for the business \
+    in whether it posts there, why and how often (kind channel): few and kept well beats many. \
+    `channel_posts`: posts missing in the next two weeks. by_hand: write each whole as a \
+    hand_post, a person puts it out; otherwise plan a version for that account as for any post, \
+    with a text of its own and never a copy of another channel's. `channel_looks`: read what each \
+    of these brought in three months (jeeta_results_compare) and write numbers, looked_on, advice \
+    and advice_why; a channel that brings nothing is closed. `rivals`: how many more competitors: real ones customers also \
     look at, some of the same size; the owner sees the list and turns down what does not fit. \
     `writing`: write the rules a text keeps (words said and never said, sen or siz, emoji, the \
     usual call, five to ten patterns of a first line, a second language when customers use one) \
@@ -2524,6 +2573,7 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
         } => "social",
         WorkKind::StudioBudgetMove { .. }
         | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsBoost(_)
         | WorkKind::AdsCampaignReview { .. }
         | WorkKind::AdsCampaignProposal { .. }
         | WorkKind::AdsCampaignHeld { .. }

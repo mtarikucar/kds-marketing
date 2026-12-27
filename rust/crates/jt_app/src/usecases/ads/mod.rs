@@ -16,12 +16,15 @@
 //! **Platforms (design 2026-11-11).** A campaign runs on the platform of its ad account. What
 //! differs between platforms is what a plan carries ([`platform`]) and what the adapter sends;
 //! opening, planning, building, watching, stopping and the money are the same everywhere.
+pub mod book;
 pub mod build;
 pub mod conversions;
 mod customer_list;
 pub mod plan;
 pub mod platform;
 pub mod reach;
+pub mod report;
+pub mod signs;
 pub mod test;
 pub mod watch;
 
@@ -42,6 +45,7 @@ use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
+pub use book::{BookOut, InvoiceInput, TaxInput, book_get, invoice_save, signals_check, tax_set};
 pub use plan::{PlanInput, plan_submit};
 pub use reach::{
     audience_create, audiences_list, breakdown, placement_check, placement_controls_get,
@@ -355,8 +359,12 @@ pub async fn campaigns_list(d: &Deps, ctx: &Ctx, q: ListQuery) -> Result<Campaig
             }
         }
     }
+    let book = r.ads().book(false).await?;
     Ok(CampaignList {
-        campaigns: rows.into_iter().map(|c| c.present(ctx.now)).collect(),
+        campaigns: rows
+            .into_iter()
+            .map(|c| signed(c, &book, ctx.now))
+            .collect(),
         next_before,
     })
 }
@@ -379,6 +387,14 @@ pub struct CampaignDetail {
     pub platforms: Vec<&'static platform::PlatformRules>,
 }
 
+/// `c` as an answer carries it, with what about it asks for a look.
+fn signed(c: AdCampaign, book: &AdsBook, now: OffsetDateTime) -> AdCampaign {
+    let found = signs::signs(&c, book, now);
+    let mut c = c.present(now);
+    c.signs = found;
+    c
+}
+
 pub(crate) async fn detail(
     r: &mut dyn TenantRepos,
     c: AdCampaign,
@@ -396,8 +412,9 @@ pub(crate) async fn detail(
             }
         }
     }
+    let book = r.ads().book(false).await?;
     Ok(CampaignDetail {
-        campaign: c.present(now),
+        campaign: signed(c, &book, now),
         days,
         materials,
         platforms: platform::all_rules(),
@@ -497,11 +514,14 @@ async fn new_campaign(
         ended: None,
         results: Vec::new(),
         test: None,
+        boosts: None,
+        rule_from: None,
         recorded_spend_minor: 0,
         created_at: ctx.now,
         updated_at: ctx.now,
         state: None,
         totals: None,
+        signs: Vec::new(),
     })
 }
 
@@ -585,6 +605,9 @@ pub struct ProposeInput {
     pub end_at: Option<String>,
     /// Why the agent thinks this campaign is worth its budget.
     pub reason: String,
+    /// The business's own published post it would promote, by its platform's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boosts: Option<String>,
 }
 
 /// `ads.campaign_propose`: an agent proposes a campaign; it spends nothing until a person
@@ -638,7 +661,12 @@ pub async fn campaign_propose(
         account: None,
         end_at: i.end_at.clone(),
     };
-    let c = new_campaign(
+    let boosts = match i.boosts.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(id) if id.len() <= 200 => Some(id.to_owned()),
+        Some(_) => return Err(invalid("boosts", "a_posts_id")),
+    };
+    let mut c = new_campaign(
         d,
         r.as_mut(),
         ctx,
@@ -648,6 +676,7 @@ pub async fn campaign_propose(
         currency,
     )
     .await?;
+    c.boosts = boosts;
     let id = c.id;
     let out = save(r.as_mut(), ctx, c, "ads.campaign.proposed").await?;
     r.studio()
@@ -944,6 +973,11 @@ pub async fn campaign_resume(
     };
     let amount = c.committed_minor(ctx.now);
     check_money(r.as_mut(), c.id, amount, account.as_ref(), ctx.now).await?;
+    if c.stop.as_ref().is_some_and(|s| s.by == StopBy::Rule) {
+        // What it cost so far was seen by the person who lets it go on: the rule looks at the
+        // days from tomorrow.
+        c.rule_from = ctx.now.date().next_day();
+    }
     c.stop = None;
     let resumed = save(r.as_mut(), ctx, c, "ads.campaign.resumed").await?;
     if resumed.needs_agent(ctx.now) {
@@ -1075,7 +1109,9 @@ pub fn schema(name: &str) -> Value {
                    "budget_minor":{"type":"integer","minimum":1,
                        "description":"The whole campaign budget, in minor units of the general ad budget's currency."},
                    "start_at":time,"end_at":{"type":["string","null"],"format":"date-time"},
-                   "reason":text(MAX_TEXT_CHARS)}),
+                   "reason":text(MAX_TEXT_CHARS),
+                   "boosts":{"type":["string","null"],"maxLength":200,
+                       "description":"When the campaign would promote one of the business's own published posts: that post's id at its platform."}}),
             vec!["request_key", "goal", "budget_minor", "start_at", "reason"],
         ),
         "campaign_claim" => (
@@ -1114,7 +1150,25 @@ pub fn schema(name: &str) -> Value {
             vec!["campaign_id", "by"],
         ),
         "placement_check" => (json!({"campaign_id":uuid}), vec!["campaign_id"]),
-        "placement_controls_get" | "audiences_list" => {
+        "book_get" => (json!({}), vec![]),
+        "invoice_save" => (
+            json!({"month":{"type":"string","format":"date","description":"Any day of the bill's month (YYYY-MM-DD)."},
+                   "platform":{"type":"string","enum":["meta","google","linkedin","tiktok","x"]},
+                   "amount_minor":{"type":"integer","minimum":1,"description":"Without tax, in minor units."},
+                   "tax_minor":{"type":"integer","minimum":0},
+                   "currency":{"type":"string","pattern":"^[A-Z]{3}$"},
+                   "number":text(80),
+                   "link":{"type":["string","null"],"format":"uri","pattern":"^https://"}}),
+            vec![
+                "month",
+                "platform",
+                "amount_minor",
+                "tax_minor",
+                "currency",
+                "number",
+            ],
+        ),
+        "placement_controls_get" | "audiences_list" | "signals_check" => {
             (json!({"capability_id":uuid}), vec!["capability_id"])
         }
         "placement_controls_set" => (
@@ -1137,6 +1191,14 @@ pub fn schema(name: &str) -> Value {
                             "country":{"type":"string","pattern":"^[A-Z]{2}$"},
                             "percent":{"type":"integer","minimum":1,"maximum":10}},
                         "required":["kind","source_audience_id","country","percent"]},
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"site_visitors"},"pixel_id":text(128),
+                            "days":{"type":"integer","minimum":1,"maximum":180}},
+                        "required":["kind","pixel_id","days"]},
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"message_writers"},"account":uuid,
+                            "days":{"type":"integer","minimum":1,"maximum":365}},
+                        "required":["kind","account","days"]},
                        {"type":"object","additionalProperties":false,
                         "properties":{"kind":{"const":"customer_list"}},
                         "required":["kind"]}]}}),

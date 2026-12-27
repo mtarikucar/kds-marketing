@@ -24,6 +24,8 @@ import {
   NoHardCapNotice,
   useAdsKey,
 } from './CampaignShared';
+import { AdSigns } from './AdSigns';
+import { useAdsCopy } from './words';
 import { CampaignControls } from './CampaignControls';
 
 function AdsPreview({ data }: { data: CampaignDetail }) {
@@ -262,8 +264,8 @@ function StateNote({ campaign: c }: { campaign: Campaign }) {
     return (
       <p className="break-words text-sm">
         {t(`adCampaigns.stoppedBy.${c.stop.by}`)}
-        {': '}
-        {c.stop.by === 'budget' && code ? t(`adCampaigns.notes.${code}`) : c.stop.reason}
+        {c.stop.by !== 'rule' && ': '}
+        {c.stop.by === 'rule' ? null : c.stop.by === 'budget' && code ? t(`adCampaigns.notes.${code}`) : c.stop.reason}
       </p>
     );
   }
@@ -319,6 +321,7 @@ function PlanRefusal({ campaign: c }: { campaign: Campaign }) {
   );
 }
 export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
+  const copy = useAdsCopy();
   const { t, i18n } = useTranslation();
   const key = useAdsKey();
   const detail = useQuery({
@@ -358,6 +361,7 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
             )}
             {c.state.state === 'expired' && <p>{t('adCampaigns.expired')}</p>}
             <PlanRefusal campaign={c} />
+            <AdSigns campaign={c} />
             <CampaignNumbers campaign={c} />
             {rules && !rules.hard_budget_cap && (
               <NoHardCapNotice
@@ -391,6 +395,17 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                     </p>
                     <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.resultGoal')}</h3>
                     <p className="text-sm">{t(`adCampaigns.resultKinds.${c.plan.result}`)}</p>
+                    {c.plan.stop_rule && (
+                      <>
+                        <h3 className="pt-2 text-sm font-medium">{copy.rule}</h3>
+                        <p className="text-sm">
+                          {copy.ruleSays(
+                            formatMoney(c.plan.stop_rule.after_spend_minor, c.currency, i18n.language),
+                            formatMoney(c.plan.stop_rule.max_cost_per_result_minor, c.currency, i18n.language),
+                          )}
+                        </p>
+                      </>
+                    )}
                     {c.plan.placements !== 'automatic' && Boolean(c.plan.placements.positions?.length) && (
                       <>
                         <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.positions')}</h3>

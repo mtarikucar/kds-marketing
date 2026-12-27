@@ -5,7 +5,7 @@ use super::tenant::MemTenant;
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::ads::{AdCampaign, AdsRepo, CampaignScope},
+    ports::ads::{AdCampaign, AdsBook, AdsRepo, CampaignScope},
 };
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -104,6 +104,7 @@ impl AdsRepo for MemTenant {
             }
             c.state = None;
             c.totals = None;
+            c.signs = Vec::new();
             let ws = this.ws;
             let stored = this
                 .state()
@@ -123,6 +124,29 @@ impl AdsRepo for MemTenant {
                     !(r.campaign.workspace_id == ws && r.campaign.id == row.campaign.id)
                 });
                 s.ads_campaigns.push(row.clone());
+            });
+            Ok(())
+        })
+    }
+    async fn book(&mut self, lock: bool) -> Result<AdsBook, AppError> {
+        if lock {
+            self.tx.lock_studio().await;
+        }
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .ads_books
+            .iter()
+            .find(|(id, _)| *id == ws)
+            .map(|(_, b)| b.clone())
+            .unwrap_or_default())
+    }
+    async fn save_book(&mut self, book: &AdsBook) -> Result<(), AppError> {
+        self.call(|this| {
+            let (ws, book) = (this.ws, book.clone());
+            this.tx.write(move |s| {
+                s.ads_books.retain(|(id, _)| *id != ws);
+                s.ads_books.push((ws, book.clone()));
             });
             Ok(())
         })

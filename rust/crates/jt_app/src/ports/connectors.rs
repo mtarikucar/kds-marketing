@@ -3279,6 +3279,15 @@ pub enum AudienceSpec {
         country: String,
         percent: u8,
     },
+    /// The people who came to the site that carries pixel `pixel_id` in the last `days` days.
+    SiteVisitors { pixel_id: String, days: u16 },
+    /// The people who wrote to the business's page or profile `account_id` in the last `days`
+    /// days.
+    MessageWriters {
+        account_id: String,
+        instagram: bool,
+        days: u16,
+    },
     /// A list of the workspace's own people, made empty: its members are sent apart.
     CustomerList,
 }
@@ -3298,6 +3307,35 @@ pub struct AudienceFill {
     pub received: u64,
     /// The members it could not read.
     pub invalid: u64,
+}
+
+/// A website signal of an ad account (a pixel) over the last seven days
+/// ([`AdCampaignWriter::site_signals`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteSignal {
+    pub id: String,
+    pub name: String,
+    pub events: Vec<SiteEvent>,
+}
+
+/// One kind of event a pixel received, by the provider's own name (`PageView`, `Purchase`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteEvent {
+    pub event: String,
+    /// How many came from the visitor's browser, and from the business's server.
+    pub browser: i64,
+    pub server: i64,
+    /// How well the server's events match people, in tenths (`0` to `100`); `None` when the
+    /// provider did not say.
+    pub match_score: Option<u8>,
+}
+
+/// How many people a campaign reached and how often it was shown
+/// ([`AdCampaignWriter::reach`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdReach {
+    pub reach: i64,
+    pub impressions: i64,
 }
 
 /// Where an ad account never shows its ads, whatever a campaign asks
@@ -3438,6 +3476,30 @@ pub trait AdCampaignWriter: Send + Sync {
         until: Date,
     ) -> Result<Option<Vec<AdBreakdownRow>>, ConnectorError> {
         let _ = (cred, public, campaign_id, objective, by, since, until);
+        Ok(None)
+    }
+    /// How many people campaign `campaign_id` reached over `since..=until`, each counted once.
+    /// `Ok(None)`, the default, for a platform that does not tell.
+    async fn reach(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        campaign_id: &str,
+        since: Date,
+        until: Date,
+    ) -> Result<Option<AdReach>, ConnectorError> {
+        let _ = (cred, public, campaign_id, since, until);
+        Ok(None)
+    }
+    /// What the ad account's website signals received from `since` on. `Ok(None)`, the default,
+    /// for a platform whose signals are not read here.
+    async fn site_signals(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        since: OffsetDateTime,
+    ) -> Result<Option<Vec<SiteSignal>>, ConnectorError> {
+        let _ = (cred, public, since);
         Ok(None)
     }
     /// The ad account's saved audiences. `Ok(None)`, the default, for a platform that lists none.

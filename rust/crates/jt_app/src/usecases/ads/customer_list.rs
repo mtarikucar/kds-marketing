@@ -177,6 +177,7 @@ pub(super) async fn make(
         .await
         .map_err(|e| provider_error(a.provider, e))?
         .ok_or_else(no_audiences)?;
+    super::book::list_sent(d, ctx, &audience_id, &name, people).await?;
     Ok(AudienceCreated {
         capability_id: a.id,
         audience_id,

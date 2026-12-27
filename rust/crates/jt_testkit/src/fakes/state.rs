@@ -126,6 +126,7 @@ pub struct StoredWake {
 
 #[derive(Clone, Debug, Default)]
 pub struct MemState {
+    pub ads_books: Vec<(WorkspaceId, jt_app::ports::ads::AdsBook)>,
     pub setups: Vec<(WorkspaceId, jt_app::ports::setup::SetupState)>,
     pub two_steps: Vec<jt_app::ports::setup::TwoStepRow>,
     pub module_registries: Vec<(WorkspaceId, serde_json::Value)>,

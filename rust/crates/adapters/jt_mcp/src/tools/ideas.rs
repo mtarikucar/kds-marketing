@@ -164,7 +164,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "ideas.board",
             description: "What the ideas are planned from, newest first: kind rival (the \
-                          competitors watched), trend, campaign, series, tag_set (hashtags of a \
+                          competitors watched), trend, campaign (a launch, a sale day, a prize draw or an \
+                          event too), series, partner (a creator or a brand worked with), \
+                          team_post (what the people of the business share), channel (where it \
+                          posts and where not), hand_post (a post a person puts out where Jeeta \
+                          cannot), tag_set (hashtags of a \
                           subject), search_word (what people type to find such a business), \
                           example (posts worth learning from), proof (reviews, photos and \
                           numbers with their permission), writing (how the business writes, one \
@@ -174,7 +178,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           missing (before, during, after), posts, published, measured, and \
                           orders and sold of its code. A profile has due (the parts to change or \
                           to look at) and findings. With kind, form gives the fields to write \
-                          and what each asks. needs names what is missing. closed true shows the \
+                          and what each asks. step is what comes next in a \
+                          partner or a contest, by whom and until when. needs names what is missing. closed true shows the \
                           closed ones too: read why they were turned down. [risk: READ]",
             permissions: READ,
             schema: board_schema,

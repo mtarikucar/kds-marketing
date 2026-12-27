@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
-import type { PostFact, ReviewBody, ReviewRow, Sums } from '@/api/reviews';
+import type { Facts, PostFact, ReviewBody, ReviewRow, Sums } from '@/api/reviews';
 import { cn } from '@/components/ui';
 import { formatName, platformName } from '@/pages/posts/words';
 import { SiteSources, siteTotals } from './SiteVisits';
@@ -39,11 +39,16 @@ function Numbers({ now, before }: { now: Sums; before: Sums }) {
   // A shorter time and fewer unanswered messages are the better ones, as is a lower cost.
   const time = (minutes: number) => (Math.abs(minutes) >= 2880 ? `${n(Math.round(minutes / 1440))} ${w.days}`
     : Math.abs(minutes) >= 120 ? `${n(Math.round(minutes / 60))} ${w.hours}` : `${n(minutes)} ${w.minutes}`);
-  const less = new Set([w.sums.post, w.sums.idea, w.sums.shoot, w.sums.reply, w.sums.unanswered]);
+  const less = new Set([w.sums.perResult, w.sums.post, w.sums.idea, w.sums.shoot, w.sums.reply, w.sums.unanswered]);
   const extra = (label: string, is: number | null | undefined, was: number | null | undefined, show: (s: Sums, v: number) => string) => {
     if (is != null) rows.push({ label, is, was: was ?? null, show });
   };
   if ((now.orders ?? 0) + (before.orders ?? 0) > 0) extra(w.sums.orders, now.orders, before.orders, (_, v) => n(v));
+  extra(w.sums.paid, now.paid_minor, before.paid_minor, money);
+  extra(w.sums.impressions, now.impressions, before.impressions, (_, v) => n(v));
+  extra(w.sums.clicks, now.clicks, before.clicks, (_, v) => n(v));
+  extra(w.sums.results, now.results, before.results, (_, v) => n(v));
+  extra(w.sums.perResult, now.cost_per_result_minor, before.cost_per_result_minor, money);
   extra(w.sums.work, now.work_minor, before.work_minor, money);
   extra(w.sums.post, now.post_minor, before.post_minor, money);
   extra(w.sums.idea, now.idea_days, before.idea_days, (_, v) => `${n(v)} ${w.days}`);
@@ -65,7 +70,7 @@ function Numbers({ now, before }: { now: Sums; before: Sums }) {
             <dt className="text-xs text-muted-foreground">{r.label}</dt>
             <dd className="mt-0.5 text-xl font-semibold tabular-nums">{r.show(now, r.is)}</dd>
             <dd className="text-xs tabular-nums text-muted-foreground">
-              {move !== 0 && <span className={cn('font-medium', r.label === w.sums.spent || r.label === w.sums.work ? '' : (move > 0) !== less.has(r.label) ? 'text-success' : 'text-danger')}>{move > 0 ? '+' : ''}{r.show(now, move)} · </span>}
+              {move !== 0 && <span className={cn('font-medium', [w.sums.spent, w.sums.paid, w.sums.work].includes(r.label) ? '' : (move > 0) !== less.has(r.label) ? 'text-success' : 'text-danger')}>{move > 0 ? '+' : ''}{r.show(now, move)} · </span>}
               {w.before} {r.was == null ? '—' : r.show(before, r.was)}
             </dd>
           </div>
@@ -121,8 +126,8 @@ function Row({ row, posts, names }: { row: ReviewRow; posts: PostFact[]; names: 
   const w = wordsIn(i18n.language);
   const post = posts.find((p) => p.source === row.source);
   const state = row.state;
-  const named = names.get(row.record_id ?? '');
-  const rest = Object.entries(row).filter(([k]) => !['text', 'source', 'state', 'heading', 'idea_id', 'work', 'record_id'].includes(k));
+  const named = names.get(row.record_id ?? row.campaign ?? '');
+  const rest = Object.entries(row).filter(([k]) => !['text', 'source', 'state', 'heading', 'campaign', 'idea_id', 'work', 'record_id'].includes(k));
   return (
     <li className="border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0 print:break-inside-avoid">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
@@ -157,6 +162,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** An advertising review names its currency once, beside the sums. */
+const inCurrency = (sums: Sums, facts: Facts): Sums => (facts.currency ? { ...sums, currency: facts.currency } : sums);
+
 /** A review as its reader sees it: the summary, the numbers, then its other sections in order. */
 export function ReportBody({ body }: { body: ReviewBody }) {
   const { i18n } = useTranslation();
@@ -169,7 +177,7 @@ export function ReportBody({ body }: { body: ReviewBody }) {
   return (
     <div className="flex flex-col gap-7 leading-relaxed">
       {typeof words.summary === 'string' && <p className="whitespace-pre-line text-lg leading-relaxed [overflow-wrap:anywhere]">{words.summary}</p>}
-      {facts.now && facts.before && <Section title={w.numbers}><Numbers now={facts.now} before={facts.before} /></Section>}
+      {facts.now && facts.before && <Section title={w.numbers}><Numbers now={inCurrency(facts.now, facts)} before={inCurrency(facts.before, facts)} /></Section>}
       {(facts.now?.orders ?? 0) > 0 && <Section title={w.heard}><Heard sums={facts.now!} /></Section>}
       {siteTotals(facts.now?.site).visits > 0 && <Section title={w.site}><div className="rounded-lg border border-border bg-surface p-4"><SiteSources sources={facts.now!.site!} /></div></Section>}
       {paid.length > 0 && (

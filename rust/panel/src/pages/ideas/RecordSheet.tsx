@@ -26,9 +26,14 @@ function Form({ kind, record, fields, onSaved }: { kind: BoardKind; record?: Boa
   const workspaceId = useSession().data?.current_workspace;
   const [title, setTitle] = useState(record?.title ?? '');
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const named = kind !== 'writing';
+  // The writing rules are one record, and a channel is called what it is.
+  const named = kind !== 'writing' && kind !== 'channel';
   const order = Object.keys(w.fields[kind]);
-  const list = fields.filter(writable).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  const contest = ['prize', 'rules', 'permit', 'permit_why', 'draw_on', 'announced'];
+  const type = draft.type ?? shown(record?.data.type);
+  // A prize draw's and an event's own fields stand only on them.
+  const fits = (key: string) => kind !== 'campaign' || (contest.includes(key) ? type === 'contest' : ['place', 'tasks'].includes(key) ? type === 'event' || type === 'live' : true);
+  const list = fields.filter((f) => writable(f) && fits(f.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const now = (f: FormField) => draft[f.key] ?? shown(record?.data[f.key]);
   const ready = (!named || !!title.trim()) && list.every((f) => !f.required || !!now(f).trim());
   const save = useMutation({
@@ -38,7 +43,7 @@ function Form({ kind, record, fields, onSaved }: { kind: BoardKind; record?: Boa
         const v = value(f, now(f));
         if (draft[f.key] !== undefined && (v !== null || record?.data[f.key] !== undefined)) data[f.key] = v;
       }
-      return putBoard({ ...(record ? { id: record.id } : { kind }), title: named ? title.trim() : undefined, data });
+      return putBoard({ ...(record ? { id: record.id } : { kind }), title: named ? title.trim() : kind === 'channel' && !record ? w.choices[draft.channel ?? ''] : undefined, data });
     },
     onSuccess: async () => { await client.invalidateQueries({ queryKey: ['board', workspaceId] }); onSaved(); },
   });

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Progress } from '@/components/ui';
 import { isApiError } from '@/api/client';
-import type { Campaign, CampaignDetail, Platform } from '@/api/ads';
+import type { AdsPlatform, Campaign, CampaignDetail, Platform } from '@/api/ads';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { formatMoney, formatNumber } from '@/lib/format';
@@ -17,6 +17,8 @@ export const PLATFORM_NAMES: Record<Platform, string> = {
   tiktok: 'TikTok',
   x: 'X',
 };
+/** The platforms the ad accounts are of. */
+export const AD_PLATFORM_NAMES: Record<AdsPlatform, string> = { meta: 'Meta', google: 'Google', linkedin: 'LinkedIn', tiktok: 'TikTok', x: 'X' };
 /** The ad platforms a campaign can run on, by the capability kind of their ad accounts. */
 export const AD_ACCOUNT_KINDS: Record<string, string> = {
   meta_ads: 'Meta',

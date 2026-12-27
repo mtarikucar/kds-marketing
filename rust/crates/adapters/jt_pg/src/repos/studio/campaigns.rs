@@ -2,7 +2,7 @@ use super::{PgTenantRepos, decode, encode, map_sqlx, revision};
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::ads::{AdCampaign, AdsRepo, CampaignScope},
+    ports::ads::{AdCampaign, AdsBook, AdsRepo, CampaignScope},
 };
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -85,6 +85,7 @@ impl AdsRepo for PgTenantRepos {
         // Projections of one moment: the document does not carry them.
         c.state = None;
         c.totals = None;
+        c.signs = Vec::new();
         let count = if let Some(expected) = expected {
             sqlx::query(
                 "update ads_campaigns set data=$3,revision=$4,start_at=$5,closed_at=$6 \
@@ -120,6 +121,39 @@ impl AdsRepo for PgTenantRepos {
         if count != 1 {
             return Err(AppError::conflict("ad campaign revision changed"));
         }
+        Ok(())
+    }
+    async fn book(&mut self, lock: bool) -> Result<AdsBook, AppError> {
+        let ws = self.workspace_id().0;
+        if lock {
+            // A row to hold, so that two writers of a first note do not both start from nothing.
+            sqlx::query("insert into ads_books(workspace_id) values($1) on conflict do nothing")
+                .bind(ws)
+                .execute(self.tx.conn())
+                .await
+                .map_err(|e| map_sqlx(e, "open ads book"))?;
+        }
+        let row: Option<Value> = sqlx::query_scalar(if lock {
+            "select data from ads_books where workspace_id=$1 for update"
+        } else {
+            "select data from ads_books where workspace_id=$1"
+        })
+        .bind(ws)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read ads book"))?;
+        Ok(row.map(decode).transpose()?.unwrap_or_default())
+    }
+    async fn save_book(&mut self, book: &AdsBook) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into ads_books(workspace_id,data) values($1,$2) \
+             on conflict (workspace_id) do update set data=excluded.data, updated_at=now()",
+        )
+        .bind(self.workspace_id().0)
+        .bind(encode(book)?)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "write ads book"))?;
         Ok(())
     }
 }
