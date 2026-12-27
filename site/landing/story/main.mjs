@@ -10,11 +10,7 @@ const story = $('.story');
 const chapters = $$('.chapter');
 const agents = JSON.parse(story.dataset.agents);
 
-// The switches, the row of screens and the names work with or without the stage.
-for (const box of $$('.switch input')) {
-  const show = () => { $('.says', box.closest('li')).textContent = box.checked ? box.dataset.asks : box.dataset.free; };
-  box.checked = box.dataset.start === '1'; box.addEventListener('change', show); show();
-}
+// The row of screens and the names work with or without the stage.
 {
   const reel = $('.reel'); const [prev, next] = $$('.turn button');
   const go = by => reel.scrollBy({ left: by * $('figure', reel).offsetWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
