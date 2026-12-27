@@ -1,8 +1,10 @@
 # Instagram
 
-Jeeta reaches a workspace's Instagram professional account in one of two ways: through the
-Facebook Page it is linked to (Facebook Login, the Meta app), or on its own (Instagram Login, the
-Meta app's Instagram product with its own app id and secret). The adapter is
+Jeeta reaches a workspace's Instagram professional account in one of three ways: through the
+Facebook Page it is linked to (Facebook Login, the Meta app); on its own through Instagram Login
+(the Meta app's Instagram product with its own app id and secret), which Meta now calls legacy; or
+on its own through Instagram Unified Login (the Meta app itself, §6), which takes Instagram
+Login's place once it is configured. The adapter is
 `rust/crates/adapters/jt_meta`; its crate and module docs hold the calls and the error mapping.
 
 This page is for the operator: what the Instagram Login product must offer in Meta's app dashboard,
@@ -16,6 +18,7 @@ secret belongs on this page, in Git or in a chat: they live in the hosts' enviro
 | `JEETA_INSTAGRAM_APP_ID`, `JEETA_INSTAGRAM_APP_SECRET` | the Instagram Login product's app id and secret (both or neither) |
 | `JEETA_INSTAGRAM_COMMENT_SCOPES` | `1` to ask for the comment permissions too (off by default; turn on only after Meta's App Review approved them, spec 2026-10-30-inbox-comments-marketplace-design.md §11) |
 | `JEETA_INSTAGRAM_MESSAGE_SCOPES` | `1` to ask for `instagram_business_manage_messages` too, so an Instagram Login account's direct messages connect without a Facebook Page (off by default; turn on only once the Instagram product offers the permission, §4: Instagram refuses a whole sign-in that asks for one it does not) |
+| `JEETA_META_INSTAGRAM_CONFIG_ID` | the Instagram Unified Login configuration's id (needs the Meta app; not a secret). Set: accounts sign in through it where they would have used Instagram Login. Unset: nothing changes (§6) |
 
 ## 2. The permissions Instagram Login asks for
 
@@ -228,3 +231,117 @@ sent; the conversation's state, order and times stay.
 without it an expired address ends `expired`. Whether Meta's answer lists the same attachments as
 the webhook (a shared post or a story mention left out would make the counts differ, and the file
 then ends `expired` rather than risk another's address).
+
+## 6. Instagram Unified Login
+
+Meta's replacement for Instagram Login ("Instagram API with Unified Login",
+<https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started>).
+The customer still needs no Facebook Page: the sign-in opens on `www.facebook.com` and offers both
+Instagram and Facebook. It uses the Meta app's id and secret and the `instagram_*` permissions,
+not the Instagram product's own app and its `instagram_business_*` ones.
+
+It is off until `JEETA_META_INSTAGRAM_CONFIG_ID` is set. While it is unset every sign-in and call
+is what it was.
+
+| | Instagram Login (§2 to §4) | Unified Login |
+|---|---|---|
+| App | the Instagram product's id and secret | the Meta app's (`JEETA_META_APP_ID`, `JEETA_META_APP_SECRET`) |
+| Redirect | `{base}/oauth/callback/instagram` | `{base}/oauth/callback/meta` |
+| Permissions | asked for by Jeeta | held by the configuration in the dashboard |
+| Calls | `graph.instagram.com` | `graph.facebook.com`, under the account's own id |
+| Comment flag | `JEETA_INSTAGRAM_COMMENT_SCOPES` | `JEETA_META_COMMENT_SCOPES` |
+| Message flag | `JEETA_INSTAGRAM_MESSAGE_SCOPES` | none: messages connect when the grant holds `instagram_manage_messages` |
+| Token | 60 days, renewed by Jeeta | as long as the configuration says, never renewed by Jeeta |
+
+### In Meta's app dashboard
+
+1. Use cases → "Manage messaging & content on Instagram" → API setup with Unified Login: create a
+   configuration of the "Instagram Login Compatible" kind.
+2. Its permissions: `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments`,
+   `instagram_manage_messages` and `instagram_manage_insights`. Jeeta sends no list of its own: a
+   permission left out here is one no account grants. Without `instagram_manage_insights` Studio
+   says to reconnect instead of measuring; without `instagram_manage_messages` the account
+   connects without its messages. `instagram_manage_events` is only for reporting sales made in
+   messages: without it they are reported through the Facebook Page, as today.
+3. Its token's lifetime: choose the one that does not end. A token with an end is not renewed (the
+   panel says the owner must sign in again, and warns in the last week): Meta's one documented way
+   needs `business_management` and does not say whether it renews this token.
+4. Facebook Login for Business → settings → valid OAuth redirect URIs:
+   `{JEETA_PUBLIC_BASE_URL}/oauth/callback/meta` (already there where Pages are connected).
+5. Webhooks → the **Instagram** object: callback `{JEETA_PUBLIC_BASE_URL}/hooks/meta` with
+   `JEETA_META_VERIFY_TOKEN`; subscribe the app to `messages`, `messaging_postbacks`, `comments`
+   and `live_comments`. Meta signs these with the Meta app's secret, which Jeeta already checks.
+6. The app must be Live. Accounts with no role on the app need **Advanced Access** to every
+   permission of step 2, each through App Review: check each one's state in the dashboard before
+   the switch, because after it no new account can use Instagram Login's.
+
+### Turning it on
+
+1. Note the configuration's id (it is no secret) and set `JEETA_META_INSTAGRAM_CONFIG_ID` on
+   staging; restart. `JEETA_META_COMMENT_SCOPES` must be on for the comments of these accounts.
+2. Connect a test account that has not been connected, then reconnect one that was connected
+   through Instagram Login, and go through "To check on the first account" below.
+3. Do the same on production. Keep `JEETA_INSTAGRAM_APP_ID` and `JEETA_INSTAGRAM_APP_SECRET` set:
+   accounts not yet reconnected still use them, and so does ending their old subscription.
+
+"Instagram mesajları" keeps following its flag where the Instagram app is configured: with
+`JEETA_INSTAGRAM_MESSAGE_SCOPES` off, a new `instagram_dm` connection goes through Facebook Login,
+as before. An account that connects as Instagram brings its messages either way.
+
+### What happens to accounts already connected
+
+Nothing, until their owner reconnects them. An account connected through a Page stays with its
+Page. One connected through Instagram Login keeps its token, its renewals and its webhooks.
+
+**Kabiliyetler → the account's card → Yeniden bağla** then goes through Unified Login. Meta gives
+the account the same id both ways, so its `instagram` and `instagram_dm` capabilities are renewed
+in place: posts, planned posts, conversations and history stay.
+
+Both logins' webhook subscriptions would deliver the same message, under ids of different forms,
+so it would be stored and answered twice. Jeeta therefore, once the new connection is made:
+
+1. subscribes the account with the new token, and goes on only when Meta confirmed it (otherwise
+   the old subscription stays and keeps delivering);
+2. marks the account's capabilities `superseded_login`: from then on a webhook for them that only
+   the left login's app secret signed is acknowledged and dropped (counted in the log as
+   `superseded_login`);
+3. ends the old subscription with the old token, unless another workspace still holds the account
+   through the old login;
+4. subscribes with the new token once more, as Meta does not say whether step 3 touches it, and
+   removes the mark. When Meta refuses step 3 the mark stays, and so does the drop.
+
+A message that arrives by both ways in the seconds between 1 and 2 can still be stored twice.
+
+### Going back
+
+1. Unset `JEETA_META_INSTAGRAM_CONFIG_ID` and restart. New sign-ins use Instagram Login again.
+   Accounts connected through Unified Login **keep working** on this release.
+2. To move them back, their owners reconnect: the same steps, the other way round.
+3. Only an older **release** needs this first: it cannot read a Unified Login credential. See
+   `deployment.md`, "Release note: Instagram Unified Login 0095".
+
+### When something does not work
+
+| Seen | Usual cause |
+|---|---|
+| The sign-in ends with no account to choose | no professional account was picked, or the account is personal: it must be Business or Creator |
+| Meta error 200 when sending or subscribing | the account does not allow access to its messages: in the Instagram app, message settings → connected tools → allow access to messages |
+| Meta error 10 | the permission is not granted, lacks Advanced Access, or the account is personal |
+| Comments say "off" | `JEETA_META_COMMENT_SCOPES` is off |
+| No message arrives | the app is not Live, or step 5's fields are not subscribed on the Instagram object |
+| `superseded_login` in the log | an old subscription could not be ended; its events are dropped and nothing is lost. Jeeta no longer has the old token to try again; the account's owner removing the old app under Instagram's connected apps should end it (unverified) |
+
+### To check on the first account
+
+Meta's pages do not say these, and no live account has answered them yet:
+
+- that the account's id is the one its Instagram Login connection recorded (Jeeta then renews in
+  place; otherwise a second capability appears), and that a person's id in messages is the same
+  as before (otherwise an open conversation continues as a new one);
+- that the inspected token lists its permissions and end (without it Jeeta asks `/me/permissions`);
+- the form of a message's webhook (Meta shows only a comment's) and which secret signs it;
+- whether replies sent from the Instagram app arrive too (there is no `message_echoes` here);
+- the longest text a message takes (Jeeta keeps to Instagram's 1000 bytes);
+- that a message's file can be asked for again by its id;
+- that the old subscription ends, and that ending it leaves the new one: send a message after a
+  reconnection and see it once.

@@ -483,6 +483,31 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: Instagram Unified Login 0095 (going back to the release before it)
+
+`0095_instagram_unified_flow` lets a pending sign-in name the variant `instagram_unified`. It is one
+constraint on `oauth_pending`: no table, no row. The release before refuses a database holding it
+(`VersionMissing`).
+
+**First take the accounts back.** The release before cannot read a credential Instagram Unified
+Login gave: on a platform where `JEETA_META_INSTAGRAM_CONFIG_ID` was set, unset it and have the
+owners reconnect while this release still runs (`docs/operations/instagram.md` section 6, "Going
+back"), or their Instagram accounts stay disconnected on the release before until they are
+connected again. Where it was never set there is nothing to do.
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0095_instagram_unified_flow.down.sql
+delete from _sqlx_migrations where version = 95;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 94 applied. No row
+is lost: an Instagram sign-in that was pending is refused, and is started again.
+
 ### Release note: ads book 0094 (going back to the release before it)
 
 `0094_ads_book` adds one table: the tax on the ad platforms' bills, the bills, and when customer
