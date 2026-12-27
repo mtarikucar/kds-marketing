@@ -6,7 +6,7 @@
 //! theme its month has. The agent plans what is missing
 //! (`ideas.propose`) and moves what cannot be made (`ideas.plan`); the item goes away by itself.
 //!
-//! The plan is offered in small jobs ([`jobs`]): one empty day, with the photos that can fill it,
+//! The plan is offered in small jobs (`jobs`): one empty day, with the photos that can fill it,
 //! is work an agent finishes in one go, while the whole plan as one item was passed over for
 //! smaller ones (seen live, 27 December 2026).
 
