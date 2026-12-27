@@ -264,6 +264,7 @@ async fn attach(
             composition: None,
             rights: None,
             reference: None,
+            brand_logo: false,
             unknown: Default::default(),
         };
         material.validate().map_err(library::invalid)?;

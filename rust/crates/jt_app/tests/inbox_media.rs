@@ -788,6 +788,7 @@ async fn material(
         composition: None,
         rights: None,
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     };
     let mut r = t.w.uow.tenant(t.w.ws).await.unwrap();

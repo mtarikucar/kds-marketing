@@ -195,6 +195,17 @@ pub struct BrandSetInput {
     pub tokens: BrandTokens,
     /// The revision `studio.brand_get` answered (0 when never set).
     pub expected_revision: u64,
+    /// The business's own logo as a stored image; in place of `tokens.logo_material_id`.
+    #[serde(default)]
+    pub logo: Option<LogoFile>,
+}
+
+/// A stored image that is the business's own logo, and where it comes from.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogoFile {
+    pub file_id: jt_studio::FileId,
+    pub origin: Origin,
 }
 
 fn brand_out(record: Option<BrandRecord>) -> BrandOut {
@@ -284,8 +295,9 @@ pub async fn brand_get(d: &Deps, ctx: &Ctx) -> Result<BrandOut, AppError> {
 
 /// Replaces the workspace's brand tokens at `expected_revision`. Colours are `#rrggbb`; a pair
 /// under WCAG AA large-text contrast is stored as given and drawn with the fallback the answer
-/// names. A logo is a live image material of the workspace.
-pub async fn brand_set(d: &Deps, ctx: &Ctx, i: BrandSetInput) -> Result<BrandOut, AppError> {
+/// names. A logo is a live image material of the workspace, or a stored image (`logo`), which is
+/// kept as the business's own logo: an agent sets it whole, without a person freeing or sharing it.
+pub async fn brand_set(d: &Deps, ctx: &Ctx, mut i: BrandSetInput) -> Result<BrandOut, AppError> {
     ctx.require_any(permissions("studio.brand_set"))?;
     i.tokens.validate().map_err(|_| {
         refused(
@@ -304,6 +316,19 @@ pub async fn brand_set(d: &Deps, ctx: &Ctx, i: BrandSetInput) -> Result<BrandOut
     }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     super::chain::active(r.as_mut()).await?;
+    if let Some(logo) = &i.logo {
+        if i.tokens.logo_material_id.is_some() {
+            return Err(refused(
+                "logo",
+                "one_logo",
+                "name the logo once: as logo or as tokens.logo_material_id",
+            ));
+        }
+        r.studio_control().lock_control().await?;
+        i.tokens.logo_material_id = Some(
+            super::library::keep_brand_logo(d, r.as_mut(), ctx, logo.file_id, &logo.origin).await?,
+        );
+    }
     if let Some(logo) = i.tokens.logo_material_id {
         let blocked = super::library::blocked_derivatives(r.as_mut()).await?;
         source(r.as_mut(), logo, "logo_material_id", &blocked, ctx.now).await?;
@@ -604,8 +629,13 @@ pub(crate) struct Derived {
 }
 
 pub(crate) fn derive(photos: &[Material], logo: Option<&Material>) -> Result<Derived, AppError> {
-    let all: Vec<&Material> = photos.iter().chain(logo).collect();
-    let ai = all.iter().any(|m| m.is_ai());
+    let ai = photos.iter().chain(logo).any(|m| m.is_ai());
+    // The business's own logo shows nobody and asks nobody: whom the image shows and whether it
+    // may be shared is the photos' alone.
+    let all: Vec<&Material> = photos
+        .iter()
+        .chain(logo.filter(|l| !l.brand_logo))
+        .collect();
     let olays: BTreeSet<_> = photos.iter().filter_map(|m| m.olay_id()).collect();
     let (binding, freed) = match olays.len() {
         0 => {
@@ -694,10 +724,15 @@ async fn sources(
     let mut photos = Vec::new();
     for slot in t.slots.iter().filter(|s| s.kind == SlotKind::Photo) {
         if let Some(p) = i.photos.get(slot.key) {
-            photos.push((
-                slot.key.to_owned(),
-                source(r, p.material_id, slot.key, &blocked, now).await?,
-            ));
+            let m = source(r, p.material_id, slot.key, &blocked, now).await?;
+            if m.brand_logo {
+                return Err(refused(
+                    slot.key,
+                    "source_is_logo",
+                    "the business's own logo is drawn in the brand chip, not as a photo",
+                ));
+            }
+            photos.push((slot.key.to_owned(), m));
         }
     }
     let logo = match brand.logo_material_id {
@@ -1073,6 +1108,7 @@ async fn store(
         }),
         rights: jt_studio::UsageRights::of_sources(&photo_materials),
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     };
     if material.validate().is_err() {
@@ -1183,6 +1219,11 @@ pub fn schema(action: &str) -> Option<Value> {
                     "logo_material_id":{"type":["string","null"],"format":"uuid"},
                 }), &["background","ink","accent","muted","heading_font","body_font"]),
                 "expected_revision":{"type":"integer","minimum":0},
+                "logo": object(json!({"file_id":uuid,"origin":{"oneOf":[
+                    object(json!({"kind":{"const":"real"}}), &["kind"]),
+                    object(json!({"kind":{"const":"ai_generated"},
+                        "generator":{"type":"string","pattern":"^[a-z0-9_.-]{1,40}$"}}), &["kind","generator"]),
+                ]}}), &["file_id","origin"]),
             }),
             &["tokens", "expected_revision"],
         ),

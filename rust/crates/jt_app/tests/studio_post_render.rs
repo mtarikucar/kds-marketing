@@ -651,6 +651,81 @@ async fn share_people_and_the_ai_flag_come_from_the_sources() {
     );
 }
 
+/// An agent sets the business's own logo from a stored file: nobody has to free, share or analyse
+/// it, a post drawn with it is as shareable as its photo, and it is never offered as a photo.
+#[tokio::test]
+async fn an_agent_sets_the_businesss_own_logo_whole() {
+    let w = world().await;
+    let o = olay(&w).await;
+    let a = real_photo(&w, "a", 1, o).await;
+    let agent = agent_of(&w);
+    let file = upload(&w, "logo-file", 9).await;
+    let set = |file: FileId, origin: Value, revision: u64, named: Option<MaterialId>| {
+        input::<render::BrandSetInput>(json!({"tokens":{"background":"#f5f5f3","ink":"#171a1f",
+            "accent":"#f2b83c","muted":"#555b66","heading_font":"bricolage_grotesque",
+            "body_font":"figtree","brand_name":"Örnek","logo_material_id":named},
+            "expected_revision":revision,"logo":{"file_id":file,"origin":origin}}))
+    };
+    let real = || json!({"kind":"real"});
+    render::brand_set(&w.d, &agent, set(file, real(), 0, None))
+        .await
+        .unwrap();
+    let logos = |w: &World| -> Vec<Material> {
+        w.uow
+            .snapshot()
+            .materials
+            .materials
+            .iter()
+            .filter(|m| m.brand_logo)
+            .cloned()
+            .collect()
+    };
+    let logo = logos(&w).remove(0);
+    assert!(!analysis_items(&w).await.contains(&logo.id));
+
+    let out = render_from(&w, "with-logo", "cover", "framed_dark", a.id)
+        .await
+        .unwrap();
+    assert!(!out.ai_generated);
+    assert_eq!(
+        out.material.composition.as_ref().unwrap().sources,
+        vec![a.id, logo.id]
+    );
+    assert_eq!(out.material.share, a.share);
+    assert_eq!(out.material.people, a.people);
+
+    // The same file again keeps the one logo; naming it twice, or as a photo, is refused.
+    render::brand_set(&w.d, &agent, set(file, real(), 1, None))
+        .await
+        .unwrap();
+    assert_eq!(logos(&w).len(), 1);
+    let e = render::brand_set(&w.d, &agent, set(file, real(), 2, Some(logo.id)))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "one_logo");
+    let e = render_from(&w, "as-photo", "cover", "framed_dark", logo.id)
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "source_is_logo");
+
+    // A photo of the library is no logo file: its people and permission stay what they are.
+    let e = render::brand_set(&w.d, &agent, set(a.file_id, real(), 2, None))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "file_has_material");
+
+    // A logo a model made keeps every post drawn with it marked.
+    let made = upload(&w, "made-logo", 10).await;
+    let ai = json!({"kind":"ai_generated","generator":"some-model"});
+    render::brand_set(&w.d, &agent, set(made, ai, 2, None))
+        .await
+        .unwrap();
+    let out = render_from(&w, "with-made", "cover", "framed_dark", a.id)
+        .await
+        .unwrap();
+    assert!(out.ai_generated);
+}
+
 /// The same request key with another input is refused; a replay of a render erased since is
 /// refused, never answered with the erased material.
 #[tokio::test]

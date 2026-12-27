@@ -265,6 +265,13 @@ pub(crate) fn composed_record(
     row
 }
 
+/// The complete record of the business's own logo: there is nobody in it to look for.
+pub(crate) fn logo_record(material: &Material, now: OffsetDateTime) -> MaterialAnalysisRecord {
+    let mut row = composed_record(material, &[], now);
+    row.intelligence.description = "The business's own logo.".into();
+    row
+}
+
 /// Whether `material` has been analysed (its record is complete; a material from before the
 /// analysis records reads as pending).
 pub(crate) fn is_analysed(

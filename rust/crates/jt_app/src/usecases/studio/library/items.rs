@@ -24,8 +24,8 @@ use crate::{
 };
 use jt_capability::CapabilityId;
 use jt_studio::{
-    FileId, MaterialUsage, PieceId, PublicationId, SlotId, SlotNeed, SlotState, TagKey,
-    istanbul_day, olay_suggestions, rank_materials,
+    BRAND_LOGO_RULE, FileId, MaterialUsage, PieceId, PublicationId, SlotId, SlotNeed, SlotState,
+    TagKey, istanbul_day, olay_suggestions, rank_materials,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -427,6 +427,7 @@ pub(crate) async fn detail(
 /// Whether a person still has to look at `m` (`MaterialState::NeedsReview`).
 fn needs_review(m: &Material) -> bool {
     m.erased_at.is_none()
+        && !m.brand_logo
         && (m.share.is_none()
             || (m.needs_human_permission() && m.share.as_ref().is_some_and(|s| s.by.is_none()))
             || m.tags.quality.is_none()
@@ -571,6 +572,87 @@ async fn add_checks(
         return Err(AppError::not_found("olay"));
     }
     Ok(file)
+}
+
+/// Keeps the stored image `file_id` as the business's own logo and answers its material: genel,
+/// shared by [`BRAND_LOGO_RULE`] and never analysed, so neither the logo nor a post drawn with it
+/// waits for a person. A file that already is the logo is answered as it is. The caller holds the
+/// control lock.
+pub(crate) async fn keep_brand_logo(
+    d: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    file_id: FileId,
+    origin: &Origin,
+) -> Result<MaterialId, AppError> {
+    let file = stored_file(r, ctx, file_id).await?;
+    let held = match r.studio_materials().material_by_file(file_id).await? {
+        Some(m) => Some(m),
+        None => {
+            r.studio_materials()
+                .material_by_sha256(&file.sha256)
+                .await?
+        }
+    };
+    if let Some(m) = held {
+        if m.brand_logo && m.erased_at.is_none() {
+            return Ok(m.id);
+        }
+        return Err(AppError {
+            message: "the file is a material of the library already: name it as \
+                      tokens.logo_material_id"
+                .into(),
+            details: json!({"reason":"file_has_material","material_id":m.id}),
+            ..conflict("file_has_material")
+        });
+    }
+    let material = Material {
+        id: MaterialId(d.ids.uuid()),
+        workspace_id: ctx.workspace_id,
+        file_id,
+        mime: file.mime,
+        title: "Logo".into(),
+        origin: declared_origin(r, origin).await?,
+        binding: Binding::Genel,
+        freed: None,
+        share: Some(ShareDecision {
+            permission: SharePermission::Shareable,
+            by: None,
+            at: ctx.now,
+            rule: Some(BRAND_LOGO_RULE.into()),
+            consent: None,
+        }),
+        tags: Tags::default(),
+        tags_reviewed_by: person(ctx),
+        people: BTreeSet::new(),
+        captured_at: None,
+        created_by: ctx.actor.clone(),
+        revision: 1,
+        created_at: ctx.now,
+        erased_at: None,
+        upload_for: None,
+        composition: None,
+        rights: None,
+        reference: None,
+        brand_logo: true,
+        unknown: Default::default(),
+    };
+    material.validate().map_err(invalid)?;
+    r.studio_materials()
+        .insert_material(material.clone())
+        .await?;
+    r.studio_materials()
+        .save_intelligence(super::intelligence::logo_record(&material, ctx.now))
+        .await?;
+    append(
+        r,
+        ctx,
+        "studio.material.added",
+        &material,
+        json!({"brand_logo": true}),
+    )
+    .await?;
+    Ok(material.id)
 }
 
 /// The generator name as one model, however it was spelled: the same letters and digits, `-`,
@@ -776,6 +858,7 @@ pub async fn material_add(
         composition: None,
         rights: None,
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     };
     material.validate().map_err(invalid)?;

@@ -341,6 +341,7 @@ fn a_material_changes_when_added_and_when_its_permission_is_set() {
         composition: None,
         rights: None,
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     };
     assert_eq!(material_changed_at(&m), now());

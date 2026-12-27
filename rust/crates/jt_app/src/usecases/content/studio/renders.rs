@@ -807,6 +807,7 @@ async fn new_material(
         }),
         rights: jt_studio::UsageRights::of_sources(&shown),
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     };
     if material.validate().is_err() {
