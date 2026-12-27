@@ -171,6 +171,40 @@ impl<'a> Canvas<'a> {
         Ok(())
     }
 
+    /// Draws the whole of photo slot `key`, nothing cropped, as large as `width` x `max_height`
+    /// takes it, centred across the frame. `top` gives its upper edge from its height, which is
+    /// known only once the source is decoded. The drawn photo's lower edge.
+    fn whole_photo(
+        &mut self,
+        key: &str,
+        width: f32,
+        max_height: f32,
+        radius: f32,
+        top: impl FnOnce(f32) -> f32,
+    ) -> Result<f32, ComposeError> {
+        let source = self
+            .job
+            .photos
+            .get(key)
+            .ok_or_else(|| ComposeError::MissingSlot { slot: key.into() })?;
+        let image = raster::decode(&source.bytes, &source.mime, key, self.limits)?;
+        let (iw, ih) = image.upright_size();
+        let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
+        let scale = (width / iw).min(max_height / ih);
+        let (w, h) = ((iw * scale).round(), (ih * scale).round());
+        let y = top(h).round();
+        let x = ((self.w - w) / 2.0).round();
+        raster::draw_image(
+            &mut self.pixmap,
+            &image,
+            (x, y, w, h),
+            radius,
+            source.focus,
+            Fit::Contain,
+        );
+        Ok(y + h)
+    }
+
     /// Draws photo slot `key` on a dark rounded card (an item's), inset by `inset`.
     fn carded_photo(
         &mut self,
@@ -380,6 +414,7 @@ pub(crate) fn compose(c: &mut Canvas<'_>) -> Result<Option<Rect>, ComposeError> 
         (Role::Items, "columns") => items_columns(c).map(|()| None),
         (Role::Items, _) => items_rows(c).map(|()| None),
         (Role::Cta, v) => cta(c, v == "photos_top").map(|()| None),
+        (Role::Moment, "framed_dark") => moment_framed(c).map(|()| None),
         (Role::Moment, v) => moment(c, v == "text_bottom").map(|()| None),
         (Role::Question, v) => question(c, v == "photo_top").map(Some),
         (Role::Item, v) => item(c, v == "card_bottom").map(Some),
@@ -882,6 +917,36 @@ fn moment(c: &mut Canvas<'_>, text_bottom: bool) -> Result<(), ComposeError> {
         c.scrim(0.0, 1000.0, &[(0.0, 0.97), (0.6, 0.82), (1.0, 0.0)]);
         band
     };
+    let label = c.label(SM, y)?;
+    if label > 0.0 {
+        y += label + 26.0;
+    }
+    if let Some(heading) = &heading {
+        c.draw(heading, SM, y, 936.0, Align::Left, Color::WHITE, 1.0);
+        y += heading.height() + 22.0;
+    }
+    if let Some(line) = &line {
+        c.draw(line, SM, y, 936.0, Align::Left, bg, 0.9);
+    }
+    Ok(())
+}
+
+/// The whole photo in a dark frame with the text under it, the two centred together: for a photo
+/// whose subject a full-bleed story would cut at the sides.
+fn moment_framed(c: &mut Canvas<'_>) -> Result<(), ComposeError> {
+    const TOP: f32 = 180.0;
+    const GAP: f32 = 52.0;
+    let heading = c.block("heading")?;
+    let line = c.block("line")?;
+    let (ink, bg) = (c.brand.ink, c.brand.background);
+    let bottom = c.h - c.job.template.frame.text_free_band() as f32;
+    c.fill(ink);
+    let below = GAP + story_text_height(c, &heading, &line);
+    let zone = bottom - TOP;
+    let photo_bottom = c.whole_photo("photo", 968.0, zone - below, 40.0, |height| {
+        TOP + (zone - below - height) / 2.0
+    })?;
+    let mut y = photo_bottom + GAP;
     let label = c.label(SM, y)?;
     if label > 0.0 {
         y += label + 26.0;

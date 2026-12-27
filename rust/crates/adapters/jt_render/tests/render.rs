@@ -98,6 +98,42 @@ fn every_role_and_variant_renders_at_its_size() {
     }
 }
 
+/// The framed story shows the photo to its very edges, whatever its shape, and keeps the text in
+/// the safe zone.
+#[test]
+fn a_framed_story_crops_nothing_of_its_photo() {
+    let renderer = Renderer::new(Limits::default());
+    let t = jt_studio::compose::template(jt_studio::compose::Role::Moment, "framed_dark").unwrap();
+    for (w, h) in [(1_600, 900), (900, 900), (900, 1_600)] {
+        // Green, with a red strip at the left and a blue one at the right, each a tenth wide.
+        let img: RgbImage = ImageBuffer::from_fn(w, h, |x, _| {
+            Rgb(match x * 10 / w {
+                0 => [255, 0, 0],
+                9 => [0, 0, 255],
+                _ => [0, 255, 0],
+            })
+        });
+        let mut bytes = Cursor::new(Vec::new());
+        img.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let mut j = job(&t);
+        j.photos.get_mut("photo").unwrap().bytes = bytes.into_inner();
+        let out = renderer.compose_blocking(&j).unwrap();
+        let out = image::load_from_memory(&out.bytes).unwrap().to_rgb8();
+        let count = |c: [u8; 3]| out.pixels().filter(|p| p.0 == c).count() as f64;
+        let (red, green, blue) = (count([255, 0, 0]), count([0, 255, 0]), count([0, 0, 255]));
+        for strip in [red, blue] {
+            let share = strip / (red + green + blue);
+            assert!((share - 0.1).abs() < 0.01, "{w}x{h}: {share}");
+        }
+        for y in 1_670..1_920 {
+            assert!(
+                out.get_pixel(540, y).0 == out.get_pixel(0, 1_919).0,
+                "{w}x{h}: something is drawn at {y}"
+            );
+        }
+    }
+}
+
 #[test]
 fn jpeg_output_is_jpeg() {
     let renderer = Renderer::new(Limits::default());
