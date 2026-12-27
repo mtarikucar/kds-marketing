@@ -22,7 +22,8 @@ with the records.
 
 `rust/scripts/director.py --help` keeps the director at its post beside the server: a program that
 stays up, answers the owner on the director's page and looks at the business when something happens in
-it. It needs Claude Code on that computer and an API key that may read every module; it uses that
+it. `--reads` opens another system of the business to it, such as the shop, with a key that only reads.
+It needs Claude Code on that computer and an API key that may read every module; it uses that
 Claude account's allowance. Between two looks at the business it rests for ten minutes; the owner never waits for that.
 
 ## Filling it
