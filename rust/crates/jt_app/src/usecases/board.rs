@@ -1804,10 +1804,100 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-impl Needs {
-    pub fn is_empty(&self) -> bool {
-        *self == Needs::default()
+/// One piece of what is missing, which an agent does in one go. `missing` says how many of its
+/// kind are still to be written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "task", rename_all = "snake_case")]
+pub enum BoardJob {
+    /// A trend to do or skip.
+    Trend(TrendDue),
+    /// A campaign whose ideas are not planned.
+    CampaignIdeas(CampaignDue),
+    /// A campaign that is over and does not say what it brought.
+    CampaignResult {
+        record_id: Uuid,
+    },
+    /// What comes next in a collaboration.
+    Collaboration(StepDue),
+    /// Something of the running campaign for the people of the business to share.
+    TeamPost,
+    /// A channel with too few posts ahead.
+    ChannelPosts(ChannelDue),
+    Writing,
+    Rival {
+        missing: usize,
+    },
+    Campaign,
+    Profile {
+        capability_id: CapabilityId,
+        missing: usize,
+    },
+    Series {
+        missing: usize,
+    },
+    Channels,
+    ChannelLook {
+        record_id: Uuid,
+    },
+    Creator {
+        missing: usize,
+    },
+    Brand,
+}
+
+/// The most jobs offered at a time that have a day, and as many of those that have none.
+const JOBS_AT_ONCE: usize = 2;
+
+/// The first `JOBS_AT_ONCE` of `jobs`, beginning with another one every hour: one an agent cannot
+/// do does not keep the others from it.
+fn in_turn(mut jobs: Vec<BoardJob>, now: OffsetDateTime) -> Vec<BoardJob> {
+    if !jobs.is_empty() {
+        // 24 hours and 5 more make 29, a prime: an agent that comes once a day, always at the
+        // same hour, begins with another one too.
+        let hours = now.unix_timestamp() / 3_600;
+        let turn = hours + 5 * (hours / 24);
+        let first = usize::try_from(turn).unwrap_or(0) % jobs.len();
+        jobs.rotate_left(first);
+        jobs.truncate(JOBS_AT_ONCE);
     }
+    jobs
+}
+
+/// What is missing as single jobs, a few at a time: what has a day first.
+pub(crate) fn jobs(n: Needs, now: OffsetDateTime) -> Vec<BoardJob> {
+    let mut dated: Vec<BoardJob> = n.trends.into_iter().map(BoardJob::Trend).collect();
+    dated.extend(n.campaigns.into_iter().map(BoardJob::CampaignIdeas));
+    dated.extend(n.steps.into_iter().map(BoardJob::Collaboration));
+    dated.extend(n.team_post.then_some(BoardJob::TeamPost));
+    dated.extend(n.channel_posts.into_iter().map(BoardJob::ChannelPosts));
+    dated.extend(
+        n.results
+            .into_iter()
+            .map(|record_id| BoardJob::CampaignResult { record_id }),
+    );
+
+    let some = |missing: usize| (missing > 0).then_some(missing);
+    let mut standing: Vec<BoardJob> = Vec::new();
+    standing.extend(n.writing.then_some(BoardJob::Writing));
+    standing.extend(some(n.rivals).map(|missing| BoardJob::Rival { missing }));
+    standing.extend(n.campaign.then_some(BoardJob::Campaign));
+    standing.extend(n.profiles.first().map(|id| BoardJob::Profile {
+        capability_id: *id,
+        missing: n.profiles.len(),
+    }));
+    standing.extend(some(n.series).map(|missing| BoardJob::Series { missing }));
+    standing.extend(n.channels.then_some(BoardJob::Channels));
+    standing.extend(
+        n.channel_looks
+            .into_iter()
+            .map(|record_id| BoardJob::ChannelLook { record_id }),
+    );
+    standing.extend(some(n.creators).map(|missing| BoardJob::Creator { missing }));
+    standing.extend(n.brand.then_some(BoardJob::Brand));
+
+    let mut out = in_turn(dated, now);
+    out.extend(in_turn(standing, now));
+    out
 }
 
 /// What is missing on the board now; nothing while the ideas are not installed or the workspace
@@ -2284,6 +2374,43 @@ mod tests {
 
     fn field(e: AppError) -> String {
         e.details["field"].as_str().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn what_is_missing_is_offered_a_few_jobs_at_a_time_each_in_its_turn() {
+        let at = |hours: i64| OffsetDateTime::UNIX_EPOCH + Duration::hours(490_000 + hours);
+        assert!(jobs(Needs::default(), at(0)).is_empty());
+        let needs = Needs {
+            results: vec![Uuid::now_v7()],
+            campaign: true,
+            series: 2,
+            rivals: 5,
+            creators: 10,
+            brand: true,
+            channels: true,
+            writing: true,
+            profiles: vec![CapabilityId::new_v7(), CapabilityId::new_v7()],
+            ..Needs::default()
+        };
+        // Every hour, and once a day at the same hour.
+        for step in [1, 24] {
+            let mut seen = std::collections::BTreeSet::new();
+            for n in 0..8 {
+                let now = jobs(needs.clone(), at(n * step));
+                assert!(matches!(now[0], BoardJob::CampaignResult { .. }));
+                assert_eq!(now.len(), 1 + JOBS_AT_ONCE);
+                for j in &now[1..] {
+                    let j = serde_json::to_value(j).unwrap();
+                    seen.insert(j["task"].as_str().unwrap().to_owned());
+                }
+            }
+            assert_eq!(seen.len(), 8, "{seen:?}");
+        }
+        let left = Needs {
+            rivals: 3,
+            ..Needs::default()
+        };
+        assert_eq!(jobs(left, at(0)), [BoardJob::Rival { missing: 3 }]);
     }
 
     #[test]
