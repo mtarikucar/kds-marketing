@@ -148,7 +148,8 @@ pub fn check_use(
     {
         return Err(Refusal::ProductOnlyShowsPerson);
     }
-    if m.tags.quality != Some(Quality::Publishable) {
+    // The business's own logo is drawn on posts, never one of their pictures.
+    if m.brand_logo || m.tags.quality != Some(Quality::Publishable) {
         return Err(Refusal::Quality);
     }
     let day = istanbul_day(cx.at);

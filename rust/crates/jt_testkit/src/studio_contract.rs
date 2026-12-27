@@ -248,6 +248,7 @@ pub fn eligible_material(olay: &jt_studio::Olay, file: FileId) -> jt_studio::Mat
         composition: None,
         rights: None,
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     }
 }

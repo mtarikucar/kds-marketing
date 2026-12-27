@@ -229,6 +229,7 @@ fn material(n: u128, binding: Binding) -> Material {
         composition: None,
         rights: None,
         reference: None,
+        brand_logo: false,
         unknown: Default::default(),
     }
 }

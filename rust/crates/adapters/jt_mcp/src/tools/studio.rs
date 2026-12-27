@@ -209,7 +209,10 @@ fn render_definitions() -> Vec<ToolDef> {
             "Replace the workspace's brand tokens at expected_revision (from \
              jeeta_studio_brand_get): tokens {background, ink, accent, muted: #rrggbb; \
              heading_font, body_font; brand_name (up to 32 characters); logo_material_id (a live \
-             image material) or null}. A colour pair under WCAG AA large-text contrast (3:1) is \
+             image material) or null}. The business's own logo as a file (its website's, or one \
+             the owner gave) goes in logo {file_id, origin} instead: a PNG, JPEG or WebP stored \
+             by jeeta_studio_file_upload; it needs no person and no analysis. Only the business's \
+             own mark, never a photo. A colour pair under WCAG AA large-text contrast (3:1) is \
              drawn with a fallback the answer names (fallbacks). Requires content.manage. \
              [risk: WRITE]",
             || posting_schema("brand_set"),

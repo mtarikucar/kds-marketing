@@ -212,6 +212,10 @@ pub struct ShareDecision {
 /// that looked for people and marks found none.
 pub const PERSON_UPLOAD_RULE: &str = "person_upload";
 
+/// The rule of the business's own logo ([`Material::brand_logo`]): it is the business's mark, so
+/// drawing it on its own posts asks nobody.
+pub const BRAND_LOGO_RULE: &str = "brand_logo";
+
 /// A special day a file was attached to: its calendar key and season year.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadDay {
@@ -368,6 +372,10 @@ pub struct Material {
     /// made from this one, so it looks the same each time. At most [`MAX_REFERENCE_CHARS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// The business's own logo, kept for the brand chip of composed posts
+    /// (`studio.brand_set`). It shows nobody and is genel without a person freeing it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brand_logo: bool,
     /// Fields a later release added that this build does not know, as they were read: written
     /// back unchanged, so saving the material here never drops them. Empty for every material
     /// this build writes (and then not serialized at all).
@@ -377,7 +385,7 @@ pub struct Material {
 
 /// The fields a [`Material`] serializes (its `unknown` map aside): an unknown field may not
 /// carry one of these names.
-pub const MATERIAL_FIELDS: [&str; 21] = [
+pub const MATERIAL_FIELDS: [&str; 22] = [
     "id",
     "workspace_id",
     "file_id",
@@ -399,6 +407,7 @@ pub const MATERIAL_FIELDS: [&str; 21] = [
     "composition",
     "rights",
     "reference",
+    "brand_logo",
 ];
 
 /// A generator name: 1–40 of `[a-z0-9_.-]`.
@@ -452,7 +461,11 @@ impl Material {
         if let Binding::Olay { olay_id } = self.binding {
             require_id(olay_id.0, "olay_id")?;
         }
-        if self.binding == Binding::Genel && !self.is_ai() && self.freed.is_none() {
+        if self.binding == Binding::Genel
+            && !self.is_ai()
+            && self.freed.is_none()
+            && !self.brand_logo
+        {
             return Err(invalid("binding"));
         }
         // A rule's share is the person-upload rule's, of a real material (design 2026-11-19
@@ -461,6 +474,7 @@ impl Material {
             && share.by.is_none()
             && match share.rule.as_deref() {
                 Some(PERSON_UPLOAD_RULE) => self.is_ai(),
+                Some(BRAND_LOGO_RULE) => !self.brand_logo,
                 Some(_) => true,
                 None => !self.is_ai() || self.needs_human_permission(),
             }
