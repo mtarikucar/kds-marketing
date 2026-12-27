@@ -656,10 +656,7 @@ async fn api_keys_insert_find_by_hash_revoke_touch() {
     let changed = t.api_keys().find(key.id).await.unwrap().unwrap();
     assert_eq!(changed.scopes, scopes);
     assert_eq!(changed.scopes_at, Some(changed_at));
-    t.api_keys()
-        .set_scopes(key.id, &key.scopes, changed_at)
-        .await
-        .unwrap();
+    let key = changed;
     t.commit().await.unwrap();
 
     let mut o = uow.tenant(other).await.unwrap();
