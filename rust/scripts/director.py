@@ -31,7 +31,9 @@ OWNER = """İşin sahibi sana yazdı ya da bir önerine karar verdi:
 
 Sahibinin sorusuna gerçek kayıtlara bakarak cevap ver. Bir şeyin yapılmasını ya da değişmesini istiyorsa hazırla ve onayına
 sun. Önerini nedenini yazarak geri çevirdiyse ve kusur düzeltilebilirse düzeltip yeniden sun. Kabul ettiği fikrin ilk adımını
-hazırla. Son yazın sayfasında ona cevap olarak görünür: Türkçe, kısa, önce sonuç; araç, tablo, kod ve kimlik numarası geçmesin.
+hazırla. Bekleyen önerinin metni artık doğru değilse düzelterek yeniden sun. Tarih ve saatler işletmenin saat dilimindedir. Son
+yazın sayfasında ona cevap olarak görünür: Türkçe, önce sonuç, en çok on kısa satır; ayrıntı isterse sorar. Başlık, tablo, kod,
+araç adı ve kimlik numarası geçmesin.
 Yalnız karar varsa ve söyleyecek bir şey yoksa yalnızca yok yaz."""
 WORK = """İşletmede az önce şunlar oldu (tür, kaç kez, en son ne zaman, neyle ilgili):
 

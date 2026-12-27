@@ -124,6 +124,11 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
   );
 }
 
+/** The director's words, with what it set in bold. */
+function Said({ text }: { text: string }) {
+  return text.split(/\*\*(.+?)\*\*/).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold">{part}</strong> : part));
+}
+
 /** The conversation with the director: written at any moment, answered here. */
 function Talk({ page }: { page: DirectorPageOut }) {
   const { i18n } = useTranslation();
@@ -131,9 +136,16 @@ function Talk({ page }: { page: DirectorPageOut }) {
   const [text, setText] = useState('');
   const list = useRef<HTMLDivElement>(null);
   const tell = useAnswer(tellDirector, () => setText(''));
-  const newest = page.talk.at(-1)?.id;
+  const last = page.talk.at(-1);
   const waits = page.owes || (page.open && page.busy === 'answering');
-  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest, waits]);
+  const [newest, answered] = [last?.id, last?.mine];
+  useEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    // An answer is read from its first line, however long it is.
+    const said = answered && !waits ? box.querySelector<HTMLElement>('[data-last]') : null;
+    box.scrollTop = said ? said.offsetTop - box.offsetTop - 12 : box.scrollHeight;
+  }, [newest, answered, waits]);
   const send = () => { if (text.trim() && !tell.isPending) tell.mutate(text.trim()); };
   return (
     <section className="flex flex-col gap-3 max-lg:order-2">
@@ -141,8 +153,8 @@ function Talk({ page }: { page: DirectorPageOut }) {
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         {(page.talk.length > 0 || waits) && <div ref={list} role="log" aria-label={copy.talk} tabIndex={0} className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           {page.talk.map((m) => (
-            <div key={m.id} className={cn('flex max-w-[88%] flex-col gap-1', m.mine ? 'self-start' : 'items-end self-end')}>
-              <p className={cn('whitespace-pre-line rounded-lg px-3 py-2 text-sm leading-6', m.mine ? 'bg-surface-muted' : 'bg-primary/10')}>{m.text}</p>
+            <div key={m.id} data-last={m.id === newest || undefined} className={cn('flex max-w-[88%] flex-col gap-1', m.mine ? 'self-start' : 'items-end self-end')}>
+              <p className={cn('whitespace-pre-line rounded-lg px-3 py-2 text-sm leading-6', m.mine ? 'bg-surface-muted' : 'bg-primary/10')}>{m.mine ? <Said text={m.text} /> : m.text}</p>
               <span className="px-1 text-xs text-muted-foreground">{!m.mine && m.by ? `${m.by} · ` : ''}{formatRelative(m.at, i18n.language)}</span>
             </div>
           ))}

@@ -58,11 +58,11 @@ describe('the operations director', () => {
     const user = userEvent.setup();
     const calls = mockFetch({
       ...answers, 'POST /api/director/talk': {},
-      'GET /api/director': { ...page, owes: true, talk: [{ id: 1, at: '2026-12-27T10:00:00Z', by: '', mine: true, text: 'İki müşteri iade bekliyor' }, { id: 2, at: '2026-12-27T10:01:00Z', by: 'Sahip', mine: false, text: 'Hangileri?' }] },
+      'GET /api/director': { ...page, owes: true, talk: [{ id: 1, at: '2026-12-27T10:00:00Z', by: '', mine: true, text: '**İki müşteri** iade bekliyor' }, { id: 2, at: '2026-12-27T10:01:00Z', by: 'Sahip', mine: false, text: 'Hangileri?' }] },
     });
     renderAt('/director');
     const talk = await screen.findByRole('log');
-    expect(within(talk).getByText('İki müşteri iade bekliyor')).toBeInTheDocument();
+    expect(within(talk).getByText('İki müşteri').tagName).toBe('STRONG');
     expect(within(talk).getByText('Cevap yazıyor')).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Sor ya da iste' }), 'Bugün ne var?{Enter}');
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ text: 'Bugün ne var?' }));
