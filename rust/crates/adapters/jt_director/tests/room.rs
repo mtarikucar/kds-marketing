@@ -1,0 +1,413 @@
+//! A change from an agent's hand to the owner's yes and back, over real files.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use jt_director::Reach;
+use jt_director::engine::Reader;
+use jt_director::manifest::ModuleInfo;
+use jt_director::room::{Change, Person, Room, Tried, reader};
+use serde_json::{Value, json};
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Temp {
+        Temp(std::env::temp_dir().join(format!("jt-director-{}", uuid::Uuid::new_v4())))
+    }
+    fn room(&self) -> Room {
+        Room::open(&self.0, "2026-12-27T10:00:00Z".into()).unwrap()
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn person(permissions: &[&'static str]) -> Person {
+    Person {
+        id: None,
+        name: "Deneme".into(),
+        role: Some("owner".into()),
+        permissions: permissions.to_vec(),
+    }
+}
+fn reach(tool: &str) -> Option<Reach> {
+    match tool {
+        "jeeta_orders" => Some(Reach::Read),
+        "jeeta_note" => Some(Reach::Write),
+        _ => None,
+    }
+}
+fn jeeta(m: &ModuleInfo) -> Reader {
+    reader(
+        m.uses.clone(),
+        Rc::new(|tool, _| Ok(json!({ "from": tool, "orders": [1, 2, 3] }))),
+    )
+}
+fn change(room: &Room, code: Option<&str>, tests: &str) -> Change {
+    let old = room.version(None).unwrap().code("kalip").cloned();
+    Change {
+        key: "kalip".into(),
+        code: code.map(str::to_owned),
+        tests: tests.into(),
+        findings: vec![],
+        old,
+    }
+}
+fn attempt(room: &Room, code: &str, tests: &str) -> Tried {
+    room.attempt(
+        &change(room, Some(code), tests),
+        &person(&["inbox.work"]),
+        &reach,
+        &jeeta,
+    )
+    .unwrap()
+}
+/// The one step that did not hold, in its own words.
+fn refused(room: &Room, code: &str, tests: &str) -> String {
+    let report = attempt(room, code, tests).report;
+    assert!(!report.ok, "it should not hold");
+    report.steps.last().unwrap().detail.clone()
+}
+
+const CODE: &str = r#"export default {
+  title: "Kalıp takibi", about: "Kalıpların kullanımı", place: null, uses: ["jeeta_orders", "jeeta_note"],
+  migrations: [{ id: "kalip-1", sql: "create table kalip_kullanim(id integer primary key, kalip text not null, adet integer not null)" }],
+  functions: {
+    yaz: { about: "Kullanımı yaz", write: true, needs: ["inbox.work"],
+      input: { properties: { kalip: { type: "string", minLength: 1 }, adet: { type: "integer", minimum: 1 } }, required: ["kalip", "adet"] },
+      run(ctx, g) {
+        const no = ctx.insert("insert into kalip_kullanim(kalip,adet) values(?,?)", g.kalip, g.adet);
+        if (g.adet > 50) throw new Error("bu kadar olmaz");
+        ctx.jeeta.write("jeeta_note", { text: g.kalip }, { module: "kalip", fn: "yazildi", with: { no } });
+        return { no };
+      } },
+    yazildi: { internal: true, write: true, input: {}, run(ctx, g) { if (!g.ok) ctx.run("delete from kalip_kullanim where id=?", g.no); } },
+    ozet: { about: "Toplam", run: (ctx) => ctx.all("select kalip, sum(adet) adet from kalip_kullanim group by kalip") },
+    siparis: { about: "Sipariş sayısı", run: (ctx) => ctx.jeeta.read("jeeta_orders").orders.length },
+    gizli_yazan: { about: "Yazdığını söylemeyen", run(ctx) { ctx.insert("insert into kalip_kullanim(kalip,adet) values('x',1)"); return 1; } },
+  },
+  screens: { liste: { title: "Kalıplar", html: "<b>merhaba</b>" } },
+  watch: { cok: { run: (ctx) => ctx.all("select kalip, sum(adet) n from kalip_kullanim group by kalip having n>5").map((k) => ({ key: k.kalip, title: k.kalip + " yıprandı", detail: String(k.n) })) } },
+};"#;
+const TESTS: &str = r#"
+export function toplanir(t) {
+  t.call("kalip", "yaz", { kalip: "A", adet: 2 }); t.call("kalip", "yaz", { kalip: "A", adet: 3 });
+  t.equal(t.call("kalip", "ozet"), [{ kalip: "A", adet: 5 }]);
+  t.equal(t.effects.writes[0].tool, "jeeta_note");
+}
+export function siparisler(t) { t.fake("jeeta_orders", { orders: [1] }); t.equal(t.call("kalip", "siparis"), 1); }
+export function cok_fazla(t) { t.throws(() => t.call("kalip", "yaz", { kalip: "A", adet: 51 }), "olmaz"); }
+"#;
+
+#[test]
+fn a_change_is_tried_goes_live_and_is_undone() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&["inbox.work"]);
+    let tried = attempt(&room, CODE, TESTS);
+    assert!(tried.report.ok, "{:#?}", tried.report.steps);
+    assert_eq!(
+        (
+            tried.report.reads.as_slice(),
+            tried.report.writes.as_slice()
+        ),
+        (
+            &["jeeta_orders".to_owned()][..],
+            &["jeeta_note".to_owned()][..]
+        )
+    );
+    assert_eq!(room.version(None).unwrap().n, 0, "trying changes nothing");
+    assert_eq!(room.apply(&tried, "Deneme", "neden").unwrap(), 1);
+
+    let m = room.version(None).unwrap().info("kalip").unwrap().clone();
+    let run =
+        |name: &str, input: Value, who: &Person| room.run("kalip", name, &input, who, &jeeta(&m));
+    let ran = run("yaz", json!({"kalip": "A", "adet": 2}), &me).unwrap();
+    assert_eq!(
+        ran.writes[0].then.as_ref().unwrap().with["no"],
+        ran.result["no"]
+    );
+    assert_eq!(
+        run("ozet", json!({}), &me).unwrap().result,
+        json!([{"kalip": "A", "adet": 2}])
+    );
+    assert_eq!(run("siparis", json!({}), &me).unwrap().result, 3);
+
+    for (name, input, who, says) in [
+        (
+            "yaz",
+            json!({"kalip": "A", "adet": 2}),
+            person(&[]),
+            "iznin yok",
+        ),
+        ("yaz", json!({"kalip": "A"}), me.clone(), "adet: gerekli"),
+        (
+            "yaz",
+            json!({"kalip": "A", "adet": 60}),
+            me.clone(),
+            "bu kadar olmaz",
+        ),
+        ("yazildi", json!({}), me.clone(), "Böyle bir iş yok"),
+    ] {
+        let e = run(name, input, &who).unwrap_err();
+        assert!(e.contains(says), "{name}: {e}");
+    }
+    run("gizli_yazan", json!({}), &me).unwrap();
+    assert_eq!(
+        run("ozet", json!({}), &me).unwrap().result,
+        json!([{"kalip": "A", "adet": 2}]),
+        "nothing of a failed run or of one that hides its writing is kept"
+    );
+
+    room.follow(
+        "kalip",
+        "yazildi",
+        &json!({"ok": false, "no": 1}),
+        &me,
+        &jeeta(&m),
+    )
+    .unwrap();
+    assert_eq!(run("ozet", json!({}), &me).unwrap().result, json!([]));
+
+    // A second version with one more column; the first still works after it is undone.
+    run("yaz", json!({"kalip": "B", "adet": 9}), &me).unwrap();
+    let more = CODE.replace("migrations: [", "migrations: [{ id: \"kalip-0\", sql: \"create table kalip_not(id integer primary key)\" }, ").replace("Toplam\"", "Toplamlar\"");
+    let tried = attempt(&room, &more, TESTS);
+    assert!(tried.report.ok, "{:#?}", tried.report.steps);
+    room.apply(&tried, "Deneme", "neden").unwrap();
+    assert_eq!(room.undo("Deneme").unwrap(), 3);
+    assert_eq!(
+        room.version(None)
+            .unwrap()
+            .info("kalip")
+            .unwrap()
+            .function("ozet")
+            .unwrap()
+            .about,
+        "Toplam"
+    );
+    assert_eq!(
+        run("ozet", json!({}), &me).unwrap().result,
+        json!([{"kalip": "B", "adet": 9}])
+    );
+
+    room.watch(&me, &jeeta).unwrap();
+    room.watch(&me, &jeeta).unwrap();
+    let found = room.findings("status='open'").unwrap();
+    assert!(
+        found
+            .iter()
+            .any(|f| f.kind == "izleme" && f.title == "B yıprandı"),
+        "{found:?}"
+    );
+    let ids: Vec<i64> = found.iter().map(|f| f.id).collect();
+    room.mark(&ids, "closed").unwrap();
+    room.watch(&me, &jeeta).unwrap();
+    assert!(
+        room.findings("status='open'").unwrap().is_empty(),
+        "a closed finding stays closed while nothing moved"
+    );
+    run("yaz", json!({"kalip": "B", "adet": 1}), &me).unwrap();
+    room.watch(&me, &jeeta).unwrap();
+    assert_eq!(room.findings("status='open'").unwrap().len(), 1);
+
+    assert!(room.gone().unwrap().is_empty());
+    let closing = room
+        .attempt(&change(&room, None, ""), &me, &reach, &jeeta)
+        .unwrap();
+    room.apply(&closing, "Deneme", "neden").unwrap();
+    assert_eq!(room.gone().unwrap(), ["kalip"]);
+}
+
+#[test]
+fn a_waiting_change_is_looked_at_without_touching_anything() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&["inbox.work"]);
+    let c = change(&room, Some(CODE), TESTS);
+    let id = room
+        .ask("a", "module", "t", "r", &json!(c), None, "waiting")
+        .unwrap();
+    assert_eq!(
+        room.preview_screen(id, "kalip", "liste", &me).unwrap()["html"],
+        "<b>merhaba</b>"
+    );
+    let ran = room
+        .preview_run(
+            id,
+            "kalip",
+            "yaz",
+            &json!({"kalip": "A", "adet": 2}),
+            &me,
+            &jeeta,
+        )
+        .unwrap();
+    assert_eq!(ran.writes.len(), 1);
+    assert_eq!(
+        room.preview_run(id, "kalip", "ozet", &json!({}), &me, &jeeta)
+            .unwrap()
+            .result,
+        json!([{"kalip": "A", "adet": 2}])
+    );
+    assert_eq!(room.version(None).unwrap().n, 0);
+    room.settle(id, "refused", "a", "", None).unwrap();
+    assert!(room.preview_screen(id, "kalip", "liste", &me).is_err());
+    assert!(!temp.0.join(format!("preview-{id}.sqlite")).exists());
+}
+
+#[test]
+fn a_change_that_would_hurt_is_refused() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let tried = attempt(&room, CODE, TESTS);
+    room.apply(&tried, "a", "b").unwrap();
+    let m = room.version(None).unwrap().info("kalip").unwrap().clone();
+    room.run(
+        "kalip",
+        "yaz",
+        &json!({"kalip": "A", "adet": 2}),
+        &person(&["inbox.work"]),
+        &jeeta(&m),
+    )
+    .unwrap();
+
+    let step = |sql: &str| {
+        CODE.replace(
+            "migrations: [",
+            &format!("migrations: [{{ id: \"kalip-9\", sql: \"{sql}\" }}, "),
+        )
+    };
+    let later = |sql: &str| {
+        CODE.replace(
+            "adet integer not null)\" }",
+            &format!("adet integer not null)\" }}, {{ id: \"kalip-9\", sql: \"{sql}\" }}"),
+        )
+    };
+    for (code, tests, says) in [
+        (CODE.to_owned(), "", "en az bir testi"),
+        (
+            CODE.to_owned(),
+            "export function a(t) { t.ok(false, 'tutmadı'); }",
+            "tutmadı",
+        ),
+        (
+            CODE.replace("\"jeeta_note\"]", "\"jeeta_ads_pay\"]"),
+            TESTS,
+            "burada kullanılamaz",
+        ),
+        (
+            CODE.replace("place: null", "place: \"yok\""),
+            TESTS,
+            "place bilinmiyor",
+        ),
+        (
+            CODE.replace("inbox.work", "her.sey"),
+            TESTS,
+            "izin bilinmiyor",
+        ),
+        (
+            CODE.replace("uses: [\"jeeta_orders\", ", "uses: ["),
+            TESTS,
+            "kullanacağını söylemedi",
+        ),
+        (later("drop table kalip_kullanim"), TESTS, "no such table"),
+        (
+            later("delete from kalip_kullanim"),
+            TESTS,
+            "kayıt kayboluyor",
+        ),
+        (step("create table baska.x(a)"), TESTS, "kalip-9"),
+        (later("drop table _migrations"), TESTS, "not authorized"),
+        (
+            later("attach database '/tmp/x' as y"),
+            TESTS,
+            "not authorized",
+        ),
+        (later("commit"), TESTS, "not authorized"),
+        (later("pragma user_version=3"), TESTS, "not authorized"),
+        (
+            CODE.replace("adet integer not null)", "adet integer)"),
+            TESTS,
+            "Çalışmış adım değiştirilemez",
+        ),
+        ("export default {".into(), TESTS, "box:module0"),
+    ] {
+        let e = refused(&room, &code, tests);
+        assert!(e.contains(says), "{says}: {e}");
+    }
+    let v = room.version(None).unwrap();
+    assert_eq!(v.n, 1);
+    assert_eq!(
+        room.run("kalip", "ozet", &json!({}), &person(&[]), &jeeta(&m))
+            .unwrap()
+            .result,
+        json!([{"kalip": "A", "adet": 2}])
+    );
+}
+
+#[test]
+fn the_box_stays_closed_and_ends() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let with = |body: &str| {
+        CODE.replace(
+            "run: (ctx) => ctx.jeeta.read(\"jeeta_orders\").orders.length",
+            &format!("run(ctx) {{ {body} }}"),
+        )
+    };
+    let tests = "export function a(t) { t.ok(true); }";
+    for (body, says) in [
+        ("while (true) {}", "saniyede bitmedi"),
+        (
+            "ctx.all(\"with recursive s(n) as (select 1 union all select n+1 from s) select count(*) from s\")",
+            "saniyede bitmedi",
+        ),
+        (
+            "const a = []; while (true) a.push('x'.repeat(100000) + a.length)",
+            "memory",
+        ),
+        ("return (function f() { return f() + 1; })()", "stack"),
+        ("return fetch('https://example.com')", "fetch"),
+        ("return process.env", "process"),
+        (
+            "return ctx.all('select sql from _migrations').length",
+            "prohibited",
+        ),
+        (
+            "return ctx.all('select * from sqlite_master').length + ctx.all('pragma database_list').length",
+            "not authorized",
+        ),
+        ("ctx.run('rollback')", "not authorized"),
+        ("return ctx.jeeta.read('jeeta_note')", "okuma"),
+        (
+            "for (let i = 0; i < 100; i++) ctx.jeeta.read('jeeta_orders')",
+            "en çok 60",
+        ),
+    ] {
+        let begun = Instant::now();
+        let read_only = |m: &ModuleInfo| {
+            reader(
+                m.uses.clone(),
+                Rc::new(|tool, _| {
+                    if tool == "jeeta_note" {
+                        Err("okuma aracı değil".into())
+                    } else {
+                        Ok(Value::Null)
+                    }
+                }),
+            )
+        };
+        let c = change(&room, Some(&with(body)), tests);
+        let report = room
+            .attempt(&c, &person(&[]), &reach, &read_only)
+            .unwrap()
+            .report;
+        assert!(!report.ok, "{body}");
+        let e = &report.steps.last().unwrap().detail;
+        assert!(e.contains(says), "{body}: {e}");
+        assert!(begun.elapsed() < Duration::from_secs(12), "{body}");
+    }
+}

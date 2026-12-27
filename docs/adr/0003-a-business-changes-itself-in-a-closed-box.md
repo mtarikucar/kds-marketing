@@ -1,0 +1,22 @@
+# A business changes itself in a closed box
+
+Every business works differently, and writing each difference into Jeeta would never end. An outside
+agent acting as the business's operations director (operasyon direktörü) writes real code for that one
+business: its own functions, records, screens and steps. The code runs in `jt_director`, a JavaScript
+engine (QuickJS) over a SQLite file of that workspace. It has no network, file or Postgres access, and
+limits on time and memory. A module either stands by itself or joins a built-in one as a further tab.
+
+Nothing changes until the workspace's owner says yes in the panel. Before a proposal reaches the owner
+it is tried on a copy of the records, with every module's tests; it is tried again at the yes. The last
+version can be taken back.
+
+- The code reaches Jeeta only through its own tools, as the person who presses, with that person's
+  permissions, and only the tools the owner saw in the proposal. Tools that spend money or cannot be
+  undone are closed to it.
+- Its records are SQLite files beside the server, not Postgres tables: the code may make any table it
+  wants without touching anyone else's. They need their own backup.
+- The director is an outside agent like any other (ADR 0002); Jeeta only counts what it could look at.
+- Screens run in a sandboxed frame of their own. A frame could still navigate itself elsewhere, so the
+  owner's yes is what stands between the code and the people using it.
+
+The whole feature is off unless `JEETA_DIRECTOR_DIR` is set. It is not on in production.

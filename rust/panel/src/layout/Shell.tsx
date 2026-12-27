@@ -6,6 +6,7 @@ import {
   Building2,
   Bot,
   ClipboardCheck,
+  Compass,
   Plus,
   Layers,
   Lock,
@@ -51,7 +52,10 @@ import {
   cn,
   PageFrameContext,
 } from '@/components/ui';
-import { currentMembership } from '@/lib/roles';
+import { useDirector, useOwnModules } from '@/lib/director';
+import { can, currentMembership } from '@/lib/roles';
+import { LocalMark } from '@/pages/director/LocalMark';
+import { useDirectorWords } from '@/pages/director/words';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
 import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
@@ -127,11 +131,17 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     const g = guideOf(guide.data, id);
     return onTheWay(g) ? { done: g.steps.filter((s) => s.done).length, of: g.steps.length } : undefined;
   };
+  // Only where the server has an operations director, for whoever manages the modules.
+  const own = useOwnModules().data;
+  const directed = !!own && can(me, 'capabilities.manage');
+  const proposals = useDirector(directed).data?.waiting.length ?? 0;
+  const directorWords = useDirectorWords();
   const core: NavItem[] = [
     // Whoever runs several businesses sees them all on one page.
     ...((me?.memberships.length ?? 0) > 1 ? [{ to: '/customers', label: t('nav.customers'), Icon: Building2 }] : []),
     { to: '/', label: t('nav.flow'), Icon: Workflow },
     { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, way: wayOf('strategy') },
+    ...(directed ? [{ to: '/director', label: directorWords.title, Icon: Compass, waiting: proposals ? String(proposals) : '' }] : []),
   ];
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },
@@ -196,7 +206,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     return out.filter(grp => grp.items.length > 0);
   })();
   // What can still be added: each with its + to add it here.
-  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required);
+  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required && !own?.gone.includes(m.blueprint.id));
   return <>
     <div className="space-y-0.5">{core.map(link)}</div>
     <div className="space-y-0.5">
@@ -335,6 +345,7 @@ export function Shell() {
       <div className="flex min-h-screen bg-background">
         <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
           <Brand className={collapsed ? 'h-14 justify-center px-0 [&>span]:sr-only' : 'h-14 px-5'} />
+          <LocalMark collapsed={collapsed} />
           <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 pt-2', collapsed ? 'px-2' : 'px-2.5')}>
             <NavItems collapsed={collapsed} />
           </nav>
@@ -368,6 +379,7 @@ export function Shell() {
               </SheetTrigger>
               <SheetContent side="left" className="max-w-[288px] bg-surface" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
+                <LocalMark />
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
                 {me.memberships.length > 1 && <WorkspaceSwitcher me={me} />}
                 <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><LanguageSwitcher /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>

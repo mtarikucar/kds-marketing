@@ -237,7 +237,12 @@ pub(crate) async fn boot(
         .apps
         .public_base_url()
         .context("JEETA_PUBLIC_BASE_URL is required for file transport")?;
-    let files=Arc::new(jt_files::DiskFiles::new(dir,base,*config.secret_key.bytes(),deps.clock.clone()).map_err(|_|anyhow::anyhow!("JEETA_FILES_DIR must be an existing absolute private directory and JEETA_PUBLIC_BASE_URL a public HTTPS origin"))?);
+    let open = if config.local_copy {
+        jt_files::DiskFiles::local
+    } else {
+        jt_files::DiskFiles::new
+    };
+    let files=Arc::new(open(dir,base,*config.secret_key.bytes(),deps.clock.clone()).map_err(|_|anyhow::anyhow!("JEETA_FILES_DIR must be an existing absolute private directory and JEETA_PUBLIC_BASE_URL a public HTTPS origin"))?);
     deps.files = files.clone();
     deps.file_maintenance = files;
     deps.media_fetch = Arc::new(jt_files::CheckedMediaFetcher(egress.clone()));
@@ -285,7 +290,11 @@ pub(crate) async fn boot(
 ///
 /// The tenant tier starts empty: [`boot`] refills it.
 pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
-    let egress = Arc::new(Egress::new(FIXED_HOSTS));
+    let egress = Arc::new(if config.local_copy {
+        Egress::closed()
+    } else {
+        Egress::new(FIXED_HOSTS)
+    });
     let apps: Arc<dyn PlatformAppConfig> = Arc::new(config.apps.clone());
     let job_lock = Arc::new(PgJobLock::with_own_pool(&pool, JOB_LOCK_CONNECTIONS));
     let uow = Arc::new(PgUnitOfWork::new(pool));
@@ -417,7 +426,16 @@ fn app_with_probes(
     );
     let signals = deps.ops_signals.clone();
     let mut mcp = McpState::new(deps, gate).with_allowed_hosts(mcp_hosts(&config.allowed_hosts));
-    if let Some(base) = config.apps.public_base_url() {
+    let director = match &config.director_dir {
+        Some(dir) => {
+            let (state, routes) = crate::director::add(dir, mcp, panel.clone(), config.local_copy);
+            mcp = state;
+            routes
+        }
+        None => Router::new(),
+    };
+    // An agent of a local copy signs in with a key: OAuth would fetch its client's document.
+    if let Some(base) = config.apps.public_base_url().filter(|_| !config.local_copy) {
         mcp = mcp.with_oauth(oauth_server(
             &base,
             config.oauth_client_hosts.as_deref(),
@@ -425,6 +443,7 @@ fn app_with_probes(
         ));
     }
     jt_panel_http::router(panel)
+        .merge(director)
         .merge(jt_mcp::http_service(mcp))
         .merge(jt_webhook::router(hooks))
         .merge(files)

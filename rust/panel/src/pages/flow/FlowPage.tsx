@@ -18,6 +18,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
+import { useOwnModules } from '@/lib/director';
 import { flowKey, formatLine, useFlowGraph, useKindWords } from '@/lib/flow';
 import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
 import { modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
@@ -178,6 +179,7 @@ export function FlowPage() {
   const [panel, setPanel] = useState<Panel>(() => { const add = params.get('add'); return add === 'module' ? 'addModule' : add === 'source' ? 'addSource' : null; });
   useEffect(() => { if (params.has('add') || params.has('to')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); n.delete('to'); return n; }, { replace: true }); }, [params, setParams]);
   const registry = useModules();
+  const own = useOwnModules().data;
   const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const phone = useMedia('(max-width: 767px)');
@@ -907,7 +909,7 @@ export function FlowPage() {
     <QueryState query={registry}>{(() => {
       const installedIds = new Set((registry.data?.modules ?? []).filter(m => m.installed).map(m => m.blueprint.id));
       const needle = moduleSearch.trim().toLocaleLowerCase();
-      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && moduleVisibleTo(b, session.data)
+      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && !own?.gone.includes(b.id) && moduleVisibleTo(b, session.data)
         && `${b.name} ${b.description}`.toLocaleLowerCase().includes(needle));
       return offered.length === 0 ? <p className="text-sm text-muted-foreground">{copy('noModules')}</p>
         : <ul aria-label={copy('addModule')} className="flex flex-col gap-2">{offered.map(b => <li key={b.id} className="flex items-start gap-3 rounded-lg border border-border p-3">

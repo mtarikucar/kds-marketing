@@ -3,10 +3,13 @@
 use std::sync::Arc;
 
 use jt_app::catalog::{self, UseCase};
-use jt_app::gate::StrategyGate;
+use jt_app::ctx::Ctx;
+use jt_app::error::AppError;
+use jt_app::gate::{StrategyGate, check_gate};
 use jt_app::usecases::Deps;
 use jt_app::usecases::mcp_oauth::OAuthServer;
 use rmcp::model::Tool;
+use serde_json::Value;
 
 use crate::registry::{ToolSpec, registry};
 use crate::sessions::SessionKeys;
@@ -119,6 +122,57 @@ impl McpState {
         );
         Arc::make_mut(&mut self.tools).push(registered(spec, use_case));
         self
+    }
+
+    /// The same state with tools the binary brings of its own (the operations director's), each
+    /// backed by the use case beside it, which is not in the catalog.
+    ///
+    /// # Panics
+    ///
+    /// As [`McpState::with_test_tool`].
+    pub fn with_tools(
+        self,
+        tools: impl IntoIterator<Item = (ToolSpec, &'static UseCase)>,
+    ) -> McpState {
+        tools.into_iter().fold(self, |state, (spec, use_case)| {
+            state.with_test_tool(spec, use_case)
+        })
+    }
+
+    /// The risk of the tool called `name`, if there is one.
+    pub fn risk(&self, name: &str) -> Option<jt_app::catalog::Risk> {
+        self.tool(name).map(|t| t.spec.risk)
+    }
+
+    /// Runs the tool called `name` as `ctx`, through the gate and the permission an agent's call
+    /// goes through: for code inside the server that acts on a caller's behalf.
+    pub async fn run_as(&self, ctx: &Ctx, name: &str, arguments: Value) -> Result<Value, AppError> {
+        let tool = self
+            .tool(name)
+            .ok_or_else(|| AppError::not_found("no such tool"))?;
+        self.run(tool, ctx, arguments).await
+    }
+
+    /// Gate and permission of `tool` for the caller of `ctx`.
+    pub(crate) async fn admit(&self, tool: &Registered, ctx: &Ctx) -> Result<(), AppError> {
+        let status = {
+            let mut repos = self.deps.uow.tenant(ctx.workspace_id).await?;
+            repos.workspace().get().await?.status
+        };
+        check_gate(tool.use_case, status, self.gate.as_ref(), ctx.workspace_id).await?;
+        ctx.require_any(tool.spec.permissions)
+    }
+
+    /// Gate, permission, arguments and use case of `tool` for the caller of `ctx`.
+    pub(crate) async fn run(
+        &self,
+        tool: &Registered,
+        ctx: &Ctx,
+        arguments: Value,
+    ) -> Result<Value, AppError> {
+        self.admit(tool, ctx).await?;
+        let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
+        (tool.spec.run)(&self.deps, ctx, arguments).await
     }
 
     /// The same state accepting these `Host` header values (a host, or `host:port`) on the HTTP

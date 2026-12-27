@@ -1,0 +1,362 @@
+//! The operations director in the server ([`jt_director`]): its tools beside Jeeta's own on the
+//! MCP endpoint, its routes beside the panel's, and its clock. Nothing of it exists unless
+//! `JEETA_DIRECTOR_DIR` names a directory.
+
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use axum::extract::Extension;
+use axum::routing::{get, post};
+use axum::{Json, Router, middleware};
+use jt_app::catalog::{GateMode, Risk, StatusExemption, UseCase};
+use jt_app::ctx::Ctx;
+use jt_app::error::AppError;
+use jt_director::{Director, Idea, Jeeta, Proposal, Reach};
+use jt_mcp::McpState;
+use jt_mcp::registry::{ToolRun, ToolSpec};
+use jt_panel_http::{ApiError, ApiJson, ApiPath, ApiQuery, AppState, WorkspaceCtx};
+use jt_tenancy::Permission;
+use schemars::Schema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+const TICK: Duration = Duration::from_secs(60);
+
+/// A tool's body is a plain function, so the one director of the process stands here.
+static DIRECTOR: OnceLock<Director> = OnceLock::new();
+
+/// Jeeta's own tools for the modules' code: the ones that read and the ones that write. What
+/// spends money or cannot be undone stays with people, and the director's own stay with agents.
+struct Tools(McpState);
+
+#[async_trait]
+impl Jeeta for Tools {
+    fn reach(&self, tool: &str) -> Option<Reach> {
+        match self.0.risk(tool)? {
+            Risk::Read => Some(Reach::Read),
+            Risk::Write => Some(Reach::Write),
+            Risk::Spend | Risk::Destructive => None,
+        }
+    }
+    async fn call(&self, ctx: &Ctx, tool: &str, args: Value) -> Result<Value, AppError> {
+        self.0.run_as(ctx, tool, args).await
+    }
+}
+
+/// The MCP state with the director's tools, and the director's routes for the panel's router.
+pub fn add(dir: &Path, mcp: McpState, panel: AppState, local: bool) -> (McpState, Router) {
+    let director = Director::new(
+        dir.to_owned(),
+        panel.deps.clone(),
+        Arc::new(Tools(mcp.clone())),
+    );
+    let director = DIRECTOR.get_or_init(|| director).clone();
+    tokio::spawn(clock(director.clone()));
+    let routes = Router::new()
+        .route("/api/director", get(page))
+        .route("/api/director/modules", get(modules))
+        .route("/api/director/screen", get(screen))
+        .route("/api/director/run", post(run))
+        .route("/api/director/wish", post(wish))
+        .route("/api/director/requests/{id}", post(decide))
+        .route("/api/director/versions/{n}/undo", post(undo))
+        .layer(Extension(director))
+        .layer(Extension(Local(local)))
+        .layer(middleware::from_fn(
+            jt_panel_http::csrf::require_requested_with,
+        ))
+        .with_state(panel);
+    (mcp.with_tools(TOOLS.iter().map(Tool::spec)), routes)
+}
+
+async fn clock(director: Director) {
+    let mut every = tokio::time::interval(TICK);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        for ws in director.workspaces() {
+            if let Err(e) = director.tick(ws).await {
+                tracing::warn!(workspace_id = %ws, code = e.code.as_str(), "the director's turn failed");
+            }
+        }
+    }
+}
+
+// ---- the panel ----
+
+#[derive(Clone, Copy)]
+struct Local(bool);
+type Me = Extension<Director>;
+type Out = Result<Json<Value>, ApiError>;
+
+async fn page(Extension(d): Me, WorkspaceCtx(ctx): WorkspaceCtx) -> Out {
+    Ok(Json(d.page(&ctx).await?))
+}
+/// Also what tells the panel that there is a director here, and whether this is a copy.
+async fn modules(
+    Extension(d): Me,
+    Extension(Local(local)): Extension<Local>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Out {
+    Ok(Json(
+        json!({ "local": local, "modules": d.modules(&ctx).await?, "gone": d.gone(&ctx).await? }),
+    ))
+}
+#[derive(Deserialize)]
+struct ScreenAsk {
+    module: String,
+    name: String,
+    preview: Option<i64>,
+}
+async fn screen(
+    Extension(d): Me,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(q): ApiQuery<ScreenAsk>,
+) -> Out {
+    Ok(Json(d.screen(&ctx, q.preview, q.module, q.name).await?))
+}
+#[derive(Deserialize)]
+struct RunAsk {
+    module: String,
+    name: String,
+    #[serde(default)]
+    input: Option<Value>,
+    #[serde(default)]
+    preview: Option<i64>,
+}
+async fn run(
+    Extension(d): Me,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(q): ApiJson<RunAsk>,
+) -> Out {
+    let input = q.input.unwrap_or_else(|| json!({}));
+    Ok(Json(d.run(&ctx, q.preview, q.module, q.name, input).await?))
+}
+#[derive(Deserialize)]
+struct WishAsk {
+    text: String,
+}
+async fn wish(
+    Extension(d): Me,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(q): ApiJson<WishAsk>,
+) -> Out {
+    d.wish(&ctx, q.text).await?;
+    Ok(Json(json!({})))
+}
+#[derive(Deserialize)]
+struct Answer {
+    yes: bool,
+    #[serde(default)]
+    why: String,
+}
+async fn decide(
+    Extension(d): Me,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<i64>,
+    ApiJson(a): ApiJson<Answer>,
+) -> Out {
+    Ok(Json(d.decide(&ctx, id, a.yes, a.why).await?))
+}
+async fn undo(Extension(d): Me, WorkspaceCtx(ctx): WorkspaceCtx, ApiPath(n): ApiPath<i64>) -> Out {
+    Ok(Json(d.undo(&ctx, n).await?))
+}
+
+// ---- the agent ----
+
+struct Tool {
+    use_case: UseCase,
+    description: &'static str,
+    /// The arguments' properties and the names of those required.
+    input: fn() -> (Value, Value),
+    permission: &'static [Permission],
+    run: ToolRun,
+}
+
+impl Tool {
+    fn spec(&'static self) -> (ToolSpec, &'static UseCase) {
+        let (properties, required) = (self.input)();
+        let schema = json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false});
+        let spec = ToolSpec {
+            name: self
+                .use_case
+                .mcp_tool
+                .expect("the director's tools are tools"),
+            use_case: self.use_case.id,
+            description: self.description,
+            input_schema: Schema::try_from(schema).expect("an object is a schema"),
+            risk: self.use_case.risk,
+            permissions: self.permission,
+            run: self.run,
+        };
+        (spec, &self.use_case)
+    }
+}
+
+const fn row(id: &'static str, tool: &'static str, risk: Risk) -> UseCase {
+    UseCase {
+        id,
+        gate: GateMode::Exempt,
+        mcp_tool: Some(tool),
+        panel_route: None,
+        panel_only: false,
+        mcp_only: true,
+        status_exemption: StatusExemption::Never,
+        risk,
+    }
+}
+
+const MANAGE: &[Permission] = &[Permission::CapabilitiesManage];
+const READ: &[Permission] = &[Permission::WorkspaceRead];
+
+static TOOLS: &[Tool] = &[
+    Tool {
+        use_case: row("director.start", "jeeta_director_start", Risk::Read),
+        description: "Begin a round as this workspace's operations director (operasyon direktörü), or whenever the person wants \
+                      Jeeta itself to change: a new screen, a module of their own, a step done by itself. Answers how it is done \
+                      (guide), what was learned about the business before, what was noticed or asked for, what waits for the \
+                      owner and what they decided. [risk: READ]",
+        input: || (json!({}), json!([])),
+        permission: MANAGE,
+        run: |_, ctx, _| Box::pin(async move { me()?.start(ctx).await }),
+    },
+    Tool {
+        use_case: row(
+            "director.module_read",
+            "jeeta_director_module_read",
+            Risk::Read,
+        ),
+        description: "Read the code and the tests of one of the workspace's own modules, before changing it. [risk: READ]",
+        input: || (json!({"module": {"type": "string"}}), json!(["module"])),
+        permission: MANAGE,
+        run: |_, ctx, args| Box::pin(async move { me()?.read(ctx, field(&args, "module")?).await }),
+    },
+    Tool {
+        use_case: row("director.propose", "jeeta_director_propose", Risk::Write),
+        description: "Propose a module, a change to one, or (without code) closing one. It is tried on a copy first: when every \
+                      step holds it waits for the owner's yes in the panel, otherwise the answer says what did not hold. Nothing \
+                      changes until the owner agrees. Read the guide of jeeta_director_start first. [risk: WRITE]",
+        input: || {
+            (
+                json!({
+                    "module": {"type": "string", "description": "Its id: lower case letters, digits, - and _"},
+                    "code": {"type": "string", "description": "The whole module as one JavaScript file; left out to close the module"},
+                    "tests": {"type": "string", "description": "Its tests as one JavaScript file"},
+                    "reason": {"type": "string", "description": "For the owner, in plain Turkish: what happens today and what gets better"},
+                    "findings": {"type": "array", "items": {"type": "integer"}, "description": "The ids of the findings it answers"},
+                }),
+                json!(["module", "reason"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move { me()?.propose(ctx, typed::<Proposal>(args)?).await })
+        },
+    },
+    Tool {
+        use_case: row("director.idea", "jeeta_director_idea", Risk::Write),
+        description: "Put an idea that is not code before the owner: a way to grow, something to stop, another way of doing the \
+                      business. With the evidence, a small first step and how it is measured. [risk: WRITE]",
+        input: || {
+            (
+                json!({
+                    "title": {"type": "string"}, "evidence": {"type": "string"}, "first_step": {"type": "string"}, "measure": {"type": "string"},
+                    "findings": {"type": "array", "items": {"type": "integer"}},
+                }),
+                json!(["title", "evidence", "first_step", "measure"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| Box::pin(async move { me()?.idea(ctx, typed::<Idea>(args)?).await }),
+    },
+    Tool {
+        use_case: row("director.learn", "jeeta_director_learn", Risk::Write),
+        description: "Write down something lasting about how this business works, under a topic; the same topic is replaced, an \
+                      empty text removes it. No customer's personal details. [risk: WRITE]",
+        input: || {
+            (
+                json!({"topic": {"type": "string"}, "text": {"type": "string"}}),
+                json!(["topic", "text"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                me()?
+                    .learn(ctx, field(&args, "topic")?, field(&args, "text")?)
+                    .await?;
+                Ok(json!({}))
+            })
+        },
+    },
+    Tool {
+        use_case: row(
+            "director.finding_close",
+            "jeeta_director_finding_close",
+            Risk::Write,
+        ),
+        description: "Close a finding that needs nothing. It opens again when it is seen anew. [risk: WRITE]",
+        input: || (json!({"id": {"type": "integer"}}), json!(["id"])),
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                me()?
+                    .close_finding(ctx, args["id"].as_i64().unwrap_or_default())
+                    .await?;
+                Ok(json!({}))
+            })
+        },
+    },
+    Tool {
+        use_case: row("director.modules", "jeeta_director_modules", Risk::Read),
+        description: "List the workspace's own modules made by its operations director, with what each can do for the caller \
+                      (functions with their input) and its screens. [risk: READ]",
+        input: || (json!({}), json!([])),
+        permission: READ,
+        run: |_, ctx, _| Box::pin(async move { me()?.modules(ctx).await }),
+    },
+    Tool {
+        use_case: row("director.run", "jeeta_director_run", Risk::Write),
+        description: "Run a function of one of those modules, as the caller. [risk: WRITE]",
+        input: || {
+            (
+                json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}}),
+                json!(["module", "function"]),
+            )
+        },
+        permission: READ,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                let input = args.get("input").cloned().unwrap_or_else(|| json!({}));
+                me()?
+                    .run(
+                        ctx,
+                        None,
+                        field(&args, "module")?,
+                        field(&args, "function")?,
+                        input,
+                    )
+                    .await
+            })
+        },
+    },
+];
+
+fn me() -> Result<&'static Director, AppError> {
+    DIRECTOR
+        .get()
+        .ok_or_else(|| AppError::internal("no director"))
+}
+fn typed<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, AppError> {
+    serde_json::from_value(args).map_err(|e| AppError::validation(e.to_string(), json!({})))
+}
+fn field(args: &Value, name: &str) -> Result<String, AppError> {
+    args.get(name)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            AppError::validation(format!("{name} is required"), json!({ "field": name }))
+        })
+}

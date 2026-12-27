@@ -10,6 +10,7 @@
 
 mod config;
 mod connectors;
+mod director;
 mod net;
 mod ops;
 mod recovery;

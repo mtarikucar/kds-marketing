@@ -1,0 +1,77 @@
+import { request, seg } from './client';
+
+/** One of the business's own modules, made by its operations director. */
+export interface OwnModule {
+  key: string;
+  title: string;
+  about: string;
+  /** The Jeeta module whose page its screens join; null for a module standing by itself. */
+  place: string | null;
+  screens: { name: string; title: string }[];
+}
+export interface OwnModulesOut {
+  /** This server is a copy: nothing it does leaves the computer. */
+  local: boolean;
+  modules: OwnModule[];
+  /** Its modules that were taken back: only their names are left, so they are not offered again. */
+  gone: string[];
+}
+export interface Trial {
+  ok: boolean;
+  /** The Jeeta module whose page it joins; null for a module of its own, absent when it closes one. */
+  place?: string | null;
+  steps: { step: string; ok: boolean; detail: string }[];
+  changes: string[];
+  warnings: string[];
+  /** Name and title of each screen of the proposed module. */
+  screens: [string, string][];
+}
+export interface Proposal {
+  id: number;
+  at: string;
+  kind: 'module' | 'idea';
+  title: string;
+  reason: string;
+  /** Null for an idea. */
+  report: Trial | null;
+  payload: { evidence?: string; first_step?: string; measure?: string } | null;
+  /** What it uses of Jeeta: the tool, the module the tool belongs to, and whether it changes something there. */
+  touches: { tool: string; module: string | null; write: boolean }[];
+  module?: string;
+}
+export interface Decision {
+  id: number;
+  title: string;
+  reason: string;
+  status: 'live' | 'accepted' | 'refused' | 'stale' | 'failed';
+  decided_at: string;
+  note: string;
+}
+export interface DirectorPageOut {
+  may_decide: boolean;
+  modules: OwnModule[];
+  learned: { topic: string; text: string; at: string }[];
+  /** Newest first; only the first can be taken back. */
+  versions: { n: number; at: string; by: string; title: string; reason: string }[];
+  waiting: Proposal[];
+  decided: Decision[];
+  wishes: { id: number; at: string; title: string; status: 'open' | 'proposed' | 'closed' | 'live' }[];
+  noticed: number;
+  visited: string | null;
+}
+export interface RunOut {
+  result: unknown;
+  /** What was asked of Jeeta's own modules; with `preview`, what would be. */
+  done: { tool: string | null; ok: boolean; error?: string | null; preview?: boolean }[];
+}
+
+export const getOwnModules = () => request<OwnModulesOut>('GET', '/api/director/modules');
+export const getDirector = () => request<DirectorPageOut>('GET', '/api/director');
+export const getOwnScreen = (module: string, name: string, preview?: number) =>
+  request<{ title: string; html: string }>('GET', '/api/director/screen', { query: { module, name, preview } });
+export const runOwn = (module: string, name: string, input: unknown, preview?: number) =>
+  request<RunOut>('POST', '/api/director/run', { body: { module, name, input, ...(preview ? { preview } : {}) } });
+export const askDirector = (text: string) => request<object>('POST', '/api/director/wish', { body: { text } });
+export const answerProposal = (id: number, yes: boolean, why: string) =>
+  request<{ status: Decision['status'] }>('POST', `/api/director/requests/${seg(String(id))}`, { body: { yes, why } });
+export const takeBack = (n: number) => request<object>('POST', `/api/director/versions/${seg(String(n))}/undo`, { body: {} });

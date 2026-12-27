@@ -1,0 +1,930 @@
+//! One workspace's director on disk: what its modules are and were (`state.sqlite`), what they
+//! keep (`data.sqlite`), a copy of that from before each change (`kept/`), and one per preview.
+//! Everything here is synchronous and runs under the workspace's lock (`lib.rs`).
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::Reach;
+use crate::engine::{Code, Ran, Reader, Records, no_reader, operate};
+use crate::manifest::{FunctionInfo, ModuleInfo};
+use crate::rules;
+
+const STATE: &str = "
+create table if not exists versions(n integer primary key, at text not null, by text not null, title text not null, reason text not null, modules text not null, manifest text not null);
+create table if not exists requests(id integer primary key, at text not null, by text not null, kind text not null, title text not null, reason text not null, payload text not null, report text, status text not null, decided_at text, decided_by text, note text);
+create table if not exists findings(id integer primary key, key text unique not null, kind text not null, title text not null, detail text not null, count integer not null, seen integer not null, at text not null, status text not null);
+create table if not exists learned(topic text primary key, text text not null, at text not null);
+create table if not exists calls(id integer primary key, at text not null, person text not null, module text not null, fn text not null, input text not null, error text);
+create table if not exists kv(key text primary key, value text not null);";
+const DATA: &str = "data.sqlite";
+/// How many changes keep a copy of the records from before them.
+const KEPT: i64 = 5;
+const MAX_CODE: usize = 200_000;
+
+pub type Res<T> = Result<T, String>;
+fn sql<T>(r: rusqlite::Result<T>) -> Res<T> {
+    r.map_err(|e| format!("Direktör kaydı okunamadı: {e}"))
+}
+fn file<T>(r: std::io::Result<T>) -> Res<T> {
+    r.map_err(|e| format!("Direktör dosyası yazılamadı: {e}"))
+}
+fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Res<T> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
+}
+
+/// Who a module's code sees as its caller.
+#[derive(Clone, Debug, Serialize)]
+pub struct Person {
+    pub id: Option<String>,
+    pub name: String,
+    pub role: Option<String>,
+    #[serde(skip)]
+    pub permissions: Vec<&'static str>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Version {
+    pub n: i64,
+    pub at: String,
+    pub by: String,
+    pub title: String,
+    pub reason: String,
+    #[serde(skip)]
+    pub modules: Vec<Code>,
+    #[serde(skip)]
+    pub manifest: Vec<ModuleInfo>,
+}
+
+impl Version {
+    pub fn info(&self, key: &str) -> Res<&ModuleInfo> {
+        self.manifest
+            .iter()
+            .find(|m| m.key == key)
+            .ok_or_else(|| format!("Modül yok: {key}"))
+    }
+    pub fn code(&self, key: &str) -> Option<&Code> {
+        self.modules.iter().find(|m| m.key == key)
+    }
+}
+
+/// A module an agent asks to add, change or (`code` empty) close.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Change {
+    pub key: String,
+    pub code: Option<String>,
+    #[serde(default)]
+    pub tests: String,
+    #[serde(default)]
+    pub findings: Vec<i64>,
+    /// The module as it was when the change was written: a yes holds only while it still is.
+    #[serde(default)]
+    pub old: Option<Code>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Report {
+    pub ok: bool,
+    pub title: String,
+    pub place: Option<String>,
+    pub steps: Vec<TrialStep>,
+    pub changes: Vec<String>,
+    pub warnings: Vec<String>,
+    pub reads: Vec<String>,
+    pub writes: Vec<String>,
+    pub screens: Vec<(String, String)>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TrialStep {
+    pub step: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Request {
+    pub id: i64,
+    pub at: String,
+    pub by: String,
+    pub kind: String,
+    pub title: String,
+    pub reason: String,
+    pub payload: Value,
+    pub report: Option<Value>,
+    pub status: String,
+    pub decided_at: Option<String>,
+    pub decided_by: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Finding {
+    pub id: i64,
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    pub count: i64,
+    pub at: String,
+    pub status: String,
+}
+
+/// What a trial left behind when it went well.
+pub struct Tried {
+    pub report: Report,
+    pub modules: Vec<Code>,
+    pub manifest: Vec<ModuleInfo>,
+}
+
+pub struct Room {
+    dir: PathBuf,
+    state: Connection,
+    pub now: String,
+}
+
+impl Room {
+    pub fn open(dir: &Path, now: String) -> Res<Room> {
+        file(std::fs::create_dir_all(dir.join("kept")))?;
+        let state = sql(Connection::open(dir.join("state.sqlite")))?;
+        sql(state.execute_batch(STATE))?;
+        Ok(Room {
+            dir: dir.to_owned(),
+            state,
+            now,
+        })
+    }
+
+    fn records(&self, name: &str) -> Res<Records> {
+        sql(Records::open(&self.dir.join(name)))
+    }
+    fn copy(&self, from: &str, to: &str) -> Res<()> {
+        drop(self.records(from)?);
+        file(std::fs::copy(self.dir.join(from), self.dir.join(to))).map(|_| ())
+    }
+    fn forget(&self, name: &str) {
+        let _ = std::fs::remove_file(self.dir.join(name));
+    }
+
+    // ---- small stores ----
+    pub fn get(&self, key: &str) -> Res<Option<String>> {
+        sql(self
+            .state
+            .query_row("select value from kv where key=?", [key], |r| r.get(0))
+            .optional())
+    }
+    pub fn set(&self, key: &str, value: &str) -> Res<()> {
+        sql(self
+            .state
+            .execute("insert or replace into kv values(?,?)", [key, value]))
+        .map(|_| ())
+    }
+    /// What the director understood about this business. It outlives every conversation.
+    pub fn learn(&self, topic: &str, text: &str) -> Res<()> {
+        let topic: String = topic.trim().chars().take(200).collect();
+        if topic.is_empty() {
+            return Err("Konu boş olamaz".into());
+        }
+        if text.trim().is_empty() {
+            return sql(self
+                .state
+                .execute("delete from learned where topic=?", [topic]))
+            .map(|_| ());
+        }
+        let others: i64 = sql(self.state.query_row(
+            "select count(*) from learned where topic<>?",
+            [&topic],
+            |r| r.get(0),
+        ))?;
+        if others >= 100 {
+            return Err("100 konu dolu; benzer konuları birleştir".into());
+        }
+        let text: String = text.chars().take(3_000).collect();
+        sql(self.state.execute(
+            "insert or replace into learned values(?,?,?)",
+            [&topic, &text, &self.now],
+        ))
+        .map(|_| ())
+    }
+    pub fn learned(&self) -> Res<Vec<Value>> {
+        self.rows("select topic, text, at from learned order by at desc", |r| {
+            Ok(json!({"topic": r.get::<_, String>(0)?, "text": r.get::<_, String>(1)?, "at": r.get::<_, String>(2)?}))
+        })
+    }
+    fn rows<T>(
+        &self,
+        text: &str,
+        read: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> Res<Vec<T>> {
+        let mut statement = sql(self.state.prepare(text))?;
+        let rows = sql(statement.query_map([], read))?;
+        sql(rows.collect())
+    }
+
+    /// Something worth the director's thought. One that was handled opens again only when what is
+    /// behind it (`seen`) moved on.
+    pub fn find(
+        &self,
+        key: &str,
+        kind: &str,
+        title: &str,
+        detail: &str,
+        count: usize,
+        seen: i64,
+    ) -> Res<()> {
+        let cut = |s: &str, n| s.chars().take(n).collect::<String>();
+        sql(self.state.execute(
+            "insert into findings(key,kind,title,detail,count,seen,at,status) values(?1,?2,?3,?4,?5,?6,?7,'open')
+             on conflict(key) do update set title=?3, detail=?4, count=?5, seen=?6, at=?7,
+               status=case when status='closed' or status='live' then 'open' else status end
+             where ?6 > seen",
+            params![cut(key, 300), kind, cut(title, 300), cut(detail, 2_000), count as i64, seen, self.now],
+        )).map(|_| ())
+    }
+    pub fn findings(&self, filter: &str) -> Res<Vec<Finding>> {
+        self.rows(&format!("select id,kind,title,detail,count,at,status from findings where {filter} order by id desc limit 60"), |r| {
+            Ok(Finding { id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, detail: r.get(3)?, count: r.get(4)?, at: r.get(5)?, status: r.get(6)? })
+        })
+    }
+    pub fn mark(&self, ids: &[i64], status: &str) -> Res<()> {
+        for id in ids {
+            sql(self.state.execute(
+                "update findings set status=? where id=?",
+                params![status, id],
+            ))?;
+        }
+        Ok(())
+    }
+
+    // ---- versions ----
+    pub fn version(&self, n: Option<i64>) -> Res<Version> {
+        let found = sql(self.state.query_row(
+            "select n,at,by,title,reason,modules,manifest from versions where n=ifnull(?,(select max(n) from versions))",
+            [n],
+            |r| Ok((Version { n: r.get(0)?, at: r.get(1)?, by: r.get(2)?, title: r.get(3)?, reason: r.get(4)?, ..Version::default() }, r.get::<_, String>(5)?, r.get::<_, String>(6)?)),
+        ).optional())?;
+        let Some((mut v, modules, manifest)) = found else {
+            return Ok(Version::default());
+        };
+        (v.modules, v.manifest) = (parse(&modules)?, parse(&manifest)?);
+        Ok(v)
+    }
+    pub fn versions(&self) -> Res<Vec<Version>> {
+        self.rows(
+            "select n,at,by,title,reason from versions order by n desc limit 50",
+            |r| {
+                Ok(Version {
+                    n: r.get(0)?,
+                    at: r.get(1)?,
+                    by: r.get(2)?,
+                    title: r.get(3)?,
+                    reason: r.get(4)?,
+                    ..Version::default()
+                })
+            },
+        )
+    }
+
+    /// Modules of their own that stood here once and were taken back.
+    pub fn gone(&self) -> Res<Vec<String>> {
+        let now = self.version(None)?;
+        let all: Vec<String> = self.rows("select manifest from versions", |r| r.get(0))?;
+        let mut keys: Vec<String> = all
+            .iter()
+            .flat_map(|m| serde_json::from_str::<Vec<ModuleInfo>>(m).unwrap_or_default())
+            .filter(|m| m.place.is_none() && now.info(&m.key).is_err())
+            .map(|m| m.key)
+            .collect();
+        keys.sort();
+        keys.dedup();
+        Ok(keys)
+    }
+
+    // ---- requests ----
+    #[allow(clippy::too_many_arguments)]
+    pub fn ask(
+        &self,
+        by: &str,
+        kind: &str,
+        title: &str,
+        reason: &str,
+        payload: &Value,
+        report: Option<&Report>,
+        status: &str,
+    ) -> Res<i64> {
+        let report = report.map(|r| json!(r).to_string());
+        sql(self.state.execute(
+            "insert into requests(at,by,kind,title,reason,payload,report,status) values(?,?,?,?,?,?,?,?)",
+            params![self.now, by, kind, title, reason, payload.to_string(), report, status],
+        ))?;
+        Ok(self.state.last_insert_rowid())
+    }
+    pub fn requests(&self, filter: &str) -> Res<Vec<Request>> {
+        self.rows(&format!("select id,at,by,kind,title,reason,payload,report,status,decided_at,decided_by,note from requests where {filter} order by id desc limit 50"), |r| {
+            let json = |i| r.get::<_, Option<String>>(i).map(|t| t.and_then(|t| serde_json::from_str(&t).ok()));
+            Ok(Request {
+                id: r.get(0)?, at: r.get(1)?, by: r.get(2)?, kind: r.get(3)?, title: r.get(4)?, reason: r.get(5)?,
+                payload: json(6)?.unwrap_or(Value::Null), report: json(7)?, status: r.get(8)?,
+                decided_at: r.get(9)?, decided_by: r.get(10)?, note: r.get(11)?,
+            })
+        })
+    }
+    pub fn waiting(&self, id: i64) -> Res<Request> {
+        let r = self
+            .requests(&format!("id={id}"))?
+            .pop()
+            .ok_or_else(|| format!("Öneri yok: {id}"))?;
+        if r.status != "waiting" {
+            return Err("Bu öneri zaten sonuçlanmış".into());
+        }
+        Ok(r)
+    }
+    pub fn settle(
+        &self,
+        id: i64,
+        status: &str,
+        by: &str,
+        note: &str,
+        report: Option<&Report>,
+    ) -> Res<()> {
+        sql(self.state.execute(
+            "update requests set status=?, decided_at=?, decided_by=?, note=?, report=ifnull(?,report) where id=?",
+            params![status, self.now, by, note, report.map(|r| json!(r).to_string()), id],
+        ))?;
+        self.forget(&format!("preview-{id}.sqlite"));
+        Ok(())
+    }
+
+    // ---- running ----
+    /// Runs a function of `modules` over the records in `data`.
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        data: &str,
+        modules: &[Code],
+        info: &ModuleInfo,
+        f: &FunctionInfo,
+        input: &Value,
+        person: &Person,
+        reader: &Reader,
+    ) -> Res<Ran> {
+        let args = json!({"module": info.key, "fn": f.name, "input": input, "person": person, "now": self.now});
+        self.records(data)?.within(f.write, |r| {
+            parse(&operate(r, modules, false, "call", &args, reader)?.to_string())
+        })
+    }
+
+    fn admit<'a>(
+        v: &'a Version,
+        module: &str,
+        name: &str,
+        input: &Value,
+        person: &Person,
+    ) -> Res<(&'a ModuleInfo, &'a FunctionInfo)> {
+        let info = v.info(module)?;
+        let f = info
+            .function(name)
+            .filter(|f| !f.internal)
+            .ok_or_else(|| format!("Böyle bir iş yok: {module}.{name}"))?;
+        holds(&f.needs, person)?;
+        rules::check_input(input, &f.input)?;
+        Ok((info, f))
+    }
+
+    pub fn run(
+        &self,
+        module: &str,
+        name: &str,
+        input: &Value,
+        person: &Person,
+        reader: &Reader,
+    ) -> Res<Ran> {
+        let v = self.version(None)?;
+        let out = Self::admit(&v, module, name, input, person)
+            .and_then(|(info, f)| self.call(DATA, &v.modules, info, f, input, person, reader));
+        let line: String = input.to_string().chars().take(2_000).collect();
+        sql(self.state.execute(
+            "insert into calls(at,person,module,fn,input,error) values(?,?,?,?,?,?)",
+            params![
+                self.now,
+                person.name,
+                module,
+                name,
+                line,
+                out.as_ref().err()
+            ],
+        ))?;
+        if let Err(e) = &out {
+            let n: i64 = sql(self.state.query_row(
+                "select count(*) from calls where module=? and fn=? and error=?",
+                params![module, name, e],
+                |r| r.get(0),
+            ))?;
+            if n >= 2 {
+                self.find(
+                    &format!("hata:{module}.{name}:{e}"),
+                    "hata",
+                    &format!("Hata tekrarlıyor: {module}.{name}"),
+                    e,
+                    n as usize,
+                    self.state.last_insert_rowid(),
+                )?;
+            }
+        }
+        out
+    }
+
+    /// A module's own follow-up step, told how something it asked of Jeeta went.
+    pub fn follow(
+        &self,
+        module: &str,
+        name: &str,
+        input: &Value,
+        person: &Person,
+        reader: &Reader,
+    ) -> Res<Ran> {
+        let v = self.version(None)?;
+        let info = v.info(module)?;
+        let f = info
+            .function(name)
+            .ok_or_else(|| format!("Böyle bir iş yok: {module}.{name}"))?;
+        self.call(DATA, &v.modules, info, f, input, person, reader)
+    }
+
+    pub fn screen(&self, module: &str, name: &str, person: &Person) -> Res<Value> {
+        show(&self.version(None)?, module, name, person)
+    }
+
+    /// One record or event given to a module that acts on its kind.
+    pub fn event(
+        &self,
+        module: &str,
+        kind: &str,
+        data: &Value,
+        person: &Person,
+        reader: &Reader,
+    ) -> Res<Ran> {
+        let v = self.version(None)?;
+        let args = json!({"module": module, "event": kind, "data": data, "person": person, "now": self.now});
+        self.records(DATA)?.within(true, |r| {
+            parse(&operate(r, &v.modules, false, "event", &args, reader)?.to_string())
+        })
+    }
+
+    /// What the modules' own watches see right now.
+    pub fn watch(&self, person: &Person, reader: &dyn Fn(&ModuleInfo) -> Reader) -> Res<()> {
+        let v = self.version(None)?;
+        for m in &v.manifest {
+            for name in &m.watch {
+                match self.look(DATA, &v.modules, m, name, person, &reader(m)) {
+                    Ok(found) => {
+                        for f in found {
+                            let text = |k: &str| f[k].as_str().unwrap_or_default().to_owned();
+                            let mark = text("detail")
+                                .bytes()
+                                .fold(5381_i64, |h, b| h.wrapping_mul(33) ^ i64::from(b))
+                                .unsigned_abs()
+                                >> 2;
+                            let key = format!("izleme:{}.{name}:{}", m.key, text("key"));
+                            // Its words are what moves such a finding on, not a count.
+                            let seen = match self.get(&key)? {
+                                Some(old) if old == mark.to_string() => continue,
+                                Some(_) | None => self.version_of_words()?,
+                            };
+                            self.set(&key, &mark.to_string())?;
+                            self.find(&key, "izleme", &text("title"), &text("detail"), 1, seen)?;
+                        }
+                    }
+                    Err(e) => self.find(
+                        &format!("hata:{}.{name}", m.key),
+                        "hata",
+                        &format!("{} kendi izlemesinde takılıyor", m.title),
+                        &e,
+                        1,
+                        self.version_of_words()?,
+                    )?,
+                }
+            }
+        }
+        Ok(())
+    }
+    /// A number that only grows, for findings that have no ledger entry behind them.
+    fn version_of_words(&self) -> Res<i64> {
+        let n = self
+            .get("words")?
+            .and_then(|n| n.parse::<i64>().ok())
+            .unwrap_or(0)
+            + 1;
+        self.set("words", &n.to_string())?;
+        Ok(n)
+    }
+    fn look(
+        &self,
+        data: &str,
+        modules: &[Code],
+        m: &ModuleInfo,
+        name: &str,
+        person: &Person,
+        reader: &Reader,
+    ) -> Res<Vec<Value>> {
+        let args = json!({"module": m.key, "name": name, "person": person, "now": self.now});
+        self.records(data)?.within(false, |r| {
+            parse(&operate(r, modules, false, "watch", &args, reader)?.to_string())
+        })
+    }
+    pub fn wish(&self, by: &str, text: &str) -> Res<()> {
+        let n = self.version_of_words()?;
+        self.find(&format!("istek:{n}"), "istek", text, by, 1, n)
+    }
+
+    // ---- changing ----
+    pub fn read(&self, key: &str) -> Res<Value> {
+        let v = self.version(None)?;
+        let m = v.code(key).ok_or_else(|| format!("Modül yok: {key}"))?;
+        Ok(json!({"key": key, "code": m.code, "tests": m.tests, "version": v.n}))
+    }
+
+    /// Tries `change` on a copy of everything; nothing of the workspace's own is touched.
+    pub fn attempt(
+        &self,
+        change: &Change,
+        person: &Person,
+        reach: &dyn Fn(&str) -> Option<Reach>,
+        reader: &dyn Fn(&ModuleInfo) -> Reader,
+    ) -> Res<Tried> {
+        if change
+            .code
+            .as_deref()
+            .unwrap_or_default()
+            .len()
+            .max(change.tests.len())
+            > MAX_CODE
+        {
+            return Err("Modül çok büyük, parçalara böl".into());
+        }
+        let now = self.version(None)?;
+        let mut modules = now.modules.clone();
+        match (
+            &change.code,
+            modules.iter_mut().find(|m| m.key == change.key),
+        ) {
+            (Some(code), Some(m)) => (m.code, m.tests) = (code.clone(), change.tests.clone()),
+            (Some(code), None) => modules.push(Code {
+                key: change.key.clone(),
+                code: code.clone(),
+                tests: change.tests.clone(),
+            }),
+            (None, Some(_)) => modules.retain(|m| m.key != change.key),
+            (None, None) => return Err(format!("Modül yok: {}", change.key)),
+        }
+        const TRIAL: &str = "trial.sqlite";
+        const BLANK: &str = "trial-blank.sqlite";
+        self.copy(DATA, TRIAL)?;
+        self.forget(BLANK);
+        let mut manifest: Vec<ModuleInfo> = Vec::new();
+        let mut report = Report::default();
+        let old = now.manifest.iter().find(|m| m.key == change.key);
+        {
+            let mut step = |name: &str, run: &mut dyn FnMut() -> Res<String>| {
+                if report.steps.iter().all(|s| s.ok) {
+                    let (ok, detail) = match run() {
+                        Ok(d) => (true, d),
+                        Err(e) => (false, e.chars().take(1_500).collect()),
+                    };
+                    report.steps.push(TrialStep {
+                        step: name.into(),
+                        ok,
+                        detail,
+                    });
+                }
+            };
+            step("Kod açılıyor", &mut || {
+                manifest = describe(&modules)?;
+                for m in &manifest {
+                    m.check(reach)?;
+                }
+                if change.code.is_some() && self.list_tests(&modules, &change.key)? == 0 {
+                    return Err("Modülün en az bir testi olmalı".into());
+                }
+                Ok(format!("{} bölüm birlikte açıldı", manifest.len()))
+            });
+            step("Bütün testler", &mut || {
+                migrate(&self.records(BLANK)?, &manifest)?;
+                self.tests(BLANK, &modules)
+            });
+            step("Kayıtların kopyasında", &mut || {
+                let records = self.records(TRIAL)?;
+                let before = records.shape()?;
+                migrate(&records, &manifest)?;
+                let after = records.shape()?;
+                let mut lost = Vec::new();
+                for (table, columns, rows) in &before {
+                    match after.iter().find(|(t, ..)| t == table) {
+                        None => lost.push(format!("{table} tablosu siliniyor")),
+                        Some((_, now, n)) => {
+                            lost.extend(
+                                columns
+                                    .iter()
+                                    .filter(|c| !now.contains(c))
+                                    .map(|c| format!("{table}.{c} alanı siliniyor")),
+                            );
+                            if n < rows {
+                                lost.push(format!("{table}: {} kayıt kayboluyor", rows - n));
+                            }
+                        }
+                    }
+                }
+                if !lost.is_empty() {
+                    return Err(lost.join("\n"));
+                }
+                Ok(format!(
+                    "{} kaydın hepsi yerinde",
+                    before.iter().map(|t| t.2).sum::<i64>()
+                ))
+            });
+            step("Gerçek verilerle okuma", &mut || {
+                let mut n = 0;
+                for m in manifest.iter().filter(|m| m.key == change.key) {
+                    let reader = reader(m);
+                    for f in m.functions.iter().filter(|f| {
+                        !f.write && !f.internal && rules::check_input(&json!({}), &f.input).is_ok()
+                    }) {
+                        self.call(TRIAL, &modules, m, f, &json!({}), person, &reader)
+                            .map_err(|e| format!("{}: {e}", f.name))?;
+                        n += 1;
+                    }
+                    for name in &m.watch {
+                        self.look(TRIAL, &modules, m, name, person, &reader)
+                            .map_err(|e| format!("{name}: {e}"))?;
+                        n += 1;
+                    }
+                }
+                Ok(if n == 0 {
+                    "Kendiliğinden okunan bir şey yok".into()
+                } else {
+                    format!("{n} okuma çalıştı")
+                })
+            });
+            if now.n > 0 {
+                step("Geri alma provası", &mut || {
+                    // The old code must live with the records as the change leaves them.
+                    self.tests(BLANK, &now.modules)
+                        .map(|_| "Eski hali yeni kayıtlarla çalışıyor".into())
+                });
+            }
+        }
+        self.forget(TRIAL);
+        self.forget(BLANK);
+        let new = manifest.iter().find(|m| m.key == change.key);
+        report.ok = report.steps.iter().all(|s| s.ok);
+        report.title = new
+            .or(old)
+            .map_or_else(|| change.key.clone(), |m| m.title.clone());
+        report.place = new.or(old).and_then(|m| m.place.clone());
+        if change.code.is_none() || new.is_some() {
+            report.changes = ModuleInfo::changes(old, new);
+        }
+        if let Some(m) = new {
+            for tool in &m.uses {
+                match reach(tool) {
+                    Some(Reach::Read) => report.reads.push(tool.clone()),
+                    _ => report.writes.push(tool.clone()),
+                }
+            }
+            if !m.on.is_empty() && !report.writes.is_empty() {
+                report.warnings.push(
+                    "Yeni bir kayıt geldiğinde bunları kendiliğinden, kimse basmadan yapabilir"
+                        .into(),
+                );
+            }
+            for f in &m.functions {
+                if let Some(o) = old.and_then(|o| o.function(&f.name))
+                    && o.needs.iter().any(|n| !f.needs.contains(n))
+                {
+                    report
+                        .warnings
+                        .push(format!("Daha çok kişi yapabilecek: {}", f.about));
+                }
+            }
+            report.screens = m
+                .screens
+                .iter()
+                .map(|s| (s.name.clone(), s.title.clone()))
+                .collect();
+        }
+        Ok(Tried {
+            report,
+            modules,
+            manifest,
+        })
+    }
+
+    fn list_tests(&self, modules: &[Code], key: &str) -> Res<usize> {
+        let records = Records::blank()?;
+        let list = operate(&records, modules, true, "tests", &json!({}), &no_reader())?;
+        Ok(list
+            .as_array()
+            .map_or(0, |l| l.iter().filter(|t| t["module"] == key).count()))
+    }
+
+    /// Every test of `modules`, each over `data` as it is and leaving nothing in it.
+    fn tests(&self, data: &str, modules: &[Code]) -> Res<String> {
+        let records = self.records(data)?;
+        let list = operate(&records, modules, true, "tests", &json!({}), &no_reader())?;
+        let list = list.as_array().cloned().unwrap_or_default();
+        let mut bad = Vec::new();
+        for (index, t) in list.iter().enumerate() {
+            let args = json!({"index": index, "now": self.now});
+            if let Err(e) = records.within(false, |r| {
+                operate(r, modules, true, "test", &args, &no_reader())
+            }) {
+                bad.push(format!(
+                    "{} / {}: {e}",
+                    t["module"].as_str().unwrap_or("?"),
+                    t["name"].as_str().unwrap_or("?")
+                ));
+            }
+        }
+        if bad.is_empty() {
+            Ok(format!("{} test geçti", list.len()))
+        } else {
+            Err(bad.join("\n"))
+        }
+    }
+
+    /// Puts a tried change live: keeps a copy of the records, prepares them, remembers the version.
+    pub fn apply(&self, tried: &Tried, by: &str, reason: &str) -> Res<i64> {
+        self.switch(
+            &tried.modules,
+            &tried.manifest,
+            by,
+            &tried.report.title,
+            reason,
+        )
+    }
+    /// The version before the last one, live again. Records stay as they are.
+    pub fn undo(&self, by: &str) -> Res<i64> {
+        let now = self.version(None)?;
+        if now.n == 0 {
+            return Err("Geri alınacak bir değişiklik yok".into());
+        }
+        let back = if now.n > 1 {
+            self.version(Some(now.n - 1))?
+        } else {
+            Version::default()
+        };
+        self.switch(&back.modules, &back.manifest, by, &now.title, "Geri alındı")
+    }
+    fn switch(
+        &self,
+        modules: &[Code],
+        manifest: &[ModuleInfo],
+        by: &str,
+        title: &str,
+        reason: &str,
+    ) -> Res<i64> {
+        let n = self.version(None)?.n + 1;
+        let kept = format!("kept/{n}.sqlite");
+        self.copy(DATA, &kept)?;
+        let done = migrate(&self.records(DATA)?, manifest).and_then(|()| {
+            sql(self.state.execute(
+                "insert into versions values(?,?,?,?,?,?,?)",
+                params![
+                    n,
+                    self.now,
+                    by,
+                    title,
+                    reason,
+                    json!(modules).to_string(),
+                    json!(manifest).to_string()
+                ],
+            ))
+        });
+        if let Err(e) = done {
+            self.copy(&kept, DATA)?;
+            return Err(e);
+        }
+        self.forget(&format!("kept/{}.sqlite", n - KEPT));
+        Ok(n)
+    }
+    /// Takes back version `n` as if it never was, records included: for a change whose last step,
+    /// outside this file, failed.
+    pub fn withdraw(&self, n: i64) -> Res<()> {
+        self.copy(&format!("kept/{n}.sqlite"), DATA)?;
+        sql(self.state.execute("delete from versions where n=?", [n])).map(|_| ())
+    }
+
+    // ---- looking before saying yes ----
+    fn proposed(&self, id: i64) -> Res<(Version, String)> {
+        let r = self.waiting(id)?;
+        let change: Change = serde_json::from_value(r.payload)
+            .map_err(|_| "Bu önerinin önizlemesi yok".to_owned())?;
+        let mut v = self.version(None)?;
+        v.modules.retain(|m| m.key != change.key);
+        let code = change.code.ok_or("Kapanan bir bölümün önizlemesi yok")?;
+        v.modules.push(Code {
+            key: change.key,
+            code,
+            tests: String::new(),
+        });
+        v.manifest = describe(&v.modules)?;
+        let data = format!("preview-{id}.sqlite");
+        if !self.dir.join(&data).exists() {
+            self.copy(DATA, &data)?;
+            migrate(&self.records(&data)?, &v.manifest)?;
+        }
+        Ok((v, data))
+    }
+    pub fn preview_screen(&self, id: i64, module: &str, name: &str, person: &Person) -> Res<Value> {
+        show(&self.proposed(id)?.0, module, name, person)
+    }
+    /// Runs a function of a waiting change over its own copy of the records. What it asks of
+    /// Jeeta is only told, never done.
+    pub fn preview_run(
+        &self,
+        id: i64,
+        module: &str,
+        name: &str,
+        input: &Value,
+        person: &Person,
+        reader: &dyn Fn(&ModuleInfo) -> Reader,
+    ) -> Res<Ran> {
+        let (v, data) = self.proposed(id)?;
+        let (info, f) = Self::admit(&v, module, name, input, person)?;
+        self.call(&data, &v.modules, info, f, input, person, &reader(info))
+    }
+}
+
+fn holds(needs: &[String], person: &Person) -> Res<()> {
+    match needs
+        .iter()
+        .find(|n| !person.permissions.contains(&n.as_str()))
+    {
+        Some(n) => Err(format!("Bunun için iznin yok: {n}")),
+        None => Ok(()),
+    }
+}
+/// Whether `person` may open or run something that needs `needs`.
+pub fn may(needs: &[String], person: &Person) -> bool {
+    holds(needs, person).is_ok()
+}
+
+fn show(v: &Version, module: &str, name: &str, person: &Person) -> Res<Value> {
+    let s = v
+        .info(module)?
+        .screens
+        .iter()
+        .find(|s| s.name == name)
+        .ok_or("Bu ekran yok")?;
+    holds(&s.needs, person)?;
+    let html = operate(
+        &Records::blank()?,
+        &v.modules,
+        false,
+        "screen",
+        &json!({"module": module, "name": name}),
+        &no_reader(),
+    )?;
+    Ok(json!({"title": s.title, "html": html}))
+}
+
+fn describe(modules: &[Code]) -> Res<Vec<ModuleInfo>> {
+    parse(
+        &operate(
+            &Records::blank()?,
+            modules,
+            false,
+            "describe",
+            &json!({}),
+            &no_reader(),
+        )?
+        .to_string(),
+    )
+}
+
+fn migrate(records: &Records, manifest: &[ModuleInfo]) -> Res<()> {
+    records.within(true, |r| {
+        for m in manifest {
+            r.migrate(&m.key, &m.migrations)?;
+        }
+        Ok(())
+    })
+}
+
+/// Asks Jeeta one thing: the tool and its arguments.
+type Ask = Rc<dyn Fn(&str, Value) -> Res<Value>>;
+
+/// A reader for a module's code: only the read tools its owner approved.
+pub fn reader(uses: Vec<String>, ask: Ask) -> Reader {
+    Rc::new(move |tool, args| {
+        if uses.iter().any(|u| u == tool) {
+            ask(tool, args)
+        } else {
+            Err(format!(
+                "Bu modül {tool} aracını kullanacağını söylemedi (uses)"
+            ))
+        }
+    })
+}

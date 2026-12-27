@@ -1,0 +1,439 @@
+//! The closed box: agent-written JavaScript in QuickJS over one SQLite file.
+//!
+//! The code has no clock of its own to wait on, no network, no files and no other workspace: only
+//! the two functions given to it here, `__sql` (its own records) and `__jeeta` (a Jeeta tool its
+//! owner approved, read only). It runs under a time and a memory limit, so a loop that never ends
+//! ends here. What a run may keep is the caller's decision: nothing is committed by this file.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
+use rquickjs::{CatchResultExt, CaughtError, Context, Ctx as Js, Function, Module, Runtime};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::types::{Value as Sql, ValueRef};
+use rusqlite::{Connection, params_from_iter};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+const RUNNER: &str = include_str!("runner.js");
+/// How long one run may take; what it spends waiting for Jeeta's own answers is not counted.
+const TIME: Duration = Duration::from_secs(5);
+const MEMORY: usize = 96 << 20;
+const STACK: usize = 1 << 20;
+/// How many times one run may ask Jeeta.
+const READS: u64 = 60;
+const MAX_ROWS: usize = 5_000;
+/// The table that remembers which steps built the records; agent code cannot touch it, nor any
+/// table whose name starts with `_`.
+const STEPS: &str =
+    "create table if not exists _migrations(id text primary key, sql text not null)";
+
+/// A module's code and its tests, as the agent wrote them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Code {
+    pub key: String,
+    pub code: String,
+    #[serde(default)]
+    pub tests: String,
+}
+
+/// Asks Jeeta for something on the running code's behalf; blocks until it is answered.
+pub type Reader = Rc<dyn Fn(&str, Value) -> Result<Value, String>>;
+
+/// No Jeeta behind the box: for reading code, not running it.
+pub fn no_reader() -> Reader {
+    Rc::new(|_, _| Err("Burada Jeeta okunamaz".into()))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    pub id: String,
+    pub sql: String,
+}
+
+/// What a run asked to be done once its records are kept.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ran {
+    pub result: Value,
+    #[serde(default)]
+    pub writes: Vec<JeetaWrite>,
+    #[serde(default)]
+    pub events: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JeetaWrite {
+    pub tool: String,
+    pub args: Value,
+    /// The module's own function told the outcome: `{ module, fn, with }`.
+    #[serde(default)]
+    pub then: Option<Then>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Then {
+    pub module: String,
+    #[serde(rename = "fn")]
+    pub function: String,
+    #[serde(default)]
+    pub with: Map<String, Value>,
+}
+
+/// The records of a workspace's modules.
+pub struct Records(Rc<Connection>);
+
+impl Records {
+    pub fn open(path: &std::path::Path) -> rusqlite::Result<Records> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(STEPS)?;
+        Ok(Records(Rc::new(conn)))
+    }
+
+    /// Records of nobody, for code that is only read.
+    pub fn blank() -> Result<Records, String> {
+        let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        Ok(Records(Rc::new(conn)))
+    }
+
+    /// Runs `work` and keeps what it wrote only when it succeeds and `keep` says so.
+    pub fn within<T>(
+        &self,
+        keep: bool,
+        work: impl FnOnce(&Records) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let sql = |text: &str| self.0.execute_batch(text).map_err(|e| e.to_string());
+        sql("begin immediate")?;
+        let out = work(self);
+        sql(if keep && out.is_ok() {
+            "commit"
+        } else {
+            "rollback"
+        })?;
+        out
+    }
+
+    /// Applies the steps that have not run, inside the caller's transaction.
+    pub fn migrate(&self, key: &str, steps: &[Step]) -> Result<Vec<String>, String> {
+        let mut ran = Vec::new();
+        for step in steps {
+            if !step.id.starts_with(&format!("{key}-")) {
+                return Err(format!("Adım adı \"{key}-\" ile başlamalı: {}", step.id));
+            }
+            let old: Option<String> = self
+                .0
+                .query_row("select sql from _migrations where id=?", [&step.id], |r| {
+                    r.get(0)
+                })
+                .ok();
+            match old {
+                Some(sql) if sql == step.sql => continue,
+                Some(_) => {
+                    return Err(format!(
+                        "Çalışmış adım değiştirilemez, yenisini ekle: {}",
+                        step.id
+                    ));
+                }
+                None => {}
+            }
+            self.guarded(|c| c.execute_batch(&step.sql))
+                .map_err(|e| format!("{}: {e}", step.id))?;
+            self.0
+                .execute("insert into _migrations values(?,?)", [&step.id, &step.sql])
+                .map_err(|e| e.to_string())?;
+            ran.push(step.id.clone());
+        }
+        Ok(ran)
+    }
+
+    fn guarded<T>(&self, work: impl FnOnce(&Connection) -> T) -> T {
+        guard(&self.0);
+        let out = work(&self.0);
+        unguard(&self.0);
+        out
+    }
+
+    /// Every table with its columns and how many rows it has.
+    pub fn shape(&self) -> Result<Vec<(String, Vec<String>, i64)>, String> {
+        let read = || -> rusqlite::Result<_> {
+            let names: Vec<String> = self
+                .0
+                .prepare("select name from sqlite_master where type='table' and substr(name,1,1)<>'_' and substr(name,1,7)<>'sqlite_' order by name")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            names
+                .into_iter()
+                .map(|name| {
+                    let quoted = format!("\"{}\"", name.replace('"', "\"\""));
+                    let columns = self
+                        .0
+                        .prepare(&format!("pragma table_info({quoted})"))?
+                        .query_map([], |r| r.get(1))?
+                        .collect::<Result<Vec<String>, _>>()?;
+                    let rows =
+                        self.0
+                            .query_row(&format!("select count(*) from {quoted}"), [], |r| {
+                                r.get(0)
+                            })?;
+                    Ok((name, columns, rows))
+                })
+                .collect()
+        };
+        read().map_err(|e| e.to_string())
+    }
+}
+
+/// Agent SQL reaches its own tables and nothing else: no other file, no settings, no ending the
+/// transaction it runs in, no table of ours.
+fn allowed(ctx: AuthContext<'_>) -> Authorization {
+    let ours = |table: &str| table.starts_with('_');
+    let refuse = match ctx.action {
+        AuthAction::Attach { .. }
+        | AuthAction::Detach { .. }
+        | AuthAction::Pragma { .. }
+        | AuthAction::Transaction { .. }
+        | AuthAction::Savepoint { .. }
+        | AuthAction::CreateVtable { .. }
+        | AuthAction::Unknown { .. } => true,
+        AuthAction::Insert { table_name }
+        | AuthAction::Delete { table_name }
+        | AuthAction::Update { table_name, .. }
+        | AuthAction::Read { table_name, .. }
+        | AuthAction::CreateTable { table_name }
+        | AuthAction::DropTable { table_name }
+        | AuthAction::AlterTable { table_name, .. }
+        | AuthAction::CreateTrigger { table_name, .. } => ours(table_name),
+        AuthAction::Function { function_name } => {
+            matches!(
+                function_name,
+                "load_extension" | "writefile" | "readfile" | "randomblob" | "zeroblob"
+            )
+        }
+        _ => false,
+    };
+    if refuse {
+        Authorization::Deny
+    } else {
+        Authorization::Allow
+    }
+}
+fn guard(conn: &Connection) {
+    conn.authorizer(Some(allowed));
+}
+fn unguard(conn: &Connection) {
+    conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+}
+
+fn bind(value: &Value) -> Result<Sql, String> {
+    Ok(match value {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(i64::from(*b)),
+        Value::Number(n) => n
+            .as_i64()
+            .map_or_else(|| Sql::Real(n.as_f64().unwrap_or(0.0)), Sql::Integer),
+        Value::String(s) => Sql::Text(s.clone()),
+        _ => return Err("SQL'e nesne ya da liste verilemez; JSON.stringify ile yaz".into()),
+    })
+}
+
+fn query(conn: &Connection, mode: &str, text: &str, args: &str) -> Result<Value, String> {
+    let args: Vec<Value> = serde_json::from_str(args).map_err(|e| e.to_string())?;
+    let args = args.iter().map(bind).collect::<Result<Vec<_>, _>>()?;
+    let run = || -> rusqlite::Result<Value> {
+        let mut statement = conn.prepare(text)?;
+        if mode != "all" {
+            // A write that also answers rows (`returning`) is stepped to its end.
+            let changed = if statement.column_count() > 0 {
+                let mut rows = statement.query(params_from_iter(args))?;
+                while rows.next()?.is_some() {}
+                drop(rows);
+                conn.changes() as usize
+            } else {
+                statement.execute(params_from_iter(args))?
+            };
+            return Ok(if mode == "insert" {
+                json!(conn.last_insert_rowid())
+            } else {
+                json!(changed)
+            });
+        }
+        let names: Vec<String> = statement
+            .column_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let mut rows = statement.query(params_from_iter(args))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            if out.len() >= MAX_ROWS {
+                break;
+            }
+            let mut item = Map::new();
+            for (i, name) in names.iter().enumerate() {
+                item.insert(
+                    name.clone(),
+                    match row.get_ref(i)? {
+                        ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+                        ValueRef::Integer(n) => json!(n),
+                        ValueRef::Real(n) => json!(n),
+                        ValueRef::Text(t) => json!(String::from_utf8_lossy(t)),
+                    },
+                );
+            }
+            out.push(Value::Object(item));
+        }
+        Ok(Value::Array(out))
+    };
+    run().map_err(|e| e.to_string())
+}
+
+/// Every module of the workspace as one piece of source: the list the runner walks.
+fn sources(modules: &[Code], with_tests: bool) -> (Vec<(String, String)>, String) {
+    let mut files = Vec::new();
+    let (mut head, mut list, mut tests) = (String::new(), String::new(), String::new());
+    for (i, m) in modules.iter().enumerate() {
+        files.push((format!("box:module{i}"), m.code.clone()));
+        head += &format!("import m{i} from \"box:module{i}\";\n");
+        list += &format!("[{}, m{i}],", json!(m.key));
+        if with_tests && !m.tests.trim().is_empty() {
+            files.push((format!("box:tests{i}"), m.tests.clone()));
+            head += &format!("import * as t{i} from \"box:tests{i}\";\n");
+            tests += &format!(
+                "...Object.entries(t{i}).map(([n, f]) => [{}, n, f]),",
+                json!(m.key)
+            );
+        }
+    }
+    (
+        files,
+        format!("{head}export const list = [{list}];\nexport const tests = [{tests}];\n"),
+    )
+}
+
+/// Runs one operation of the runner over `modules` with `records`. Whatever it wrote is still in
+/// the caller's transaction.
+pub fn operate(
+    records: &Records,
+    modules: &[Code],
+    with_tests: bool,
+    op: &str,
+    args: &Value,
+    reader: &Reader,
+) -> Result<Value, String> {
+    let begun = Instant::now();
+    let until = Arc::new(AtomicU64::new(TIME.as_millis() as u64));
+    let late = {
+        let until = Arc::clone(&until);
+        move || begun.elapsed().as_millis() as u64 > until.load(Ordering::Relaxed)
+    };
+    let conn = &records.0;
+    conn.progress_handler(2_000, Some(late.clone()));
+    guard(conn);
+    let done = engine(
+        conn,
+        modules,
+        with_tests,
+        op,
+        args,
+        reader,
+        &until,
+        late.clone(),
+    );
+    unguard(conn);
+    conn.progress_handler(0, None::<fn() -> bool>);
+    if late() {
+        return Err(format!(
+            "Kod {} saniyede bitmedi, durduruldu",
+            TIME.as_secs()
+        ));
+    }
+    done
+}
+
+#[allow(clippy::too_many_arguments)]
+fn engine(
+    conn: &Rc<Connection>,
+    modules: &[Code],
+    with_tests: bool,
+    op: &str,
+    args: &Value,
+    reader: &Reader,
+    until: &Arc<AtomicU64>,
+    late: impl Fn() -> bool + Send + 'static,
+) -> Result<Value, String> {
+    let ours = |e: rquickjs::Error| format!("Kod çalıştırılamadı: {e}");
+    let runtime = Runtime::new().map_err(ours)?;
+    runtime.set_memory_limit(MEMORY);
+    runtime.set_max_stack_size(STACK);
+    runtime.set_interrupt_handler(Some(Box::new(late)));
+    let (files, list) = sources(modules, with_tests);
+    let (mut resolver, mut loader) = (BuiltinResolver::default(), BuiltinLoader::default());
+    for (name, code) in files.into_iter().chain([("box:code".to_owned(), list)]) {
+        resolver.add_module(name.clone());
+        loader.add_module(name, code);
+    }
+    runtime.set_loader(resolver, loader);
+    let context = Context::full(&runtime).map_err(ours)?;
+    context.with(|js: Js<'_>| {
+        let globals = js.globals();
+        let conn = Rc::clone(conn);
+        let sql = Function::new(
+            js.clone(),
+            move |js: Js<'_>, mode: String, text: String, args: String| {
+                answer(&js, query(&conn, &mode, &text, &args))
+            },
+        )
+        .map_err(ours)?;
+        let (reader, until, asked) = (Rc::clone(reader), Arc::clone(until), Cell::new(0));
+        let jeeta = Function::new(js.clone(), move |js: Js<'_>, tool: String, args: String| {
+            asked.set(asked.get() + 1);
+            if asked.get() > READS {
+                return answer(
+                    &js,
+                    Err(format!("Bir çalışmada Jeeta en çok {READS} kez okunabilir")),
+                );
+            }
+            let begun = Instant::now();
+            let read = serde_json::from_str(&args)
+                .map_err(|e| e.to_string())
+                .and_then(|args| reader(&tool, args));
+            until.fetch_add(begun.elapsed().as_millis() as u64, Ordering::Relaxed);
+            answer(&js, read)
+        })
+        .map_err(ours)?;
+        globals.set("__sql", sql).map_err(ours)?;
+        globals.set("__jeeta", jeeta).map_err(ours)?;
+        let run = || -> rquickjs::Result<String> {
+            Module::evaluate(js.clone(), "box:runner", RUNNER)?.finish::<()>()?;
+            let call: Function = globals.get("__op")?;
+            call.call((op, args.to_string()))
+        };
+        let out = run().catch(&js).map_err(|e| said(&e))?;
+        serde_json::from_str(&out).map_err(|e| e.to_string())
+    })
+}
+
+/// A host function's answer: JSON text, or an error thrown inside the code with these words.
+fn answer(js: &Js<'_>, out: Result<Value, String>) -> rquickjs::Result<String> {
+    out.map(|v| v.to_string())
+        .map_err(|e| rquickjs::Exception::throw_message(js, &e))
+}
+
+/// An error in the words of the code that threw it, with where it was thrown.
+fn said(e: &CaughtError<'_>) -> String {
+    match e {
+        CaughtError::Exception(x) => {
+            let at = x.stack().and_then(|s| {
+                s.lines()
+                    .find(|l| l.contains("box:module") || l.contains("box:tests"))
+                    .map(|l| l.trim().to_owned())
+            });
+            let message = x.message().unwrap_or_else(|| "bilinmeyen hata".into());
+            at.map_or(message.clone(), |at| format!("{message} ({at})"))
+        }
+        other => other.to_string(),
+    }
+}

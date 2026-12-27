@@ -36,6 +36,7 @@ members = [
     "crates/adapters/jt_webhook",
     "crates/adapters/jt_render",
     "crates/adapters/jt_documents",
+    "crates/adapters/jt_director",
     "crates/jt_testkit",
     "crates/jt_archtest",
     "bin/jeeta",
@@ -86,10 +87,18 @@ jt_mcp_client = { path = "crates/adapters/jt_mcp_client" }
 jt_webhook = { path = "crates/adapters/jt_webhook" }
 jt_render = { path = "crates/adapters/jt_render" }
 jt_documents = { path = "crates/adapters/jt_documents" }
+jt_director = { path = "crates/adapters/jt_director" }
 jt_testkit = { path = "crates/jt_testkit" }
 jt_archtest = { path = "crates/jt_archtest" }
 
 # Third-party crates
+# The operations director's closed box (`jt_director`): agent-written code runs in QuickJS and keeps
+# its records in SQLite; neither is used anywhere else. rusqlite stays on the libsqlite3-sys that
+# sqlx's lock entry names (`links = "sqlite3"` allows one).
+rquickjs = { version = "0.15", features = ["loader"] }
+# Input patterns of agent-written functions; linear time, so a pattern cannot stall the server.
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "sync"] }
 axum = "0.8"
 tower = "0.5"

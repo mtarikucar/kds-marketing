@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { DirectorPageOut, OwnModulesOut } from '@/api/director';
+import tr from '@/i18n/tr.json';
+import { me } from '@/test/fixtures';
+import { mockFetch, renderAt, withStatus } from '@/test/render';
+
+const calendar = { key: 'teslim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'calls', screens: [{ name: 'liste', title: 'Teslim günleri' }] };
+const own: OwnModulesOut = { local: true, modules: [calendar], gone: [] };
+const page: DirectorPageOut = {
+  may_decide: true, modules: [calendar], learned: [{ topic: 'Nasıl kazanıyor', text: 'Kapora alınca başlar', at: '2026-12-27T10:00:00Z' }],
+  versions: [{ n: 3, at: '2026-12-27T10:00:00Z', by: 'Sahip', title: 'Teslim takvimi', reason: '' }],
+  waiting: [{
+    id: 7, at: '2026-12-27T10:00:00Z', kind: 'module', title: 'Kapora takibi eklensin', reason: 'Kaporası gelmeyenler görünmüyor.', module: 'kapora', payload: null,
+    report: { ok: true, place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: [], warnings: [], screens: [['liste', 'Kaporalar']] },
+    touches: [{ tool: 'jeeta_calls_list', module: 'calls', write: false }],
+  }],
+  decided: [], wishes: [], noticed: 0, visited: null,
+};
+const answers = { 'GET /api/auth/me': me, 'GET /api/director/modules': own, 'GET /api/director': page };
+
+describe('the operations director', () => {
+  it('shows nothing of itself on a server without one', async () => {
+    mockFetch({ 'GET /api/auth/me': me });
+    renderAt('/budget');
+    const sidebar = await screen.findByTestId('sidebar');
+    expect(await within(sidebar).findByRole('link', { name: tr.nav.knowledge })).toBeInTheDocument();
+    expect(within(sidebar).queryByText('Operasyon direktörü')).toBeNull();
+    expect(within(sidebar).queryByText('Yerel kopya')).toBeNull();
+  });
+
+  it('puts what waits before the owner and sends the yes', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({ ...answers, 'POST /api/director/requests/7': { status: 'live' } });
+    renderAt('/director');
+    const card = await screen.findByTestId('proposal-7');
+    expect(within(card).getByText('Kaporası gelmeyenler görünmüyor.')).toBeInTheDocument();
+    expect(within(card).getByText('Aramalar: okur')).toBeInTheDocument();
+    expect(await screen.findAllByText('Yerel kopya')).not.toHaveLength(0);
+    await user.click(within(card).getByRole('button', { name: 'Evet' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: true, why: '' }));
+  });
+
+  it('asks why before a no', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({ ...answers, 'POST /api/director/requests/7': { status: 'refused' } });
+    renderAt('/director');
+    const card = await screen.findByTestId('proposal-7');
+    await user.click(within(card).getByRole('button', { name: 'Hayır' }));
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    await user.type(within(card).getByRole('textbox'), 'Kapora almıyoruz');
+    await user.click(within(card).getByRole('button', { name: 'Hayır de' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: false, why: 'Kapora almıyoruz' }));
+  });
+
+  it('leaves the answer to the owner', async () => {
+    mockFetch({ ...answers, 'GET /api/director': { ...page, may_decide: false } });
+    renderAt('/director');
+    const card = await screen.findByTestId('proposal-7');
+    expect(within(card).queryByRole('button', { name: 'Evet' })).toBeNull();
+  });
+});
+
+describe('a module’s added screen', () => {
+  const opened = {
+    ...answers,
+    'GET /api/director/screen': { title: 'Teslim günleri', html: '<p>merhaba</p>' },
+    'POST /api/director/run': withStatus(422, { code: 'VALIDATION', message: 'girdi.gun: gerekli', details: { director: true } }),
+  };
+
+  it('is a further tab of the module’s own page', async () => {
+    const user = userEvent.setup();
+    mockFetch(opened);
+    renderAt('/calls');
+    await user.click(await screen.findByRole('button', { name: 'Teslim günleri' }));
+    const frame = await screen.findByTitle<HTMLIFrameElement>('Teslim günleri', { selector: 'iframe' } as never);
+    // Without allow-same-origin the code in it has no access to the panel or its cookie.
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'");
+    expect(frame.getAttribute('srcdoc')).toContain('<p>merhaba</p>');
+  });
+
+  it('runs only what its own frame asks, and answers with the module’s refusal', async () => {
+    const calls = mockFetch(opened);
+    renderAt('/calls?gorunum=teslim.liste');
+    const frame = await screen.findByTitle<HTMLIFrameElement>('Teslim günleri', { selector: 'iframe' } as never);
+    const inside = frame.contentWindow!;
+    const heard: unknown[] = [];
+    inside.postMessage = ((m: unknown) => { heard.push(m); }) as typeof inside.postMessage;
+    const say = (source: Window, data: unknown) => act(async () => { window.dispatchEvent(new MessageEvent('message', { source, data })); });
+    await say(window, { id: 1, fn: 'ekle', input: {} });
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    await say(inside, { id: 2, fn: 'ekle', input: { ad: 'a' } });
+    await waitFor(() => expect(heard).toEqual([{ id: 2, error: 'girdi.gun: gerekli' }]));
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ module: 'teslim', name: 'ekle', input: { ad: 'a' } });
+  });
+});

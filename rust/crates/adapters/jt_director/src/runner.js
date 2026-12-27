@@ -1,0 +1,80 @@
+// Runs inside the closed box, beside code an agent wrote. It is glue, not a border: what a call may
+// read or write, who may call it and what is kept is decided outside (engine.rs, director.rs).
+import { list, tests } from "box:code";
+
+const modules = new Map(list);
+const plain = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+/** Changes when the text changes, so the owner is told which parts a proposal touches. */
+const mark = (text) => { let h = 5381; for (const c of String(text)) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); };
+const strings = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]).map(String);
+
+// The engine has no locale data; Turkish is the one the businesses here write.
+const lower = String.prototype.toLowerCase, upper = String.prototype.toUpperCase;
+String.prototype.toLocaleLowerCase = function (l) { return lower.call(String(l).startsWith("tr") ? this.replaceAll("İ", "i").replaceAll("I", "ı") : this); };
+String.prototype.toLocaleUpperCase = function (l) { return upper.call(String(l).startsWith("tr") ? this.replaceAll("i", "İ").replaceAll("ı", "I") : this); };
+
+const sql = (mode, text, args) => JSON.parse(__sql(mode, String(text), JSON.stringify(args.map((a) => (a === undefined ? null : a)))));
+const moduleOf = (key) => { const m = modules.get(key); if (!m) throw new Error(`Modül yok: ${key}`); return m; };
+const sync = (out) => { if (out && typeof out.then === "function") throw new Error("Kod eşzamanlı olmalı, async olamaz"); return out; };
+
+function context(at, depth) {
+  return {
+    now: at.now, person: at.person,
+    all: (text, ...a) => sql("all", text, a),
+    one: (text, ...a) => sql("all", text, a)[0] ?? null,
+    run: (text, ...a) => sql("run", text, a),
+    insert: (text, ...a) => sql("insert", text, a),
+    call: (module, fn, input = {}) => run(at, module, fn, input, depth + 1),
+    emit: (event, data) => {
+      at.effects.events.push(String(event));
+      for (const m of modules.values()) if (m.on?.[event]) sync(m.on[event](context(at, depth + 1), plain(data)));
+    },
+    jeeta: {
+      read: (tool, args = {}) => (at.fakes && tool in at.fakes ? plain(typeof at.fakes[tool] === "function" ? at.fakes[tool](args) : at.fakes[tool]) : JSON.parse(__jeeta(String(tool), JSON.stringify(plain(args))))),
+      write: (tool, args = {}, then = null) => { at.effects.writes.push({ tool: String(tool), args: plain(args), then: plain(then) }); },
+    },
+  };
+}
+
+function run(at, module, fn, input, depth) {
+  if (depth > 8) throw new Error("İşlevler birbirini sonsuza kadar çağırıyor");
+  const def = moduleOf(module).functions?.[fn];
+  if (!def) throw new Error(`İşlev yok: ${module}.${fn}`);
+  return sync(def.run(context(at, depth), input));
+}
+const fresh = () => ({ writes: [], events: [] });
+
+const ops = {
+  describe: () => [...modules].map(([key, m]) => ({
+    key, title: String(m.title ?? key), about: String(m.about ?? ""), place: m.place == null ? null : String(m.place),
+    uses: strings(m.uses), gives: strings(m.gives),
+    migrations: (m.migrations ?? []).map((x) => ({ id: String(x.id), sql: String(x.sql) })),
+    functions: Object.entries(m.functions ?? {}).map(([name, f]) => ({
+      name, about: String(f.about ?? ""), write: !!f.write, internal: !!f.internal, needs: strings(f.needs), input: plain(f.input ?? {}), mark: mark(f.run),
+    })),
+    screens: Object.entries(m.screens ?? {}).map(([name, s]) => ({ name, title: String(s.title ?? name), needs: strings(s.needs), mark: mark(s.html) })),
+    on: Object.keys(m.on ?? {}), watch: Object.keys(m.watch ?? {}),
+  })),
+  screen: ({ module, name }) => { const s = moduleOf(module).screens?.[name]; if (!s) throw new Error(`Ekran yok: ${module}.${name}`); return String(s.html); },
+  call: ({ module, fn, input, person, now }) => { const effects = fresh(); return { result: plain(run({ person, now, effects }, module, fn, input, 0)), ...effects }; },
+  event: ({ module, event, data, person, now }) => { const effects = fresh(); sync(moduleOf(module).on[event](context({ person, now, effects }, 0), data)); return { result: null, ...effects }; },
+  watch: ({ module, name, person, now }) => (sync(moduleOf(module).watch[name].run(context({ person, now, effects: fresh() }, 0))) ?? [])
+    .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? "") })),
+  tests: () => tests.map(([module, name]) => ({ module, name })),
+  test: ({ index, now }) => {
+    const effects = fresh(), fakes = {}, [, , body] = tests[index];
+    // Which field comes first says nothing.
+    const text = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+    sync(body({
+      effects,
+      fake: (tool, answer) => { fakes[tool] = answer; },
+      call: (module, fn, input = {}) => plain(run({ person: { name: "Test", role: "owner" }, now, effects, fakes }, module, fn, input, 0)),
+      event: (module, event, data) => sync(moduleOf(module).on[event](context({ person: { name: "Test", role: "system" }, now, effects, fakes }, 0), plain(data))),
+      equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} beklenen ${text(b)}, gelen ${text(a)}`.trim()); },
+      ok: (v, note = "koşul tutmadı") => { if (!v) throw new Error(note); },
+      throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`hata bekleniyordu (${part}), gelen: ${m ?? "hata yok"}`); },
+    }));
+    return true;
+  },
+};
+globalThis.__op = (name, args) => JSON.stringify(ops[name](JSON.parse(args)) ?? null);

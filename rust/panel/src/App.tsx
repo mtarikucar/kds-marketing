@@ -2,6 +2,7 @@ import { LegacyRedirect, PostsRedirect } from '@/layout/LegacyRedirect';
 import { IdeasScreen, ResultsScreen } from '@/pages/modules/WorkScreens';
 import { RepliesPage } from '@/pages/RepliesPage';
 import { UsersPage } from '@/pages/UsersPage';
+import { DirectorPage } from '@/pages/director/DirectorPage';
 import { SetupPage } from '@/pages/setup/SetupPage';
 import { ModulePosts, PostsPage } from '@/pages/PostsPage';
 import { AdsPage } from '@/pages/ads/AdsPage';
@@ -141,6 +142,7 @@ export const routes: RouteObject[] = [
           { path: 'calls/:callId', element: <ModuleGate moduleId="calls"><CallDetail /></ModuleGate> },
           { path: 'designs/:key?', element: <ModuleGate moduleId="design"><DesignPage /></ModuleGate> },
           { path: 'sales', element: <ModuleGate moduleId="sales"><SalesPage /></ModuleGate> },
+          { path: 'director', element: <DirectorPage /> },
           { path: 'knowledge', element: <KnowledgePage /> },
           // The strategy page became Bilgi bankası (design 2026-11-19 §4.11): every old address lands on it.
           { path: 'strategy', element: <Navigate to="/knowledge" replace /> },

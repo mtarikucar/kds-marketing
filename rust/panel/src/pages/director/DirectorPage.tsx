@@ -1,0 +1,231 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Check, CheckCircle2, XCircle, Eye, Lightbulb, PencilLine, Undo2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import { answerProposal, askDirector, takeBack, type Decision, type DirectorPageOut, type OwnModule, type Proposal } from '@/api/director';
+import { Badge, Button, Callout, Card, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, PageHeader, Textarea, cn, lineTab, toast } from '@/components/ui';
+import { QueryState } from '@/components/QueryState';
+import { MODULE_ICONS } from '@/layout/place';
+import { directorError, useDirector } from '@/lib/director';
+import { formatRelative } from '@/lib/format';
+import { modulePath, useModules } from '@/lib/modules';
+import { fill } from '@/pages/guide/words';
+import { OwnScreen } from './OwnScreen';
+import { useDirectorWords } from './words';
+
+/** Every answer may change modules, tabs and records, so everything is read again. */
+function useAnswer<V, R>(act: (value: V) => Promise<R>, done?: (result: R, value: V) => void) {
+  const client = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: act,
+    onSuccess: async (result: R, value: V) => { done?.(result, value); await client.invalidateQueries(); },
+    onError: (error) => { toast.error(directorError(t, error)); },
+  });
+}
+
+/** The names of Jeeta's modules by id. */
+function useNames() {
+  const modules = useModules().data?.modules ?? [];
+  return (id: string | null) => modules.find((m) => m.blueprint.id === id)?.blueprint.name ?? id ?? '';
+}
+
+function Heading({ children }: { children: string }) {
+  return <h2 className="text-base font-semibold">{children}</h2>;
+}
+
+/** What it uses of Jeeta, once per module: looks only, or also changes. */
+function Touches({ touches }: { touches: Proposal['touches'] }) {
+  const copy = useDirectorWords();
+  const nameOf = useNames();
+  const byModule = new Map<string, boolean>();
+  for (const { module, write } of touches) if (module) byModule.set(module, (byModule.get(module) ?? false) || write);
+  if (!byModule.size) return null;
+  return <ul className="flex flex-wrap gap-2">{[...byModule].map(([id, write]) => {
+    const Icon = MODULE_ICONS[id] ?? Eye;
+    return <li key={id}><Badge tone={write ? 'warning' : 'neutral'}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{nameOf(id)}: {write ? copy.writes : copy.reads}</Badge></li>;
+  })}</ul>;
+}
+
+function Preview({ proposal, open, onOpenChange }: { proposal: Proposal; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const copy = useDirectorWords();
+  const nameOf = useNames();
+  const screens = proposal.report?.screens ?? [];
+  const [at, setAt] = useState(screens[0]?.[0]);
+  const toolModule = (tool: string) => nameOf(proposal.touches.find((touch) => touch.tool === tool)?.module ?? null);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{proposal.title}</DialogTitle>
+          <DialogDescription>{copy.trying}</DialogDescription>
+        </DialogHeader>
+        {screens.length > 1 && <div role="group" aria-label={copy.views} className="flex gap-5 overflow-x-auto border-b border-border">{screens.map(([name, title]) => (
+          <button key={name} type="button" aria-pressed={at === name} onClick={() => setAt(name)} className={lineTab(at === name)}>{title}</button>
+        ))}</div>}
+        {proposal.module && at && <OwnScreen key={at} module={proposal.module} name={at} preview={proposal.id} toolModule={toolModule} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; place: string | null | undefined; mayDecide: boolean }) {
+  const { t, i18n } = useTranslation();
+  const copy = useDirectorWords();
+  const nameOf = useNames();
+  const [refusing, setRefusing] = useState(false);
+  const [why, setWhy] = useState('');
+  const [trying, setTrying] = useState(false);
+  const answer = useAnswer((v: { yes: boolean; why: string }) => answerProposal(proposal.id, v.yes, v.why), (out, v) => {
+    const say = out.status === 'stale' || out.status === 'failed' ? toast.error : toast.success;
+    if (v.yes) say(copy.status[out.status]);
+  });
+  const { report, payload } = proposal;
+  const idea = proposal.kind === 'idea';
+  const Icon = idea ? Lightbulb : PencilLine;
+  return (
+    <Card className="flex flex-col gap-4 p-5" data-testid={`proposal-${proposal.id}`}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" title={idea ? copy.idea : copy.change}><Icon className="h-5 w-5" aria-label={idea ? copy.idea : copy.change} /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-semibold">{proposal.title}</h3>
+          <p className="text-xs text-muted-foreground">{formatRelative(proposal.at, i18n.language)}</p>
+        </div>
+      </div>
+      {!idea && <p className="max-w-3xl whitespace-pre-line text-sm leading-6">{proposal.reason}</p>}
+      {idea && payload && <dl className="grid gap-4 md:grid-cols-3">{([[copy.evidence, payload.evidence], [copy.firstStep, payload.first_step], [copy.measure, payload.measure]] as const).map(([label, text]) => text && (
+        <div key={label}><dt className="text-xs font-medium text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-line text-sm leading-6">{text}</dd></div>
+      ))}</dl>}
+      {report && <>
+        {place !== undefined && <p className="flex items-center gap-2 text-sm font-medium"><ArrowRight className="h-4 w-4 text-primary" aria-hidden="true" />{place ? fill(copy.opensIn, { module: nameOf(place) }) : copy.opensAlone}</p>}
+        <Touches touches={proposal.touches} />
+        {report.warnings.map((w) => <Callout key={w} tone="warning">{w}</Callout>)}
+        <details className="text-sm">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"><CheckCircle2 className="h-4 w-4" aria-hidden="true" /><span className="underline-offset-4 hover:underline">{fill(copy.passed, { n: report.steps.length })}</span></summary>
+          <ul className="mt-3 space-y-1.5 border-s-2 border-border ps-3">{report.steps.map((s) => <li key={s.step}><span className="font-medium">{s.step}</span> <span className="text-muted-foreground">{s.detail}</span></li>)}</ul>
+        </details>
+      </>}
+      {mayDecide && (refusing ? (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); answer.mutate({ yes: false, why }); }}>
+          <Textarea autoFocus aria-label={copy.why} placeholder={copy.why} value={why} maxLength={500} rows={2} onChange={(e) => setWhy(e.target.value)} />
+          <div className="flex gap-2"><Button type="submit" variant="outline" loading={answer.isPending}>{copy.sendNo}</Button><Button type="button" variant="ghost" onClick={() => setRefusing(false)}>{copy.back}</Button></div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button loading={answer.isPending} onClick={() => answer.mutate({ yes: true, why: '' })}><Check className="h-4 w-4" aria-hidden="true" />{copy.yes}</Button>
+          <Button variant="outline" disabled={answer.isPending} onClick={() => setRefusing(true)}>{copy.no}</Button>
+          {!!report?.screens.length && <Button variant="ghost" onClick={() => setTrying(true)}><Eye className="h-4 w-4" aria-hidden="true" />{copy.try}</Button>}
+        </div>
+      ))}
+      {trying && <Preview proposal={proposal} open onOpenChange={setTrying} />}
+      <span className="sr-only" role="status">{answer.isError ? directorError(t, answer.error) : ''}</span>
+    </Card>
+  );
+}
+
+function Ask({ wishes }: { wishes: DirectorPageOut['wishes'] }) {
+  const copy = useDirectorWords();
+  const [text, setText] = useState('');
+  const ask = useAnswer(askDirector, () => { setText(''); toast.success(copy.asked); });
+  const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) ask.mutate(text.trim()); };
+  return (
+    <section className="flex flex-col gap-3">
+      <Heading>{copy.ask}</Heading>
+      <form onSubmit={submit} className="flex flex-col items-start gap-2">
+        <Textarea aria-label={copy.ask} placeholder={copy.askHint} rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" size="sm" loading={ask.isPending} disabled={!text.trim()}>{copy.send}</Button>
+      </form>
+      {wishes.length > 0 && <ul className="divide-y divide-border">{wishes.map((w) => (
+        <li key={w.id} className="flex items-start justify-between gap-3 py-2.5 text-sm"><span className="min-w-0 break-words">{w.title}</span><Badge size="sm" className="shrink-0" tone={w.status === 'live' ? 'success' : w.status === 'proposed' ? 'warning' : 'neutral'}>{copy.wish[w.status]}</Badge></li>
+      ))}</ul>}
+    </section>
+  );
+}
+
+/** Where a module of the business is used: its tab on a Jeeta page, or its own page. */
+function useWhere() {
+  const modules = useModules().data?.modules ?? [];
+  return (own: OwnModule): string => {
+    const home = modules.find((m) => m.blueprint.id === (own.place ?? own.key));
+    if (!home) return '/';
+    return own.place && own.screens.length ? `${modulePath(home)}?gorunum=${own.key}.${own.screens[0].name}` : modulePath(home);
+  };
+}
+
+function Done({ page }: { page: DirectorPageOut }) {
+  const { i18n } = useTranslation();
+  const copy = useDirectorWords();
+  const where = useWhere();
+  const nameOf = useNames();
+  const [asking, setAsking] = useState(false);
+  const last = page.versions[0];
+  const undo = useAnswer(takeBack, () => { setAsking(false); toast.success(copy.undone); });
+  const others = page.decided.filter((d) => d.status !== 'live');
+  if (!page.modules.length && !others.length && !last) return null;
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Heading>{copy.done}</Heading>
+        {page.may_decide && last && <Button variant="ghost" size="sm" onClick={() => setAsking(true)}><Undo2 className="h-4 w-4" aria-hidden="true" />{copy.undo}</Button>}
+      </div>
+      <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+        {page.modules.map((m) => (
+          <li key={m.key}><Link to={where(m)} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-label={copy.status.live} />
+            <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{m.place ? `${nameOf(m.place)} · ` : ''}{m.about}</span></span>
+            <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </Link></li>
+        ))}
+        {others.map((d) => <Decided key={d.id} decision={d} when={formatRelative(d.decided_at, i18n.language)} />)}
+      </ul>
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title={copy.undoTitle} description={last && fill(copy.undoBody, { title: last.title })} confirmLabel={copy.undo} loading={undo.isPending} onConfirm={() => undo.mutate(last.n)} />
+    </section>
+  );
+}
+
+function Decided({ decision, when }: { decision: Decision; when: string }) {
+  const copy = useDirectorWords();
+  const good = decision.status === 'accepted';
+  const Icon = good ? CheckCircle2 : XCircle;
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <Icon className={cn('h-4 w-4 shrink-0', good ? 'text-success' : 'text-muted-foreground')} aria-hidden="true" />
+      <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{decision.title}</span><span className="block text-xs text-muted-foreground">{copy.status[decision.status]}{decision.status === 'refused' && decision.note ? `: ${decision.note}` : ''}</span></span>
+      <span className="shrink-0 text-xs text-muted-foreground">{when}</span>
+    </li>
+  );
+}
+
+/** What the business's operations director waits for, did and learned; the owner answers here. */
+export function DirectorPage() {
+  const { i18n } = useTranslation();
+  const copy = useDirectorWords();
+  const query = useDirector();
+  const page = query.data;
+  return (
+    <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
+      <PageHeader title={copy.title} summary={page && <>{page.visited ? fill(copy.looked, { when: formatRelative(page.visited, i18n.language) }) : copy.neverLooked}{page.noticed > 0 && ` · ${fill(copy.noticed, { n: page.noticed })}`}</>} />
+      <QueryState query={query}>
+        {page && <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="flex min-w-0 flex-col gap-8">
+            <section className="flex flex-col gap-3">
+              <Heading>{copy.waiting}</Heading>
+              {page.waiting.length ? page.waiting.map((p) => <ProposalCard key={p.id} proposal={p} mayDecide={page.may_decide} place={p.report?.place} />)
+                : <p className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">{copy.nothing}</p>}
+            </section>
+            <Done page={page} />
+          </div>
+          <aside className="flex min-w-0 flex-col gap-8">
+            <Ask wishes={page.wishes} />
+            <section className="flex flex-col gap-3">
+              <Heading>{copy.learned}</Heading>
+              {page.learned.length ? <dl className="space-y-4">{page.learned.map((l) => <div key={l.topic}><dt className="text-sm font-medium">{l.topic}</dt><dd className="mt-0.5 whitespace-pre-line text-sm leading-6 text-muted-foreground">{l.text}</dd></div>)}</dl>
+                : <p className="text-sm text-muted-foreground">{copy.learnedNone}</p>}
+            </section>
+          </aside>
+        </div>}
+      </QueryState>
+    </div>
+  );
+}
