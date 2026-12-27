@@ -39,8 +39,8 @@
 //! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
 //!   did not come in time (`studio::outlook`), one item for each empty day, for an agent that may
 //!   write ideas;
-//! - `IdeasBoard` (3): what the ideas are planned from and is missing (`usecases::board`), as one
-//!   item, and `IdeasHookScore` (3): a planned idea whose hook another agent wrote and nobody
+//! - `IdeasBoard` (3): what the ideas are planned from and is missing (`usecases::board`), one item
+//!   for each piece and a few at a time, and `IdeasHookScore` (3): a planned idea whose hook another agent wrote and nobody
 //!   scored, for an agent that may write ideas;
 //! - `IdeasOffer` (2): a campaign an agent planned that promises a discount or costs money, for a
 //!   person who manages content;
@@ -258,10 +258,10 @@ pub enum WorkKind {
     /// The calendar has empty weeks ahead, or a planned idea's shoot did not come in time
     /// (`studio::outlook`): an agent plans what is missing.
     IdeasPlanAhead(super::studio::outlook::PlanJob),
-    /// What the ideas are planned from and is missing (`usecases::board`): trends to decide on,
-    /// campaigns without ideas, too few competitors or series, no writing rules, profiles nobody
-    /// looked at.
-    IdeasBoard(super::board::Needs),
+    /// What the ideas are planned from and is missing (`usecases::board`), one piece of it: a
+    /// trend to decide on, a campaign without ideas, one more competitor or series, the writing
+    /// rules, a profile nobody looked at.
+    IdeasBoard(super::board::BoardJob),
     /// A planned idea whose hook nobody scored: another agent than its writer does.
     IdeasHookScore {
         idea_id: jt_studio::IdeaId,
@@ -1163,11 +1163,11 @@ async fn pending_as_seen(
             });
         }
         let needs = super::board::needs(repos.as_mut(), ctx.now).await?;
-        if !needs.is_empty() {
+        for job in super::board::jobs(needs, ctx.now) {
             waiting.push(WorkItem {
-                kind: WorkKind::IdeasBoard(needs),
+                hint: board_hint(&job),
+                kind: WorkKind::IdeasBoard(job),
                 priority: 3,
-                hint: BOARD_HINT.into(),
             });
         }
         for idea_id in super::ideas::unscored(repos.as_mut(), ctx)
@@ -2328,39 +2328,116 @@ const REVIEW_HINT: &str = "This is yours to do even when your own instructions l
 /// The most hooks offered for scoring at a time.
 const MAX_HOOKS_TO_SCORE: usize = 5;
 
-/// What an agent needs to keep what the ideas are planned from.
-const BOARD_HINT: &str = "This is yours to do even when your own instructions list other steps: \
-    keep ready what the ideas are planned from, as an agency does. Read \
-    jeeta_strategy_knowledge_get first, then jeeta_ideas_board with a kind for its form and what \
-    is there; write with jeeta_ideas_board_put. The item names what is missing. `trends`: decide \
-    each before its until, do or skip and why; a do becomes an idea at once \
-    (jeeta_ideas_propose, idea_id). `campaigns`: write ideas (campaign_id) for the parts named: a \
-    launch is told before, during and after its days. `results`: the campaign is over: read its \
-    progress and write result, what it brought against its goal. `campaign`: none began lately or \
-    is coming: plan one for a real occasion (a season, a day the audience waits for, a new \
-    product, an event it goes to, a prize draw), with one goal, one message, its days and its measure; a discount, a code or a \
-    budget waits for the owner's yes, so plan one that works without, unless a card allows it. \
-    `series`: how many more recurring formats: choose ones the business can film every time, and \
-    give their ideas series_id. `creators`: how many more content creators to look at this month: \
-    real accounts whose audience is this business's, with followers, views and likes of the last \
-    posts, whether the followers look real, and an offer written for that one; `brand`: one \
-    business to do something together with. They wait for the owner. `steps`: what comes next in \
-    a collaboration (kind partner) until its day; write the field of that name. Never write to a \
-    creator or a brand yourself: a person sends the offer, the agreement and the product. \
-    `team_post`: a campaign is on: write what the people of the business may share of it, above \
-    the post that went out. `channels`: say for each place customers could look for the business \
-    in whether it posts there, why and how often (kind channel): few and kept well beats many. \
-    `channel_posts`: posts missing in the next two weeks. by_hand: write each whole as a \
-    hand_post, a person puts it out; otherwise plan a version for that account as for any post, \
-    with a text of its own and never a copy of another channel's. `channel_looks`: read what each \
-    of these brought in three months (jeeta_results_compare) and write numbers, looked_on, advice \
-    and advice_why; a channel that brings nothing is closed. `rivals`: how many more competitors: real ones customers also \
-    look at, some of the same size; the owner sees the list and turns down what does not fit. \
-    `writing`: write the rules a text keeps (words said and never said, sen or siz, emoji, the \
-    usual call, five to ten patterns of a first line, a second language when customers use one) \
-    from the cards and the texts that did well. `profiles`: look at each account's profile and \
-    write what each part says now and should say. Write only what you saw or a card says; a \
-    refusal names the field.";
+/// What an agent needs to do one piece of what the ideas are planned from.
+fn board_hint(job: &super::board::BoardJob) -> String {
+    use super::board::BoardJob;
+    let what = match job {
+        BoardJob::Trend(_) => {
+            "Decide on the trend `record_id` before `until`: read it with jeeta_ideas_board \
+                (kind trend) and write its decision, do or skip, and because. A do becomes an \
+                idea at once with jeeta_ideas_propose; then write its idea_id."
+        }
+        BoardJob::CampaignIdeas(_) => {
+            "The campaign `record_id` has no idea for the parts in `missing`. Read it with \
+                jeeta_ideas_board (kind campaign) and write an idea for each part with \
+                jeeta_ideas_propose, its campaign_id and a day in that part: a campaign is told \
+                before, during and after its days."
+        }
+        BoardJob::CampaignResult { .. } => {
+            "The campaign `record_id` is over. Read its goal and its progress with \
+                jeeta_ideas_board (kind campaign) and write result: what it brought against its \
+                goal, in numbers."
+        }
+        BoardJob::Collaboration(_) => {
+            "The collaboration `record_id` goes on with `step`, until its day when there is \
+                one. Read it with jeeta_ideas_board (kind partner), whose form says what each \
+                field holds, and write the field of that step. Never write to a creator or a \
+                brand yourself: a person sends the offer, the agreement and the product."
+        }
+        BoardJob::TeamPost => {
+            "A campaign is on and the people of the business have nothing of it to share. \
+                Write one record of kind team_post: what they may say in their own accounts \
+                above the post that went out. jeeta_ideas_board with that kind gives its form."
+        }
+        BoardJob::ChannelPosts(c) if c.by_hand => {
+            "`channel` lacks `missing` posts in the next two weeks and a person puts them out \
+                there. Write each whole as a record of kind hand_post, with its day; \
+                jeeta_ideas_board with that kind gives its form. Its text is its own, never a \
+                copy of another channel's."
+        }
+        BoardJob::ChannelPosts(_) => {
+            "`channel` lacks `missing` posts in the next two weeks. Plan a version for that \
+                account as for any post, with a text of its own and never a copy of another \
+                channel's."
+        }
+        BoardJob::Writing => {
+            "There are no writing rules yet. Write one record of kind writing: words said and \
+                never said, sen or siz, emoji, the usual call, five to ten patterns of a first \
+                line, a second language when customers use one. Take them from the cards and \
+                from the texts that did well (jeeta_social_own_posts). jeeta_ideas_board with \
+                that kind gives its form."
+        }
+        BoardJob::Rival { .. } => {
+            "Find one competitor and write it as a record of kind rival: a real business \
+                customers also look at, some of them of the same size. Read jeeta_ideas_board \
+                with that kind first: its form, those there are and those the owner turned down. \
+                Look at its accounts with your own tools. `missing` more are wanted: when you \
+                have time, write the next one too. The owner sees the list."
+        }
+        BoardJob::Campaign => {
+            "No campaign began lately or is coming. Plan one as a record of kind campaign for \
+                a real occasion: a season, a day the audience waits for, a new product, an \
+                event, a prize draw. One goal, one message, its days and its measure. A \
+                discount, a code or a budget waits for the owner's yes, so plan one that works \
+                without, unless a card allows it. jeeta_ideas_board with that kind gives its \
+                form."
+        }
+        BoardJob::Profile { .. } => {
+            "Nobody looked at the profile of the account `capability_id`. Read it \
+                (jeeta_social_account_get, and the page itself with your own tools) and write a \
+                record of kind profile: what each part says now and what it should say. \
+                jeeta_ideas_board with that kind gives its form. When you cannot see a part, \
+                leave it out."
+        }
+        BoardJob::Series { .. } => {
+            "Choose one recurring format and write it as a record of kind series: one the \
+                business can film every time, from what it does anyway. Read jeeta_ideas_board \
+                with that kind first: its form and those there are. `missing` more are wanted. \
+                Ideas made for it later name it as series_id."
+        }
+        BoardJob::Channels => {
+            "Nobody said yet where the business posts. For each place customers could look \
+                for it, write a record of kind channel: whether it posts there, why and how \
+                often. Few and kept well beats many. jeeta_ideas_board with that kind gives its \
+                form."
+        }
+        BoardJob::ChannelLook { .. } => {
+            "Nobody looked at the channel `record_id` for three months. Read what it brought \
+                (jeeta_results_compare) and write its numbers, looked_on, advice and advice_why: \
+                a channel that brings nothing is closed."
+        }
+        BoardJob::Creator { .. } => {
+            "Find one content creator whose audience is this business's and write them as a \
+                record of kind partner, type creator: a real account, its followers, the views \
+                and likes of its last posts, whether the followers look real, and an offer \
+                written for that one. Read jeeta_ideas_board with that kind first: its form and \
+                those there are. `missing` more are wanted this month. They wait for the owner; \
+                never write to them yourself."
+        }
+        BoardJob::Brand => {
+            "Find one business to do something together with and write it as a record of kind \
+                partner, type brand: who it is, what both sides win and an offer written for it. \
+                jeeta_ideas_board with that kind gives its form. It waits for the owner; never \
+                write to them yourself."
+        }
+    };
+    format!("{BOARD_HINT}{what}{BOARD_END_HINT}")
+}
+const BOARD_HINT: &str = "This is yours to do in this run, even when your own instructions list \
+    other steps: you keep ready what the ideas are planned from, nobody else does. ";
+const BOARD_END_HINT: &str = " Read jeeta_strategy_knowledge_get before you write, and write with \
+    jeeta_ideas_board_put only what you saw or a card says. A refusal names the field: change it \
+    and send it again.";
 
 /// What an agent needs to judge another's hook.
 const HOOK_HINT: &str = "Another agent wrote this idea; judge its opening before anything is \

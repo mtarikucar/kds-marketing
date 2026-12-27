@@ -65,9 +65,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           and the photos that can fill it; stories; move: ideas whose shoot did not come in \
                           time; say: ideas without purpose or theme; spare): do each with \
                           jeeta_ideas_propose or jeeta_ideas_plan, as its hint says, \
-                          ideas_board with what is missing of what the ideas are planned from \
-                          (trends to decide, campaigns, series, competitors, writing rules, \
-                          profiles: jeeta_ideas_board, jeeta_ideas_board_put), \
+                          ideas_board with task, one small piece of what the ideas are planned from \
+                          (a trend to decide, a campaign, series, competitor or profile to write, \
+                          the writing rules: jeeta_ideas_board, jeeta_ideas_board_put), \
                           ideas_hook_score with idea_id (another agent's opening to judge: \
                           jeeta_ideas_hook_score), \
                           review_due with review, from and to (a report or a repeated check \

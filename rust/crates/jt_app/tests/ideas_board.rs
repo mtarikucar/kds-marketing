@@ -7,6 +7,7 @@ use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::board::{BoardRecord, BoardState};
+use jt_app::usecases::board::BoardJob;
 use jt_app::usecases::results::reviews;
 use jt_app::usecases::work::{self, WorkKind};
 use jt_app::usecases::{board, ideas, sales};
@@ -240,13 +241,24 @@ async fn an_agents_idea_says_what_it_rests_on_and_weighs_two_openings() {
 #[tokio::test]
 async fn what_is_missing_is_offered_until_it_is_written() {
     let (w, agent) = world().await;
-    let needs = |p: work::PendingOut| {
-        p.items.into_iter().find_map(|i| match i.kind {
-            WorkKind::IdeasBoard(n) => Some(n),
-            _ => None,
-        })
+    let needs = || async {
+        board::board(&w.d, &agent, input(json!({})))
+            .await
+            .unwrap()
+            .needs
     };
-    let first = needs(work::pending(&w.d, &agent).await.unwrap()).expect("offered");
+    // An agent gets it in small pieces, a few at a time, each with its own short instruction.
+    let offered = || async {
+        let mut items = work::pending(&w.d, &agent).await.unwrap().items;
+        items.retain(|i| matches!(i.kind, WorkKind::IdeasBoard(_)));
+        items
+    };
+    let pieces = offered().await;
+    assert_eq!(pieces.len(), 2);
+    for p in &pieces {
+        assert!(p.hint.len() < 1_100, "{}: {}", p.hint.len(), p.hint);
+    }
+    let first = needs().await;
     assert!(first.writing && first.campaign);
     assert_eq!((first.rivals, first.series), (5, 2));
     let account = first.profiles[0];
@@ -276,7 +288,7 @@ async fn what_is_missing_is_offered_until_it_is_written() {
     .await
     .unwrap();
     assert!(!profile.title.is_empty(), "named as its account");
-    let left = needs(work::pending(&w.d, &agent).await.unwrap()).expect("still offered");
+    let left = needs().await;
     assert!(!left.writing);
     assert!(!left.profiles.contains(&account));
     let trend = put(
@@ -287,8 +299,14 @@ async fn what_is_missing_is_offered_until_it_is_written() {
     )
     .await
     .unwrap();
-    let left = needs(work::pending(&w.d, &agent).await.unwrap()).unwrap();
+    let left = needs().await;
     assert_eq!(left.trends[0].record_id, trend.id);
+    // What has a day comes first.
+    let pieces = offered().await;
+    assert!(
+        matches!(&pieces[0].kind, WorkKind::IdeasBoard(BoardJob::Trend(t)) if t.record_id == trend.id)
+    );
+    assert_eq!(pieces.len(), 3);
     put(
         &w,
         &agent,
@@ -297,7 +315,7 @@ async fn what_is_missing_is_offered_until_it_is_written() {
     )
     .await
     .unwrap();
-    let left = needs(work::pending(&w.d, &agent).await.unwrap()).unwrap();
+    let left = needs().await;
     assert!(left.trends.is_empty());
 
     // Every agent reads the writing rules with the knowledge base.
