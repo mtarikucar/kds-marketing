@@ -9,6 +9,10 @@
 //! (cut, blurred, a wrong picture, a broken caption: what only the published post tells). Nothing
 //! is taken back by an agent then: a problem goes to the people who run the workspace by email.
 //!
+//! Its good word says of every picture how its subject stands in it (`framing`), and its note is
+//! about this post: three posts were passed in three seconds with one note, a product cut at the
+//! picture's edge among them (27 December 2026).
+//!
 //! With its good word the agent may leave what each picture shows in words (`alt_texts`): they go
 //! out with the post for people who cannot see it.
 //!
@@ -97,6 +101,20 @@ pub enum Verdict {
     Wait,
 }
 
+/// How the main thing of a picture stands in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Framing {
+    /// All of it is inside, its base and its top too.
+    Whole,
+    /// A detail shown on purpose.
+    CloseUp,
+    /// The picture has no main thing: a text, a pattern, a place.
+    NoSubject,
+    /// An edge cuts it off.
+    Cut,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PostCheckInput {
@@ -105,6 +123,9 @@ pub struct PostCheckInput {
     pub verdict: Verdict,
     /// What was looked at, or what is wrong and how to fix it.
     pub note: String,
+    /// With `good` on a scheduled post: how the main thing stands in each picture, by material.
+    #[serde(default)]
+    pub framing: BTreeMap<MaterialId, Framing>,
     /// With `good`: what each picture shows, by material, for people who cannot see it.
     #[serde(default)]
     pub alt_texts: BTreeMap<MaterialId, String>,
@@ -151,12 +172,13 @@ pub struct PublishedPost {
     pub url: Option<Url>,
 }
 
-/// The looks recorded for the posts still ahead at `now`: the slots with their revision, and how
-/// often each content was sent back.
+/// The looks recorded for the posts still ahead at `now`: the slots with their revision, how often
+/// each content was sent back, and the notes posts were passed with, by slot.
 #[derive(Default)]
 struct Looks {
     seen: BTreeSet<(String, u64)>,
     sent_back: BTreeMap<String, usize>,
+    passed: Vec<(String, String)>,
 }
 
 async fn looks(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Looks, AppError> {
@@ -183,6 +205,11 @@ async fn looks(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Looks, Ap
             }
             if let (Some(subject), Some(revision)) = (&e.subject, e.payload["revision"].as_u64()) {
                 out.seen.insert((subject.id.clone(), revision));
+                if e.action.as_str() == GOOD
+                    && let Some(note) = e.payload["note"].as_str()
+                {
+                    out.passed.push((subject.id.clone(), note.to_owned()));
+                }
             }
             if e.action.as_str() == FIX
                 && let Some(project) = e.payload["project_id"].as_str()
@@ -534,6 +561,55 @@ async fn check_published(
     })
 }
 
+/// Refuses a good word on `slot` that does not show each of its pictures was looked at.
+async fn looked_at(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+    slot: &Slot,
+    framing: &BTreeMap<MaterialId, Framing>,
+    note: &str,
+) -> Result<(), AppError> {
+    let shown = r
+        .studio_posts()
+        .get_post(slot.id)
+        .await?
+        .map(|p| p.material_ids)
+        .unwrap_or_default();
+    let missing: Vec<_> = shown.iter().filter(|m| !framing.contains_key(m)).collect();
+    if !missing.is_empty() {
+        return Err(AppError::conflict_with(
+            "look at each of these pictures with jeeta_studio_material_preview, follow its four \
+             edges, and say in framing how its main thing stands in it",
+            json!({"reason": "look_incomplete", "missing": missing}),
+        ));
+    }
+    let cut: Vec<_> = shown
+        .iter()
+        .filter(|m| framing.get(m) == Some(&Framing::Cut))
+        .collect();
+    if !cut.is_empty() {
+        return Err(AppError::conflict_with(
+            "a picture whose main thing is cut off does not go out: say fix, and in note which \
+             edge cuts what",
+            json!({"reason": "subject_cut", "cut": cut}),
+        ));
+    }
+    let id = slot.id.to_string();
+    if looks(r, now)
+        .await?
+        .passed
+        .iter()
+        .any(|(other, said)| *other != id && said == note)
+    {
+        return Err(refused(
+            "note_repeats",
+            "another post was passed with this very note: look at this one by itself and say what \
+             you saw in it",
+        ));
+    }
+    Ok(())
+}
+
 /// Leaves `alt_texts` on the post's own materials.
 async fn describe(
     r: &mut dyn TenantRepos,
@@ -627,6 +703,7 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
     let project_id = p.id;
     let (action, held) = match i.verdict {
         Verdict::Good | Verdict::Wait => {
+            looked_at(r.as_mut(), ctx.now, &slot, &i.framing, &note).await?;
             describe(r.as_mut(), ctx.now, &slot, i.alt_texts).await?;
             (GOOD, false)
         }

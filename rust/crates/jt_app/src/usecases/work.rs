@@ -2545,7 +2545,8 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     the feed and as an editor who did not make it. Read it with jeeta_studio_slot_get (slot_id: \
     text, media, day), look at EVERY picture with jeeta_studio_material_preview (post.material_ids), \
     and read the owner's facts and prohibitions with jeeta_strategy_knowledge_get. It fails when: a \
-    face, a head or the product is covered by text or cut at an edge; a picture is dark, blurred, \
+    face, a head or the product is covered by text or cut at an edge (follow the four edges of each \
+    picture: a base, feet or a roof that runs out of it is a cut); a picture is dark, blurred, \
     cluttered or was in a recent post (jeeta_social_own_posts); the pictures are not one series; a \
     word is misspelt; a hashtag or a link is written twice; it asks the reader for more than one \
     thing; it states a fact, a price, a date or a promise the cards do not hold; a shop is connected and its \
@@ -2554,7 +2555,9 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     season on its day; an AI visual is not named as one or passes for a real product; it shows \
     someone's face, name, child or logo, or a protected character or brand, without a right to it. \
     Then call jeeta_social_post_check (note: at most 500 characters): good when you \
-    would sign it, fix with what is wrong and what to do about it when you would not. With good, say in alt_texts what each picture shows \
+    would sign it, fix with what is wrong and what to do about it when you would not. One post at a \
+    time: the note is about this one. With good, say in framing how the main thing of each picture \
+    stands in it (whole, close_up, no_subject), and in alt_texts what each picture shows \
     (material_id: one or two plain sentences in the post's language) for people who cannot see it. \
     Do not wave a doubt through: a fix only sends the content back to be made again. A file whose \
     share permission is shareable has the business's word that it may be shown: do not send a post \
