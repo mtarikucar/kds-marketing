@@ -14,6 +14,7 @@ use jt_app::catalog::{GateMode, Risk, StatusExemption, UseCase};
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_director::attend::Wait;
+use jt_director::room::Step;
 use jt_director::{Director, Idea, Jeeta, Proposal, Reach};
 use jt_mcp::McpState;
 use jt_mcp::registry::{ToolRun, ToolSpec};
@@ -23,6 +24,8 @@ use schemars::Schema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::elsewhere::Elsewhere;
+
 const TICK: Duration = Duration::from_secs(60);
 
 /// A tool's body is a plain function, so the one director of the process stands here.
@@ -30,11 +33,15 @@ static DIRECTOR: OnceLock<Director> = OnceLock::new();
 
 /// Jeeta's own tools for the modules' code: the ones that read and the ones that write. What
 /// spends money or cannot be undone stays with people, and the director's own stay with agents.
-struct Tools(McpState);
+/// Beside them the business's other systems, only to be read.
+struct Tools(McpState, Elsewhere);
 
 #[async_trait]
 impl Jeeta for Tools {
     fn reach(&self, tool: &str) -> Option<Reach> {
+        if self.1.of(tool).is_some() {
+            return Some(Reach::Read);
+        }
         match self.0.risk(tool)? {
             Risk::Read => Some(Reach::Read),
             Risk::Write => Some(Reach::Write),
@@ -42,16 +49,31 @@ impl Jeeta for Tools {
         }
     }
     async fn call(&self, ctx: &Ctx, tool: &str, args: Value) -> Result<Value, AppError> {
+        if let Some((system, tool)) = self.1.of(tool) {
+            return self.1.call(ctx.workspace_id, system, tool, args).await;
+        }
         self.0.run_as(ctx, tool, args).await
+    }
+    async fn others(&self, ctx: &Ctx) -> Vec<Value> {
+        self.1.list(ctx.workspace_id).await
+    }
+    fn other_names(&self) -> Vec<String> {
+        self.1.names()
     }
 }
 
 /// The MCP state with the director's tools, and the director's routes for the panel's router.
-pub fn add(dir: &Path, mcp: McpState, panel: AppState, local: bool) -> (McpState, Router) {
+pub fn add(
+    dir: &Path,
+    mcp: McpState,
+    panel: AppState,
+    local: bool,
+    others: Elsewhere,
+) -> (McpState, Router) {
     let director = Director::new(
         dir.to_owned(),
         panel.deps.clone(),
-        Arc::new(Tools(mcp.clone())),
+        Arc::new(Tools(mcp.clone(), others)),
     );
     let director = DIRECTOR.get_or_init(|| director).clone();
     tokio::spawn(clock(director.clone()));
@@ -247,6 +269,7 @@ static TOOLS: &[Tool] = &[
                     "tests": {"type": "string", "description": "Its tests as one JavaScript file"},
                     "reason": {"type": "string", "description": "For the owner, in plain Turkish: what happens today and what gets better"},
                     "findings": {"type": "array", "items": {"type": "integer"}, "description": "The ids of the findings it answers"},
+                    "step": {"type": "string", "description": "The key of the map's step it closes"},
                 }),
                 json!(["module", "reason"]),
             )
@@ -265,6 +288,7 @@ static TOOLS: &[Tool] = &[
                 json!({
                     "title": {"type": "string"}, "evidence": {"type": "string"}, "first_step": {"type": "string"}, "measure": {"type": "string"},
                     "findings": {"type": "array", "items": {"type": "integer"}},
+                    "step": {"type": "string", "description": "The key of the map's step it closes"},
                 }),
                 json!(["title", "evidence", "first_step", "measure"]),
             )
@@ -320,6 +344,8 @@ static TOOLS: &[Tool] = &[
                 json!({
                     "owner": {"type": "boolean", "description": "Take the owner's messages and decisions"},
                     "work": {"type": "boolean", "description": "Take what happened in the business"},
+                    "duty": {"type": "boolean", "description": "Take up what it owes the business by itself"},
+                    "undone": {"type": "boolean", "description": "The last duty did not finish"},
                     "busy": {"type": "string", "enum": ["", "answering", "looking"], "description": "What the director is doing meanwhile"},
                     "seconds": {"type": "integer", "minimum": 1, "maximum": 100},
                 }),
@@ -346,6 +372,58 @@ static TOOLS: &[Tool] = &[
                     .say(ctx, field(&args, "text")?, args["answers"].as_i64())
                     .await?;
                 Ok(json!({}))
+            })
+        },
+    },
+    Tool {
+        use_case: row("director.map", "jeeta_director_map", Risk::Write),
+        description: "Write down how the business really runs, step by step in the order the work goes, and how far the system \
+                      carries each step; the whole map is replaced. The owner sees it. No customer's personal details. [risk: WRITE]",
+        input: || {
+            (
+                json!({"steps": {"type": "array", "minItems": 2, "maxItems": 20, "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["key", "title", "how", "state"],
+                    "properties": {
+                        "key": {"type": "string", "description": "Lower case letters, digits, - and _; the same step keeps its key"},
+                        "title": {"type": "string", "description": "What is done at this step, two or three words"},
+                        "how": {"type": "string", "description": "Who or what does it today, and where"},
+                        "state": {"type": "string", "enum": ["covered", "partial", "missing", "unseen"],
+                                  "description": "covered: it runs in Jeeta; partial: part of it by hand or elsewhere; missing: Jeeta knows nothing of it; unseen: no record shows how it is done"},
+                        "count": {"type": "integer", "minimum": 0, "description": "Work standing at this step now, only when a record says so"},
+                        "gap": {"type": "string", "description": "What the system does not carry here; left out only for a covered step"},
+                    },
+                }}}),
+                json!(["steps"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                me()?
+                    .map(ctx, typed::<Vec<Step>>(args["steps"].clone())?)
+                    .await
+            })
+        },
+    },
+    Tool {
+        use_case: row("director.look_at", "jeeta_director_look_at", Risk::Read),
+        description: "Read another system of the business: one tool of those jeeta_director_start lists under `systems`. \
+                      [risk: READ]",
+        input: || {
+            (
+                json!({"system": {"type": "string"}, "tool": {"type": "string"}, "input": {"type": "object"}}),
+                json!(["system", "tool"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                let input = args.get("input").cloned().unwrap_or_else(|| json!({}));
+                me()?
+                    .look_at(ctx, field(&args, "system")?, field(&args, "tool")?, input)
+                    .await
             })
         },
     },

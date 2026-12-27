@@ -6,8 +6,8 @@ customers, providers or the live system hearing of it.
 `JEETA_LOCAL_COPY=true` makes an instance such a copy:
 
 - it starts only on a loopback address;
-- every request and socket to the outside is refused before it is made, whatever accounts the records
-  name: no message, post, ad or call leaves the computer;
+- every request and socket to the outside is refused before it is made (but for `JEETA_DIRECTOR_READS`,
+  below), whatever accounts the records name: no message, post, ad or call leaves the computer;
 - no scheduled job runs, whatever `JEETA_JOBS_ENABLED` says;
 - agents sign in with an API key only.
 
@@ -21,10 +21,16 @@ stay unreadable. Leave sessions, API keys and device tokens out of the records t
 with the records.
 
 `rust/scripts/director.py --help` keeps the director at its post beside the server: a program that
-stays up, answers the owner on the director's page and looks at the business when something happens in
-it. `--reads` opens another system of the business to it, such as the shop, with a key that only reads.
-It needs Claude Code on that computer and an API key that may read every module; it uses that
-Claude account's allowance. Between two looks at the business it rests for ten minutes; the owner never waits for that.
+stays up, answers the owner on the director's page, looks at the business when something happens in
+it, finds out how the business runs and prepares what closes each step Jeeta does not carry, until
+three proposals wait for the owner. It needs Claude Code on that computer and an API key that may read
+every module; it uses that Claude account's allowance.
+
+`JEETA_DIRECTOR_READS="shop=https://shop.example/api/mcp=/path/to/key"` opens another system of the
+business to the director and its modules over MCP (several, separated by spaces). This is the one door
+out of a copy: only to those hosts, only from those two. Every tool the key opens is open to them, so
+give a key that the other system itself keeps to reading. `JEETA_DIRECTOR_READS_NOT` names tools and
+operations they never call: a list that marks what it shows as read, or one that holds codes worth money.
 
 ## Filling it
 

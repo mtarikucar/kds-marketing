@@ -51,7 +51,6 @@ const LEDGER_PAGES: usize = 6;
 /// How much of the conversation the page and the director read back.
 const TALK: usize = 40;
 const LOOK_EVERY: Duration = Duration::hours(1);
-const GROWTH_EVERY: Duration = Duration::days(7);
 
 /// What a module may do with one of Jeeta's tools. Those that spend money or cannot be undone are
 /// neither: a person presses those in Jeeta itself.
@@ -68,6 +67,15 @@ pub trait Jeeta: Send + Sync {
     /// `None` for a tool modules may not use.
     fn reach(&self, tool: &str) -> Option<Reach>;
     async fn call(&self, ctx: &Ctx, tool: &str, args: Value) -> Result<Value, AppError>;
+    /// The business's other systems that may be read, each with its tools as it describes them
+    /// (`{name, tools}`). One of their tools is called as `<name>:<tool>`.
+    async fn others(&self, _ctx: &Ctx) -> Vec<Value> {
+        vec![]
+    }
+    /// The names of those systems.
+    fn other_names(&self) -> Vec<String> {
+        vec![]
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,6 +91,9 @@ pub struct Proposal {
     pub reason: String,
     #[serde(default)]
     pub findings: Vec<i64>,
+    /// The step of the business's map it closes.
+    #[serde(default)]
+    pub step: Option<String>,
 }
 
 #[derive(Debug, Deserialize, serde::Serialize)]
@@ -94,6 +105,8 @@ pub struct Idea {
     pub measure: String,
     #[serde(default)]
     pub findings: Vec<i64>,
+    #[serde(default)]
+    pub step: Option<String>,
 }
 
 #[derive(Clone)]
@@ -214,11 +227,12 @@ impl Director {
         let builtin: Vec<Value> = modules::list(&self.0.deps, ctx).await?.modules.iter()
             .map(|m| json!({"id": m.blueprint.id, "name": m.blueprint.name, "installed": m.installed, "own": !m.blueprint.builtin, "brief": m.config.brief, "goal": m.config.goal}))
             .collect();
+        let others = self.0.jeeta.others(ctx).await;
         self.room(ctx, move |r| {
             r.set("visited", &r.now)?;
             let v = r.version(None)?;
             Ok(json!({
-                "guide": GUIDE, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n,
+                "guide": GUIDE, "map": r.map()?, "map_at": r.get("map_at")?, "systems": others, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n,
                 "findings": r.findings("status='open'")?, "learned": r.learned()?, "talk": r.talk(TALK)?,
                 "waiting": r.requests("status='waiting'")?.iter().map(brief).collect::<Vec<_>>(),
                 "decided": r.requests("status in ('live','accepted','refused')")?.iter().take(15).map(brief).collect::<Vec<_>>(),
@@ -251,6 +265,7 @@ impl Director {
                 code: p.code,
                 tests: p.tests,
                 findings: p.findings,
+                step: p.step,
                 old,
             };
             let tried = r.attempt(&change, &person, &|t| me.0.jeeta.reach(t), &readers)?;
@@ -341,6 +356,38 @@ impl Director {
             Ok(ran.result)
         })
         .await
+    }
+
+    /// What the director can see, as one word that changes when it can see more.
+    pub(crate) fn sees(&self) -> String {
+        self.0.jeeta.other_names().join(",")
+    }
+
+    /// How the business runs, step by step, as the director found it; the owner sees it.
+    pub async fn map(&self, ctx: &Ctx, steps: Vec<room::Step>) -> Result<Value, AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        let sees = self.sees();
+        self.room(ctx, move |r| {
+            r.draw(&steps, &sees)?;
+            Ok(json!({ "steps": steps.len() }))
+        })
+        .await
+    }
+
+    /// Reads one of the business's other systems.
+    pub async fn look_at(
+        &self,
+        ctx: &Ctx,
+        system: String,
+        tool: String,
+        input: Value,
+    ) -> Result<Value, AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        let tool = format!("{system}:{tool}");
+        if self.0.jeeta.reach(&tool) != Some(Reach::Read) {
+            return Err(refuse(format!("{system} adında okunabilen bir sistem yok")));
+        }
+        self.0.jeeta.call(ctx, &tool, input).await
     }
 
     pub async fn learn(&self, ctx: &Ctx, topic: String, words: String) -> Result<(), AppError> {
@@ -513,14 +560,15 @@ impl Director {
             let touches = |report: &Option<Value>| -> Vec<Value> {
                 let report: Report = report.clone().and_then(|r| serde_json::from_value(r).ok()).unwrap_or_default();
                 let of = |tools: &[String], write: bool| tools.iter()
-                    .map(|t| json!({"tool": t, "module": jt_app::usecases::flow::tool_module(t), "write": write})).collect::<Vec<_>>();
+                    .map(|t| json!({"tool": t, "module": jt_app::usecases::flow::tool_module(t), "system": t.split_once(':').map(|(name, _)| name), "write": write})).collect::<Vec<_>>();
                 [of(&report.reads, false), of(&report.writes, true)].concat()
             };
             Ok(json!({
-                "may_decide": may_decide, "modules": open_to(&v, &person), "learned": r.learned()?, "versions": r.versions()?,
+                "may_decide": may_decide, "map": r.map()?, "map_at": r.get("map_at")?, "modules": open_to(&v, &person), "learned": r.learned()?, "versions": r.versions()?,
                 "waiting": r.requests("status='waiting'")?.iter().map(|q| {
                     let mut out = json!(q);
                     out["touches"] = json!(touches(&q.report));
+                    out["step"] = q.payload["step"].clone();
                     if q.kind == "module" {
                         out["module"] = q.payload["key"].clone();
                         out["payload"] = Value::Null;
@@ -860,20 +908,15 @@ impl Director {
             }
         }
         let found = watch::look(&rows);
-        let (person, readers, now) = (self.person(ctx).await?, self.readers(ctx), ctx.now);
+        let (person, readers) = (self.person(ctx).await?, self.readers(ctx));
         self.room(ctx, move |r| {
             for f in &found {
                 r.find(&f.key, f.kind, &f.title, &f.detail, f.count, f.last)?;
             }
             r.watch(&person, &readers)?;
-            let grown = r.get("growth")?.and_then(|g| OffsetDateTime::parse(&g, &Rfc3339).ok());
-            if grown.is_none_or(|g| now - g >= GROWTH_EVERY) {
-                r.set("growth", &r.now)?;
-                r.find("buyume", "buyume", "Haftalık bakış: bu iş nasıl büyür?",
-                    "Rakamlara, müşteriye ve daha önce öğrendiklerine bak. Dayanağı olan en çok bir fikir yaz, ya da yoksa kapat.", 1, now.unix_timestamp())?;
-            }
             r.set("looked", &r.now)
-        }).await
+        })
+        .await
     }
 }
 

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, CheckCircle2, XCircle, Eye, Lightbulb, Loader2, PencilLine, Send, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { answerProposal, takeBack, tellDirector, type Decision, type DirectorPageOut, type OwnModule, type Proposal } from '@/api/director';
+import { answerProposal, takeBack, tellDirector, type Decision, type DirectorPageOut, type MapStep, type OwnModule, type Proposal } from '@/api/director';
 import { Badge, Button, Callout, Card, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, PageHeader, Textarea, cn, lineTab, toast } from '@/components/ui';
 import { QueryState } from '@/components/QueryState';
 import { MODULE_ICONS } from '@/layout/place';
@@ -35,12 +35,15 @@ function Heading({ children }: { children: string }) {
   return <h2 className="text-base font-semibold">{children}</h2>;
 }
 
-/** What it uses of Jeeta, once per module: looks only, or also changes. */
+/** What it uses, once per module or other system: looks only, or also changes. */
 function Touches({ touches }: { touches: Proposal['touches'] }) {
   const copy = useDirectorWords();
   const nameOf = useNames();
   const byModule = new Map<string, boolean>();
-  for (const { module, write } of touches) if (module) byModule.set(module, (byModule.get(module) ?? false) || write);
+  for (const { module, system, write } of touches) {
+    const at = module ?? system;
+    if (at) byModule.set(at, (byModule.get(at) ?? false) || write);
+  }
   if (!byModule.size) return null;
   return <ul className="flex flex-wrap gap-2">{[...byModule].map(([id, write]) => {
     const Icon = MODULE_ICONS[id] ?? Eye;
@@ -85,7 +88,7 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
   const idea = proposal.kind === 'idea';
   const Icon = idea ? Lightbulb : PencilLine;
   return (
-    <Card className="flex flex-col gap-4 p-5" data-testid={`proposal-${proposal.id}`}>
+    <Card id={`oneri-${proposal.id}`} className="flex scroll-mt-24 flex-col gap-4 p-5" data-testid={`proposal-${proposal.id}`}>
       <div className="flex items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" title={idea ? copy.idea : copy.change}><Icon className="h-5 w-5" aria-label={idea ? copy.idea : copy.change} /></span>
         <div className="min-w-0 flex-1">
@@ -121,6 +124,54 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
       {trying && <Preview proposal={proposal} open onOpenChange={setTrying} />}
       <span className="sr-only" role="status">{answer.isError ? directorError(t, answer.error) : ''}</span>
     </Card>
+  );
+}
+
+const COVER: Record<MapStep['state'], { icon: typeof Eye; tone: string; bar: string }> = {
+  covered: { icon: CheckCircle2, tone: 'text-success', bar: 'bg-success' },
+  partial: { icon: CircleDot, tone: 'text-warning', bar: 'bg-warning' },
+  missing: { icon: CircleDashed, tone: 'text-danger', bar: 'bg-danger' },
+  unseen: { icon: EyeOff, tone: 'text-muted-foreground', bar: 'bg-muted-foreground' },
+};
+
+/** How the business really runs, from its first step to its last, and where the system lets go of it. */
+function BusinessMap({ page }: { page: DirectorPageOut }) {
+  const { i18n } = useTranslation();
+  const copy = useDirectorWords();
+  const { map } = page;
+  const [at, setAt] = useState<string>();
+  // What needs the owner first: a step with something prepared, else the first that lacks something.
+  const prepared = (key: string) => page.waiting.find((p) => p.step === key);
+  const shown = map.find((s) => s.key === at) ?? map.find((s) => prepared(s.key)) ?? map.find((s) => s.state !== 'covered') ?? map[0];
+  const ready = shown && prepared(shown.key);
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <Heading>{copy.map}</Heading>
+        {shown && <p className="text-xs text-muted-foreground">{fill(copy.carried, { n: map.length, done: map.filter((s) => s.state === 'covered').length })}{page.map_at && ` · ${formatRelative(page.map_at, i18n.language)}`}</p>}
+      </div>
+      {!shown ? <p className="flex items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">{page.open && page.busy === 'looking' ? <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />{copy.mapping}</> : copy.mapNone}</p> : (
+        <div className="overflow-hidden rounded-lg border border-border bg-surface">
+          <ol className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">{map.map((s, i) => {
+            const { icon: Icon, tone, bar } = COVER[s.state];
+            const on = s.key === shown.key;
+            return <li key={s.key} className="flex bg-surface">
+              <button type="button" aria-pressed={on} onClick={() => setAt(s.key)} className={cn('relative flex w-full flex-col gap-1.5 px-3 pb-3 pt-4 text-start hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', on && 'bg-surface-muted')}>
+                <span className={cn('absolute inset-x-0 top-0', on ? 'h-1.5' : 'h-1', bar)} aria-hidden="true" />
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className={cn('h-4 w-4 shrink-0', tone)} aria-hidden="true" />{i + 1}{prepared(s.key) && <Lightbulb className="ms-auto h-4 w-4 text-primary" aria-label={copy.closing} />}</span>
+                <span className="text-sm font-medium leading-5">{s.title}</span>
+                <span className="mt-auto text-xs text-muted-foreground">{copy.cover[s.state]}{s.count !== null && ` · ${fill(copy.now, { n: s.count })}`}</span>
+              </button>
+            </li>;
+          })}</ol>
+          <div className="flex flex-col gap-3 border-t border-border p-4" aria-live="polite">
+            <p className="text-sm leading-6"><span className="font-semibold">{shown.title}:</span> {shown.how}</p>
+            {shown.gap && <dl><dt className="text-xs font-medium text-muted-foreground">{copy.gap}</dt><dd className="mt-0.5 max-w-3xl whitespace-pre-line text-sm leading-6">{shown.gap}</dd></dl>}
+            {ready && <a href={`#oneri-${ready.id}`} className="inline-flex items-center gap-2 self-start text-sm font-medium text-primary underline-offset-4 hover:underline"><Lightbulb className="h-4 w-4" aria-hidden="true" />{ready.title}</a>}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -233,7 +284,7 @@ export function DirectorPage() {
     <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
       <PageHeader title={copy.title} summary={page && <span className="inline-flex items-center gap-2"><span className={cn('h-2 w-2 shrink-0 rounded-full', page.open ? 'bg-success' : 'bg-muted-foreground')} aria-hidden="true" />{page.open ? (page.busy ? copy[page.busy] : copy.open) : copy.closed}{page.noticed > 0 && ` · ${fill(copy.noticed, { n: page.noticed })}`}</span>} />
       <QueryState query={query}>
-        {page && <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        {page && <div className="flex min-w-0 flex-col gap-8"><BusinessMap page={page} /><div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex min-w-0 flex-col gap-8 max-lg:contents">
             <section className="flex flex-col gap-3 max-lg:order-1">
               <Heading>{copy.waiting}</Heading>
@@ -250,7 +301,7 @@ export function DirectorPage() {
                 : <p className="text-sm text-muted-foreground">{copy.learnedNone}</p>}
             </section>
           </aside>
-        </div>}
+        </div></div>}
       </QueryState>
     </div>
   );

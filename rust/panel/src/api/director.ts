@@ -35,9 +35,11 @@ export interface Proposal {
   /** Null for an idea. */
   report: Trial | null;
   payload: { evidence?: string; first_step?: string; measure?: string } | null;
-  /** What it uses of Jeeta: the tool, the module the tool belongs to, and whether it changes something there. */
-  touches: { tool: string; module: string | null; write: boolean }[];
+  /** What it uses: the tool, the module or the other system the tool belongs to, and whether it changes something there. */
+  touches: { tool: string; module: string | null; system?: string | null; write: boolean }[];
   module?: string;
+  /** The step of the map it closes. */
+  step?: string | null;
 }
 export interface Decision {
   id: number;
@@ -47,8 +49,22 @@ export interface Decision {
   decided_at: string;
   note: string;
 }
+/** One step of how the business really runs, as the director found it. */
+export interface MapStep {
+  key: string;
+  title: string;
+  /** Who or what does it today, and where. */
+  how: string;
+  state: 'covered' | 'partial' | 'missing' | 'unseen';
+  count: number | null;
+  /** What the system does not carry; empty for a covered step. */
+  gap: string;
+}
 export interface DirectorPageOut {
   may_decide: boolean;
+  /** In the order the work goes; empty until the director found out. */
+  map: MapStep[];
+  map_at: string | null;
   modules: OwnModule[];
   learned: { topic: string; text: string; at: string }[];
   /** Newest first; only the first can be taken back. */

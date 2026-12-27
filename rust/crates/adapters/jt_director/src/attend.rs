@@ -49,6 +49,12 @@ pub struct Wait {
     /// Whether it can take what happened in the business now.
     #[serde(default)]
     pub work: bool,
+    /// Whether it can take up what it owes the business by itself ([`crate::room::Room::duty`]).
+    #[serde(default)]
+    pub duty: bool,
+    /// The duty it was given last came to nothing: Claude did not finish.
+    #[serde(default)]
+    pub undone: bool,
     /// What it is doing meanwhile, for the owner's page: `answering`, `looking` or nothing.
     #[serde(default)]
     pub busy: String,
@@ -71,13 +77,16 @@ struct Event {
 }
 
 impl Director {
-    /// Answers `{messages, decisions}` or `{happened}`, whichever comes first and was asked for;
-    /// `{}` when nothing did in the time given.
+    /// Answers `{messages, decisions}`, `{happened}` or `{duty}`, whichever comes first and was
+    /// asked for; `{}` when nothing did in the time given.
     pub async fn wait(&self, ctx: &Ctx, ask: Wait) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
         let clock = self.0.deps.clock.clone();
         let until = clock.now() + Duration::seconds(ask.seconds.clamp(1, LONGEST) as i64);
         let mut turn = 0u32;
+        if ask.undone {
+            self.room(ctx, |r| r.undone()).await?;
+        }
         loop {
             let ctx = Ctx {
                 now: clock.now(),
@@ -115,6 +124,12 @@ impl Director {
                 && let Some(happened) = self.happened(&ctx).await?
             {
                 return Ok(json!({ "happened": happened }));
+            }
+            if ask.duty && due {
+                let sees = self.sees();
+                if let Some(duty) = self.room(&ctx, move |r| r.duty(&sees)).await? {
+                    return Ok(json!({ "duty": duty }));
+                }
             }
             if clock.now() >= until {
                 return Ok(json!({}));
@@ -155,13 +170,8 @@ impl Director {
         let now = ctx.now;
         self.room(ctx, move |r| {
             for f in r.findings("status='open'")? {
-                let again = if f.kind == "buyume" {
-                    f.at.as_str()
-                } else {
-                    ""
-                };
                 events.push(Event {
-                    key: format!("bulgu:{}:{again}", f.id),
+                    key: format!("bulgu:{}:", f.id),
                     at: OffsetDateTime::parse(&f.at, &Rfc3339).unwrap_or(now),
                     what: "director.finding".into(),
                     about: format!("{}: {}", f.id, f.title),

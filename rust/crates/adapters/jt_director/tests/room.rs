@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use jt_director::Reach;
 use jt_director::engine::Reader;
 use jt_director::manifest::ModuleInfo;
-use jt_director::room::{Change, Person, Room, Tried, reader};
+use jt_director::room::{Change, Cover, Person, Room, Step, Tried, reader};
 use serde_json::{Value, json};
 
 struct Temp(PathBuf);
@@ -53,6 +53,7 @@ fn change(room: &Room, code: Option<&str>, tests: &str) -> Change {
         code: code.map(str::to_owned),
         tests: tests.into(),
         findings: vec![],
+        step: None,
         old,
     }
 }
@@ -429,4 +430,62 @@ fn what_is_said_waits_until_it_is_answered_and_a_thing_is_told_once() {
     let keys = ["a".to_owned(), "b".to_owned()];
     room.tell(&keys[..1]).unwrap();
     assert_eq!(room.untold(&keys).unwrap(), [false, true]);
+}
+
+#[test]
+fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let step = |key: &str, state, gap: &str| Step {
+        key: key.into(),
+        title: key.into(),
+        how: "Elle".into(),
+        state,
+        count: Some(2),
+        gap: gap.into(),
+    };
+    let learn = room.duty("").unwrap().unwrap();
+    assert_eq!(learn["learn"], true);
+    assert_eq!(room.duty("").unwrap(), None);
+    // Claude did not finish: the same is owed again.
+    room.undone().unwrap();
+    assert!(room.duty("").unwrap().is_some());
+
+    let map = [
+        step("adim-a", Cover::Covered, ""),
+        step("adim-b", Cover::Missing, "Kaydı yok"),
+        step("adim-c", Cover::Partial, "Yarısı kağıtta"),
+    ];
+    assert!(
+        room.draw(&[step("adim-a", Cover::Missing, "")], "")
+            .is_err()
+    );
+    room.draw(&map, "").unwrap();
+    assert_eq!(room.map().unwrap(), map);
+    assert_eq!(room.duty("").unwrap().unwrap()["close"]["key"], "adim-b");
+    // What already waits for the owner is not taken up again.
+    let waits = json!({"step": "adim-c"});
+    room.ask("x", "idea", "C", "", &waits, None, "waiting")
+        .unwrap();
+    assert_eq!(room.duty("").unwrap(), None);
+
+    // It can see more now, so it looks at the whole again.
+    let again = room.duty("dukkan").unwrap().unwrap();
+    assert_eq!(
+        (again["learn"].clone(), again["again"].clone()),
+        (json!(true), json!(true))
+    );
+    room.draw(
+        &[
+            map[0].clone(),
+            step("adim-b", Cover::Partial, "Dükkânda duruyor"),
+        ],
+        "dukkan",
+    )
+    .unwrap();
+    assert_eq!(
+        room.duty("dukkan").unwrap().unwrap()["close"]["key"],
+        "adim-b"
+    );
+    assert_eq!(room.duty("dukkan").unwrap(), None);
 }

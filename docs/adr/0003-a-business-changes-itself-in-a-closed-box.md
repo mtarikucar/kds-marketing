@@ -19,6 +19,12 @@ version can be taken back.
   `rust/scripts/director.py` holds one call to Jeeta open (`jeeta_director_wait`), which answers the
   moment the owner writes or decides something or something happens in the business. It may read every
   record of the workspace, its own modules' included, and the owner may write to it at any moment.
+- Its job is that the whole business runs, so nobody tells it where to look. The same call answers with
+  what it owes the business: first a map of how the work really goes, from its own reading, then each
+  step the map says Jeeta does not carry. Each is given once until it changes, and none while three
+  proposals wait for the owner; that bounds the work without a clock.
+- Much of a business lives in other systems. A local copy may open some of them to the director and its
+  modules, to read only.
 - Screens run in a sandboxed frame of their own. A frame could still navigate itself elsewhere, so the
   owner's yes is what stands between the code and the people using it.
 

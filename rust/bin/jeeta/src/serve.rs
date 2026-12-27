@@ -48,6 +48,7 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 use crate::config::{self, Bootstrap, Config};
+use crate::elsewhere::Elsewhere;
 use crate::{connectors, net, scheduler};
 
 /// How long open connections may take to finish after a shutdown signal.
@@ -428,7 +429,16 @@ fn app_with_probes(
     let mut mcp = McpState::new(deps, gate).with_allowed_hosts(mcp_hosts(&config.allowed_hosts));
     let director = match &config.director_dir {
         Some(dir) => {
-            let (state, routes) = crate::director::add(dir, mcp, panel.clone(), config.local_copy);
+            let (state, routes) = crate::director::add(
+                dir,
+                mcp,
+                panel.clone(),
+                config.local_copy,
+                Elsewhere::new(
+                    config.director_reads.clone(),
+                    config.director_reads_not.clone(),
+                ),
+            );
             mcp = state;
             routes
         }

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use jt_app::ports::flow::module_id_valid;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,12 +22,15 @@ create table if not exists findings(id integer primary key, key text unique not 
 create table if not exists learned(topic text primary key, text text not null, at text not null);
 create table if not exists calls(id integer primary key, at text not null, person text not null, module text not null, fn text not null, input text not null, error text);
 create table if not exists talk(id integer primary key, at text not null, by text not null, mine integer not null, text text not null, answers integer);
+create table if not exists map(n integer primary key, key text unique not null, title text not null, how text not null, state text not null, count integer, gap text not null);
 create table if not exists told(key text primary key, at text not null);
 create table if not exists kv(key text primary key, value text not null);";
 const DATA: &str = "data.sqlite";
 /// How many changes keep a copy of the records from before them.
 const KEPT: i64 = 5;
 const MAX_CODE: usize = 200_000;
+/// With this many proposals before the owner, the director brings no more by itself.
+const ENOUGH: usize = 3;
 
 pub type Res<T> = Result<T, String>;
 fn sql<T>(r: rusqlite::Result<T>) -> Res<T> {
@@ -83,6 +87,9 @@ pub struct Change {
     pub tests: String,
     #[serde(default)]
     pub findings: Vec<i64>,
+    /// The step of the business's map it closes.
+    #[serde(default)]
+    pub step: Option<String>,
     /// The module as it was when the change was written: a yes holds only while it still is.
     #[serde(default)]
     pub old: Option<Code>,
@@ -142,6 +149,59 @@ pub struct Said {
     pub by: String,
     pub mine: bool,
     pub text: String,
+}
+
+/// How far the system carries one step of the business.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cover {
+    /// It runs in Jeeta.
+    Covered,
+    /// Part of it is done by hand or somewhere else.
+    Partial,
+    /// Jeeta knows nothing of it.
+    Missing,
+    /// The director cannot see how it is done.
+    Unseen,
+}
+
+/// One step of how the business really runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub key: String,
+    pub title: String,
+    /// Who or what does it, and where.
+    pub how: String,
+    pub state: Cover,
+    /// How much work stands at this step now, when a record says so.
+    #[serde(default)]
+    pub count: Option<i64>,
+    /// What the system does not carry; empty only for a covered step.
+    #[serde(default)]
+    pub gap: String,
+}
+
+impl Step {
+    fn check(&self) -> Res<()> {
+        let len = |t: &str| t.trim().chars().count();
+        if !module_id_valid(&self.key) {
+            return Err(format!(
+                "{}: key küçük harf, rakam, tire ve alt çizgiden oluşmalı",
+                self.key
+            ));
+        }
+        if !(1..=60).contains(&len(&self.title)) || !(1..=160).contains(&len(&self.how)) {
+            return Err(format!("{}: title 1-60, how 1-160 harf olmalı", self.key));
+        }
+        if len(&self.gap) > 400 || (self.state != Cover::Covered && len(&self.gap) == 0) {
+            return Err(format!(
+                "{}: gap en çok 400 harfle neyin eksik olduğunu söylemeli",
+                self.key
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// What a trial left behind when it went well.
@@ -312,6 +372,94 @@ impl Room {
         keys.sort();
         keys.dedup();
         Ok(keys)
+    }
+
+    // ---- how the business runs ----
+
+    /// The steps of the business as the director found them, in the order the work goes.
+    pub fn map(&self) -> Res<Vec<Step>> {
+        self.rows(
+            "select key,title,how,state,count,gap from map order by n",
+            |r| {
+                Ok(Step {
+                    key: r.get(0)?,
+                    title: r.get(1)?,
+                    how: r.get(2)?,
+                    state: parse(&format!("\"{}\"", r.get::<_, String>(3)?))
+                        .unwrap_or(Cover::Unseen),
+                    count: r.get(4)?,
+                    gap: r.get(5)?,
+                })
+            },
+        )
+    }
+    /// Replaces the whole map. `sees` is what could be read when it was drawn.
+    pub fn draw(&self, steps: &[Step], sees: &str) -> Res<()> {
+        for (i, s) in steps.iter().enumerate() {
+            s.check()?;
+            if steps[..i].iter().any(|o| o.key == s.key) {
+                return Err(format!("{} iki kez yazılmış", s.key));
+            }
+        }
+        if !(2..=20).contains(&steps.len()) {
+            return Err("Harita 2 ile 20 adım arasında olmalı".into());
+        }
+        let all = sql(self.state.unchecked_transaction())?;
+        sql(all.execute("delete from map", []))?;
+        for s in steps {
+            let state = json!(s.state);
+            sql(all.execute(
+                "insert into map(key,title,how,state,count,gap) values(?,?,?,?,?,?)",
+                params![
+                    s.key,
+                    s.title.trim(),
+                    s.how.trim(),
+                    state.as_str(),
+                    s.count,
+                    s.gap.trim()
+                ],
+            ))?;
+        }
+        sql(all.commit())?;
+        self.set("map_sees", sees)?;
+        self.set("map_at", &self.now)
+    }
+    /// What the director owes the business although nobody asked and nothing happened: to find out
+    /// how it runs, then to close each step the system does not carry. Each is given once, until
+    /// what it is about changes; none while enough waits for the owner.
+    pub fn duty(&self, sees: &str) -> Res<Option<Value>> {
+        let map = self.map()?;
+        let first = |key: String| -> Res<bool> {
+            let new = self.untold(std::slice::from_ref(&key))?[0];
+            if new {
+                self.tell(std::slice::from_ref(&key))?;
+                self.set("duty", &key)?;
+            }
+            Ok(new)
+        };
+        if (map.is_empty() || self.get("map_sees")?.as_deref() != Some(sees))
+            && first(format!("harita:{sees}"))?
+        {
+            return Ok(Some(json!({"learn": true, "again": !map.is_empty()})));
+        }
+        let waiting = self.requests("status='waiting'")?;
+        if waiting.len() >= ENOUGH {
+            return Ok(None);
+        }
+        for s in map {
+            if s.state != Cover::Covered
+                && !waiting.iter().any(|q| q.payload["step"] == s.key.as_str())
+                && first(format!("adim:{}:{}", s.key, s.gap))?
+            {
+                return Ok(Some(json!({ "close": s })));
+            }
+        }
+        Ok(None)
+    }
+    /// The last duty was not done: it is given again.
+    pub fn undone(&self) -> Res<()> {
+        let key = self.get("duty")?.unwrap_or_default();
+        sql(self.state.execute("delete from told where key=?", [key])).map(drop)
     }
 
     // ---- requests ----

@@ -11,6 +11,7 @@
 mod config;
 mod connectors;
 mod director;
+mod elsewhere;
 mod net;
 mod ops;
 mod recovery;
