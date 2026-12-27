@@ -174,6 +174,10 @@ impl Role {
                     "text_top",
                     "Full-bleed photo, label, heading and line at the top of the safe zone.",
                 ),
+                (
+                    "framed_dark",
+                    "Dark frame, the whole photo uncropped with rounded corners, label, heading and line below it.",
+                ),
             ],
             Self::Question => &[
                 (
@@ -443,7 +447,7 @@ fn slots(role: Role, variant: &str) -> Option<Vec<SlotSpec>> {
             S::text("site", false, 28, 1, 520, T::sub(36.0)),
             S::text("slogan", false, 24, 1, 420, T::sub(36.0)),
         ],
-        (Role::Moment, "text_bottom" | "text_top") => vec![
+        (Role::Moment, "text_bottom" | "text_top" | "framed_dark") => vec![
             S::photo("photo", true),
             label,
             S::text("heading", true, 44, 3, STORY_W, T::heading(96.0)),
@@ -902,7 +906,7 @@ mod tests {
             }
         }
         assert_eq!(Role::Cover.variants().len(), 3);
-        assert_eq!(templates().len(), 19);
+        assert_eq!(templates().len(), 20);
     }
 
     #[test]

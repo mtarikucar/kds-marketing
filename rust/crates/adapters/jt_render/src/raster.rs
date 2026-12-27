@@ -76,7 +76,7 @@ impl Source {
     }
 
     /// Its size as drawn (upright).
-    fn upright_size(&self) -> (u32, u32) {
+    pub(crate) fn upright_size(&self) -> (u32, u32) {
         let (w, h) = self.stored_size();
         if self.transposed() { (h, w) } else { (w, h) }
     }
