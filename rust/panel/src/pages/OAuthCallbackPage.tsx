@@ -81,7 +81,7 @@ interface Answer {
 
 /**
  * The callback addresses a flow comes back to, one per provider app (`connector::OAuthCallback`):
- * `meta` (Facebook Login), `instagram` (Instagram Login), `x`, `tiktok`, `tiktok_dm` (the TikTok
+ * `meta` (Facebook Login, and Instagram Unified Login), `instagram` (Instagram Login), `x`, `tiktok`, `tiktok_dm` (the TikTok
  * Business Messaging app, for a business account's direct messages), `tiktok_ads` (the TikTok
  * for Business app, for ad accounts), `linkedin` and `google`.
  */
@@ -150,6 +150,8 @@ function AssetRow({
   const expiresAt = each.flatMap((f) => (f.expiresAt ? [f.expiresAt] : [])).sort()[0] ?? null;
   // The WhatsApp Business app's sign-in marks its asset; its token is never renewed.
   const onboarding = assets.map((asset) => (asset.public as Record<string, unknown> | null)?.onboarding).find((o) => o !== undefined);
+  // So does Instagram Unified Login's, whose token is not renewed either.
+  const login = (assets[0].public as Record<string, unknown> | null)?.login;
   const plain = [...new Map(each.flatMap((f) => f.plain).map((kv) => [kv.join('='), kv] as const)).values()];
   const names = [...new Set(assets.map((asset) => asset.name))];
   const kinds = assets.map((asset) => kindLabel(t, asset.kind_key));
@@ -178,7 +180,7 @@ function AssetRow({
           <p className="text-caption text-muted-foreground">{t('oauthCallback.scopes', { scopes: scopes.join(', ') })}</p>
         )}
         {expiresAt && (
-          <ConnectorRenewal kind={assets[0].kind_key} expiresAt={expiresAt} onboarding={onboarding} className="text-caption text-muted-foreground" />
+          <ConnectorRenewal kind={assets[0].kind_key} expiresAt={expiresAt} onboarding={onboarding} login={login} className="text-caption text-muted-foreground" />
         )}
         {plain.length > 0 && (
           <dl className="flex flex-wrap gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
