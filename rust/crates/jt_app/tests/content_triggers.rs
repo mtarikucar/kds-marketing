@@ -791,6 +791,49 @@ async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
     assert_eq!(spare().await.0, 1);
 }
 
+/// A day too near for a shoot, with no photo left and no spare idea, takes an idea of a later day
+/// that is ready to be made; the later day has time for a shoot.
+#[tokio::test]
+async fn a_near_day_without_a_photo_takes_a_later_idea_that_is_ready() {
+    use jt_app::usecases::studio::outlook::PlanJob;
+    let w = content_world().await;
+    let olay = workshop(&w).await;
+    let agent = agent_at(&w, FIXED_NOW);
+    let today = istanbul_day(FIXED_NOW);
+    let near = async || {
+        plan_jobs(&w, &agent)
+            .await
+            .into_iter()
+            .find_map(|j| match j {
+                PlanJob::Day(d) if d.soon => Some(d),
+                _ => None,
+            })
+    };
+    let ready = async |days: i64| {
+        let file = material(&w, &olay, FIXED_NOW).await.id;
+        planned(
+            &w,
+            json!({"title": format!("Hazır {days}"), "format": "feed_post",
+                "day": (today + Duration::days(days)).to_string(), "material_ids": [file]}),
+        )
+        .await
+        .id
+    };
+    // The next one's own day would be left without time for a shoot.
+    ready(13).await;
+    assert_eq!(near().await, None);
+    let (first, last) = (ready(14).await, ready(20).await);
+    let day = near().await.unwrap();
+    assert_eq!(day.spare, [last, first]);
+    assert!(day.files.is_empty());
+    // A photo no idea uses comes before a post of another day.
+    for _ in 0..12 {
+        material(&w, &olay, FIXED_NOW).await;
+    }
+    let day = near().await.unwrap();
+    assert!(day.spare.is_empty() && !day.files.is_empty());
+}
+
 /// The pieces of the plan an agent is offered.
 async fn plan_jobs(
     w: &World,

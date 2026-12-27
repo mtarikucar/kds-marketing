@@ -42,6 +42,9 @@ const LATE_FOR: Duration = Duration::days(14);
 const SOONEST: Duration = Duration::days(2);
 /// The most empty days offered at a time, the nearest first: the next ones follow as they fill.
 const DAYS_AT_ONCE: usize = 3;
+/// How far ahead an idea has to be planned to be brought forward: the day it leaves still has time
+/// for a shoot.
+const BROUGHT_FORWARD_FROM: Duration = Duration::days(14);
 /// The most weeks whose stories are offered at a time.
 const STORY_WEEKS_AT_ONCE: usize = 2;
 /// The photos named for one empty day.
@@ -121,6 +124,10 @@ pub struct Outlook {
     pub months: Vec<MonthMix>,
     /// The ideas ready to take a day whose post fell through: made from files there are, no day.
     pub spare: Vec<IdeaId>,
+    /// The ideas of days well ahead that are made from files there are, the last day first: one of
+    /// them fills a near day nothing else can.
+    #[serde(skip)]
+    pub forward: Vec<IdeaId>,
     /// How many more of them the good files left can carry, up to two weeks of posts.
     pub spare_missing: usize,
     /// The good files no post showed lately and no idea is made from.
@@ -178,7 +185,8 @@ pub struct DayJob {
     pub topics: BTreeMap<HypothesisId, usize>,
     /// Good photos nothing shows yet; empty when none is left, and for a reel.
     pub files: Vec<MaterialId>,
-    /// The ideas kept without a day, for a day less than a week away.
+    /// The ideas kept without a day, for a day less than a week away; without one and without a
+    /// photo, for a day too near for a shoot, those of later days that are ready to be made.
     pub spare: Vec<IdeaId>,
 }
 
@@ -196,7 +204,7 @@ pub(crate) fn jobs(today: Date, o: Outlook) -> Vec<PlanJob> {
         for (n, day) in w.free.iter().enumerate() {
             // No shoot comes in time for a near day: it is made of what is there, or stays empty.
             let soon = *day < today + Duration::days(IDEA_PREP_DAYS);
-            if soon && files.len() == 0 && o.spare.is_empty() {
+            if soon && files.len() == 0 && o.spare.is_empty() && o.forward.is_empty() {
                 continue;
             }
             if out.iter().filter(|j| matches!(j, PlanJob::Day(_))).count() == DAYS_AT_ONCE {
@@ -213,14 +221,17 @@ pub(crate) fn jobs(today: Date, o: Outlook) -> Vec<PlanJob> {
                 theme: month.and_then(|m| m.theme.clone()),
                 purposes_missing: month.map_or(IdeaPurpose::ALL.to_vec(), |m| m.missing.clone()),
                 topics: month.map(|m| m.topics.clone()).unwrap_or_default(),
+                spare: if soon && files.len() == 0 && o.spare.is_empty() {
+                    o.forward.clone()
+                } else if *day < today + Duration::days(7) {
+                    o.spare.clone()
+                } else {
+                    Vec::new()
+                },
                 files: files
                     .by_ref()
                     .take(if reel { 0 } else { FILES_A_DAY })
                     .collect(),
-                spare: match *day < today + Duration::days(7) {
-                    true => o.spare.clone(),
-                    false => Vec::new(),
-                },
             }));
         }
     }
@@ -354,6 +365,24 @@ fn spares(ideas: &[Idea]) -> Vec<IdeaId> {
         })
         .map(|i| i.id)
         .collect()
+}
+
+/// The ideas a near day can take from a later one: open, made from files there are, and part of no
+/// campaign or series, whose days are chosen.
+fn forward(today: Date, ideas: &[Idea]) -> Vec<IdeaId> {
+    let mut out: Vec<_> = ideas
+        .iter()
+        .filter(|i| {
+            i.is_open()
+                && !i.material_ids.is_empty()
+                && i.format != Some(PostFormat::Story)
+                && i.campaign_id.is_none()
+                && i.series_id.is_none()
+        })
+        .filter_map(|i| Some((i.day.filter(|d| *d >= today + BROUGHT_FORWARD_FROM)?, i.id)))
+        .collect();
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out.into_iter().map(|(_, id)| id).collect()
 }
 
 /// The good files left to plan a post on: analysed as good, shared, not drawn for a
@@ -598,6 +627,7 @@ pub(crate) async fn read(
     out.files = fresh_files(r, &ideas, now).await?;
     out.fresh_files = out.files.len();
     out.spare = spares(&ideas);
+    out.forward = forward(istanbul_day(now), &ideas);
     out.months = months_of(istanbul_day(now), &ideas);
     // Files the missing days need first are not kept back for spares.
     let first: usize = out.weeks.iter().map(|w| w.missing).sum();
