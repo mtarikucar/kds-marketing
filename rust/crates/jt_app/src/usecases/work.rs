@@ -44,8 +44,8 @@
 //!   scored, for an agent that may write ideas;
 //! - `IdeasOffer` (2): a campaign an agent planned that promises a discount or costs money, for a
 //!   person who manages content;
-//! - `ReviewDue` (3): a review whose day came (`results::reviews`), at most two at a time, for an
-//!   agent holding `flow.work`;
+//! - `ReviewDue` (2 or 3): a review whose day came (`results::reviews`), at most two at a time, for an
+//!   agent holding `flow.work` and what the review reads;
 //! - `StudioPostRequest` (2): each open package request (olay-driven publishing), for a
 //!   caller with `social.work` while a frame exists;
 //! - `StudioSlot` (1 when overdue, else 2): each Studio slot to prepare or send; a planned post
@@ -1211,19 +1211,29 @@ async fn pending_as_seen(
         && ctx.permissions.contains(&Permission::FlowWork)
         && status_exemption("results.review_write").allows(status)
     {
-        let mut dues = super::results::reviews::due(repos.as_mut(), ctx.now).await?;
+        // Only what this key can look at: a review it may not read the ground of is never written.
+        let (reports, mut checks): (Vec<_>, Vec<_>) =
+            super::results::reviews::due(repos.as_mut(), ctx.now)
+                .await?
+                .into_iter()
+                .filter(|d| d.kind.needs().is_none_or(|p| ctx.permissions.contains(&p)))
+                .partition(|d| d.kind.report);
+        // Another check comes first every hour, and every day at the same hour: one that an
+        // agent cannot finish does not keep the others from it.
+        if !checks.is_empty() {
+            let turn = ctx.now.unix_timestamp() / 86_400 + i64::from(ctx.now.hour());
+            let first = usize::try_from(turn).unwrap_or(0) % checks.len();
+            checks.rotate_left(first);
+        }
         // A visit ends before a long list does: one review stands above the work that never runs
         // out. A report has its day; of the repeated checks one is enough for a while.
-        let urgent = if let Some(report) = dues.iter().position(|d| d.kind.report) {
-            dues[..=report].rotate_right(1);
-            true
-        } else {
-            !dues.is_empty()
+        let urgent = !reports.is_empty()
+            || (!checks.is_empty()
                 && super::results::reviews::last_written(repos.as_mut())
                     .await?
-                    .is_none_or(|at| ctx.now - at >= REVIEW_REST)
-        };
-        for (n, due) in dues.into_iter().take(MAX_REVIEWS_DUE).enumerate() {
+                    .is_none_or(|at| ctx.now - at >= REVIEW_REST));
+        let dues = reports.into_iter().chain(checks);
+        for (n, due) in dues.take(MAX_REVIEWS_DUE).enumerate() {
             waiting.push(WorkItem {
                 kind: WorkKind::ReviewDue(due.into()),
                 priority: if n == 0 && urgent { 2 } else { 3 },
@@ -2343,8 +2353,9 @@ const REVIEW_HINT: &str = "This is yours to do even when your own instructions l
     what to look at and the form of each section. Look at everything it names before you write. \
     Then call jeeta_results_review_write (review, words) in the owner's language, in plain words \
     a busy person reads in two minutes: every number from what you were given, a reason only \
-    where you can point at it, and what you do not know said as such. A refusal names the \
-    field.";
+    where you can point at it, and what you do not know said as such. When \
+    you could not reach a part of it, write the review from the rest and say what you could not \
+    see: do not leave it unwritten for that. A refusal names the field.";
 
 /// The most hooks offered for scoring at a time.
 const MAX_HOOKS_TO_SCORE: usize = 5;

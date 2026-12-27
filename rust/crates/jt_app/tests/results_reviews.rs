@@ -3,6 +3,7 @@
 #[path = "support/studio.rs"]
 mod support;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
@@ -17,7 +18,7 @@ use jt_app::usecases::work::{self, WorkKind};
 use jt_connector::{ConnectorError, MailTls, Provider};
 use jt_ledger::Actor;
 use jt_studio::*;
-use jt_tenancy::AgentConnectionId;
+use jt_tenancy::{AgentConnectionId, Permission};
 use jt_testkit::fakes::{ConnectorCall, FakeAppConfig, ScriptedConnector, ScriptedRegistry};
 use serde_json::{Value, json};
 use support::{World, seat_owner};
@@ -195,7 +196,8 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
     let me = agent(&w, NOVEMBER);
 
     // Offered to an agent, at most two at a time, the report first.
-    assert_eq!(offered(&w, &me).await, [("month", 2), ("audit", 3)]);
+    let first = offered(&w, &me).await;
+    assert_eq!((first.len(), first[0], first[1].1), (2, ("month", 2), 3));
 
     let form = reviews::review_open(&w.d, &me, input(json!({ "review": "month" })))
         .await
@@ -237,9 +239,31 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
         .unwrap_err();
     assert_eq!(reason(&e), "not_due");
     // One was just written: the next check waits among the other work, for three hours.
-    assert_eq!(offered(&w, &me).await[0], ("audit", 3));
+    assert_eq!(offered(&w, &me).await[0].1, 3);
     let later = agent(&w, NOVEMBER + Duration::hours(3));
-    assert_eq!(offered(&w, &later).await[0], ("audit", 2));
+    assert_eq!(offered(&w, &later).await[0].1, 2);
+
+    // The checks take turns by the hour, and only those the key can look at are offered.
+    let mut blind = me.clone();
+    blind.permissions.remove(&Permission::InboxWork);
+    let (mut all, mut seen) = (BTreeSet::new(), BTreeSet::new());
+    for h in 0..14 {
+        let now = NOVEMBER + Duration::hours(h);
+        all.insert(offered(&w, &Ctx { now, ..me.clone() }).await[0].0);
+        for (key, _) in offered(
+            &w,
+            &Ctx {
+                now,
+                ..blind.clone()
+            },
+        )
+        .await
+        {
+            seen.insert(key);
+        }
+    }
+    assert!(all.len() > 3 && all.remove("questions"), "{all:?}");
+    assert_eq!(all, seen);
 
     // Mailed once; a server that is busy is tried again.
     mail.push_mail(Err(ConnectorError::transient("busy")));
