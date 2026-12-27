@@ -483,9 +483,9 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: brand logo 0096 (going back to the release before it)
+### Release note: brand logo 0097 (going back to the release before it)
 
-`0096_brand_logo` lets the business's own logo be stored as a real genel material that no person
+`0097_brand_logo` lets the business's own logo be stored as a real genel material that no person
 freed. It is one constraint on `studio_materials`: no table, no row. The release before refuses a
 database holding it (`VersionMissing`).
 
@@ -494,12 +494,12 @@ release, in one transaction:
 
 ```sql
 begin;
-\i rust/migrations/0096_brand_logo.down.sql
-delete from _sqlx_migrations where version = 96;
+\i rust/migrations/0097_brand_logo.down.sql
+delete from _sqlx_migrations where version = 97;
 commit;
 ```
 
-Then switch `current` to the release before and start it once; its migrator sees 95 applied. No row
+Then switch `current` to the release before and start it once; its migrator sees 96 applied. No row
 is lost: a logo stored meanwhile stays and is drawn, but it cannot be changed or erased, and no
 other can be set, until this release is back.
 

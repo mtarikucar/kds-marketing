@@ -71,8 +71,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0096_brand_logo` (which adds no table).
-const MIGRATIONS: i64 = 96;
+/// Migrations `0001_foundation` through `0097_brand_logo` (which adds no table).
+const MIGRATIONS: i64 = 97;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -290,7 +290,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
-        "0096_brand_logo",
+        "0097_brand_logo",
         "0095_instagram_unified_flow",
         "0094_ads_book",
         "0093_business_setup",
@@ -1568,7 +1568,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0093_business_setup.up.sql"),
         include_str!("../../../../migrations/0094_ads_book.up.sql"),
         include_str!("../../../../migrations/0095_instagram_unified_flow.up.sql"),
-        include_str!("../../../../migrations/0096_brand_logo.up.sql"),
+        include_str!("../../../../migrations/0097_brand_logo.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1606,7 +1606,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
-        include_str!("../../../../migrations/0096_brand_logo.down.sql"),
+        include_str!("../../../../migrations/0097_brand_logo.down.sql"),
         include_str!("../../../../migrations/0095_instagram_unified_flow.down.sql"),
         include_str!("../../../../migrations/0094_ads_book.down.sql"),
         include_str!("../../../../migrations/0093_business_setup.down.sql"),
@@ -3109,7 +3109,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5211,7 +5211,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5470,7 +5470,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5702,7 +5702,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5935,7 +5935,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6135,7 +6135,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6754,7 +6754,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
-    going_back_as_documented(&db.pool, &docs, "brand logo 0096", "0096_brand_logo").await;
+    going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
         &docs,
