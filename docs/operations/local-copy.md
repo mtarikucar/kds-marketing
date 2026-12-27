@@ -19,3 +19,9 @@ stay unreadable. Leave sessions, API keys and device tokens out of the records t
 `JEETA_DIRECTOR_DIR=<directory>` turns on the operations director (ADR 0003): its tools
 (`jeeta_director_*`), its page and its routes. Each workspace gets its own directory in it; back it up
 with the records.
+
+## Filling it
+
+`rust/scripts/copy-workspace.py --help` says how one workspace's records are brought in, read only
+from the live database. It leaves sessions, tokens, keys, passwords and every other workspace behind.
+The workspace's files are copied as they are: the directory named after its id in `JEETA_FILES_DIR`.
