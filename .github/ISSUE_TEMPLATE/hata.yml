@@ -1,0 +1,19 @@
+name: Hata
+description: Çalışması gereken bir şey çalışmıyor
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: Bu sayfa herkese açık. Müşteri adı, mesajı, telefonu ya da anahtar yazma.
+  - type: textarea
+    id: ne-oldu
+    attributes:
+      label: Ne oldu, ne olmalıydı?
+    validations:
+      required: true
+  - type: textarea
+    id: adimlar
+    attributes:
+      label: Adım adım nasıl tekrarlanır?
+    validations:
+      required: true
