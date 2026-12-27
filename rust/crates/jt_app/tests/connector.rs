@@ -5948,3 +5948,381 @@ async fn a_shop_is_connected_by_its_endpoint_and_takes_an_order_template() {
     .await;
     assert_eq!(declared.unwrap_err().code, ErrorCode::Validation);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Instagram Unified Login (`JEETA_META_INSTAGRAM_CONFIG_ID`)
+// ---------------------------------------------------------------------------------------------
+
+/// Every app configured, the Instagram app's message flag on, and the Meta app naming an
+/// Instagram Unified Login configuration.
+fn with_unified_login() -> Arc<FakeAppConfig> {
+    let mut apps = (*with_message_flag(true)).clone();
+    apps.meta.as_mut().unwrap().instagram_config_id = Some("ig-unified-config".into());
+    Arc::new(apps)
+}
+
+/// What Unified Login leaves on [`IG_LOGIN`].
+fn unified_credential(token: &str) -> Credential {
+    Credential::InstagramAccount {
+        account_id: IG_LOGIN.into(),
+        token: token.into(),
+        scopes: [
+            "instagram_basic",
+            "instagram_content_publish",
+            "instagram_manage_comments",
+            "instagram_manage_insights",
+            "instagram_manage_messages",
+        ]
+        .map(String::from)
+        .to_vec(),
+        expires_at: None,
+        business_id: Some("555000111".into()),
+    }
+}
+
+impl Rig {
+    /// Connects [`IG_LOGIN`] and its messages through Instagram Login.
+    async fn connect_ig_login_with_messages(&mut self) -> (CapabilityId, CapabilityId) {
+        self.w.deps.apps = with_message_flag(true);
+        let out = self.start("instagram_dm").await;
+        let granted = ig_login_token("IGQ-ig-token", &[IG_MESSAGES]);
+        let pending = self.ig_login_completed(&out, &granted).await;
+        for _ in 0..2 {
+            self.meta.push_probe(ok_probe(IG_LOGIN));
+            self.meta
+                .push_on_connected(Ok(json!({ "subscribed": true })));
+        }
+        self.confirm(&pending, &[IG_LOGIN]).await;
+        (
+            self.live_of("instagram")[0].id,
+            self.live_of("instagram_dm")[0].id,
+        )
+    }
+
+    /// Completes the Unified Login flow `out`, which granted `token` on [`IG_LOGIN`].
+    async fn unified_completed(&self, out: &StartOut, token: &str) -> PendingAssetsOut {
+        self.meta_oauth.push_exchange(Ok(Credential::OAuth {
+            access_token: token.into(),
+            refresh_token: None,
+            expires_at: None,
+            scopes: vec![],
+        }));
+        self.meta_oauth.push_assets(Ok(["instagram", "instagram_dm"]
+            .map(|kind| Asset {
+                kind_key: kind.into(),
+                external_id: IG_LOGIN.into(),
+                name: "cay".into(),
+                credential: unified_credential(token),
+                public: json!({ "username": "cay", "login": "instagram_unified" }),
+            })
+            .to_vec()));
+        let owner = self.owner().await;
+        self.complete_as(&self.w.deps, &owner, &state_of(out), "code-3")
+            .await
+            .unwrap()
+    }
+
+    /// Queues `n` connection steps whose webhook subscription is `subscribed`, each with a probe
+    /// that succeeds.
+    fn push_steps(&self, n: usize, subscribed: bool) {
+        for _ in 0..n {
+            self.meta.push_probe(ok_probe(IG_LOGIN));
+            self.meta
+                .push_on_connected(Ok(json!({ "subscribed": subscribed })));
+        }
+    }
+}
+
+fn is_unified(credential: &Credential) -> bool {
+    matches!(credential, Credential::InstagramAccount { .. })
+}
+
+/// Without a configuration (unset or blank) an Instagram account signs in through Instagram
+/// Login as before; with one, whatever would have gone there goes to the Meta app's Unified
+/// Login, at the Meta callback, and nothing else changes. The variant is the platform's choice:
+/// it is neither listed nor taken from a caller.
+#[tokio::test]
+async fn unified_login_replaces_instagram_login_once_configured() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    let flow_of = |r: &Rig, out: &StartOut| {
+        let row = r
+            .pending_rows()
+            .into_iter()
+            .find(|p| p.id == out.pending_id)
+            .unwrap();
+        (row.app, row.flow)
+    };
+    let mut blank = (*with_message_flag(true)).clone();
+    blank.meta.as_mut().unwrap().instagram_config_id = Some("  ".into());
+    for apps in [with_message_flag(true), Arc::new(blank)] {
+        r.w.deps.apps = apps;
+        for kind in ["instagram", "instagram_dm"] {
+            let out = r.start(kind).await;
+            assert_eq!(flow_of(&r, &out), (OAuthCallback::Instagram, None));
+            assert_eq!(
+                redirect_of(&out),
+                "https://panel.test/oauth/callback/instagram"
+            );
+        }
+    }
+
+    r.w.deps.apps = with_unified_login();
+    let unified = (OAuthCallback::Meta, Some(OAuthFlow::InstagramUnified));
+    for kind in ["instagram", "instagram_dm"] {
+        let out = r.start(kind).await;
+        assert_eq!(flow_of(&r, &out), unified, "{kind}");
+        assert_eq!(redirect_of(&out), "https://panel.test/oauth/callback/meta");
+        assert_eq!(query(&out, "client_id").as_deref(), Some("meta-app-id"));
+    }
+    assert_eq!(
+        r.meta_oauth.flows().last(),
+        Some(&("authorize_url", Some(OAuthFlow::InstagramUnified)))
+    );
+    for kind in ["facebook_page", "messenger"] {
+        let out = r.start(kind).await;
+        assert_eq!(flow_of(&r, &out), (OAuthCallback::Meta, None), "{kind}");
+    }
+
+    // No Instagram app at all: Unified Login needs only the Meta app.
+    let mut meta_only = (*with_unified_login()).clone();
+    meta_only.instagram = None;
+    r.w.deps.apps = Arc::new(meta_only);
+    for kind in ["instagram", "instagram_dm"] {
+        let out = r.start(kind).await;
+        assert_eq!(flow_of(&r, &out), unified, "{kind}");
+    }
+
+    let e = err(connector::start_oauth(
+        &r.w.deps,
+        &o,
+        StartOAuth {
+            kind_key: "instagram".into(),
+            flow: Some(OAuthFlow::InstagramUnified),
+        },
+    )
+    .await);
+    assert_invalid(&e, "flow");
+    let listed = connector::sign_ins(&r.w.deps, &o).await.unwrap();
+    assert!(
+        listed
+            .iter()
+            .all(|s| s.flow != Some(OAuthFlow::InstagramUnified))
+    );
+    assert!(
+        listed
+            .iter()
+            .any(|s| s.kind_key == "instagram" && s.available)
+    );
+}
+
+/// The changeover: an account and its messages, connected through Instagram Login, are untouched
+/// when the configuration is set; its owner's reconnection renews both in place (the same
+/// capabilities, so posts, history and planned posts stay) with the credential of its own class,
+/// and only once the new webhook subscription is confirmed ends the old one, with the old token.
+#[tokio::test]
+async fn an_instagram_login_account_moves_to_unified_login_in_place() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    let (ig, dm) = r.connect_ig_login_with_messages().await;
+    let old = r.sealed_credential(dm);
+    r.w.deps.apps = with_unified_login();
+    assert_eq!(r.sealed_credential(ig), old, "nothing moves by itself");
+    assert!(r.meta.unsubscribe_calls().is_empty());
+
+    let out = connector::reconnect(&r.w.deps, &o, ig).await.unwrap();
+    assert_eq!(r.flow_app(&out), OAuthCallback::Meta);
+    let pending = r.unified_completed(&out, "EAAB-user-1").await;
+    // Each capability's step, and the first one's again after the old subscription's end.
+    r.push_steps(3, true);
+    let connected = r.confirm(&pending, &[IG_LOGIN]).await;
+    let mut ids: Vec<CapabilityId> = connected.iter().map(|c| c.capability.id).collect();
+    ids.sort();
+    let mut expected = vec![ig, dm];
+    expected.sort();
+    assert_eq!(ids, expected);
+    assert_eq!(r.live_of("instagram").len(), 1);
+    assert_eq!(r.live_of("instagram_dm").len(), 1);
+    for id in [ig, dm] {
+        assert_eq!(r.sealed_credential(id), unified_credential("EAAB-user-1"));
+        let c = r.capability(id);
+        assert_eq!(c.status, StoredStatus::Verified);
+        let public = &c.connector_public;
+        assert_eq!(public["access"]["kind"], "instagram_account");
+        assert_eq!(public["access"]["app"], "meta");
+        assert_eq!(public["asset"]["login"], "instagram_unified");
+        assert_eq!(public["subscribed"], true);
+        assert!(public.get("superseded_login").is_none(), "{public}");
+        assert_no_secret("the public facts", &public.to_string());
+    }
+    assert_no_secret("the answer", &serde_json::to_string(&connected).unwrap());
+    assert_eq!(r.meta.unsubscribe_calls(), [old]);
+    let steps = r
+        .meta
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, ConnectorCall::OnConnected { credential, .. } if is_unified(credential)))
+        .count();
+    assert_eq!(
+        steps, 3,
+        "the new subscription is made again after the old one's end"
+    );
+
+    // Reconnecting an account of Unified Login stays there, in place, and ends nothing.
+    for id in [ig, dm] {
+        let out = connector::reconnect(&r.w.deps, &o, id).await.unwrap();
+        assert_eq!(r.flow_app(&out), OAuthCallback::Meta);
+        let pending = r.unified_completed(&out, "EAAB-user-2").await;
+        r.push_steps(2, true);
+        r.confirm(&pending, &[IG_LOGIN]).await;
+        assert_eq!(r.live_of("instagram").len(), 1);
+        assert_eq!(r.live_of("instagram_dm").len(), 1);
+        for id in [ig, dm] {
+            assert_eq!(r.sealed_credential(id), unified_credential("EAAB-user-2"));
+        }
+    }
+    assert_eq!(r.meta.unsubscribe_calls().len(), 1);
+}
+
+/// The old subscription is kept while the new one is not confirmed, or nothing would deliver the
+/// account's messages.
+#[tokio::test]
+async fn an_unconfirmed_unified_subscription_leaves_the_old_one() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    let (ig, dm) = r.connect_ig_login_with_messages().await;
+    r.w.deps.apps = with_unified_login();
+    let out = connector::reconnect(&r.w.deps, &o, dm).await.unwrap();
+    let pending = r.unified_completed(&out, "EAAB-user-1").await;
+    r.push_steps(2, false);
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    assert!(r.meta.unsubscribe_calls().is_empty());
+    for id in [ig, dm] {
+        let public = r.capability(id).connector_public;
+        assert!(public.get("superseded_login").is_none(), "{public}");
+        assert_eq!(public["subscribed"], false);
+    }
+}
+
+/// When Meta refuses to end the old subscription, both would deliver each message: the
+/// capabilities keep naming the login left behind, whose webhooks are then dropped. The
+/// connection itself stands.
+#[tokio::test]
+async fn an_old_subscription_that_would_not_end_is_named() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    let (ig, dm) = r.connect_ig_login_with_messages().await;
+    r.w.deps.apps = with_unified_login();
+    let out = connector::reconnect(&r.w.deps, &o, ig).await.unwrap();
+    let pending = r.unified_completed(&out, "EAAB-user-1").await;
+    r.push_steps(2, true);
+    r.meta
+        .push_unsubscribe(Err(ConnectorError::permanent("refused")));
+    let connected = r.confirm(&pending, &[IG_LOGIN]).await;
+    assert_eq!(connected.len(), 2);
+    assert_eq!(r.meta.unsubscribe_calls().len(), 1);
+    for id in [ig, dm] {
+        let c = r.capability(id);
+        assert_eq!(c.status, StoredStatus::Verified);
+        assert_eq!(c.connector_public["superseded_login"], "instagram");
+    }
+}
+
+/// Going back: with the configuration unset, an account of Unified Login reconnects through
+/// Instagram Login, in place, and Unified Login's subscription is the one that ends.
+#[tokio::test]
+async fn a_unified_account_goes_back_to_instagram_login_once_unset() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    r.w.deps.apps = with_unified_login();
+    let out = r.start("instagram").await;
+    let pending = r.unified_completed(&out, "EAAB-user-1").await;
+    r.push_steps(2, true);
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    let ig = r.live_of("instagram")[0].id;
+    let dm = r.live_of("instagram_dm")[0].id;
+    assert!(r.meta.unsubscribe_calls().is_empty(), "a first connection");
+
+    r.w.deps.apps = with_message_flag(true);
+    let out = connector::reconnect(&r.w.deps, &o, ig).await.unwrap();
+    assert_eq!(r.flow_app(&out), OAuthCallback::Instagram);
+    let granted = ig_login_token("IGQ-ig-token-2", &[IG_MESSAGES]);
+    let pending = r.ig_login_completed(&out, &granted).await;
+    r.push_steps(3, true);
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    assert_eq!(r.live_of("instagram").len(), 1);
+    assert_eq!(r.live_of("instagram_dm").len(), 1);
+    for id in [ig, dm] {
+        assert_eq!(r.sealed_credential(id), granted);
+        assert_eq!(
+            r.capability(id).connector_public["access"]["app"],
+            "instagram"
+        );
+    }
+    assert_eq!(
+        r.meta.unsubscribe_calls(),
+        [unified_credential("EAAB-user-1")]
+    );
+}
+
+/// A Page's sign-in and Unified Login share the Meta app and its permission names, never a
+/// credential: a full Page grant reconnects through its Page with the configuration set, and a
+/// Page's sign-in never replaces the credential of an account Unified Login connected.
+#[tokio::test]
+async fn a_pages_grant_and_a_unified_one_never_mix() {
+    let through_page = |kind: &str| Asset {
+        kind_key: kind.into(),
+        external_id: IG_LOGIN.into(),
+        name: "@cay".into(),
+        credential: Credential::PageToken {
+            page_id: "page-1".into(),
+            token: "EAAB-page-1".into(),
+        },
+        public: json!({ "login": "facebook" }),
+    };
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    r.w.deps.apps = with_unified_login();
+    let (_, pending) = r
+        .completed_as(full_page_token(), vec![through_page("instagram")])
+        .await;
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    let ig = r.confirm(&pending, &[IG_LOGIN]).await.remove(0).capability;
+    let out = connector::reconnect(&r.w.deps, &o, ig.id).await.unwrap();
+    let row = r
+        .pending_rows()
+        .into_iter()
+        .find(|p| p.id == out.pending_id)
+        .unwrap();
+    assert_eq!((row.app, row.flow), (OAuthCallback::Meta, None));
+
+    let mut r = rig().await;
+    r.w.deps.apps = with_unified_login();
+    let out = r.start("instagram").await;
+    let pending = r.unified_completed(&out, "EAAB-user-1").await;
+    r.push_steps(2, true);
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    let ig = r.live_of("instagram")[0].id;
+    let (_, pending) = r
+        .completed_as(
+            full_page_token(),
+            vec![
+                page_asset("page-1", "Kahve", "EAAB-page-1"),
+                through_page("instagram"),
+            ],
+        )
+        .await;
+    r.meta.push_probe(ok_probe("page-1"));
+    // Refused as held, or connected without the account: the account's credential stays.
+    let _ = connector::confirm_assets(
+        &r.w.deps,
+        &r.w.owner_ctx,
+        ConfirmAssets {
+            pending_id: pending.pending_id,
+            selected: vec!["page-1".into(), IG_LOGIN.into()],
+        },
+    )
+    .await;
+    assert_eq!(r.live_of("instagram").len(), 1);
+    assert_eq!(r.sealed_credential(ig), unified_credential("EAAB-user-1"));
+}

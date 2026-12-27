@@ -71,8 +71,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0094_ads_book`.
-const MIGRATIONS: i64 = 94;
+/// Migrations `0001_foundation` through `0095_instagram_unified_flow` (which adds no table).
+const MIGRATIONS: i64 = 95;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -290,6 +290,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0095_instagram_unified_flow",
         "0094_ads_book",
         "0093_business_setup",
         "0092_board",
@@ -706,6 +707,84 @@ async fn oauth_flow_migration_is_repeatable_and_its_down_drops_the_variant_flows
     assert_eq!(flows().await, 1);
     run(&up).await;
     assert!(column_exists(&db.pool, ("oauth_pending", "flow")).await);
+}
+
+/// `0095_instagram_unified_flow` lets a pending sign-in name Instagram Unified Login: a constraint
+/// only. Its up and its down repeat, neither deletes a row (one pending meanwhile stays), and after
+/// the down a new such flow is refused again.
+#[tokio::test]
+async fn the_instagram_unified_flow_goes_both_ways_without_touching_a_row() {
+    let db = TestDb::new().await; // already migrated up, 0095 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0095_instagram_unified_flow.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0095_instagram_unified_flow.down.sql")).unwrap();
+    for sql in [&up, &down] {
+        let statements = sql
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .collect::<String>()
+            .to_lowercase();
+        for word in ["insert", "delete", "update", "drop table", "truncate"] {
+            assert!(!statements.contains(word), "{word}: {sql}");
+        }
+    }
+    let (ws, owner) = db.seed_workspace("unified-flow").await;
+    let insert = |flow: &'static str| {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, ws).await.unwrap();
+            let result = sqlx::query(
+                "insert into oauth_pending(id,workspace_id,provider,kind_key,app,flow,state_hash,\
+                 started_by,assets_public,expires_at,created_at) \
+                 values($1,$2,'meta','instagram','meta',$3,$4,$5,'[]',now(),now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(ws.as_uuid())
+            .bind(flow)
+            .bind(Uuid::now_v7().to_string())
+            .bind(owner.as_uuid())
+            .execute(tx.conn())
+            .await;
+            let taken = result.is_ok();
+            if taken {
+                tx.commit().await.unwrap();
+            } else {
+                tx.rollback().await.unwrap();
+            }
+            taken
+        }
+    };
+    let rows = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, ws).await.unwrap();
+            let n: i64 = sqlx::query_scalar("select count(*) from oauth_pending")
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+            tx.rollback().await.unwrap();
+            n
+        }
+    };
+    assert!(insert("instagram_unified").await);
+    assert!(!insert("another").await);
+    for _ in 0..2 {
+        sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+        assert_eq!(rows().await, 1, "the pending sign-in stays");
+        assert!(!insert("instagram_unified").await);
+        assert!(insert("whatsapp_business_app").await);
+        let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+        sqlx::query("delete from oauth_pending where flow = 'whatsapp_business_app'")
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    for _ in 0..2 {
+        sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+    }
+    assert!(insert("instagram_unified").await);
+    assert_eq!(rows().await, 2);
 }
 
 /// `0023_oauth_flow` is the WhatsApp Business app coexistence's migration, and the code before it
@@ -1487,6 +1566,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0092_board.up.sql"),
         include_str!("../../../../migrations/0093_business_setup.up.sql"),
         include_str!("../../../../migrations/0094_ads_book.up.sql"),
+        include_str!("../../../../migrations/0095_instagram_unified_flow.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1524,6 +1604,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0095_instagram_unified_flow.down.sql"),
         include_str!("../../../../migrations/0094_ads_book.down.sql"),
         include_str!("../../../../migrations/0093_business_setup.down.sql"),
         include_str!("../../../../migrations/0092_board.down.sql"),
@@ -3025,6 +3106,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,
@@ -5119,6 +5207,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,
@@ -5370,6 +5465,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,
@@ -5594,6 +5696,13 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,
@@ -5819,6 +5928,13 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,
@@ -6011,6 +6127,13 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,
@@ -6622,6 +6745,13 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "Instagram Unified Login 0095",
+        "0095_instagram_unified_flow",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "ads book 0094", "0094_ads_book").await;
     going_back_as_documented(
         &db.pool,

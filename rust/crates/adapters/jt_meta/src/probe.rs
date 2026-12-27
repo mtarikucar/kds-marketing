@@ -9,6 +9,7 @@
 //! | `facebook_page`, `messenger` | Page or pasted token | `GET /me?fields=id,name` | the page (the token's own identity) |
 //! | `instagram`, `instagram_dm` | Page or pasted token | `GET /me?fields=id,instagram_business_account{id,username}` | the Instagram account linked to the token's own page |
 //! | any | Instagram Login token | `GET graph.instagram.com/me?fields=user_id,username` | the token's own account (`user_id`); `insights`: whether the grant holds `instagram_business_manage_insights` |
+//! | `instagram`, `instagram_dm` | Unified Login token | `GET /{account}?fields=id,username` | the account the token was sealed for, as Graph names it; `insights`: whether the grant holds `instagram_manage_insights` |
 //! | `whatsapp_cloud` | WhatsApp Cloud | `GET /{phone_number_id}?fields=id,verified_name,quality_rating,display_phone_number` | the number, as Graph names it |
 //! | `meta_ads` | user token | `GET /act_{external_id}?fields=id,account_id,name,account_status,currency` | the ad account's number, without `act_` |
 //! | others | user token | `GET /me?fields=id,name` | the user (the token's own identity) |
@@ -37,13 +38,12 @@ use serde_json::{Map, Value, json};
 
 use crate::MetaConnector;
 use crate::assets::ad_account_number;
-use crate::credential::{MetaCred, account_of, granted_scopes, kind_of};
-use crate::graph::{Auth, Body, GraphApp, integer, missing, node, text};
-use crate::messaging::INSTAGRAM_MESSAGES_SCOPE;
+use crate::credential::{AccountApi, MetaCred, account_of, granted_scopes, kind_of};
+use crate::graph::{Body, GraphApp, integer, missing, node, text};
 use crate::oauth::{
     INSTAGRAM_COMMENT_FIELDS, INSTAGRAM_ECHO_FIELD, INSTAGRAM_INSIGHTS_SCOPE,
     INSTAGRAM_MESSAGING_FIELDS, LEADS_RETRIEVAL, PAGE_FEED_FIELD, PAGE_LEADGEN_FIELD,
-    PAGE_MESSAGING_FIELDS,
+    PAGE_MESSAGING_FIELDS, UNIFIED_INSIGHTS_SCOPE,
 };
 
 /// The probe of `cred` for the capability whose public fields are `public` (never fails: a
@@ -96,7 +96,8 @@ async fn facts(
     let kind = kind_of(public)?;
     let insights = matches!(cred, Credential::OAuth { scopes, .. }
         if scopes.iter().any(|s| s == INSTAGRAM_INSIGHTS_SCOPE));
-    let cred = MetaCred::of(cred, "be probed")?;
+    let unified_insights = granted_scopes(cred, public).contains(&UNIFIED_INSIGHTS_SCOPE);
+    let cred = MetaCred::for_kind(cred, kind, "be probed")?;
     if let MetaCred::Instagram { token } = cred {
         let me = connector
             .instagram_get(token, &["me"], &[("fields", "user_id,username")])
@@ -135,6 +136,24 @@ async fn facts(
                 "verified_name": number["verified_name"],
                 "quality_rating": number["quality_rating"],
                 "display_phone_number": number["display_phone_number"],
+            }))
+        }
+        (MetaCred::InstagramAccount { account_id, token }, _) => {
+            // `/me` is the business's system user: the account is read by its id, which Graph
+            // serves only to a token it was assigned to.
+            let account = connector
+                .graph_get(
+                    &app,
+                    token,
+                    &[node(account_id)?],
+                    &[("fields", "id,username")],
+                )
+                .await?;
+            let id = text(&account["id"]).ok_or_else(|| missing("Instagram account id"))?;
+            Ok(json!({
+                "account_id": id,
+                "username": account["username"],
+                "insights": unified_insights,
             }))
         }
         (_, "instagram" | "instagram_dm") => {
@@ -270,7 +289,8 @@ async fn ad_account_facts(
 ///   leads and comments. Any other failure is the error;
 /// - `instagram` and `instagram_dm` with an Instagram Login token whose grant enables comments or
 ///   holds `instagram_business_manage_messages`: subscribes the account to what the grant allows
-///   ([`subscribe_instagram`]: one union, whatever kind asks), best effort;
+///   ([`subscribe_instagram`]: one union, whatever kind asks), best effort; with a Unified Login
+///   token the same under its own permissions' names, on `graph.facebook.com`;
 /// - `whatsapp_cloud`: subscribes the WhatsApp Business Account when its id is known
 ///   (`POST /{waba}/subscribed_apps`); once subscribed, sends that account's webhooks to this
 ///   instance ([`override_callback`]: Meta's webhook override,
@@ -296,7 +316,7 @@ pub(crate) async fn on_connected(
     let scopes = granted_scopes(cred, public);
     // One subscription for the page, whatever kind asks: the same union from the same grant.
     let feed = comment_grant("facebook_page", &scopes).enabled();
-    let cred = MetaCred::of(cred, "be connected")?;
+    let cred = MetaCred::for_kind(cred, kind, "be connected")?;
     match (kind, cred) {
         ("facebook_page" | "messenger" | "instagram_dm", MetaCred::Page { page_id, token }) => {
             subscribe_page(connector, node(page_id)?, token, leads, feed).await
@@ -304,9 +324,13 @@ pub(crate) async fn on_connected(
         ("facebook_page" | "messenger" | "instagram_dm", MetaCred::User { token }) => {
             subscribe_page(connector, "me", token, leads, feed).await
         }
-        ("instagram" | "instagram_dm", MetaCred::Instagram { token }) => {
-            subscribe_instagram(connector, public, token, &scopes).await
-        }
+        (
+            "instagram" | "instagram_dm",
+            MetaCred::Instagram { .. } | MetaCred::InstagramAccount { .. },
+        ) => match AccountApi::of(connector, cred, public)? {
+            Some((api, account)) => subscribe_instagram(connector, &api, account, &scopes).await,
+            None => Ok(Value::Null),
+        },
         (
             "whatsapp_cloud",
             MetaCred::WhatsApp {
@@ -554,29 +578,27 @@ const INSTAGRAM_COMMENTS_SCOPE: &str = "instagram_business_manage_comments";
 /// [`INSTAGRAM_COMMENT_FIELDS`] when it enables comments, [`INSTAGRAM_MESSAGING_FIELDS`] when it
 /// holds `instagram_business_manage_messages`, and with both permissions [`INSTAGRAM_ECHO_FIELD`]
 /// too: `POST graph.instagram.com/{account}/subscribed_apps?subscribed_fields=...` (Meta's
-/// Instagram webhook setup,
+/// Instagram webhook setup, which gives the same edge on `graph.facebook.com` for Unified Login:
+/// `api` says which,
 /// <https://developers.facebook.com/documentation/instagram-platform/webhooks/setup>). One union
 /// from one grant, whichever kind asks (`instagram` and `instagram_dm` hold the same token for the
 /// same account). The postbacks and the echoes are extras: a refused subscription is asked once
 /// more without them, with exactly the fields of before them (the comment fields, and `messages`
 /// with the messages permission), so a refusal of an extra never costs the account its comments
 /// or its messages. Best effort: `{"subscribed": bool}`, a failure logged; a grant with neither
-/// comments nor messages asks nothing (`Null`).
+/// comments nor messages asks nothing (`Null`). Unified Login lists no echo field: whether the
+/// account's own sends arrive under `messages`, as through a Page, is unverified.
 async fn subscribe_instagram(
     connector: &MetaConnector,
-    public: &Value,
-    token: &str,
+    api: &AccountApi<'_>,
+    account: &str,
     scopes: &[&str],
 ) -> Result<Value, ConnectorError> {
     let comments = comment_grant("instagram", scopes).enabled();
-    let messages = scopes.contains(&INSTAGRAM_MESSAGES_SCOPE);
+    let messages = scopes.contains(&api.messages_scope());
     if !comments && !messages {
         return Ok(Value::Null);
     }
-    let account = match account_of(public) {
-        Some(account) => node(account)?,
-        None => "me",
-    };
     let mut wanted: Vec<&str> = Vec::new();
     let mut before: Vec<&str> = Vec::new();
     if comments {
@@ -586,33 +608,60 @@ async fn subscribe_instagram(
     if messages {
         wanted.push(INSTAGRAM_MESSAGING_FIELDS);
         before.push(INSTAGRAM_MESSAGES_FIELD);
+        // The scope of Instagram Login alone: a Unified Login grant never names it.
         if scopes.contains(&INSTAGRAM_COMMENTS_SCOPE) {
             wanted.push(INSTAGRAM_ECHO_FIELD);
         }
     }
     let (wanted, before) = (wanted.join(","), before.join(","));
-    let mut subscribed = subscribe_instagram_fields(connector, account, token, &wanted).await;
+    let mut subscribed = subscribe_instagram_fields(connector, api, account, &wanted).await;
     if !subscribed && wanted != before {
         tracing::warn!("asking the Instagram subscription again without its extra fields");
-        subscribed = subscribe_instagram_fields(connector, account, token, &before).await;
+        subscribed = subscribe_instagram_fields(connector, api, account, &before).await;
     }
     Ok(json!({ "subscribed": subscribed }))
 }
 
-/// `POST graph.instagram.com/{account}/subscribed_apps` with `fields`: whether Meta took it (an
+/// Ends the subscription of the account of `public` made with `cred`, an Instagram Login or a
+/// Unified Login token (`DELETE /{account}/subscribed_apps` on the token's own host: Meta's
+/// Unified Login pages name `DELETE` as the way to remove a subscription; that Instagram Login's
+/// host takes it the same way is unverified). Nothing for any other credential.
+pub(crate) async fn unsubscribe(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+) -> Result<(), ConnectorError> {
+    let cred = MetaCred::of(cred, "end a subscription")?;
+    let Some((api, account)) = AccountApi::of(connector, cred, public)? else {
+        return Ok(());
+    };
+    let url = api.url(connector, &[account, "subscribed_apps"], &[]);
+    let answer = connector
+        .call(Method::DELETE, url, api.auth(), Body::Empty)
+        .await?;
+    if answer["success"] == false {
+        return Err(ConnectorError::permanent(
+            "Meta did not end the webhook subscription",
+        ));
+    }
+    Ok(())
+}
+
+/// `POST /{account}/subscribed_apps` with `fields` on `api`'s host: whether Meta took it (an
 /// answer that does not say it failed); a failure logged.
 async fn subscribe_instagram_fields(
     connector: &MetaConnector,
+    api: &AccountApi<'_>,
     account: &str,
-    token: &str,
     fields: &str,
 ) -> bool {
-    let url = connector.instagram_url(
+    let url = api.url(
+        connector,
         &[account, "subscribed_apps"],
         &[("subscribed_fields", fields)],
     );
     match connector
-        .call(Method::POST, url, Auth::Bearer(token), Body::Empty)
+        .call(Method::POST, url, api.auth(), Body::Empty)
         .await
     {
         Ok(answer) => answer["success"] != false,

@@ -127,6 +127,11 @@ pub enum Delivery {
     /// (`inbox::public::comments_enabled`: the platform's flag is off, or the grant lacks the
     /// comment scopes): dropped, nothing written.
     Disabled,
+    /// It came through the subscription of the login its account left behind, whose events the
+    /// account's present login brings under ids of its own
+    /// (`connector_public.superseded_login`): dropped, nothing written, so that one message is
+    /// not stored and answered twice.
+    Superseded,
 }
 
 /// Whether a workspace in `status` takes provider events routed to it by account: while it is
@@ -164,6 +169,11 @@ pub enum AccountRoute {
     /// number): [`crate::ports::PlatformRepos::capability_by_external`].
     #[default]
     ExternalId,
+    /// As [`AccountRoute::ExternalId`], for an Instagram account's event that only this app's
+    /// secret signed (Instagram Login's webhooks are the Instagram app's, Unified Login's and a
+    /// Page's the Meta app's): [`Delivery::Superseded`] when the capability it is for left that
+    /// login behind.
+    SignedBy(crate::ports::connectors::OAuthCallback),
     /// The account is a WhatsApp Business Account, which a `whatsapp_cloud` capability names in
     /// its asset (Meta's `account_update`, which names no number):
     /// [`crate::ports::PlatformRepos::capabilities_by_business_account`]. The event is stored once
@@ -597,7 +607,7 @@ pub async fn receive_for_accounts(
         let mut open: BTreeMap<WorkspaceId, bool> = BTreeMap::new();
         for (i, event) in events.into_iter().enumerate() {
             let routed: Vec<jt_capability::Capability> = match event.route {
-                AccountRoute::ExternalId => platform
+                AccountRoute::ExternalId | AccountRoute::SignedBy(_) => platform
                     .capability_by_external(event.kind_keys, &event.external_account_id)
                     .await?
                     .into_iter()
@@ -608,6 +618,26 @@ pub async fn receive_for_accounts(
                         .await?
                 }
             };
+            if let AccountRoute::SignedBy(signer) = event.route
+                && !routed.is_empty()
+            {
+                // The account's two kinds may hold different logins: the event's own decides.
+                let own: &[&str] = match event.draft.kind {
+                    EventKind::Comment => &["instagram"],
+                    _ => &["instagram_dm"],
+                };
+                let holder = platform
+                    .capability_by_external(own, &event.external_account_id)
+                    .await?;
+                if holder
+                    .as_ref()
+                    .or(routed.first())
+                    .is_some_and(|c| super::connector::superseded_login(c, signer))
+                {
+                    out[i] = Delivery::Superseded;
+                    continue;
+                }
+            }
             for capability in routed {
                 // Comments stay out until the capability's comments are enabled (spec D11).
                 if provider == Provider::Meta

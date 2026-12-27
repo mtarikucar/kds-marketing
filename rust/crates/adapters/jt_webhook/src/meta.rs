@@ -8,10 +8,12 @@ use axum::body::Body;
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use jt_app::ports::connectors::OAuthCallback;
 use jt_app::usecases::webhook::{self, AccountEvent, AccountRoute, Delivery};
 use jt_connector::{META_SIGNATURE_HEADER, Provider, meta_signature_ok, meta_verify_token_ok};
 use jt_meta::webhook::{
-    KIND_HINT_WHATSAPP_ACCOUNT, Origin, ParseError, kinds_of_hint, parse, scoped_body,
+    KIND_HINT_INSTAGRAM, KIND_HINT_WHATSAPP_ACCOUNT, Origin, ParseError, kinds_of_hint, parse,
+    scoped_body,
 };
 
 use crate::{DISABLED_META, META_BODY_LIMIT, UNPARSEABLE_META, UNROUTED_META, WebhookState, raw};
@@ -25,6 +27,8 @@ const UNROUTED: &str = "unrouted";
 const INACTIVE: &str = "inactive";
 /// The logged reason of a comment dropped because its capability's comments are not enabled.
 const DISABLED: &str = "comments_not_enabled";
+/// The logged reason of an event of the login its Instagram account left behind.
+const SUPERSEDED: &str = "superseded_login";
 
 /// The longest `hub.challenge` echoed back.
 const MAX_CHALLENGE_CHARS: usize = 256;
@@ -89,13 +93,18 @@ pub(crate) async fn receive(
         Ok(raw) => raw,
         Err(e) => return e.status().into_response(),
     };
-    // Both secrets are tried, every time (`|`, not `||`): which one signed tells nothing.
+    // Both secrets are tried, every time: how long a refusal takes tells nothing.
     let instagram = deps.apps.instagram_app();
-    let signed = meta_signature_ok(app.app_secret.as_bytes(), &raw, &signature)
-        | instagram.is_some_and(|ig| meta_signature_ok(ig.app_secret.as_bytes(), &raw, &signature));
-    if !signed {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
+    let by_meta = meta_signature_ok(app.app_secret.as_bytes(), &raw, &signature);
+    let by_instagram =
+        instagram.is_some_and(|ig| meta_signature_ok(ig.app_secret.as_bytes(), &raw, &signature));
+    // Which app's webhook it is, where that is certain (one secret may serve both).
+    let signer = match (by_meta, by_instagram) {
+        (false, false) => return StatusCode::UNAUTHORIZED.into_response(),
+        (true, false) => Some(OAuthCallback::Meta),
+        (false, true) => Some(OAuthCallback::Instagram),
+        (true, true) => None,
+    };
     let parsed = match parse(&raw) {
         Ok(parsed) => parsed,
         Err(e) => {
@@ -146,10 +155,10 @@ pub(crate) async fn receive(
         .into_iter()
         .map(|p| AccountEvent {
             kind_keys: kinds_of_hint(p.kind_hint),
-            route: if p.kind_hint == KIND_HINT_WHATSAPP_ACCOUNT {
-                AccountRoute::WhatsappBusinessAccount
-            } else {
-                AccountRoute::ExternalId
+            route: match (p.kind_hint, signer) {
+                (KIND_HINT_WHATSAPP_ACCOUNT, _) => AccountRoute::WhatsappBusinessAccount,
+                (KIND_HINT_INSTAGRAM, Some(signer)) => AccountRoute::SignedBy(signer),
+                _ => AccountRoute::ExternalId,
             },
             external_account_id: p.external_account_id,
             draft: p.event,
@@ -160,12 +169,17 @@ pub(crate) async fn receive(
             // One warning per reason and kind of account, however many events a delivery drops.
             let mut dropped: BTreeMap<(&'static str, &'static str), u64> = BTreeMap::new();
             let mut disabled = 0u64;
+            let mut superseded = 0u64;
             for (delivery, kind_hint) in deliveries.iter().zip(hints) {
                 let reason = match delivery {
                     Delivery::Unrouted => UNROUTED,
                     Delivery::Inactive => INACTIVE,
                     Delivery::Disabled => {
                         disabled += 1;
+                        continue;
+                    }
+                    Delivery::Superseded => {
+                        superseded += 1;
                         continue;
                     }
                     Delivery::Stored(_) | Delivery::Duplicate => continue,
@@ -179,6 +193,14 @@ pub(crate) async fn receive(
                     reason = DISABLED,
                     events = disabled,
                     "comment events for an account whose comments are not enabled: dropped"
+                );
+            }
+            if superseded > 0 {
+                tracing::warn!(
+                    provider = "meta",
+                    reason = SUPERSEDED,
+                    events = superseded,
+                    "webhook events of the login an Instagram account left behind: dropped"
                 );
             }
             for ((reason, kind_hint), events) in dropped {

@@ -505,6 +505,10 @@ fn due_for_refresh(capability: &Capability, now: OffsetDateTime) -> bool {
     if super::connector::flow_of(capability) == Some(OAuthFlow::WhatsappBusinessApp) {
         return false;
     }
+    // Nor is an Instagram Unified Login token renewed: Meta documents no way that is sure to.
+    if super::connector::unified_account(capability) {
+        return false;
+    }
     public_time(&capability.connector_public["access"]["expires_at"])
         .is_some_and(|at| at - now <= REFRESH_WITHIN)
 }
@@ -935,7 +939,8 @@ pub async fn run_netgsm_inbox_poll(deps: &Deps, now: OffsetDateTime) -> JobRepor
                             Delivery::Duplicate
                             | Delivery::Unrouted
                             | Delivery::Inactive
-                            | Delivery::Disabled => report.skipped += 1,
+                            | Delivery::Disabled
+                            | Delivery::Superseded => report.skipped += 1,
                         }
                     }
                 }
@@ -1202,7 +1207,8 @@ pub async fn run_netgsm_cdr_poll(deps: &Deps, now: OffsetDateTime) -> JobReport 
                             Delivery::Duplicate
                             | Delivery::Unrouted
                             | Delivery::Inactive
-                            | Delivery::Disabled => report.skipped += 1,
+                            | Delivery::Disabled
+                            | Delivery::Superseded => report.skipped += 1,
                         }
                     }
                 }

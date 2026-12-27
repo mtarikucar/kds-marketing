@@ -9,7 +9,7 @@
 //! - Instagram account: `GET /{ig}?fields=followers_count,follows_count,media_count`, then the
 //!   last day's `GET /{ig}/insights?metric=…` ([`INSTAGRAM_DAY_METRICS`]).
 //!
-//! Instagram goes through the Graph API with a Page token, or `graph.instagram.com` with an
+//! Instagram goes through the Graph API with a Page or a Unified Login token, or `graph.instagram.com` with an
 //! Instagram Login token. Counters are kept under the provider's own names; a metric whose value
 //! is not a whole number (Meta answers some with objects) is left out. Meta retires metrics from
 //! time to time (2025-04, 2025-11 and 2026-06 so far): the lists below are where to follow it.
@@ -103,9 +103,12 @@ impl Reader<'_> {
 fn reader<'a>(cred: &MetaCred<'a>, public: &Value) -> Result<(bool, Reader<'a>), ConnectorError> {
     match (kind_of(public)?, *cred) {
         ("instagram", MetaCred::Instagram { token }) => Ok((true, Reader::Instagram(token))),
-        ("instagram", MetaCred::Page { token, .. } | MetaCred::User { token }) => {
-            Ok((true, Reader::Graph(token)))
-        }
+        (
+            "instagram",
+            MetaCred::Page { token, .. }
+            | MetaCred::User { token }
+            | MetaCred::InstagramAccount { token, .. },
+        ) => Ok((true, Reader::Graph(token))),
         ("facebook_page", MetaCred::Page { token, .. } | MetaCred::User { token }) => {
             Ok((false, Reader::Graph(token)))
         }
@@ -260,7 +263,11 @@ pub(crate) async fn account_metrics(
     let meta = MetaCred::of(cred, "read counters")?;
     let (instagram, reader) = reader(&meta, public)?;
     let (account, fields) = if instagram {
-        (account_of(public).unwrap_or("me"), INSTAGRAM_ACCOUNT_FIELDS)
+        let account = match meta {
+            MetaCred::InstagramAccount { account_id, .. } => account_id,
+            _ => account_of(public).unwrap_or("me"),
+        };
+        (account, INSTAGRAM_ACCOUNT_FIELDS)
     } else {
         let page = match meta {
             MetaCred::Page { page_id, .. } => page_id,

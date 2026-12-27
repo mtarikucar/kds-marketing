@@ -18,7 +18,7 @@
 //! link's `access_token` is taken out before it is followed), except where the provider takes it
 //! nowhere else: the code and token exchanges of Facebook Login and Instagram Login, and the
 //! business token `debug_token` inspects (`input_token`) after the WhatsApp Business app's
-//! sign-in, which the call itself makes with the Meta app's own token. Every call to
+//! or Instagram Unified Login's sign-in, which the call itself makes with the Meta app's own token. Every call to
 //! `graph.facebook.com` that carries a user, Page, WhatsApp or app token also carries
 //! `appsecret_proof` = lowercase hex HMAC-SHA256 of the token under the Meta app's secret, paging
 //! links included (an existing proof is replaced); calls to `graph.instagram.com` never do (that
@@ -62,6 +62,16 @@
 //! `instagram_business_` (every Instagram Login exchange records its scopes) or, for a pasted
 //! token, when it starts with `IG` (as Instagram's tokens do, Facebook's starting with `EA`).
 //!
+//! **Instagram Unified Login** (Meta's "Instagram API with Unified Login",
+//! <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started>,
+//! which succeeds Instagram Login) gives a business integration system user token for
+//! `graph.facebook.com` that looks like a Facebook Login user's and holds permissions of the same
+//! names. It is never told apart by them: the sign-in variant
+//! ([`OAuthFlow::InstagramUnified`]) seals each account it assigned as a
+//! [`Credential::InstagramAccount`], and that stored shape is the marker. Its `/me` is the
+//! business's system user, so every call names the account; it reaches `instagram` and
+//! `instagram_dm` only, and never stands in for a Page's or a person's token.
+//!
 //! [`Connector`]: jt_app::ports::connectors::Connector
 //! [`OAuthProvider`]: jt_app::ports::connectors::OAuthProvider
 //! [`Publisher`]: jt_app::ports::connectors::Publisher
@@ -73,6 +83,8 @@
 //! [`PublicPoller`]: jt_app::ports::connectors::PublicPoller
 //! [`ConnectorError`]: jt_connector::ConnectorError
 //! [`Credential::OAuth`]: jt_connector::Credential::OAuth
+//! [`Credential::InstagramAccount`]: jt_connector::Credential::InstagramAccount
+//! [`OAuthFlow::InstagramUnified`]: jt_app::ports::connectors::OAuthFlow::InstagramUnified
 
 mod ad_reach;
 mod ads;
@@ -104,7 +116,8 @@ use url::Url;
 
 pub use graph::{ADS_API_VERSION, DEFAULT_GRAPH_VERSION};
 pub use messaging::{
-    INSTAGRAM_MESSAGES_SCOPE, MAX_INSTAGRAM_LOGIN_TEXT_BYTES, MAX_MESSENGER_TEXT, whatsapp_address,
+    INSTAGRAM_MESSAGES_SCOPE, MAX_INSTAGRAM_LOGIN_TEXT_BYTES, MAX_MESSENGER_TEXT,
+    UNIFIED_MESSAGES_SCOPE, whatsapp_address,
 };
 pub use oauth::{
     FACEBOOK_SCOPES, INSTAGRAM_COMMENT_FIELDS, INSTAGRAM_ECHO_FIELD, INSTAGRAM_INSIGHTS_SCOPE,

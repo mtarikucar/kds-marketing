@@ -88,6 +88,9 @@ pub const META_VERIFY_TOKEN: &str = "JEETA_META_VERIFY_TOKEN";
 pub const META_LOGIN_CONFIG_ID: &str = "JEETA_META_LOGIN_CONFIG_ID";
 /// The WhatsApp embedded signup configuration id (optional).
 pub const META_WHATSAPP_CONFIG_ID: &str = "JEETA_META_WHATSAPP_CONFIG_ID";
+/// The Instagram Unified Login configuration id (optional): when set, Instagram accounts sign in
+/// through it wherever Instagram Login would have been used. Requires the Meta app.
+pub const META_INSTAGRAM_CONFIG_ID: &str = "JEETA_META_INSTAGRAM_CONFIG_ID";
 /// The Graph API version, `v` and two numbers (default [`jt_meta::DEFAULT_GRAPH_VERSION`]).
 pub const META_GRAPH_VERSION: &str = "JEETA_META_GRAPH_VERSION";
 /// Whether Facebook Login flows ask for the comment scopes (`1`/`true`; default off): set once
@@ -227,6 +230,7 @@ const VARS: &[&str] = &[
     META_VERIFY_TOKEN,
     META_LOGIN_CONFIG_ID,
     META_WHATSAPP_CONFIG_ID,
+    META_INSTAGRAM_CONFIG_ID,
     META_GRAPH_VERSION,
     META_COMMENT_SCOPES,
     INSTAGRAM_APP_ID,
@@ -805,6 +809,7 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
                 verify_token,
                 login_config_id: value(META_LOGIN_CONFIG_ID),
                 whatsapp_config_id: value(META_WHATSAPP_CONFIG_ID),
+                instagram_config_id: value(META_INSTAGRAM_CONFIG_ID),
                 graph_version: Some(graph_version),
                 comment_scopes: parse_flag(META_COMMENT_SCOPES, get(META_COMMENT_SCOPES))?,
             })
@@ -815,6 +820,7 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
                 META_VERIFY_TOKEN,
                 META_LOGIN_CONFIG_ID,
                 META_WHATSAPP_CONFIG_ID,
+                META_INSTAGRAM_CONFIG_ID,
                 META_GRAPH_VERSION,
                 META_COMMENT_SCOPES,
             ] {
@@ -1765,6 +1771,8 @@ mod tests {
         assert_eq!(meta.verify_token, "VERIFY-TOKEN-SENTINEL");
         assert_eq!(meta.login_config_id, None);
         assert_eq!(meta.whatsapp_config_id, None);
+        assert_eq!(meta.instagram_config_id, None);
+        assert_eq!(meta.unified_login(), None);
         assert_eq!(
             meta.graph_version.as_deref(),
             Some(jt_meta::DEFAULT_GRAPH_VERSION),
@@ -1792,6 +1800,7 @@ mod tests {
             (META_VERIFY_TOKEN, "v"),
             (META_LOGIN_CONFIG_ID, " 123 "),
             (META_WHATSAPP_CONFIG_ID, "456"),
+            (META_INSTAGRAM_CONFIG_ID, " 789 "),
             (META_GRAPH_VERSION, "v21.0"),
             (PUBLIC_BASE_URL, "https://jeeta.example"),
         ]))
@@ -1799,6 +1808,7 @@ mod tests {
         let meta = tuned.apps.meta_app().unwrap();
         assert_eq!(meta.login_config_id.as_deref(), Some("123"));
         assert_eq!(meta.whatsapp_config_id.as_deref(), Some("456"));
+        assert_eq!(meta.unified_login(), Some("789"));
         assert_eq!(meta.graph_version.as_deref(), Some("v21.0"));
         assert_eq!(tuned.apps.configured(), ["meta"]);
 
@@ -1843,6 +1853,7 @@ mod tests {
             META_VERIFY_TOKEN,
             META_LOGIN_CONFIG_ID,
             META_WHATSAPP_CONFIG_ID,
+            META_INSTAGRAM_CONFIG_ID,
             META_GRAPH_VERSION,
         ] {
             let err = error(&with(&[(setting, "HALF-SENTINEL"), base]));
@@ -2116,6 +2127,7 @@ mod tests {
             META_VERIFY_TOKEN,
             META_LOGIN_CONFIG_ID,
             META_WHATSAPP_CONFIG_ID,
+            META_INSTAGRAM_CONFIG_ID,
             META_GRAPH_VERSION,
             // The comment flags stay off in the example: Meta's App Review decides.
             META_COMMENT_SCOPES,

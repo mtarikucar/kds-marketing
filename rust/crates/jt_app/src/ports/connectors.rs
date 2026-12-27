@@ -46,6 +46,11 @@ pub struct MetaApp {
     pub login_config_id: Option<String>,
     /// The configuration of WhatsApp embedded signup, when set.
     pub whatsapp_config_id: Option<String>,
+    /// The login configuration of Instagram Unified Login, when set
+    /// (`JEETA_META_INSTAGRAM_CONFIG_ID`, [`MetaApp::unified_login`]): Instagram accounts that
+    /// would sign in with Instagram Login then sign in with it instead
+    /// ([`OAuthFlow::InstagramUnified`]). Unset, nothing changes.
+    pub instagram_config_id: Option<String>,
     /// The Graph API version, e.g. `"v19.0"`; `None` lets the adapter use its default.
     pub graph_version: Option<String>,
     /// Whether Facebook Login flows ask for the comment scopes (`JEETA_META_COMMENT_SCOPES`,
@@ -56,6 +61,16 @@ pub struct MetaApp {
     pub comment_scopes: bool,
 }
 
+impl MetaApp {
+    /// The login configuration of Instagram Unified Login, trimmed; `None` when unset or blank.
+    pub fn unified_login(&self) -> Option<&str> {
+        self.instagram_config_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|config| !config.is_empty())
+    }
+}
+
 impl fmt::Debug for MetaApp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MetaApp")
@@ -64,6 +79,7 @@ impl fmt::Debug for MetaApp {
             .field("verify_token", &Masked)
             .field("login_config_id", &self.login_config_id)
             .field("whatsapp_config_id", &self.whatsapp_config_id)
+            .field("instagram_config_id", &self.instagram_config_id)
             .field("graph_version", &self.graph_version)
             .field("comment_scopes", &self.comment_scopes)
             .finish()
@@ -555,6 +571,13 @@ pub enum OAuthFlow {
     /// signed in with the Meta app's WhatsApp configuration (`MetaApp::whatsapp_config_id`), it
     /// connects `whatsapp_cloud` only.
     WhatsappBusinessApp,
+    /// Meta's "Instagram API with Unified Login"
+    /// (<https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started>),
+    /// the successor of Instagram Login: signed in with the Meta app's Instagram configuration
+    /// (`MetaApp::instagram_config_id`), without a Facebook Page, it connects `instagram` and its
+    /// messages, `instagram_dm`. Never asked for: the use cases take it wherever Instagram Login
+    /// would have been taken, while the configuration is set.
+    InstagramUnified,
     /// A Gmail or Google Workspace mailbox signed in with the Google app (`https://mail.google.com/`),
     /// reached over IMAP and SMTP with `XOAUTH2`; it connects `mailbox` only.
     GoogleMail,
@@ -568,15 +591,18 @@ impl OAuthFlow {
     pub fn all() -> &'static [OAuthFlow] {
         &[
             OAuthFlow::WhatsappBusinessApp,
+            OAuthFlow::InstagramUnified,
             OAuthFlow::GoogleMail,
             OAuthFlow::MicrosoftMail,
         ]
     }
 
-    /// Its key, also what is stored: `whatsapp_business_app`, `google_mail` or `microsoft_mail`.
+    /// Its key, also what is stored: `whatsapp_business_app`, `instagram_unified`, `google_mail`
+    /// or `microsoft_mail`.
     pub fn key(self) -> &'static str {
         match self {
             OAuthFlow::WhatsappBusinessApp => "whatsapp_business_app",
+            OAuthFlow::InstagramUnified => "instagram_unified",
             OAuthFlow::GoogleMail => "google_mail",
             OAuthFlow::MicrosoftMail => "microsoft_mail",
         }
@@ -586,7 +612,7 @@ impl OAuthFlow {
     /// sign-ins: each its own callback).
     pub fn callback(self) -> Option<OAuthCallback> {
         match self {
-            OAuthFlow::WhatsappBusinessApp => None,
+            OAuthFlow::WhatsappBusinessApp | OAuthFlow::InstagramUnified => None,
             OAuthFlow::GoogleMail => Some(OAuthCallback::GoogleMail),
             OAuthFlow::MicrosoftMail => Some(OAuthCallback::MicrosoftMail),
         }
@@ -597,12 +623,19 @@ impl OAuthFlow {
         OAuthFlow::all().iter().copied().find(|f| f.key() == key)
     }
 
-    /// The one capability kind the flow connects.
-    pub fn kind_key(self) -> &'static str {
+    /// The capability kinds the flow connects, the one it is offered for first.
+    pub fn kind_keys(self) -> &'static [&'static str] {
         match self {
-            OAuthFlow::WhatsappBusinessApp => "whatsapp_cloud",
-            OAuthFlow::GoogleMail | OAuthFlow::MicrosoftMail => "mailbox",
+            OAuthFlow::WhatsappBusinessApp => &["whatsapp_cloud"],
+            OAuthFlow::InstagramUnified => &["instagram", "instagram_dm"],
+            OAuthFlow::GoogleMail | OAuthFlow::MicrosoftMail => &["mailbox"],
         }
+    }
+
+    /// Whether a person may ask for the flow by name ([`crate::usecases::connector::start_oauth`],
+    /// the connect page): Unified Login is the use cases' own choice in place of Instagram Login.
+    pub fn offered(self) -> bool {
+        self != OAuthFlow::InstagramUnified
     }
 }
 
@@ -1553,6 +1586,14 @@ pub trait Connector: Send + Sync {
     /// not call).
     async fn revoke(&self, cred: &Credential) -> Result<(), ConnectorError> {
         let _ = cred;
+        Ok(())
+    }
+    /// Ends the webhook subscription the account of `public` holds through `cred`, the credential
+    /// a sign-in of another class replaced: called once the new credential's subscription is
+    /// confirmed and nothing connected holds the old one any more, so that a message is not
+    /// delivered through both. Best effort. The default does nothing.
+    async fn unsubscribe(&self, cred: &Credential, public: &Value) -> Result<(), ConnectorError> {
+        let _ = (cred, public);
         Ok(())
     }
 }
@@ -3686,6 +3727,7 @@ mod tests {
             verify_token: "verify-token-value".into(),
             login_config_id: Some("cfg-1".into()),
             whatsapp_config_id: None,
+            instagram_config_id: None,
             graph_version: Some("v19.0".into()),
             comment_scopes: false,
         };
@@ -3753,6 +3795,7 @@ mod tests {
             verify_token: "verify-token-value".into(),
             login_config_id: None,
             whatsapp_config_id: None,
+            instagram_config_id: None,
             graph_version: None,
             comment_scopes: true,
         };

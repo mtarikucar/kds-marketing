@@ -56,6 +56,10 @@ impl Connector for MetaConnector {
     ) -> Result<Value, ConnectorError> {
         probe::on_connected(self, cred, public).await
     }
+
+    async fn unsubscribe(&self, cred: &Credential, public: &Value) -> Result<(), ConnectorError> {
+        probe::unsubscribe(self, cred, public).await
+    }
 }
 
 #[async_trait]

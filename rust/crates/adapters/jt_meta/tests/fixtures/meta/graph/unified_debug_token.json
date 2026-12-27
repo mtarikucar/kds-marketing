@@ -1,0 +1,19 @@
+{
+  "data": {
+    "app_id": "meta-app-test",
+    "type": "SYSTEM_USER",
+    "is_valid": true,
+    "expires_at": 0,
+    "scopes": [
+      "instagram_basic",
+      "instagram_content_publish",
+      "instagram_manage_comments",
+      "instagram_manage_messages",
+      "instagram_manage_insights"
+    ],
+    "granular_scopes": [
+      { "scope": "instagram_basic", "target_ids": ["17841400000000001"] }
+    ],
+    "user_id": "122000000000000001"
+  }
+}

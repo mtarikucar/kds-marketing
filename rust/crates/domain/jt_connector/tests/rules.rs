@@ -807,6 +807,22 @@ fn every_credential() -> Vec<(Credential, Vec<&'static str>, Vec<&'static str>)>
             vec!["1029384756"],
         ),
         (
+            Credential::InstagramAccount {
+                account_id: "17841400000000001".to_owned(),
+                token: "unified-token-SECRET".to_owned(),
+                scopes: vec!["instagram_basic".to_owned()],
+                expires_at: Some(datetime!(2026-12-23 10:00:00 UTC)),
+                business_id: Some("555000111".to_owned()),
+            },
+            vec!["unified-token-SECRET"],
+            vec![
+                "17841400000000001",
+                "instagram_basic",
+                "2026-12-23T10:00:00Z",
+                "555000111",
+            ],
+        ),
+        (
             Credential::WhatsAppCloud {
                 phone_number_id: "109876543210".to_owned(),
                 token: "wa-token-SECRET".to_owned(),

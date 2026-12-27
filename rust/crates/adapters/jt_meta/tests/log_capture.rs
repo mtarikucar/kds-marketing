@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::Arc;
 
-use jt_app::ports::connectors::OAuthProvider;
+use jt_app::ports::connectors::{OAuthFlow, OAuthProvider};
 use jt_connector::Credential;
 use serde_json::json;
 use support::*;
@@ -69,4 +69,44 @@ async fn a_skipped_listing_part_logs_no_echoed_secret() {
         "{logged}"
     );
     assert_no_echo("the log", &logged, &[USER_TOKEN, META_APP_SECRET]);
+
+    // The accounts of an Instagram Unified Login, its token's inspection refused.
+    let r = rig().await;
+    let m = &r.mock;
+    m.on("GET", "/fb/v19.0/debug_token", refusal(USER_TOKEN));
+    m.on("GET", "/fb/v19.0/me", refusal(USER_TOKEN));
+    m.on(
+        "GET",
+        "/fb/v19.0/me/permissions",
+        ok(json!({ "data": [
+            { "permission": "instagram_basic", "status": "granted" },
+        ]})),
+    );
+    m.on(
+        "GET",
+        "/fb/v19.0/me/assigned_instagram_accounts",
+        ok(json!({ "data": [{ "id": "17841400000000001", "username": "cay" }] })),
+    );
+    let buffer = Buffer::default();
+    let writer = buffer.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let listed = r
+        .meta
+        .list_assets_for(&cred, Some(OAuthFlow::InstagramUnified))
+        .with_subscriber(subscriber)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    let logged = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("token_inspection"), "{logged}");
+    assert_no_echo("the log", &logged, &[USER_TOKEN, META_APP_SECRET]);
+    assert_no_echo(
+        "the asset's debug form",
+        &format!("{listed:?}"),
+        &[USER_TOKEN],
+    );
 }
