@@ -71,8 +71,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0095_instagram_unified_flow` (which adds no table).
-const MIGRATIONS: i64 = 95;
+/// Migrations `0001_foundation` through `0096_api_key_scopes_at` (which adds no table).
+const MIGRATIONS: i64 = 96;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -290,6 +290,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0096_api_key_scopes_at",
         "0095_instagram_unified_flow",
         "0094_ads_book",
         "0093_business_setup",
@@ -707,6 +708,22 @@ async fn oauth_flow_migration_is_repeatable_and_its_down_drops_the_variant_flows
     assert_eq!(flows().await, 1);
     run(&up).await;
     assert!(column_exists(&db.pool, ("oauth_pending", "flow")).await);
+}
+
+/// `0096_api_key_scopes_at` adds one nullable column to the API keys. Its up and its down repeat
+/// and leave every key with its permissions.
+#[tokio::test]
+async fn the_time_a_keys_permissions_changed_goes_both_ways() {
+    let db = TestDb::new().await; // already migrated up, 0096 included
+    let column = ("api_keys", "scopes_at");
+    for (file, there) in [("down", false), ("up", true)] {
+        let path = migrations_dir().join(format!("0096_api_key_scopes_at.{file}.sql"));
+        let sql = std::fs::read_to_string(path).unwrap();
+        for _ in 0..2 {
+            sqlx::raw_sql(&sql).execute(&db.pool).await.unwrap();
+            assert_eq!(column_exists(&db.pool, column).await, there);
+        }
+    }
 }
 
 /// `0095_instagram_unified_flow` lets a pending sign-in name Instagram Unified Login: a constraint
@@ -1567,6 +1584,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0093_business_setup.up.sql"),
         include_str!("../../../../migrations/0094_ads_book.up.sql"),
         include_str!("../../../../migrations/0095_instagram_unified_flow.up.sql"),
+        include_str!("../../../../migrations/0096_api_key_scopes_at.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -3106,6 +3124,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5210,6 +5235,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "Instagram Unified Login 0095",
         "0095_instagram_unified_flow",
     )
@@ -5362,7 +5394,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5465,6 +5497,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5613,7 +5652,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 33);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5696,6 +5735,13 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5837,7 +5883,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 32);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 33);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5892,6 +5938,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         issued_by: user,
         status: ApiKeyStatus::Active,
         created_at: now,
+        scopes_at: None,
         last_used_at: None,
         revoked_at: None,
     };
@@ -5928,6 +5975,13 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6063,16 +6117,24 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 32);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 33);
     // The registered clients' table, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 36);
-    let mut t = uow.tenant(ws).await.unwrap();
-    let keys = t.api_keys().list().await.unwrap();
-    drop(t);
-    let status = |id| keys.iter().find(|k| k.id == id).unwrap().status;
-    assert_eq!(status(backing.id), ApiKeyStatus::Revoked);
-    assert_eq!(status(plain.id), ApiKeyStatus::Active);
+    // Read as that release does: the column 0096 adds is gone too.
+    let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+    for (id, status) in [
+        (backing.id, ApiKeyStatus::Revoked),
+        (plain.id, ApiKeyStatus::Active),
+    ] {
+        let now: String = sqlx::query_scalar("select status from api_keys where id = $1")
+            .bind(id.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(now, status.key());
+    }
+    tx.rollback().await.unwrap();
 
     // The release deployed again: its migrator applies 0064 (and 0065) once more, which repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
@@ -6127,6 +6189,13 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6261,7 +6330,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 31);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 32);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -6748,6 +6817,13 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     going_back_as_documented(
         &db.pool,
         &docs,
+        "key permissions 0096",
+        "0096_api_key_scopes_at",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "Instagram Unified Login 0095",
         "0095_instagram_unified_flow",
     )
@@ -6864,7 +6940,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 29);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 30);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 32);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)

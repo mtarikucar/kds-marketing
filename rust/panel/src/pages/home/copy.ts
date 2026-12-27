@@ -52,7 +52,7 @@ const actionsTr: Record<string, string> = {
   'team.invite': 'ekibe birini davet etti', 'team.accept_invite': 'daveti kabul edip ekibe katıldı',
   'team.remove': 'bir üyeyi ekipten çıkardı', 'team.set_role': 'bir üyenin rolünü değiştirdi',
   'roles.create': 'bir rol oluşturdu', 'roles.update': 'bir rolü güncelledi', 'roles.delete': 'bir rolü sildi',
-  'api_keys.create': 'bir API anahtarı oluşturdu', 'api_keys.revoke': 'bir API anahtarını iptal etti',
+  'api_keys.create': 'bir API anahtarı oluşturdu', 'api_keys.set_scopes': 'bir ajanın yapabileceklerini değiştirdi', 'api_keys.revoke': 'bir API anahtarını iptal etti',
   'modules.installed': 'bir modül ekledi', 'modules.removed': 'bir modülü kaldırdı', 'modules.configured': 'modül ayarlarını güncelledi',
   'import.v1_leads': 'eski sistemdeki adayları içeri aktardı',
   // Ajanlar
@@ -276,7 +276,7 @@ const actionsEn: Record<string, string> = {
   'team.invite': 'invited someone to the team', 'team.accept_invite': 'accepted the invitation and joined the team',
   'team.remove': 'removed a member from the team', 'team.set_role': 'changed the role of a member',
   'roles.create': 'created a role', 'roles.update': 'updated a role', 'roles.delete': 'deleted a role',
-  'api_keys.create': 'created an API key', 'api_keys.revoke': 'revoked an API key',
+  'api_keys.create': 'created an API key', 'api_keys.set_scopes': 'changed what an agent may do', 'api_keys.revoke': 'revoked an API key',
   'modules.installed': 'added a module', 'modules.removed': 'removed a module', 'modules.configured': 'updated module settings',
   'import.v1_leads': 'imported the leads of the old system',
   // Agents
@@ -522,6 +522,7 @@ const youTr: Record<string, string | null> = {
   'roles.update': 'bir rolü güncelledin',
   'roles.delete': 'bir rolü sildin',
   'api_keys.create': 'bir API anahtarı oluşturdun',
+  'api_keys.set_scopes': 'bir ajanın yapabileceklerini değiştirdin',
   'api_keys.revoke': 'bir API anahtarını iptal ettin',
   'modules.installed': 'bir modül ekledin',
   'modules.removed': 'bir modülü kaldırdın',

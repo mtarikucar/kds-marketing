@@ -3629,6 +3629,7 @@ async fn reachable_agent(w: &World) -> (jt_tenancy::ApiKeyId, Ctx) {
             issued_by: by,
             status: ApiKeyStatus::Active,
             created_at: w.ctx.now,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         })

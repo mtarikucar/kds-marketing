@@ -316,6 +316,7 @@ pub async fn approve(deps: &Deps, ctx: &Ctx, input: ApproveIn) -> Result<Approve
             issued_by,
             status: ApiKeyStatus::Active,
             created_at: ctx.now,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         })

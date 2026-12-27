@@ -213,6 +213,24 @@ describe('the agents page', () => {
     expect(await screen.findByText(c.revoked)).toBeInTheDocument();
   });
 
+  it('changes what an agent may do and keeps its key', async () => {
+    const user = userEvent.setup();
+    const all = { ...me, memberships: [{ ...me.memberships[0], permissions: [...me.memberships[0].permissions, 'flow.work'] }] };
+    const calls = owner({ 'GET /api/auth/me': all, [`PATCH /api/api-keys/${content.id}`]: { ...content, scopes: [...content.scopes, 'flow.work'] } });
+    renderAt('/agents');
+    const row = await openRow('content-routine');
+    await user.click(within(row).getByRole('button', { name: c.permissionsEdit }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: c.presetContent })).toHaveAttribute('aria-pressed', 'true');
+    const reports = within(dialog).getByRole('button', { name: c.presetReports });
+    expect(reports).toHaveAttribute('aria-pressed', 'false');
+    await user.click(reports);
+    await user.click(within(dialog).getByRole('button', { name: c.save }));
+    await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ scopes: expect.arrayContaining([...content.scopes, 'flow.work']) }));
+    expect(await screen.findByText(c.permissionsSaved)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('keeps revoked keys in their own fold, without actions', async () => {
     const gone = key({ name: 'Eski ajan', status: 'revoked', revoked_at: at(-3 * DAY) });
     owner({ 'GET /api/api-keys': [content, gone], 'GET /api/agents': [...contentConns, connection(gone, { last_seen_at: at(-4 * DAY) })], 'GET /api/agents/wakes': wakesOf(wakes.agents[0]) });

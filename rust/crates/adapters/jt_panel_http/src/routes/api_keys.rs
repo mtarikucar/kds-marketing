@@ -52,6 +52,25 @@ pub async fn list(
     Ok(Json(api_keys::list(&state.deps, &ctx).await?))
 }
 
+/// `PATCH /api/api-keys/{key_id}`: everything the key may do from now on.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetScopesBody {
+    pub scopes: Vec<String>,
+}
+
+/// `200` with the key as the list shows it.
+pub async fn set_scopes(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(key_id): ApiPath<ApiKeyId>,
+    ApiJson(body): ApiJson<SetScopesBody>,
+) -> Result<Json<KeySummary>, ApiError> {
+    Ok(Json(
+        api_keys::set_scopes(&state.deps, &ctx, key_id, &body.scopes).await?,
+    ))
+}
+
 /// `204`: the key is revoked.
 pub async fn revoke(
     State(state): State<AppState>,

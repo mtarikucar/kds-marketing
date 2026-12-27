@@ -1603,6 +1603,7 @@ pub async fn decide(
             issued_by: principal.user_id,
             status: ApiKeyStatus::Active,
             created_at: now,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         })

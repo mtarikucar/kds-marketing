@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { createKey } from '@/api/apiKeys';
-import { PERMISSIONS, type KeyOut, type Permission } from '@/api/types';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { createKey, setKeyScopes } from '@/api/apiKeys';
+import { PERMISSIONS, type KeyOut, type KeySummary, type Permission } from '@/api/types';
 import { useMcpUrl } from '@/auth/useMcpUrl';
 import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
@@ -18,6 +18,7 @@ import {
   Field,
   Input,
   cn,
+  toast,
 } from '@/components/ui';
 import { currentMembership } from '@/lib/roles';
 import { useAgentCopy, type AgentCopyKey } from './copy';
@@ -77,12 +78,76 @@ export const PRESETS: Preset[] = [
   { id: 'research', label: 'presetResearch', permissions: ['prospects.work'] },
   { id: 'inbox', label: 'presetInbox', permissions: ['inbox.work'] },
   { id: 'ads', label: 'presetAds', permissions: ['ads.work'] },
+  { id: 'reports', label: 'presetReports', permissions: ['flow.work'] },
   { id: 'all', label: 'presetAll', permissions: 'all' },
 ];
 /** Every preset gives this too: an agent checks in and reads the strategy with it. */
 const BASE: Permission[] = ['workspace.read'];
 
 const ordered = (set: Set<Permission>) => PERMISSIONS.filter((p) => set.has(p));
+
+/** What an agent may do: a few presets, which add up, and the exact permissions behind "Ayrıntı". */
+function WorkPicker({ value, onChange, invalid }: { value: Permission[]; onChange: (next: Permission[]) => void; invalid: boolean }) {
+  const copy = useAgentCopy();
+  const errorId = useId();
+  const session = useSession();
+  const held = new Set(currentMembership(session.data)?.permissions ?? []);
+  const presetPermissions = (preset: Preset): Permission[] =>
+    preset.permissions === 'all' ? PERMISSIONS.filter((p) => held.has(p)) : preset.permissions;
+  const isOn = (preset: Preset) => {
+    const perms = presetPermissions(preset);
+    return perms.length > 0 && perms.every((p) => value.includes(p));
+  };
+  const toggle = (preset: Preset) => {
+    const perms = presetPermissions(preset);
+    const next = new Set(value);
+    if (isOn(preset)) {
+      if (preset.permissions === 'all') next.clear();
+      for (const p of perms) next.delete(p);
+      // The base goes with the last work it was given for.
+      if (![...next].some((p) => !BASE.includes(p))) next.clear();
+    } else {
+      for (const p of [...BASE, ...perms]) if (held.has(p)) next.add(p);
+    }
+    onChange(ordered(next));
+  };
+
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={invalid ? errorId : undefined}>
+      <legend className="mb-1 text-sm font-medium text-foreground">{copy('doesLegend')}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {PRESETS.map((preset) => {
+          const perms = presetPermissions(preset);
+          const allowed = perms.length > 0 && perms.every((p) => held.has(p));
+          const on = isOn(preset);
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              aria-pressed={on}
+              disabled={!allowed}
+              title={allowed ? undefined : copy('presetNotHeld')}
+              onClick={() => toggle(preset)}
+              className={cn(
+                'rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                on ? 'border-primary bg-primary-50 font-medium text-foreground dark:bg-primary-950/60' : 'border-border text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {copy(preset.label)}
+            </button>
+          );
+        })}
+      </div>
+      {invalid && <p id={errorId} role="alert" className="text-caption text-danger">{copy('eScopes')}</p>}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{copy('details', { n: value.length })}</summary>
+        <div className="mt-2">
+          <PermissionPicker legend={copy('permissions')} value={value} onChange={onChange} />
+        </div>
+      </details>
+    </fieldset>
+  );
+}
 
 /**
  * Connecting an agent is issuing its key: a name and what it will do (a few presets, which add
@@ -92,8 +157,6 @@ const ordered = (set: Set<Permission>) => PERMISSIONS.filter((p) => set.has(p));
  */
 export function ConnectAgentDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const copy = useAgentCopy();
-  const session = useSession();
-  const held = new Set(currentMembership(session.data)?.permissions ?? []);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<Permission[]>([]);
   const [problem, setProblem] = useState<{ name?: boolean; scopes?: boolean }>({});
@@ -107,27 +170,6 @@ export function ConnectAgentDialog({ open, onOpenChange }: { open: boolean; onOp
       reset();
     }
     onOpenChange(next);
-  };
-
-  const presetPermissions = (preset: Preset): Permission[] =>
-    preset.permissions === 'all' ? PERMISSIONS.filter((p) => held.has(p)) : preset.permissions;
-  const isOn = (preset: Preset) => {
-    const perms = presetPermissions(preset);
-    return perms.length > 0 && perms.every((p) => scopes.includes(p));
-  };
-  const toggle = (preset: Preset) => {
-    const perms = presetPermissions(preset);
-    const next = new Set(scopes);
-    if (isOn(preset)) {
-      if (preset.permissions === 'all') next.clear();
-      for (const p of perms) next.delete(p);
-      // The base goes with the last work it was given for.
-      if (![...next].some((p) => !BASE.includes(p))) next.clear();
-    } else {
-      for (const p of [...BASE, ...perms]) if (held.has(p)) next.add(p);
-    }
-    setScopes(ordered(next));
-    setProblem((v) => ({ ...v, scopes: false }));
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -173,39 +215,7 @@ export function ConnectAgentDialog({ open, onOpenChange }: { open: boolean; onOp
                 />
               )}
             </Field>
-            <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={problem.scopes ? 'connect-scopes-error' : undefined}>
-              <legend className="mb-1 text-sm font-medium text-foreground">{copy('doesLegend')}</legend>
-              <div className="flex flex-wrap gap-1.5">
-                {PRESETS.map((preset) => {
-                  const perms = presetPermissions(preset);
-                  const allowed = perms.length > 0 && perms.every((p) => held.has(p));
-                  const on = isOn(preset);
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      aria-pressed={on}
-                      disabled={!allowed}
-                      title={allowed ? undefined : copy('presetNotHeld')}
-                      onClick={() => toggle(preset)}
-                      className={cn(
-                        'rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-                        on ? 'border-primary bg-primary-50 font-medium text-foreground dark:bg-primary-950/60' : 'border-border text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {copy(preset.label)}
-                    </button>
-                  );
-                })}
-              </div>
-              {problem.scopes && <p id="connect-scopes-error" role="alert" className="text-caption text-danger">{copy('eScopes')}</p>}
-              <details className="text-sm">
-                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{copy('details', { n: scopes.length })}</summary>
-                <div className="mt-2">
-                  <PermissionPicker legend={copy('permissions')} value={scopes} onChange={(next) => { setScopes(next); setProblem((v) => ({ ...v, scopes: false })); }} />
-                </div>
-              </details>
-            </fieldset>
+            <WorkPicker value={scopes} invalid={!!problem.scopes} onChange={(next) => { setScopes(next); setProblem((v) => ({ ...v, scopes: false })); }} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => close(false)}>{copy('cancel')}</Button>
               <Button type="submit" loading={creating}>{copy('submit')}</Button>
@@ -217,6 +227,44 @@ export function ConnectAgentDialog({ open, onOpenChange }: { open: boolean; onOp
   );
 }
 
+/** Changes what an agent may do; its key stays the same, so nothing changes at the agent's side. */
+export function EditPermissionsDialog({ agent, onClose }: { agent: KeySummary; onClose: () => void }) {
+  const copy = useAgentCopy();
+  const queryClient = useQueryClient();
+  const [scopes, setScopes] = useState<Permission[]>(() => ordered(new Set(agent.scopes)));
+  const [invalid, setInvalid] = useState(false);
+  const save = useMutation({
+    mutationFn: () => setKeyScopes(agent.id, scopes),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: KEYS_KEY });
+      toast.success(copy('permissionsSaved'));
+      onClose();
+    },
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setInvalid(scopes.length === 0);
+    if (scopes.length > 0) save.mutate();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{copy('permissionsTitle', { name: agent.name })}</DialogTitle>
+          <DialogDescription>{copy('permissionsBody')}</DialogDescription>
+        </DialogHeader>
+        <form className="flex min-w-0 flex-col gap-4" onSubmit={onSubmit} noValidate>
+          <ErrorCallout error={save.error} />
+          <WorkPicker value={scopes} invalid={invalid} onChange={(next) => { setScopes(next); setInvalid(false); }} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>{copy('cancel')}</Button>
+            <Button type="submit" loading={save.isPending}>{copy('save')}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /**
  * How an agent reaches this workspace: with a fresh key the ready Claude Code command, and the

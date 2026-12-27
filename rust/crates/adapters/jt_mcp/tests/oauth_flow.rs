@@ -834,6 +834,22 @@ async fn the_whole_flow_discovers_consents_calls_refreshes_and_is_revoked() {
             .iter()
             .any(|c| c["api_key_id"] == key["id"])
     );
+    // Its permissions are those its person approved: they change only by connecting again.
+    let resp = send(
+        &app,
+        panel(
+            Method::PATCH,
+            &format!("/api/api-keys/{}", key["id"].as_str().unwrap()),
+            Some(&cookie),
+            Some(json!({ "scopes": ["workspace.read"] })),
+        ),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(resp).await["details"]["reason"],
+        "oauth_connection"
+    );
     let resp = send(
         &app,
         panel(
