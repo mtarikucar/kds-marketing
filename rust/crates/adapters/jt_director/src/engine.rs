@@ -5,7 +5,7 @@
 //! owner approved, read only). It runs under a time and a memory limit, so a loop that never ends
 //! ends here. What a run may keep is the caller's decision: nothing is committed by this file.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,19 +84,19 @@ pub struct Then {
 }
 
 /// The records of a workspace's modules.
-pub struct Records(Rc<Connection>);
+pub struct Records(Rc<RefCell<Connection>>);
 
 impl Records {
     pub fn open(path: &std::path::Path) -> rusqlite::Result<Records> {
         let conn = Connection::open(path)?;
         conn.execute_batch(STEPS)?;
-        Ok(Records(Rc::new(conn)))
+        Ok(Records(Rc::new(RefCell::new(conn))))
     }
 
     /// Records of nobody, for code that is only read.
     pub fn blank() -> Result<Records, String> {
         let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        Ok(Records(Rc::new(conn)))
+        Ok(Records(Rc::new(RefCell::new(conn))))
     }
 
     /// Runs `work` and keeps what it wrote only when it succeeds and `keep` says so.
@@ -105,7 +105,12 @@ impl Records {
         keep: bool,
         work: impl FnOnce(&Records) -> Result<T, String>,
     ) -> Result<T, String> {
-        let sql = |text: &str| self.0.execute_batch(text).map_err(|e| e.to_string());
+        let sql = |text: &str| {
+            self.0
+                .borrow()
+                .execute_batch(text)
+                .map_err(|e| e.to_string())
+        };
         sql("begin immediate")?;
         let out = work(self);
         sql(if keep && out.is_ok() {
@@ -125,6 +130,7 @@ impl Records {
             }
             let old: Option<String> = self
                 .0
+                .borrow()
                 .query_row("select sql from _migrations where id=?", [&step.id], |r| {
                     r.get(0)
                 })
@@ -142,6 +148,7 @@ impl Records {
             self.guarded(|c| c.execute_batch(&step.sql))
                 .map_err(|e| format!("{}: {e}", step.id))?;
             self.0
+                .borrow()
                 .execute("insert into _migrations values(?,?)", [&step.id, &step.sql])
                 .map_err(|e| e.to_string())?;
             ran.push(step.id.clone());
@@ -149,19 +156,20 @@ impl Records {
         Ok(ran)
     }
 
-    fn guarded<T>(&self, work: impl FnOnce(&Connection) -> T) -> T {
-        guard(&self.0);
-        let out = work(&self.0);
-        unguard(&self.0);
-        out
+    fn guarded<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        guard(&self.0)?;
+        let out = work(&self.0.borrow());
+        unguard(&self.0)?;
+        out.map_err(|e| e.to_string())
     }
 
     /// Every table with its columns and how many rows it has.
     pub fn shape(&self) -> Result<Vec<(String, Vec<String>, i64)>, String> {
         let read = || -> rusqlite::Result<_> {
-            let names: Vec<String> = self
-                .0
-                .prepare("select name from sqlite_master where type='table' and substr(name,1,1)<>'_' and substr(name,1,7)<>'sqlite_' order by name")?
+            let names: Vec<String> = self.0.borrow().prepare("select name from sqlite_master where type='table' and substr(name,1,1)<>'_' and substr(name,1,7)<>'sqlite_' order by name")?
                 .query_map([], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             names
@@ -170,14 +178,15 @@ impl Records {
                     let quoted = format!("\"{}\"", name.replace('"', "\"\""));
                     let columns = self
                         .0
+                        .borrow()
                         .prepare(&format!("pragma table_info({quoted})"))?
                         .query_map([], |r| r.get(1))?
                         .collect::<Result<Vec<String>, _>>()?;
-                    let rows =
-                        self.0
-                            .query_row(&format!("select count(*) from {quoted}"), [], |r| {
-                                r.get(0)
-                            })?;
+                    let rows = self.0.borrow().query_row(
+                        &format!("select count(*) from {quoted}"),
+                        [],
+                        |r| r.get(0),
+                    )?;
                     Ok((name, columns, rows))
                 })
                 .collect()
@@ -220,11 +229,16 @@ fn allowed(ctx: AuthContext<'_>) -> Authorization {
         Authorization::Allow
     }
 }
-fn guard(conn: &Connection) {
-    conn.authorizer(Some(allowed));
+/// Agent-written SQL runs only between these two; a guard that could not be set stops the run.
+fn guard(conn: &RefCell<Connection>) -> Result<(), String> {
+    let set = conn.borrow_mut().authorizer(Some(allowed));
+    set.map_err(|e| e.to_string())
 }
-fn unguard(conn: &Connection) {
-    conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+fn unguard(conn: &RefCell<Connection>) -> Result<(), String> {
+    let set = conn
+        .borrow_mut()
+        .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    set.map_err(|e| e.to_string())
 }
 
 fn bind(value: &Value) -> Result<Sql, String> {
@@ -260,11 +274,7 @@ fn query(conn: &Connection, mode: &str, text: &str, args: &str) -> Result<Value,
                 json!(changed)
             });
         }
-        let names: Vec<String> = statement
-            .column_names()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
         let mut rows = statement.query(params_from_iter(args))?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
@@ -330,8 +340,10 @@ pub fn operate(
         move || begun.elapsed().as_millis() as u64 > until.load(Ordering::Relaxed)
     };
     let conn = &records.0;
-    conn.progress_handler(2_000, Some(late.clone()));
-    guard(conn);
+    conn.borrow_mut()
+        .progress_handler(2_000, Some(late.clone()))
+        .map_err(|e| e.to_string())?;
+    guard(conn)?;
     let done = engine(
         conn,
         modules,
@@ -342,8 +354,10 @@ pub fn operate(
         &until,
         late.clone(),
     );
-    unguard(conn);
-    conn.progress_handler(0, None::<fn() -> bool>);
+    unguard(conn)?;
+    conn.borrow_mut()
+        .progress_handler(0, None::<fn() -> bool>)
+        .map_err(|e| e.to_string())?;
     if late() {
         return Err(format!(
             "Kod {} saniyede bitmedi, durduruldu",
@@ -355,7 +369,7 @@ pub fn operate(
 
 #[allow(clippy::too_many_arguments)]
 fn engine(
-    conn: &Rc<Connection>,
+    conn: &Rc<RefCell<Connection>>,
     modules: &[Code],
     with_tests: bool,
     op: &str,
@@ -383,7 +397,7 @@ fn engine(
         let sql = Function::new(
             js.clone(),
             move |js: Js<'_>, mode: String, text: String, args: String| {
-                answer(&js, query(&conn, &mode, &text, &args))
+                answer(&js, query(&conn.borrow(), &mode, &text, &args))
             },
         )
         .map_err(ours)?;
