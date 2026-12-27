@@ -465,7 +465,7 @@ async fn read(
             .policy
             .post_days_per_week,
     );
-    let left = super::outlook::fresh_files(r, &ideas, until).await?;
+    let left = super::outlook::fresh_files(r, &ideas, until).await?.len();
     let files_low = (left < FILES_WEEKS * a_week).then(|| (left, left / a_week.max(1)));
 
     // What waits for the people of the workspace.

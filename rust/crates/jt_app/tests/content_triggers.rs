@@ -740,37 +740,65 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
 /// no idea uses can carry.
 #[tokio::test]
 async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
-    use jt_app::usecases::work::{self, WorkKind};
+    use jt_app::usecases::studio::outlook::PlanJob;
     let w = content_world().await;
     let olay = workshop(&w).await;
     let agent = agent_at(&w, FIXED_NOW);
-    let ahead = async || {
-        work::pending(&w.d, &agent)
-            .await
-            .unwrap()
-            .items
-            .into_iter()
-            .find_map(|i| match i.kind {
-                WorkKind::IdeasPlanAhead(o) => Some(o),
-                _ => None,
-            })
-            .unwrap()
-    };
     let mut files = Vec::new();
     for _ in 0..14 {
         files.push(material(&w, &olay, FIXED_NOW).await.id);
     }
+    let spare = async || {
+        plan_jobs(&w, &agent)
+            .await
+            .into_iter()
+            .find_map(|j| match j {
+                PlanJob::Spare { missing, files } => Some((missing, files)),
+                _ => None,
+            })
+            .unwrap()
+    };
     // Twelve missing days need a file each first.
-    let o = ahead().await;
-    assert_eq!((o.fresh_files, o.spare_missing, o.spare.len()), (14, 2, 0));
-    let spare = planned(
+    let (missing, kept) = spare().await;
+    assert_eq!((missing, kept.len()), (2, 2));
+    // An empty day is offered with photos no other day is offered.
+    let offered: Vec<_> = plan_jobs(&w, &agent)
+        .await
+        .into_iter()
+        .filter_map(|j| match j {
+            PlanJob::Day(d) => Some(d.files),
+            _ => None,
+        })
+        .flatten()
+        .chain(kept)
+        .collect();
+    assert_eq!(offered.len(), 14);
+    assert!(files.iter().all(|f| offered.contains(f)));
+
+    planned(
         &w,
         json!({"title": "Atölyeden bir kare", "format": "feed_post", "material_ids": [files[0]]}),
     )
     .await;
-    let o = ahead().await;
-    assert_eq!((o.fresh_files, o.spare_missing), (13, 1));
-    assert_eq!(o.spare, [spare.id]);
+    assert_eq!(spare().await.0, 1);
+}
+
+/// The pieces of the plan an agent is offered.
+async fn plan_jobs(
+    w: &World,
+    ctx: &jt_app::ctx::Ctx,
+) -> Vec<jt_app::usecases::studio::outlook::PlanJob> {
+    use jt_app::usecases::work::{self, WorkKind};
+    work::pending(&w.d, ctx)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .filter_map(|i| match i.kind {
+            WorkKind::IdeasPlanAhead(j) => Some(j),
+            _ => None,
+        })
+        .collect()
 }
 
 /// One person of the business films: an agent asks for three shoots a week at most, a person for as
@@ -813,52 +841,40 @@ async fn an_agent_asks_for_three_shoots_a_week_at_most() {
     .unwrap();
 }
 
-/// The plan fills itself (26 December 2026): an agent is told which of the next weeks have too few
-/// posts and which idea's shoot did not come in time, until both are put right.
+/// The plan fills itself (26 December 2026), one empty day at a time (27 December): an agent is
+/// offered the nearest empty days, and which idea's shoot did not come in time, until all is right.
 #[tokio::test]
 async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot() {
-    use jt_app::usecases::work::{self, WorkKind};
+    use jt_app::usecases::studio::outlook::PlanJob;
     let w = content_world().await;
     let today = istanbul_day(FIXED_NOW);
-    let ahead = async |ctx: &jt_app::ctx::Ctx| {
-        work::pending(&w.d, ctx)
-            .await
-            .unwrap()
-            .items
-            .into_iter()
-            .find_map(|i| match i.kind {
-                WorkKind::IdeasPlanAhead(o) => Some(o),
-                _ => None,
-            })
-    };
     let agent = agent_at(&w, FIXED_NOW);
-    let gaps = ahead(&agent).await.unwrap();
-    assert_eq!(gaps.weeks.len(), 4);
-    // The account takes neither stories nor reels: none is asked for.
-    assert!(
-        gaps.weeks
-            .iter()
-            .all(|g| (g.missing, g.stories_missing, g.reel_missing) == (3, 0, false))
-    );
-    assert!(gaps.weeks[0].monday >= today + Duration::days(5));
     // A person is not asked to plan.
-    assert_eq!(ahead(&w.ctx).await, None);
+    assert_eq!(plan_jobs(&w, &w.ctx).await, []);
 
-    for (n, g) in gaps.weeks.iter().enumerate() {
-        for (k, (off, format)) in [(1, "feed_post"), (3, "reel"), (5, "carousel")]
-            .into_iter()
-            .enumerate()
-        {
+    // Four weeks of three posts, three days at a time.
+    let mut filled = Vec::new();
+    for _ in 0..4 {
+        let jobs = plan_jobs(&w, &agent).await;
+        assert_eq!(jobs.len(), 3);
+        let before = filled.clone();
+        for j in jobs {
+            let PlanJob::Day(d) = j else {
+                panic!("the account takes neither stories nor reels: {j:?}")
+            };
+            assert!(!d.reel);
+            assert!(d.day >= today + Duration::days(5) && !filled.contains(&d.day));
+            assert_eq!(d.theme.as_deref(), filled_theme(&before, d.day));
             planned(
                 &w,
-                json!({"title": format!("Fikir {n}{k}"), "format": format,
-                    "purpose": "interest", "theme": "Kış",
-                    "day": (g.monday + Duration::days(off)).to_string()}),
+                json!({"title": format!("Fikir {}", d.day), "format": "feed_post",
+                    "purpose": "interest", "theme": "Kış", "day": d.day.to_string()}),
             )
             .await;
+            filled.push(d.day);
         }
     }
-    assert_eq!(ahead(&agent).await, None);
+    assert_eq!(plan_jobs(&w, &agent).await, []);
 
     // Its shoot has not come three days before: it is late until it moves.
     let late = planned(
@@ -868,11 +884,24 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
             "shoot": "Boyama videosu"}),
     )
     .await;
-    assert_eq!(ahead(&agent).await, None);
+    assert_eq!(plan_jobs(&w, &agent).await, []);
     let next_day = agent_at(&w, FIXED_NOW + Duration::days(1));
-    let o = ahead(&next_day).await.unwrap();
+    let moves = async || {
+        plan_jobs(&w, &next_day)
+            .await
+            .into_iter()
+            .find_map(|j| match j {
+                PlanJob::Move { ideas } => Some(ideas),
+                _ => None,
+            })
+    };
     assert_eq!(
-        o.late.iter().map(|l| l.idea_id).collect::<Vec<_>>(),
+        moves()
+            .await
+            .unwrap()
+            .iter()
+            .map(|l| l.idea_id)
+            .collect::<Vec<_>>(),
         [late.id]
     );
     ideas::plan(
@@ -885,23 +914,31 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     )
     .await
     .unwrap();
-    assert!(ahead(&next_day).await.is_none_or(|o| o.late.is_empty()));
+    assert_eq!(moves().await, None);
 
     // An idea that does not say what it is for is asked about, beside what its month is made of.
-    let day = gaps.weeks[1].monday + Duration::days(2);
+    let day = filled[3] + Duration::days(1);
     let unsaid = planned(
         &w,
         json!({"title": "Sipariş nasıl verilir", "format": "carousel", "day": day.to_string()}),
     )
     .await;
-    let month_of = |o: jt_app::usecases::studio::outlook::Outlook| {
-        let month = day.to_string()[..7].to_owned();
-        o.months.into_iter().find(|m| m.month == month).unwrap()
+    let jobs = plan_jobs(&w, &agent).await;
+    let [
+        PlanJob::Say {
+            month,
+            theme,
+            missing,
+            ideas: named,
+        },
+    ] = &jobs[..]
+    else {
+        panic!("one thing is left to say: {jobs:?}")
     };
-    let m = month_of(ahead(&agent).await.unwrap());
-    assert_eq!(m.unsaid, [unsaid.id]);
-    assert_eq!(m.theme.as_deref(), Some("Kış"));
-    assert!(m.missing.contains(&jt_studio::IdeaPurpose::Sell));
+    assert_eq!(*month, day.to_string()[..7]);
+    assert_eq!(theme.as_deref(), Some("Kış"));
+    assert!(missing.contains(&jt_studio::IdeaPurpose::Sell));
+    assert_eq!(*named, [unsaid.id]);
     ideas::plan(
         &w.d,
         &agent,
@@ -910,7 +947,15 @@ async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot
     )
     .await
     .unwrap();
-    assert_eq!(ahead(&agent).await, None);
+    assert_eq!(plan_jobs(&w, &agent).await, []);
+}
+
+/// The theme a day is offered with: its month's, once an idea of that month named one.
+fn filled_theme(filled: &[time::Date], day: time::Date) -> Option<&'static str> {
+    filled
+        .iter()
+        .any(|f| (f.year(), f.month()) == (day.year(), day.month()))
+        .then_some("Kış")
 }
 
 #[tokio::test]
