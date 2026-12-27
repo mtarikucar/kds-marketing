@@ -2451,6 +2451,7 @@ fn plan_hint(job: &super::studio::outlook::PlanJob) -> String {
     use super::studio::outlook::PlanJob;
     let (what, idea) = match job {
         PlanJob::Move { .. } => (PLAN_MOVE_HINT, ""),
+        PlanJob::Day(d) if d.soon => (PLAN_SOON_HINT, PLAN_IDEA_HINT),
         PlanJob::Day(d) if d.reel => (PLAN_REEL_HINT, PLAN_IDEA_HINT),
         PlanJob::Day(_) => (PLAN_DAY_HINT, PLAN_IDEA_HINT),
         PlanJob::Stories { .. } => (PLAN_STORIES_HINT, ""),
@@ -2470,6 +2471,13 @@ const PLAN_DAY_HINT: &str = "Nothing goes out on `day` yet: write its idea with 
     for its photo in shoot: one or two plain sentences in the owner's language on what to film \
     with a phone, where from and how long, of something that happens at the business anyway. When \
     `spare` names ideas, give one of them the day with jeeta_ideas_plan instead. ";
+const PLAN_SOON_HINT: &str = "Nothing goes out on `day` yet, and it is only days away: no shoot \
+    comes in time. When `spare` names ideas, give one of them the day with jeeta_ideas_plan. Else \
+    look at each of `files` with jeeta_studio_material_preview (good photos nothing shows yet), \
+    take one whose subject and season fit the day and write its idea with jeeta_ideas_propose: \
+    format feed_post, material_ids that photo, no shoot. One you would not post (a finished \
+    poster, someone else's brand or character, dark, cluttered, a season that has passed): mark it \
+    with jeeta_studio_material_tag, quality unusable. When none fits, leave the day empty. ";
 const PLAN_REEL_HINT: &str = "The week of `day` has no reel yet: write one for that day with \
     jeeta_ideas_propose, format reel. Its angle is a script, scene by scene with seconds: 0-3 s \
     what stops the thumb, then what is seen and said, then how it ends. Make it from a video in \
