@@ -92,6 +92,7 @@ pub async fn api_key(uow: &dyn UnitOfWork, ws: WorkspaceId, by: UserId) -> ApiKe
             issued_by: by,
             status: ApiKeyStatus::Active,
             created_at: FIXED_NOW,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         })

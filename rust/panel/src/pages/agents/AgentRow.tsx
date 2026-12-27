@@ -60,7 +60,7 @@ function Recent({ agent, ledger }: { agent: Agent; ledger: LedgerEntryOut[] | un
 }
 
 /** The opened row: what it does exactly, the work waiting, its latest actions, the key and its connections. */
-function Details({ agent, ledger, onRevoke }: { agent: Agent; ledger: LedgerEntryOut[] | undefined; onRevoke?: () => void }) {
+function Details({ agent, ledger, onRevoke, onEdit }: { agent: Agent; ledger: LedgerEntryOut[] | undefined; onRevoke?: () => void; onEdit?: () => void }) {
   const copy = useAgentCopy();
   const { i18n } = useTranslation();
   const lang = copy.language;
@@ -78,6 +78,7 @@ function Details({ agent, ledger, onRevoke }: { agent: Agent; ledger: LedgerEntr
               <summary className="cursor-pointer text-caption text-muted-foreground hover:text-foreground">{copy('permissionsFold', { n: key.scopes.length })}</summary>
               <div className="mt-2"><PermissionList permissions={key.scopes} /></div>
             </details>
+            {onEdit && <Button size="sm" variant="outline" className="mt-2" onClick={onEdit}>{copy('permissionsEdit')}</Button>}
           </Group>
         )}
         {waiting.length > 0 && (
@@ -136,15 +137,17 @@ function Details({ agent, ledger, onRevoke }: { agent: Agent; ledger: LedgerEntr
 /**
  * One agent as one row: its name, what it does, its state in a sentence; "Şimdi çalıştır" or
  * "Hemen çağrılabilsin" at the end; its wake address as one line under it. Opening it shows the
- * rest in place. `manage`: `team.manage` (the wake address); `onRevoke`: `api_keys.manage`.
+ * rest in place. `manage`: `team.manage` (the wake address); `onRevoke`, `onEdit` (what it may
+ * do): `api_keys.manage`.
  */
-export function AgentRow({ agent, now, expanded, onToggle, manage, onRevoke, ledger }: {
+export function AgentRow({ agent, now, expanded, onToggle, manage, onRevoke, onEdit, ledger }: {
   agent: Agent;
   now: number;
   expanded: boolean;
   onToggle: () => void;
   manage: boolean;
   onRevoke?: () => void;
+  onEdit?: () => void;
   ledger: LedgerEntryOut[] | undefined;
 }) {
   const copy = useAgentCopy();
@@ -198,7 +201,7 @@ export function AgentRow({ agent, now, expanded, onToggle, manage, onRevoke, led
       )}
       {expanded && (
         <div id={panel} className="border-t border-border bg-surface-muted/40 px-3 py-4 sm:px-4">
-          <Details agent={agent} ledger={ledger} onRevoke={live && agent.group !== 'unused' ? onRevoke : undefined} />
+          <Details agent={agent} ledger={ledger} onEdit={live ? onEdit : undefined} onRevoke={live && agent.group !== 'unused' ? onRevoke : undefined} />
         </div>
       )}
     </article>

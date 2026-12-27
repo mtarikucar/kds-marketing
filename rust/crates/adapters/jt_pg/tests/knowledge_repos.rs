@@ -352,6 +352,7 @@ fn key(ws: WorkspaceId, by: UserId) -> ApiKeyRow {
         issued_by: by,
         status: ApiKeyStatus::Active,
         created_at: FIXED_NOW,
+        scopes_at: None,
         last_used_at: None,
         revoked_at: None,
     }

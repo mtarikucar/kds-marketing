@@ -81,6 +81,7 @@ fn secret_hashes_are_masked_in_debug_output() {
         issued_by: UserId(Uuid::from_u128(1)),
         status: ApiKeyStatus::Active,
         created_at: T0,
+        scopes_at: None,
         last_used_at: None,
         revoked_at: None,
     };

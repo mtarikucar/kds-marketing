@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { listAgents } from '@/api/agents';
 import { listKeys, revokeKey } from '@/api/apiKeys';
+import type { KeySummary } from '@/api/types';
 import { listLedger } from '@/api/ledger';
 import { getPending } from '@/api/work';
 import { useSession } from '@/auth/useSession';
@@ -17,7 +18,7 @@ import { useAgentWakes, useNow } from '@/lib/wake';
 import { AgentRow } from './agents/AgentRow';
 import { RunWithClaude } from './agents/RunWithClaude';
 import { useAgentCopy } from './agents/copy';
-import { ConnectAgentDialog, KEYS_KEY } from './agents/keys';
+import { ConnectAgentDialog, EditPermissionsDialog, KEYS_KEY } from './agents/keys';
 import { agentsOf, groupCounts, type Agent, type Group } from './agents/model';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -56,6 +57,7 @@ export function AgentsPage() {
   const modules = useModules();
   const [connecting, setConnecting] = useState(() => params.get('connect') === '1');
   const [revoking, setRevoking] = useState<Agent | null>(null);
+  const [editing, setEditing] = useState<KeySummary | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const ledger = useQuery({
@@ -121,6 +123,7 @@ export function AgentsPage() {
       onToggle={() => setExpanded((id) => (id === agent.id ? null : agent.id))}
       manage={manage}
       onRevoke={canKeys && agent.key && agent.group !== 'revoked' ? () => setRevoking(agent) : undefined}
+      onEdit={canKeys && agent.key && !agent.key.oauth ? () => setEditing(agent.key) : undefined}
       ledger={ledger.data}
     />
   );
@@ -171,6 +174,7 @@ export function AgentsPage() {
         {canKeys ? <QueryState query={keys}><div className="space-y-6">{setUp}{list}</div></QueryState> : list}
       </QueryState>
       {canKeys && connecting && <ConnectAgentDialog key={workspace} open onOpenChange={setConnect} />}
+      {canKeys && editing && <EditPermissionsDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}

@@ -503,6 +503,27 @@ Then switch `current` to the release before and start it once; its migrator sees
 is lost: a logo stored meanwhile stays and is drawn, but it cannot be changed or erased, and no
 other can be set, until this release is back.
 
+### Release note: key permissions 0096 (going back to the release before it)
+
+`0096_api_key_scopes_at` adds one nullable column to `api_keys`: when a key's permissions were last
+changed. No row is changed. The release before refuses a database holding it (`VersionMissing`).
+
+Permissions changed meanwhile stay changed. One case to look at before going back: a key that held
+every permission and had one taken away that Jeeta gained after the key was made gets it back on
+the release before; revoke such a key first.
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0096_api_key_scopes_at.down.sql
+delete from _sqlx_migrations where version = 96;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 95 applied.
+
 ### Release note: Instagram Unified Login 0095 (going back to the release before it)
 
 `0095_instagram_unified_flow` lets a pending sign-in name the variant `instagram_unified`. It is one

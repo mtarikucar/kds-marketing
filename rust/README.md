@@ -442,6 +442,7 @@ rotasının (`connector.complete_oauth`) aracı yoktur: ajan sahibin tarayıcı 
 | | `jeeta_roles_delete` | Kullanılmayan bir özel rolü siler | DESTRUCTIVE |
 | API anahtarları | `jeeta_api_keys_create` | Anahtar çıkarır; düz metni yalnızca bu yanıtta görünür | WRITE |
 | | `jeeta_api_keys_list` | Anahtarlar, önekleri, kapsamları ve son kullanımları (sırları asla) | READ |
+| | `jeeta_api_keys_set_scopes` | Anahtarın yapabileceklerini değiştirir; anahtar aynı kalır | WRITE |
 | | `jeeta_api_keys_revoke` | Anahtarı hemen iptal eder | DESTRUCTIVE |
 | ajanlar | `jeeta_agents_list` | Bağlanan istemciler: sürüm, kullanılan anahtar, ilk/son görülme, araç çağrısı, `overdue` | READ |
 | günlük | `jeeta_ledger_list` | Alanın değişmez günlüğü, en yenisi başta, sır değerleri maskeli | READ |
