@@ -61,9 +61,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           an agent with content.work: a production area whose start time has \
                           come; take it with jeeta_content_area_claim and carry it to a \
                           package; it leaves the list while an agent holds it), \
-                          ideas_plan_ahead with weeks (the weeks ahead with too few posts, \
-                          stories or no reel planned) and late (ideas whose shoot did not come in time): fill them \
-                          with jeeta_ideas_propose and jeeta_ideas_plan, as the hint says, \
+                          ideas_plan_ahead with task, one small piece of the weeks ahead (day: an empty day \
+                          and the photos that can fill it; stories; move: ideas whose shoot did not come in \
+                          time; say: ideas without purpose or theme; spare): do each with \
+                          jeeta_ideas_propose or jeeta_ideas_plan, as its hint says, \
                           ideas_board with what is missing of what the ideas are planned from \
                           (trends to decide, campaigns, series, competitors, writing rules, \
                           profiles: jeeta_ideas_board, jeeta_ideas_board_put), \

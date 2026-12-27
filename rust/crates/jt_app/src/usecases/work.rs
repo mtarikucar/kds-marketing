@@ -37,7 +37,8 @@
 //! - `StudioShootRequest` (3): each open request of the çekim listesi, for a caller with
 //!   `materials.work`, with or without an approved strategy (the materials library needs none);
 //! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
-//!   did not come in time (`studio::outlook`), as one item, for an agent that may write ideas;
+//!   did not come in time (`studio::outlook`), one item for each empty day, for an agent that may
+//!   write ideas;
 //! - `IdeasBoard` (3): what the ideas are planned from and is missing (`usecases::board`), as one
 //!   item, and `IdeasHookScore` (3): a planned idea whose hook another agent wrote and nobody
 //!   scored, for an agent that may write ideas;
@@ -256,7 +257,7 @@ pub enum WorkKind {
     },
     /// The calendar has empty weeks ahead, or a planned idea's shoot did not come in time
     /// (`studio::outlook`): an agent plans what is missing.
-    IdeasPlanAhead(super::studio::outlook::Outlook),
+    IdeasPlanAhead(super::studio::outlook::PlanJob),
     /// What the ideas are planned from and is missing (`usecases::board`): trends to decide on,
     /// campaigns without ideas, too few competitors or series, no writing rules, profiles nobody
     /// looked at.
@@ -1154,11 +1155,11 @@ async fn pending_as_seen(
         && let Some(frame) = &frame
     {
         let ahead = super::studio::outlook::read(deps, repos.as_mut(), frame, ctx.now).await?;
-        if !ahead.is_empty() {
+        for job in super::studio::outlook::jobs(jt_studio::istanbul_day(ctx.now), ahead) {
             waiting.push(WorkItem {
-                kind: WorkKind::IdeasPlanAhead(ahead),
+                hint: plan_hint(&job),
+                kind: WorkKind::IdeasPlanAhead(job),
                 priority: 3,
-                hint: PLAN_AHEAD_HINT.into(),
             });
         }
         let needs = super::board::needs(repos.as_mut(), ctx.now).await?;
@@ -2368,69 +2369,66 @@ const HOOK_HINT: &str = "Another agent wrote this idea; judge its opening before
     hook_options as hook when that one is better. Be strict: an opening that would not stop \
     you gets a low score and a better one from you.";
 
-/// What an agent needs to keep the calendar filled weeks ahead.
-const PLAN_AHEAD_HINT: &str = "This is yours to do even when your own instructions list other \
-    steps and not this one: Jeeta gained it after they were written. Keep the calendar filled for the weeks ahead, as an agency does; \
-    nobody else plans it. `weeks` are the weeks that hold less than their rhythm: `days` a feed post \
-    already goes out on, their formats, how many days are `missing`; `story_days`, how many \
-    `stories_missing`; `reel_missing` when no post of the week is a reel. `late` are ideas whose shoot has not come in time for \
-    their day. First read jeeta_strategy_knowledge_get (cards, rules, goals, topics), \
-    jeeta_studio_learned and jeeta_results_compare (what reached people; go on without one that \
-    is refused to you), jeeta_ideas_list (what is planned or was turned down, and why) and jeeta_studio_materials_list (what there is to \
-    make it from; look at a file with jeeta_studio_material_preview before you plan on it). \
-    Then: (1) for each late idea, move it with jeeta_ideas_plan to a free day at least 10 days \
-    ahead, its shoot stays asked for; when its old day has not passed, give that day an idea \
-    that can be made from the files there are. (2) For each missing day write one idea with \
-    jeeta_ideas_propose: day (spread the days over the week, none next to another where you \
-    can), format, a hook and at least one other opening you weighed (hook_options), basis (what it \
-    rests on: a number measured here, a question customers asked, a trend seen), campaign_id or \
-    series_id when it belongs to one on the board (jeeta_ideas_board), an angle that says what is seen and said, hypothesis_id, channel only \
-    when it is for one. At least half of a week's ideas name material_ids of good files already \
-    in the library, so the week goes out even when nothing is shot, as far as there are such \
-    files: look at each one first, name the photo and never a slide drawn for an earlier post, \
-    and only one whose season fits the day; a file is shown once in three weeks at most, and \
-    then with a new idea around it. When no good file is left, ask for a shoot instead of \
-    planning on a poor one. (3) For each missing story day write one idea with format story: on a \
-    day a post goes out, a story that sends people to that post (the same photo is fine there); on \
-    the other days one thing of its own, a customer's question answered, a piece on the \
-    bench, before and after. One picture or a clip of at most 60 seconds and a few words on it, \
-    never a repeat of the post's text, and nothing in it that has to be tapped: Instagram \
-    takes no sticker or link from here. A story needs no shoot when a photo there is does it. \
-    The other posts say in shoot, in one or two plain \
-    sentences in the owner's language, what to film with a phone, where from and how long: a \
-    thing that happens at the business anyway; at most three shoots a week, filmed together on one day \
-    by one person. No day stays empty: one without a good file asks for its shoot. (4) `spare` are ideas without a day, kept for a day whose post falls through: give one its day \
-    with jeeta_ideas_plan before you write a new idea for a day less than a week away. With \
-    `spare_missing`, write that many more after the days are filled: no day, material_ids of a good \
-    photo no idea uses, a subject that fits any week. `fresh_files` is how many good files are left. One you looked at and would not post (a finished \
-    poster, someone else's brand or character, dark or cluttered) is no good file: mark it with \
-    jeeta_studio_material_tag, quality unusable, so nobody counts on it; \
-    when fewer than the coming days need, first take new ones in from what is attached to the \
-    materials module (jeeta_flow_module_context for it: a shared folder, the shop's product photos, \
-    the business's own site): only the business's own pictures, each once, added with \
-    jeeta_studio_material_add under a request_key made of the file's address there, so a file taken \
-    before is not taken again; then ask for a shoot now for what is still missing. (5) `months` is what each month \
-    is made of. Give a month one theme before its first idea (a season, a day the audience waits \
-    for, a topic of the cards), and write it, in the same few words of the owner's language, as \
-    theme on every idea of that month. Give every idea its purpose: introduce (a stranger learns what the \
-    business does), interest (worth watching or saving without buying), sell (asks for the order, \
-    with what a card says). Every month holds all three; about half interest, at most a third \
-    sell, unless a card says otherwise. `missing` are the purposes a month lacks: the next idea \
-    of that month takes one. `topics` counts the ideas by topic: no topic takes more than half of \
-    a month while another has none. `unsaid` are ideas without a purpose or a theme: read each \
-    and say both with jeeta_ideas_plan, nothing else about it changes. \
-    With `reel_missing`, make one of the \
-    week's posts a reel: write its angle as a script, scene by scene with its seconds (0-3 s what stops \
-    the thumb, then what is seen and said, and how it ends), and ask in shoot for those scenes. A \
-    video of a minute or more in the library gives 3 to 5 short reels, each on one thing said or \
-    shown in it: read its transcript and plan them on different weeks, each with its own hook. \
-    One strong idea may go out again as a reel, a carousel and a story, weeks apart. Mind special \
-    days the audience cares about, and no two alike in a row: vary the product, \
-    the subject and the format. Never plan what the files or the business cannot show (five stories \
-    need five different subjects), and \
-    invent no offer, price, date, customer or way of working: every claim is on a card. A \
-    customer's own words may be a post when jeeta_sales_orders_list (all true) shows them with \
-    thanks.may_share: quote them exactly, with the name only when they allowed it. The production opens by itself days before.";
+/// What an agent needs to do one piece of the plan.
+fn plan_hint(job: &super::studio::outlook::PlanJob) -> String {
+    use super::studio::outlook::PlanJob;
+    let (what, idea) = match job {
+        PlanJob::Move { .. } => (PLAN_MOVE_HINT, ""),
+        PlanJob::Day(d) if d.reel => (PLAN_REEL_HINT, PLAN_IDEA_HINT),
+        PlanJob::Day(_) => (PLAN_DAY_HINT, PLAN_IDEA_HINT),
+        PlanJob::Stories { .. } => (PLAN_STORIES_HINT, ""),
+        PlanJob::Say { .. } => (PLAN_SAY_HINT, ""),
+        PlanJob::Spare { .. } => (PLAN_SPARE_HINT, PLAN_IDEA_HINT),
+    };
+    format!("{PLAN_HINT}{what}{idea}")
+}
+const PLAN_HINT: &str = "This is yours to do in this run, even when your own instructions list \
+    other steps: you keep the business's calendar filled weeks ahead, nobody else plans it. ";
+const PLAN_DAY_HINT: &str = "Nothing goes out on `day` yet: write its idea with \
+    jeeta_ideas_propose. Look at each of `files` with jeeta_studio_material_preview (good photos \
+    nothing shows yet) and take one whose subject and season fit the day, as material_ids; format \
+    feed_post, or carousel when several belong together. One you would not post (a finished \
+    poster, someone else's brand or character, dark, cluttered, a season that has passed): mark it \
+    with jeeta_studio_material_tag, quality unusable. When none fits, still write the idea and ask \
+    for its photo in shoot: one or two plain sentences in the owner's language on what to film \
+    with a phone, where from and how long, of something that happens at the business anyway. When \
+    `spare` names ideas, give one of them the day with jeeta_ideas_plan instead. ";
+const PLAN_REEL_HINT: &str = "The week of `day` has no reel yet: write one for that day with \
+    jeeta_ideas_propose, format reel. Its angle is a script, scene by scene with seconds: 0-3 s \
+    what stops the thumb, then what is seen and said, then how it ends. Make it from a video in \
+    the library when one can carry it (jeeta_studio_materials_list), else ask in shoot for those \
+    scenes in plain sentences in the owner's language: what to film with a phone, where from and \
+    how long, of something that happens at the business anyway. ";
+const PLAN_IDEA_HINT: &str = "Before you write, read jeeta_strategy_knowledge_get (cards, topics, \
+    voice) and jeeta_ideas_list (what is planned or was turned down). The idea says: title; angle \
+    (what is seen and said); hook and at least one other opening in hook_options; basis (a number \
+    measured here, a question customers asked, a trend seen); hypothesis_id (a topic with few \
+    ideas in `topics`); purpose (one of `purposes_missing` when any: introduce, interest, sell); \
+    theme (that of the month; without one choose it: a season, a day the audience waits for). \
+    Another subject and product than the days around it. Invent no price, offer, date, customer \
+    or way of working: every claim is on a card. A refusal says what to change: change it and send \
+    it again.";
+const PLAN_STORIES_HINT: &str = "Each of `days` needs a story: write one idea for each with \
+    jeeta_ideas_propose, format story. On a day in `post_days` it sends people to that day's post \
+    and may show the same photo; on another day it is one thing of its own: a customer's question \
+    answered, a piece on the bench, before and after. One picture or a clip of at most 60 seconds \
+    and a few words, not a repeat of the post's text, nothing that has to be tapped. Name in \
+    material_ids a good photo there is; a story needs no shoot then. Read \
+    jeeta_strategy_knowledge_get first; every claim is on a card.";
+const PLAN_SAY_HINT: &str = "These ideas do not say what they are for or name no theme. Read each \
+    with jeeta_ideas_get and say both with jeeta_ideas_plan, nothing else about it changes. \
+    purpose: introduce (a stranger learns what the business does), interest (worth watching or \
+    saving without buying), sell (asks for the order); a month holds all three, about half \
+    interest and at most a third sell. theme: the same few words of the owner's language on every \
+    idea of the month; `theme` when there is one, else choose it: a season, a day the audience \
+    waits for, a topic of the cards.";
+const PLAN_MOVE_HINT: &str = "What had to be filmed for these ideas has not come in time. Move \
+    each with jeeta_ideas_plan to a free day at least 10 days ahead; its shoot stays asked for. \
+    The day it leaves is offered to you as an empty one.";
+const PLAN_SPARE_HINT: &str = "Write `missing` ideas without a day, kept for a day whose post falls \
+    through: with jeeta_ideas_propose, each made of one of `files` (look at it first with \
+    jeeta_studio_material_preview; mark one you would not post with jeeta_studio_material_tag, \
+    quality unusable), on a subject that fits any week. ";
 
 /// What the agent that writes to customers needs to ask one for a video and a word.
 const THANKS_ASK_HINT: &str = "This is yours to do even when your own instructions list other \
