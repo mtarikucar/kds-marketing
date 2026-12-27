@@ -483,6 +483,26 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: brand logo 0096 (going back to the release before it)
+
+`0096_brand_logo` lets the business's own logo be stored as a real genel material that no person
+freed. It is one constraint on `studio_materials`: no table, no row. The release before refuses a
+database holding it (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0096_brand_logo.down.sql
+delete from _sqlx_migrations where version = 96;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 95 applied. No row
+is lost: a logo stored meanwhile stays and is drawn, but it cannot be changed or erased, and no
+other can be set, until this release is back.
+
 ### Release note: Instagram Unified Login 0095 (going back to the release before it)
 
 `0095_instagram_unified_flow` lets a pending sign-in name the variant `instagram_unified`. It is one
