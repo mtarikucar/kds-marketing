@@ -1801,6 +1801,65 @@ fn verdict(slot: SlotId, revision: u64, verdict: &str) -> social::final_check::P
     )
 }
 
+/// A good word on a post that shows `m` whole.
+fn passed(
+    slot: SlotId,
+    revision: u64,
+    m: MaterialId,
+    note: &str,
+) -> social::final_check::PostCheckInput {
+    input(
+        json!({"slot_id":slot,"expected_revision":revision,"verdict":"good","note":note,
+        "framing":{m.to_string():"whole"}}),
+    )
+}
+
+/// A good word says of each picture how its main thing stands in it, and is about its own post.
+#[tokio::test]
+async fn a_post_is_not_passed_without_a_look_at_each_picture() {
+    let (w, _) = social_world().await;
+    let a = agent(&w);
+    let mut slots = Vec::new();
+    for (key, days) in [("first", 0), ("second", 1)] {
+        let m = material(&w, true).await;
+        let p = finished(&w, key, &[&m], vec![version(&w, &m, json!({}))]).await;
+        let at = WHEN + time::Duration::days(days);
+        let slot = social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, at, key)))
+            .await
+            .unwrap()
+            .publication
+            .slot;
+        slots.push((slot, m.id));
+    }
+    let at = Ctx {
+        now: FIXED_NOW + time::Duration::hours(1),
+        ..a.clone()
+    };
+    let (slot, m) = &slots[0];
+    let e = social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "good"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "look_incomplete");
+    assert_eq!(e.details["missing"], json!([m]));
+    let mut cut = passed(slot.id, slot.revision, *m, "Evin altı kesik");
+    cut.framing.insert(*m, social::final_check::Framing::Cut);
+    let e = social::post_check(&w.d, &at, cut).await.unwrap_err();
+    assert_eq!(e.details["reason"], "subject_cut");
+    social::post_check(&w.d, &at, passed(slot.id, slot.revision, *m, "Net"))
+        .await
+        .unwrap();
+
+    let (slot, m) = &slots[1];
+    let e = social::post_check(&w.d, &at, passed(slot.id, slot.revision, *m, "Net"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "note_repeats");
+    let own = "Figür masada, tabanı görünüyor";
+    social::post_check(&w.d, &at, passed(slot.id, slot.revision, *m, own))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn a_scheduled_post_is_looked_at_once_more_on_a_later_visit() {
     let (w, _) = social_world().await;
@@ -1833,7 +1892,7 @@ async fn a_scheduled_post_is_looked_at_once_more_on_a_later_visit() {
         now: later,
         ..a.clone()
     };
-    let out = social::post_check(&w.d, &at, verdict(slot.id, slot.revision, "good"))
+    let out = social::post_check(&w.d, &at, passed(slot.id, slot.revision, m.id, "baktım"))
         .await
         .unwrap();
     assert!(!out.held && out.project_id.is_none());
@@ -1960,6 +2019,7 @@ async fn what_a_picture_shows_goes_out_with_the_post() {
     let good = |id: MaterialId| {
         input::<social::final_check::PostCheckInput>(json!({"slot_id":slot.id,
             "expected_revision":slot.revision,"verdict":"good","note":"baktım",
+            "framing":{m.id.to_string():"whole"},
             "alt_texts":{id.to_string():"Boyanmış bir figür, ahşap masada"}}))
     };
     let e = social::post_check(&w.d, &at, good(other.id))
@@ -2408,7 +2468,7 @@ async fn the_day_of_a_post_is_looked_at_once_and_a_bad_day_moves_its_posts() {
         .await
         .unwrap_err();
     assert_eq!(e.details["reason"], "not_today");
-    social::post_check(&w.d, &look, verdict(slot.id, slot.revision, "good"))
+    social::post_check(&w.d, &look, passed(slot.id, slot.revision, m.id, "baktım"))
         .await
         .unwrap();
     assert!(checks(&w, &a, look.now).await.is_empty());
