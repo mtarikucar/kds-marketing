@@ -55,8 +55,14 @@ export interface DirectorPageOut {
   versions: { n: number; at: string; by: string; title: string; reason: string }[];
   waiting: Proposal[];
   decided: Decision[];
-  wishes: { id: number; at: string; title: string; status: 'open' | 'proposed' | 'closed' | 'live' }[];
+  /** The conversation, oldest first; `mine` is the director's own. */
+  talk: { id: number; at: string; by: string; mine: boolean; text: string }[];
+  /** Something said to the director is not answered yet. */
+  owes: boolean;
   noticed: number;
+  /** The director is at its post right now. */
+  open: boolean;
+  busy: '' | 'answering' | 'looking';
   visited: string | null;
 }
 export interface RunOut {
@@ -71,7 +77,7 @@ export const getOwnScreen = (module: string, name: string, preview?: number) =>
   request<{ title: string; html: string }>('GET', '/api/director/screen', { query: { module, name, preview } });
 export const runOwn = (module: string, name: string, input: unknown, preview?: number) =>
   request<RunOut>('POST', '/api/director/run', { body: { module, name, input, ...(preview ? { preview } : {}) } });
-export const askDirector = (text: string) => request<object>('POST', '/api/director/wish', { body: { text } });
+export const tellDirector = (text: string) => request<object>('POST', '/api/director/talk', { body: { text } });
 export const answerProposal = (id: number, yes: boolean, why: string) =>
   request<{ status: Decision['status'] }>('POST', `/api/director/requests/${seg(String(id))}`, { body: { yes, why } });
 export const takeBack = (n: number) => request<object>('POST', `/api/director/versions/${seg(String(n))}/undo`, { body: {} });

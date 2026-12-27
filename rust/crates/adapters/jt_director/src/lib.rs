@@ -10,6 +10,7 @@
 //! the directory, and nothing in Jeeta's own database knows of it but the modules of a
 //! workspace's own that stand in its registry.
 
+pub mod attend;
 pub mod engine;
 pub mod manifest;
 pub mod room;
@@ -47,6 +48,8 @@ const WRITES: usize = 20;
 /// Records given to one module in one tick.
 const RECORDS: u32 = 10;
 const LEDGER_PAGES: usize = 6;
+/// How much of the conversation the page and the director read back.
+const TALK: usize = 40;
 const LOOK_EVERY: Duration = Duration::hours(1);
 const GROWTH_EVERY: Duration = Duration::days(7);
 
@@ -106,6 +109,13 @@ struct Inner {
 
 fn refuse(message: impl Into<String>) -> AppError {
     AppError::validation(message, json!({ "director": true }))
+}
+fn said(words: &str) -> Result<String, AppError> {
+    let words = words.trim();
+    if words.is_empty() || words.chars().count() > 4_000 {
+        return Err(refuse("Yazı 1 ile 4000 harf arasında olmalı"));
+    }
+    Ok(words.to_owned())
 }
 fn text(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).unwrap_or_default()
@@ -209,7 +219,7 @@ impl Director {
             let v = r.version(None)?;
             Ok(json!({
                 "guide": GUIDE, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n,
-                "findings": r.findings("status='open'")?, "learned": r.learned()?,
+                "findings": r.findings("status='open'")?, "learned": r.learned()?, "talk": r.talk(TALK)?,
                 "waiting": r.requests("status='waiting'")?.iter().map(brief).collect::<Vec<_>>(),
                 "decided": r.requests("status in ('live','accepted','refused')")?.iter().take(15).map(brief).collect::<Vec<_>>(),
             }))
@@ -285,6 +295,50 @@ impl Director {
             )?;
             r.mark(&idea.findings, "proposed")?;
             Ok(json!({"id": id, "status": "waiting"}))
+        })
+        .await
+    }
+
+    /// The director's own words: an answer up to the message `answers`, or something the owner
+    /// should know.
+    pub async fn say(
+        &self,
+        ctx: &Ctx,
+        words: String,
+        answers: Option<i64>,
+    ) -> Result<(), AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        let words = said(&words)?;
+        self.room(ctx, move |r| r.say("", true, &words, answers))
+            .await
+            .map(|_| ())
+    }
+
+    /// Reads one of the workspace's own modules: a function that writes nothing, here or in Jeeta.
+    pub async fn ask_module(
+        &self,
+        ctx: &Ctx,
+        module: String,
+        name: String,
+        input: Value,
+    ) -> Result<Value, AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        let (person, readers) = (self.person(ctx).await?, self.readers(ctx));
+        self.room(ctx, move |r| {
+            let v = r.version(None)?;
+            let info = v.info(&module)?;
+            if info.function(&name).is_some_and(|f| f.write) {
+                return Err(format!(
+                    "{module}.{name} kayıt değiştirir; buradan yalnız okunur"
+                ));
+            }
+            let ran = r.run(&module, &name, &input, &person, &readers(info))?;
+            if !ran.writes.is_empty() {
+                return Err(format!(
+                    "{module}.{name} Jeeta'da değişiklik ister; buradan yalnız okunur"
+                ));
+            }
+            Ok(ran.result)
         })
         .await
     }
@@ -437,14 +491,14 @@ impl Director {
         Ok((ran.result, done))
     }
 
-    /// Something a person wants the director to look into.
-    pub async fn wish(&self, ctx: &Ctx, words: String) -> Result<(), AppError> {
-        ctx.require(Permission::WorkspaceRead)?;
-        if words.trim().is_empty() || words.chars().count() > 2_000 {
-            return Err(refuse("İstek 1 ile 2000 harf arasında olmalı"));
-        }
+    /// Something a person says to the director; it answers in the same place.
+    pub async fn write(&self, ctx: &Ctx, words: String) -> Result<(), AppError> {
+        owner(ctx)?;
+        let words = said(&words)?;
         let person = self.person(ctx).await?;
-        self.room(ctx, move |r| r.wish(&person.name, &words)).await
+        self.room(ctx, move |r| r.say(&person.name, false, &words, None))
+            .await
+            .map(|_| ())
     }
 
     // ---- the owner's side ----
@@ -452,7 +506,7 @@ impl Director {
     /// The director's page: what waits, what was done, what was learned.
     pub async fn page(&self, ctx: &Ctx) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
-        let (person, may_decide) = (self.person(ctx).await?, owner(ctx).is_ok());
+        let (person, may_decide, now) = (self.person(ctx).await?, owner(ctx).is_ok(), ctx.now);
         let me = self.clone();
         self.room(ctx, move |r| {
             let v = r.version(None)?;
@@ -474,7 +528,8 @@ impl Director {
                     out
                 }).collect::<Vec<_>>(),
                 "decided": r.requests("status in ('live','accepted','refused','stale','failed') and decided_at is not null")?.iter().map(brief).collect::<Vec<_>>(),
-                "wishes": r.findings("kind='istek'")?, "noticed": r.findings("status='open' and kind<>'istek'")?.len(),
+                "talk": r.talk(TALK)?, "owes": !r.unanswered()?.is_empty(), "noticed": r.findings("status='open'")?.len(),
+                "open": attend::open(&r.get(attend::HERE)?, now), "busy": r.get(attend::BUSY)?.unwrap_or_default(),
                 "visited": r.get("visited")?, "reach": v.manifest.iter().flat_map(|m| &m.uses).filter(|t| me.0.jeeta.reach(t).is_some()).count(),
             }))
         }).await

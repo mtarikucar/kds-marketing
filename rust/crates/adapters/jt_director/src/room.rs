@@ -20,6 +20,8 @@ create table if not exists requests(id integer primary key, at text not null, by
 create table if not exists findings(id integer primary key, key text unique not null, kind text not null, title text not null, detail text not null, count integer not null, seen integer not null, at text not null, status text not null);
 create table if not exists learned(topic text primary key, text text not null, at text not null);
 create table if not exists calls(id integer primary key, at text not null, person text not null, module text not null, fn text not null, input text not null, error text);
+create table if not exists talk(id integer primary key, at text not null, by text not null, mine integer not null, text text not null, answers integer);
+create table if not exists told(key text primary key, at text not null);
 create table if not exists kv(key text primary key, value text not null);";
 const DATA: &str = "data.sqlite";
 /// How many changes keep a copy of the records from before them.
@@ -130,6 +132,16 @@ pub struct Finding {
     pub count: i64,
     pub at: String,
     pub status: String,
+}
+
+/// Something said between the business and its director.
+#[derive(Clone, Debug, Serialize)]
+pub struct Said {
+    pub id: i64,
+    pub at: String,
+    pub by: String,
+    pub mine: bool,
+    pub text: String,
 }
 
 /// What a trial left behind when it went well.
@@ -534,9 +546,57 @@ impl Room {
             parse(&operate(r, modules, false, "watch", &args, reader)?.to_string())
         })
     }
-    pub fn wish(&self, by: &str, text: &str) -> Res<()> {
-        let n = self.version_of_words()?;
-        self.find(&format!("istek:{n}"), "istek", text, by, 1, n)
+
+    // ---- the conversation, and what happened meanwhile ----
+
+    /// Keeps something said: by the owner, or (`mine`) by the director, up to which message it
+    /// answers.
+    pub fn say(&self, by: &str, mine: bool, text: &str, answers: Option<i64>) -> Res<i64> {
+        sql(self.state.execute(
+            "insert into talk(at,by,mine,text,answers) values(?,?,?,?,?)",
+            params![self.now, by, mine, text, answers],
+        ))?;
+        Ok(self.state.last_insert_rowid())
+    }
+    /// The last `n` things said, the oldest first.
+    pub fn talk(&self, n: usize) -> Res<Vec<Said>> {
+        self.said(&format!(
+            "id in (select id from talk order by id desc limit {n})"
+        ))
+    }
+    /// What the director has not answered yet.
+    pub fn unanswered(&self) -> Res<Vec<Said>> {
+        self.said("mine=0 and id>(select ifnull(max(answers),0) from talk)")
+    }
+    fn said(&self, filter: &str) -> Res<Vec<Said>> {
+        self.rows(
+            &format!("select id,at,by,mine,text from talk where {filter} order by id"),
+            |r| {
+                Ok(Said {
+                    id: r.get(0)?,
+                    at: r.get(1)?,
+                    by: r.get(2)?,
+                    mine: r.get(3)?,
+                    text: r.get(4)?,
+                })
+            },
+        )
+    }
+
+    /// Of `keys`, those the director was not told of. Told once, a thing stays told.
+    pub fn untold(&self, keys: &[String]) -> Res<Vec<bool>> {
+        let mut told = sql(self.state.prepare("select 1 from told where key=?"))?;
+        keys.iter()
+            .map(|k| sql(told.exists([k])).map(|t| !t))
+            .collect()
+    }
+    pub fn tell(&self, keys: &[String]) -> Res<()> {
+        for key in keys {
+            sql(self
+                .state
+                .execute("insert or replace into told values(?,?)", [key, &self.now]))?;
+        }
+        Ok(())
     }
 
     // ---- changing ----

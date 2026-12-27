@@ -411,3 +411,22 @@ fn the_box_stays_closed_and_ends() {
         assert!(begun.elapsed() < Duration::from_secs(12), "{body}");
     }
 }
+
+#[test]
+fn what_is_said_waits_until_it_is_answered_and_a_thing_is_told_once() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let first = room.say("Sahip", false, "Bugün ne var?", None).unwrap();
+    let second = room.say("Sahip", false, "Yarın?", None).unwrap();
+    // Something it says unasked answers nothing.
+    room.say("", true, "Bir sipariş açıldı", None).unwrap();
+    assert_eq!(room.unanswered().unwrap().len(), 2);
+    room.say("", true, "Üç teslim", Some(first)).unwrap();
+    let left = room.unanswered().unwrap();
+    assert_eq!((left.len(), left[0].id), (1, second));
+    assert_eq!(room.talk(2).unwrap().last().unwrap().text, "Üç teslim");
+
+    let keys = ["a".to_owned(), "b".to_owned()];
+    room.tell(&keys[..1]).unwrap();
+    assert_eq!(room.untold(&keys).unwrap(), [false, true]);
+}

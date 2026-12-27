@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, CheckCircle2, XCircle, Eye, Lightbulb, PencilLine, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, XCircle, Eye, Lightbulb, Loader2, PencilLine, Send, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { answerProposal, askDirector, takeBack, type Decision, type DirectorPageOut, type OwnModule, type Proposal } from '@/api/director';
+import { answerProposal, takeBack, tellDirector, type Decision, type DirectorPageOut, type OwnModule, type Proposal } from '@/api/director';
 import { Badge, Button, Callout, Card, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, PageHeader, Textarea, cn, lineTab, toast } from '@/components/ui';
 import { QueryState } from '@/components/QueryState';
 import { MODULE_ICONS } from '@/layout/place';
@@ -124,21 +124,36 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
   );
 }
 
-function Ask({ wishes }: { wishes: DirectorPageOut['wishes'] }) {
+/** The conversation with the director: written at any moment, answered here. */
+function Talk({ page }: { page: DirectorPageOut }) {
+  const { i18n } = useTranslation();
   const copy = useDirectorWords();
   const [text, setText] = useState('');
-  const ask = useAnswer(askDirector, () => { setText(''); toast.success(copy.asked); });
-  const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) ask.mutate(text.trim()); };
+  const list = useRef<HTMLDivElement>(null);
+  const tell = useAnswer(tellDirector, () => setText(''));
+  const newest = page.talk.at(-1)?.id;
+  const waits = page.owes || (page.open && page.busy === 'answering');
+  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest, waits]);
+  const send = () => { if (text.trim() && !tell.isPending) tell.mutate(text.trim()); };
   return (
-    <section className="flex flex-col gap-3">
-      <Heading>{copy.ask}</Heading>
-      <form onSubmit={submit} className="flex flex-col items-start gap-2">
-        <Textarea aria-label={copy.ask} placeholder={copy.askHint} rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" size="sm" loading={ask.isPending} disabled={!text.trim()}>{copy.send}</Button>
-      </form>
-      {wishes.length > 0 && <ul className="divide-y divide-border">{wishes.map((w) => (
-        <li key={w.id} className="flex items-start justify-between gap-3 py-2.5 text-sm"><span className="min-w-0 break-words">{w.title}</span><Badge size="sm" className="shrink-0" tone={w.status === 'live' ? 'success' : w.status === 'proposed' ? 'warning' : 'neutral'}>{copy.wish[w.status]}</Badge></li>
-      ))}</ul>}
+    <section className="flex flex-col gap-3 max-lg:order-2">
+      <Heading>{copy.talk}</Heading>
+      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+        {(page.talk.length > 0 || waits) && <div ref={list} role="log" aria-label={copy.talk} tabIndex={0} className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          {page.talk.map((m) => (
+            <div key={m.id} className={cn('flex max-w-[88%] flex-col gap-1', m.mine ? 'self-start' : 'items-end self-end')}>
+              <p className={cn('whitespace-pre-line rounded-lg px-3 py-2 text-sm leading-6', m.mine ? 'bg-surface-muted' : 'bg-primary/10')}>{m.text}</p>
+              <span className="px-1 text-xs text-muted-foreground">{!m.mine && m.by ? `${m.by} · ` : ''}{formatRelative(m.at, i18n.language)}</span>
+            </div>
+          ))}
+          {waits && <p className="flex items-center gap-2 text-xs text-muted-foreground">{page.open ? <><Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />{copy.answering}</> : copy.waits}</p>}
+        </div>}
+        {page.may_decide && <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2 border-t border-border p-2 first:border-t-0">
+          <Textarea aria-label={copy.write} placeholder={copy.write} rows={2} maxLength={4000} className="min-h-0 flex-1 resize-none" value={text} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+          <Button type="submit" aria-label={copy.send} loading={tell.isPending} disabled={!text.trim()}><Send className="h-4 w-4" aria-hidden="true" /></Button>
+        </form>}
+      </div>
     </section>
   );
 }
@@ -164,7 +179,7 @@ function Done({ page }: { page: DirectorPageOut }) {
   const others = page.decided.filter((d) => d.status !== 'live');
   if (!page.modules.length && !others.length && !last) return null;
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-3 max-lg:order-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Heading>{copy.done}</Heading>
         {page.may_decide && last && <Button variant="ghost" size="sm" onClick={() => setAsking(true)}><Undo2 className="h-4 w-4" aria-hidden="true" />{copy.undo}</Button>}
@@ -199,26 +214,25 @@ function Decided({ decision, when }: { decision: Decision; when: string }) {
 
 /** What the business's operations director waits for, did and learned; the owner answers here. */
 export function DirectorPage() {
-  const { i18n } = useTranslation();
   const copy = useDirectorWords();
   const query = useDirector();
   const page = query.data;
   return (
     <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
-      <PageHeader title={copy.title} summary={page && <>{page.visited ? fill(copy.looked, { when: formatRelative(page.visited, i18n.language) }) : copy.neverLooked}{page.noticed > 0 && ` · ${fill(copy.noticed, { n: page.noticed })}`}</>} />
+      <PageHeader title={copy.title} summary={page && <span className="inline-flex items-center gap-2"><span className={cn('h-2 w-2 shrink-0 rounded-full', page.open ? 'bg-success' : 'bg-muted-foreground')} aria-hidden="true" />{page.open ? (page.busy ? copy[page.busy] : copy.open) : copy.closed}{page.noticed > 0 && ` · ${fill(copy.noticed, { n: page.noticed })}`}</span>} />
       <QueryState query={query}>
-        {page && <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="flex min-w-0 flex-col gap-8">
-            <section className="flex flex-col gap-3">
+        {page && <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex min-w-0 flex-col gap-8 max-lg:contents">
+            <section className="flex flex-col gap-3 max-lg:order-1">
               <Heading>{copy.waiting}</Heading>
               {page.waiting.length ? page.waiting.map((p) => <ProposalCard key={p.id} proposal={p} mayDecide={page.may_decide} place={p.report?.place} />)
                 : <p className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">{copy.nothing}</p>}
             </section>
             <Done page={page} />
           </div>
-          <aside className="flex min-w-0 flex-col gap-8">
-            <Ask wishes={page.wishes} />
-            <section className="flex flex-col gap-3">
+          <aside className="flex min-w-0 flex-col gap-8 max-lg:contents">
+            <Talk page={page} />
+            <section className="flex flex-col gap-3 max-lg:order-4">
               <Heading>{copy.learned}</Heading>
               {page.learned.length ? <dl className="space-y-4">{page.learned.map((l) => <div key={l.topic}><dt className="text-sm font-medium">{l.topic}</dt><dd className="mt-0.5 whitespace-pre-line text-sm leading-6 text-muted-foreground">{l.text}</dd></div>)}</dl>
                 : <p className="text-sm text-muted-foreground">{copy.learnedNone}</p>}

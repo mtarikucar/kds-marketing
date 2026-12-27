@@ -15,7 +15,10 @@ version can be taken back.
   undone are closed to it.
 - Its records are SQLite files beside the server, not Postgres tables: the code may make any table it
   wants without touching anyone else's. They need their own backup.
-- The director is an outside agent like any other (ADR 0002); Jeeta only counts what it could look at.
+- The director is an outside agent like any other (ADR 0002). It does not work by the clock:
+  `rust/scripts/director.py` holds one call to Jeeta open (`jeeta_director_wait`), which answers the
+  moment the owner writes or decides something or something happens in the business. It may read every
+  record of the workspace, its own modules' included, and the owner may write to it at any moment.
 - Screens run in a sandboxed frame of their own. A frame could still navigate itself elsewhere, so the
   owner's yes is what stands between the code and the people using it.
 

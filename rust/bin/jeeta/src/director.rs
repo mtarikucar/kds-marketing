@@ -13,6 +13,7 @@ use axum::{Json, Router, middleware};
 use jt_app::catalog::{GateMode, Risk, StatusExemption, UseCase};
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
+use jt_director::attend::Wait;
 use jt_director::{Director, Idea, Jeeta, Proposal, Reach};
 use jt_mcp::McpState;
 use jt_mcp::registry::{ToolRun, ToolSpec};
@@ -59,7 +60,7 @@ pub fn add(dir: &Path, mcp: McpState, panel: AppState, local: bool) -> (McpState
         .route("/api/director/modules", get(modules))
         .route("/api/director/screen", get(screen))
         .route("/api/director/run", post(run))
-        .route("/api/director/wish", post(wish))
+        .route("/api/director/talk", post(talk))
         .route("/api/director/requests/{id}", post(decide))
         .route("/api/director/versions/{n}/undo", post(undo))
         .layer(Extension(director))
@@ -135,15 +136,15 @@ async fn run(
     Ok(Json(d.run(&ctx, q.preview, q.module, q.name, input).await?))
 }
 #[derive(Deserialize)]
-struct WishAsk {
+struct TalkAsk {
     text: String,
 }
-async fn wish(
+async fn talk(
     Extension(d): Me,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiJson(q): ApiJson<WishAsk>,
+    ApiJson(q): ApiJson<TalkAsk>,
 ) -> Out {
-    d.wish(&ctx, q.text).await?;
+    d.write(&ctx, q.text).await?;
     Ok(Json(json!({})))
 }
 #[derive(Deserialize)]
@@ -214,7 +215,7 @@ const READ: &[Permission] = &[Permission::WorkspaceRead];
 static TOOLS: &[Tool] = &[
     Tool {
         use_case: row("director.start", "jeeta_director_start", Risk::Read),
-        description: "Begin a round as this workspace's operations director (operasyon direktörü), or whenever the person wants \
+        description: "Begin as this workspace's operations director (operasyon direktörü), or whenever the person wants \
                       Jeeta itself to change: a new screen, a module of their own, a step done by itself. Answers how it is done \
                       (guide), what was learned about the business before, what was noticed or asked for, what waits for the \
                       owner and what they decided. [risk: READ]",
@@ -306,6 +307,74 @@ static TOOLS: &[Tool] = &[
                     .close_finding(ctx, args["id"].as_i64().unwrap_or_default())
                     .await?;
                 Ok(json!({}))
+            })
+        },
+    },
+    Tool {
+        use_case: row("director.wait", "jeeta_director_wait", Risk::Read),
+        description: "Stay at the director's post: held open until the owner writes or decides (owner), or something happens in \
+                      the business (work); empty when nothing did. For the program that starts the director, not for a \
+                      conversation. [risk: READ]",
+        input: || {
+            (
+                json!({
+                    "owner": {"type": "boolean", "description": "Take the owner's messages and decisions"},
+                    "work": {"type": "boolean", "description": "Take what happened in the business"},
+                    "busy": {"type": "string", "enum": ["", "answering", "looking"], "description": "What the director is doing meanwhile"},
+                    "seconds": {"type": "integer", "minimum": 1, "maximum": 100},
+                }),
+                json!([]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| Box::pin(async move { me()?.wait(ctx, typed::<Wait>(args)?).await }),
+    },
+    Tool {
+        use_case: row("director.say", "jeeta_director_say", Risk::Write),
+        description: "Write to the owner on the director's page: the answer to their messages up to `answers`, or something they \
+                      should know now. [risk: WRITE]",
+        input: || {
+            (
+                json!({"text": {"type": "string"}, "answers": {"type": "integer", "description": "The id of the last message it answers"}}),
+                json!(["text"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                me()?
+                    .say(ctx, field(&args, "text")?, args["answers"].as_i64())
+                    .await?;
+                Ok(json!({}))
+            })
+        },
+    },
+    Tool {
+        use_case: row(
+            "director.module_ask",
+            "jeeta_director_module_ask",
+            Risk::Read,
+        ),
+        description: "Read what one of the workspace's own modules knows: runs a function that writes nothing. \
+                      jeeta_director_modules lists them. [risk: READ]",
+        input: || {
+            (
+                json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}}),
+                json!(["module", "function"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                let input = args.get("input").cloned().unwrap_or_else(|| json!({}));
+                me()?
+                    .ask_module(
+                        ctx,
+                        field(&args, "module")?,
+                        field(&args, "function")?,
+                        input,
+                    )
+                    .await
             })
         },
     },

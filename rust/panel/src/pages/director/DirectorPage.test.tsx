@@ -16,7 +16,7 @@ const page: DirectorPageOut = {
     report: { ok: true, place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: [], warnings: [], screens: [['liste', 'Kaporalar']] },
     touches: [{ tool: 'jeeta_calls_list', module: 'calls', write: false }],
   }],
-  decided: [], wishes: [], noticed: 0, visited: null,
+  decided: [], talk: [], owes: false, noticed: 0, visited: null, open: true, busy: '',
 };
 const answers = { 'GET /api/auth/me': me, 'GET /api/director/modules': own, 'GET /api/director': page };
 
@@ -52,6 +52,20 @@ describe('the operations director', () => {
     await user.type(within(card).getByRole('textbox'), 'Kapora almıyoruz');
     await user.click(within(card).getByRole('button', { name: 'Hayır de' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: false, why: 'Kapora almıyoruz' }));
+  });
+
+  it('is written to at any moment, and says it is answering', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      ...answers, 'POST /api/director/talk': {},
+      'GET /api/director': { ...page, owes: true, talk: [{ id: 1, at: '2026-12-27T10:00:00Z', by: '', mine: true, text: 'İki müşteri iade bekliyor' }, { id: 2, at: '2026-12-27T10:01:00Z', by: 'Sahip', mine: false, text: 'Hangileri?' }] },
+    });
+    renderAt('/director');
+    const talk = await screen.findByRole('log');
+    expect(within(talk).getByText('İki müşteri iade bekliyor')).toBeInTheDocument();
+    expect(within(talk).getByText('Cevap yazıyor')).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Sor ya da iste' }), 'Bugün ne var?{Enter}');
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ text: 'Bugün ne var?' }));
   });
 
   it('leaves the answer to the owner', async () => {
