@@ -1,5 +1,5 @@
-//! The workspace's API keys: `api_keys.create`, `api_keys.list` and `api_keys.revoke`, plus
-//! authenticating a bearer key into an [`AgentPrincipal`] and the [`Ctx`] of an agent acting
+//! The workspace's API keys: `api_keys.create`, `api_keys.list`, `api_keys.set_scopes` and
+//! `api_keys.revoke`, plus authenticating a bearer key into an [`AgentPrincipal`] and the [`Ctx`] of an agent acting
 //! through it.
 //!
 //! A key is [`KEY_PREFIX`] followed by [`KEY_TOKEN_BYTES`] random bytes (base64url, no padding).
@@ -7,7 +7,8 @@
 //! [`DISPLAY_PREFIX_CHARS`] characters kept as a display prefix. Neither the plaintext nor the
 //! hash ever enters the ledger or any other answer.
 //!
-//! A key's scopes are fixed when it is issued and must be among the issuer's own permissions.
+//! A key's scopes are chosen when it is issued, among the issuer's own permissions, and may be
+//! changed later without a new key ([`set_scopes`]), so an agent already at work keeps its key.
 //! Each authentication then narrows them to what the issuer still holds: a key acts with
 //! `scopes ∩ issuer's current permissions`, and only while the issuer is an active member of the
 //! key's workspace, so demoting or removing the issuer takes effect at the key's next call.
@@ -99,7 +100,7 @@ pub struct KeySummary {
     pub id: ApiKeyId,
     pub name: String,
     pub prefix: String,
-    /// The scopes it was issued with; it acts with those its issuer still holds.
+    /// What it may do ([`granted_scopes`]); it acts with those its issuer still holds.
     pub scopes: BTreeSet<Permission>,
     pub status: ApiKeyStatus,
     pub issued_by: UserId,
@@ -137,11 +138,12 @@ pub struct OAuthKeyInfo {
 
 impl From<ApiKeyRow> for KeySummary {
     fn from(row: ApiKeyRow) -> Self {
+        let scopes = granted_scopes(&row);
         KeySummary {
             id: row.id,
             name: row.name,
             prefix: row.prefix,
-            scopes: row.scopes,
+            scopes,
             status: row.status,
             issued_by: row.issued_by,
             created_at: row.created_at,
@@ -213,6 +215,7 @@ pub async fn create(deps: &Deps, ctx: &Ctx, input: CreateKey) -> Result<KeyOut, 
             issued_by,
             status: ApiKeyStatus::Active,
             created_at: ctx.now,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         })
@@ -281,6 +284,75 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<KeySummary>, AppError> {
             }
         })
         .collect())
+}
+
+/// Replaces what the key `key_id` may do with `scopes`, from its next call on; the key itself
+/// stays, so its agent goes on with the one it has. Needs `api_keys.manage`.
+///
+/// Scopes are read as in [`create`], but none at all is `VALIDATION` with
+/// `details.field = "scopes"`: a key that may do nothing is revoked instead. What is added must be
+/// the caller's own (`FORBIDDEN` as in [`create`]); what the key already had may stay or go. A key
+/// that is not this workspace's is `NOT_FOUND`; a revoked one, and one backing an OAuth grant
+/// (`details.reason = "oauth_connection"`: its permissions are those its person approved, so it is
+/// connected again instead), is `CONFLICT`. Writes `api_keys.set_scopes` (payload `name`, `prefix`,
+/// `scopes`, `added`, `removed`); the same scopes again change and write nothing.
+pub async fn set_scopes(
+    deps: &Deps,
+    ctx: &Ctx,
+    key_id: ApiKeyId,
+    scopes: &[String],
+) -> Result<KeySummary, AppError> {
+    ctx.require(Permission::ApiKeysManage)?;
+    let wanted = parse_permissions(scopes)?;
+    if wanted.is_empty() {
+        return Err(invalid("scopes", "choose at least one permission"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut key = repos
+        .api_keys()
+        .find(key_id)
+        .await?
+        .ok_or_else(|| AppError::not_found(NO_SUCH_KEY))?;
+    if key.status == ApiKeyStatus::Revoked {
+        return Err(AppError::conflict("the API key is revoked"));
+    }
+    if repos.mcp_oauth().grant_by_key(key_id).await?.is_some() {
+        return Err(AppError::conflict_with(
+            "a connection's permissions are those its person approved: connect it again",
+            json!({ "reason": "oauth_connection" }),
+        ));
+    }
+    let had = granted_scopes(&key);
+    let added: BTreeSet<Permission> = wanted.difference(&had).copied().collect();
+    let removed: BTreeSet<Permission> = had.difference(&wanted).copied().collect();
+    within_own_permissions(ctx, added.clone())?;
+    if added.is_empty() && removed.is_empty() {
+        return Ok(key.into());
+    }
+    repos
+        .api_keys()
+        .set_scopes(key_id, &wanted, ctx.now)
+        .await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "api_keys.set_scopes",
+            "api_key",
+            key_id,
+            json!({
+                "name": key.name,
+                "prefix": key.prefix,
+                "scopes": permission_keys(&wanted),
+                "added": permission_keys(&added),
+                "removed": permission_keys(&removed),
+            }),
+        )?)
+        .await?;
+    repos.commit().await?;
+    key.scopes = wanted;
+    key.scopes_at = Some(ctx.now);
+    Ok(key.into())
 }
 
 /// Revokes the key `key_id` at the context's time; it authenticates no more. Needs
@@ -411,15 +483,15 @@ pub(crate) async fn principal_of_key(
     })
 }
 
-/// What key `key` may do for an issuer whose role holds `held`: its scopes within the role. A key
-/// that held every permission there was when it was made (the bridges' and the team's own aside,
-/// which a connection is never given: `mcp_oauth::NOT_GRANTABLE`) was made to hold everything,
-/// so a permission added to Jeeta after it reaches it too, as the role holds it. Without this a
-/// key or a connection made before a permission existed never gets it (owner 2026-12-18: the
-/// agents connected before `flow.work` could not use the map's records).
-pub fn effective_scopes(key: &ApiKeyRow, held: &BTreeSet<Permission>) -> BTreeSet<Permission> {
+/// What key `key` was given: its scopes, and, for a key that held every permission there was when
+/// they were chosen (the bridges' and the team's own aside, which a connection is never given:
+/// `mcp_oauth::NOT_GRANTABLE`), the permissions added to Jeeta after that too: it was made to hold
+/// everything. Without this a key or a connection made before a permission existed never gets it
+/// (owner 2026-12-18: the agents connected before `flow.work` could not use the map's records).
+pub fn granted_scopes(key: &ApiKeyRow) -> BTreeSet<Permission> {
     let withheld = super::mcp_oauth::NOT_GRANTABLE;
-    let existed = |p: &Permission| p.since() <= key.created_at;
+    let chosen_at = key.scopes_at.unwrap_or(key.created_at);
+    let existed = |p: &Permission| p.since() <= chosen_at;
     let everything: Vec<&Permission> = Permission::all()
         .iter()
         .filter(|p| existed(p) && !withheld.contains(p))
@@ -429,12 +501,19 @@ pub fn effective_scopes(key: &ApiKeyRow, held: &BTreeSet<Permission>) -> BTreeSe
     let reading = [Permission::WorkspaceRead, Permission::LedgerRead];
     let held_everything = everything.iter().any(|p| !reading.contains(p))
         && everything.iter().all(|p| key.scopes.contains(p));
-    held.iter()
+    Permission::all()
+        .iter()
         .copied()
         .filter(|p| {
             key.scopes.contains(p) || (held_everything && !existed(p) && !withheld.contains(p))
         })
         .collect()
+}
+
+/// What key `key` may do for an issuer whose role holds `held`: what it was given
+/// ([`granted_scopes`]) within the role.
+pub fn effective_scopes(key: &ApiKeyRow, held: &BTreeSet<Permission>) -> BTreeSet<Permission> {
+    granted_scopes(key).intersection(held).copied().collect()
 }
 
 /// The context of a call an agent makes at `now` through connection `connection_id` with the
@@ -496,6 +575,7 @@ mod tests {
             issued_by: UserId::new_v7(),
             status: ApiKeyStatus::Active,
             created_at: at,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         }
@@ -527,6 +607,23 @@ mod tests {
         let panel = key_made(made, &existing_at(made, true));
         let got = effective_scopes(&panel, &owner);
         assert!(got.contains(&Permission::TeamManage) && got.contains(&Permission::FlowWork));
+    }
+
+    #[test]
+    fn what_was_taken_from_a_key_later_does_not_come_back() {
+        let made = time::macros::datetime!(2026-12-04 13:00 UTC);
+        let owner: BTreeSet<Permission> = Permission::all().iter().copied().collect();
+        let mut key = key_made(made, &existing_at(made, true));
+        assert!(granted_scopes(&key).contains(&Permission::FlowWork));
+        // Everything but a permission added after the key was made.
+        key.scopes = owner
+            .iter()
+            .copied()
+            .filter(|p| *p != Permission::FlowWork)
+            .collect();
+        key.scopes_at = Some(time::macros::datetime!(2026-12-27 13:00 UTC));
+        assert!(!granted_scopes(&key).contains(&Permission::FlowWork));
+        assert!(!effective_scopes(&key, &owner).contains(&Permission::FlowWork));
     }
 
     #[test]

@@ -335,6 +335,7 @@ async fn binding_accepts_active_issuer_and_rejects_revoked_agent_without_grantin
             issued_by: user,
             status: ApiKeyStatus::Active,
             created_at: FIXED_NOW,
+            scopes_at: None,
             last_used_at: None,
             revoked_at: None,
         })

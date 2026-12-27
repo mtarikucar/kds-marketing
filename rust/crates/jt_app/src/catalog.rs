@@ -573,6 +573,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("roles.delete", Exempt, "jeeta_roles_delete", ("DELETE", "/api/roles/{role_id}"), Destructive),
     twin("api_keys.create", Exempt, "jeeta_api_keys_create", ("POST", "/api/api-keys"), Write),
     twin("api_keys.list", Exempt, "jeeta_api_keys_list", ("GET", "/api/api-keys"), Read),
+    twin("api_keys.set_scopes", Exempt, "jeeta_api_keys_set_scopes", ("PATCH", "/api/api-keys/{key_id}"), Write),
     twin("api_keys.revoke", Exempt, "jeeta_api_keys_revoke", ("DELETE", "/api/api-keys/{key_id}"), Destructive),
     twin("agents.list", Exempt, "jeeta_agents_list", ("GET", "/api/agents"), Read),
     twin("agents.whoami", Exempt, "jeeta_agent_whoami", ("GET", "/api/whoami"), Read),

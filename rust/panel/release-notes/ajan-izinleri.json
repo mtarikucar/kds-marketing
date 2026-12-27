@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Ajanın yapabileceklerini sonradan değiştir",
+    "body": "Ajanlar sayfasında bir ajanı açıp ne yapacağını değiştirebilirsin; anahtarı aynı kalır. Raporlar seçeneği, aylık raporu ve günü gelen incelemeleri ajanın yazmasını sağlar."
+  },
+  "en": {
+    "title": "Change what an agent may do",
+    "body": "Open an agent on the Agents page to change what it does; its key stays the same. The Reports choice lets it write the monthly report and the reviews that come due."
+  }
+}

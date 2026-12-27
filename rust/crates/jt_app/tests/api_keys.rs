@@ -428,6 +428,84 @@ async fn managing_keys_needs_api_keys_manage() {
 }
 
 #[tokio::test]
+async fn a_keys_permissions_change_and_the_key_stays() {
+    let t = team().await;
+    let key = t
+        .create_key(&t.owner_ctx, "Content", &["workspace.read", "content.work"])
+        .await;
+    let later = T0 + Duration::hours(1);
+    let ctx = Ctx {
+        now: later,
+        ..t.owner_ctx.clone()
+    };
+    let wanted = ["workspace.read", "flow.work"].map(str::to_owned);
+
+    let out = api_keys::set_scopes(&t.w.deps, &ctx, key.id, &wanted)
+        .await
+        .unwrap();
+    let now_holds = BTreeSet::from([Permission::WorkspaceRead, Permission::FlowWork]);
+    assert_eq!(out.scopes, now_holds);
+    assert_eq!(t.w.key_row(key.id).scopes_at, Some(later));
+    // The same bearer acts with the new list.
+    let agent = api_keys::authenticate(&t.w.deps, &key.plaintext)
+        .await
+        .unwrap();
+    assert_eq!(agent.permissions, now_holds);
+    let entries = t.w.entries("api_keys.set_scopes");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].payload["added"], json!(["flow.work"]));
+    assert_eq!(entries[0].payload["removed"], json!(["content.work"]));
+
+    // The same list again writes nothing.
+    api_keys::set_scopes(&t.w.deps, &ctx, key.id, &wanted)
+        .await
+        .unwrap();
+    assert_eq!(t.w.entries("api_keys.set_scopes").len(), 1);
+}
+
+#[tokio::test]
+async fn changing_a_keys_permissions_is_refused_where_issuing_would_be() {
+    let t = team().await;
+    let key = t
+        .create_key(&t.owner_ctx, "Content", &["workspace.read", "content.work"])
+        .await;
+    let set = |ctx: Ctx, id: ApiKeyId, scopes: &'static [&'static str]| {
+        let deps = t.w.deps.clone();
+        async move {
+            let scopes: Vec<String> = scopes.iter().map(|s| (*s).to_owned()).collect();
+            api_keys::set_scopes(&deps, &ctx, id, &scopes).await
+        }
+    };
+    let rep = t.join("rep@acme.example", "rep").await;
+    let e = set(rep.ctx, key.id, &["workspace.read"]).await.unwrap_err();
+    assert_forbidden_permission(&e, "api_keys.manage");
+    // Nobody adds what they do not hold; what the key already had may stay.
+    let narrow = Ctx {
+        permissions: BTreeSet::from([Permission::ApiKeysManage]),
+        ..t.owner_ctx.clone()
+    };
+    let e = set(narrow.clone(), key.id, &["workspace.read", "flow.work"])
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.details["missing"], json!(["flow.work"]));
+    set(narrow, key.id, &["workspace.read"]).await.unwrap();
+
+    let owner = t.owner_ctx.clone();
+    let e = set(owner.clone(), key.id, &[]).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let e = set(owner.clone(), key.id, &["no.such"]).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let e = set(owner.clone(), ApiKeyId::new_v7(), &["workspace.read"])
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    api_keys::revoke(&t.w.deps, &owner, key.id).await.unwrap();
+    let e = set(owner, key.id, &["workspace.read"]).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+}
+
+#[tokio::test]
 async fn revoke_marks_the_key_and_refuses_a_second_time_or_an_unknown_key() {
     let t = team().await;
     let key = t.create_key(&t.owner_ctx, "CI bot", &[]).await;

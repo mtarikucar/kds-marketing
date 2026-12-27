@@ -1,4 +1,5 @@
-//! `jeeta_api_keys_create`, `jeeta_api_keys_list` and `jeeta_api_keys_revoke`.
+//! `jeeta_api_keys_create`, `jeeta_api_keys_list`, `jeeta_api_keys_set_scopes` and
+//! `jeeta_api_keys_revoke`.
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
@@ -33,6 +34,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: list,
         },
         ToolDef {
+            use_case: "api_keys.set_scopes",
+            description: "Change what an API key may do, by id: scopes is the whole new list \
+                          (read the present one with jeeta_api_keys_list), and what it adds must \
+                          be the caller's own. The key stays the same and acts with the new list \
+                          from its next call. A connection a person approved (oauth) is connected \
+                          again instead. Returns the key. [risk: WRITE]",
+            permissions: &[Permission::ApiKeysManage],
+            schema: schema_for::<ScopesArgs>,
+            run: set_scopes,
+        },
+        ToolDef {
             use_case: "api_keys.revoke",
             description: "Revoke an API key by id; it stops authenticating at once, including \
                           the key making this call. [risk: DESTRUCTIVE]",
@@ -63,6 +75,17 @@ struct KeyArgs {
     key_id: Uuid,
 }
 
+/// What a key may do from now on.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ScopesArgs {
+    /// The key id, from jeeta_api_keys_list.
+    key_id: Uuid,
+    /// Every permission key it may use; at least one.
+    #[schemars(schema_with = "super::permission_keys_schema")]
+    scopes: Vec<String>,
+}
+
 fn create<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let CreateArgs { name, scopes } = args(raw)?;
@@ -74,6 +97,13 @@ fn list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(raw)?;
         listed("keys", &api_keys::list(deps, ctx).await?)
+    })
+}
+
+fn set_scopes<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let ScopesArgs { key_id, scopes } = args(raw)?;
+        to_json(&api_keys::set_scopes(deps, ctx, ApiKeyId(key_id), &scopes).await?)
     })
 }
 

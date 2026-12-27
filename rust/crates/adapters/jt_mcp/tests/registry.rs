@@ -176,6 +176,7 @@ const TOOLS: &[&str] = &[
     "jeeta_roles_delete",
     "jeeta_api_keys_create",
     "jeeta_api_keys_list",
+    "jeeta_api_keys_set_scopes",
     "jeeta_api_keys_revoke",
     "jeeta_agents_list",
     "jeeta_ledger_list",

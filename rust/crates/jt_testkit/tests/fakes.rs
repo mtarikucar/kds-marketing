@@ -224,6 +224,7 @@ async fn tenant_bundle_sees_only_its_workspace_and_refuses_foreign_rows() {
         issued_by: user_a,
         status: ApiKeyStatus::Active,
         created_at: T0,
+        scopes_at: None,
         last_used_at: None,
         revoked_at: None,
     };
@@ -253,6 +254,7 @@ async fn api_keys_revoke_all_for_user_revokes_only_that_users_active_keys_here()
                 ApiKeyStatus::Active
             },
             created_at: T0,
+            scopes_at: None,
             last_used_at: None,
             revoked_at,
         };

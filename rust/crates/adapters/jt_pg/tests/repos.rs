@@ -96,6 +96,7 @@ fn api_key(ws: WorkspaceId, by: UserId, hash: &str) -> ApiKeyRow {
         issued_by: by,
         status: ApiKeyStatus::Active,
         created_at: T0,
+        scopes_at: None,
         last_used_at: None,
         revoked_at: None,
     }
@@ -646,6 +647,19 @@ async fn api_keys_insert_find_by_hash_revoke_touch() {
         ..key.clone()
     };
     assert_eq!(code(t.api_keys().insert(dup).await), ErrorCode::Conflict);
+    let changed_at = key.created_at + Duration::hours(1);
+    let scopes = std::collections::BTreeSet::from([Permission::FlowWork]);
+    t.api_keys()
+        .set_scopes(key.id, &scopes, changed_at)
+        .await
+        .unwrap();
+    let changed = t.api_keys().find(key.id).await.unwrap().unwrap();
+    assert_eq!(changed.scopes, scopes);
+    assert_eq!(changed.scopes_at, Some(changed_at));
+    t.api_keys()
+        .set_scopes(key.id, &key.scopes, changed_at)
+        .await
+        .unwrap();
     t.commit().await.unwrap();
 
     let mut o = uow.tenant(other).await.unwrap();

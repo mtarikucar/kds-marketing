@@ -642,6 +642,33 @@ impl ApiKeyRepo for MemTenant {
             .cloned())
     }
 
+    async fn set_scopes(
+        &mut self,
+        id: ApiKeyId,
+        scopes: &BTreeSet<Permission>,
+        at: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        self.call(|this| {
+            let ws = this.ws;
+            if !this
+                .state()
+                .api_keys
+                .iter()
+                .any(|k| k.workspace_id == ws && k.id == id && k.status == ApiKeyStatus::Active)
+            {
+                return Err(AppError::not_found("no such API key"));
+            }
+            let scopes = scopes.clone();
+            this.tx.write(move |s| {
+                if let Some(k) = s.api_keys.iter_mut().find(|k| k.id == id) {
+                    k.scopes = scopes.clone();
+                    k.scopes_at = Some(at);
+                }
+            });
+            Ok(())
+        })
+    }
+
     async fn revoke(&mut self, id: ApiKeyId, at: OffsetDateTime) -> Result<(), AppError> {
         self.call(|this| {
             let ws = this.ws;

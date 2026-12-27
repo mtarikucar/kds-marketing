@@ -333,6 +333,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/api/roles/{role_id}"),
     ("POST", "/api/api-keys"),
     ("GET", "/api/api-keys"),
+    ("PATCH", "/api/api-keys/{key_id}"),
     ("DELETE", "/api/api-keys/{key_id}"),
     ("GET", "/api/agents"),
     ("GET", "/api/agents/wakes"),
@@ -1911,6 +1912,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("DELETE", "/roles/{role_id}", "roles.delete", roles::delete),
         api_route("POST", "/api-keys", "api_keys.create", api_keys::create),
         api_route("GET", "/api-keys", "api_keys.list", api_keys::list),
+        api_route(
+            "PATCH",
+            "/api-keys/{key_id}",
+            "api_keys.set_scopes",
+            api_keys::set_scopes,
+        ),
         api_route(
             "DELETE",
             "/api-keys/{key_id}",

@@ -449,6 +449,8 @@ pub struct ApiKeyRow {
     pub issued_by: UserId,
     pub status: ApiKeyStatus,
     pub created_at: OffsetDateTime,
+    /// When `scopes` were last changed; `None` while they are those it was issued with.
+    pub scopes_at: Option<OffsetDateTime>,
     pub last_used_at: Option<OffsetDateTime>,
     pub revoked_at: Option<OffsetDateTime>,
 }
@@ -465,6 +467,7 @@ impl std::fmt::Debug for ApiKeyRow {
             .field("issued_by", &self.issued_by)
             .field("status", &self.status)
             .field("created_at", &self.created_at)
+            .field("scopes_at", &self.scopes_at)
             .field("last_used_at", &self.last_used_at)
             .field("revoked_at", &self.revoked_at)
             .finish()
@@ -747,6 +750,14 @@ pub trait ApiKeyRepo: Send + Sync {
     async fn list(&mut self) -> Result<Vec<ApiKeyRow>, AppError>;
     /// The key `id`, if it is this workspace's.
     async fn find(&mut self, id: ApiKeyId) -> Result<Option<ApiKeyRow>, AppError>;
+    /// Sets the scopes to `scopes` and `scopes_at` to `at`. An unknown id is `NOT_FOUND`; a key
+    /// that is not `Active` is too, so a change never reaches a key revoked meanwhile.
+    async fn set_scopes(
+        &mut self,
+        id: ApiKeyId,
+        scopes: &BTreeSet<Permission>,
+        at: OffsetDateTime,
+    ) -> Result<(), AppError>;
     /// Sets the status to `Revoked` and `revoked_at` to `at`. An unknown id is `NOT_FOUND`.
     async fn revoke(&mut self, id: ApiKeyId, at: OffsetDateTime) -> Result<(), AppError>;
     /// Revokes, with `revoked_at = at`, every `Active` key `user_id` issued in this workspace,

@@ -11,6 +11,11 @@ export function createKey(input: { name: string; scopes: Permission[] }): Promis
   return request('POST', '/api/api-keys', { body: input });
 }
 
+/** `PATCH /api/api-keys/{key_id}`: everything the key may do from now on. */
+export function setKeyScopes(keyId: string, scopes: Permission[]): Promise<KeySummary> {
+  return request('PATCH', `/api/api-keys/${seg(keyId)}`, { body: { scopes } });
+}
+
 /** `DELETE /api/api-keys/{key_id}`. */
 export function revokeKey(keyId: string): Promise<void> {
   return request('DELETE', `/api/api-keys/${seg(keyId)}`);
