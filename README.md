@@ -1,3 +1,7 @@
+> **Jeeta'nın canlıdaki kodu [`rust/`](rust/README.md) klasöründe ve `design/jeeta-refinement` dalındadır.**
+> Katkı için [`CONTRIBUTING.md`](CONTRIBUTING.md), ajanlar için [`CLAUDE.md`](CLAUDE.md).
+> Aşağıdaki metin emekli edilen ilk sistemi (`backend/`, `frontend/`) anlatır.
+
 # KDS Marketing — multi-tenant AI lead-generation platform
 
 A standalone, product-agnostic SaaS (originally extracted from the

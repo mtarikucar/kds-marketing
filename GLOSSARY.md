@@ -1,0 +1,111 @@
+# Jeeta
+
+Bir işletmenin müşteri yolculuğunu, aday bulmaktan satış sonrası desteğe kadar, ajanların ve kişilerin
+birlikte çalıştığı modüllerle yürüten platform. Parantez içi, kavramın koddaki adıdır.
+
+## Language
+
+### Yapı
+
+**Çalışma alanı** (`workspace`):
+Bir işletmenin Jeeta'daki kapalı alanı; her kayıt tek bir çalışma alanına aittir.
+_Avoid_: hesap, tenant, müşteri
+
+**Modül** (`module`):
+Tek bir işin veritabanı ve işlevleri. Başka hiçbir **Modül** olmadan da çalışır.
+_Avoid_: sayfa, bölüm, özellik
+
+**Akış** (`flow`):
+**Modüllerin** birbirini nasıl beslediğini gösteren grafik. İki **Modül** arasındaki ok, birinin verdiği
+**Kayıt** türünü ötekinin almasından doğar.
+_Avoid_: otomasyon, workflow
+
+**Kayıt** (`flow record`):
+Bir **Modülün** ötekine bıraktığı, türü belli tek iş parçası (fikir, materyal, aday, satış…).
+_Avoid_: event, mesaj
+
+**Ajan** (`agent`):
+Jeeta'ya dışarıdan bağlanıp **Modüllerin** işini yapan yapay zekâ (Claude, Codex, Gemini…).
+_Avoid_: bot, asistan
+
+**Kaynak** (`source`):
+Bir **Modüle** takılan dış hizmet ya da araç: API, MCP sunucusu, hesap, model. Kod değişmeden başka bir
+**Kaynakla** değiştirilebilir.
+_Avoid_: entegrasyon, eklenti
+
+**Yer** (`seat`):
+Bir **Modülde** işi yapanın oturduğu yer; bir **Ajan** ya da bir **Kaynak** oturur.
+_Avoid_: atama, rol
+
+### Modüller
+
+**Bilgi bankası** (`strategy`):
+**Ajanların** işletme hakkında bildiği her şey.
+_Avoid_: strateji
+
+**Fikir ve kampanya** (`ideas`):
+Bilgi bankasından, geçmiş sonuçlardan ve notlardan çıkan içerik fikirleri.
+
+**Materyal** (`materials`):
+Fotoğraf, video ve biten içeriklerin ortak deposu.
+_Avoid_: medya, dosyalar
+
+**Stüdyo** (`content`):
+Bir hedefi yayına hazır **İçerik paketine** çeviren üretim yeri.
+
+**Takvim** (`social`):
+Hazır içeriğin planlandığı, yayınlandığı ve izlendiği yer.
+
+**Reklam** (`ads`):
+Hedef ve bütçeden yayındaki reklama giden iş.
+_Avoid_: kampanya
+
+**Gelen kutusu** (`inbox`):
+Bütün kanallardaki müşteri görüşmelerinin ortak merkezi.
+
+**Aday havuzu** (`prospects`):
+Araştırmayla bulunan, henüz konuşulmamış işletmeler.
+_Avoid_: lead listesi
+
+**Kampanyalar** (`outreach`):
+İzinli kişilere giden e-posta ve mesaj akışları. Reklam kampanyası değildir.
+
+**Aramalar** (`calls`):
+Telefon görüşmeleri, sıraları ve sonuçları.
+
+**Tasarım** (`design`):
+Yazıyla tarif edilen parçadan ölçülmüş, atölyeye hazır dosyalar.
+
+**Satış ve sipariş** (`sales`):
+Kazanılan satıştan teslime kadarki iş.
+
+**Geçmiş sonuçlar** (`results`):
+Hangi reklam, paylaşım ve kanalın ne getirdiği.
+_Avoid_: analitik, raporlar
+
+### İş kayıtları
+
+**Olay** (`olay`):
+İçerik üretmeye değer, olmuş ya da olacak bir şey: açılış, sipariş, özel gün. Kodda da `olay` yazılır,
+çünkü `event` sistem olayları için kullanılır.
+_Avoid_: event, etkinlik
+
+**İçerik paketi** (`content_package`):
+Bitmiş içerik ve platformlara göre sürümleri.
+_Avoid_: gönderi
+
+**Paylaşım** (`post`):
+Bir hesapta yayına çıkmış ya da yeri ayrılmış içerik.
+_Avoid_: gönderi
+
+**Aday** (`lead`, `prospect`):
+Yazmaya değer görülen ama henüz görüşülmemiş işletme ya da kişi.
+_Avoid_: müşteri, potansiyel
+
+**Kişi** (`person`):
+Jeeta'nın tanıdığı, en az bir iletişim kimliği olan insan.
+_Avoid_: contact, müşteri
+
+**Yolculuk** (`journey`):
+Bir **Kişinin** ilk temastan kazanılan ya da kaybedilen satışa kadarki tek seferi.
+_Avoid_: deal, fırsat, pipeline
