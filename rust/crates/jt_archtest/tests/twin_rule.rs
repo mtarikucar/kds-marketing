@@ -161,7 +161,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("billing", 1),
     ("team", 4),
     ("roles", 4),
-    ("api_keys", 3),
+    ("api_keys", 4),
     ("agents", 1),
     ("ledger", 1),
     ("strategy", 9),
@@ -393,7 +393,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 512);
+    assert_eq!(CATALOG.len(), 513);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG
