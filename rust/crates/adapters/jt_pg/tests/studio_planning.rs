@@ -135,3 +135,80 @@ async fn pending_and_planning_read_all_stored_positions() {
         .unwrap();
     assert!(out.slots.is_empty());
 }
+
+/// The business's own logo is stored as the database takes it: set by an agent from a stored file,
+/// kept as the brand's, and erased like any material.
+#[tokio::test]
+async fn the_businesss_own_logo_is_set_and_erased() {
+    use jt_app::usecases::studio::{files, library, render};
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let f = ready(uow.as_ref()).await;
+    let mut d = deps(uow.clone());
+    d.files = Arc::new(jt_testkit::fakes::files::MemoryFiles::default());
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    let approved = r.strategy().current_approved().await.unwrap().unwrap();
+    drop(r);
+    let human = Ctx {
+        workspace_id: f.ws,
+        actor: approved.created_by,
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: FIXED_NOW,
+        agent_connection_id: None,
+    };
+    let jt_ledger::Actor::Human { user_id } = human.actor.clone() else {
+        panic!("the fixture's strategy is a human's")
+    };
+    let connection_id = jt_tenancy::AgentConnectionId::new_v7();
+    let agent = Ctx {
+        actor: jt_ledger::Actor::Agent {
+            user_id,
+            connection_id,
+        },
+        ..human.clone()
+    };
+    let file = files::file_upload(
+        &d,
+        &agent,
+        serde_json::from_value(
+            serde_json::json!({"request_key":"logo","filename":"logo.png",
+            "mime":"image/png","content":{"kind":"bytes_base64","data":"iVBORw0KGgo="}}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let set = render::brand_set(
+        &d,
+        &agent,
+        serde_json::from_value(serde_json::json!({"tokens":{"background":"#f5f5f3",
+            "ink":"#171a1f","accent":"#f2b83c","muted":"#555b66",
+            "heading_font":"bricolage_grotesque","body_font":"figtree"},
+            "expected_revision":0,"logo":{"file_id":file.id,"origin":{"kind":"real"}}}))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let logo = set.tokens.logo_material_id.unwrap();
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    let kept = r
+        .studio_materials()
+        .get_material(logo)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(kept.brand_logo);
+    assert_eq!(kept.file_id, file.id);
+    drop(r);
+    library::material_delete(
+        &d,
+        &human,
+        serde_json::from_value(
+            serde_json::json!({"material_id":logo,"expected_revision":1,"confirm":true}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+}
