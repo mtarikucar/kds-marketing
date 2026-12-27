@@ -104,6 +104,17 @@ pub struct Kind {
     pub sections: &'static [Section],
 }
 
+impl Kind {
+    /// The permission without which its writer cannot read what it stands on.
+    pub(crate) fn needs(&self) -> Option<Permission> {
+        match (self.reads, self.module) {
+            (Reads::Ads, _) => Some(Permission::AdsWork),
+            (_, "inbox") => Some(Permission::InboxWork),
+            _ => None,
+        }
+    }
+}
+
 const fn text(key: &'static str, tr: &'static str, ask: &'static str, max: usize) -> Section {
     Section {
         key,
@@ -174,7 +185,8 @@ pub const FIRST_MONTH: &str = "first_month";
 /// The week's advertising summary.
 pub const ADS_WEEK: &str = "ads_week";
 
-/// The reviews, in the order they are offered in when several are due.
+/// The reviews, in the order they are listed in; the work list offers the due reports first and
+/// takes the checks in turns.
 pub const KINDS: &[Kind] = &[
     Kind {
         key: FIRST_MONTH,
@@ -966,7 +978,7 @@ fn due_of(
     (last.is_none_or(|l| l < to)).then_some(Due { kind, from, to })
 }
 
-/// The reviews due today, in the order they are offered in.
+/// The reviews due today, in the order of [`KINDS`].
 pub(crate) async fn due(
     r: &mut dyn TenantRepos,
     now: OffsetDateTime,
@@ -1842,6 +1854,14 @@ mod tests {
         assert_eq!(sentences("Tek cümle"), 1);
         assert_eq!(sentences("Bitti..."), 1);
         assert_eq!(sentences("  "), 0);
+    }
+
+    #[test]
+    fn a_review_of_the_advertising_needs_the_permission_to_read_it() {
+        for key in [ADS_WEEK, "ads_audit"] {
+            assert_eq!(kind(key).unwrap().needs(), Some(Permission::AdsWork));
+        }
+        assert_eq!(kind("month").unwrap().needs(), None);
     }
 
     #[test]
