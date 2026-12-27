@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Bağlı ajanınız yenilikleri hemen kullanır",
+    "body": "Jeeta'ya yeni bir özellik geldiğinde açık olan ajan sohbetiniz de onu kullanabilir; ajanı yeniden bağlamanız gerekmez."
+  },
+  "en": {
+    "title": "Your connected agent can use new features right away",
+    "body": "When Jeeta gets a new feature, the agent conversation you already have open can use it too, without connecting the agent again."
+  }
+}
