@@ -15,11 +15,14 @@ use jt_connector::{ConnectorError, Credential};
 use serde_json::{Value, json};
 
 use crate::MetaConnector;
-use crate::credential::{MetaCred, account_of, kind_of};
+use crate::credential::{MetaCred, account_of, granted_scopes, kind_of};
 use crate::graph::{missing, node, text};
 
 /// Who Meta is told sent the events.
 const PARTNER_AGENT: &str = "jeeta";
+
+/// The permission an Instagram account's sales are reported with.
+const INSTAGRAM_EVENTS_SCOPE: &str = "instagram_manage_events";
 
 /// The event's `messaging_channel`, the account node its dataset hangs on and the user data
 /// naming the customer.
@@ -64,9 +67,15 @@ fn target<'a>(
                 json!({ "page_id": page, "page_scoped_user_id": user }),
             ))
         }
-        ("instagram_dm", MetaCred::Page { .. } | MetaCred::User { .. }) => {
-            let account = account_of(public)
-                .ok_or_else(|| ConnectorError::permanent("the Instagram account is not known"))?;
+        (
+            "instagram_dm",
+            MetaCred::Page { .. } | MetaCred::User { .. } | MetaCred::InstagramAccount { .. },
+        ) => {
+            let account = match cred {
+                MetaCred::InstagramAccount { account_id, .. } => Some(account_id),
+                _ => account_of(public),
+            }
+            .ok_or_else(|| ConnectorError::permanent("the Instagram account is not known"))?;
             let user = recipient(sale)?;
             Ok((
                 "instagram",
@@ -147,7 +156,16 @@ pub(crate) async fn report_sale(
             "a sale needs a value and its currency",
         ));
     }
-    let cred = MetaCred::of(cred, "report sales")?;
+    // A Unified Login grant holds the permission only when the login configuration lists it;
+    // without it the sale waits for a Page that does ([`page_speaks_for`]).
+    if matches!(cred, Credential::InstagramAccount { .. })
+        && !granted_scopes(cred, public).contains(&INSTAGRAM_EVENTS_SCOPE)
+    {
+        return Err(ConnectorError::permission(
+            "an account connected by Instagram Unified Login reports sales through its Facebook Page",
+        ));
+    }
+    let cred = MetaCred::for_kind(cred, kind, "report sales")?;
     let (channel, account, user_data) = target(kind, cred, public, sale)?;
     let app = connector.graph_app()?;
     let token = cred.token();

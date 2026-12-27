@@ -116,6 +116,7 @@ impl FakeAppConfig {
                 verify_token: "meta-verify-token".into(),
                 login_config_id: None,
                 whatsapp_config_id: None,
+                instagram_config_id: None,
                 graph_version: None,
                 comment_scopes: false,
             }),
@@ -594,6 +595,8 @@ pub struct ScriptedConnector {
     /// [`ScriptedConnector::revoke_calls`]).
     revoke: Script<Result<(), ConnectorError>>,
     revoke_calls: Mutex<Vec<Credential>>,
+    unsubscribe: Script<Result<(), ConnectorError>>,
+    unsubscribe_calls: Mutex<Vec<Credential>>,
     /// The account's posting settings answer from here, `Ok(None)` (the trait's default: no
     /// posting screen) when nothing is queued; the accounts asked about (their `public`) are kept
     /// apart from [`ScriptedConnector::calls`] (see [`ScriptedConnector::creator_info_calls`]).
@@ -794,6 +797,8 @@ impl ScriptedConnector {
             scheduled_list: Mutex::default(),
             revoke: Script::default(),
             revoke_calls: Mutex::default(),
+            unsubscribe: Script::default(),
+            unsubscribe_calls: Mutex::default(),
             creator_info: Script::default(),
             creator_info_calls: Mutex::default(),
             post_metrics: Script::default(),
@@ -987,6 +992,16 @@ impl ScriptedConnector {
     /// The credentials [`Connector::revoke`] was asked to give back, in order.
     pub fn revoke_calls(&self) -> Vec<Credential> {
         lock(&self.revoke_calls).clone()
+    }
+
+    /// Queues what the next [`Connector::unsubscribe`] answers.
+    pub fn push_unsubscribe(&self, result: Result<(), ConnectorError>) {
+        self.unsubscribe.push(result);
+    }
+
+    /// The credentials [`Connector::unsubscribe`] was asked to end the subscription of, in order.
+    pub fn unsubscribe_calls(&self) -> Vec<Credential> {
+        lock(&self.unsubscribe_calls).clone()
     }
 
     /// Queues what the next [`Publisher::creator_info`] answers.
@@ -1350,6 +1365,11 @@ impl Connector for ScriptedConnector {
     async fn revoke(&self, cred: &Credential) -> Result<(), ConnectorError> {
         lock(&self.revoke_calls).push(cred.clone());
         self.revoke.try_next().unwrap_or(Ok(()))
+    }
+
+    async fn unsubscribe(&self, cred: &Credential, _public: &Value) -> Result<(), ConnectorError> {
+        lock(&self.unsubscribe_calls).push(cred.clone());
+        self.unsubscribe.try_next().unwrap_or(Ok(()))
     }
 }
 

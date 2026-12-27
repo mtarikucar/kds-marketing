@@ -10,18 +10,28 @@
 //! [`fetch_webhook_media`]). A file sent to a person ([`send_file`]): named by an address of the
 //! file store signed for that one send, which Meta fetches (WhatsApp's `link`, Instagram's and
 //! Messenger's `attachment.payload.url`).
+//!
+//! An Instagram account reached without a Page answers under its own node, `POST
+//! /{account}/messages`, with the same bodies on both hosts: `graph.instagram.com` with an
+//! Instagram Login token, `graph.facebook.com` with a Unified Login one (Meta's migration page:
+//! "request bodies are mostly unchanged",
+//! <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/migration>).
+//! Meta names no text limit for Unified Login: Instagram's own of 1000 bytes is held to.
+//! Unverified until a live account answers: that limit, and a message's attachments read again
+//! by its Unified Login id.
 
 use jt_app::ports::connectors::{
     AppSync, Media, OutboundFile, OutboundFileKind, SendReceipt, StoryImage, WebhookMedia,
 };
 use jt_app::ports::message_media::MediaKind;
 use jt_connector::{ConnectorError, Credential};
+use jt_outbound::Method;
 use serde_json::{Value, json};
 use url::Url;
 
 use crate::MetaConnector;
-use crate::credential::{MetaCred, account_of, kind_of};
-use crate::graph::{missing, node, text};
+use crate::credential::{AccountApi, MetaCred, granted_scopes, kind_of};
+use crate::graph::{Body, missing, node, text};
 
 /// The longest WhatsApp text body, in characters.
 const MAX_WHATSAPP_TEXT: usize = 4096;
@@ -34,6 +44,10 @@ pub const MAX_INSTAGRAM_LOGIN_TEXT_BYTES: usize = 1000;
 /// The permission an Instagram Login account's direct messages need.
 pub const INSTAGRAM_MESSAGES_SCOPE: &str = "instagram_business_manage_messages";
 
+/// The permission a Unified Login account's direct messages need (Facebook Login's name for it
+/// too).
+pub const UNIFIED_MESSAGES_SCOPE: &str = "instagram_manage_messages";
+
 /// The longest Messenger text, in characters (a Facebook private reply's bound too:
 /// `jt_inbox::public::FACEBOOK_PRIVATE_MAX`, pinned equal by a test).
 pub const MAX_MESSENGER_TEXT: usize = 2000;
@@ -42,8 +56,8 @@ pub const MAX_MESSENGER_TEXT: usize = 2000;
 /// through its number (a WhatsApp credential), `messenger`, `instagram_dm` and `facebook_page`
 /// through Messenger (a Page token, or a pasted one); `instagram_dm` with an Instagram Login
 /// token on `graph.instagram.com` (`POST /{account}/messages`, `{recipient: {id}, message:
-/// {text}}`, at most 1000 bytes), refused (`Permission`) before anything is sent when its grant
-/// lacks `instagram_business_manage_messages`. Without a Meta kind, `Permanent` ("kind_key
+/// {text}}`, at most 1000 bytes) or a Unified Login one (the same on `graph.facebook.com`), refused (`Permission`) before anything is sent when its grant
+/// lacks the login's message permission. Without a Meta kind, `Permanent` ("kind_key
 /// missing") before anything is sent.
 /// The Messages API field a WhatsApp send names its customer in: `recipient` for a
 /// business-scoped user id (a customer known without their number, supported since July 2026),
@@ -54,6 +68,45 @@ pub fn whatsapp_address(recipient: &str) -> &'static str {
     } else {
         "to"
     }
+}
+
+/// Sends `message` to `recipient` as the Instagram account of `cred`, one reached without a Page
+/// ([`AccountApi`]); `Permission` before anything is sent when its grant (`scopes`) lacks the
+/// login's message permission. `None` for any other credential.
+async fn send_as_account(
+    connector: &MetaConnector,
+    cred: MetaCred<'_>,
+    public: &Value,
+    scopes: &[&str],
+    recipient: &str,
+    message: Value,
+) -> Result<Option<SendReceipt>, ConnectorError> {
+    let Some((api, account)) = AccountApi::of(connector, cred, public)? else {
+        return Ok(None);
+    };
+    if !scopes.contains(&api.messages_scope()) {
+        return Err(ConnectorError::permission(
+            "the Instagram account's grant does not allow direct messages: reconnect it",
+        ));
+    }
+    if message["text"]
+        .as_str()
+        .is_some_and(|text| text.len() > MAX_INSTAGRAM_LOGIN_TEXT_BYTES)
+    {
+        return Err(ConnectorError::permanent(format!(
+            "an Instagram message is at most {MAX_INSTAGRAM_LOGIN_TEXT_BYTES} bytes"
+        )));
+    }
+    let url = api.url(connector, &[account, "messages"], &[]);
+    let body = json!({ "recipient": { "id": recipient }, "message": message });
+    let answer = connector
+        .call(Method::POST, url, api.auth(), Body::Json(body))
+        .await?;
+    let id = text(&answer["message_id"]).ok_or_else(|| missing("message id"))?;
+    Ok(Some(SendReceipt {
+        provider_id: id,
+        cost_minor: None,
+    }))
 }
 
 pub(crate) async fn send_text(
@@ -70,36 +123,20 @@ pub(crate) async fn send_text(
     if text_body.trim().is_empty() {
         return Err(ConnectorError::permanent("no text to send"));
     }
-    let granted = matches!(cred, Credential::OAuth { scopes, .. }
-        if scopes.iter().any(|s| s == INSTAGRAM_MESSAGES_SCOPE));
-    let cred = MetaCred::of(cred, "send messages")?;
-    if let ("instagram_dm", MetaCred::Instagram { token }) = (kind, cred) {
-        if !granted {
-            return Err(ConnectorError::permission(
-                "the Instagram account's grant does not allow direct messages: reconnect it",
-            ));
-        }
-        if text_body.len() > MAX_INSTAGRAM_LOGIN_TEXT_BYTES {
-            return Err(ConnectorError::permanent(format!(
-                "an Instagram message is at most {MAX_INSTAGRAM_LOGIN_TEXT_BYTES} bytes"
-            )));
-        }
-        let account = match account_of(public) {
-            Some(account) => node(account)?,
-            None => "me",
-        };
-        let answer = connector
-            .instagram_post(
-                token,
-                &[account, "messages"],
-                json!({ "recipient": { "id": recipient }, "message": { "text": text_body } }),
-            )
-            .await?;
-        let id = text(&answer["message_id"]).ok_or_else(|| missing("message id"))?;
-        return Ok(SendReceipt {
-            provider_id: id,
-            cost_minor: None,
-        });
+    let scopes = granted_scopes(cred, public);
+    let cred = MetaCred::for_kind(cred, kind, "send messages")?;
+    if kind == "instagram_dm"
+        && let Some(sent) = send_as_account(
+            connector,
+            cred,
+            public,
+            &scopes,
+            recipient,
+            json!({ "text": text_body }),
+        )
+        .await?
+    {
+        return Ok(sent);
     }
     let app = connector.graph_app()?;
     match (kind, cred) {
@@ -185,14 +222,17 @@ pub(crate) async fn sender_name(
     public: &Value,
     sender: &str,
 ) -> Result<Option<String>, ConnectorError> {
-    let instagram = match kind_of(public)? {
+    let kind = kind_of(public)?;
+    let instagram = match kind {
         "messenger" | "facebook_page" => false,
         "instagram_dm" | "instagram" => true,
         _ => return Ok(None),
     };
     let fields = if instagram { "name,username" } else { "name" };
-    let answer = match MetaCred::of(cred, "read a sender's name")? {
-        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+    let answer = match MetaCred::for_kind(cred, kind, "read a sender's name")? {
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => {
             let app = connector.graph_app()?;
             connector
                 .graph_get(&app, token, &[node(sender)?], &[("fields", fields)])
@@ -338,7 +378,8 @@ fn attachment_type(kind: OutboundFileKind) -> Option<&'static str> {
 ///   with `{recipient: {id}, message: {attachment: {type, payload: {url}}}}`
 ///   (<https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api/>),
 ///   refused (`Permission`) before anything is sent when its grant lacks
-///   `instagram_business_manage_messages`.
+///   `instagram_business_manage_messages`; with a Unified Login token the same on
+///   `graph.facebook.com`, refused without `instagram_manage_messages`.
 /// - `messenger`, `instagram_dm` through a Page: `POST /me/messages` with `messaging_type:
 ///   RESPONSE` and the same attachment, `is_reusable: false`
 ///   (<https://developers.facebook.com/docs/messenger-platform/send-messages>).
@@ -378,34 +419,20 @@ pub(crate) async fn send_file(
             "an Instagram or Messenger file carries no text",
         ));
     }
-    let granted = matches!(cred, Credential::OAuth { scopes, .. }
-        if scopes.iter().any(|s| s == INSTAGRAM_MESSAGES_SCOPE));
-    let cred = MetaCred::of(cred, "send messages")?;
-    if let ("instagram_dm", MetaCred::Instagram { token }) = (kind, cred) {
-        if !granted {
-            return Err(ConnectorError::permission(
-                "the Instagram account's grant does not allow direct messages: reconnect it",
-            ));
-        }
-        let account = match account_of(public) {
-            Some(account) => node(account)?,
-            None => "me",
-        };
-        let answer = connector
-            .instagram_post(
-                token,
-                &[account, "messages"],
-                json!({
-                    "recipient": { "id": recipient },
-                    "message": { "attachment": { "type": kind_name, "payload": { "url": file.url } } },
-                }),
-            )
-            .await?;
-        let id = text(&answer["message_id"]).ok_or_else(|| missing("message id"))?;
-        return Ok(SendReceipt {
-            provider_id: id,
-            cost_minor: None,
-        });
+    let scopes = granted_scopes(cred, public);
+    let cred = MetaCred::for_kind(cred, kind, "send messages")?;
+    if kind == "instagram_dm"
+        && let Some(sent) = send_as_account(
+            connector,
+            cred,
+            public,
+            &scopes,
+            recipient,
+            json!({ "attachment": { "type": kind_name, "payload": { "url": file.url } } }),
+        )
+        .await?
+    {
+        return Ok(sent);
     }
     let (MetaCred::Page { token, .. } | MetaCred::User { token }) = cred else {
         return Err(ConnectorError::permanent(
@@ -716,7 +743,8 @@ fn not_served() -> ConnectorError {
 ///    ([`webhook_media_host`]), read without a token (Meta's media addresses are signed);
 /// 2. once it no longer serves the file (any answer but a success, a server's error or a throttle;
 ///    a redirect is never followed) or when it is not such an address: the message read again with
-///    the capability's own token, `GET /{message-id}?fields=attachments` (Graph with a Page token,
+///    the capability's own token, `GET /{message-id}?fields=attachments` (Graph with a Page or a
+///    Unified Login token,
 ///    `graph.instagram.com` with an Instagram Login token), and its attachment at `file.index`'s
 ///    fresh address ([`fresh_address`]), taken only when the answer names exactly as many
 ///    attachments as the webhook did (`file.attachments`) and that one is of the row's kind;
@@ -725,7 +753,7 @@ fn not_served() -> ConnectorError {
 ///
 /// At most `max_bytes` (by the answer's `size`, or as it is read), else `Permanent` "too large".
 /// The type is the download's. `None` for another kind, or a credential that is not a Page's, a
-/// user's or an Instagram Login one, without a call.
+/// user's, an Instagram Login or a Unified Login one, without a call.
 pub(crate) async fn fetch_webhook_media(
     connector: &MetaConnector,
     cred: &Credential,
@@ -733,11 +761,15 @@ pub(crate) async fn fetch_webhook_media(
     file: &WebhookMedia,
     max_bytes: usize,
 ) -> Result<Option<Media>, ConnectorError> {
-    if !matches!(kind_of(public)?, "instagram_dm" | "messenger") {
+    let kind = kind_of(public)?;
+    if !matches!(kind, "instagram_dm" | "messenger") {
         return Ok(None);
     }
-    let cred = match MetaCred::of(cred, "read a message's file")? {
-        cred @ (MetaCred::Page { .. } | MetaCred::User { .. } | MetaCred::Instagram { .. }) => cred,
+    let cred = match MetaCred::for_kind(cred, kind, "read a message's file")? {
+        cred @ (MetaCred::Page { .. }
+        | MetaCred::User { .. }
+        | MetaCred::Instagram { .. }
+        | MetaCred::InstagramAccount { .. }) => cred,
         MetaCred::WhatsApp { .. } => return Ok(None),
     };
     if let Some(url) = Url::parse(file.url.trim())
@@ -759,7 +791,9 @@ pub(crate) async fn fetch_webhook_media(
     let query = [("fields", "attachments")];
     let answer = match cred {
         MetaCred::Instagram { token } => connector.instagram_get(token, &[id], &query).await?,
-        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => {
             let app = connector.graph_app()?;
             connector.graph_get(&app, token, &[id], &query).await?
         }

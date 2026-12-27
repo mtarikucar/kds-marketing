@@ -99,7 +99,9 @@ pub(crate) fn via<'a>(
     }
     match MetaCred::of(cred, "list an account's posts")? {
         MetaCred::Instagram { token } => Ok(Some(Via::Instagram(token))),
-        MetaCred::Page { token, .. } | MetaCred::User { token } => Ok(Some(Via::Graph(token))),
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => Ok(Some(Via::Graph(token))),
         MetaCred::WhatsApp { .. } => Err(ConnectorError::permanent(
             "a WhatsApp credential cannot list an account's posts on Meta",
         )),
@@ -185,8 +187,8 @@ pub(crate) fn ownership(answer: &Value, account: &Identity) -> Result<(), Owners
 }
 
 /// The connected account's live identity, read with the same token: `GET /me?fields=id,user_id,
-/// username` with an Instagram Login token, `GET /{account}?fields=id,username` through a Page.
-/// A read Meta refuses leaves what the connection stored.
+/// username` with an Instagram Login token, `GET /{account}?fields=id,username` through a Page
+/// or with a Unified Login token. A read Meta refuses leaves what the connection stored.
 pub(crate) async fn identity(
     connector: &MetaConnector,
     via: Via<'_>,

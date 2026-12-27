@@ -105,7 +105,7 @@ pub(crate) async fn publish(
             "a post carries at most {MAX_MEDIA} media"
         )));
     }
-    let cred = MetaCred::of(cred, "publish")?;
+    let cred = MetaCred::for_kind(cred, kind, "publish")?;
     match (kind, cred) {
         ("instagram", MetaCred::Instagram { token }) => {
             let account = account_of(public).unwrap_or("me");
@@ -119,6 +119,11 @@ pub(crate) async fn publish(
             };
             let ig = Ig::Graph { app: &app, token };
             instagram(connector, &ig, node(&account)?, request).await
+        }
+        ("instagram", MetaCred::InstagramAccount { account_id, token }) => {
+            let app = connector.graph_app()?;
+            let ig = Ig::Graph { app: &app, token };
+            instagram(connector, &ig, node(account_id)?, request).await
         }
         ("facebook_page", MetaCred::Page { page_id, token }) => {
             facebook(connector, node(page_id)?, token, request).await
@@ -141,7 +146,7 @@ pub(crate) async fn read_back(
     id: &str,
 ) -> Result<(), ConnectorError> {
     let kind = kind_of(public)?;
-    let cred = MetaCred::of(cred, "read back")?;
+    let cred = MetaCred::for_kind(cred, kind, "read back")?;
     let answer = match (kind, cred) {
         ("instagram", MetaCred::Instagram { token }) => {
             Ig::Login { token }
@@ -150,7 +155,9 @@ pub(crate) async fn read_back(
         }
         (
             "instagram" | "facebook_page",
-            MetaCred::Page { token, .. } | MetaCred::User { token },
+            MetaCred::Page { token, .. }
+            | MetaCred::User { token }
+            | MetaCred::InstagramAccount { token, .. },
         ) => {
             let app = connector.graph_app()?;
             connector
@@ -284,7 +291,7 @@ async fn facebook(
 // Instagram
 // ---------------------------------------------------------------------------------------------
 
-/// Where Instagram calls go: the Graph API with a Page token (and the proof), or the Instagram
+/// Where Instagram calls go: the Graph API with a Page or a Unified Login token (and the proof), or the Instagram
 /// Graph API with an Instagram Login token (no proof). `Debug` masks the token.
 enum Ig<'a> {
     Graph { app: &'a GraphApp, token: &'a str },
@@ -539,13 +546,15 @@ pub(crate) async fn first_comment(
     let kind = kind_of(public)?;
     let path = [node(id)?, "comments"];
     let body = json!({ "message": message });
-    match (kind, MetaCred::of(cred, "comment")?) {
+    match (kind, MetaCred::for_kind(cred, kind, "comment")?) {
         ("instagram", MetaCred::Instagram { token }) => {
             connector.instagram_post_once(token, &path, body).await?
         }
         (
             "instagram" | "facebook_page",
-            MetaCred::Page { token, .. } | MetaCred::User { token },
+            MetaCred::Page { token, .. }
+            | MetaCred::User { token }
+            | MetaCred::InstagramAccount { token, .. },
         ) => {
             let app = connector.graph_app()?;
             connector

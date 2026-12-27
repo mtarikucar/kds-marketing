@@ -66,7 +66,7 @@ pub(crate) fn onboarded(
     let Some(flow) = flow.filter(|f| *f == OAuthFlow::WhatsappBusinessApp) else {
         return Ok(public);
     };
-    if flow.kind_key() != kind_key || public["asset"]["onboarding"] != flow.key() {
+    if !flow.kind_keys().contains(&kind_key) || public["asset"]["onboarding"] != flow.key() {
         return Ok(public);
     }
     let mut out = object(&public);

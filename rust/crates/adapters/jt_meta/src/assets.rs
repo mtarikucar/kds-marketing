@@ -1,9 +1,10 @@
 //! What a signed-in account can reach: its Pages (and their Messenger inboxes and linked
 //! Instagram accounts), its ad accounts and its WhatsApp numbers; or, for an Instagram Login
 //! token, its Instagram account; or, for the WhatsApp Business app's sign-in, the numbers it
-//! shared ([`business_app_numbers`]).
+//! shared ([`business_app_numbers`]); or, for Instagram Unified Login's, the Instagram accounts
+//! the business assigned ([`unified_accounts`]).
 
-use jt_app::ports::connectors::{Asset, OAuthFlow};
+use jt_app::ports::connectors::{Asset, MetaApp, OAuthFlow};
 use jt_connector::{ConnectorError, Credential};
 use jt_outbound::Method;
 use serde_json::{Value, json};
@@ -12,7 +13,7 @@ use time::OffsetDateTime;
 use crate::MetaConnector;
 use crate::credential::MetaCred;
 use crate::graph::{Body, GraphApp, missing, node, text};
-use crate::messaging::INSTAGRAM_MESSAGES_SCOPE;
+use crate::messaging::{INSTAGRAM_MESSAGES_SCOPE, UNIFIED_MESSAGES_SCOPE};
 
 /// The `account_status` of an active ad account.
 const ACTIVE_AD_ACCOUNT: i64 = 1;
@@ -25,9 +26,11 @@ pub(crate) async fn list_assets(
     match MetaCred::of(cred, "list assets")? {
         MetaCred::Instagram { token } => instagram_login_assets(connector, cred, token).await,
         MetaCred::User { token } => facebook_assets(connector, cred, token).await,
-        MetaCred::Page { .. } | MetaCred::WhatsApp { .. } => Err(ConnectorError::permanent(
-            "assets are listed with a user token from a sign-in",
-        )),
+        MetaCred::Page { .. } | MetaCred::WhatsApp { .. } | MetaCred::InstagramAccount { .. } => {
+            Err(ConnectorError::permanent(
+                "assets are listed with a user token from a sign-in",
+            ))
+        }
     }
 }
 
@@ -317,7 +320,8 @@ async fn whatsapp_numbers(
 }
 
 /// The assets `cred` reaches when the sign-in variant `flow` issued it: without one, exactly
-/// [`list_assets`]; for the WhatsApp Business app's sign-in, its numbers ([`business_app_numbers`]).
+/// [`list_assets`]; for the WhatsApp Business app's sign-in, its numbers ([`business_app_numbers`]);
+/// for Instagram Unified Login's, its accounts ([`unified_accounts`]).
 pub(crate) async fn list_assets_for(
     connector: &MetaConnector,
     cred: &Credential,
@@ -326,6 +330,7 @@ pub(crate) async fn list_assets_for(
     match flow {
         None => list_assets(connector, cred).await,
         Some(OAuthFlow::WhatsappBusinessApp) => business_app_numbers(connector, cred).await,
+        Some(OAuthFlow::InstagramUnified) => unified_accounts(connector, cred).await,
         Some(OAuthFlow::GoogleMail | OAuthFlow::MicrosoftMail) => Err(ConnectorError::permanent(
             "a mailbox sign-in is not a Meta flow",
         )),
@@ -365,13 +370,7 @@ pub(crate) async fn business_app_numbers(
     };
     let meta = connector.meta_app()?;
     let app = GraphApp::of(&meta)?;
-    // The app's own access token, with its proof as every Graph call's.
-    let app_token = format!("{}|{}", meta.app_id, meta.app_secret);
-    let url = connector.graph_url(&app.version, &["debug_token"], &[("input_token", token)]);
-    let debugged = connector
-        .call(Method::GET, url, app.auth(&app_token), Body::Empty)
-        .await?;
-    let data = &debugged["data"];
+    let data = &inspect_token(connector, &meta, &app, token).await?;
     let wabas = shared_accounts(data);
     if wabas.is_empty() {
         return Err(ConnectorError::permanent(
@@ -383,9 +382,7 @@ pub(crate) async fn business_app_numbers(
             expires_at: Some(at),
             ..
         } => Some(*at),
-        _ => crate::graph::integer(&data["expires_at"])
-            .filter(|at| *at > 0)
-            .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok()),
+        _ => token_expiry(data),
     };
     let mut assets = Vec::new();
     for waba_id in wabas {
@@ -458,6 +455,147 @@ pub(crate) async fn business_app_numbers(
     if assets.is_empty() {
         return Err(ConnectorError::permanent(
             "the shared WhatsApp Business Account has no phone number",
+        ));
+    }
+    Ok(assets)
+}
+
+/// What `debug_token` says of `token` (its `data`), asked with the Meta app's own access token
+/// (`{app_id}|{app_secret}`, with its proof as every Graph call's).
+async fn inspect_token(
+    connector: &MetaConnector,
+    meta: &MetaApp,
+    app: &GraphApp,
+    token: &str,
+) -> Result<Value, ConnectorError> {
+    let app_token = format!("{}|{}", meta.app_id, meta.app_secret);
+    let url = connector.graph_url(&app.version, &["debug_token"], &[("input_token", token)]);
+    let mut answer = connector
+        .call(Method::GET, url, app.auth(&app_token), Body::Empty)
+        .await?;
+    Ok(answer["data"].take())
+}
+
+/// When a `debug_token` answer's `data` says its token ends; `None` when it never does (0).
+fn token_expiry(data: &Value) -> Option<OffsetDateTime> {
+    crate::graph::integer(&data["expires_at"])
+        .filter(|at| *at > 0)
+        .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+}
+
+/// The permissions a `debug_token` answer's `data` names: its `scopes`, else those of its
+/// `granular_scopes`.
+fn inspected_scopes(data: &Value) -> Vec<String> {
+    let plain = data["scopes"].as_array().into_iter().flatten();
+    let scopes: Vec<String> = plain.filter_map(text).collect();
+    if !scopes.is_empty() {
+        return scopes;
+    }
+    let granular = data["granular_scopes"].as_array().into_iter().flatten();
+    granular.filter_map(|g| text(&g["scope"])).collect()
+}
+
+/// The Instagram accounts an Instagram Unified Login token was assigned, each as `instagram` and,
+/// when the grant holds `instagram_manage_messages`, its direct messages as `instagram_dm`, with
+/// the token sealed for that account ([`Credential::InstagramAccount`], the marker it is told by):
+///
+/// 1. what the sign-in granted, and when the token ends if the exchange named no time: `GET
+///    /debug_token` as [`business_app_numbers`] asks it, else `GET /me/permissions`. A grant with
+///    no Instagram permission is `Permanent`: the owner, or the login configuration, gave none.
+///    (That `debug_token` lists a Unified token's permissions is unverified: Meta's page shows no
+///    such answer.)
+/// 2. the client business, `GET /me?fields=client_business_id`, best effort (Meta advises keeping
+///    it: <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started>);
+/// 3. the accounts, `GET /me/assigned_instagram_accounts?fields=id,username`. One token may reach
+///    several. Their `id` is the `user_id` Instagram Login names, so an account connected before
+///    keeps its capability and only its credential is renewed.
+///
+/// No account is `Permanent`: `/me` is the business's system user, never an account to fall back to.
+pub(crate) async fn unified_accounts(
+    connector: &MetaConnector,
+    cred: &Credential,
+) -> Result<Vec<Asset>, ConnectorError> {
+    let Credential::OAuth {
+        access_token: token,
+        expires_at,
+        ..
+    } = cred
+    else {
+        return Err(ConnectorError::permanent(
+            "assets are listed with a token from a sign-in",
+        ));
+    };
+    let meta = connector.meta_app()?;
+    let app = GraphApp::of(&meta)?;
+    let data = match inspect_token(connector, &meta, &app, token).await {
+        Ok(data) => data,
+        Err(e) if skippable(&e, "token_inspection") => Value::Null,
+        Err(e) => return Err(e),
+    };
+    let mut scopes = inspected_scopes(&data);
+    if scopes.is_empty() {
+        scopes = crate::oauth::granted_scopes(connector, &app, token).await;
+    }
+    if !scopes.iter().any(|s| s.starts_with("instagram_")) {
+        return Err(ConnectorError::permanent(if scopes.is_empty() {
+            "the permissions of the Instagram sign-in could not be read"
+        } else {
+            "the sign-in granted no Instagram permission"
+        }));
+    }
+    let expires_at = expires_at.or_else(|| token_expiry(&data));
+    let business_id = connector
+        .graph_get(&app, token, &["me"], &[("fields", "client_business_id")])
+        .await
+        .map(|me| text(&me["client_business_id"]))
+        .unwrap_or_else(|e| {
+            tracing::debug!(
+                error_kind = e.kind(),
+                "the client business of an Instagram sign-in could not be read"
+            );
+            None
+        });
+    let accounts = connector
+        .graph_pages(
+            &app,
+            token,
+            &["me", "assigned_instagram_accounts"],
+            &[("fields", "id,username"), ("limit", "100")],
+        )
+        .await?;
+    let kinds: &[&str] = if scopes.iter().any(|s| s == UNIFIED_MESSAGES_SCOPE) {
+        &["instagram", "instagram_dm"]
+    } else {
+        &["instagram"]
+    };
+    let mut assets = Vec::new();
+    for account in accounts {
+        let Some(account_id) = text(&account["id"]) else {
+            continue;
+        };
+        let username = account["username"].as_str().unwrap_or_default();
+        for kind in kinds {
+            assets.push(Asset {
+                kind_key: (*kind).into(),
+                external_id: account_id.clone(),
+                name: username.to_owned(),
+                credential: Credential::InstagramAccount {
+                    account_id: account_id.clone(),
+                    token: token.clone(),
+                    scopes: scopes.clone(),
+                    expires_at,
+                    business_id: business_id.clone(),
+                },
+                public: json!({
+                    "username": username,
+                    "login": OAuthFlow::InstagramUnified.key(),
+                }),
+            });
+        }
+    }
+    if assets.is_empty() {
+        return Err(ConnectorError::permanent(
+            "the sign-in shared no Instagram professional account",
         ));
     }
     Ok(assets)

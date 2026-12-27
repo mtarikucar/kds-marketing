@@ -14,6 +14,25 @@
 //! (<https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider/>)
 //! calls it a business integration system user access token, not a user token, so it is not put
 //! through `fb_exchange_token` (whether Meta would take it there is unverified).
+//!
+//! **Instagram Unified Login** ([`OAuthFlow::InstagramUnified`], Meta's pages
+//! <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started>
+//! and
+//! <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication>):
+//! Facebook Login's dialog with the Meta app's Instagram configuration
+//! (`MetaApp::instagram_config_id`) as `config_id`, `response_type=code` and `prompt=login`, which
+//! always offers both a Facebook and an Instagram sign-in (without it, a browser signed in to
+//! someone else's Facebook goes on as them). No `scope`: the configuration holds the permissions.
+//! The code is exchanged as the WhatsApp sign-in's is, for a business integration system user
+//! token kept as it is.
+//!
+//! **Its token is never renewed here.** How long it lives is set in the login configuration, never
+//! by default. Meta documents `POST /{client-business-id}/system_user_access_tokens` for
+//! Facebook Login for Business
+//! (<https://developers.facebook.com/docs/facebook-login/facebook-login-for-business>), but it needs
+//! `business_management`, which the Unified configuration does not list, and the page does not say
+//! whether it renews a token that ends or what becomes of the one before. So a token without an
+//! expiry is taken as lasting, and one with an expiry asks for a reconnection once it ends.
 
 use jt_app::ports::connectors::{InstagramApp, MetaApp, OAuthApp, OAuthFlow};
 use jt_connector::{ConnectorError, Credential, FACEBOOK_COMMENT_SCOPES, INSTAGRAM_COMMENT_SCOPES};
@@ -61,6 +80,9 @@ pub const INSTAGRAM_SCOPES: &[&str] = &[
     "instagram_business_content_publish",
     INSTAGRAM_INSIGHTS_SCOPE,
 ];
+
+/// The permission a Unified Login account's insights need (Facebook Login's name for it too).
+pub const UNIFIED_INSIGHTS_SCOPE: &str = "instagram_manage_insights";
 
 /// The permission an Instagram Login account's insights need.
 pub const INSTAGRAM_INSIGHTS_SCOPE: &str = "instagram_business_manage_insights";
@@ -238,7 +260,7 @@ pub const BUSINESS_APP_EXTRAS: &str =
 
 /// [`authorize_url`] for the sign-in variant `flow`: without one, exactly `authorize_url`; the
 /// WhatsApp Business app's sign-in (see the module docs) needs the Meta app and its WhatsApp
-/// configuration, else `Permanent`.
+/// configuration, Instagram Unified Login the Meta app and its Instagram one, else `Permanent`.
 pub(crate) fn authorize_url_for(
     connector: &MetaConnector,
     app: &OAuthApp,
@@ -247,15 +269,20 @@ pub(crate) fn authorize_url_for(
     pkce_challenge: Option<&str>,
     flow: Option<OAuthFlow>,
 ) -> Result<Url, ConnectorError> {
-    let Some(OAuthFlow::WhatsappBusinessApp) = flow else {
+    let Some(flow) = flow else {
         return authorize_url(connector, app, redirect, state, pkce_challenge);
     };
-    let OAuthApp::Meta(meta) = app else {
-        return Err(ConnectorError::permanent(
-            "the WhatsApp Business app sign-in runs under the Meta app",
-        ));
+    let meta = meta_of(app, flow)?;
+    let (config, extras): (&str, &[(&str, &str)]) = match flow {
+        OAuthFlow::InstagramUnified => (instagram_config(meta)?, &[("prompt", "login")]),
+        _ => (
+            whatsapp_config(meta)?,
+            &[
+                ("override_default_response_type", "true"),
+                ("extras", BUSINESS_APP_EXTRAS),
+            ],
+        ),
     };
-    let config = whatsapp_config(meta)?;
     let version = graph_version(meta).unwrap_or_else(|_| crate::DEFAULT_GRAPH_VERSION.to_owned());
     let mut url = join(
         &connector.bases().facebook_dialog,
@@ -269,14 +296,40 @@ pub(crate) fn authorize_url_for(
             .append_pair("state", state)
             .append_pair("response_type", "code")
             .append_pair("config_id", config)
-            .append_pair("override_default_response_type", "true")
-            .append_pair("extras", BUSINESS_APP_EXTRAS);
+            .extend_pairs(extras);
         if let Some(challenge) = pkce_challenge {
             q.append_pair("code_challenge", challenge)
                 .append_pair("code_challenge_method", "S256");
         }
     }
     Ok(url)
+}
+
+/// The Meta app the sign-in variant `flow` runs under, else `Permanent` (a mailbox's sign-in is no
+/// Meta flow).
+fn meta_of(app: &OAuthApp, flow: OAuthFlow) -> Result<&MetaApp, ConnectorError> {
+    let refused = match flow {
+        OAuthFlow::WhatsappBusinessApp => {
+            "the WhatsApp Business app sign-in runs under the Meta app"
+        }
+        OAuthFlow::InstagramUnified => "Instagram Unified Login runs under the Meta app",
+        OAuthFlow::GoogleMail | OAuthFlow::MicrosoftMail => {
+            return Err(ConnectorError::permanent(
+                "a mailbox sign-in is not a Meta flow",
+            ));
+        }
+    };
+    match app {
+        OAuthApp::Meta(meta) => Ok(meta),
+        _ => Err(ConnectorError::permanent(refused)),
+    }
+}
+
+/// The Meta app's Instagram Unified Login configuration, else `Permanent`.
+fn instagram_config(meta: &MetaApp) -> Result<&str, ConnectorError> {
+    meta.unified_login().ok_or_else(|| {
+        ConnectorError::permanent("the Meta app has no Instagram Unified Login configuration")
+    })
 }
 
 /// The Meta app's WhatsApp Embedded Signup configuration, else `Permanent`.
@@ -292,7 +345,8 @@ fn whatsapp_config(meta: &MetaApp) -> Result<&str, ConnectorError> {
 
 /// [`exchange`] for the sign-in variant `flow`: without one, exactly `exchange`; the WhatsApp
 /// Business app's sign-in exchanges the code for the business's token, kept as it is (see the
-/// module docs), its expiry the answer's `expires_in` when it names one.
+/// module docs), its expiry the answer's `expires_in` when it names one, and so does Instagram
+/// Unified Login (its scopes are read with its accounts: `assets::unified_accounts`).
 pub(crate) async fn exchange_for(
     connector: &MetaConnector,
     app: &OAuthApp,
@@ -301,14 +355,10 @@ pub(crate) async fn exchange_for(
     pkce_verifier: Option<&str>,
     flow: Option<OAuthFlow>,
 ) -> Result<Credential, ConnectorError> {
-    let Some(OAuthFlow::WhatsappBusinessApp) = flow else {
+    let Some(flow) = flow else {
         return exchange(connector, app, redirect, code, pkce_verifier).await;
     };
-    let OAuthApp::Meta(meta) = app else {
-        return Err(ConnectorError::permanent(
-            "the WhatsApp Business app sign-in runs under the Meta app",
-        ));
-    };
+    let meta = meta_of(app, flow)?;
     let graph = GraphApp::of(meta)?;
     let mut query = vec![
         ("client_id", meta.app_id.as_str()),
@@ -434,7 +484,11 @@ async fn long_lived(
 
 /// The scopes `token` was granted (`/me/permissions`, status `granted`); none when they cannot be
 /// read.
-async fn granted_scopes(connector: &MetaConnector, app: &GraphApp, token: &str) -> Vec<String> {
+pub(crate) async fn granted_scopes(
+    connector: &MetaConnector,
+    app: &GraphApp,
+    token: &str,
+) -> Vec<String> {
     match connector
         .graph_pages(app, token, &["me", "permissions"], &[])
         .await
@@ -532,7 +586,8 @@ fn permissions(value: &Value) -> Vec<String> {
 /// - a WhatsApp Cloud token from a Facebook Login user (it has an `expires_at`) expiring within
 ///   seven days: `fb_exchange_token` too, the number and its account kept;
 /// - anything else (a token not expiring soon, one without a known expiry, a Page token, which
-///   does not expire when it comes from a long-lived user token, a system user's WhatsApp token,
+///   does not expire when it comes from a long-lived user token, a Unified Login token (see the
+///   module docs), a system user's WhatsApp token,
 ///   which has no expiry): `None`.
 pub(crate) async fn refresh(
     connector: &MetaConnector,
@@ -540,6 +595,7 @@ pub(crate) async fn refresh(
 ) -> Result<Option<Credential>, ConnectorError> {
     let now = OffsetDateTime::now_utc();
     match cred {
+        Credential::InstagramAccount { .. } => Ok(None),
         Credential::OAuth {
             access_token,
             scopes,

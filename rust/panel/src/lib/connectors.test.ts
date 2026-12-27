@@ -12,6 +12,9 @@ describe('who renews a connection', () => {
     expect(renewalOf('whatsapp_cloud', 'whatsapp_business_app')).toBe('person');
     expect(renewalOf('whatsapp_cloud')).toBe('tries');
     expect(renewalOf('instagram')).toBe('tries');
+    expect(renewalOf('instagram', undefined, 'instagram')).toBe('tries');
+    expect(renewalOf('instagram', undefined, 'instagram_unified')).toBe('person');
+    expect(renewalOf('instagram_dm', undefined, 'instagram_unified')).toBe('person');
     expect(renewalOf('linkedin_member')).toBe('tries');
   });
 

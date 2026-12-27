@@ -1047,3 +1047,43 @@ fn a_shared_historys_files_after_it_are_events_of_their_own_when_they_name_the_c
         ]}}]}]});
     assert!(parse(body.to_string().as_bytes()).unwrap().is_empty());
 }
+
+/// Unified Login's comment names its id `comment_id`; it is the same comment, keyed the same way,
+/// as Instagram Login's `id`, so one seen through both is stored once.
+#[test]
+fn a_unified_login_comment_is_keyed_as_an_instagram_login_one() {
+    let events = parsed("comments/instagram_unified_comments.json");
+    let old = parsed("comments/instagram_comments.json");
+    let top = envelope(&events, "comment:18000000000000001:open");
+    assert_eq!(top, envelope(&old, "comment:18000000000000001:open"));
+    assert_eq!(top.root_external_id, "18000000000000001");
+    let live = envelope(&events, "comment:18000000000000003:open");
+    assert!(live.live);
+    assert_eq!(live.root_external_id, "18000000000000001");
+}
+
+/// A message that arrives as a change (the dashboard's shape) is read as a `messaging[]` item is;
+/// its time in seconds, a string, or in milliseconds.
+#[test]
+fn instagram_messages_sent_as_changes_are_messages() {
+    let events = parsed("instagram_unified_changes.json");
+    let w = |id: &str| {
+        (
+            "17841400000000001".to_owned(),
+            KIND_HINT_INSTAGRAM,
+            id.to_owned(),
+            EventKind::Message,
+        )
+    };
+    assert_eq!(keys(&events), vec![w("m_unified_1"), w("m_unified_2")]);
+    assert_eq!(events[0].event.occurred_at, at(1_790_000_400));
+    assert_eq!(events[1].event.occurred_at, at(1_790_000_410));
+    assert_eq!(
+        events[0].event.payload["messaging"]["message"]["text"],
+        "Merhaba"
+    );
+    assert_eq!(
+        events[0].event.payload["messaging"]["sender"]["id"],
+        "9990001"
+    );
+}

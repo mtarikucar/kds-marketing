@@ -378,6 +378,37 @@ async fn refresh_marks_unreachable_on_auth_error() {
     assert_eq!(r.w.entries("connector.refresh_failed").len(), 1);
 }
 
+/// An Instagram Unified Login token is never renewed (Meta documents no way that is sure to):
+/// near its end nothing is asked of Meta and nothing is flagged; its owner signs in again.
+#[tokio::test]
+async fn refresh_leaves_an_instagram_unified_token_alone() {
+    let r = rig().await;
+    let token = Credential::InstagramAccount {
+        account_id: "ig-1".into(),
+        token: "EAAB-unified".into(),
+        scopes: vec!["instagram_basic".into()],
+        expires_at: Some(NOW + Duration::days(3)),
+        business_id: None,
+    };
+    let ig = r
+        .connected(
+            "instagram",
+            "ig-1",
+            StoredStatus::Verified,
+            &token,
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        r.capability(ig).connector_public["access"]["kind"],
+        "instagram_account"
+    );
+    let out = jobs::run_refresh_tokens(&r.w.deps, NOW).await;
+    assert_eq!(out, report(0, 0, 0, 0));
+    assert!(r.meta.calls().is_empty());
+    assert_eq!(r.credential(ig), token);
+}
+
 #[tokio::test]
 async fn refresh_takes_only_tokens_expiring_within_seven_days() {
     let r = rig().await;

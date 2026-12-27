@@ -1607,6 +1607,7 @@ mod tests {
             verify_token: "v".into(),
             login_config_id: None,
             whatsapp_config_id: None,
+            instagram_config_id: None,
             graph_version: v.map(str::to_owned),
             comment_scopes: false,
         };

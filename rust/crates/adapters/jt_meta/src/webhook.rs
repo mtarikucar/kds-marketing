@@ -52,6 +52,12 @@
 //! <https://developers.facebook.com/docs/graph-api/webhooks/reference/instagram/> (`comments`,
 //! `live_comments`).
 //!
+//! Instagram's object carries both of its logins. Meta's examples page
+//! (<https://developers.facebook.com/documentation/instagram-platform/webhooks/examples>) shows a
+//! Unified Login comment naming its id `comment_id`, and no Unified Login message at all: those
+//! are read as `messaging[]` items, or as `changes[]` of `messages` and `messaging_postbacks`
+//! whose `value` is such an item (the shape the dashboard's test sends).
+//!
 //! The WhatsApp Business app's fields (`smb_message_echoes`, `history`, `smb_app_state_sync`) and
 //! `account_update` are those of a number onboarded beside the app, as Meta's page
 //! <https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users>
@@ -274,6 +280,24 @@ fn from_seconds(value: &Value) -> Option<OffsetDateTime> {
 fn from_millis(value: &Value) -> Option<OffsetDateTime> {
     let millis = value.as_i64()?;
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok()
+}
+
+/// The time of a messaging item: milliseconds, as `messaging[]` sends them. A string, or a number
+/// too small for milliseconds of this century, is read as seconds (Meta's samples of Instagram's
+/// `changes[]` write seconds, in quotes).
+fn item_time(value: &Value) -> Option<OffsetDateTime> {
+    /// 2001-09-09 in milliseconds; as seconds, the year 33658.
+    const FIRST_MILLIS: i64 = 1_000_000_000_000;
+    let stamp = match value {
+        Value::Number(n) => n.as_i64()?,
+        Value::String(s) => s.trim().parse().ok()?,
+        _ => return None,
+    };
+    if stamp >= FIRST_MILLIS {
+        from_millis(&json!(stamp))
+    } else {
+        from_seconds(&json!(stamp))
+    }
 }
 
 /// The array under `key` of `value`, moved out of it (empty when there is none).
@@ -568,7 +592,7 @@ fn messaging_entry(index: usize, mut entry: Value, hint: &'static str, out: &mut
         entry: index,
         change: None,
     };
-    let mut push = |external_id: String, kind: EventKind, payload: Value, at| {
+    let mut push = |external_id: String, kind: EventKind, payload: Value, at: Option<_>| {
         out.push(ParsedEvent {
             external_account_id: account.clone(),
             kind_hint: hint,
@@ -582,58 +606,7 @@ fn messaging_entry(index: usize, mut entry: Value, hint: &'static str, out: &mut
         });
     };
     for event in take_array(&mut entry, "messaging") {
-        let at = from_millis(&event["timestamp"]);
-        if event["message"].is_object() {
-            let Some(mid) = id(&event["message"]["mid"]) else {
-                continue;
-            };
-            // Its sender deleted (unsent) a message sent earlier: Meta names its `mid` again.
-            if event["message"]["is_deleted"] == true {
-                push(
-                    format!("{mid}:deleted"),
-                    EventKind::Status,
-                    object([("messaging", event)]),
-                    at,
-                );
-                continue;
-            }
-            let kind = if event["message"]["is_echo"] == true {
-                EventKind::MessageEcho
-            } else {
-                EventKind::Message
-            };
-            push(mid, kind, object([("messaging", event)]), at);
-        } else if event["postback"].is_object() {
-            let external_id = id(&event["postback"]["mid"]).or_else(|| {
-                let sender = id(&event["sender"]["id"])?;
-                let timestamp = id(&event["timestamp"])?;
-                Some(format!("postback:{sender}:{timestamp}"))
-            });
-            let Some(external_id) = external_id else {
-                continue;
-            };
-            push(
-                external_id,
-                EventKind::Message,
-                object([("messaging", event)]),
-                at,
-            );
-        } else if event["delivery"].is_object() {
-            // One small event per message delivered: the item itself is not copied per mid.
-            let watermark = &event["delivery"]["watermark"];
-            for mid in event["delivery"]["mids"].as_array().into_iter().flatten() {
-                let Some(mid) = id(mid) else {
-                    continue;
-                };
-                let payload = object([
-                    ("mid", Value::String(mid.clone())),
-                    ("watermark", watermark.clone()),
-                    ("sender", event["sender"].clone()),
-                    ("recipient", event["recipient"].clone()),
-                ]);
-                push(format!("{mid}:delivered"), EventKind::Status, payload, at);
-            }
-        }
+        messaging_item(event, &mut push);
     }
     let entry_time = take(&mut entry, "time");
     for mut change in take_array(&mut entry, "changes") {
@@ -646,6 +619,10 @@ fn messaging_entry(index: usize, mut entry: Value, hint: &'static str, out: &mut
             }
             (KIND_HINT_INSTAGRAM, "live_comments") => {
                 instagram_comment(&account, &entry_time, value, true)
+            }
+            (KIND_HINT_INSTAGRAM, "messages" | "messaging_postbacks") => {
+                messaging_item(value, &mut push);
+                continue;
             }
             (_, "leadgen") => {
                 let Some(leadgen) = id(&value["leadgen_id"]) else {
@@ -669,6 +646,63 @@ fn messaging_entry(index: usize, mut entry: Value, hint: &'static str, out: &mut
                 draft.payload,
                 draft.occurred_at,
             );
+        }
+    }
+}
+
+/// The events of one `messaging[]` item (a message, its echo or deletion, a postback, a
+/// delivery), or of an Instagram change of the same shape (see the module docs).
+fn messaging_item(event: Value, push: &mut Push<'_>) {
+    let at = item_time(&event["timestamp"]);
+    if event["message"].is_object() {
+        let Some(mid) = id(&event["message"]["mid"]) else {
+            return;
+        };
+        // Its sender deleted (unsent) a message sent earlier: Meta names its `mid` again.
+        if event["message"]["is_deleted"] == true {
+            push(
+                format!("{mid}:deleted"),
+                EventKind::Status,
+                object([("messaging", event)]),
+                at,
+            );
+            return;
+        }
+        let kind = if event["message"]["is_echo"] == true {
+            EventKind::MessageEcho
+        } else {
+            EventKind::Message
+        };
+        push(mid, kind, object([("messaging", event)]), at);
+    } else if event["postback"].is_object() {
+        let external_id = id(&event["postback"]["mid"]).or_else(|| {
+            let sender = id(&event["sender"]["id"])?;
+            let timestamp = id(&event["timestamp"])?;
+            Some(format!("postback:{sender}:{timestamp}"))
+        });
+        let Some(external_id) = external_id else {
+            return;
+        };
+        push(
+            external_id,
+            EventKind::Message,
+            object([("messaging", event)]),
+            at,
+        );
+    } else if event["delivery"].is_object() {
+        // One small event per message delivered: the item itself is not copied per mid.
+        let watermark = &event["delivery"]["watermark"];
+        for mid in event["delivery"]["mids"].as_array().into_iter().flatten() {
+            let Some(mid) = id(mid) else {
+                continue;
+            };
+            let payload = object([
+                ("mid", Value::String(mid.clone())),
+                ("watermark", watermark.clone()),
+                ("sender", event["sender"].clone()),
+                ("recipient", event["recipient"].clone()),
+            ]);
+            push(format!("{mid}:delivered"), EventKind::Status, payload, at);
         }
     }
 }
@@ -764,7 +798,8 @@ fn feed_comment(account: &str, entry_time: &Value, value: Value) -> Option<Inbou
 }
 
 /// The event of an Instagram account's `comments` or `live_comments` change (`live`): a new
-/// comment on its media. Instagram's change carries no time of its own: the entry's is used, and
+/// comment on its media, its id under `id` (Instagram Login) or `comment_id` (Meta's Unified Login
+/// and Facebook Login sample). Instagram's change carries no time of its own: the entry's is used, and
 /// a change without one is left out, as is one without its id.
 fn instagram_comment(
     account: &str,
@@ -772,11 +807,11 @@ fn instagram_comment(
     value: Value,
     live: bool,
 ) -> Option<InboundEventDraft> {
-    let comment_id = id(&value["id"])?;
+    let comment_id = id(&value["id"]).or_else(|| id(&value["comment_id"]))?;
     let created_at = from_seconds(entry_time)?;
     // Replies are one level deep ("replies to a reply will be added to the top-level comment",
     // the reference of `/{ig-comment-id}/replies`): a reply's parent is its thread's root.
-    let parent = id(&value["parent_id"]);
+    let parent = id(&value["parent_id"]).filter(|parent| *parent != comment_id);
     let subject = id(&value["media"]["id"]).map(|media| EnvelopeSubject {
         kind: SubjectKind::Post,
         external_id: media,

@@ -1,0 +1,7 @@
+{
+  "data": [
+    { "id": "17841400000000001", "username": "kahve" },
+    { "id": "17841400000000002", "username": "atolye" }
+  ],
+  "paging": { "cursors": { "before": "b", "after": "a" } }
+}

@@ -349,6 +349,7 @@ fn oauth_kind_schema(_: &mut SchemaGenerator) -> Schema {
 fn oauth_flow_schema(_: &mut SchemaGenerator) -> Schema {
     let flows: Vec<&str> = jt_app::ports::connectors::OAuthFlow::all()
         .iter()
+        .filter(|f| f.offered())
         .map(|f| f.key())
         .collect();
     json_schema!({ "type": "string", "enum": flows })

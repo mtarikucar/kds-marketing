@@ -156,6 +156,12 @@ pub(crate) const RECONNECT_REQUIRED: &str = "reconnect_required";
 
 /// The key, inside `connector_public.health`, of the connection step's last failure.
 const ON_CONNECTED_ERROR: &str = "on_connected_error";
+/// The `connector_public` key naming the app ([`OAuthCallback::key`]) of the login an Instagram
+/// account left behind, while that login's webhook subscription is not known to have ended: the
+/// webhooks only that app signs are then dropped ([`superseded_login`]).
+const SUPERSEDED_LOGIN: &str = "superseded_login";
+/// The kind an Instagram Unified Login credential's public facts name (`Credential::kind`).
+const UNIFIED_CREDENTIAL: &str = "instagram_account";
 
 /// The `connector_public` keys of the connection itself, which the facts of the connection step
 /// never write (beside [`RESERVED_PUBLIC_KEYS`]; a key such as `kind_key` is screened out as
@@ -165,8 +171,15 @@ const CONNECTION_KEYS: &[&str] = &["hosts", "name", "external_id"];
 /// The `connector_public` keys that describe the account a capability is bound to, dropped when
 /// it is bound to another ([`rebind_account`]): the last probe, the probe's facts, the OAuth
 /// asset's facts, the account, and the sharing of a WhatsApp Business app's data
-/// (`super::whatsapp_app::BUSINESS_APP`).
-const OLD_ACCOUNT_FACTS: &[&str] = &["health", "facts", "asset", "account", "business_app"];
+/// (`super::whatsapp_app::BUSINESS_APP`), and the login the account left behind.
+const OLD_ACCOUNT_FACTS: &[&str] = &[
+    "health",
+    "facts",
+    "asset",
+    "account",
+    "business_app",
+    SUPERSEDED_LOGIN,
+];
 
 const NO_SUCH_FLOW: &str = "no such pending connection";
 const APP_NOT_CONFIGURED: &str = "provider app not configured";
@@ -661,7 +674,7 @@ pub const VERIFY_TOKEN_HINT: &str = "set in the Meta app dashboard";
 /// LinkedIn approved the Community Management API), and an `instagram_dm` flow through Instagram
 /// Login the Instagram app's message flag, else `CONFLICT` "provider product not enabled"
 /// (`details.reason = "provider_product_not_enabled"`, `details.provider`); and its
-/// adapter present, else `CONFLICT`. A `flow` must be one for the kind ([`OAuthFlow::kind_key`]:
+/// adapter present, else `CONFLICT`. A `flow` must be one for the kind ([`OAuthFlow::kind_keys`]:
 /// `whatsapp_business_app` for `whatsapp_cloud`), else `VALIDATION` naming `flow`, and
 /// `whatsapp_business_app` needs the Meta app's WhatsApp Embedded Signup configuration
 /// (`JEETA_META_WHATSAPP_CONFIG_ID`), else `CONFLICT` "provider product not enabled"
@@ -678,6 +691,12 @@ pub const VERIFY_TOKEN_HINT: &str = "set in the Meta app dashboard";
 /// `provider`, `kind_key`, and `flow` when one is run).
 pub async fn start_oauth(deps: &Deps, ctx: &Ctx, input: StartOAuth) -> Result<StartOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
+    if input.flow.is_some_and(|flow| !flow.offered()) {
+        return Err(invalid(
+            "flow",
+            "this sign-in is chosen by the platform: start the kind without a flow",
+        ));
+    }
     begin_oauth(deps, ctx, input.kind_key.trim(), None, input.flow).await
 }
 
@@ -835,7 +854,7 @@ pub async fn complete_oauth(
         // connection stays when the workspace has it (`facebook_page` and `messenger` hold one
         // Page token), so that one sign-in renews both.
         if let Some(held) = &capability.external_id {
-            let siblings = flow.app == OAuthCallback::Instagram;
+            let siblings = account_sign_in(&flow);
             assets.retain(|a| {
                 a.external_id == *held
                     && (a.kind_key == capability.kind_key
@@ -987,6 +1006,7 @@ async fn confirm_assets_with_hosts(
         .into_iter()
         .filter(|a| selected.contains(&a.external_id))
         .collect();
+    let earlier = earlier_logins(deps, repos.as_mut(), ctx, &chosen).await?;
     let touched = if let Some(id) = flow.capability_id {
         let rest = renew(
             deps,
@@ -1027,6 +1047,11 @@ async fn confirm_assets_with_hosts(
                 "a connected capability could not be probed"
             );
         }
+    }
+    if let Err(_e) = end_earlier_logins(deps, ctx, connector.as_ref(), earlier).await {
+        tracing::warn!(workspace_id = %ws, "an account's earlier login could not be ended");
+    }
+    for id in touched.iter().copied() {
         out.push(current(deps, ctx, id).await?);
     }
     // An account a waiting post can now go out on wakes the social agent (design 2026-11-19
@@ -1294,7 +1319,7 @@ pub fn flow_of(capability: &Capability) -> Option<OAuthFlow> {
     capability.connector_public["asset"][ASSET_ONBOARDING]
         .as_str()
         .and_then(OAuthFlow::parse)
-        .filter(|flow| flow.kind_key() == capability.kind_key)
+        .filter(|flow| flow.kind_keys().contains(&capability.kind_key.as_str()))
 }
 
 /// The webhook addresses to register at the providers, under the public base URL (its path kept,
@@ -1655,6 +1680,9 @@ pub(crate) fn retired_public(capability: &Capability) -> Value {
 struct SignIn {
     provider: Provider,
     callback: OAuthCallback,
+    /// The sign-in variant to run: the one asked for, or Instagram Unified Login where Instagram
+    /// Login would have been used.
+    flow: Option<OAuthFlow>,
     redirect: Url,
     app: OAuthApp,
 }
@@ -1662,6 +1690,12 @@ struct SignIn {
 /// Where a flow for `kind_key` signs in (its provider, its app and that app's redirect URI), or
 /// why none can start, before anything is written: the kind takes no sign-in, the public base URL
 /// or the app is not configured, or the platform's app may not use the product the kind needs.
+///
+/// While the Meta app names an Instagram Unified Login configuration ([`MetaApp::unified_login`]),
+/// whatever would sign in with Instagram Login signs in with it instead
+/// ([`OAuthFlow::InstagramUnified`], under the Meta app); without one, nothing differs.
+///
+/// [`MetaApp::unified_login`]: crate::ports::connectors::MetaApp::unified_login
 fn sign_in(
     deps: &Deps,
     kind_key: &str,
@@ -1669,7 +1703,7 @@ fn sign_in(
     flow: Option<OAuthFlow>,
 ) -> Result<SignIn, AppError> {
     if let Some(flow) = flow
-        && flow.kind_key() != kind_key
+        && !flow.kind_keys().contains(&kind_key)
     {
         return Err(invalid("flow", "this sign-in connects another kind"));
     }
@@ -1688,6 +1722,12 @@ fn sign_in(
         None => OAuthCallback::of_flow(provider, kind_key),
     }
     .ok_or_else(|| app_not_configured(provider, None))?;
+    let (callback, flow) = match callback {
+        OAuthCallback::Instagram if flow.is_none() && unified_login(deps.apps.as_ref()) => {
+            (OAuthCallback::Meta, Some(OAuthFlow::InstagramUnified))
+        }
+        callback => (callback, flow),
+    };
     // The public base URL first: without it no flow can start, whichever apps are configured.
     let redirect = callback_url(deps.apps.as_ref(), callback)?;
     let app = oauth_app(deps.apps.as_ref(), callback)
@@ -1721,6 +1761,7 @@ fn sign_in(
     Ok(SignIn {
         provider,
         callback,
+        flow,
         redirect,
         app,
     })
@@ -1747,7 +1788,10 @@ pub async fn sign_ins(deps: &Deps, ctx: &Ctx) -> Result<Vec<SignInOut>, AppError
             oauth_kind(kind.key).is_ok_and(|p| OAuthCallback::of_flow(p, kind.key).is_some())
         })
         .map(|kind| (kind.key, None));
-    let variants = OAuthFlow::all().iter().map(|f| (f.kind_key(), Some(*f)));
+    let variants = OAuthFlow::all()
+        .iter()
+        .filter(|f| f.offered())
+        .flat_map(|f| f.kind_keys().iter().map(|kind| (*kind, Some(*f))));
     Ok(kinds
         .chain(variants)
         .map(|(kind_key, flow)| SignInOut {
@@ -1763,7 +1807,7 @@ pub async fn sign_ins(deps: &Deps, ctx: &Ctx) -> Result<Vec<SignInOut>, AppError
 /// and checked again in the bundle that writes the flow). A new connection signs in with the
 /// kind's app ([`OAuthCallback::of_flow`]), a reconnection with the one that issued the
 /// capability's credential ([`reconnect_app`]); the flow keeps it to its completion, and the
-/// sign-in variant `flow` too.
+/// sign-in variant too (`flow`, or the one [`sign_in`] chose).
 async fn begin_oauth(
     deps: &Deps,
     ctx: &Ctx,
@@ -1774,6 +1818,7 @@ async fn begin_oauth(
     let SignIn {
         provider,
         callback,
+        flow,
         redirect,
         app,
     } = sign_in(deps, kind_key, bound, flow)?;
@@ -1927,6 +1972,10 @@ fn oauth_app(apps: &dyn PlatformAppConfig, app: OAuthCallback) -> Option<OAuthAp
 /// it is `instagram_dm`, with the Instagram app when that one can grant its messages
 /// ([`messages_through_instagram`]), else the Meta app; with its kind's app for every other kind
 /// ([`OAuthCallback::of_flow`]). `None` for a provider without OAuth.
+///
+/// An account connected through Instagram Unified Login ([`unified_account`]) has no Page: it
+/// comes back as one of Instagram Login does. `Instagram` here means "without a Page": where the
+/// platform runs Unified Login, [`sign_in`] turns it into that.
 fn reconnect_app(
     apps: &dyn PlatformAppConfig,
     provider: Provider,
@@ -1940,10 +1989,14 @@ fn reconnect_app(
         .and_then(OAuthCallback::parse)
         .filter(|app| app.provider() == provider)
         .filter(|app| *app != OAuthCallback::Instagram || instagram_kind);
-    let instagram_login = apps
-        .instagram_app()
-        .is_some_and(|app| instagram || app.message_scopes);
+    let instagram_login = unified_login(apps)
+        || apps
+            .instagram_app()
+            .is_some_and(|app| instagram || app.message_scopes);
     match issued {
+        Some(OAuthCallback::Meta) if instagram_login && unified_account(capability) => {
+            Some(OAuthCallback::Instagram)
+        }
         Some(OAuthCallback::Meta)
             if instagram_kind && instagram_login && page_grant_falls_short(capability) =>
         {
@@ -1961,6 +2014,9 @@ fn reconnect_app(
 /// permission its kind reads with: the account's insights, or its messages. A grant that records
 /// no scopes (a pasted token's) is not known to lack any.
 fn page_grant_falls_short(capability: &Capability) -> bool {
+    if unified_account(capability) {
+        return false;
+    }
     let needed = match capability.kind_key.as_str() {
         INSTAGRAM => "instagram_manage_insights",
         INSTAGRAM_DM => "instagram_manage_messages",
@@ -1979,9 +2035,196 @@ fn page_grant_falls_short(capability: &Capability) -> bool {
 /// needs no Facebook Page; Facebook Login asks only for what its login configuration in Meta's
 /// dashboard lists, and connected accounts whose messages never came.
 ///
+/// On a platform without an Instagram app, whenever Instagram Unified Login is configured.
+///
 /// [`InstagramApp::message_scopes`]: crate::ports::connectors::InstagramApp::message_scopes
 fn messages_through_instagram(apps: &dyn PlatformAppConfig) -> bool {
-    apps.instagram_app().is_some_and(|app| app.message_scopes)
+    match apps.instagram_app() {
+        Some(app) => app.message_scopes,
+        None => unified_login(apps),
+    }
+}
+
+/// Whether the platform signs Instagram accounts in with Instagram Unified Login.
+fn unified_login(apps: &dyn PlatformAppConfig) -> bool {
+    apps.meta_app()
+        .is_some_and(|app| app.unified_login().is_some())
+}
+
+/// Whether `flow` signs an Instagram account in without a Page (Instagram Login, or Instagram
+/// Unified Login): one token is then the account's, for `instagram` and `instagram_dm` alike.
+fn account_sign_in(flow: &OAuthPendingRow) -> bool {
+    flow.app == OAuthCallback::Instagram || flow.flow == Some(OAuthFlow::InstagramUnified)
+}
+
+/// Whether `capability` holds an Instagram Unified Login credential, told by the kind its public
+/// facts name (`connector_public.access.kind`), never by its permissions: Facebook Login's have
+/// the same names.
+pub(crate) fn unified_account(capability: &Capability) -> bool {
+    capability.connector_public["access"]["kind"] == UNIFIED_CREDENTIAL
+}
+
+/// The app that signs the webhooks of `capability`'s own subscription, when it is an Instagram
+/// account connected without a Page: the Instagram app's for Instagram Login, the Meta app's for
+/// Instagram Unified Login. `None` for every other capability.
+fn account_login(capability: &Capability) -> Option<OAuthCallback> {
+    if !matches!(capability.kind_key.as_str(), INSTAGRAM | INSTAGRAM_DM) {
+        None
+    } else if unified_account(capability) {
+        Some(OAuthCallback::Meta)
+    } else if capability.connector_public["access"]["app"] == OAuthCallback::Instagram.key() {
+        Some(OAuthCallback::Instagram)
+    } else {
+        None
+    }
+}
+
+/// Whether a webhook only `signer`'s secret signed is of the login `capability` left behind
+/// ([`SUPERSEDED_LOGIN`]): its new login's subscription brings the same event, under an id of its
+/// own.
+pub(crate) fn superseded_login(capability: &Capability, signer: OAuthCallback) -> bool {
+    capability.connector_public[SUPERSEDED_LOGIN] == signer.key()
+        && account_login(capability).is_some_and(|login| login != signer)
+}
+
+/// What an Instagram account was connected with, without a Page, before a sign-in replaced it.
+struct EarlierLogin {
+    account: String,
+    login: OAuthCallback,
+    credential: Credential,
+    public: Value,
+}
+
+/// The logins ([`account_login`]) the live `instagram` and `instagram_dm` capabilities on the
+/// chosen accounts hold now, each once, with their credentials: read before a sign-in seals new
+/// ones over them ([`end_earlier_logins`]).
+async fn earlier_logins(
+    deps: &Deps,
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    chosen: &[Asset],
+) -> Result<Vec<EarlierLogin>, AppError> {
+    let mut out: Vec<EarlierLogin> = Vec::new();
+    if !chosen
+        .iter()
+        .any(|a| matches!(a.kind_key.as_str(), INSTAGRAM | INSTAGRAM_DM))
+    {
+        return Ok(out);
+    }
+    for c in repos
+        .capabilities()
+        .list(CapabilityFilter::default())
+        .await?
+    {
+        let (Some(login), Some(account)) = (account_login(&c), c.external_id.clone()) else {
+            continue;
+        };
+        if c.status == StoredStatus::Retired
+            || !chosen.iter().any(|a| a.external_id == account)
+            || out.iter().any(|e| e.account == account && e.login == login)
+        {
+            continue;
+        }
+        let Some(sealed) = repos.capabilities().read_sealed(c.id).await? else {
+            continue;
+        };
+        // One that cannot be opened has no subscription this system could end.
+        if let Ok(credential) = open_credential(deps, ctx.workspace_id, &sealed) {
+            out.push(EarlierLogin {
+                account,
+                login,
+                credential,
+                public: adapter_public(&c),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Once the accounts of `earlier` are connected through the other login and that login's webhook
+/// subscription is confirmed (`connector_public.subscribed`), ends the subscription of the login
+/// left behind: both would deliver one message, under different ids, so it would be stored and
+/// answered twice. First the capabilities name that login under [`SUPERSEDED_LOGIN`], and its
+/// webhooks are dropped from then on (`super::webhook`); the mark goes once the provider confirmed
+/// the end, and stays when it did not. An account any capability, of any workspace, still holds
+/// through the login left behind keeps that subscription. A subscription not confirmed ends
+/// nothing: the old one goes on delivering. Best effort: nothing here fails the connection.
+///
+/// Both logins are apps of one Meta app, and whether ending one's subscription touches the
+/// other's is not documented, so the new one is made again afterwards.
+async fn end_earlier_logins(
+    deps: &Deps,
+    ctx: &Ctx,
+    connector: &dyn Connector,
+    earlier: Vec<EarlierLogin>,
+) -> Result<(), AppError> {
+    for left in earlier {
+        let holders = {
+            let mut platform = deps.uow.platform().await?;
+            platform
+                .capabilities_holding(&[INSTAGRAM, INSTAGRAM_DM], &left.account)
+                .await?
+        };
+        let moved: Vec<CapabilityId> = holders
+            .iter()
+            .filter(|c| {
+                c.workspace_id == ctx.workspace_id
+                    && account_login(c).is_some_and(|login| login != left.login)
+                    && c.connector_public["subscribed"] == true
+                    && c.connector_public["health"][ON_CONNECTED_ERROR].is_null()
+            })
+            .map(|c| c.id)
+            .collect();
+        let Some(&first) = moved.first() else {
+            continue;
+        };
+        mark_superseded(deps, ctx, &moved, Some(left.login)).await?;
+        if holders.iter().any(|c| account_login(c) == Some(left.login)) {
+            continue;
+        }
+        match connector.unsubscribe(&left.credential, &left.public).await {
+            Ok(()) => {
+                if let Err(_e) = probe_locked(deps, ctx, first, true).await {
+                    tracing::warn!(
+                        workspace_id = %ctx.workspace_id,
+                        capability_id = %first,
+                        "a connected capability could not be probed"
+                    );
+                }
+                mark_superseded(deps, ctx, &moved, None).await?;
+            }
+            Err(e) => tracing::warn!(
+                workspace_id = %ctx.workspace_id,
+                capability_id = %first,
+                error_kind = e.kind(),
+                login = left.login.key(),
+                "the webhook subscription of an account's earlier login could not be ended: its webhooks are dropped"
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// Sets (or, with `None`, clears) [`SUPERSEDED_LOGIN`] of the capabilities `ids`.
+async fn mark_superseded(
+    deps: &Deps,
+    ctx: &Ctx,
+    ids: &[CapabilityId],
+    login: Option<OAuthCallback>,
+) -> Result<(), AppError> {
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    for id in ids {
+        let mut capability = locked(repos.as_mut(), *id).await?;
+        let mut public = object(&capability.connector_public);
+        match login {
+            Some(login) => public.insert(SUPERSEDED_LOGIN.to_owned(), json!(login.key())),
+            None => public.remove(SUPERSEDED_LOGIN),
+        };
+        capability.connector_public = Value::Object(public);
+        capability.updated_at = ctx.now;
+        repos.capabilities().update(capability).await?;
+    }
+    repos.commit().await
 }
 
 /// The public facts of `credential`, issued by an OAuth flow signed in with `app`: its own
@@ -2340,6 +2583,7 @@ async fn renew(
         )
         .await?;
     }
+    let earlier_login = account_login(&capability);
     capability.connector_public = super::whatsapp_app::onboarded(
         connected_public(
             &capability.connector_public,
@@ -2353,6 +2597,13 @@ async fn renew(
         &capability.kind_key,
         ctx.now,
     )?;
+    if account_login(&capability) != earlier_login {
+        // What the earlier login subscribed says nothing of this one's.
+        let mut public = object(&capability.connector_public);
+        public.remove("subscribed");
+        public.remove(SUPERSEDED_LOGIN);
+        capability.connector_public = Value::Object(public);
+    }
     capability.updated_at = ctx.now;
     repos.capabilities().update(capability.clone()).await?;
     if renewing {
@@ -2379,9 +2630,9 @@ async fn renew(
 
 /// Of the chosen `assets` of `flow`, those of an account a live capability of their kind already
 /// holds, when the flow signed in through Instagram Login and they are of another kind than the
-/// flow's own: one Instagram Login token is the account's, for `instagram` and `instagram_dm`
-/// alike, so such an asset is that capability's, not a new one. A capability the Instagram app
-/// issued (`connector_public.access.app = "instagram"`) is renewed as a reconnection is
+/// flow's own: one Instagram Login (or Instagram Unified Login) token is the account's, for
+/// `instagram` and `instagram_dm` alike, so such an asset is that capability's, not a new one. A capability the Instagram app
+/// issued (`connector_public.access.app = "instagram"`), or Unified Login did, is renewed as a reconnection is
 /// ([`renew`]: the fresh credential sealed into it, its id, and with it its posts and history,
 /// kept), and so is one whose Facebook Login grant lacks its permission
 /// ([`page_grant_falls_short`]); any other the Meta app issued (through a Page) is left as it is. Returns the
@@ -2405,7 +2656,7 @@ async fn renew_held_siblings(
     assets: Vec<Asset>,
     hosts: &[String],
 ) -> Result<(Vec<CapabilityId>, Vec<Asset>), AppError> {
-    let instagram = flow.app == OAuthCallback::Instagram;
+    let instagram = account_sign_in(flow);
     let unbound = flow.capability_id.is_none();
     let live: Vec<Capability> = repos
         .capabilities()
@@ -2414,7 +2665,7 @@ async fn renew_held_siblings(
         .into_iter()
         .filter(|c| c.status != StoredStatus::Retired)
         .collect();
-    let meta = flow.app == OAuthCallback::Meta;
+    let meta = flow.app == OAuthCallback::Meta && !instagram;
     let mut renewed = Vec::new();
     let mut rest = Vec::new();
     let mut kept: Option<(String, String)> = None;
@@ -2436,8 +2687,7 @@ async fn renew_held_siblings(
             Some(c)
                 if instagram
                     && !own_kind
-                    && (c.connector_public["access"]["app"] == OAuthCallback::Instagram.key()
-                        || page_grant_falls_short(c)) =>
+                    && (account_login(c).is_some() || page_grant_falls_short(c)) =>
             {
                 let first = asset.external_id.clone();
                 renew(deps, repos, ctx, (flow, c.id), &first, vec![asset], hosts).await?;
@@ -2483,9 +2733,12 @@ fn page_sibling(capability: &Capability) -> bool {
 /// Whether `asset`, of a Facebook Login grant, renews `capability`, which holds its account: the
 /// Meta app issued the capability's grant too, and the capability must be reconnected or the new
 /// grant holds every permission the old one recorded. One another app issued (Instagram Login),
-/// or that records no permissions (a pasted token's), keeps its own.
+/// or Instagram Unified Login did, or that records no permissions (a pasted token's), keeps its
+/// own.
 fn renews_page_grant(capability: &Capability, asset: &Asset) -> bool {
-    if capability.connector_public["access"]["app"] != OAuthCallback::Meta.key() {
+    if capability.connector_public["access"]["app"] != OAuthCallback::Meta.key()
+        || unified_account(capability)
+    {
         return false;
     }
     let held = recorded_scopes(capability);
@@ -2497,13 +2750,13 @@ fn renews_page_grant(capability: &Capability, asset: &Asset) -> bool {
 
 /// The kinds of the workspace's other connected capabilities on the account of `capability`, the
 /// one `flow` is bound to, that the same Facebook Login serves ([`PAGE_TOKEN_KINDS`]); none for
-/// a flow of another app.
+/// a flow of another app, or of Instagram Unified Login.
 async fn held_page_siblings(
     repos: &mut dyn TenantRepos,
     flow: &OAuthPendingRow,
     capability: &Capability,
 ) -> Result<Vec<String>, AppError> {
-    if flow.app != OAuthCallback::Meta || !page_sibling(capability) {
+    if flow.app != OAuthCallback::Meta || account_sign_in(flow) || !page_sibling(capability) {
         return Ok(Vec::new());
     }
     Ok(repos

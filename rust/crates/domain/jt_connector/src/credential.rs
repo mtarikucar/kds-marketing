@@ -107,6 +107,28 @@ pub enum Credential {
     /// A Facebook Page access token (no refresh token, does not expire on its own).
     #[serde(rename = "page_token")]
     PageToken { page_id: String, token: String },
+    /// An Instagram professional account and the business's token that reaches it, from Meta's
+    /// "Instagram API with Unified Login" (a business integration system user access token of
+    /// Facebook Login for Business). A shape of its own, never inferred: the token looks like any
+    /// Facebook token and its permissions carry the names Facebook Login's do
+    /// (`instagram_basic`, …), but its `/me` is the business's system user, not a person, a Page
+    /// or the account, so every call names `account_id`.
+    #[serde(rename = "instagram_account")]
+    InstagramAccount {
+        /// The Instagram professional account (`user_id` of Instagram Login, the id webhooks name).
+        account_id: String,
+        token: String,
+        /// The permissions granted. Missing reads as none.
+        #[serde(default)]
+        scopes: Vec<String>,
+        /// When the token stops working, when the provider said: it is not renewed, the account
+        /// is connected again. Missing reads as `None` (it does not expire on its own).
+        #[serde(default, with = "time::serde::rfc3339::option")]
+        expires_at: Option<OffsetDateTime>,
+        /// The business portfolio that granted it (`client_business_id`). Missing reads as `None`.
+        #[serde(default)]
+        business_id: Option<String>,
+    },
     /// A WhatsApp Cloud API phone number and its access token.
     #[serde(rename = "whatsapp_cloud")]
     WhatsAppCloud {
@@ -172,13 +194,14 @@ pub enum Credential {
 
 impl Credential {
     /// The stable key of the variant, which is also the `kind` tag of the sealed form:
-    /// `"mailbox"`, `"oauth"`, `"page_token"`, `"whatsapp_cloud"`, `"netgsm_sms"`,
+    /// `"mailbox"`, `"oauth"`, `"page_token"`, `"instagram_account"`, `"whatsapp_cloud"`, `"netgsm_sms"`,
     /// `"netgsm_pbx"`, `"netgsm_iys"`, `"netsipp_pbx"`, `"verimor_pbx"` or `"bearer"`.
     pub fn kind(&self) -> &'static str {
         match self {
             Credential::Mailbox { .. } => "mailbox",
             Credential::OAuth { .. } => "oauth",
             Credential::PageToken { .. } => "page_token",
+            Credential::InstagramAccount { .. } => "instagram_account",
             Credential::WhatsAppCloud { .. } => "whatsapp_cloud",
             Credential::NetgsmSms { .. } => "netgsm_sms",
             Credential::NetgsmPbx { .. } => "netgsm_pbx",
@@ -190,11 +213,15 @@ impl Credential {
     }
 
     /// Whether the credential stops working within `within` of `now` (or already has): only an
-    /// `OAuth` or `WhatsAppCloud` token with a known `expires_at` at or before `now + within`.
+    /// `OAuth`, `InstagramAccount` or `WhatsAppCloud` token with a known `expires_at` at or before `now + within`.
     /// Every other credential has no expiry of its own and answers `false`.
     pub fn expires_soon(&self, now: OffsetDateTime, within: Duration) -> bool {
         match self {
             Credential::OAuth {
+                expires_at: Some(at),
+                ..
+            }
+            | Credential::InstagramAccount {
                 expires_at: Some(at),
                 ..
             }
@@ -211,6 +238,8 @@ impl Credential {
     ///   `sign_in` (`google`, `microsoft`) and `expires_at` (when its refresh token is renewed);
     /// - `OAuth`: `expires_at` (RFC 3339, or `null`) and `scopes`;
     /// - `PageToken`: `page_id`;
+    /// - `InstagramAccount`: `account_id`, `expires_at` (RFC 3339, or `null`), `scopes`, and
+    ///   `business_id` when known;
     /// - `WhatsAppCloud`: `phone_number_id`, and `waba_id` and `expires_at` (RFC 3339) when known;
     /// - `NetgsmSms`: `usercode` and `msgheader`;
     /// - `NetgsmPbx`: `username`, and `trunk` and `pbxnum` when known;
@@ -255,6 +284,21 @@ impl Credential {
                 put("scopes", json!(scopes));
             }
             Credential::PageToken { page_id, .. } => put("page_id", json!(page_id)),
+            Credential::InstagramAccount {
+                account_id,
+                scopes,
+                expires_at,
+                business_id,
+                ..
+            } => {
+                let expires_at = expires_at.and_then(|at| at.format(&Rfc3339).ok());
+                put("account_id", json!(account_id));
+                put("expires_at", json!(expires_at));
+                put("scopes", json!(scopes));
+                if let Some(business_id) = business_id {
+                    put("business_id", json!(business_id));
+                }
+            }
             Credential::WhatsAppCloud {
                 phone_number_id,
                 waba_id,
@@ -363,6 +407,20 @@ impl fmt::Debug for Credential {
                 .debug_struct("PageToken")
                 .field("page_id", page_id)
                 .field("token", &Masked)
+                .finish(),
+            Credential::InstagramAccount {
+                account_id,
+                token: _,
+                scopes,
+                expires_at,
+                business_id,
+            } => f
+                .debug_struct("InstagramAccount")
+                .field("account_id", account_id)
+                .field("token", &Masked)
+                .field("scopes", scopes)
+                .field("expires_at", expires_at)
+                .field("business_id", business_id)
                 .finish(),
             Credential::WhatsAppCloud {
                 phone_number_id,

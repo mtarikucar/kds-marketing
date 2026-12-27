@@ -35,7 +35,10 @@ pub(crate) async fn fetch(
     leadgen_id: &str,
 ) -> Result<LeadGenRecord, ConnectorError> {
     let cred = MetaCred::of(cred, "read lead-gen submissions")?;
-    if matches!(cred, MetaCred::Instagram { .. }) {
+    if matches!(
+        cred,
+        MetaCred::Instagram { .. } | MetaCred::InstagramAccount { .. }
+    ) {
         return Err(ConnectorError::permanent(
             "lead-gen submissions are read with a Page token",
         ));

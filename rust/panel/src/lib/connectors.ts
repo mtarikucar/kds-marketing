@@ -86,16 +86,18 @@ export function tokenNeedsExternalId(kind: string): boolean {
  *   hours-long access tokens; TikTok's lasts a year, then TikTok asks for a new sign-in; TikTok's
  *   direct messages, `tiktok_dm`, alike: a one-day access token, a year-long refresh token);
  * - `person`: a WhatsApp number connected through the WhatsApp Business app's sign-in, whose
- *   token is never renewed: a person signs in again when it ends;
+ *   token is never renewed: a person signs in again when it ends; and an Instagram account
+ *   connected through Instagram Unified Login (its asset's `login`), alike;
  * - `tries`: any other kind, renewed in the week before its expiry when the provider gives a way
  *   to (a LinkedIn grant may have none); when it cannot be, the capability asks to be reconnected.
  */
 export type Renewal = 'self' | 'person' | 'tries';
 
-export function renewalOf(kind: string, onboarding?: unknown): Renewal {
+export function renewalOf(kind: string, onboarding?: unknown, login?: unknown): Renewal {
   const provider = providerOf(kind);
   if (provider === 'x' || provider === 'tiktok') return 'self';
   if (kind === 'whatsapp_cloud' && onboarding === 'whatsapp_business_app') return 'person';
+  if (provider === 'meta' && login === 'instagram_unified') return 'person';
   return 'tries';
 }
 

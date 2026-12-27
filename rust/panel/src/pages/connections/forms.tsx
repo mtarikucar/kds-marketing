@@ -360,13 +360,13 @@ function BusinessAppSharing({ sharing }: { sharing: unknown }) {
 export function ConnectorAccess({ capability }: { capability: Capability }) {
   const { t } = useTranslation();
   const access = capability.connector_public.access as { expires_at?: unknown } | undefined;
-  const asset = capability.connector_public.asset as { onboarding?: unknown } | undefined;
+  const asset = capability.connector_public.asset as { onboarding?: unknown; login?: unknown } | undefined;
   const reconnect = capability.connector_public.reconnect_required === true;
   return <>
     {reconnect && <Callout tone="warning">{t('providerSetup.reconnect')}</Callout>}
     {/* Once it asks to be reconnected, that is all a person needs to know of its access. */}
     {!reconnect && typeof access?.expires_at === 'string' &&
-      <ConnectorRenewal kind={capability.kind_key} expiresAt={access.expires_at} onboarding={asset?.onboarding} />}
+      <ConnectorRenewal kind={capability.kind_key} expiresAt={access.expires_at} onboarding={asset?.onboarding} login={asset?.login} />}
     {capability.kind_key === 'whatsapp_cloud' && <BusinessAppSharing sharing={capability.connector_public.business_app} />}
   </>;
 }

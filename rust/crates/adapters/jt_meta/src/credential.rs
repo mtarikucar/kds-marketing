@@ -6,7 +6,9 @@ use std::fmt;
 use jt_connector::{ConnectorError, Credential, Provider};
 use serde_json::Value;
 
-use crate::graph::wrong_credential;
+use crate::MetaConnector;
+use crate::graph::{Auth, GraphApp, node, wrong_credential};
+use crate::messaging::{INSTAGRAM_MESSAGES_SCOPE, UNIFIED_MESSAGES_SCOPE};
 use crate::oauth::is_instagram_login;
 
 /// A Meta credential, by what it authenticates as. `Debug` masks every token.
@@ -19,6 +21,9 @@ pub(crate) enum MetaCred<'a> {
     User { token: &'a str },
     /// An Instagram Login token (see the crate docs), for `graph.instagram.com`.
     Instagram { token: &'a str },
+    /// A business's token of Instagram Unified Login (see the crate docs), for
+    /// `graph.facebook.com`: its `/me` is a system user, so every call names the account.
+    InstagramAccount { account_id: &'a str, token: &'a str },
     /// A WhatsApp Cloud number and the token it is reached with.
     WhatsApp {
         phone_number_id: &'a str,
@@ -42,6 +47,9 @@ impl<'a> MetaCred<'a> {
             Credential::OAuth { access_token, .. } => Ok(MetaCred::User {
                 token: access_token,
             }),
+            Credential::InstagramAccount {
+                account_id, token, ..
+            } => Ok(MetaCred::InstagramAccount { account_id, token }),
             Credential::WhatsAppCloud {
                 phone_number_id,
                 token,
@@ -56,12 +64,31 @@ impl<'a> MetaCred<'a> {
         }
     }
 
+    /// [`MetaCred::of`] for a capability of `kind`: an [`MetaCred::InstagramAccount`] reaches its
+    /// Instagram account only, so with any other kind it is `Permanent`, never taken for a Page's
+    /// or a person's token.
+    pub(crate) fn for_kind(
+        cred: &'a Credential,
+        kind: &str,
+        what: &str,
+    ) -> Result<MetaCred<'a>, ConnectorError> {
+        match MetaCred::of(cred, what)? {
+            MetaCred::InstagramAccount { .. } if !matches!(kind, "instagram" | "instagram_dm") => {
+                Err(ConnectorError::permanent(format!(
+                    "an Instagram account's token cannot {what} for another kind"
+                )))
+            }
+            cred => Ok(cred),
+        }
+    }
+
     /// The token, whatever the variant.
     pub(crate) fn token(&self) -> &'a str {
         match self {
             MetaCred::Page { token, .. }
             | MetaCred::User { token }
             | MetaCred::Instagram { token }
+            | MetaCred::InstagramAccount { token, .. }
             | MetaCred::WhatsApp { token, .. } => token,
         }
     }
@@ -84,6 +111,11 @@ impl fmt::Debug for MetaCred<'_> {
                 .debug_struct("Instagram")
                 .field("token", &crate::Masked)
                 .finish(),
+            MetaCred::InstagramAccount { account_id, .. } => f
+                .debug_struct("InstagramAccount")
+                .field("account_id", account_id)
+                .field("token", &crate::Masked)
+                .finish(),
             MetaCred::WhatsApp {
                 phone_number_id,
                 waba_id,
@@ -94,6 +126,77 @@ impl fmt::Debug for MetaCred<'_> {
                 .field("token", &crate::Masked)
                 .field("waba_id", waba_id)
                 .finish(),
+        }
+    }
+}
+
+/// Where an Instagram account reached without a Page is called: the same edges under the account's
+/// node, on `graph.instagram.com` with an Instagram Login token or on `graph.facebook.com` with a
+/// Unified Login one. `Debug` masks the token.
+pub(crate) enum AccountApi<'a> {
+    Login { token: &'a str },
+    Unified { app: GraphApp, token: &'a str },
+}
+
+impl fmt::Debug for AccountApi<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            AccountApi::Login { .. } => "Login",
+            AccountApi::Unified { .. } => "Unified",
+        };
+        f.debug_struct(name).field("token", &crate::Masked).finish()
+    }
+}
+
+impl<'a> AccountApi<'a> {
+    /// How `cred` reaches the account of `public`, and that account's node: the id the capability
+    /// holds (else `me`) with an Instagram Login token, the credential's own account with a
+    /// Unified Login one (whose `me` is no account). `None` for any other credential.
+    pub(crate) fn of(
+        connector: &MetaConnector,
+        cred: MetaCred<'a>,
+        public: &'a Value,
+    ) -> Result<Option<(AccountApi<'a>, &'a str)>, ConnectorError> {
+        Ok(match cred {
+            MetaCred::Instagram { token } => {
+                let account = match account_of(public) {
+                    Some(account) => node(account)?,
+                    None => "me",
+                };
+                Some((AccountApi::Login { token }, account))
+            }
+            MetaCred::InstagramAccount { account_id, token } => {
+                let app = connector.graph_app()?;
+                Some((AccountApi::Unified { app, token }, node(account_id)?))
+            }
+            _ => None,
+        })
+    }
+
+    pub(crate) fn url(
+        &self,
+        connector: &MetaConnector,
+        segments: &[&str],
+        query: &[(&str, &str)],
+    ) -> url::Url {
+        match self {
+            AccountApi::Login { .. } => connector.instagram_url(segments, query),
+            AccountApi::Unified { app, .. } => connector.graph_url(&app.version, segments, query),
+        }
+    }
+
+    pub(crate) fn auth(&self) -> Auth<'_> {
+        match self {
+            AccountApi::Login { token } => Auth::Bearer(token),
+            AccountApi::Unified { app, token } => app.auth(token),
+        }
+    }
+
+    /// The permission the account's direct messages need under this login.
+    pub(crate) fn messages_scope(&self) -> &'static str {
+        match self {
+            AccountApi::Login { .. } => INSTAGRAM_MESSAGES_SCOPE,
+            AccountApi::Unified { .. } => UNIFIED_MESSAGES_SCOPE,
         }
     }
 }
@@ -111,13 +214,15 @@ pub(crate) fn kind_of(public: &Value) -> Result<&str, ConnectorError> {
         .ok_or_else(|| ConnectorError::permanent(KIND_MISSING))
 }
 
-/// The scopes of the grant behind `cred`: a Facebook or Instagram Login token's own; a Page
+/// The scopes of the grant behind `cred`: a Facebook, Instagram or Unified Login token's own; a Page
 /// token's, those the use cases recorded with it (`public["access"]["scopes"]`, written anew with
 /// every credential sealed). A pasted token's grant is not known: none. An earlier connection's
 /// scopes kept in `public["asset"]` outlive the token they came with, so they are not its grant.
 pub(crate) fn granted_scopes<'a>(cred: &'a Credential, public: &'a Value) -> Vec<&'a str> {
     match cred {
-        Credential::OAuth { scopes, .. } => scopes.iter().map(String::as_str).collect(),
+        Credential::OAuth { scopes, .. } | Credential::InstagramAccount { scopes, .. } => {
+            scopes.iter().map(String::as_str).collect()
+        }
         _ => public["access"]["scopes"]
             .as_array()
             .map(|scopes| scopes.iter().filter_map(Value::as_str).collect())
@@ -162,6 +267,13 @@ mod tests {
                 waba_id: Some("4444444444".into()),
                 expires_at: None,
             },
+            Credential::InstagramAccount {
+                account_id: "17841400000000001".into(),
+                token: "EAAB-unified-SECRET".into(),
+                scopes: vec!["instagram_basic".into()],
+                expires_at: None,
+                business_id: None,
+            },
         ];
         let mut variants = Vec::new();
         for cred in &creds {
@@ -178,9 +290,53 @@ mod tests {
                     .to_owned(),
             );
         }
-        assert_eq!(variants, ["Page", "User", "Instagram", "WhatsApp"]);
+        assert_eq!(
+            variants,
+            ["Page", "User", "Instagram", "WhatsApp", "InstagramAccount"]
+        );
+        let api = AccountApi::Login {
+            token: "IGAA-login-SECRET",
+        };
+        assert_eq!(format!("{api:?}"), "Login { token: *** }");
         assert!(format!("{:?}", MetaCred::of(&creds[0], "t").unwrap()).contains("1234567890"));
         assert!(format!("{:?}", MetaCred::of(&creds[3], "t").unwrap()).contains("5555555555"));
+    }
+
+    #[test]
+    fn a_unified_token_is_told_by_its_marker_and_serves_its_account_only() {
+        let scopes = vec![
+            "instagram_basic".to_owned(),
+            "instagram_manage_messages".into(),
+        ];
+        // The same token and scopes as a Facebook Login user's: only the stored shape differs.
+        let user = Credential::OAuth {
+            access_token: "EAAB-1".into(),
+            refresh_token: None,
+            expires_at: None,
+            scopes: scopes.clone(),
+        };
+        let unified = Credential::InstagramAccount {
+            account_id: "17841400000000001".into(),
+            token: "EAAB-1".into(),
+            scopes,
+            expires_at: None,
+            business_id: None,
+        };
+        assert!(matches!(
+            MetaCred::of(&user, "t").unwrap(),
+            MetaCred::User { .. }
+        ));
+        for kind in ["instagram", "instagram_dm"] {
+            assert!(matches!(
+                MetaCred::for_kind(&unified, kind, "t").unwrap(),
+                MetaCred::InstagramAccount { .. }
+            ));
+        }
+        for kind in ["facebook_page", "messenger", "meta_ads", "whatsapp_cloud"] {
+            let e = MetaCred::for_kind(&unified, kind, "publish").unwrap_err();
+            assert_eq!(e.kind(), "permanent", "{kind}");
+            assert!(MetaCred::for_kind(&user, kind, "publish").is_ok());
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod support;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use jt_app::ports::UnitOfWork;
 use jt_app::usecases::Deps;
 use jt_capability::StoredStatus;
 use jt_connector::{EventKind, Provider};
@@ -595,4 +596,54 @@ async fn mixed_delivery_keeps_messages_and_drops_comments() {
     assert_eq!(events[0].kind, EventKind::Message);
     assert_eq!(events[0].external_id, "m_mixed_1");
     assert!(counters().disabled_meta > before);
+}
+
+/// An account that left Instagram Login for Unified Login while its old webhook subscription
+/// would not end: both logins' subscriptions bring one message, under ids of their own. Only the
+/// login the account holds now is heard; what the other's app secret signed is acknowledged and
+/// dropped, so the message is not stored (nor answered) twice. Without that mark, both secrets
+/// are taken as before.
+#[tokio::test]
+async fn a_delivery_of_the_login_an_instagram_account_left_is_dropped() {
+    let w = World::new().await;
+    let account = "17841400000000001";
+    let id = w.connected(w.ws, "instagram_dm", account).await;
+    let facts = |superseded: Option<&str>| {
+        let mut public = serde_json::json!({
+            "provider": "meta",
+            "access": { "kind": "instagram_account", "app": "meta", "scopes": [] },
+        });
+        if let Some(login) = superseded {
+            public["superseded_login"] = login.into();
+        }
+        public
+    };
+    let set = async |public: serde_json::Value| {
+        let mut t = w.uow.tenant(w.ws).await.unwrap();
+        let mut c = t.capabilities().find(id).await.unwrap().unwrap();
+        c.connector_public = public;
+        t.capabilities().update(c).await.unwrap();
+        t.commit().await.unwrap();
+    };
+    let body = fixture("meta/instagram_messaging.json");
+    let by = |secret: &str| meta_post(&body, Some(&signature(secret, &body)));
+
+    set(facts(Some("instagram"))).await;
+    let logs = Logs::capture();
+    let (status, text) = answer(&w.app(), by(INSTAGRAM_SECRET)).await;
+    assert_eq!((status, text.as_str()), (StatusCode::OK, "EVENT_RECEIVED"));
+    assert!(w.stored().is_empty());
+    let logs = logs.text();
+    assert!(logs.contains("reason=\"superseded_login\""), "{logs}");
+    assert!(!logs.contains(account), "{logs}");
+    let (status, _) = answer(&w.app(), signed(&body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(w.events_of(w.ws).len(), 2);
+
+    // No mark: a delivery of either app is heard.
+    let w2 = World::new().await;
+    w2.connected(w2.ws, "instagram_dm", account).await;
+    let (status, _) = answer(&w2.app(), by(INSTAGRAM_SECRET)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(w2.events_of(w2.ws).len(), 2);
 }

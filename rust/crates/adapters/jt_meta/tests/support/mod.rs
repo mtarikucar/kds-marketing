@@ -338,6 +338,7 @@ pub fn meta_app() -> MetaApp {
         verify_token: "verify-test".into(),
         login_config_id: None,
         whatsapp_config_id: None,
+        instagram_config_id: None,
         graph_version: None,
         comment_scopes: false,
     }

@@ -14,6 +14,9 @@
 //! | subject, Instagram | `GET /{media-id}?fields=caption,permalink,media_type,media_product_type,thumbnail_url,media_url,timestamp` | the same |
 //! | subject, Facebook | `GET /{post-id}?fields=message,permalink_url,full_picture,created_time` | — |
 //!
+//! An account signed in through Unified Login has the first column's Instagram rows: the same calls
+//! on `graph.facebook.com`, with its own token instead of a Page's.
+//!
 //! Sources, read 2026-11-04: Instagram's comment replies
 //! (<https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-comment/replies>),
 //! comments (<https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-comment>:
@@ -131,13 +134,15 @@ pub(crate) async fn reply_public(
     } else {
         "comments"
     };
-    let answer = match MetaCred::of(cred, "reply to comments")? {
+    let answer = match MetaCred::for_kind(cred, kind, "reply to comments")? {
         MetaCred::Instagram { token } if kind == "instagram" => {
             connector
                 .instagram_post_once(token, &[comment, edge], json!({ "message": message }))
                 .await
         }
-        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => {
             let app = connector.graph_app()?;
             connector
                 .graph_post_once(
@@ -185,13 +190,15 @@ pub(crate) async fn reply_private(
         "recipient": { "comment_id": target.external_id },
         "message": { "text": message },
     });
-    let answer = match MetaCred::of(cred, "reply privately")? {
+    let answer = match MetaCred::for_kind(cred, kind, "reply privately")? {
         MetaCred::Instagram { token } if kind == "instagram" => {
             connector
                 .instagram_post_once(token, &[node(account)?, "messages"], body)
                 .await
         }
-        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => {
             let app = connector.graph_app()?;
             connector
                 .graph_post_once(&app, token, &[node(account)?, "messages"], &[], body)
@@ -236,7 +243,7 @@ pub(crate) async fn moderate(
     } else {
         "false"
     };
-    let answer = match MetaCred::of(cred, "moderate comments")? {
+    let answer = match MetaCred::for_kind(cred, kind, "moderate comments")? {
         MetaCred::Instagram { token } if kind == "instagram" => {
             let (method, url) = match action {
                 ModerationAction::Delete => {
@@ -251,7 +258,9 @@ pub(crate) async fn moderate(
                 .call(method, url, Auth::Bearer(token), Body::Empty)
                 .await
         }
-        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => {
             let app = connector.graph_app()?;
             match action {
                 ModerationAction::Delete => {
@@ -308,13 +317,15 @@ pub(crate) async fn subject(
     } else {
         "message,permalink_url,full_picture,created_time"
     };
-    let answer = match MetaCred::of(cred, "read posts")? {
+    let answer = match MetaCred::for_kind(cred, kind, "read posts")? {
         MetaCred::Instagram { token } if instagram => {
             connector
                 .instagram_get(token, &[post], &[("fields", fields)])
                 .await
         }
-        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+        MetaCred::Page { token, .. }
+        | MetaCred::User { token }
+        | MetaCred::InstagramAccount { token, .. } => {
             let app = connector.graph_app()?;
             connector
                 .graph_get(&app, token, &[post], &[("fields", fields)])
@@ -399,7 +410,8 @@ pub(crate) fn graph_time(value: &Value) -> Option<OffsetDateTime> {
     .ok()
 }
 
-/// How one poll reads a capability: through the Page (or user) token on `graph.facebook.com`, or
+/// How one poll reads a capability: through the Page (or user, or Unified Login) token on
+/// `graph.facebook.com`, or
 /// an Instagram Login token on `graph.instagram.com`.
 enum Reader<'a> {
     Graph { app: GraphApp, token: &'a str },
@@ -412,9 +424,11 @@ impl Reader<'_> {
         cred: &'a Credential,
         kind: &str,
     ) -> Result<Reader<'a>, ConnectorError> {
-        match MetaCred::of(cred, "read comments")? {
+        match MetaCred::for_kind(cred, kind, "read comments")? {
             MetaCred::Instagram { token } if kind == "instagram" => Ok(Reader::Instagram { token }),
-            MetaCred::Page { token, .. } | MetaCred::User { token } => Ok(Reader::Graph {
+            MetaCred::Page { token, .. }
+            | MetaCred::User { token }
+            | MetaCred::InstagramAccount { token, .. } => Ok(Reader::Graph {
                 app: connector.graph_app()?,
                 token,
             }),

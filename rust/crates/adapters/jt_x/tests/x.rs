@@ -183,6 +183,7 @@ async fn authorize_url_requires_pkce_and_carries_s256() {
         verify_token: "v".into(),
         login_config_id: None,
         whatsapp_config_id: None,
+        instagram_config_id: None,
         graph_version: None,
         comment_scopes: false,
     });

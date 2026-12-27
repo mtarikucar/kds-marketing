@@ -807,6 +807,22 @@ fn every_credential() -> Vec<(Credential, Vec<&'static str>, Vec<&'static str>)>
             vec!["1029384756"],
         ),
         (
+            Credential::InstagramAccount {
+                account_id: "17841400000000001".to_owned(),
+                token: "unified-token-SECRET".to_owned(),
+                scopes: vec!["instagram_basic".to_owned()],
+                expires_at: Some(datetime!(2026-12-23 10:00:00 UTC)),
+                business_id: Some("555000111".to_owned()),
+            },
+            vec!["unified-token-SECRET"],
+            vec![
+                "17841400000000001",
+                "instagram_basic",
+                "2026-12-23T10:00:00Z",
+                "555000111",
+            ],
+        ),
+        (
             Credential::WhatsAppCloud {
                 phone_number_id: "109876543210".to_owned(),
                 token: "wa-token-SECRET".to_owned(),
@@ -880,6 +896,7 @@ fn credential_debug_is_masked() {
         BTreeSet::from([
             "oauth",
             "page_token",
+            "instagram_account",
             "whatsapp_cloud",
             "netgsm_sms",
             "netgsm_pbx",
@@ -956,6 +973,16 @@ fn credential_public_facts_never_contain_secrets() {
     assert_eq!(
         creds[2].0.redact_for_public(),
         json!({
+            "kind": "instagram_account",
+            "account_id": "17841400000000001",
+            "scopes": ["instagram_basic"],
+            "expires_at": "2026-12-23T10:00:00Z",
+            "business_id": "555000111",
+        })
+    );
+    assert_eq!(
+        creds[3].0.redact_for_public(),
+        json!({
             "kind": "whatsapp_cloud",
             "phone_number_id": "109876543210",
             "waba_id": "2233445566",
@@ -963,7 +990,7 @@ fn credential_public_facts_never_contain_secrets() {
         })
     );
     assert_eq!(
-        creds[4].0.redact_for_public(),
+        creds[5].0.redact_for_public(),
         json!({
             "kind": "netgsm_pbx",
             "username": "8503001133",
@@ -1018,9 +1045,20 @@ fn credential_expiry_and_tolerant_sealed_read() {
         whatsapp(None).redact_for_public(),
         json!({ "kind": "whatsapp_cloud", "phone_number_id": "1" })
     );
+    // So does an Instagram Unified Login token, when its configuration gave it an end.
+    let unified = |expires_at| Credential::InstagramAccount {
+        account_id: "1".to_owned(),
+        token: "t".to_owned(),
+        scopes: vec![],
+        expires_at,
+        business_id: None,
+    };
+    assert!(unified(Some(NOW + Duration::days(3))).expires_soon(NOW, within));
+    assert!(!unified(Some(NOW + Duration::days(30))).expires_soon(NOW, within));
+    assert!(!unified(None).expires_soon(NOW, Duration::days(10_000)));
     for (cred, _, _) in every_credential()
         .into_iter()
-        .filter(|(c, _, _)| !matches!(c.kind(), "oauth" | "whatsapp_cloud"))
+        .filter(|(c, _, _)| !matches!(c.kind(), "oauth" | "instagram_account" | "whatsapp_cloud"))
     {
         assert!(!cred.expires_soon(NOW, Duration::days(10_000)), "{cred:?}");
     }
@@ -1040,6 +1078,10 @@ fn credential_expiry_and_tolerant_sealed_read() {
             waba_id: None,
             expires_at: None,
         }
+    );
+    assert_eq!(
+        read(json!({ "kind": "instagram_account", "account_id": "1", "token": "t" })).unwrap(),
+        unified(None)
     );
     assert_eq!(
         read(json!({ "kind": "netgsm_pbx", "username": "u", "password": "p" })).unwrap(),

@@ -269,3 +269,44 @@ async fn a_page_speaks_for_no_account_but_its_linked_one() {
         );
     }
 }
+
+/// A Unified Login account reports its own sales only when its grant holds the events permission;
+/// otherwise the sale waits for the account's Page, as an Instagram Login account's does.
+#[tokio::test]
+async fn a_unified_login_account_reports_only_with_the_events_permission() {
+    let r = rig().await;
+    let m = &r.mock;
+    let own = |scopes: &[&str]| Credential::InstagramAccount {
+        account_id: IG.into(),
+        token: "EAAB-unified-test".into(),
+        scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
+        expires_at: None,
+        business_id: None,
+    };
+    let dm = public("instagram_dm", IG);
+    let sold = sale("instagram_dm", Some("IGSID-1"), None);
+    let without = own(&["instagram_manage_messages"]);
+    let got = r.meta.report_sale(&without, &dm, &sold).await;
+    assert_eq!(kind_of(got), "permission");
+    assert!(!r.meta.page_speaks_for(&without, &dm).await.unwrap());
+    assert!(m.recorded().is_empty());
+
+    m.on(
+        "POST",
+        &format!("/fb/v19.0/{IG}/dataset"),
+        ok(json!({ "id": "802" })),
+    );
+    m.on(
+        "POST",
+        "/fb/v19.0/802/events",
+        ok(json!({ "events_received": 1 })),
+    );
+    let with = own(&["instagram_manage_messages", "instagram_manage_events"]);
+    r.meta.report_sale(&with, &dm, &sold).await.unwrap();
+    let call = m.request("POST", "/fb/v19.0/802/events");
+    assert_eq!(call.bearer(), Some("EAAB-unified-test"));
+    assert_eq!(
+        call.json()["data"][0]["user_data"],
+        json!({ "instagram_business_account_id": IG, "ig_sid": "IGSID-1" })
+    );
+}

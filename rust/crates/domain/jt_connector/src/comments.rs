@@ -6,7 +6,7 @@
 //! | Kind / login | read, reply, hide | delete others' | private reply |
 //! |---|---|---|---|
 //! | `facebook_page` (Page token) | `pages_read_engagement` + `pages_manage_engagement` | + `pages_read_user_content` | + `pages_messaging` |
-//! | `instagram` (Facebook Login) | `instagram_manage_comments` | same | + `instagram_manage_messages` |
+//! | `instagram` (Facebook Login; Unified Login, whose permissions have the same names) | `instagram_manage_comments` | same | + `instagram_manage_messages` |
 //! | `instagram` (Instagram Login) | `instagram_business_manage_comments` | same | + `instagram_business_manage_messages` |
 //!
 //! This table is the design's rule; the exact permission each Graph call needs is VERIFY V-M1
