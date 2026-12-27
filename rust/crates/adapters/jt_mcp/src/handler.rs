@@ -159,6 +159,7 @@ impl McpHandler {
     /// Gate, permission, arguments and use case of `tool` for the agent of `ctx`.
     async fn run(&self, tool: &Registered, ctx: &Ctx, arguments: Value) -> Result<Value, AppError> {
         self.admit(tool, ctx).await?;
+        let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
         (tool.spec.run)(&self.state.deps, ctx, arguments).await
     }
 

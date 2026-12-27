@@ -19,6 +19,7 @@ pub mod http;
 pub mod oauth;
 pub mod registry;
 pub mod sessions;
+mod stale;
 mod state;
 pub mod stdio;
 mod tools;
