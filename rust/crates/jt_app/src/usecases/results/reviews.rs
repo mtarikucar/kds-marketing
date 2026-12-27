@@ -1021,6 +1021,18 @@ pub(crate) async fn due(
     Ok(out)
 }
 
+/// When a review was last written, of the latest ones.
+pub(crate) async fn last_written(
+    r: &mut dyn TenantRepos,
+) -> Result<Option<OffsetDateTime>, AppError> {
+    Ok(r.results()
+        .reviews(MAX_REVIEWS)
+        .await?
+        .iter()
+        .map(|w| w.written_at)
+        .max())
+}
+
 /// The first day the workspace has a post or an account's numbers of.
 async fn first_day(r: &mut dyn TenantRepos, tz: chrono_tz::Tz) -> Result<Option<Date>, AppError> {
     let post = r

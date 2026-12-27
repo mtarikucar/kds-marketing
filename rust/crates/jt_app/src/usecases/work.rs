@@ -34,8 +34,8 @@
 //!   (counted up to [`INBOUND_EVENTS_COUNT_CAP`]: a count of the cap means at least that many),
 //!   only for a caller who may acknowledge them ([`events::ACK_PERMISSION`]): anyone else would
 //!   see an item they could never clear;
-//! - `StudioShootRequest` (3): each open request of the çekim listesi, for a caller with
-//!   `materials.work`, with or without an approved strategy (the materials library needs none);
+//! - `StudioShootRequest` (3, for an agent the last of them: it cannot film): each open request
+//!   of the çekim listesi, for a caller with `materials.work`, with or without an approved strategy (the materials library needs none);
 //! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
 //!   did not come in time (`studio::outlook`), one item for each empty day, for an agent that may
 //!   write ideas;
@@ -272,7 +272,8 @@ pub enum WorkKind {
         record_id: uuid::Uuid,
     },
     /// A review is due (`results::reviews`): a report on its day, or one of the checks an agency
-    /// repeats. At most `MAX_REVIEWS_DUE` at a time.
+    /// repeats. At most `MAX_REVIEWS_DUE` at a time. A report is urgent (2), and so is one check
+    /// when none was written in the last `REVIEW_REST`; the others are 3.
     ReviewDue(super::results::reviews::DueOut),
     /// A platform version of a finished content package has no time yet (design 2026-11-10
     /// §7.2): the social module's agent gives it one.
@@ -1210,14 +1211,22 @@ async fn pending_as_seen(
         && ctx.permissions.contains(&Permission::FlowWork)
         && status_exemption("results.review_write").allows(status)
     {
-        for due in super::results::reviews::due(repos.as_mut(), ctx.now)
-            .await?
-            .into_iter()
-            .take(MAX_REVIEWS_DUE)
-        {
+        let mut dues = super::results::reviews::due(repos.as_mut(), ctx.now).await?;
+        // A visit ends before a long list does: one review stands above the work that never runs
+        // out. A report has its day; of the repeated checks one is enough for a while.
+        let urgent = if let Some(report) = dues.iter().position(|d| d.kind.report) {
+            dues[..=report].rotate_right(1);
+            true
+        } else {
+            !dues.is_empty()
+                && super::results::reviews::last_written(repos.as_mut())
+                    .await?
+                    .is_none_or(|at| ctx.now - at >= REVIEW_REST)
+        };
+        for (n, due) in dues.into_iter().take(MAX_REVIEWS_DUE).enumerate() {
             waiting.push(WorkItem {
                 kind: WorkKind::ReviewDue(due.into()),
-                priority: 3,
+                priority: if n == 0 && urgent { 2 } else { 3 },
                 hint: REVIEW_HINT.into(),
             });
         }
@@ -1674,7 +1683,16 @@ async fn pending_as_seen(
     if !seats.is_empty() {
         items.retain(|item| super::seats::keeps(&seats, item, &installed));
     }
-    items.sort_by_key(|item| item.priority);
+    let agent_reads = ctx.agent_connection_id.is_some();
+    items.sort_by_key(|item| {
+        // Last of its priority: a review, whose hour is its own, and what an agent cannot film.
+        let last = match item.kind {
+            WorkKind::ReviewDue(_) => item.priority == 2,
+            WorkKind::StudioShootRequest { .. } => agent_reads,
+            _ => false,
+        };
+        (item.priority, last)
+    });
     Ok(PendingOut {
         rule: ctx.agent_connection_id.is_some().then_some(RULE),
         knowledge,
@@ -2314,6 +2332,9 @@ const ADS_BOOST_HINT: &str = "A post of the business did much better than its ot
 
 /// The most reviews offered at a time: the rest come once these are written.
 const MAX_REVIEWS_DUE: usize = 2;
+
+/// How long after a review was written the next repeated check waits among the other work.
+const REVIEW_REST: time::Duration = time::Duration::hours(3);
 
 /// What an agent needs to write a review.
 const REVIEW_HINT: &str = "This is yours to do even when your own instructions list other steps: \

@@ -1413,6 +1413,13 @@ async fn the_shoot_list_takes_requests_and_its_own_close_themselves() {
         })
         .collect();
     assert_eq!(shoots, vec![human.id]);
+    // An agent cannot film: the request closes its priority, after what it can do.
+    let same: Vec<_> = items.iter().filter(|i| i.priority == 3).collect();
+    assert!(same.len() > 1);
+    assert!(matches!(
+        same.last().unwrap().kind,
+        work::WorkKind::StudioShootRequest { .. }
+    ));
 }
 
 #[tokio::test]

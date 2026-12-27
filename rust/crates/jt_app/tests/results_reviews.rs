@@ -156,6 +156,19 @@ async fn account_day(w: &World, day: Date, followers: i64, reach: Option<i64>) {
     r.commit().await.unwrap();
 }
 
+/// The reviews in the work list of `ctx`, with their priority.
+async fn offered(w: &World, ctx: &Ctx) -> Vec<(&'static str, u8)> {
+    let pending = work::pending(&w.d, ctx).await.unwrap();
+    pending
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            WorkKind::ReviewDue(d) => Some((d.review, i.priority)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn month(words: Value) -> ReviewWriteInput {
     input(json!({ "review": "month", "words": words }))
 }
@@ -182,16 +195,7 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
     let me = agent(&w, NOVEMBER);
 
     // Offered to an agent, at most two at a time, the report first.
-    let pending = work::pending(&w.d, &me).await.unwrap();
-    let due: Vec<_> = pending
-        .items
-        .iter()
-        .filter_map(|i| match &i.kind {
-            WorkKind::ReviewDue(d) => Some(d.review),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(due, ["month", "audit"]);
+    assert_eq!(offered(&w, &me).await, [("month", 2), ("audit", 3)]);
 
     let form = reviews::review_open(&w.d, &me, input(json!({ "review": "month" })))
         .await
@@ -232,6 +236,10 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
         .await
         .unwrap_err();
     assert_eq!(reason(&e), "not_due");
+    // One was just written: the next check waits among the other work, for three hours.
+    assert_eq!(offered(&w, &me).await[0], ("audit", 3));
+    let later = agent(&w, NOVEMBER + Duration::hours(3));
+    assert_eq!(offered(&w, &later).await[0], ("audit", 2));
 
     // Mailed once; a server that is busy is tried again.
     mail.push_mail(Err(ConnectorError::transient("busy")));
