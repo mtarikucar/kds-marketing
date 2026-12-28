@@ -46,17 +46,19 @@ describe('the operations director', () => {
     const user = userEvent.setup();
     const step = (key: string, title: string, state: 'covered' | 'missing' | 'partial', gap = '') => ({ key, title, how: `${title} elle`, state, count: null, gap });
     mockFetch({ ...answers, 'GET /api/director': {
-      ...page, map_first: ['teslim', 'kapora'], map_at: page.waiting[0].at, waiting: [{ ...page.waiting[0], step: 'kapora' }],
+      ...page, map_first: ['teslim', 'kapora'], map_at: page.waiting[0].at, waiting: [{ ...page.waiting[0], step: 'kapora' }, { ...page.waiting[0], id: 8, title: 'Teslim günü', step: 'teslim' }],
       map: [step('mesaj', 'İlk mesaj', 'covered'), step('kapora', 'Kapora', 'missing', 'Kimse yazmıyor'), step('teslim', 'Teslim', 'partial', 'Tarihi defterde')],
     } });
     renderAt('/director');
-    // The step something is prepared for comes first.
-    expect(await screen.findByText('Kimse yazmıyor')).toBeInTheDocument();
+    // What hurts most comes first, on the map and among what waits.
+    expect(await screen.findByText('Tarihi defterde')).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^proposal-/).map((c) => c.dataset.testid)).toEqual(['proposal-8', 'proposal-7']);
     expect(screen.getByText(/3 adımın 1 tanesi/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /3.*TeslimÖnce bu/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: /2.*Kapora/ }));
+    expect(screen.getByText('Kimse yazmıyor')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Kapora takibi eklensin' })).toHaveAttribute('href', '#oneri-7');
-    await user.click(screen.getByRole('button', { name: /3TeslimÖnce bu/ }));
-    expect(screen.getByText('Tarihi defterde')).toBeInTheDocument();
-    expect(screen.queryByText('Kimse yazmıyor')).toBeNull();
+    expect(screen.queryByText('Tarihi defterde')).toBeNull();
   });
 
   it('asks why before a no', async () => {

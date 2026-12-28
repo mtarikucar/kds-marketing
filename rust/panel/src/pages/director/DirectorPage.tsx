@@ -134,6 +134,12 @@ const COVER: Record<MapStep['state'], { icon: typeof Eye; tone: string; bar: str
   unseen: { icon: EyeOff, tone: 'text-muted-foreground', bar: 'bg-muted-foreground' },
 };
 
+/** What waits for the owner: first what closes the step that hurts most, then the rest as it came. */
+function inOrder({ waiting, map_first }: DirectorPageOut) {
+  const place = (p: Proposal) => { const i = map_first.indexOf(p.step ?? ''); return i < 0 ? map_first.length : i; };
+  return [...waiting].sort((a, b) => place(a) - place(b));
+}
+
 /** How the business really runs, from its first step to its last, and where the system lets go of it. */
 function BusinessMap({ page }: { page: DirectorPageOut }) {
   const { i18n } = useTranslation();
@@ -291,7 +297,7 @@ export function DirectorPage() {
           <div className="flex min-w-0 flex-col gap-8 max-lg:contents">
             <section className="flex flex-col gap-3 max-lg:order-1">
               <Heading>{copy.waiting}</Heading>
-              {page.waiting.length ? page.waiting.map((p) => <ProposalCard key={p.id} proposal={p} mayDecide={page.may_decide} place={p.report?.place} />)
+              {page.waiting.length ? inOrder(page).map((p) => <ProposalCard key={p.id} proposal={p} mayDecide={page.may_decide} place={p.report?.place} />)
                 : <p className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">{copy.nothing}</p>}
             </section>
             <Done page={page} />
