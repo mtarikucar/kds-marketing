@@ -608,12 +608,23 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
     lesser.into_iter().for_each(other);
     // What already waits for the owner is not taken up again.
     let waits = json!({"step": "adim-b"});
-    let id = room
-        .ask("x", "idea", "C", "", &waits, None, "waiting")
+    room.ask("x", "idea", "C", "", &waits, None, "waiting")
         .unwrap();
     assert_eq!(room.duty("").unwrap().unwrap()["check"]["title"], "C");
     assert_eq!(room.duty("").unwrap(), None);
-    other(id);
+    // Corrected under another title it is still the same idea: it is not looked at for ever.
+    let looked = |title: &str| {
+        let waiting = room.requests("status='waiting'").unwrap();
+        for q in waiting {
+            room.settle(q.id, "taken_back", "x", "", None).unwrap();
+        }
+        room.ask("x", "idea", title, "", &waits, None, "waiting")
+            .unwrap();
+        room.duty("").unwrap().is_some()
+    };
+    assert_eq!(["D", "E", "F"].map(looked), [true, true, false]);
+    let last = room.requests("status='waiting'").unwrap()[0].id;
+    other(last);
 
     // It can see more now, so it looks at the whole again.
     let again = room.duty("dukkan").unwrap().unwrap();

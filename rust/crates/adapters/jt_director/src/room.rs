@@ -1235,9 +1235,11 @@ impl Room {
     }
 }
 
-/// Under which key it is counted how often a proposal and its corrections were looked at.
+/// Under which key it is counted how often a proposal and its corrections were looked at: a
+/// corrected idea may have another title, but it closes the same step.
 fn checks(q: &Request) -> String {
-    let about = q.payload["key"].as_str().unwrap_or(&q.title);
+    let about = ["key", "step"].iter().find_map(|k| q.payload[k].as_str());
+    let about = about.unwrap_or(&q.title);
     format!("bakis:{about}")
 }
 

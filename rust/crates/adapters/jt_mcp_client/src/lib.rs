@@ -47,7 +47,8 @@
 //!
 //! A JSON-RPC error's code is kept only when it is an integer. Each answer is read up to
 //! [`BODY_CAP`] bytes and never further. The whole sequence is bounded by [`TIMEOUT`]: each
-//! `POST` gets the time left. Nothing is ever retried, and no redirect is followed (the egress
+//! `POST` gets the time left. [`McpClient::call_in`] leaves out steps 1 and 2 while its session is
+//! open. Nothing is ever retried, and no redirect is followed (the egress
 //! client refuses them; a `3xx` is a refusal at every step).
 //!
 //! The connector's probe reads `endpoint` (an `https` URL) and `workspace_id` from the
@@ -115,6 +116,14 @@ impl fmt::Debug for McpClient {
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
     }
+}
+
+/// A session kept from one call to the next ([`McpClient::call_in`]), so that not every call opens
+/// one; a call that fails ends it.
+#[derive(Debug, Default)]
+pub struct Session {
+    open: bool,
+    id: Option<String>,
 }
 
 /// Why one step gave no JSON-RPC result.
@@ -411,6 +420,56 @@ impl McpClient {
             session: None,
         }
     }
+
+    /// `call_tool` in a session that stays open for the next call. The same endpoint and token
+    /// must be given each time.
+    pub async fn call_in(
+        &self,
+        session: &mut Session,
+        ws: WorkspaceId,
+        endpoint: &Url,
+        cred: &Credential,
+        call: &ShopCall,
+    ) -> Result<Value, ShopError> {
+        let Some(token) = bearer(cred) else {
+            return Err(ShopError::Auth);
+        };
+        let kept = std::mem::take(session);
+        let mut exchange = self.exchange(ws, endpoint, token);
+        exchange.session = kept.id;
+        if !kept.open {
+            exchange.open().await?;
+        }
+        let params = json!({"name": call.tool, "arguments": call.arguments});
+        let result = exchange
+            .request(2, "tools/call", Some(params))
+            .await
+            .map_err(|e| {
+                e.warn("tools/call");
+                match e {
+                    StepError::Auth => ShopError::Auth,
+                    // Once the call was sent, only the tool's own refusal (a JSON-RPC error; an
+                    // `isError` result is an `Ok` the caller reads) says nothing was done: any
+                    // other status (408, 409, 425, 429, another 4xx, a 3xx, a 5xx) may follow an
+                    // order the shop made.
+                    StepError::Rpc(code) => ShopError::Rejected { code },
+                    StepError::NotSent => ShopError::Unavailable,
+                    StepError::Status(_)
+                    | StepError::Transport
+                    | StepError::TooLarge
+                    | StepError::Unparsable => ShopError::Unknown,
+                }
+            })?;
+        if !result.is_object() {
+            tracing::warn!(step = "tools/call", "the shop's result is not an object");
+            return Err(ShopError::Unknown);
+        }
+        *session = Session {
+            open: true,
+            id: exchange.session,
+        };
+        Ok(result)
+    }
 }
 
 #[async_trait]
@@ -472,36 +531,8 @@ impl ShopClient for McpClient {
         cred: &Credential,
         call: &ShopCall,
     ) -> Result<Value, ShopError> {
-        let Some(token) = bearer(cred) else {
-            return Err(ShopError::Auth);
-        };
-        let mut exchange = self.exchange(ws, endpoint, token);
-        exchange.open().await?;
-        let params = json!({"name": call.tool, "arguments": call.arguments});
-        let result = exchange
-            .request(2, "tools/call", Some(params))
+        self.call_in(&mut Session::default(), ws, endpoint, cred, call)
             .await
-            .map_err(|e| {
-                e.warn("tools/call");
-                match e {
-                    StepError::Auth => ShopError::Auth,
-                    // Once the call was sent, only the tool's own refusal (a JSON-RPC error; an
-                    // `isError` result is an `Ok` the caller reads) says nothing was done: any
-                    // other status (408, 409, 425, 429, another 4xx, a 3xx, a 5xx) may follow an
-                    // order the shop made.
-                    StepError::Rpc(code) => ShopError::Rejected { code },
-                    StepError::NotSent => ShopError::Unavailable,
-                    StepError::Status(_)
-                    | StepError::Transport
-                    | StepError::TooLarge
-                    | StepError::Unparsable => ShopError::Unknown,
-                }
-            })?;
-        if !result.is_object() {
-            tracing::warn!(step = "tools/call", "the shop's result is not an object");
-            return Err(ShopError::Unknown);
-        }
-        Ok(result)
     }
 }
 

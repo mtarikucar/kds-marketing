@@ -62,7 +62,7 @@ time.workspace = true
 futures-util.workspace = true
 jt_strategy.workspace = true
 jt_ledger.workspace = true
-tokio = { workspace = true, features = ["process", "io-util"] }
+tokio = { workspace = true, features = ["process", "io-util", "test-util"] }
 jt_tenancy.workspace = true
 jt_capability.workspace = true
 jt_testkit = { workspace = true, features = ["panel"] }

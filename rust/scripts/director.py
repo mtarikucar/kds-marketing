@@ -87,8 +87,8 @@ Buldukları (bilgidir, doğruluğunu sen de kayıttan denetle):
 {faults}
 
 Haklı olduğu her kusurun kökünü bul ve düzelt: öneriyi geri al, düzeltilmiş halini yeniden sun. Aynı yanlış başka bir kayıtta da
-olabilir, yalnız örneği düzeltme. Haritanda ya da öğrendiklerinde de yanlış çıkan varsa onları da düzelt. Düzeltilemiyorsa öneriyi
-geri al. Hiçbiri haklı değilse dokunma. Son yazın sahibinin sayfasında mesaj olarak görünür: bilmesi gereken yeni bir şey yoksa
+olabilir, yalnız örneği düzeltme. Düzeltilemiyorsa öneriyi geri al. Hiçbiri haklı değilse dokunma. Bitirmeden haritanı ve öğrendiklerini
+yeniden oku: şimdi bildiğinle çelişen her sayıyı ve durumu orada da düzelt. Son yazın sahibinin sayfasında mesaj olarak görünür: bilmesi gereken yeni bir şey yoksa
 yalnızca yok yaz."""
 # Between two looks at the business; the owner never waits for it.
 GAP = 10 * 60
