@@ -769,16 +769,22 @@ fn a_module_gives_claude_what_code_cannot_do_and_goes_on_with_the_answer() {
         (expected.clone(), expected)
     );
 
+    // What a proposal no longer needs is not given, nor its number to anything else.
+    room.sample(id, "kalip", &me, &jeeta).unwrap();
+    let left = room.thinks("true").unwrap().unwrap()["id"].as_i64();
+
     // Live, it is given one at a time until it is answered, once.
     room.settle(id, "live", "Sahip", "", None).unwrap();
     room.apply(&tried, "Sahip", "r").unwrap();
     let info = room.version(None).unwrap().manifest[0].clone();
     let ran = room.does("kalip", "hazirla", &me, &jeeta(&info)).unwrap();
     assert_eq!(ran.writes.len(), 4);
+    assert_eq!(room.thinks("true").unwrap(), None);
     room.think("Yanıt", &ran.writes[0], None).unwrap();
     let job = room.thinks("true").unwrap().unwrap()["id"]
         .as_i64()
         .unwrap();
+    assert!(Some(job) > left);
     assert_eq!(room.thinks("true").unwrap().unwrap()["id"], job);
     let (module, _) = room
         .thought(job, Ok("Bugün".into()), &me, &jeeta)

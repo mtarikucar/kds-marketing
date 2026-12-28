@@ -316,9 +316,10 @@ static TOOLS: &[Tool] = &[
                     "module": {"type": "string", "description": "Its id: lower case letters, digits, - and _"},
                     "code": {"type": "string", "description": "The whole module as one JavaScript file; left out to close the module"},
                     "tests": {"type": "string", "description": "Its tests as one JavaScript file"},
-                    "reason": {"type": "string", "description": "For the owner, in plain Turkish: what happens today and what gets better"},
+                    "reason": {"type": "string", "maxLength": 400, "description": "For the owner, in plain Turkish: what happens today and what gets better; at most 400 letters"},
                     "findings": {"type": "array", "items": {"type": "integer"}, "description": "The ids of the findings it answers"},
                     "step": {"type": "string", "description": "The key of the map's step it closes"},
+                    "replaces": {"type": "integer", "description": "The waiting proposal of yours that this one corrects: it is taken back once this one holds"},
                 }),
                 json!(["module", "reason"]),
             )

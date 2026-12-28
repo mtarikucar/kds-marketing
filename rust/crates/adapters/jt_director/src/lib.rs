@@ -98,6 +98,9 @@ pub struct Proposal {
     /// The step of the business's map it closes.
     #[serde(default)]
     pub step: Option<String>,
+    /// The waiting proposal it corrects: taken back only when this one takes its place.
+    #[serde(default)]
+    pub replaces: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, serde::Serialize)]
@@ -294,6 +297,9 @@ impl Director {
         }
         let (person, readers, me) = (self.person(ctx).await?, self.readers(ctx), self.clone());
         self.room(ctx, move |r| {
+            if let Some(id) = p.replaces {
+                r.waiting(id)?;
+            }
             let old = r.version(None)?.code(&p.module).cloned();
             let verb = match (&p.code, &old) {
                 (None, _) => "kapansın",
@@ -321,6 +327,10 @@ impl Director {
                 status,
             )?;
             if tried.report.ok {
+                if let Some(old) = p.replaces {
+                    let why = format!("Yerini düzeltilmişi aldı: {id}");
+                    r.settle(old, room::TAKEN_BACK, &person.name, &why, None)?;
+                }
                 r.mark(&change.findings, "proposed")?;
                 if change.code.is_some() {
                     r.sample(id, &change.key, &person, &readers)?;

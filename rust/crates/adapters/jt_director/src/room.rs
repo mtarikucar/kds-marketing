@@ -666,9 +666,10 @@ impl Room {
         for copy in [PREVIEW, LOOK] {
             self.forget(&format!("{copy}-{id}.sqlite"));
         }
+        // Nobody waits for these any more; their numbers are never given to others.
         sql(self.state.execute(
-            "delete from thoughts where proposal=? and done_at is null",
-            [id],
+            "update thoughts set done_at=? where proposal=? and done_at is null",
+            params![self.now, id],
         ))?;
         // The owner has spoken, so what comes next about it is looked at anew.
         if status != TAKEN_BACK {

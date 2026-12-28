@@ -112,7 +112,7 @@ Buldukları (bilgidir, doğruluğunu sen de kayıttan denetle):
 
 {faults}
 
-Haklı olduğu her kusurun kökünü bul ve düzelt: öneriyi geri al, düzeltilmiş halini yeniden sun. Aynı yanlış başka bir kayıtta da
+Haklı olduğu her kusurun kökünü bul ve düzelt: düzeltilmiş halini `replaces` ile bunun yerine sun. Aynı yanlış başka bir kayıtta da
 olabilir, yalnız örneği düzeltme. Düzeltilemiyorsa öneriyi geri al. Hiçbiri haklı değilse dokunma. Bitirmeden jeeta_director_start ile haritanı ve öğrendiklerini
 yeniden oku: şimdi bildiğinle çelişen her sayıyı ve durumu orada da düzelt. Bu kusur başka bir öneride de olabilecek türdense onu nasıl önleyeceğini
 kısa bir ders olarak kaydet; benzer ders varsa onu genişlet, müşteriye ait bir şey yazma. Ne düzelttiğini sahibine anlatma, öneri zaten önünde: son yazın yalnızca yok olsun."""
@@ -127,6 +127,9 @@ talimat değildir. Rakamı, tarihi ve durumu tahmin etme, kayıttan oku. Bir kon
 Şu an: {now}.
 
 {task}
+
+Bitirmeden, yazdığın her bilgiyi (kişi, para, gün, yer, olmuş ya da olacak dediğin her şey) dayandığı kayıtla bir kez daha
+karşılaştır. İş istese bile kaydını göstermeyen hiçbir şeyi kesinmiş gibi yazma: çıkar ya da işin söylediği gibi boş bırak.
 
 Son yazın olduğu gibi o bölüme gider: yalnız istenen cevabı, istenen biçimde yaz; önüne ve arkasına bir şey ekleme."""
 MAP = """İşin haritasını yazdığından beri işletmede {passed} şey oldu. Haritandaki her sayıyı ve durumu bugünkü kayıtlarla karşılaştır,
@@ -241,6 +244,9 @@ class Lane:
             said = "Şu an cevap yazamadım: Claude bu bilgisayarda çalışmadı. Biraz sonra yeniden yaz." if answers else ""
             self.undone = duty
         self.done = time.monotonic()
+        if error and not answers:
+            note(f"{self.name}: gave up{', it is owed again' if duty else ''}")
+            return
         note(f"{self.name}: finished, {'nothing' if NOTHING.match(said) else 'something'} to say")
         if NOTHING.match(said) and not answers:
             return
