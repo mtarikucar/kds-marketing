@@ -257,9 +257,11 @@ class Lane:
         else:
             said = "Şu an cevap yazamadım: Claude bu bilgisayarda çalışmadı. Biraz sonra yeniden yaz." if answers else ""
             self.undone = duty
+            if not duty and not answers:
+                self.post.keep(prompt)
         self.done = time.monotonic()
         if error and not answers:
-            note(f"{self.name}: gave up{', it is owed again' if duty else ''}")
+            note(f"{self.name}: gave up, it is taken up again later")
             return
         note(f"{self.name}: finished, {'nothing' if NOTHING.match(said) else 'something'} to say")
         if NOTHING.match(said) and not answers:
@@ -275,6 +277,12 @@ class Lane:
             if answer is not None:
                 break
             note(f"{self.name}: Claude did not finish: {error}")
+        self.done = time.monotonic()
+        if answer is None and "limit" in error:
+            # Nothing is wrong with the work: Jeeta gives it again once Claude can be reached.
+            self.undone = True
+            return
+        self.undone = False
         note(f"{self.name}: {'did' if answer else 'could not do'} what {job['module']} gave it")
         self.tell("jeeta_director_thought", id=job["id"], **({"answer": answer.strip()} if answer else {"error": "Claude cevap veremedi"}))
 
@@ -344,6 +352,12 @@ class Post:
         # There while a duty is under way: one that was cut off with this program is owed again.
         self.owing = os.path.join(self.state, "owing")
         self.work.undone = os.path.exists(self.owing)
+        # What happened in the business while Claude could not be reached; Jeeta tells of it only once.
+        self.left = os.path.join(self.state, "left")
+
+    def keep(self, prompt):
+        with open(os.open(self.left, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            file.write(prompt)
 
     def connect(self):
         jeeta = Jeeta(self.url, self.key)
@@ -366,13 +380,19 @@ class Post:
                     os.remove(self.owing)
                 owner = not self.owner.busy
                 rested = not self.work.done or time.monotonic() - self.work.done >= GAP
+                if not self.work.busy and rested and os.path.exists(self.left):
+                    with open(self.left, encoding="utf-8") as file:
+                        kept = file.read()
+                    os.remove(self.left)
+                    note("work: what could not be looked at before")
+                    self.work.begin(kept)
                 work = not self.work.busy and rested
                 busy = "answering" if not owner else "looking" if self.work.busy else ""
                 # Short while something here may change what can be taken next.
                 # Its own work goes on as soon as the last is done; one that failed rests first.
                 duty = not self.work.busy and (rested or not self.work.undone)
                 undone, self.work.undone = duty and self.work.undone, self.work.undone and not duty
-                mind = not self.mind.busy
+                mind = not self.mind.busy and (not self.mind.undone or time.monotonic() - self.mind.done >= GAP)
                 seconds = 2 if not owner else 100 if work and mind else 10
                 came = jeeta.call("jeeta_director_wait", owner=owner, work=work, think=mind, duty=duty, undone=undone, busy=busy, seconds=seconds)
                 self.take(came)
