@@ -43,6 +43,8 @@ use room::{Change, Person, Report, Res, Room, Version};
 
 /// What the director needs to know to write a module; the agent reads it at the start of a round.
 pub const GUIDE: &str = include_str!("guide.md");
+/// Under this name a module gives Claude something to think about; its answer comes later.
+pub const MIND: &str = "claude";
 /// How many things one press may set off in Jeeta, follow-ups included.
 const WRITES: usize = 20;
 /// Records given to one module in one tick.
@@ -190,6 +192,15 @@ impl Director {
         }
     }
 
+    /// What a module may do with `tool`.
+    fn reach(&self, tool: &str) -> Option<Reach> {
+        if tool == MIND {
+            Some(Reach::Write)
+        } else {
+            self.0.jeeta.reach(tool)
+        }
+    }
+
     async fn person(&self, ctx: &Ctx) -> Result<Person, AppError> {
         let id = match &ctx.actor {
             Actor::Human { user_id } | Actor::Agent { user_id, .. } => Some(*user_id),
@@ -297,7 +308,7 @@ impl Director {
                 step: p.step,
                 old,
             };
-            let tried = r.attempt(&change, &person, &|t| me.0.jeeta.reach(t), &readers)?;
+            let tried = r.attempt(&change, &person, &|t| me.reach(t), &readers)?;
             let status = if tried.report.ok { "waiting" } else { "failed" };
             let title = format!("{} {verb}", tried.report.title);
             let id = r.ask(
@@ -311,6 +322,9 @@ impl Director {
             )?;
             if tried.report.ok {
                 r.mark(&change.findings, "proposed")?;
+                if change.code.is_some() {
+                    r.sample(id, &change.key, &person, &readers)?;
+                }
             }
             Ok(json!({"id": id, "status": status, "report": tried.report}))
         })
@@ -560,8 +574,22 @@ impl Director {
         while let Some(w) = queue.pop_front() {
             let out = if done.len() >= WRITES {
                 Err(format!("Bir basışta en çok {WRITES} iş yapılabilir"))
-            } else if !uses.contains(&w.tool) || self.0.jeeta.reach(&w.tool) != Some(Reach::Write) {
+            } else if !uses.contains(&w.tool) || self.reach(&w.tool) != Some(Reach::Write) {
                 Err(format!("{module} bölümünün {} için izni yok", w.tool))
+            } else if w.tool == MIND {
+                let (title, given) = (module.to_owned(), w.clone());
+                let kept = self.room(ctx, move |r| {
+                    let v = r.version(None)?;
+                    let title = v.info(&title).map_or(title.clone(), |m| m.title.clone());
+                    r.think(&title, &given, None)
+                });
+                match kept.await {
+                    Ok(()) => {
+                        done.push(json!({"tool": w.tool, "ok": true, "error": Value::Null}));
+                        continue;
+                    }
+                    Err(e) => Err(e.message),
+                }
             } else {
                 self.0
                     .jeeta
@@ -570,21 +598,13 @@ impl Director {
                     .map_err(|e| e.message)
             };
             done.push(json!({"tool": w.tool, "ok": out.is_ok(), "error": out.as_ref().err()}));
-            let Some(Then {
-                module,
-                function,
-                with,
-            }) = w.then
-            else {
+            let Some(then) = w.then else {
                 continue;
             };
-            let mut input = with;
-            input.insert("ok".into(), json!(out.is_ok()));
-            input.insert(
-                "result".into(),
-                out.as_ref().ok().cloned().unwrap_or(Value::Null),
-            );
-            input.insert("error".into(), json!(out.err()));
+            let input = then.told(out);
+            let Then {
+                module, function, ..
+            } = then;
             let (person, readers) = (person.clone(), Arc::clone(&readers));
             let more = self
                 .room(ctx, move |r| {
@@ -593,7 +613,7 @@ impl Director {
                     r.follow(
                         &module,
                         &function,
-                        &Value::Object(input),
+                        &input,
                         &person,
                         &readers(v.info(&module)?),
                     )
@@ -630,7 +650,7 @@ impl Director {
             let touches = |report: &Option<Value>| -> Vec<Value> {
                 let report: Report = report.clone().and_then(|r| serde_json::from_value(r).ok()).unwrap_or_default();
                 let of = |tools: &[String], write: bool| tools.iter()
-                    .map(|t| json!({"tool": t, "module": jt_app::usecases::flow::tool_module(t), "system": t.split_once(':').map(|(name, _)| name), "write": write})).collect::<Vec<_>>();
+                    .map(|t| json!({"tool": t, "module": jt_app::usecases::flow::tool_module(t), "system": if t == MIND { Some("Claude") } else { t.split_once(':').map(|(name, _)| name) }, "write": write && t != MIND})).collect::<Vec<_>>();
                 [of(&report.reads, false), of(&report.writes, true)].concat()
             };
             Ok(json!({
@@ -649,7 +669,7 @@ impl Director {
                 "decided": r.requests("status in ('live','accepted','refused','stale','failed') and decided_at is not null")?.iter().map(brief).collect::<Vec<_>>(),
                 "talk": r.talk(TALK)?, "owes": !r.unanswered()?.is_empty(), "noticed": r.findings("status='open'")?.len(),
                 "open": attend::open(&r.get(attend::HERE)?, now), "busy": r.get(attend::BUSY)?.unwrap_or_default(),
-                "visited": r.get("visited")?, "reach": v.manifest.iter().flat_map(|m| &m.uses).filter(|t| me.0.jeeta.reach(t).is_some()).count(),
+                "visited": r.get("visited")?, "reach": v.manifest.iter().flat_map(|m| &m.uses).filter(|t| me.reach(t).is_some()).count(),
             }))
         }).await
     }
@@ -723,7 +743,7 @@ impl Director {
                     return Ok(("stale", None));
                 }
                 // Things moved since it was tried: once more, on today's records.
-                let tried = r.attempt(&change, &person, &|t| me.0.jeeta.reach(t), &readers)?;
+                let tried = r.attempt(&change, &person, &|t| me.reach(t), &readers)?;
                 if !tried.report.ok {
                     r.settle(
                         id,
@@ -841,10 +861,9 @@ impl Director {
             .collect()
     }
 
-    /// One turn of the clock for one workspace: new records go to the modules that act on them,
-    /// and once an hour the director's findings are brought up to date.
-    pub async fn tick(&self, ws: WorkspaceId) -> Result<(), AppError> {
-        let ctx = Ctx {
+    /// Jeeta itself, for what no person presses.
+    fn itself(&self, ws: WorkspaceId) -> Ctx {
+        Ctx {
             workspace_id: ws,
             actor: Actor::System {
                 component: "director".into(),
@@ -853,7 +872,41 @@ impl Director {
             role_key: None,
             now: self.0.deps.clock.now(),
             agent_connection_id: None,
-        };
+        }
+    }
+
+    /// Claude's answer to what a module gave it, or why there is none: the module goes on with it.
+    pub async fn thought(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        answer: Result<String, String>,
+    ) -> Result<(), AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        let ctx = self.itself(ctx.workspace_id);
+        let (person, readers) = (self.person(&ctx).await?, self.readers(&ctx));
+        let next = self
+            .room(&ctx, move |r| {
+                let next = r.thought(id, answer, &person, &readers).or_else(|e| {
+                    let seen = OffsetDateTime::now_utc().unix_timestamp();
+                    let title = "Bir bölüm Claude'un cevabını kullanamadı";
+                    r.find(&format!("hata:claude:{e}"), "hata", title, &e, 1, seen)?;
+                    Ok::<_, String>(None)
+                })?;
+                Ok(next.map(|(module, ran)| (module, ran, r.version(None).map(|v| uses(&v)))))
+            })
+            .await?;
+        if let Some((module, ran, uses)) = next {
+            self.carry(&ctx, &module, ran, &uses.map_err(refuse)?)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// One turn of the clock for one workspace: new records go to the modules that act on them,
+    /// and once an hour the director's findings are brought up to date.
+    pub async fn tick(&self, ws: WorkspaceId) -> Result<(), AppError> {
+        let ctx = self.itself(ws);
         let v = self.room(&ctx, |r| r.version(None)).await?;
         for m in &v.manifest {
             let kinds: Vec<String> = m.on.iter().filter(|k| !k.contains('.')).cloned().collect();

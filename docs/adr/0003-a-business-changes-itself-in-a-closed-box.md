@@ -16,6 +16,11 @@ version can be taken back.
 - A module may also work with nobody there: what it `does` runs every few minutes as Jeeta itself. The
   proposal names each of these in the owner's words, and the trial runs them twice, so that nothing is
   asked for a second time. The clock is the module's code, never the director.
+- Code alone can count and remind, but much of the work is reading, weighing and writing. So a module may
+  give Claude a piece of it (`claude` among what it uses, seen by the owner in the proposal): a session of
+  its own that can only read answers in text, and the module goes on with that. At most sixty a day. The first
+  three a proposed module would give are done while it waits, so that the owner tries it with real answers.
+  The answer is read from what customers wrote: what goes out to a customer needs a person's press.
 - Its records are SQLite files beside the server, not Postgres tables: the code may make any table it
   wants without touching anyone else's. They need their own backup.
 - The director is an outside agent like any other (ADR 0002). It does not work by the clock:

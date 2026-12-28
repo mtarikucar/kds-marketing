@@ -86,6 +86,11 @@ impl ModuleInfo {
         self.functions.iter().find(|f| f.name == name)
     }
 
+    /// Whether it may give Claude something to think about.
+    pub fn thinks(&self) -> bool {
+        self.uses.iter().any(|t| t == crate::MIND)
+    }
+
     /// Refuses a module that names what it may not have.
     pub fn check(&self, reach: &dyn Fn(&str) -> Option<Reach>) -> Result<(), String> {
         let here = |e: String| format!("{}: {e}", self.key);

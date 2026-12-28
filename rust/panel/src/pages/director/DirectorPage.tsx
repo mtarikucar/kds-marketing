@@ -47,7 +47,7 @@ function Touches({ touches }: { touches: Proposal['touches'] }) {
   if (!byModule.size) return null;
   return <ul className="flex flex-wrap gap-2">{[...byModule].map(([id, write]) => {
     const Icon = MODULE_ICONS[id] ?? Eye;
-    return <li key={id}><Badge tone={write ? 'warning' : 'neutral'}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{nameOf(id)}: {write ? copy.writes : copy.reads}</Badge></li>;
+    return <li key={id}><Badge tone={write ? 'warning' : 'neutral'}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{nameOf(id)}: {id === 'Claude' ? copy.thinks : write ? copy.writes : copy.reads}</Badge></li>;
   })}</ul>;
 }
 

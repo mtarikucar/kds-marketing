@@ -83,6 +83,17 @@ pub struct Then {
     pub with: Map<String, Value>,
 }
 
+impl Then {
+    /// What that function is told: how it went, beside what the module wanted to remember.
+    pub fn told(&self, out: Result<Value, String>) -> Value {
+        let mut input = self.with.clone();
+        input.insert("ok".into(), json!(out.is_ok()));
+        input.insert("error".into(), json!(out.as_ref().err()));
+        input.insert("result".into(), out.unwrap_or(Value::Null));
+        Value::Object(input)
+    }
+}
+
 /// The records of a workspace's modules.
 pub struct Records(Rc<RefCell<Connection>>);
 

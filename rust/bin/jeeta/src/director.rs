@@ -394,6 +394,7 @@ static TOOLS: &[Tool] = &[
                     "owner": {"type": "boolean", "description": "Take the owner's messages and decisions"},
                     "work": {"type": "boolean", "description": "Take what happened in the business"},
                     "duty": {"type": "boolean", "description": "Take up what it owes the business by itself"},
+                    "think": {"type": "boolean", "description": "Take what a module gives Claude to think about"},
                     "undone": {"type": "boolean", "description": "The last duty did not finish"},
                     "busy": {"type": "string", "enum": ["", "answering", "looking"], "description": "What the director is doing meanwhile"},
                     "seconds": {"type": "integer", "minimum": 1, "maximum": 100},
@@ -403,6 +404,27 @@ static TOOLS: &[Tool] = &[
         },
         permission: MANAGE,
         run: |_, ctx, args| Box::pin(async move { me()?.wait(ctx, typed::<Wait>(args)?).await }),
+    },
+    Tool {
+        use_case: row("director.thought", "jeeta_director_thought", Risk::Write),
+        description: "Give a module the answer to what it gave Claude to think about, or say why there is none. For the program \
+                      that starts the director. [risk: WRITE]",
+        input: || {
+            (
+                json!({"id": {"type": "integer"}, "answer": {"type": "string"}, "error": {"type": "string"}}),
+                json!(["id"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                let id = args["id"].as_i64().unwrap_or_default();
+                let answer = field(&args, "answer")
+                    .map_err(|_| args["error"].as_str().unwrap_or("Cevap yok").to_owned());
+                me()?.thought(ctx, id, answer).await?;
+                Ok(json!({}))
+            })
+        },
     },
     Tool {
         use_case: row("director.say", "jeeta_director_say", Risk::Write),

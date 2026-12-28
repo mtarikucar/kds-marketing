@@ -52,6 +52,9 @@ pub struct Wait {
     /// Whether it can take up what it owes the business by itself ([`crate::room::Room::duty`]).
     #[serde(default)]
     pub duty: bool,
+    /// Whether it can take what a module gives Claude to think about now.
+    #[serde(default)]
+    pub think: bool,
     /// The duty it was given last came to nothing: Claude did not finish.
     #[serde(default)]
     pub undone: bool,
@@ -77,7 +80,7 @@ struct Event {
 }
 
 impl Director {
-    /// Answers `{messages, decisions}`, `{happened}` or `{duty}`, whichever comes first and was
+    /// Answers `{messages, decisions}`, `{think}`, `{happened}` or `{duty}`, whichever comes first and was
     /// asked for; `{}` when nothing did in the time given.
     pub async fn wait(&self, ctx: &Ctx, ask: Wait) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
@@ -117,6 +120,12 @@ impl Director {
                 .await?;
             if let Some(said) = said {
                 return Ok(said);
+            }
+            if ask.think
+                && due
+                && let Some(think) = self.room(&ctx, |r| r.thinks("true")).await?
+            {
+                return Ok(json!({ "think": think }));
             }
             // The business is looked at every tenth second.
             if ask.work

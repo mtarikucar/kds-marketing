@@ -706,3 +706,97 @@ fn a_round_begins_with_what_can_be_read_at_once() {
     room.looked(id, "").unwrap();
     assert_eq!(room.faults(id).unwrap().as_deref(), Some(""));
 }
+
+const THINKS: &str = r#"export default {
+  title: "Yanıt", about: "Bekleyen işe yanıt hazırlar", place: null, uses: ["jeeta_orders", "claude"],
+  migrations: [{ id: "kalip-1", sql: "create table yanit(no integer primary key, metin text)" }],
+  functions: {
+    hazir: { internal: true, write: true, run(ctx, g) { ctx.run("update yanit set metin=? where no=?", g.ok ? g.result : "olmadı", g.no); } },
+    liste: { about: "Hazırlananlar", run: (ctx) => ctx.all("select no, metin from yanit order by no") },
+  },
+  does: { hazirla: { about: "Bekleyen işe yanıt hazırlatır", run(ctx) {
+    for (const no of [...ctx.jeeta.read("jeeta_orders").orders, 4]) {
+      if (ctx.one("select 1 from yanit where no=?", no)) continue;
+      ctx.insert("insert into yanit(no) values(?)", no);
+      ctx.jeeta.write("claude", { is: `${no} için yanıt yaz` }, { module: "kalip", fn: "hazir", with: { no } });
+    }
+  } } },
+};"#;
+
+#[test]
+fn a_module_gives_claude_what_code_cannot_do_and_goes_on_with_the_answer() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&[]);
+    let reach = |tool: &str| (tool == "claude").then_some(Reach::Write).or(reach(tool));
+    let c = change(&room, Some(THINKS), "export function a(t) { t.ok(true); }");
+    let tried = room.attempt(&c, &me, &reach, &jeeta).unwrap();
+    assert!(tried.report.ok, "{:?}", tried.report.steps);
+    assert_eq!(tried.report.writes, ["claude"]);
+    let id = room
+        .ask("a", "module", "t", "r", &json!(c), None, "waiting")
+        .unwrap();
+    room.sample(id, "kalip", &me, &jeeta).unwrap();
+    // It is looked at once its first three are answered, with the answers in it.
+    let mut done = 0;
+    while let Some(job) = room.thinks("true").unwrap() {
+        assert_eq!(
+            room.duty("").unwrap().map(|d| d["check"].clone()),
+            (done == 0).then(|| json!(null))
+        );
+        assert_eq!(job["task"], json!(format!("{} için yanıt yaz", done + 1)));
+        done += 1;
+        let answer = if done == 2 {
+            Err("yok".to_owned())
+        } else {
+            Ok("Yarın".to_owned())
+        };
+        let told = room.thought(job["id"].as_i64().unwrap(), answer, &me, &jeeta);
+        assert!(told.unwrap().is_none());
+    }
+    assert_eq!(done, 3);
+    assert_eq!(room.duty("").unwrap().unwrap()["check"]["id"], id);
+    let seen = |copy: &str| {
+        let ran = room.preview_run(copy, id, "kalip", "liste", &json!({}), &me, &jeeta);
+        ran.unwrap().result
+    };
+    let expected = json!([{"no": 1, "metin": "Yarın"}, {"no": 2, "metin": "olmadı"}, {"no": 3, "metin": "Yarın"}, {"no": 4, "metin": null}]);
+    assert_eq!(
+        (seen("look"), seen("preview")),
+        (expected.clone(), expected)
+    );
+
+    // Live, it is given one at a time until it is answered, once.
+    room.settle(id, "live", "Sahip", "", None).unwrap();
+    room.apply(&tried, "Sahip", "r").unwrap();
+    let info = room.version(None).unwrap().manifest[0].clone();
+    let ran = room.does("kalip", "hazirla", &me, &jeeta(&info)).unwrap();
+    assert_eq!(ran.writes.len(), 4);
+    room.think("Yanıt", &ran.writes[0], None).unwrap();
+    let job = room.thinks("true").unwrap().unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(room.thinks("true").unwrap().unwrap()["id"], job);
+    let (module, _) = room
+        .thought(job, Ok("Bugün".into()), &me, &jeeta)
+        .unwrap()
+        .unwrap();
+    assert_eq!(module, "kalip");
+    assert!(
+        room.thought(job, Ok("Geç".into()), &me, &jeeta)
+            .unwrap()
+            .is_none()
+    );
+    let list = room
+        .run("kalip", "liste", &json!({}), &me, &jeeta(&info))
+        .unwrap();
+    assert_eq!(list.result[0]["metin"], "Bugün");
+    for _ in 1..60 {
+        room.think("Yanıt", &ran.writes[1], None).unwrap();
+    }
+    assert!(
+        room.think("Yanıt", &ran.writes[1], None)
+            .unwrap_err()
+            .contains("60")
+    );
+}

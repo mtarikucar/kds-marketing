@@ -11,10 +11,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::Reach;
-use crate::engine::{Code, Ran, Reader, Records, no_reader, operate};
+use crate::engine::{Code, JeetaWrite, Ran, Reader, Records, Then, no_reader, operate};
 use crate::manifest::{FunctionInfo, ModuleInfo};
 use crate::rules;
+use crate::{MIND, Reach};
 
 const STATE: &str = "
 create table if not exists versions(n integer primary key, at text not null, by text not null, title text not null, reason text not null, modules text not null, manifest text not null);
@@ -25,6 +25,7 @@ create table if not exists calls(id integer primary key, at text not null, perso
 create table if not exists talk(id integer primary key, at text not null, by text not null, mine integer not null, text text not null, answers integer);
 create table if not exists map(n integer primary key, key text unique not null, title text not null, how text not null, state text not null, count integer, gap text not null);
 create table if not exists told(key text primary key, at text not null);
+create table if not exists thoughts(id integer primary key, at text not null, title text not null, task text not null, follow text not null, proposal integer, done_at text);
 create table if not exists kv(key text primary key, value text not null);";
 const DATA: &str = "data.sqlite";
 /// How many changes keep a copy of the records from before them.
@@ -40,6 +41,10 @@ const LOOKS: u8 = 5;
 /// After so many things that happened the map is held against the records again.
 const PASSED: usize = 50;
 const MAX_CODE: usize = 200_000;
+/// How many things the modules may give Claude to think about in a day, and how many of a proposal's
+/// are thought about before the owner answers, so that its screens show what would come of it.
+const THOUGHTS: i64 = 60;
+const SAMPLES: usize = 3;
 /// With this many proposals before the owner, the director brings no more by itself.
 const ENOUGH: usize = 3;
 /// How much of each a round begins with, in letters: Claude Code hands over at most 50,000 at once,
@@ -536,6 +541,10 @@ impl Room {
                 "first_step": q.payload["first_step"], "measure": q.payload["measure"],
                 "does": if idea { Value::Null } else { q.report.as_ref().map_or(Value::Null, |r| r["does"].clone()) },
             });
+            // Its screens are not complete before Claude has done what it gave it.
+            if self.thinks(&format!("proposal={}", q.id))?.is_some() {
+                continue;
+            }
             if take(format!("bak:{}", q.id))? {
                 self.set(&checks(q), &(looks + 1).to_string())?;
                 self.forget(&format!("{LOOK}-{}.sqlite", q.id));
@@ -657,6 +666,10 @@ impl Room {
         for copy in [PREVIEW, LOOK] {
             self.forget(&format!("{copy}-{id}.sqlite"));
         }
+        sql(self.state.execute(
+            "delete from thoughts where proposal=? and done_at is null",
+            [id],
+        ))?;
         // The owner has spoken, so what comes next about it is looked at anew.
         if status != TAKEN_BACK {
             let q = self.requests(&format!("id={id}"))?;
@@ -891,6 +904,116 @@ impl Room {
         self.records(data)?.within(false, |r| {
             parse(&operate(r, modules, false, "watch", &args, reader)?.to_string())
         })
+    }
+
+    // ---- what a module gives Claude to think about ----
+
+    /// Keeps what a run asked of Claude until it is answered; `proposal`: one that only waits.
+    pub fn think(&self, title: &str, w: &JeetaWrite, proposal: Option<i64>) -> Res<()> {
+        let task = w.args["is"].as_str().unwrap_or_default().trim();
+        if task.is_empty() || task.chars().count() > 6_000 {
+            return Err("Claude'a verilen iş (is) 1 ile 6000 harf arasında olmalı".into());
+        }
+        let Some(then) = &w.then else {
+            return Err("Claude'un cevabını alacak işlevi de yaz: { module, fn, with }".into());
+        };
+        let day = self.now.get(..10).unwrap_or_default();
+        let today: i64 = sql(self.state.query_row(
+            "select count(*) from thoughts where proposal is null and substr(at,1,10)=?",
+            [day],
+            |r| r.get(0),
+        ))?;
+        if proposal.is_none() && today >= THOUGHTS {
+            return Err(format!(
+                "Claude'a bir günde en çok {THOUGHTS} iş verilebilir"
+            ));
+        }
+        sql(self.state.execute(
+            "insert into thoughts(at,title,task,follow,proposal) values(?,?,?,?,?)",
+            params![self.now, title, task, json!(then).to_string(), proposal],
+        ))
+        .map(drop)
+    }
+    /// The oldest of `filter` that Claude has not answered. It is given until it is answered: one
+    /// that was cut off is begun again.
+    pub fn thinks(&self, filter: &str) -> Res<Option<Value>> {
+        let text = format!(
+            "select id,title,task from thoughts where done_at is null and {filter} order by id limit 1"
+        );
+        Ok(self
+            .rows(&text, |r| {
+                Ok(json!({"id": r.get::<_, i64>(0)?, "module": r.get::<_, String>(1)?, "task": r.get::<_, String>(2)?}))
+            })?
+            .pop())
+    }
+    /// Gives the module Claude's answer. What it then asks for is told, with its name, unless it is
+    /// only proposed: there the answer stays in the copy the owner tries.
+    pub fn thought(
+        &self,
+        id: i64,
+        answer: Result<String, String>,
+        person: &Person,
+        reader: &dyn Fn(&ModuleInfo) -> Reader,
+    ) -> Res<Option<(String, Ran)>> {
+        let found = sql(self
+            .state
+            .query_row(
+                "select follow,proposal from thoughts where id=? and done_at is null",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)),
+            )
+            .optional())?;
+        let Some((follow, proposal)) = found else {
+            return Ok(None);
+        };
+        sql(self.state.execute(
+            "update thoughts set done_at=? where id=?",
+            params![self.now, id],
+        ))?;
+        let then: Then = parse(&follow)?;
+        let input = then.told(answer.map(Value::String));
+        let Some(proposal) = proposal else {
+            let v = self.version(None)?;
+            let reader = reader(v.info(&then.module)?);
+            let ran = self.follow(&then.module, &then.function, &input, person, &reader)?;
+            return Ok(Some((then.module, ran)));
+        };
+        let v = self.proposed(proposal)?;
+        let info = v.info(&then.module)?;
+        let f = info
+            .function(&then.function)
+            .ok_or_else(|| format!("Böyle bir iş yok: {}.{}", then.module, then.function))?;
+        let data = format!("{PREVIEW}-{proposal}.sqlite");
+        self.call(&data, &v.modules, info, f, &input, person, &reader(info))?;
+        self.forget(&format!("{LOOK}-{proposal}.sqlite"));
+        Ok(None)
+    }
+    /// Has Claude do the first few things a proposed module would give it, for the owner's trial.
+    pub fn sample(
+        &self,
+        id: i64,
+        module: &str,
+        person: &Person,
+        reader: &dyn Fn(&ModuleInfo) -> Reader,
+    ) -> Res<()> {
+        let v = self.proposed(id)?;
+        let m = v.info(module)?;
+        if !m.thinks() {
+            return Ok(());
+        }
+        let data = format!("{PREVIEW}-{id}.sqlite");
+        self.ready(&v, &data)?;
+        let mut given = 0;
+        for d in &m.does {
+            let ran = self.by_itself(&data, &v.modules, m, &d.name, person, &reader(m), true)?;
+            for w in ran.writes.iter().filter(|w| w.tool == MIND) {
+                if given < SAMPLES {
+                    self.think(&m.title, w, Some(id))?;
+                    given += 1;
+                }
+            }
+        }
+        Ok(())
     }
 
     // ---- the conversation, and what happened meanwhile ----
@@ -1303,7 +1426,13 @@ impl Room {
     ) -> Res<Ran> {
         let v = self.proposed(id)?;
         let data = format!("{copy}-{id}.sqlite");
-        if !self.dir.join(&data).exists() {
+        let tried = format!("{PREVIEW}-{id}.sqlite");
+        if copy == LOOK && v.info(module)?.thinks() && self.dir.join(&tried).exists() {
+            // With what Claude answered there.
+            if !self.dir.join(&data).exists() {
+                self.copy(&tried, &data)?;
+            }
+        } else if !self.dir.join(&data).exists() {
             self.ready(&v, &data)?;
             let m = v.info(module)?;
             for d in &m.does {
