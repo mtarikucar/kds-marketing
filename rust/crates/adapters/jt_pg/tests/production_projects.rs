@@ -32,6 +32,7 @@ fn project(ws: jt_tenancy::WorkspaceId) -> ProductionProject {
         redo: None,
         refused: 0,
         refusal: None,
+        given_back: None,
         state: None,
         studio: None,
         unknown: Default::default(),

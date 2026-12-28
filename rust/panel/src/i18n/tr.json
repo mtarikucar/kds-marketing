@@ -5771,7 +5771,8 @@
       "delivery_held": {
         "status": "Takıldı",
         "sentence": "Ajan bunu üç kez hazırladı ama kontrolden geçemedi: {{reason}}.",
-        "plain": "Ajan bunu üç kez hazırladı ama kontrolden geçemedi."
+        "plain": "Ajan bunu üç kez hazırladı ama kontrolden geçemedi.",
+        "givenBack": "Ajan bunu üç kez denedi, bitiremedi: {{note}}"
       },
       "check_hold": {
         "status": "Bekletiliyor",

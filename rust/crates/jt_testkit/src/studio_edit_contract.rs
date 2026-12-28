@@ -64,6 +64,7 @@ pub async fn area(uow: &dyn UnitOfWork, ws: WorkspaceId) -> Uuid {
         redo: None,
         refused: 0,
         refusal: None,
+        given_back: None,
         state: None,
         studio: None,
         unknown: BTreeMap::new(),

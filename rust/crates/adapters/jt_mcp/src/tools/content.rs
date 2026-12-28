@@ -34,7 +34,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "content.area_release",
-            description: "Give a claimed area back, saying why: you stop, or you wait for a capture you asked for. It returns to check-in at once, or once the capture is supplied. [risk: WRITE]",
+            description: "Give a claimed area back, saying why: you stop, or you wait for a capture you asked for. It returns to check-in at once, or once the capture is supplied; given back three times without a further step, it is held for a person, who reads your reason: write what stopped you, in their language. [risk: WRITE]",
             permissions: &[Permission::ContentWork],
             schema: || Schema::try_from(content::schema("area_release")).expect("content schema"),
             run: area_release,

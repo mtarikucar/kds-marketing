@@ -105,6 +105,7 @@ export type QualityFinding = 'needs_crop' | 'unusable' | 'publishable' | 'unset'
  * - `material_ids`: the files a `files_permission` or `files_quality` wait is about;
  * - `finding`: the first finding's code (`delivery_held`, `check_hold`), or for `files_quality`
  *   the file's quality tag ({@link QualityFinding});
+ * - `note`: the agent's own words, for work given back three times (`delivery_held`);
  * - `reason`: the failure's class (`failed`);
  * - `recovered`: an `auth` / `permission` failure whose account posts again (`failed`);
  * - `drafts`: the connection was granted TikTok drafts (`failed`; an `app_not_audited` failure
@@ -120,6 +121,7 @@ export interface WaitFacts {
   found?: FoundMark[];
   material_ids?: Uuid[];
   finding?: string | null;
+  note?: string | null;
   reason?: FailReason;
   recovered?: boolean;
   drafts?: boolean;

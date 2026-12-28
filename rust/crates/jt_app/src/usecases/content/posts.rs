@@ -1153,7 +1153,11 @@ fn content_row(f: &Facts, v: &Viewer, p: &ProductionProject) -> Built {
         waits.push(wait(
             WaitCode::DeliveryHeld,
             p.refusal.as_ref().map_or(p.updated_at, |x| x.at),
-            json!({"finding": first.as_ref().map(|x| x["code"].clone())}),
+            json!({
+                "finding": first.as_ref().map(|x| x["code"].clone()),
+                // Never refused, only given back: the agent's own words say what stopped it.
+                "note": p.refusal.is_none().then(|| p.progress.as_ref().map(|g| g.note.clone())).flatten(),
+            }),
         ));
         // Releasable when only the text check holds it (`content.delivery_accept` checks again).
         let text_only = p
