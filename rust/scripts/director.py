@@ -120,6 +120,15 @@ Haklı olduğu her kusurun kökünü bul ve düzelt: düzeltilmiş halini `repla
 olabilir, yalnız örneği düzeltme. Düzeltilemiyorsa öneriyi geri al. Hiçbiri haklı değilse dokunma. Bitirmeden jeeta_director_start ile haritanı ve öğrendiklerini
 yeniden oku: şimdi bildiğinle çelişen her sayıyı ve durumu orada da düzelt. Bu kusur başka bir öneride de olabilecek türdense onu nasıl önleyeceğini
 kısa bir ders olarak kaydet; benzer ders varsa onu genişlet, müşteriye ait bir şey yazma. Ne düzelttiğini sahibine anlatma, öneri zaten önünde: son yazın yalnızca yok olsun."""
+# Added to CLOSE when it tried before.
+AGAIN_AT_IT = """
+
+Bu adımı daha önce denedin ve kendin geri aldın (en yenisi başta):
+
+{before}
+
+Sıfırdan başlama: son denemenin kodunu oku (jeeta_director_module_read, proposal ile), geri alınma nedenini bugünkü kayıtlarla
+yeniden tart, işe yarayan yerini koru."""
 # Added to FIX when only one look is left.
 SMALLER = """
 
@@ -397,6 +406,8 @@ class Post:
             else:
                 note(f"work: closes {duty['close']['key']}")
                 prompt = CLOSE.format(what=pretty(duty["close"]))
+                if duty.get("before"):
+                    prompt += AGAIN_AT_IT.format(before=json.dumps(duty["before"], ensure_ascii=False, indent=1))
             self.work.begin(prompt, duty=True)
         elif came.get("messages") or came.get("decisions"):
             note(f"owner: {len(came['messages'])} messages, {len(came['decisions'])} decisions")

@@ -288,7 +288,7 @@ static TOOLS: &[Tool] = &[
             Risk::Read,
         ),
         description: "Read the code and the tests of one of the workspace's own modules, before changing it; with `proposal`, \
-                      of the module that waiting proposal would bring. [risk: READ]",
+                      of the module that proposal would bring, also one that was taken back. [risk: READ]",
         input: || {
             (
                 json!({"module": {"type": "string"}, "proposal": {"type": "integer"}, "from": from()}),

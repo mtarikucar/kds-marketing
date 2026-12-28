@@ -666,10 +666,25 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
         "dukkan",
     )
     .unwrap();
+    // What it tried for the step and took back itself is where it goes on from, code and all; the
+    // owner's no is not reopened.
+    let tried = |status| {
+        let code = json!({"key": "takip", "code": "kod", "tests": "", "step": "adim-b"});
+        let id = room
+            .ask("x", "module", "T", "", &code, None, "waiting")
+            .unwrap();
+        room.settle(id, status, "x", "geç kaldı", None).unwrap();
+        id
+    };
+    let mine = tried("taken_back");
+    tried("refused");
+    let close = room.duty("dukkan").unwrap().unwrap();
+    assert_eq!(close["close"]["key"], "adim-b");
     assert_eq!(
-        room.duty("dukkan").unwrap().unwrap()["close"]["key"],
-        "adim-b"
+        close["before"],
+        json!([{"id": mine, "module": "takip", "title": "T", "why": "geç kaldı"}])
     );
+    assert_eq!(room.read("takip", Some(mine)).unwrap()["code"], "kod");
     assert_eq!(room.duty("dukkan").unwrap(), None);
 }
 

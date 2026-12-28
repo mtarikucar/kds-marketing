@@ -581,10 +581,21 @@ impl Room {
             {
                 // What closes it now is a new attempt, looked at as often as any.
                 self.set(&format!("bakis:{}", s.key), "0")?;
-                return Ok(Some(json!({ "close": s })));
+                return Ok(Some(json!({ "close": s, "before": self.before(&s.key)? })));
             }
         }
         Ok(None)
+    }
+    /// What the director itself tried for a step and took back, the last first: a new attempt goes
+    /// on from there. The owner's own no is not among them; it stands in the decisions.
+    fn before(&self, step: &str) -> Res<Vec<Value>> {
+        let tried = self.requests(&format!("status='{TAKEN_BACK}' and kind='module'"))?;
+        Ok(tried
+            .iter()
+            .filter(|q| q.payload["step"] == step)
+            .take(2)
+            .map(|q| json!({"id": q.id, "module": q.payload["key"], "title": q.title, "why": q.note}))
+            .collect())
     }
     fn passed(&self) -> Res<usize> {
         Ok(self
@@ -1072,7 +1083,8 @@ impl Room {
     // ---- changing ----
     pub fn read(&self, key: &str, proposal: Option<i64>) -> Res<Value> {
         if let Some(id) = proposal {
-            let q = self.waiting(id)?.payload;
+            let q = self.requests(&format!("id={id}"))?.pop();
+            let q = q.ok_or_else(|| format!("Öneri yok: {id}"))?.payload;
             return Ok(
                 json!({"key": q["key"], "code": q["code"], "tests": q["tests"], "proposal": id}),
             );
