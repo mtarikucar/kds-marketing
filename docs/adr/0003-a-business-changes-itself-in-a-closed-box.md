@@ -13,6 +13,9 @@ version can be taken back.
 - The code reaches Jeeta only through its own tools, as the person who presses, with that person's
   permissions, and only the tools the owner saw in the proposal. Tools that spend money or cannot be
   undone are closed to it.
+- A module may also work with nobody there: what it `does` runs every few minutes as Jeeta itself. The
+  proposal names each of these in the owner's words, and the trial runs them twice, so that nothing is
+  asked for a second time. The clock is the module's code, never the director.
 - Its records are SQLite files beside the server, not Postgres tables: the code may make any table it
   wants without touching anyone else's. They need their own backup.
 - The director is an outside agent like any other (ADR 0002). It does not work by the clock:
@@ -21,8 +24,9 @@ version can be taken back.
   record of the workspace, its own modules' included, and the owner may write to it at any moment.
 - Its job is that the whole business runs, so nobody tells it where to look. The same call answers with
   what it owes the business: first a map of how the work really goes, from its own reading, then each
-  step the map says Jeeta does not carry. Each is given once until it changes, and none while three
-  proposals wait for the owner; that bounds the work without a clock.
+  step the map says Jeeta does not carry, in the order the director itself gave them, worst first. Each
+  is given once until it changes, and while three proposals wait for the owner only the worst; that
+  bounds the work without a clock.
 - Much of a business lives in other systems. A local copy may open some of them to the director and its
   modules, to read only.
 - Screens run in a sandboxed frame of their own. A frame could still navigate itself elsewhere, so the
