@@ -30,6 +30,7 @@ use url::Url;
 use crate::MetaConnector;
 use crate::credential::account_of;
 use crate::graph::{integer, node};
+use crate::insights::too_few_viewers;
 use crate::own_posts::{Identity, MEDIA_FIELDS, Via, identity, ownership, post, via};
 
 /// The fields one post is read with: those of a listed post, where its file is and whose it is.
@@ -132,6 +133,7 @@ pub(crate) fn counters(answer: &Value) -> BTreeMap<String, i64> {
 /// part (a throttle, a dead login, a failure in transit), which the caller answers with.
 fn reason(e: &ConnectorError) -> Option<Unavailable> {
     match e {
+        e if too_few_viewers(e) => Some(Unavailable::NotGiven),
         ConnectorError::Permission { .. } => Some(Unavailable::PermissionNotGranted),
         ConnectorError::Permanent { .. } => Some(Unavailable::NotGiven),
         _ => None,
@@ -237,10 +239,10 @@ async fn read_insights(
         .await
     {
         Ok(answer) => out.counters = counters(&answer),
-        Err(ConnectorError::Permission { .. }) => {
+        Err(e @ ConnectorError::Permission { .. }) => {
+            let why = reason(&e).unwrap_or(Unavailable::PermissionNotGranted);
             for name in asked.iter().filter_map(|m| port(m)) {
-                out.unavailable
-                    .insert(name, Unavailable::PermissionNotGranted);
+                out.unavailable.insert(name, why);
             }
         }
         Err(ConnectorError::Permanent { .. }) => {
