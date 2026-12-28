@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 const TR = {
   title: 'Operasyon direktörü',
-  open: 'Şu an açık', closed: 'Şu an kapalı', looking: 'İşe bakıyor', resting: 'Bugünkü payını kullandı, yazarsan cevap verir', answering: 'Cevap yazıyor',
+  open: 'Şu an açık', closed: 'Şu an kapalı', looking: 'İşe bakıyor', resting: 'Claude kullanım payı doldu, kendi işine ara verdi', answering: 'Cevap yazıyor',
   noticed: 'Gözünde {{n}} konu var',
   map: 'İşin haritası', mapNone: 'Direktör işin nasıl yürüdüğünü çıkarınca burada görünecek', mapping: 'Direktör işin nasıl yürüdüğünü çıkarıyor',
   carried: '{{n}} adımın {{done}} tanesi Jeeta’da yürüyor', now: 'şu an {{n}}', gap: 'Eksik olan', worst: 'Önce bu', closing: 'Hazırladığı',
@@ -31,7 +31,7 @@ const TR = {
 };
 const EN: typeof TR = {
   title: 'Operations director',
-  open: 'Open now', closed: 'Closed now', looking: 'Looking at the work', resting: 'It has used its share for now; write and it answers', answering: 'Writing an answer',
+  open: 'Open now', closed: 'Closed now', looking: 'Looking at the work', resting: 'Its share of Claude is used up; its own work is paused', answering: 'Writing an answer',
   noticed: 'Watching {{n}} things',
   map: 'Map of the business', mapNone: 'It appears here once the director has found out how the business runs', mapping: 'The director is finding out how the business runs',
   carried: '{{done}} of {{n}} steps run in Jeeta', now: '{{n}} now', gap: 'What is lacking', worst: 'This first', closing: 'What it prepared',

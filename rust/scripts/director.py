@@ -21,8 +21,8 @@ The day's conversation with the owner goes on from one message to the next; what
 the director writes down in Jeeta. `CLAUDE_BIN` names another program, `CLAUDE_MODEL` another model.
 
 It lives on the allowance of the owner's Claude account, which other work needs too. What it does by itself stops for the day
-after `DIRECTOR_DAILY` output tokens, and until the allowance is renewed once Claude warns that it runs out. It goes on
-listening, and the owner is answered as long as Claude answers at all.
+after `DIRECTOR_DAILY` output tokens, and until the allowance is renewed once nine tenths of it are used, by whatever work. It
+goes on listening, and the owner is answered as long as Claude answers at all.
 """
 import argparse
 import datetime
@@ -157,6 +157,9 @@ görünür: işin gidişinde bilmesi gereken bir değişiklik varsa en çok üç
 GAP = 10 * 60
 # How much it writes in a day by itself, in output tokens.
 DAILY = int(os.environ.get("DIRECTOR_DAILY", "500000"))
+# The part of the allowance after which the rest is left to other work. Claude warns from three quarters of a week on, and
+# resting that early would silence it for days.
+SPARE = 0.9
 AGAIN = 60
 # "yok", also when it comes after a remark that was meant for nobody, or not a single letter.
 NOTHING = re.compile(r"(^|.*[.!\n]\s*)yok\.?\s*$|^[\W_]*$", re.IGNORECASE | re.DOTALL)
@@ -381,7 +384,8 @@ class Post:
             if lane is self.work:
                 sum_ += (out.get("usage") or {}).get("output_tokens") or 0
             for limit in limits:
-                if limit.get("status") in ("allowed_warning", "rejected"):
+                gone = max(limit.get("utilization") or 0, limit.get("surpassedThreshold") or 0)
+                if limit.get("status") == "rejected" or gone >= SPARE:
                     until = limit.get("resetsAt") or time.time() + 3600
                     if until > rests:
                         note(f"the allowance runs out ({limit['status']}): its own work rests until {datetime.datetime.fromtimestamp(until):%Y-%m-%d %H:%M}")
