@@ -481,14 +481,22 @@ fn cover_full_top(c: &mut Canvas<'_>) -> Result<(), ComposeError> {
     Ok(())
 }
 
+/// The whole photo, uncropped, as large as the text under it leaves room for.
 fn cover_framed(c: &mut Canvas<'_>) -> Result<(), ComposeError> {
+    const TOP: f32 = 148.0;
+    const GAP: f32 = 44.0;
+    const BOTTOM: f32 = 70.0;
     let heading = c.block("heading")?;
     let line = c.block("line")?;
     let ink = c.brand.ink;
     c.fill(ink);
     c.header(M, Ground::Dark)?;
-    c.photo("photo", (M, 148.0, 952.0, 720.0), 32.0)?;
-    let mut y = 912.0;
+    let text = 14.0 + 30.0 + h(&heading) + if line.is_some() { 22.0 + h(&line) } else { 0.0 };
+    let room = c.h - BOTTOM - TOP - GAP - text;
+    let photo_bottom = c.whole_photo("photo", 952.0, room, 32.0, |height| {
+        TOP + (room - height) / 2.0
+    })?;
+    let mut y = photo_bottom + GAP;
     c.accent_bar(M, y);
     y += 14.0 + 30.0;
     if let Some(heading) = &heading {
