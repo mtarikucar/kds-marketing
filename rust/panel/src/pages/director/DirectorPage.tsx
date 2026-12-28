@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2 } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { answerProposal, takeBack, tellDirector, type Decision, type DirectorPageOut, type MapStep, type OwnModule, type Proposal } from '@/api/director';
@@ -102,6 +102,7 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
       ))}</dl>}
       {report && <>
         {place !== undefined && <p className="flex items-center gap-2 text-sm font-medium"><ArrowRight className="h-4 w-4 text-primary" aria-hidden="true" />{place ? fill(copy.opensIn, { module: nameOf(place) }) : copy.opensAlone}</p>}
+        {!!report.does?.length && <div className="flex gap-2 text-sm"><Zap className="mt-1 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><div><p className="font-medium leading-6">{copy.itself}</p><ul className="max-w-3xl leading-6">{report.does.map((d) => <li key={d}>{d}</li>)}</ul></div></div>}
         <Touches touches={proposal.touches} />
         {report.warnings.map((w) => <Callout key={w} tone="warning">{w}</Callout>)}
         <details className="text-sm">
@@ -284,6 +285,17 @@ function Decided({ decision, when }: { decision: Decision; when: string }) {
   );
 }
 
+const LEARNED = 4;
+/** What it learned, a few lines each; the rest is there when asked for. */
+function Learned({ learned }: { learned: DirectorPageOut['learned'] }) {
+  const copy = useDirectorWords();
+  const [all, setAll] = useState(false);
+  return <>
+    <dl className="space-y-4">{(all ? learned : learned.slice(0, LEARNED)).map((l) => <div key={l.topic}><dt className="text-sm font-medium">{l.topic}</dt><dd className={cn('mt-0.5 whitespace-pre-line text-sm leading-6 text-muted-foreground', !all && 'line-clamp-3')}>{l.text}</dd></div>)}</dl>
+    {!all && (learned.length > LEARNED || learned.some((l) => l.text.length > 120)) && <Button variant="ghost" className="-ms-4 self-start" onClick={() => setAll(true)}>{fill(copy.more, { n: learned.length })}</Button>}
+  </>;
+}
+
 /** What the business's operations director waits for, did and learned; the owner answers here. */
 export function DirectorPage() {
   const copy = useDirectorWords();
@@ -306,7 +318,7 @@ export function DirectorPage() {
             <Talk page={page} />
             <section className="flex flex-col gap-3 max-lg:order-4">
               <Heading>{copy.learned}</Heading>
-              {page.learned.length ? <dl className="space-y-4">{page.learned.map((l) => <div key={l.topic}><dt className="text-sm font-medium">{l.topic}</dt><dd className="mt-0.5 whitespace-pre-line text-sm leading-6 text-muted-foreground">{l.text}</dd></div>)}</dl>
+              {page.learned.length ? <Learned learned={page.learned} />
                 : <p className="text-sm text-muted-foreground">{copy.learnedNone}</p>}
             </section>
           </aside>

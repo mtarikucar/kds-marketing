@@ -15,6 +15,7 @@ input[type=checkbox],input[type=radio]{min-height:0;accent-color:var(--primary)}
 :focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 table{width:100%;border-collapse:collapse}th,td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:start;vertical-align:top}th{color:var(--muted-foreground);font-size:12px;font-weight:500}
 .kart{margin:0 0 12px;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.satir{display:flex;flex-wrap:wrap;align-items:center;gap:8px}label{display:inline-block}
 .soluk{color:var(--muted-foreground)}.hata{color:var(--danger)}.iyi{color:var(--success)}
 #jeeta-hata{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:var(--danger-subtle);color:var(--danger)}`;
 
@@ -24,6 +25,7 @@ const show=(e)=>{let b=document.getElementById('jeeta-hata');if(!b){b=document.c
 window.jeeta={call:(fn,input)=>new Promise((yes,no)=>{const id=++last;asked.set(id,[yes,no]);say({id,fn,input:input===undefined?{}:input})}),error:show,open:(path)=>say({open:String(path)})};
 addEventListener('message',(e)=>{if(e.source!==parent||!e.data)return;const w=asked.get(e.data.id);if(!w)return;asked.delete(e.data.id);
 if('error' in e.data)w[1](new Error(e.data.error));else{const b=document.getElementById('jeeta-hata');if(b)b.remove();w[0](e.data.result)}});
+addEventListener('keydown',(e)=>{if(e.key==='Escape')say({escape:true})});
 addEventListener('error',(e)=>show(e.message));addEventListener('unhandledrejection',(e)=>show(e.reason));
 const size=()=>say({height:Math.ceil(document.documentElement.getBoundingClientRect().height)});
 addEventListener('DOMContentLoaded',()=>{new ResizeObserver(size).observe(document.body);size()})})();`;

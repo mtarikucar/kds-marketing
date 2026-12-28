@@ -28,6 +28,15 @@ pub struct ModuleInfo {
     /// The record kinds and the other modules' events it acts on by itself.
     pub on: Vec<String>,
     pub watch: Vec<String>,
+    /// The work it does by itself, every few minutes, whether or not anybody looks.
+    #[serde(default)]
+    pub does: Vec<DoesInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DoesInfo {
+    pub name: String,
+    pub about: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,6 +119,16 @@ impl ModuleInfo {
                 return Err(at("about gerekli".into()));
             }
             rules::valid(&f.input, "girdi").map_err(at)?;
+        }
+        if let Some(d) = self
+            .does
+            .iter()
+            .find(|d| !name_ok(&d.name) || !(1..=120).contains(&d.about.trim().chars().count()))
+        {
+            return Err(here(format!(
+                "does.{}: adı küçük harf, rakam ve alt çizgi, about 1-120 harf olmalı",
+                d.name
+            )));
         }
         if let Some(s) = self.screens.iter().find(|s| !name_ok(&s.name)) {
             return Err(here(format!("ekran adı geçersiz: {}", s.name)));

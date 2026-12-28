@@ -107,6 +107,9 @@ pub struct Report {
     pub reads: Vec<String>,
     pub writes: Vec<String>,
     pub screens: Vec<(String, String)>,
+    /// What it does by itself, in the owner's words.
+    #[serde(default)]
+    pub does: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TrialStep {
@@ -657,6 +660,54 @@ impl Room {
         })
     }
 
+    /// One of the things a module does by itself. Unless `keep`, nothing of it stays: only what it
+    /// would ask of Jeeta is told.
+    #[allow(clippy::too_many_arguments)]
+    fn by_itself(
+        &self,
+        data: &str,
+        modules: &[Code],
+        m: &ModuleInfo,
+        name: &str,
+        person: &Person,
+        reader: &Reader,
+        keep: bool,
+    ) -> Res<Ran> {
+        let args = json!({"module": m.key, "name": name, "person": person, "now": self.now});
+        self.records(data)?.within(keep, |r| {
+            parse(&operate(r, modules, false, "does", &args, reader)?.to_string())
+        })
+    }
+    pub fn does(&self, module: &str, name: &str, person: &Person, reader: &Reader) -> Res<Ran> {
+        let v = self.version(None)?;
+        self.by_itself(
+            DATA,
+            &v.modules,
+            v.info(module)?,
+            name,
+            person,
+            reader,
+            true,
+        )
+    }
+    /// What a proposed module would ask of Jeeta by itself today.
+    pub fn would_do(
+        &self,
+        id: i64,
+        module: &str,
+        name: &str,
+        person: &Person,
+        reader: &dyn Fn(&ModuleInfo) -> Reader,
+    ) -> Res<Ran> {
+        const WOULD: &str = "would.sqlite";
+        let v = self.proposed(id)?;
+        let m = v.info(module)?;
+        self.ready(&v, WOULD)?;
+        let ran = self.by_itself(WOULD, &v.modules, m, name, person, &reader(m), false);
+        self.forget(WOULD);
+        ran
+    }
+
     /// What the modules' own watches see right now.
     pub fn watch(&self, person: &Person, reader: &dyn Fn(&ModuleInfo) -> Reader) -> Res<()> {
         let v = self.version(None)?;
@@ -899,6 +950,40 @@ impl Room {
                     format!("{n} okuma çalıştı")
                 })
             });
+            step("Kendiliğinden yaptıkları", &mut || {
+                let mut told = Vec::new();
+                for m in manifest.iter().filter(|m| m.key == change.key) {
+                    let reader = reader(m);
+                    for d in &m.does {
+                        let once = || {
+                            self.by_itself(TRIAL, &modules, m, &d.name, person, &reader, true)
+                                .map_err(|e| format!("{}: {e}", d.name))
+                        };
+                        let (first, again) = (once()?.writes, once()?.writes);
+                        // It runs every few minutes: what it asked for once it must remember.
+                        if again.iter().any(|w| {
+                            first
+                                .iter()
+                                .any(|f| (&f.tool, &f.args) == (&w.tool, &w.args))
+                        }) {
+                            return Err(format!(
+                                "{}: ikinci çalışmada aynı işi bir daha istedi; istediğini kendi kaydına yazıp tekrarlamamalı",
+                                d.name
+                            ));
+                        }
+                        let about = d.about.trim();
+                        told.push(match first.len() {
+                            0 => format!("{about}: çalıştı"),
+                            n => format!("{about}: bugün Jeeta'da {n} iş başlatırdı"),
+                        });
+                    }
+                }
+                Ok(if told.is_empty() {
+                    "Kendiliğinden yaptığı bir iş yok".into()
+                } else {
+                    told.join("\n")
+                })
+            });
             if now.n > 0 {
                 step("Geri alma provası", &mut || {
                     // The old code must live with the records as the change leaves them.
@@ -925,6 +1010,7 @@ impl Room {
                     _ => report.writes.push(tool.clone()),
                 }
             }
+            report.does = m.does.iter().map(|d| d.about.trim().to_owned()).collect();
             if !m.on.is_empty() && !report.writes.is_empty() {
                 report.warnings.push(
                     "Yeni bir kayıt geldiğinde bunları kendiliğinden, kimse basmadan yapabilir"
@@ -1049,7 +1135,7 @@ impl Room {
     }
 
     // ---- looking before saying yes ----
-    pub(crate) fn proposed(&self, id: i64) -> Res<(Version, String)> {
+    pub(crate) fn proposed(&self, id: i64) -> Res<Version> {
         let r = self.waiting(id)?;
         let change: Change = serde_json::from_value(r.payload)
             .map_err(|_| "Bu önerinin önizlemesi yok".to_owned())?;
@@ -1062,18 +1148,18 @@ impl Room {
             tests: String::new(),
         });
         v.manifest = describe(&v.modules)?;
-        let data = format!("preview-{id}.sqlite");
-        if !self.dir.join(&data).exists() {
-            self.copy(DATA, &data)?;
-            migrate(&self.records(&data)?, &v.manifest)?;
-        }
-        Ok((v, data))
+        Ok(v)
+    }
+    /// A copy of the records as the version would find them.
+    fn ready(&self, v: &Version, data: &str) -> Res<()> {
+        self.copy(DATA, data)?;
+        migrate(&self.records(data)?, &v.manifest)
     }
     pub fn preview_screen(&self, id: i64, module: &str, name: &str, person: &Person) -> Res<Value> {
-        show(&self.proposed(id)?.0, module, name, person)
+        show(&self.proposed(id)?, module, name, person)
     }
-    /// Runs a function of a waiting change over its own copy of the records. What it asks of
-    /// Jeeta is only told, never done.
+    /// Runs a function of a waiting change over its own copy of the records, on which it has done
+    /// what it does by itself. What it asks of Jeeta is only told, never done.
     pub fn preview_run(
         &self,
         id: i64,
@@ -1083,7 +1169,15 @@ impl Room {
         person: &Person,
         reader: &dyn Fn(&ModuleInfo) -> Reader,
     ) -> Res<Ran> {
-        let (v, data) = self.proposed(id)?;
+        let v = self.proposed(id)?;
+        let data = format!("preview-{id}.sqlite");
+        if !self.dir.join(&data).exists() {
+            self.ready(&v, &data)?;
+            let m = v.info(module)?;
+            for d in &m.does {
+                self.by_itself(&data, &v.modules, m, &d.name, person, &reader(m), true)?;
+            }
+        }
         let (info, f) = Self::admit(&v, module, name, input, person)?;
         self.call(&data, &v.modules, info, f, input, person, &reader(info))
     }

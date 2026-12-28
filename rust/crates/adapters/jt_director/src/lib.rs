@@ -51,6 +51,8 @@ const LEDGER_PAGES: usize = 6;
 /// How much of the conversation the page and the director read back.
 const TALK: usize = 40;
 const LOOK_EVERY: Duration = Duration::hours(1);
+/// How often the modules do what they do by themselves.
+const DO_EVERY: Duration = Duration::minutes(10);
 
 /// What a module may do with one of Jeeta's tools. Those that spend money or cannot be undone are
 /// neither: a person presses those in Jeeta itself.
@@ -362,10 +364,16 @@ impl Director {
         let (person, readers) = (self.person(ctx).await?, self.readers(ctx));
         self.room(ctx, move |r| {
             let v = match proposal {
-                Some(id) => r.proposed(id)?.0,
+                Some(id) => r.proposed(id)?,
                 None => r.version(None)?,
             };
             let info = v.info(&module)?;
+            if let Some(id) = proposal
+                && info.does.iter().any(|d| d.name == name)
+            {
+                let ran = r.would_do(id, &module, &name, &person, &readers)?;
+                return Ok(json!({ "would_ask": ran.writes }));
+            }
             if info.function(&name).is_some_and(|f| f.write) {
                 return Err(format!(
                     "{module}.{name} kayıt değiştirir; buradan yalnız okunur"
@@ -699,6 +707,8 @@ impl Director {
                 let n = r.apply(&tried, &person.name, &q.reason)?;
                 r.mark(&findings, "live")?;
                 r.settle(id, "live", &person.name, "", Some(&tried.report))?;
+                // What it does by itself begins with the next turn of the clock.
+                r.set("did", "")?;
                 Ok(("live", Some((n, before))))
             })
             .await?;
@@ -821,12 +831,56 @@ impl Director {
                 self.feed(&ctx, &v, m, &kinds).await?;
             }
         }
-        let last = self.room(&ctx, |r| r.get("looked")).await?;
-        if last
-            .and_then(|l| OffsetDateTime::parse(&l, &Rfc3339).ok())
-            .is_none_or(|l| ctx.now - l >= LOOK_EVERY)
-        {
+        if self.due(&ctx, "did", DO_EVERY).await? {
+            // Marked first, so that two clocks never do the same thing twice.
+            self.room(&ctx, |r| r.set("did", &r.now)).await?;
+            for m in &v.manifest {
+                for d in &m.does {
+                    self.does(&ctx, &v, m, &d.name).await?;
+                }
+            }
+        }
+        if self.due(&ctx, "looked", LOOK_EVERY).await? {
             self.look(&ctx).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether `every` has passed since the moment kept under `key`.
+    async fn due(&self, ctx: &Ctx, key: &'static str, every: Duration) -> Result<bool, AppError> {
+        let last = self.room(ctx, move |r| r.get(key)).await?;
+        Ok(last
+            .and_then(|l| OffsetDateTime::parse(&l, &Rfc3339).ok())
+            .is_none_or(|l| ctx.now - l >= every))
+    }
+
+    async fn does(
+        &self,
+        ctx: &Ctx,
+        v: &Version,
+        m: &ModuleInfo,
+        name: &str,
+    ) -> Result<(), AppError> {
+        let (person, readers) = (self.person(ctx).await?, self.readers(ctx));
+        let (module, name) = (m.clone(), name.to_owned());
+        let ran = self
+            .room(ctx, move |r| {
+                r.does(&module.key, &name, &person, &readers(&module))
+                    .inspect_err(|e| {
+                        let _ = r.find(
+                            &format!("hata:{}.{name}", module.key),
+                            "hata",
+                            &format!("{} kendi işini yapamadı", module.title),
+                            e,
+                            1,
+                            OffsetDateTime::now_utc().unix_timestamp(),
+                        );
+                    })
+            })
+            .await;
+        // One module that fails does not stop the others.
+        if let Ok(ran) = ran {
+            self.carry(ctx, &m.key, ran, &uses(v)).await?;
         }
         Ok(())
     }

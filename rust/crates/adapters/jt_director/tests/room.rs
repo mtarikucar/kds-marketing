@@ -223,6 +223,83 @@ fn a_change_is_tried_goes_live_and_is_undone() {
     assert_eq!(room.gone().unwrap(), ["kalip"]);
 }
 
+const BY_ITSELF: &str = r#"export default {
+  title: "Haber", about: "Geciken işi haber verir", place: null, uses: ["jeeta_orders", "jeeta_note"],
+  migrations: [{ id: "kalip-1", sql: "create table haber(no integer primary key, zaman text not null)" }],
+  functions: { liste: { about: "Verilenler", run: (ctx) => ctx.all("select no from haber order by no") } },
+  does: { haber_ver: { about: "Geciken işi not eder", run(ctx) {
+    if (ctx.now < "2026-12-27") return;
+    for (const no of ctx.jeeta.read("jeeta_orders").orders) {
+      if (ctx.one("select 1 from haber where no=?", no)) continue;
+      ctx.jeeta.write("jeeta_note", { no });
+      ctx.insert("insert into haber values(?,?)", no, ctx.now);
+    }
+  } } },
+};"#;
+
+#[test]
+fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&[]);
+    let tests = r#"export function bir_kez(t) {
+      t.fake("jeeta_orders", { orders: [7] });
+      t.time("2026-12-01T00:00:00Z"); t.does("kalip", "haber_ver"); t.equal(t.effects.writes.length, 0);
+      t.time("2027-01-01T00:00:00Z"); t.does("kalip", "haber_ver"); t.does("kalip", "haber_ver");
+      t.equal(t.effects.writes, [{ tool: "jeeta_note", args: { no: 7 }, then: null }]);
+    }"#;
+    let tried = attempt(&room, BY_ITSELF, tests);
+    assert!(tried.report.ok, "{:?}", tried.report.steps);
+    assert_eq!(tried.report.does, ["Geciken işi not eder"]);
+    assert!(
+        tried
+            .report
+            .steps
+            .iter()
+            .any(|s| s.detail == "Geciken işi not eder: bugün Jeeta'da 3 iş başlatırdı")
+    );
+
+    // Before the yes it is only told what would be asked.
+    let c = change(&room, Some(BY_ITSELF), tests);
+    let id = room
+        .ask("a", "module", "t", "r", &json!(c), None, "waiting")
+        .unwrap();
+    for _ in 0..2 {
+        let would = room
+            .would_do(id, "kalip", "haber_ver", &me, &jeeta)
+            .unwrap();
+        assert_eq!(would.writes.len(), 3);
+        // Its screens are tried as it would leave them.
+        let list = room
+            .preview_run(id, "kalip", "liste", &json!({}), &me, &jeeta)
+            .unwrap();
+        assert_eq!(list.result, json!([{"no": 1}, {"no": 2}, {"no": 3}]));
+    }
+
+    room.apply(&tried, "Sahip", "r").unwrap();
+    let info = room.version(None).unwrap().manifest[0].clone();
+    let run = || {
+        room.does("kalip", "haber_ver", &me, &jeeta(&info))
+            .unwrap()
+            .writes
+            .len()
+    };
+    assert_eq!((run(), run()), (3, 0));
+
+    // One that forgets what it asked for would ask every few minutes.
+    let forgets = BY_ITSELF.replace(
+        r#"ctx.insert("insert into haber values(?,?)", no, ctx.now);"#,
+        "",
+    );
+    let fresh = Temp::new();
+    let why = refused(
+        &fresh.room(),
+        &forgets,
+        "export function bos(t) { t.ok(true); }",
+    );
+    assert!(why.contains("aynı işi bir daha istedi"), "{why}");
+}
+
 #[test]
 fn a_waiting_change_is_looked_at_without_touching_anything() {
     let temp = Temp::new();

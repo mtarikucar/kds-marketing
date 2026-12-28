@@ -25,6 +25,8 @@ export interface Trial {
   warnings: string[];
   /** Name and title of each screen of the proposed module. */
   screens: [string, string][];
+  /** What it does by itself, whether or not anybody looks. */
+  does?: string[];
 }
 export interface Proposal {
   id: number;

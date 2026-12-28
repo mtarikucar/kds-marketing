@@ -46,8 +46,10 @@ export function OwnScreen({ module, name, preview, toolModule }: {
       const window = frame.current?.contentWindow;
       // Only this frame is answered: its origin is opaque, so it is known by its window.
       if (!window || event.source !== window || !event.data || typeof event.data !== 'object') return;
-      const { id, fn, input, height: tall, open } = event.data as Record<string, unknown>;
+      const { id, fn, input, height: tall, open, escape } = event.data as Record<string, unknown>;
       if (typeof tall === 'number') return setHeight(Math.min(Math.max(tall + 4, 120), 20_000));
+      // A key pressed inside the frame never reaches the panel, and Escape closes what holds it.
+      if (escape === true) return void frame.current?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       if (typeof open === 'string') {
         if (/^\/(?![/\\])/.test(open)) navigate(open);
         return;

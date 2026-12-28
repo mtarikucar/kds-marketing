@@ -54,22 +54,28 @@ const ops = {
     })),
     screens: Object.entries(m.screens ?? {}).map(([name, s]) => ({ name, title: String(s.title ?? name), needs: strings(s.needs), mark: mark(s.html) })),
     on: Object.keys(m.on ?? {}), watch: Object.keys(m.watch ?? {}),
+    does: Object.entries(m.does ?? {}).map(([name, d]) => ({ name, about: String(d.about ?? "") })),
   })),
   screen: ({ module, name }) => { const s = moduleOf(module).screens?.[name]; if (!s) throw new Error(`Ekran yok: ${module}.${name}`); return String(s.html); },
   call: ({ module, fn, input, person, now }) => { const effects = fresh(); return { result: plain(run({ person, now, effects }, module, fn, input, 0)), ...effects }; },
   event: ({ module, event, data, person, now }) => { const effects = fresh(); sync(moduleOf(module).on[event](context({ person, now, effects }, 0), data)); return { result: null, ...effects }; },
+  does: ({ module, name, person, now }) => { const effects = fresh(); sync(moduleOf(module).does[name].run(context({ person, now, effects }, 0))); return { result: null, ...effects }; },
   watch: ({ module, name, person, now }) => (sync(moduleOf(module).watch[name].run(context({ person, now, effects: fresh() }, 0))) ?? [])
     .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? "") })),
   tests: () => tests.map(([module, name]) => ({ module, name })),
   test: ({ index, now }) => {
     const effects = fresh(), fakes = {}, [, , body] = tests[index];
+    const at = (role) => ({ person: { name: "Test", role }, now, effects, fakes });
     // Which field comes first says nothing.
     const text = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
     sync(body({
       effects,
       fake: (tool, answer) => { fakes[tool] = answer; },
-      call: (module, fn, input = {}) => plain(run({ person: { name: "Test", role: "owner" }, now, effects, fakes }, module, fn, input, 0)),
-      event: (module, event, data) => sync(moduleOf(module).on[event](context({ person: { name: "Test", role: "system" }, now, effects, fakes }, 0), plain(data))),
+      call: (module, fn, input = {}) => plain(run(at("owner"), module, fn, input, 0)),
+      does: (module, name) => { sync(moduleOf(module).does[name].run(context(at("system"), 0))); },
+      /** From here on it is this moment. */
+      time: (iso) => { now = new Date(iso).toISOString(); },
+      event: (module, event, data) => sync(moduleOf(module).on[event](context(at("system"), 0), plain(data))),
       equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} beklenen ${text(b)}, gelen ${text(a)}`.trim()); },
       ok: (v, note = "koşul tutmadı") => { if (!v) throw new Error(note); },
       throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`hata bekleniyordu (${part}), gelen: ${m ?? "hata yok"}`); },
