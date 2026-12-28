@@ -140,6 +140,7 @@ pub(crate) fn stand(
     });
     p.refused = 0;
     p.refusal = None;
+    p.given_back = None;
 }
 
 /// A person's hand change of a delivered production from node `node` (§7.7): a redo of kind

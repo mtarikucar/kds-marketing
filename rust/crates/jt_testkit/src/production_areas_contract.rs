@@ -37,6 +37,7 @@ fn area(ws: WorkspaceId, start_minutes: i64) -> ProductionProject {
         redo: None,
         refused: 0,
         refusal: None,
+        given_back: None,
         state: None,
         studio: None,
         unknown: Default::default(),
@@ -244,6 +245,11 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
     let mut held = area(ws, 400);
     held.olay_id = Some(olay);
     held.refused = MAX_REFUSALS;
+    let mut given_back = area(ws, 404);
+    given_back.given_back = Some(GiveBacks {
+        times: MAX_GIVE_BACKS,
+        step: 0,
+    });
     let mut asking = area(ws, 401);
     asking.olay_id = Some(olay);
     for status in [
@@ -265,7 +271,7 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
     both = delivered(both, 403);
     both.packages[1].versions = vec![version(None), version(Some(jt_studio::SlotId::new_v7()))];
     let mut r = uow.tenant(ws).await.unwrap();
-    for p in [&held, &asking, &both] {
+    for p in [&held, &given_back, &asking, &both] {
         r.studio_projects()
             .save_project(p.clone(), None)
             .await
@@ -325,6 +331,7 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
     let of = |id: Uuid| got.iter().find(|a| a.id == id).cloned();
     let held_posts = of(held.id).expect("a held area is listed");
     assert!(held_posts.held && !held_posts.done && held_posts.posts.is_empty());
+    assert!(of(given_back.id).is_some_and(|a| a.held));
     assert!(of(asking.id).is_none(), "neither held nor with posts");
     let both_posts = of(both.id).unwrap();
     assert!(both_posts.done);

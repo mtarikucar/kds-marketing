@@ -189,6 +189,7 @@ const WAITS: [WaitCode, Wait['facts']][] = [
   ['files_permission', { found: ['face', 'name', 'child', 'logo', 'company'] }],
   ['files_quality', { finding: 'quality' }],
   ['delivery_held', { finding: 'names_other_olay' }],
+  ['delivery_held', { note: 'Metin kuralına takıldım' }],
   ['check_hold', { finding: 'date_outside_olay' }],
   ['failed', { reason: 'auth', kind: 'instagram' }],
   ['tiktok_draft', {}],

@@ -282,6 +282,115 @@ async fn all_versions_or_none_and_third_refusal_is_human_work() {
             ))
     );
 }
+/// Gives `p` back undelivered, `minutes` into the test, after reporting `step` when one is given.
+async fn give_back(
+    w: &World,
+    a: &Ctx,
+    id: Uuid,
+    minutes: i64,
+    step: Option<u8>,
+) -> ProductionProject {
+    let a = Ctx {
+        now: a.now + Duration::minutes(minutes),
+        ..a.clone()
+    };
+    let c = take(w, &a, &get(w, id).await).await;
+    if let Some(step) = step {
+        content::area_progress(
+            &w.d,
+            &a,
+            input(json!({"project_id":id,"claim_token":c.claim_token,"step":step,"note":"Got further"})),
+        )
+        .await
+        .unwrap();
+    }
+    content::area_release(
+        &w.d,
+        &a,
+        input(json!({"project_id":id,"claim_token":c.claim_token,
+                     "reason":"Two rules contradict each other"})),
+    )
+    .await
+    .unwrap()
+    .project
+}
+/// Work an agent keeps giving back is a person's after the third time, with the agent's words;
+/// a return that got further than the last one starts the count again.
+#[tokio::test]
+async fn an_area_given_back_three_times_without_progress_is_held_for_a_person() {
+    let (w, _) = publishing_world().await;
+    let (p, _) = ready_area(&w, "given back").await;
+    let a = agent(&w);
+    let times = |p: &ProductionProject| p.given_back.as_ref().map(|g| g.times);
+    assert_eq!(times(&give_back(&w, &a, p.id, 0, None).await), Some(1));
+    assert_eq!(times(&give_back(&w, &a, p.id, 1, None).await), Some(2));
+    // A long piece of work done over several visits is not stuck.
+    let p = give_back(&w, &a, p.id, 2, Some(6)).await;
+    assert_eq!(times(&p), Some(1));
+    // The same step again is no progress.
+    let p = give_back(&w, &a, p.id, 3, Some(6)).await;
+    assert_eq!(times(&p), Some(2));
+    assert_eq!(p.state(w.ctx.now), AreaState::Queued);
+    let p = give_back(&w, &a, p.id, 4, None).await;
+    assert_eq!(p.state(w.ctx.now), AreaState::Held);
+    assert_eq!(p.refused, 0);
+    assert_eq!(
+        content::area_claim(
+            &w.d,
+            &a,
+            input(json!({"project_id":p.id,"expected_revision":p.revision}))
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::Conflict
+    );
+    let human = work::pending(&w.d, &w.ctx).await.unwrap();
+    assert!(
+        human.items.iter().any(
+            |i| matches!(i.kind, WorkKind::ContentAreaHeld { project_id } if project_id == p.id)
+        )
+    );
+    // The Posts page says why in the agent's words.
+    let rows = content::posts::posts(&w.d, &w.ctx, input(json!({})))
+        .await
+        .unwrap();
+    let rows = serde_json::to_string(&rows).unwrap();
+    assert!(rows.contains(r#""code":"delivery_held""#), "{rows}");
+    assert!(
+        rows.contains(r#""note":"Two rules contradict each other""#),
+        "{rows}"
+    );
+    // Asked again by the person, it is an agent's once more.
+    let p = content::area_redo(
+        &w.d,
+        &w.ctx,
+        input(json!({"project_id":p.id,"note":"Use the photo as it is"})),
+    )
+    .await
+    .unwrap()
+    .project;
+    assert_eq!(p.given_back, None);
+    assert_ne!(p.state(w.ctx.now), AreaState::Held);
+}
+/// Waiting for a photo that was asked for is no failure of the agent's.
+#[tokio::test]
+async fn giving_an_area_back_to_wait_for_a_photo_is_not_counted() {
+    let mut p = {
+        let (w, _) = publishing_world().await;
+        create(&w, "waits").await
+    };
+    p.requests.push(ProjectMaterialRequest {
+        id: Uuid::now_v7(),
+        text: "A photo of the back".into(),
+        status: RequestStatus::Open,
+        material_ids: vec![],
+        created_at: p.created_at,
+        resolved_at: None,
+    });
+    p.count_give_back();
+    assert_eq!(p.given_back, None);
+}
 /// A phone's QuickTime video is a production's source only (design 2026-11-29 §5.6.6): a version
 /// that would show one is held by name (`media_not_postable`), whatever its account and in place
 /// of the channel's type check; the agent renders an MP4 from it.

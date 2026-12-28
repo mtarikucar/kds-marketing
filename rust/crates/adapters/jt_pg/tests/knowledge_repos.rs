@@ -255,6 +255,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
         redo: None,
         refused: 0,
         refusal: None,
+        given_back: None,
         state: None,
         studio: None,
         unknown: Default::default(),

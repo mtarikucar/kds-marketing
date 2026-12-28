@@ -1051,8 +1051,8 @@ async fn pending_as_seen(
                 projects.push(WorkItem {
                     kind: WorkKind::ContentAreaHeld { project_id: p.id },
                     priority: 1,
-                    hint: "The agent's delivery was refused three times in a row and the area \
-                           is held. Open it in the content module, and send it back with a note \
+                    hint: "The agent's delivery was refused, or the agent gave the area back, three \
+                           times in a row, and the area is held. Open it in the content module, and send it back with a note \
                            saying what to change, or archive it."
                         .into(),
                 });
