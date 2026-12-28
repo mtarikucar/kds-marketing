@@ -872,7 +872,7 @@ impl Room {
                             let at = old.map_or_else(|| json!(self.now), |a| a["at"].clone());
                             alerts.push(json!({
                                 "module": m.key, "watch": name, "key": f["key"], "title": f["title"],
-                                "detail": f["detail"], "at": at,
+                                "detail": f["detail"], "open": f["open"], "at": at,
                             }));
                             let text = |k: &str| f[k].as_str().unwrap_or_default().to_owned();
                             let mark = text("detail")
@@ -1064,12 +1064,14 @@ impl Room {
             "id in (select id from talk order by id desc limit {n})"
         ))
     }
-    /// How much of what the director said the owner has not seen.
+    /// How much of what the director said the owner has not seen; before the first time, what it
+    /// said in the last day.
     pub fn unread(&self) -> Res<i64> {
         let seen = self.get("read")?.and_then(|n| n.parse::<i64>().ok());
         sql(self.state.query_row(
-            "select count(*) from talk where mine=1 and id>?",
-            [seen.unwrap_or(0)],
+            "select count(*) from talk where mine=1 and id>ifnull(?1,0)
+             and (?1 is not null or julianday(at)>julianday(?2)-1)",
+            params![seen, self.now],
             |r| r.get(0),
         ))
     }

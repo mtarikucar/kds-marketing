@@ -98,12 +98,14 @@ describe('the operations director', () => {
 
   it('shows what the modules call the owner for, and marks what was said as seen', async () => {
     const calls = mockFetch({ ...answers, 'POST /api/director/seen': {}, 'GET /api/director': {
-      ...page, unread: 1, alerts: [{ module: 'teslim', watch: 'geciken', key: 'a', title: 'A işi yarın teslim edilecek', detail: '', at: '2026-12-27T10:00:00Z' }],
+      ...page, unread: 1, alerts: [{ module: 'teslim', watch: 'geciken', key: 'a', title: 'A işi yarın teslim edilecek', detail: '', at: '2026-12-27T10:00:00Z' },
+        { module: 'teslim', watch: 'geciken', key: 'b', title: 'B işi gecikti', detail: '', open: '/inbox/b', at: '2026-12-27T10:00:00Z' }],
     } });
     renderAt('/director');
+    expect(await screen.findByRole('link', { name: /B işi gecikti/ })).toHaveAttribute('href', '/inbox/b');
     expect(await screen.findByRole('link', { name: /A işi yarın teslim edilecek/ })).toHaveAttribute('href', expect.stringContaining('gorunum=teslim.liste'));
-    // One proposal, one call, one message.
-    expect(within(screen.getByTestId('sidebar')).getByRole('link', { name: /Operasyon direktörü/ })).toHaveTextContent('3');
+    // One proposal, two calls, one message.
+    expect(within(screen.getByTestId('sidebar')).getByRole('link', { name: /Operasyon direktörü/ })).toHaveTextContent('4');
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path?.includes('/seen'))).toBe(true));
   });
 

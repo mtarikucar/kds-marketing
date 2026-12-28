@@ -80,7 +80,7 @@ export interface DirectorPageOut {
   /** The conversation, oldest first; `mine` is the director's own. */
   talk: { id: number; at: string; by: string; mine: boolean; text: string }[];
   /** What the modules' own watches see right now; gone once it is over. */
-  alerts?: { module: string; watch: string; key: string; title: string; detail: string; at: string }[];
+  alerts?: { module: string; watch: string; key: string; title: string; detail: string; /** The page of Jeeta it is about. */ open?: string | null; at: string }[];
   /** How much of what the director said the owner has not seen. */
   unread?: number;
   /** Something said to the director is not answered yet. */

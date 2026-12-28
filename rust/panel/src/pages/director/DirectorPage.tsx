@@ -259,7 +259,6 @@ function useWhere() {
 const CALLED = 5;
 /** What the modules the owner approved call them for, as long as it is so. */
 function Alerts({ page }: { page: DirectorPageOut }) {
-  const { i18n } = useTranslation();
   const copy = useDirectorWords();
   const where = useWhere();
   const [all, setAll] = useState(false);
@@ -270,9 +269,9 @@ function Alerts({ page }: { page: DirectorPageOut }) {
       <Heading>{copy.alerts}</Heading>
       <ul className="divide-y divide-border rounded-lg border border-border bg-surface">{(all ? alerts : alerts.slice(0, CALLED)).map((a) => {
         const own = page.modules.find((m) => m.key === a.module);
-        return <li key={`${a.module}.${a.watch}.${a.key}`}><Link to={own ? where(own) : '/director'} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted">
+        return <li key={`${a.module}.${a.watch}.${a.key}`}><Link to={/^\/(?!\/)/.test(a.open ?? '') ? a.open! : own ? where(own) : '/director'} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted">
           <BellRing className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{a.title}</span><span className="block text-xs text-muted-foreground">{own ? `${own.title} · ` : ''}{formatRelative(a.at, i18n.language)}</span></span>
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{a.title}</span>{own && <span className="block text-xs text-muted-foreground">{own.title}</span>}</span>
           <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Link></li>;
       })}</ul>
