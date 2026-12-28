@@ -13,7 +13,7 @@ use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::Deps;
 use jt_tenancy::Permission;
-use rmcp::model::{JsonObject, Tool, ToolAnnotations};
+use rmcp::model::{JsonObject, MetaObject, Tool, ToolAnnotations};
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, Schema};
 use serde_json::Value;
@@ -48,13 +48,23 @@ impl ToolSpec {
     /// The tool as `tools/list` shows it, with read-only and destructive hints from its risk.
     pub fn to_tool(&self) -> Tool {
         let schema: JsonObject = self.input_schema.as_object().cloned().unwrap_or_default();
-        Tool::new(self.name, self.description, Arc::new(schema)).annotate(
+        let tool = Tool::new(self.name, self.description, Arc::new(schema)).annotate(
             ToolAnnotations::new()
                 .read_only(self.risk == Risk::Read)
                 .destructive(self.risk == Risk::Destructive),
-        )
+        );
+        if self.risk != Risk::Read {
+            return tool;
+        }
+        let mut meta = JsonObject::new();
+        meta.insert(LONG_ANSWER.into(), 200_000.into());
+        tool.with_meta(MetaObject(meta))
     }
 }
+
+/// Claude Code hands over the start only of an answer above 50,000 letters, unless its tool says
+/// here how long it may be: a long conversation is read to its end.
+const LONG_ANSWER: &str = "anthropic/maxResultSizeChars";
 
 /// The suffix every tool description ends with, e.g. `" [risk: READ]"`.
 pub fn risk_tag(risk: Risk) -> &'static str {

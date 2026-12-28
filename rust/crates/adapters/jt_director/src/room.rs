@@ -333,7 +333,7 @@ impl Room {
                 .collect())
         };
         Ok(json!({
-            "map": self.map()?, "map_first": self.first()?, "map_at": self.get("map_at")?,
+            "now": self.now, "map": self.map()?, "map_first": self.first()?, "map_at": self.get("map_at")?,
             "learned": learned, "findings": findings, "findings_open": open, "talk": talk,
             "waiting": briefs("status='waiting'", 10)?,
             "decided": briefs("status in ('live','accepted','refused')", 10)?,
@@ -344,6 +344,8 @@ impl Room {
         self.get(&format!("goz:{id}"))
     }
     pub fn looked(&self, id: i64, faults: &str) -> Res<()> {
+        // What that look tried stays out of the next one.
+        self.forget(&format!("{LOOK}-{id}.sqlite"));
         self.set(&format!("goz:{id}"), &short(faults.trim(), 6_000))
     }
     fn rows<T>(
@@ -507,7 +509,7 @@ impl Room {
     /// What the director owes the business although nobody asked and nothing happened: to have what
     /// it put before the owner looked at by other eyes than those that wrote it and to correct what
     /// those find, to find out how it runs, then to close each step the system does not carry, the one that hurts most
-    /// first. Each is given once, until what it is about changes. While enough waits for the owner
+    /// first. Each is given once, a step again when its state changes. While enough waits for the owner
     /// only that first one is given: lesser things must not stand in its way.
     pub fn duty(&self, sees: &str) -> Res<Option<Value>> {
         let (map, order) = (self.map()?, self.first()?);
@@ -566,8 +568,10 @@ impl Room {
                 continue;
             };
             if !waiting.iter().any(|q| q.payload["step"] == s.key.as_str())
-                && take(format!("adim:{}:{}", s.key, s.gap))?
+                && take(format!("adim:{}:{}", s.key, json!(s.state)))?
             {
+                // What closes it now is a new attempt, looked at as often as any.
+                self.set(&format!("bakis:{}", s.key), "0")?;
                 return Ok(Some(json!({ "close": s })));
             }
         }
@@ -1319,9 +1323,9 @@ fn short(text: &str, most: usize) -> String {
 }
 
 /// Under which key it is counted how often a proposal and its corrections were looked at: a
-/// corrected idea may have another title, but it closes the same step.
+/// corrected one may have another name, but it closes the same step.
 fn checks(q: &Request) -> String {
-    let about = ["key", "step"].iter().find_map(|k| q.payload[k].as_str());
+    let about = ["step", "key"].iter().find_map(|k| q.payload[k].as_str());
     let about = about.unwrap_or(&q.title);
     format!("bakis:{about}")
 }
