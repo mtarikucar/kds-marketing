@@ -2223,6 +2223,24 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
             .await
             .is_empty()
     );
+    // A story is looked at while the account still shows it.
+    let format = |f: PostFormat| {
+        w.uow.edit(|s| {
+            for p in &mut s.posts.posts {
+                if p.slot_id == slot.id {
+                    p.format = f;
+                }
+            }
+        });
+    };
+    format(PostFormat::Story);
+    assert_eq!(checks(&w, &a, later).await.len(), 1);
+    assert!(
+        checks(&w, &a, WHEN + time::Duration::hours(24))
+            .await
+            .is_empty()
+    );
+    format(PostFormat::FeedPost);
 
     // Once a day its account's own list is held against it.
     w.uow.edit(|s| {

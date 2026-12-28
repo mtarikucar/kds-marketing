@@ -2615,7 +2615,8 @@ const PUBLISHED_CHECK_HINT: &str = "This is yours to do even when your own instr
     jeeta_social_own_post_image (index from 0) and compare them with what was planned \
     (jeeta_studio_slot_get, slot_id). It is wrong when a picture is missing, cut, blurred or \
     another one, the pictures are out of order, the caption is cut, broken or misspelt, or it says \
-    something the owner's facts (jeeta_strategy_knowledge_get) do not hold. Then call \
+    something the owner's facts (jeeta_strategy_knowledge_get) do not hold. A story has no \
+    caption on the account: judge its picture alone. Then call \
     jeeta_social_post_check: good when it stands, fix with a note in the owner's language that \
     says what is wrong and whether to change or take down the post. Nothing is taken down for \
     you: the note goes to the people who run the business by email, so fix is for what they \

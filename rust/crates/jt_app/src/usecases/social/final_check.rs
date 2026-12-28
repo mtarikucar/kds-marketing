@@ -84,6 +84,8 @@ const PUBLISHED_FIX: &str = "social.published_check.fix";
 const LEDGER_PAGE: u32 = 500;
 /// How long a post that is out is offered for a look at it.
 const PUBLISHED_FOR: Duration = Duration::hours(48);
+/// The same for a story, which the account shows for a day.
+const STORY_FOR: Duration = Duration::hours(23);
 /// The longest alternative text, in characters (Instagram's limit).
 const MAX_ALT_CHARS: usize = 1_000;
 /// The kinds whose published posts an agent can see (`social.own_post_image`).
@@ -429,7 +431,7 @@ async fn check_day(
     })
 }
 
-/// The posts that went out within [`PUBLISHED_FOR`] and nobody looked at since, the newest first.
+/// The posts that went out within [`PUBLISHED_FOR`] (a story: [`STORY_FOR`]) and nobody looked at since, the newest first.
 pub(crate) async fn published(
     r: &mut dyn TenantRepos,
     now: OffsetDateTime,
@@ -476,13 +478,12 @@ pub(crate) async fn published(
                 SEEN_PUBLISHED.contains(&c.kind_key.as_str())
                     && c.connector_public["reconnect_required"] != true
             });
-        // A story is on no list of the account's posts, and is gone in a day.
         let story = r
             .studio_posts()
             .get_post(slot.id)
             .await?
             .is_some_and(|post| post.format == PostFormat::Story);
-        if !shown || story {
+        if !shown || (story && p.published_at + STORY_FOR <= now) {
             continue;
         }
         due.push(DueCheck {
