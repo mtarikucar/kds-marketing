@@ -54,7 +54,7 @@ WORK = """İşletmede az önce şunlar oldu (tür, kaç kez, en son ne zaman, ne
 Gerekenleri kayıtlardan oku ve bunun işin baştan sona yürümesi için ne anlama geldiğini düşün. Haritandan farklı bir şey
 gördüysen haritayı düzelt, kalıcı öğrendiğini yaz. Değer katacaksa en çok bir öneri hazırla; aynı konu zaten bekliyorsa yenisini
 açma. Son yazın sahibinin sayfasında mesaj olarak görünür: yalnız gerçekten bilmesi gereken
-yeni bir şey varsa, en çok üç kısa cümle yaz; yoksa yalnızca yok yaz. Rutin işleri ve daha önce söylediğini bir daha yazma."""
+yeni bir şey varsa, en çok üç kısa cümle yaz; yoksa yalnızca yok yaz. Rutin işleri, ne okuduğunu, neyi düzelttiğini ve daha önce söylediğini yazma."""
 LEARN = """Bu işin gerçekte nasıl yürüdüğünü {why}. Rehberindeki gibi kendin çıkar, haritasını yaz ve kalıcı öğrendiklerini kaydet.
 Bu seferde öneri hazırlama. Son yazın sahibinin sayfasında mesaj olarak görünür: haritayı tekrar etme (yanında duruyor); işin en
 çok nerede koptuğunu ve göremediğin yeri en çok beş kısa cümleyle yaz. Araç adı ve kimlik numarası geçmesin."""

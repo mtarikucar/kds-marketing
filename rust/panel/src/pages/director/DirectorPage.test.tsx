@@ -96,6 +96,17 @@ describe('the operations director', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ text: 'Bugün ne var?' }));
   });
 
+  it('shows what the modules call the owner for, and marks what was said as seen', async () => {
+    const calls = mockFetch({ ...answers, 'POST /api/director/seen': {}, 'GET /api/director': {
+      ...page, unread: 1, alerts: [{ module: 'teslim', watch: 'geciken', key: 'a', title: 'A işi yarın teslim edilecek', detail: '', at: '2026-12-27T10:00:00Z' }],
+    } });
+    renderAt('/director');
+    expect(await screen.findByRole('link', { name: /A işi yarın teslim edilecek/ })).toHaveAttribute('href', expect.stringContaining('gorunum=teslim.liste'));
+    // One proposal, one call, one message.
+    expect(within(screen.getByTestId('sidebar')).getByRole('link', { name: /Operasyon direktörü/ })).toHaveTextContent('3');
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path?.includes('/seen'))).toBe(true));
+  });
+
   it('leaves the answer to the owner', async () => {
     mockFetch({ ...answers, 'GET /api/director': { ...page, may_decide: false } });
     renderAt('/director');

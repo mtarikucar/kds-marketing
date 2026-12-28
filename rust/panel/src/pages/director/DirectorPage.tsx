@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BellRing, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { answerProposal, takeBack, tellDirector, type Decision, type DirectorPageOut, type MapStep, type OwnModule, type Proposal } from '@/api/director';
+import { answerProposal, seenDirector, takeBack, tellDirector, type Decision, type DirectorPageOut, type MapStep, type OwnModule, type Proposal } from '@/api/director';
 import { Badge, Button, Callout, Card, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, PageHeader, Textarea, cn, lineTab, toast } from '@/components/ui';
 import { QueryState } from '@/components/QueryState';
 import { MODULE_ICONS } from '@/layout/place';
@@ -256,6 +256,31 @@ function useWhere() {
   };
 }
 
+const CALLED = 5;
+/** What the modules the owner approved call them for, as long as it is so. */
+function Alerts({ page }: { page: DirectorPageOut }) {
+  const { i18n } = useTranslation();
+  const copy = useDirectorWords();
+  const where = useWhere();
+  const [all, setAll] = useState(false);
+  const alerts = page.alerts ?? [];
+  if (!alerts.length) return null;
+  return (
+    <section className="flex flex-col gap-3">
+      <Heading>{copy.alerts}</Heading>
+      <ul className="divide-y divide-border rounded-lg border border-border bg-surface">{(all ? alerts : alerts.slice(0, CALLED)).map((a) => {
+        const own = page.modules.find((m) => m.key === a.module);
+        return <li key={`${a.module}.${a.watch}.${a.key}`}><Link to={own ? where(own) : '/director'} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted">
+          <BellRing className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{a.title}</span><span className="block text-xs text-muted-foreground">{own ? `${own.title} · ` : ''}{formatRelative(a.at, i18n.language)}</span></span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Link></li>;
+      })}</ul>
+      {!all && alerts.length > CALLED && <Button variant="ghost" className="-ms-4 self-start" onClick={() => setAll(true)}>{fill(copy.more, { n: alerts.length })}</Button>}
+    </section>
+  );
+}
+
 function Done({ page }: { page: DirectorPageOut }) {
   const { i18n } = useTranslation();
   const copy = useDirectorWords();
@@ -316,11 +341,16 @@ export function DirectorPage() {
   const copy = useDirectorWords();
   const query = useDirector();
   const page = query.data;
+  const client = useQueryClient();
+  const news = !!page?.may_decide && !!page.unread;
+  useEffect(() => {
+    if (news) void seenDirector().then(() => client.invalidateQueries({ queryKey: ['director'] })).catch(() => undefined);
+  }, [news, client]);
   return (
     <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
       <PageHeader title={copy.title} summary={page && <span className="inline-flex items-center gap-2"><span className={cn('h-2 w-2 shrink-0 rounded-full', page.open ? 'bg-success' : 'bg-muted-foreground')} aria-hidden="true" />{page.open ? (page.busy ? copy[page.busy] : copy.open) : copy.closed}{page.noticed > 0 && ` · ${fill(copy.noticed, { n: page.noticed })}`}</span>} />
       <QueryState query={query}>
-        {page && <div className="flex min-w-0 flex-col gap-8"><BusinessMap page={page} /><div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        {page && <div className="flex min-w-0 flex-col gap-8"><Alerts page={page} /><BusinessMap page={page} /><div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex min-w-0 flex-col gap-8 max-lg:contents">
             <section className="flex flex-col gap-3 max-lg:order-1">
               <Heading>{copy.waiting}</Heading>

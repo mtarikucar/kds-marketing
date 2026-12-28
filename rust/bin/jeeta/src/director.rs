@@ -83,6 +83,7 @@ pub fn add(
         .route("/api/director/screen", get(screen))
         .route("/api/director/run", post(run))
         .route("/api/director/talk", post(talk))
+        .route("/api/director/seen", post(seen))
         .route("/api/director/requests/{id}", post(decide))
         .route("/api/director/versions/{n}/undo", post(undo))
         .layer(Extension(director))
@@ -167,6 +168,10 @@ async fn talk(
     ApiJson(q): ApiJson<TalkAsk>,
 ) -> Out {
     d.write(&ctx, q.text).await?;
+    Ok(Json(json!({})))
+}
+async fn seen(Extension(d): Me, WorkspaceCtx(ctx): WorkspaceCtx) -> Out {
+    d.seen(&ctx).await?;
     Ok(Json(json!({})))
 }
 #[derive(Deserialize)]

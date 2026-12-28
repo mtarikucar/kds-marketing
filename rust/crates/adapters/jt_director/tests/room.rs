@@ -204,6 +204,16 @@ fn a_change_is_tried_goes_live_and_is_undone() {
             .any(|f| f.kind == "izleme" && f.title == "B yıprandı"),
         "{found:?}"
     );
+    // The owner sees it as long as it is so, whatever the director does with it.
+    let alerts = || room.alerts().unwrap();
+    assert_eq!(
+        (
+            alerts().len(),
+            &alerts()[0]["title"],
+            &alerts()[0]["module"]
+        ),
+        (1, &json!("B yıprandı"), &json!("kalip"))
+    );
     let ids: Vec<i64> = found.iter().map(|f| f.id).collect();
     room.mark(&ids, "closed").unwrap();
     room.watch(&me, &jeeta).unwrap();
@@ -221,6 +231,9 @@ fn a_change_is_tried_goes_live_and_is_undone() {
         .unwrap();
     room.apply(&closing, "Deneme", "neden").unwrap();
     assert_eq!(room.gone().unwrap(), ["kalip"]);
+    assert_eq!(alerts().len(), 1);
+    room.watch(&me, &jeeta).unwrap();
+    assert!(alerts().is_empty());
 }
 
 const BY_ITSELF: &str = r#"export default {
@@ -558,6 +571,9 @@ fn what_is_said_waits_until_it_is_answered_and_a_thing_is_told_once() {
     room.say("", true, "Bir sipariş açıldı", None).unwrap();
     assert_eq!(room.unanswered().unwrap().len(), 2);
     room.say("", true, "Üç teslim", Some(first)).unwrap();
+    assert!(room.unread().unwrap() > 0);
+    room.read_all().unwrap();
+    assert_eq!(room.unread().unwrap(), 0);
     let left = room.unanswered().unwrap();
     assert_eq!((left.len(), left[0].id), (1, second));
     assert_eq!(room.talk(2).unwrap().last().unwrap().text, "Üç teslim");

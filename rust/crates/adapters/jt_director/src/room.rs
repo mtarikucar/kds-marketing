@@ -859,11 +859,21 @@ impl Room {
     /// What the modules' own watches see right now.
     pub fn watch(&self, person: &Person, reader: &dyn Fn(&ModuleInfo) -> Reader) -> Res<()> {
         let v = self.version(None)?;
+        let before = self.alerts()?;
+        let mut alerts = Vec::new();
         for m in &v.manifest {
             for name in &m.watch {
+                let of = |a: &&Value| a["module"] == m.key && a["watch"] == *name;
                 match self.look(DATA, &v.modules, m, name, person, &reader(m)) {
                     Ok(found) => {
                         for f in found {
+                            // Since when it is so, however often it is seen.
+                            let old = before.iter().filter(of).find(|a| a["key"] == f["key"]);
+                            let at = old.map_or_else(|| json!(self.now), |a| a["at"].clone());
+                            alerts.push(json!({
+                                "module": m.key, "watch": name, "key": f["key"], "title": f["title"],
+                                "detail": f["detail"], "at": at,
+                            }));
                             let text = |k: &str| f[k].as_str().unwrap_or_default().to_owned();
                             let mark = text("detail")
                                 .bytes()
@@ -880,18 +890,27 @@ impl Room {
                             self.find(&key, "izleme", &text("title"), &text("detail"), 1, seen)?;
                         }
                     }
-                    Err(e) => self.find(
-                        &format!("hata:{}.{name}", m.key),
-                        "hata",
-                        &format!("{} kendi izlemesinde takılıyor", m.title),
-                        &e,
-                        1,
-                        self.version_of_words()?,
-                    )?,
+                    Err(e) => {
+                        // Not seen is not over.
+                        alerts.extend(before.iter().filter(of).cloned());
+                        self.find(
+                            &format!("hata:{}.{name}", m.key),
+                            "hata",
+                            &format!("{} kendi izlemesinde takılıyor", m.title),
+                            &e,
+                            1,
+                            self.version_of_words()?,
+                        )?;
+                    }
                 }
             }
         }
-        Ok(())
+        self.set("alerts", &json!(alerts).to_string())
+    }
+    /// What the modules' watches see right now, for the owner: gone as soon as it is over, whatever
+    /// the director made of it.
+    pub fn alerts(&self) -> Res<Vec<Value>> {
+        self.get("alerts")?.map_or(Ok(Vec::new()), |a| parse(&a))
     }
     /// A number that only grows, for findings that have no ledger entry behind them.
     fn version_of_words(&self) -> Res<i64> {
@@ -1044,6 +1063,22 @@ impl Room {
         self.said(&format!(
             "id in (select id from talk order by id desc limit {n})"
         ))
+    }
+    /// How much of what the director said the owner has not seen.
+    pub fn unread(&self) -> Res<i64> {
+        let seen = self.get("read")?.and_then(|n| n.parse::<i64>().ok());
+        sql(self.state.query_row(
+            "select count(*) from talk where mine=1 and id>?",
+            [seen.unwrap_or(0)],
+            |r| r.get(0),
+        ))
+    }
+    /// The owner has seen what was said up to now.
+    pub fn read_all(&self) -> Res<()> {
+        let last: i64 = sql(self
+            .state
+            .query_row("select ifnull(max(id),0) from talk", [], |r| r.get(0)))?;
+        self.set("read", &last.to_string())
     }
     /// What the director has not answered yet.
     pub fn unanswered(&self) -> Res<Vec<Said>> {

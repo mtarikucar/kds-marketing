@@ -134,7 +134,9 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   // Only where the server has an operations director, for whoever manages the modules.
   const own = useOwnModules().data;
   const directed = !!own && can(me, 'capabilities.manage');
-  const proposals = useDirector(directed).data?.waiting.length ?? 0;
+  const director = useDirector(directed).data;
+  // What it brought, what its modules call the owner for, and what it said since.
+  const proposals = director ? director.waiting.length + (director.alerts?.length ?? 0) + (director.unread ?? 0) : 0;
   const directorWords = useDirectorWords();
   const core: NavItem[] = [
     // Whoever runs several businesses sees them all on one page.

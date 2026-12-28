@@ -79,6 +79,10 @@ export interface DirectorPageOut {
   decided: Decision[];
   /** The conversation, oldest first; `mine` is the director's own. */
   talk: { id: number; at: string; by: string; mine: boolean; text: string }[];
+  /** What the modules' own watches see right now; gone once it is over. */
+  alerts?: { module: string; watch: string; key: string; title: string; detail: string; at: string }[];
+  /** How much of what the director said the owner has not seen. */
+  unread?: number;
   /** Something said to the director is not answered yet. */
   owes: boolean;
   noticed: number;
@@ -100,6 +104,7 @@ export const getOwnScreen = (module: string, name: string, preview?: number) =>
 export const runOwn = (module: string, name: string, input: unknown, preview?: number) =>
   request<RunOut>('POST', '/api/director/run', { body: { module, name, input, ...(preview ? { preview } : {}) } });
 export const tellDirector = (text: string) => request<object>('POST', '/api/director/talk', { body: { text } });
+export const seenDirector = () => request<object>('POST', '/api/director/seen', { body: {} });
 export const answerProposal = (id: number, yes: boolean, why: string) =>
   request<{ status: Decision['status'] }>('POST', `/api/director/requests/${seg(String(id))}`, { body: { yes, why } });
 export const takeBack = (n: number) => request<object>('POST', `/api/director/versions/${seg(String(n))}/undo`, { body: {} });

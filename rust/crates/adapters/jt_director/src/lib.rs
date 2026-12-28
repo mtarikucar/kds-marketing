@@ -650,6 +650,12 @@ impl Director {
 
     // ---- the owner's side ----
 
+    /// The owner has the director's page open, so its words are no longer news.
+    pub async fn seen(&self, ctx: &Ctx) -> Result<(), AppError> {
+        owner(ctx)?;
+        self.room(ctx, |r| r.read_all()).await
+    }
+
     /// The director's page: what waits, what was done, what was learned.
     pub async fn page(&self, ctx: &Ctx) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
@@ -677,7 +683,8 @@ impl Director {
                     Ok(out)
                 }).collect::<Result<Vec<_>, String>>()?,
                 "decided": r.requests("status in ('live','accepted','refused','stale','failed') and decided_at is not null")?.iter().map(brief).collect::<Vec<_>>(),
-                "talk": r.talk(TALK)?, "owes": !r.unanswered()?.is_empty(), "noticed": r.findings("status='open'")?.len(),
+                "talk": r.talk(TALK)?, "owes": !r.unanswered()?.is_empty(), "unread": r.unread()?,
+                "alerts": r.alerts()?.into_iter().filter(|a| v.manifest.iter().any(|m| a["module"] == m.key)).collect::<Vec<_>>(), "noticed": r.findings("status='open'")?.len(),
                 "open": attend::open(&r.get(attend::HERE)?, now), "busy": r.get(attend::BUSY)?.unwrap_or_default(),
                 "visited": r.get("visited")?, "reach": v.manifest.iter().flat_map(|m| &m.uses).filter(|t| me.reach(t).is_some()).count(),
             }))
