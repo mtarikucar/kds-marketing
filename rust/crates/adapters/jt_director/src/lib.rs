@@ -232,7 +232,7 @@ impl Director {
             r.set("visited", &r.now)?;
             let v = r.version(None)?;
             Ok(json!({
-                "guide": GUIDE, "map": r.map()?, "map_at": r.get("map_at")?, "systems": others, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n,
+                "guide": GUIDE, "map": r.map()?, "map_first": r.first()?, "map_at": r.get("map_at")?, "systems": others, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n,
                 "findings": r.findings("status='open'")?, "learned": r.learned()?, "talk": r.talk(TALK)?,
                 "waiting": r.requests("status='waiting'")?.iter().map(brief).collect::<Vec<_>>(),
                 "decided": r.requests("status in ('live','accepted','refused')")?.iter().take(15).map(brief).collect::<Vec<_>>(),
@@ -249,8 +249,8 @@ impl Director {
     pub async fn propose(&self, ctx: &Ctx, p: Proposal) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
         manifest::key_ok(&p.module).map_err(refuse)?;
-        if p.reason.trim().is_empty() || p.reason.chars().count() > 1_200 {
-            return Err(refuse("reason 1 ile 1200 harf arasında olmalı"));
+        if p.reason.trim().is_empty() || p.reason.chars().count() > 400 {
+            return Err(refuse("reason 1 ile 400 harf arasında olmalı"));
         }
         let (person, readers, me) = (self.person(ctx).await?, self.readers(ctx), self.clone());
         self.room(ctx, move |r| {
@@ -290,10 +290,15 @@ impl Director {
 
     pub async fn idea(&self, ctx: &Ctx, idea: Idea) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
-        for part in [&idea.title, &idea.evidence, &idea.first_step, &idea.measure] {
-            if part.trim().is_empty() || part.chars().count() > 1_200 {
+        for (part, most) in [
+            (&idea.title, 80),
+            (&idea.evidence, 300),
+            (&idea.first_step, 300),
+            (&idea.measure, 300),
+        ] {
+            if part.trim().is_empty() || part.chars().count() > most {
                 return Err(refuse(
-                    "title, evidence, first_step ve measure 1 ile 1200 harf arasında olmalı",
+                    "title en çok 80, evidence, first_step ve measure en çok 300 harf olmalı",
                 ));
             }
         }
@@ -314,6 +319,20 @@ impl Director {
         .await
     }
 
+    /// The director takes back a proposal of its own that the owner has not answered.
+    pub async fn take_back(&self, ctx: &Ctx, id: i64, why: String) -> Result<(), AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        if why.trim().is_empty() {
+            return Err(refuse("Neden geri alındığını yaz"));
+        }
+        let person = self.person(ctx).await?;
+        self.room(ctx, move |r| {
+            r.waiting(id)?;
+            r.settle(id, "taken_back", &person.name, why.trim(), None)
+        })
+        .await
+    }
+
     /// The director's own words: an answer up to the message `answers`, or something the owner
     /// should know.
     pub async fn say(
@@ -329,25 +348,33 @@ impl Director {
             .map(|_| ())
     }
 
-    /// Reads one of the workspace's own modules: a function that writes nothing, here or in Jeeta.
+    /// Reads one of the workspace's own modules, or one that `proposal` would bring: a function that
+    /// writes nothing, here or in Jeeta.
     pub async fn ask_module(
         &self,
         ctx: &Ctx,
         module: String,
         name: String,
         input: Value,
+        proposal: Option<i64>,
     ) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
         let (person, readers) = (self.person(ctx).await?, self.readers(ctx));
         self.room(ctx, move |r| {
-            let v = r.version(None)?;
+            let v = match proposal {
+                Some(id) => r.proposed(id)?.0,
+                None => r.version(None)?,
+            };
             let info = v.info(&module)?;
             if info.function(&name).is_some_and(|f| f.write) {
                 return Err(format!(
                     "{module}.{name} kayıt değiştirir; buradan yalnız okunur"
                 ));
             }
-            let ran = r.run(&module, &name, &input, &person, &readers(info))?;
+            let ran = match proposal {
+                Some(id) => r.preview_run(id, &module, &name, &input, &person, &readers)?,
+                None => r.run(&module, &name, &input, &person, &readers(info))?,
+            };
             if !ran.writes.is_empty() {
                 return Err(format!(
                     "{module}.{name} Jeeta'da değişiklik ister; buradan yalnız okunur"
@@ -364,11 +391,17 @@ impl Director {
     }
 
     /// How the business runs, step by step, as the director found it; the owner sees it.
-    pub async fn map(&self, ctx: &Ctx, steps: Vec<room::Step>) -> Result<Value, AppError> {
+    /// `first` is the order in which the steps it does not carry are to be closed.
+    pub async fn map(
+        &self,
+        ctx: &Ctx,
+        steps: Vec<room::Step>,
+        first: Vec<String>,
+    ) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
         let sees = self.sees();
         self.room(ctx, move |r| {
-            r.draw(&steps, &sees)?;
+            r.draw(&steps, &first, &sees)?;
             Ok(json!({ "steps": steps.len() }))
         })
         .await
@@ -564,7 +597,7 @@ impl Director {
                 [of(&report.reads, false), of(&report.writes, true)].concat()
             };
             Ok(json!({
-                "may_decide": may_decide, "map": r.map()?, "map_at": r.get("map_at")?, "modules": open_to(&v, &person), "learned": r.learned()?, "versions": r.versions()?,
+                "may_decide": may_decide, "map": r.map()?, "map_first": r.first()?, "map_at": r.get("map_at")?, "modules": open_to(&v, &person), "learned": r.learned()?, "versions": r.versions()?,
                 "waiting": r.requests("status='waiting'")?.iter().map(|q| {
                     let mut out = json!(q);
                     out["touches"] = json!(touches(&q.report));

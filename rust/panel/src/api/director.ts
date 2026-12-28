@@ -64,6 +64,8 @@ export interface DirectorPageOut {
   may_decide: boolean;
   /** In the order the work goes; empty until the director found out. */
   map: MapStep[];
+  /** The steps to close, the one that hurts the business most first. */
+  map_first: string[];
   map_at: string | null;
   modules: OwnModule[];
   learned: { topic: string; text: string; at: string }[];

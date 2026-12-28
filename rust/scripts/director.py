@@ -54,8 +54,8 @@ CLOSE = """İşin haritasında şu adımı sistem taşımıyor:
 
 {what}
 
-Önce bugün nasıl yapıldığına gerçek kayıtlardan yeniden bak, sonra rehberindeki gibi kapat. Son yazın sahibinin sayfasında mesaj
-olarak görünür: öneri hazırladıysan yalnızca yok yaz (önerin sayfada zaten görünüyor); hazırlayamadıysan ondan tam olarak ne
+Önce bugün nasıl yapıldığına gerçek kayıtlardan yeniden bak, sonra rehberindeki gibi kapat. Bu adım öncekilerden önemliyse ve bekleyen
+önerilerinden biri artık gereksizse onu geri al. Son yazın sahibinin sayfasında mesaj olarak görünür: öneri hazırladıysan yalnızca yok yaz (önerin sayfada zaten görünüyor); hazırlayamadıysan ondan tam olarak ne
 gerektiğini en çok üç kısa cümleyle yaz."""
 # Between two looks at the business; the owner never waits for it.
 GAP = 10 * 60

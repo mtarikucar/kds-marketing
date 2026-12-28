@@ -390,19 +390,24 @@ static TOOLS: &[Tool] = &[
                         "title": {"type": "string", "description": "What is done at this step, two or three words"},
                         "how": {"type": "string", "description": "Who or what does it today, and where"},
                         "state": {"type": "string", "enum": ["covered", "partial", "missing", "unseen"],
-                                  "description": "covered: it runs in Jeeta; partial: part of it by hand or elsewhere; missing: Jeeta knows nothing of it; unseen: no record shows how it is done"},
+                                  "description": "covered: it runs in Jeeta; partial: part of the step itself is done in Jeeta; missing: none of it is, even when another system holds it; unseen: no record shows how it is done"},
                         "count": {"type": "integer", "minimum": 0, "description": "Work standing at this step now, only when a record says so"},
                         "gap": {"type": "string", "description": "What the system does not carry here; left out only for a covered step"},
                     },
-                }}}),
-                json!(["steps"]),
+                }}, "first": {"type": "array", "items": {"type": "string"},
+                    "description": "The keys of all steps that are not covered, in the order you will close them: the one that hurts the business most first"}}),
+                json!(["steps", "first"]),
             )
         },
         permission: MANAGE,
         run: |_, ctx, args| {
             Box::pin(async move {
                 me()?
-                    .map(ctx, typed::<Vec<Step>>(args["steps"].clone())?)
+                    .map(
+                        ctx,
+                        typed::<Vec<Step>>(args["steps"].clone())?,
+                        typed::<Vec<String>>(args["first"].clone())?,
+                    )
                     .await
             })
         },
@@ -434,10 +439,11 @@ static TOOLS: &[Tool] = &[
             Risk::Read,
         ),
         description: "Read what one of the workspace's own modules knows: runs a function that writes nothing. \
-                      jeeta_director_modules lists them. [risk: READ]",
+                      jeeta_director_modules lists them. With `proposal` it reads the module that waiting proposal would bring, \
+                      on today's records. [risk: READ]",
         input: || {
             (
-                json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}}),
+                json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}, "proposal": {"type": "integer"}}),
                 json!(["module", "function"]),
             )
         },
@@ -451,8 +457,32 @@ static TOOLS: &[Tool] = &[
                         field(&args, "module")?,
                         field(&args, "function")?,
                         input,
+                        args["proposal"].as_i64(),
                     )
                     .await
+            })
+        },
+    },
+    Tool {
+        use_case: row(
+            "director.take_back",
+            "jeeta_director_take_back",
+            Risk::Write,
+        ),
+        description: "Take back a proposal of your own that the owner has not answered: it proved wrong, or something better \
+                      takes its place. [risk: WRITE]",
+        input: || {
+            (
+                json!({"proposal": {"type": "integer"}, "why": {"type": "string"}}),
+                json!(["proposal", "why"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                let id = args["proposal"].as_i64().unwrap_or_default();
+                me()?.take_back(ctx, id, field(&args, "why")?).await?;
+                Ok(json!({ "ok": true }))
             })
         },
     },

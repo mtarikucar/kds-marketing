@@ -9,7 +9,7 @@ import { mockFetch, renderAt, withStatus } from '@/test/render';
 const calendar = { key: 'teslim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'calls', screens: [{ name: 'liste', title: 'Teslim günleri' }] };
 const own: OwnModulesOut = { local: true, modules: [calendar], gone: [] };
 const page: DirectorPageOut = {
-  may_decide: true, map: [], map_at: null, modules: [calendar], learned: [{ topic: 'Nasıl kazanıyor', text: 'Kapora alınca başlar', at: '2026-12-27T10:00:00Z' }],
+  may_decide: true, map: [], map_first: [], map_at: null, modules: [calendar], learned: [{ topic: 'Nasıl kazanıyor', text: 'Kapora alınca başlar', at: '2026-12-27T10:00:00Z' }],
   versions: [{ n: 3, at: '2026-12-27T10:00:00Z', by: 'Sahip', title: 'Teslim takvimi', reason: '' }],
   waiting: [{
     id: 7, at: '2026-12-27T10:00:00Z', kind: 'module', title: 'Kapora takibi eklensin', reason: 'Kaporası gelmeyenler görünmüyor.', module: 'kapora', payload: null,
@@ -46,7 +46,7 @@ describe('the operations director', () => {
     const user = userEvent.setup();
     const step = (key: string, title: string, state: 'covered' | 'missing' | 'partial', gap = '') => ({ key, title, how: `${title} elle`, state, count: null, gap });
     mockFetch({ ...answers, 'GET /api/director': {
-      ...page, map_at: page.waiting[0].at, waiting: [{ ...page.waiting[0], step: 'kapora' }],
+      ...page, map_first: ['teslim', 'kapora'], map_at: page.waiting[0].at, waiting: [{ ...page.waiting[0], step: 'kapora' }],
       map: [step('mesaj', 'İlk mesaj', 'covered'), step('kapora', 'Kapora', 'missing', 'Kimse yazmıyor'), step('teslim', 'Teslim', 'partial', 'Tarihi defterde')],
     } });
     renderAt('/director');
@@ -54,7 +54,7 @@ describe('the operations director', () => {
     expect(await screen.findByText('Kimse yazmıyor')).toBeInTheDocument();
     expect(screen.getByText(/3 adımın 1 tanesi/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Kapora takibi eklensin' })).toHaveAttribute('href', '#oneri-7');
-    await user.click(screen.getByRole('button', { name: /3Teslim/ }));
+    await user.click(screen.getByRole('button', { name: /3TeslimÖnce bu/ }));
     expect(screen.getByText('Tarihi defterde')).toBeInTheDocument();
     expect(screen.queryByText('Kimse yazmıyor')).toBeNull();
   });

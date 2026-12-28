@@ -457,17 +457,36 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
         step("adim-c", Cover::Partial, "Yarısı kağıtta"),
     ];
     assert!(
-        room.draw(&[step("adim-a", Cover::Missing, "")], "")
+        room.draw(&[step("adim-a", Cover::Missing, "")], &[], "")
             .is_err()
     );
-    room.draw(&map, "").unwrap();
+    let order = |keys: &[&str]| keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>();
+    // Every step that lacks something has its place in the order, and nothing else.
+    assert!(room.draw(&map, &order(&["adim-c"]), "").is_err());
+    assert!(
+        room.draw(&map, &order(&["adim-c", "adim-b", "adim-a"]), "")
+            .is_err()
+    );
+    room.draw(&map, &order(&["adim-c", "adim-b"]), "").unwrap();
     assert_eq!(room.map().unwrap(), map);
-    assert_eq!(room.duty("").unwrap().unwrap()["close"]["key"], "adim-b");
+    // What hurts most comes first, wherever it stands in the work, and even when enough waits.
+    let other = |n: i64| room.settle(n, "refused", "x", "", None).unwrap();
+    let lesser: Vec<i64> = (0..3)
+        .map(|_| {
+            room.ask("x", "idea", "A", "", &json!({}), None, "waiting")
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(room.duty("").unwrap().unwrap()["close"]["key"], "adim-c");
+    assert_eq!(room.duty("").unwrap(), None);
+    lesser.into_iter().for_each(other);
     // What already waits for the owner is not taken up again.
-    let waits = json!({"step": "adim-c"});
-    room.ask("x", "idea", "C", "", &waits, None, "waiting")
+    let waits = json!({"step": "adim-b"});
+    let id = room
+        .ask("x", "idea", "C", "", &waits, None, "waiting")
         .unwrap();
     assert_eq!(room.duty("").unwrap(), None);
+    other(id);
 
     // It can see more now, so it looks at the whole again.
     let again = room.duty("dukkan").unwrap().unwrap();
@@ -480,6 +499,7 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
             map[0].clone(),
             step("adim-b", Cover::Partial, "Dükkânda duruyor"),
         ],
+        &order(&["adim-b"]),
         "dukkan",
     )
     .unwrap();

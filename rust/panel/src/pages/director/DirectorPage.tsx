@@ -97,8 +97,8 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
         </div>
       </div>
       {!idea && <p className="max-w-3xl whitespace-pre-line text-sm leading-6">{proposal.reason}</p>}
-      {idea && payload && <dl className="grid gap-4 md:grid-cols-3">{([[copy.evidence, payload.evidence], [copy.firstStep, payload.first_step], [copy.measure, payload.measure]] as const).map(([label, text]) => text && (
-        <div key={label}><dt className="text-xs font-medium text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-line text-sm leading-6">{text}</dd></div>
+      {idea && payload && <dl className="flex max-w-3xl flex-col gap-3">{([[copy.evidence, payload.evidence], [copy.firstStep, payload.first_step], [copy.measure, payload.measure]] as const).map(([label, text]) => text && (
+        <div key={label} className="grid gap-x-4 sm:grid-cols-[7rem_1fr]"><dt className="text-xs font-medium leading-6 text-muted-foreground">{label}</dt><dd className="whitespace-pre-line text-sm leading-6">{text}</dd></div>
       ))}</dl>}
       {report && <>
         {place !== undefined && <p className="flex items-center gap-2 text-sm font-medium"><ArrowRight className="h-4 w-4 text-primary" aria-hidden="true" />{place ? fill(copy.opensIn, { module: nameOf(place) }) : copy.opensAlone}</p>}
@@ -140,9 +140,11 @@ function BusinessMap({ page }: { page: DirectorPageOut }) {
   const copy = useDirectorWords();
   const { map } = page;
   const [at, setAt] = useState<string>();
-  // What needs the owner first: a step with something prepared, else the first that lacks something.
+  // What needs the owner first: a step with something prepared, else the one that hurts most.
   const prepared = (key: string) => page.waiting.find((p) => p.step === key);
-  const shown = map.find((s) => s.key === at) ?? map.find((s) => prepared(s.key)) ?? map.find((s) => s.state !== 'covered') ?? map[0];
+  const [worst] = page.map_first;
+  const next = page.map_first.find(prepared) ?? worst;
+  const shown = map.find((s) => s.key === (at ?? next)) ?? map[0];
   const ready = shown && prepared(shown.key);
   return (
     <section className="flex flex-col gap-3">
@@ -160,6 +162,7 @@ function BusinessMap({ page }: { page: DirectorPageOut }) {
                 <span className={cn('absolute inset-x-0 top-0', on ? 'h-1.5' : 'h-1', bar)} aria-hidden="true" />
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className={cn('h-4 w-4 shrink-0', tone)} aria-hidden="true" />{i + 1}{prepared(s.key) && <Lightbulb className="ms-auto h-4 w-4 text-primary" aria-label={copy.closing} />}</span>
                 <span className="text-sm font-medium leading-5">{s.title}</span>
+                {s.key === worst && <span className="self-start rounded-sm bg-danger/10 px-1.5 py-0.5 text-xs font-medium text-danger">{copy.worst}</span>}
                 <span className="mt-auto text-xs text-muted-foreground">{copy.cover[s.state]}{s.count !== null && ` · ${fill(copy.now, { n: s.count })}`}</span>
               </button>
             </li>;

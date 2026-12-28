@@ -2,6 +2,7 @@
 //! keep (`data.sqlite`), a copy of that from before each change (`kept/`), and one per preview.
 //! Everything here is synchronous and runs under the workspace's lock (`lib.rs`).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -191,12 +192,12 @@ impl Step {
                 self.key
             ));
         }
-        if !(1..=60).contains(&len(&self.title)) || !(1..=160).contains(&len(&self.how)) {
-            return Err(format!("{}: title 1-60, how 1-160 harf olmalı", self.key));
+        if !(1..=40).contains(&len(&self.title)) || !(1..=160).contains(&len(&self.how)) {
+            return Err(format!("{}: title 1-40, how 1-160 harf olmalı", self.key));
         }
-        if len(&self.gap) > 400 || (self.state != Cover::Covered && len(&self.gap) == 0) {
+        if len(&self.gap) > 200 || (self.state != Cover::Covered && len(&self.gap) == 0) {
             return Err(format!(
-                "{}: gap en çok 400 harfle neyin eksik olduğunu söylemeli",
+                "{}: gap en çok 200 harfle neyin eksik olduğunu söylemeli",
                 self.key
             ));
         }
@@ -393,8 +394,15 @@ impl Room {
             },
         )
     }
+    /// The steps to close, the one that hurts the business most first, by the director's own judgement.
+    pub fn first(&self) -> Res<Vec<String>> {
+        Ok(self
+            .get("map_first")?
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default())
+    }
     /// Replaces the whole map. `sees` is what could be read when it was drawn.
-    pub fn draw(&self, steps: &[Step], sees: &str) -> Res<()> {
+    pub fn draw(&self, steps: &[Step], first: &[String], sees: &str) -> Res<()> {
         for (i, s) in steps.iter().enumerate() {
             s.check()?;
             if steps[..i].iter().any(|o| o.key == s.key) {
@@ -403,6 +411,16 @@ impl Room {
         }
         if !(2..=20).contains(&steps.len()) {
             return Err("Harita 2 ile 20 adım arasında olmalı".into());
+        }
+        let open = |s: &&Step| s.state != Cover::Covered;
+        let (named, lacking) = (
+            first.iter().collect::<BTreeSet<_>>(),
+            steps.iter().filter(open).map(|s| &s.key).collect(),
+        );
+        if named != lacking || first.len() != lacking.len() {
+            return Err(
+                "first, covered olmayan bütün adımların key değerini bir kez saymalı".into(),
+            );
         }
         let all = sql(self.state.unchecked_transaction())?;
         sql(all.execute("delete from map", []))?;
@@ -421,15 +439,17 @@ impl Room {
             ))?;
         }
         sql(all.commit())?;
+        self.set("map_first", &json!(first).to_string())?;
         self.set("map_sees", sees)?;
         self.set("map_at", &self.now)
     }
     /// What the director owes the business although nobody asked and nothing happened: to find out
-    /// how it runs, then to close each step the system does not carry. Each is given once, until
-    /// what it is about changes; none while enough waits for the owner.
+    /// how it runs, then to close each step the system does not carry, the one that hurts most
+    /// first. Each is given once, until what it is about changes. While enough waits for the owner
+    /// only that first one is given: lesser things must not stand in its way.
     pub fn duty(&self, sees: &str) -> Res<Option<Value>> {
-        let map = self.map()?;
-        let first = |key: String| -> Res<bool> {
+        let (map, order) = (self.map()?, self.first()?);
+        let take = |key: String| -> Res<bool> {
             let new = self.untold(std::slice::from_ref(&key))?[0];
             if new {
                 self.tell(std::slice::from_ref(&key))?;
@@ -437,19 +457,23 @@ impl Room {
             }
             Ok(new)
         };
-        if (map.is_empty() || self.get("map_sees")?.as_deref() != Some(sees))
-            && first(format!("harita:{sees}"))?
+        if (self.get("map_first")?.is_none() || self.get("map_sees")?.as_deref() != Some(sees))
+            && take(format!("harita:{sees}"))?
         {
             return Ok(Some(json!({"learn": true, "again": !map.is_empty()})));
         }
         let waiting = self.requests("status='waiting'")?;
-        if waiting.len() >= ENOUGH {
-            return Ok(None);
-        }
-        for s in map {
-            if s.state != Cover::Covered
-                && !waiting.iter().any(|q| q.payload["step"] == s.key.as_str())
-                && first(format!("adim:{}:{}", s.key, s.gap))?
+        let many = if waiting.len() >= ENOUGH {
+            1
+        } else {
+            order.len()
+        };
+        for key in &order[..many.min(order.len())] {
+            let Some(s) = map.iter().find(|s| s.key == *key) else {
+                continue;
+            };
+            if !waiting.iter().any(|q| q.payload["step"] == s.key.as_str())
+                && take(format!("adim:{}:{}", s.key, s.gap))?
             {
                 return Ok(Some(json!({ "close": s })));
             }
@@ -1025,7 +1049,7 @@ impl Room {
     }
 
     // ---- looking before saying yes ----
-    fn proposed(&self, id: i64) -> Res<(Version, String)> {
+    pub(crate) fn proposed(&self, id: i64) -> Res<(Version, String)> {
         let r = self.waiting(id)?;
         let change: Change = serde_json::from_value(r.payload)
             .map_err(|_| "Bu önerinin önizlemesi yok".to_owned())?;
