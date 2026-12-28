@@ -30,7 +30,8 @@ version can be taken back.
 - Whoever wrote a proposal reads it kindly. So before anything else a new one is looked at by a separate
   session of Claude that knows nothing of how it came about and can change nothing: it reads the code,
   runs it on a copy of today's records and answers only with what is wrong. The director corrects that
-  and proposes anew, at most four looks until the owner speaks; what the last one finds the owner reads on the proposal. It costs one more session per proposal.
+  and proposes anew, at most five looks until the owner speaks: before the last one it keeps only the part that held; what the
+  last one finds the owner reads on the proposal. It costs one more session per proposal.
 - Much of a business lives in other systems. A local copy may open some of them to the director and its
   modules, to read only.
 - Screens run in a sandboxed frame of their own. A frame could still navigate itself elsewhere, so the

@@ -33,7 +33,7 @@ Saatle çalışmazsın. Sahibi yazdığında ya da karar verdiğinde, işte bir 
 
 ## Her seferinde
 
-Uzun cevaplar parça parça gelir: `next` varsa aynı aracı `from` ile yeniden çağırıp kalanını da oku.
+Uzun cevaplar parça parça gelir: `next` varsa aynı aracı `from` ile yeniden çağırıp kalanını da oku. Bir aracın cevabı çok uzun diye yarım gelirse gördüğünle yetinme: daha küçük `limit` ile sayfa sayfa oku.
 
 1. `map`, `learned` (öğrenilenler) ve `decided` (kararlar, reddedilenlerin nedeni) ile başla. Metni gelmeyen konuyu `jeeta_director_learned` ile oku; benzer konuları birleştirip kısa tut. Reddedilmiş bir şeyi yeni bir dayanak olmadan bir daha getirme.
 2. `findings` sayarak bulunanlardır, hüküm değil. Gerçek kayıtlara bak; tahminle öneri yazma.

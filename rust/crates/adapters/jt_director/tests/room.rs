@@ -301,7 +301,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
 }
 
 #[test]
-fn a_proposal_and_what_corrects_it_are_looked_at_four_times_and_again_after_the_owner() {
+fn a_proposal_and_what_corrects_it_are_looked_at_five_times_and_again_after_the_owner() {
     let temp = Temp::new();
     let room = temp.room();
     room.draw(
@@ -328,15 +328,25 @@ fn a_proposal_and_what_corrects_it_are_looked_at_four_times_and_again_after_the_
         room.undone().unwrap();
     }
     room.settle(lost, "taken_back", "a", "", None).unwrap();
-    for turn in 0..4 {
+    for turn in 0..5 {
         let id = put();
-        let duty = room.duty("").unwrap().unwrap();
-        assert_eq!(duty["last"], turn == 3);
-        let check = duty["check"].clone();
+        let check = room.duty("").unwrap().unwrap()["check"].clone();
         assert_eq!(
             (check["id"].clone(), check["module"].clone()),
             (json!(id), json!("kalip"))
         );
+        // What the look found is corrected, before the last look by making it smaller; what the last
+        // one found is the owner's to read.
+        assert_eq!(room.duty("").unwrap(), None);
+        room.looked(id, "yanlış sayıyor").unwrap();
+        let fix = room.duty("").unwrap();
+        assert_eq!(fix.is_some(), turn < 4);
+        if let Some(fix) = fix {
+            assert_eq!(
+                (&fix["fix"]["id"], &fix["faults"], &fix["smaller"]),
+                (&json!(id), &json!("yanlış sayıyor"), &json!(turn == 3))
+            );
+        }
         assert_eq!(room.duty("").unwrap(), None);
         room.settle(id, "taken_back", "a", "yanlış", None).unwrap();
     }
@@ -624,9 +634,22 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
             .unwrap();
         room.duty("").unwrap().is_some()
     };
-    assert_eq!(["D", "E", "F", "G"].map(looked), [true, true, true, false]);
+    assert_eq!(
+        ["D", "E", "F", "G", "H"].map(looked),
+        [true, true, true, true, false]
+    );
     let last = room.requests("status='waiting'").unwrap()[0].id;
     other(last);
+
+    // Enough happened since: the map is held against the records.
+    assert!(room.duty("").unwrap().unwrap()["close"].is_object());
+    room.pass(49).unwrap();
+    assert_eq!(room.duty("").unwrap(), None);
+    room.pass(1).unwrap();
+    assert_eq!(room.duty("").unwrap().unwrap()["passed"], 50);
+    room.undone().unwrap();
+    assert_eq!(room.duty("").unwrap().unwrap()["passed"], 50);
+    assert_eq!(room.duty("").unwrap(), None);
 
     // It can see more now, so it looks at the whole again.
     let again = room.duty("dukkan").unwrap().unwrap();

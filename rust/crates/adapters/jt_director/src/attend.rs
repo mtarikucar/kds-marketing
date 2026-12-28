@@ -200,6 +200,7 @@ impl Director {
                 return Ok(None);
             }
             r.tell(&keys)?;
+            r.pass(new.len())?;
             Ok(Some(told(&new)))
         })
         .await

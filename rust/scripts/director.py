@@ -75,8 +75,10 @@ systems, jeeta_director_look_at). Bir kaydın ya da konuşmanın durumuna son sa
 yanlış, iki kez sayılmış ya da orada olmaması gereken var mı? Ters yönden de bak: kayıtlarda olup burada görünmeyen ne var?
 - Sahibi olarak kullan: seçenekleri tek tek dene. Bir kayıt için yanlış, çelişkili ya da ikinci kez yapılmış bir şeye izin veriyor mu?
 - Evet denince iş gerçekten ilerler mi, yoksa yalnız bir liste mi olur?
+- Bir aracın cevabı çok uzun diye yarım gelirse gördüğünle yetinme: daha küçük limit ile sayfa sayfa oku.
 
-Son yazın yalnızca bulduğun kusurlardır: en önemlisi başta, numaralı, her biri kanıtıyla (hangi kayıt, ne görünüyor, doğrusu ne).
+Son yazın yalnızca bulduğun kusurlardır: en önemlisi başta, numaralı, her biri kanıtıyla (hangi kayıt, ne görünüyor, doğrusu ne; saatler
+işletmenin saat diliminde).
 Zevk meselesi, üslup ve küçük şeyleri yazma. Kusur bulamadıysan yalnızca yok yaz."""
 FIX = """Sahibinin önündeki şu önerini, onu yazmayan ikinci bir göz bugünkü kayıtlarla denedi:
 
@@ -91,6 +93,14 @@ olabilir, yalnız örneği düzeltme. Düzeltilemiyorsa öneriyi geri al. Hiçbi
 yeniden oku: şimdi bildiğinle çelişen her sayıyı ve durumu orada da düzelt. Bu kusur başka bir öneride de olabilecek türdense onu nasıl önleyeceğini
 kısa bir ders olarak kaydet; benzer ders varsa onu genişlet, müşteriye ait bir şey yazma. Son yazın sahibinin sayfasında mesaj olarak görünür: bilmesi gereken yeni bir şey yoksa
 yalnızca yok yaz."""
+# Added to FIX when only one look is left.
+SMALLER = """
+
+Bu öneri ve öncekileri hep kusurlu çıktı: bir kerede çok şey yapmaya çalışıyor. Bu kez yeni bir şey ekleme. Kusurların dokunduğu
+bölümü çıkar, yalnız bugünkü kayıtlarda doğru olduğunu kendin gördüğün en küçük işe yarar parçayı sun; öyle bir parça yoksa geri al."""
+MAP = """İşin haritasını yazdığından beri işletmede {passed} şey oldu. Haritandaki her sayıyı ve durumu bugünkü kayıtlarla karşılaştır,
+değişeni düzelt; bütün işi baştan çıkarma. Kapatma sıran değiştiyse onu da yaz. Son yazın sahibinin sayfasında mesaj olarak
+görünür: işin gidişinde bilmesi gereken bir değişiklik varsa en çok üç kısa cümle yaz; yoksa yalnızca yok yaz."""
 # Between two looks at the business; the owner never waits for it.
 GAP = 10 * 60
 AGAIN = 60
@@ -103,6 +113,10 @@ LOST = (OSError, urllib.error.URLError, http.client.HTTPException, RuntimeError,
 
 def note(text):
     print(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}", flush=True)
+
+
+def pretty(what):
+    return json.dumps({k: v for k, v in what.items() if v}, ensure_ascii=False, indent=1)
 
 
 class Jeeta:
@@ -167,24 +181,17 @@ class Lane:
         self.thread = threading.Thread(target=act, args=given, daemon=True)
         self.thread.start()
 
-    def check(self, proposal, last):
-        """Other eyes than those that wrote it look for what is wrong with a proposal; then it is corrected.
-
-        What the `last` look finds only the owner reads."""
-        what = json.dumps({k: v for k, v in proposal.items() if v}, ensure_ascii=False, indent=1)
-        faults, error = self.think(CHECK.format(who=self.post.business, what=what), alone=True)
+    def check(self, proposal):
+        """Other eyes than those that wrote it look for what is wrong with a proposal."""
+        faults, error = self.think(CHECK.format(who=self.post.business, what=pretty(proposal)), alone=True)
         if faults is None:
             note(f"{self.name}: Claude did not finish: {error}")
-            self.undone, self.done = True, time.monotonic()
-            return
-        fine = NOTHING.match(faults)
-        self.tell("jeeta_director_looked", proposal=proposal["id"], faults="" if fine else faults.strip()[:6000])
-        if fine or last:
-            note(f"{self.name}: {'nothing wrong' if fine else 'the owner reads what is wrong'} with proposal {proposal['id']}")
-            self.done = time.monotonic()
+            self.undone = True
         else:
-            note(f"{self.name}: corrects proposal {proposal['id']}")
-            self.run(FIX.format(what=what, faults=faults.strip()[:6000]), None, True)
+            fine = NOTHING.match(faults)
+            note(f"{self.name}: {'nothing' if fine else 'something'} wrong with proposal {proposal['id']}")
+            self.tell("jeeta_director_looked", proposal=proposal["id"], faults="" if fine else faults.strip()[:6000])
+        self.done = time.monotonic()
 
     def run(self, prompt, answers, duty):
         error = ""
@@ -310,11 +317,21 @@ class Post:
             open(self.owing, "w", encoding="utf-8").close()
             if duty.get("check"):
                 note(f"work: looks at proposal {duty['check']['id']}")
-                self.work.start(self.work.check, duty["check"], bool(duty.get("last")))
+                self.work.start(self.work.check, duty["check"])
                 return
-            note("work: how the business runs" if duty.get("learn") else f"work: closes {duty['close']['key']}")
-            self.work.begin(LEARN.format(why="yeniden çıkarman gerekiyor: artık daha fazlasını görebiliyorsun" if duty.get("again") else "henüz çıkarmadın")
-                            if duty.get("learn") else CLOSE.format(what=json.dumps(duty["close"], ensure_ascii=False, indent=1)), duty=True)
+            if duty.get("fix"):
+                note(f"work: corrects proposal {duty['fix']['id']}")
+                prompt = FIX.format(what=pretty(duty["fix"]), faults=duty["faults"]) + (SMALLER if duty.get("smaller") else "")
+            elif duty.get("learn"):
+                note("work: how the business runs")
+                prompt = LEARN.format(why="yeniden çıkarman gerekiyor: artık daha fazlasını görebiliyorsun" if duty.get("again") else "henüz çıkarmadın")
+            elif duty.get("passed"):
+                note("work: holds the map against the records")
+                prompt = MAP.format(**duty)
+            else:
+                note(f"work: closes {duty['close']['key']}")
+                prompt = CLOSE.format(what=pretty(duty["close"]))
+            self.work.begin(prompt, duty=True)
         elif came.get("messages") or came.get("decisions"):
             note(f"owner: {len(came['messages'])} messages, {len(came['decisions'])} decisions")
             what = {"mesajlar": [m["text"] for m in came["messages"]],

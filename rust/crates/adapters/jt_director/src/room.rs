@@ -34,9 +34,11 @@ pub const PREVIEW: &str = "preview";
 pub const LOOK: &str = "look";
 /// How the director's own taking back of a proposal is written.
 pub const TAKEN_BACK: &str = "taken_back";
-/// How often a proposal and what corrects it are looked at before the owner speaks. What the last
-/// look finds is not corrected any more: the owner reads it on the proposal.
-const LOOKS: u8 = 4;
+/// How often a proposal and what corrects it are looked at before the owner speaks. What the look
+/// before the last finds makes it smaller; what the last one finds the owner reads on the proposal.
+const LOOKS: u8 = 5;
+/// After so many things that happened the map is held against the records again.
+const PASSED: usize = 50;
 const MAX_CODE: usize = 200_000;
 /// With this many proposals before the owner, the director brings no more by itself.
 const ENOUGH: usize = 3;
@@ -499,11 +501,12 @@ impl Room {
         sql(all.commit())?;
         self.set("map_first", &json!(first).to_string())?;
         self.set("map_sees", sees)?;
+        self.set("passed", "0")?;
         self.set("map_at", &self.now)
     }
     /// What the director owes the business although nobody asked and nothing happened: to have what
-    /// it put before the owner looked at by other eyes than those that wrote it, to find out
-    /// how it runs, then to close each step the system does not carry, the one that hurts most
+    /// it put before the owner looked at by other eyes than those that wrote it and to correct what
+    /// those find, to find out how it runs, then to close each step the system does not carry, the one that hurts most
     /// first. Each is given once, until what it is about changes. While enough waits for the owner
     /// only that first one is given: lesser things must not stand in its way.
     pub fn duty(&self, sees: &str) -> Res<Option<Value>> {
@@ -522,21 +525,36 @@ impl Room {
                 .get(&checks(q))?
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(0);
-            if looks < LOOKS && take(format!("bak:{}", q.id))? {
+            if looks >= LOOKS {
+                continue;
+            }
+            let idea = q.kind == "idea";
+            let told = json!({
+                "id": q.id, "kind": q.kind, "title": q.title, "reason": q.reason, "module": q.payload["key"],
+                "first_step": q.payload["first_step"], "measure": q.payload["measure"],
+                "does": if idea { Value::Null } else { q.report.as_ref().map_or(Value::Null, |r| r["does"].clone()) },
+            });
+            if take(format!("bak:{}", q.id))? {
                 self.set(&checks(q), &(looks + 1).to_string())?;
                 self.forget(&format!("{LOOK}-{}.sqlite", q.id));
-                let idea = q.kind == "idea";
-                return Ok(Some(json!({"last": looks + 1 == LOOKS, "check": {
-                    "id": q.id, "kind": q.kind, "title": q.title, "reason": q.reason, "module": q.payload["key"],
-                    "first_step": q.payload["first_step"], "measure": q.payload["measure"],
-                    "does": if idea { Value::Null } else { q.report.as_ref().map_or(Value::Null, |r| r["does"].clone()) },
-                }})));
+                return Ok(Some(json!({ "check": told })));
+            }
+            let faults = self.faults(q.id)?.unwrap_or_default();
+            if !faults.is_empty() && take(format!("duzelt:{}", q.id))? {
+                return Ok(Some(
+                    json!({"fix": told, "faults": faults, "smaller": looks + 1 == LOOKS}),
+                ));
             }
         }
         if (self.get("map_first")?.is_none() || self.get("map_sees")?.as_deref() != Some(sees))
             && take(format!("harita:{sees}"))?
         {
             return Ok(Some(json!({"learn": true, "again": !map.is_empty()})));
+        }
+        // Once for each time so much happened, until the map is written anew.
+        let (passed, at) = (self.passed()?, self.get("map_at")?.unwrap_or_default());
+        if passed >= PASSED && take(format!("gecti:{at}:{}", passed / PASSED))? {
+            return Ok(Some(json!({ "passed": passed })));
         }
         let many = if waiting.len() >= ENOUGH {
             1
@@ -554,6 +572,16 @@ impl Room {
             }
         }
         Ok(None)
+    }
+    fn passed(&self) -> Res<usize> {
+        Ok(self
+            .get("passed")?
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0))
+    }
+    /// So many more things happened since the map was drawn.
+    pub fn pass(&self, n: usize) -> Res<()> {
+        self.set("passed", &(self.passed()? + n).to_string())
     }
     /// The last duty was not done: it is given again.
     pub fn undone(&self) -> Res<()> {
