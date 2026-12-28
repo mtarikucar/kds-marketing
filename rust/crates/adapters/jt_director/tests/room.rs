@@ -271,7 +271,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
         assert_eq!(would.writes.len(), 3);
         // Its screens are tried as it would leave them.
         let list = room
-            .preview_run(id, "kalip", "liste", &json!({}), &me, &jeeta)
+            .preview_run("preview", id, "kalip", "liste", &json!({}), &me, &jeeta)
             .unwrap();
         assert_eq!(list.result, json!([{"no": 1}, {"no": 2}, {"no": 3}]));
     }
@@ -301,6 +301,51 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
 }
 
 #[test]
+fn a_proposal_and_what_corrects_it_are_looked_at_three_times_and_again_after_the_owner() {
+    let temp = Temp::new();
+    let room = temp.room();
+    room.draw(
+        &["adim-a", "adim-b"].map(|key| Step {
+            key: key.into(),
+            title: key.into(),
+            how: "Jeeta".into(),
+            state: Cover::Covered,
+            count: None,
+            gap: String::new(),
+        }),
+        &[],
+        "",
+    )
+    .unwrap();
+    let c = json!(change(&room, Some(CODE), TESTS));
+    let put = || {
+        room.ask("a", "module", "t", "r", &c, None, "waiting")
+            .unwrap()
+    };
+    let lost = put();
+    for _ in 0..4 {
+        assert_eq!(room.duty("").unwrap().unwrap()["check"]["id"], lost);
+        room.undone().unwrap();
+    }
+    room.settle(lost, "taken_back", "a", "", None).unwrap();
+    for _ in 0..3 {
+        let id = put();
+        let check = room.duty("").unwrap().unwrap()["check"].clone();
+        assert_eq!(
+            (check["id"].clone(), check["module"].clone()),
+            (json!(id), json!("kalip"))
+        );
+        assert_eq!(room.duty("").unwrap(), None);
+        room.settle(id, "taken_back", "a", "yanlış", None).unwrap();
+    }
+    let id = put();
+    assert_eq!(room.duty("").unwrap(), None);
+    room.settle(id, "refused", "Sahip", "", None).unwrap();
+    put();
+    assert!(room.duty("").unwrap().unwrap()["check"].is_object());
+}
+
+#[test]
 fn a_waiting_change_is_looked_at_without_touching_anything() {
     let temp = Temp::new();
     let room = temp.room();
@@ -315,6 +360,7 @@ fn a_waiting_change_is_looked_at_without_touching_anything() {
     );
     let ran = room
         .preview_run(
+            "preview",
             id,
             "kalip",
             "yaz",
@@ -325,7 +371,7 @@ fn a_waiting_change_is_looked_at_without_touching_anything() {
         .unwrap();
     assert_eq!(ran.writes.len(), 1);
     assert_eq!(
-        room.preview_run(id, "kalip", "ozet", &json!({}), &me, &jeeta)
+        room.preview_run("preview", id, "kalip", "ozet", &json!({}), &me, &jeeta)
             .unwrap()
             .result,
         json!([{"kalip": "A", "adet": 2}])
@@ -554,6 +600,9 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
                 .unwrap()
         })
         .collect();
+    for id in &lesser {
+        assert_eq!(room.duty("").unwrap().unwrap()["check"]["id"], *id);
+    }
     assert_eq!(room.duty("").unwrap().unwrap()["close"]["key"], "adim-c");
     assert_eq!(room.duty("").unwrap(), None);
     lesser.into_iter().for_each(other);
@@ -562,6 +611,7 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
     let id = room
         .ask("x", "idea", "C", "", &waits, None, "waiting")
         .unwrap();
+    assert_eq!(room.duty("").unwrap().unwrap()["check"]["title"], "C");
     assert_eq!(room.duty("").unwrap(), None);
     other(id);
 

@@ -251,10 +251,22 @@ static TOOLS: &[Tool] = &[
             "jeeta_director_module_read",
             Risk::Read,
         ),
-        description: "Read the code and the tests of one of the workspace's own modules, before changing it. [risk: READ]",
-        input: || (json!({"module": {"type": "string"}}), json!(["module"])),
+        description: "Read the code and the tests of one of the workspace's own modules, before changing it; with `proposal`, \
+                      of the module that waiting proposal would bring. [risk: READ]",
+        input: || {
+            (
+                json!({"module": {"type": "string"}, "proposal": {"type": "integer"}}),
+                json!(["module"]),
+            )
+        },
         permission: MANAGE,
-        run: |_, ctx, args| Box::pin(async move { me()?.read(ctx, field(&args, "module")?).await }),
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                me()?
+                    .read(ctx, field(&args, "module")?, args["proposal"].as_i64())
+                    .await
+            })
+        },
     },
     Tool {
         use_case: row("director.propose", "jeeta_director_propose", Risk::Write),
@@ -439,8 +451,9 @@ static TOOLS: &[Tool] = &[
             Risk::Read,
         ),
         description: "Read what one of the workspace's own modules knows: runs a function that writes nothing. \
-                      jeeta_director_modules lists them. With `proposal` it reads the module that waiting proposal would bring, \
-                      on today's records. [risk: READ]",
+                      jeeta_director_modules lists them. With `proposal` it runs any function of the module that waiting \
+                      proposal would bring, writing ones too, over a copy of today's records; `would_ask` is what it would ask of \
+                      Jeeta. [risk: READ]",
         input: || {
             (
                 json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}, "proposal": {"type": "integer"}}),

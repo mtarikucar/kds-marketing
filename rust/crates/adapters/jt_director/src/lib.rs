@@ -242,9 +242,14 @@ impl Director {
         }).await
     }
 
-    pub async fn read(&self, ctx: &Ctx, key: String) -> Result<Value, AppError> {
+    pub async fn read(
+        &self,
+        ctx: &Ctx,
+        key: String,
+        proposal: Option<i64>,
+    ) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
-        self.room(ctx, move |r| r.read(&key)).await
+        self.room(ctx, move |r| r.read(&key, proposal)).await
     }
 
     /// Tries a change and, when it holds, puts it before the owner.
@@ -330,7 +335,7 @@ impl Director {
         let person = self.person(ctx).await?;
         self.room(ctx, move |r| {
             r.waiting(id)?;
-            r.settle(id, "taken_back", &person.name, why.trim(), None)
+            r.settle(id, room::TAKEN_BACK, &person.name, why.trim(), None)
         })
         .await
     }
@@ -350,8 +355,8 @@ impl Director {
             .map(|_| ())
     }
 
-    /// Reads one of the workspace's own modules, or one that `proposal` would bring: a function that
-    /// writes nothing, here or in Jeeta.
+    /// Reads one of the workspace's own modules: a function that writes nothing, here or in Jeeta. Of
+    /// one that `proposal` would bring any function may be run, over a copy kept for that.
     pub async fn ask_module(
         &self,
         ctx: &Ctx,
@@ -374,15 +379,17 @@ impl Director {
                 let ran = r.would_do(id, &module, &name, &person, &readers)?;
                 return Ok(json!({ "would_ask": ran.writes }));
             }
+            if let Some(id) = proposal {
+                let ran =
+                    r.preview_run(room::LOOK, id, &module, &name, &input, &person, &readers)?;
+                return Ok(json!({ "result": ran.result, "would_ask": ran.writes }));
+            }
             if info.function(&name).is_some_and(|f| f.write) {
                 return Err(format!(
                     "{module}.{name} kayıt değiştirir; buradan yalnız okunur"
                 ));
             }
-            let ran = match proposal {
-                Some(id) => r.preview_run(id, &module, &name, &input, &person, &readers)?,
-                None => r.run(&module, &name, &input, &person, &readers(info))?,
-            };
+            let ran = r.run(&module, &name, &input, &person, &readers(info))?;
             if !ran.writes.is_empty() {
                 return Err(format!(
                     "{module}.{name} Jeeta'da değişiklik ister; buradan yalnız okunur"
@@ -491,7 +498,7 @@ impl Director {
             owner(ctx)?;
             let ran = self
                 .room(ctx, move |r| {
-                    r.preview_run(id, &module, &name, &input, &person, &readers)
+                    r.preview_run(room::PREVIEW, id, &module, &name, &input, &person, &readers)
                 })
                 .await?;
             let would: Vec<Value> = ran

@@ -15,7 +15,7 @@ input[type=checkbox],input[type=radio]{min-height:0;accent-color:var(--primary)}
 :focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 table{width:100%;border-collapse:collapse}th,td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:start;vertical-align:top}th{color:var(--muted-foreground);font-size:12px;font-weight:500}
 .kart{margin:0 0 12px;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
-.satir{display:flex;flex-wrap:wrap;align-items:center;gap:8px}label{display:inline-block}
+.satir{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.satir+.satir{margin-top:8px}label{display:inline-block}
 .soluk{color:var(--muted-foreground)}.hata{color:var(--danger)}.iyi{color:var(--success)}
 #jeeta-hata{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:var(--danger-subtle);color:var(--danger)}`;
 

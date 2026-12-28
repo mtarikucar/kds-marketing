@@ -27,6 +27,10 @@ version can be taken back.
   step the map says Jeeta does not carry, in the order the director itself gave them, worst first. Each
   is given once until it changes, and while three proposals wait for the owner only the worst; that
   bounds the work without a clock.
+- Whoever wrote a proposal reads it kindly. So before anything else a new one is looked at by a separate
+  session of Claude that knows nothing of how it came about and can change nothing: it reads the code,
+  runs it on a copy of today's records and answers only with what is wrong. The director corrects that
+  and proposes anew, at most three looks until the owner speaks. It costs one more session per proposal.
 - Much of a business lives in other systems. A local copy may open some of them to the director and its
   modules, to read only.
 - Screens run in a sandboxed frame of their own. A frame could still navigate itself elsewhere, so the

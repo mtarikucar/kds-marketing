@@ -29,6 +29,13 @@ create table if not exists kv(key text primary key, value text not null);";
 const DATA: &str = "data.sqlite";
 /// How many changes keep a copy of the records from before them.
 const KEPT: i64 = 5;
+/// The copies of the records on which a waiting change is tried: by the owner, and by an agent.
+pub const PREVIEW: &str = "preview";
+pub const LOOK: &str = "look";
+/// How the director's own taking back of a proposal is written.
+pub const TAKEN_BACK: &str = "taken_back";
+/// How often a proposal and what corrects it are looked at before the owner speaks.
+const LOOKS: u8 = 3;
 const MAX_CODE: usize = 200_000;
 /// With this many proposals before the owner, the director brings no more by itself.
 const ENOUGH: usize = 3;
@@ -446,7 +453,8 @@ impl Room {
         self.set("map_sees", sees)?;
         self.set("map_at", &self.now)
     }
-    /// What the director owes the business although nobody asked and nothing happened: to find out
+    /// What the director owes the business although nobody asked and nothing happened: to have what
+    /// it put before the owner looked at by other eyes than those that wrote it, to find out
     /// how it runs, then to close each step the system does not carry, the one that hurts most
     /// first. Each is given once, until what it is about changes. While enough waits for the owner
     /// only that first one is given: lesser things must not stand in its way.
@@ -460,12 +468,28 @@ impl Room {
             }
             Ok(new)
         };
+        let waiting = self.requests("status='waiting'")?;
+        for q in waiting.iter().rev() {
+            let looks: u8 = self
+                .get(&checks(q))?
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            if looks < LOOKS && take(format!("bak:{}", q.id))? {
+                self.set(&checks(q), &(looks + 1).to_string())?;
+                self.forget(&format!("{LOOK}-{}.sqlite", q.id));
+                let idea = q.kind == "idea";
+                return Ok(Some(json!({"check": {
+                    "id": q.id, "kind": q.kind, "title": q.title, "reason": q.reason, "module": q.payload["key"],
+                    "first_step": q.payload["first_step"], "measure": q.payload["measure"],
+                    "does": if idea { Value::Null } else { q.report.as_ref().map_or(Value::Null, |r| r["does"].clone()) },
+                }})));
+            }
+        }
         if (self.get("map_first")?.is_none() || self.get("map_sees")?.as_deref() != Some(sees))
             && take(format!("harita:{sees}"))?
         {
             return Ok(Some(json!({"learn": true, "again": !map.is_empty()})));
         }
-        let waiting = self.requests("status='waiting'")?;
         let many = if waiting.len() >= ENOUGH {
             1
         } else {
@@ -486,6 +510,16 @@ impl Room {
     /// The last duty was not done: it is given again.
     pub fn undone(&self) -> Res<()> {
         let key = self.get("duty")?.unwrap_or_default();
+        // A look that did not take place does not count.
+        if let Some(id) = key.strip_prefix("bak:") {
+            for q in self.requests(&format!("id={}", id.parse::<i64>().unwrap_or_default()))? {
+                let looks = self.get(&checks(&q))?.and_then(|n| n.parse::<u8>().ok());
+                self.set(
+                    &checks(&q),
+                    &looks.unwrap_or(1).saturating_sub(1).to_string(),
+                )?;
+            }
+        }
         sql(self.state.execute("delete from told where key=?", [key])).map(drop)
     }
 
@@ -540,7 +574,16 @@ impl Room {
             "update requests set status=?, decided_at=?, decided_by=?, note=?, report=ifnull(?,report) where id=?",
             params![status, self.now, by, note, report.map(|r| json!(r).to_string()), id],
         ))?;
-        self.forget(&format!("preview-{id}.sqlite"));
+        for copy in [PREVIEW, LOOK] {
+            self.forget(&format!("{copy}-{id}.sqlite"));
+        }
+        // The owner has spoken, so what comes next about it is looked at anew.
+        if status != TAKEN_BACK {
+            let q = self.requests(&format!("id={id}"))?;
+            for q in &q {
+                self.set(&checks(q), "0")?;
+            }
+        }
         Ok(())
     }
 
@@ -823,7 +866,13 @@ impl Room {
     }
 
     // ---- changing ----
-    pub fn read(&self, key: &str) -> Res<Value> {
+    pub fn read(&self, key: &str, proposal: Option<i64>) -> Res<Value> {
+        if let Some(id) = proposal {
+            let q = self.waiting(id)?.payload;
+            return Ok(
+                json!({"key": q["key"], "code": q["code"], "tests": q["tests"], "proposal": id}),
+            );
+        }
         let v = self.version(None)?;
         let m = v.code(key).ok_or_else(|| format!("Modül yok: {key}"))?;
         Ok(json!({"key": key, "code": m.code, "tests": m.tests, "version": v.n}))
@@ -1158,10 +1207,13 @@ impl Room {
     pub fn preview_screen(&self, id: i64, module: &str, name: &str, person: &Person) -> Res<Value> {
         show(&self.proposed(id)?, module, name, person)
     }
-    /// Runs a function of a waiting change over its own copy of the records, on which it has done
+    /// Runs a function of a waiting change over a copy of the records of its own (one for the owner's
+    /// trial, one for an agent's look: `copy`), on which it has done
     /// what it does by itself. What it asks of Jeeta is only told, never done.
+    #[allow(clippy::too_many_arguments)]
     pub fn preview_run(
         &self,
+        copy: &str,
         id: i64,
         module: &str,
         name: &str,
@@ -1170,7 +1222,7 @@ impl Room {
         reader: &dyn Fn(&ModuleInfo) -> Reader,
     ) -> Res<Ran> {
         let v = self.proposed(id)?;
-        let data = format!("preview-{id}.sqlite");
+        let data = format!("{copy}-{id}.sqlite");
         if !self.dir.join(&data).exists() {
             self.ready(&v, &data)?;
             let m = v.info(module)?;
@@ -1181,6 +1233,12 @@ impl Room {
         let (info, f) = Self::admit(&v, module, name, input, person)?;
         self.call(&data, &v.modules, info, f, input, person, &reader(info))
     }
+}
+
+/// Under which key it is counted how often a proposal and its corrections were looked at.
+fn checks(q: &Request) -> String {
+    let about = q.payload["key"].as_str().unwrap_or(&q.title);
+    format!("bakis:{about}")
 }
 
 fn holds(needs: &[String], person: &Person) -> Res<()> {
