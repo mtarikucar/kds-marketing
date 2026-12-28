@@ -328,7 +328,7 @@ fn a_proposal_and_what_corrects_it_are_looked_at_five_times_and_again_after_the_
         room.undone().unwrap();
     }
     room.settle(lost, "taken_back", "a", "", None).unwrap();
-    for turn in 0..5 {
+    for turn in 0..3 {
         let id = put();
         let check = room.duty("").unwrap().unwrap()["check"].clone();
         assert_eq!(
@@ -340,11 +340,11 @@ fn a_proposal_and_what_corrects_it_are_looked_at_five_times_and_again_after_the_
         assert_eq!(room.duty("").unwrap(), None);
         room.looked(id, "yanlış sayıyor").unwrap();
         let fix = room.duty("").unwrap();
-        assert_eq!(fix.is_some(), turn < 4);
+        assert_eq!(fix.is_some(), turn < 2);
         if let Some(fix) = fix {
             assert_eq!(
                 (&fix["fix"]["id"], &fix["faults"], &fix["smaller"]),
-                (&json!(id), &json!("yanlış sayıyor"), &json!(turn == 3))
+                (&json!(id), &json!("yanlış sayıyor"), &json!(turn == 1))
             );
         }
         assert_eq!(room.duty("").unwrap(), None);
@@ -634,10 +634,7 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
             .unwrap();
         room.duty("").unwrap().is_some()
     };
-    assert_eq!(
-        ["D", "E", "F", "G", "H"].map(looked),
-        [true, true, true, true, false]
-    );
+    assert_eq!(["D", "E", "F"].map(looked), [true, true, false]);
     let last = room.requests("status='waiting'").unwrap()[0].id;
     other(last);
 

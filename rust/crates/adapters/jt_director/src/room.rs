@@ -37,7 +37,7 @@ pub const LOOK: &str = "look";
 pub const TAKEN_BACK: &str = "taken_back";
 /// How often a proposal and what corrects it are looked at before the owner speaks. What the look
 /// before the last finds makes it smaller; what the last one finds the owner reads on the proposal.
-const LOOKS: u8 = 5;
+const LOOKS: u8 = 3;
 /// After so many things that happened the map is held against the records again.
 const PASSED: usize = 50;
 const MAX_CODE: usize = 200_000;
