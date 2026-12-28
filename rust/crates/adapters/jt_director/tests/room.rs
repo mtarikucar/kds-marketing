@@ -728,7 +728,10 @@ fn a_module_gives_claude_what_code_cannot_do_and_goes_on_with_the_answer() {
     let temp = Temp::new();
     let room = temp.room();
     let me = person(&[]);
-    let reach = |tool: &str| (tool == "claude").then_some(Reach::Write).or(reach(tool));
+    let reach = |tool: &str| match tool {
+        "claude" => Some(Reach::Write),
+        _ => reach(tool),
+    };
     let c = change(&room, Some(THINKS), "export function a(t) { t.ok(true); }");
     let tried = room.attempt(&c, &me, &reach, &jeeta).unwrap();
     assert!(tried.report.ok, "{:?}", tried.report.steps);
@@ -742,7 +745,7 @@ fn a_module_gives_claude_what_code_cannot_do_and_goes_on_with_the_answer() {
     while let Some(job) = room.thinks("true").unwrap() {
         assert_eq!(
             room.duty("").unwrap().map(|d| d["check"].clone()),
-            (done == 0).then(|| json!(null))
+            (done == 0).then_some(Value::Null)
         );
         assert_eq!(job["task"], json!(format!("{} için yanıt yaz", done + 1)));
         done += 1;
