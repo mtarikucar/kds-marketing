@@ -19,6 +19,10 @@ It may also search the web, but not open pages: a page could carry the records o
 
 The day's conversation with the owner goes on from one message to the next; what must last longer
 the director writes down in Jeeta. `CLAUDE_BIN` names another program, `CLAUDE_MODEL` another model.
+
+It lives on the allowance of the owner's Claude account, which other work needs too. What it does by itself stops for the day
+after `DIRECTOR_DAILY` output tokens, and until the allowance is renewed once Claude warns that it runs out. It goes on
+listening, and the owner is answered as long as Claude answers at all.
 """
 import argparse
 import datetime
@@ -151,6 +155,8 @@ değişeni düzelt; bütün işi baştan çıkarma. Kapatma sıran değiştiyse 
 görünür: işin gidişinde bilmesi gereken bir değişiklik varsa en çok üç kısa cümle yaz; yoksa yalnızca yok yaz."""
 # Between two looks at the business; the owner never waits for it.
 GAP = 10 * 60
+# How much it writes in a day by itself, in output tokens.
+DAILY = int(os.environ.get("DIRECTOR_DAILY", "500000"))
 AGAIN = 60
 # "yok", also when it comes after a remark that was meant for nobody, or not a single letter.
 NOTHING = re.compile(r"(^|.*[.!\n]\s*)yok\.?\s*$|^[\W_]*$", re.IGNORECASE | re.DOTALL)
@@ -308,7 +314,7 @@ class Lane:
             session = old["session"] if old["day"] == today and self.talks else None
         except (OSError, ValueError, KeyError):
             pass
-        command = [os.environ.get("CLAUDE_BIN", "claude"), "-p", "--output-format", "json", "--mcp-config", self.post.config,
+        command = [os.environ.get("CLAUDE_BIN", "claude"), "-p", "--output-format", "stream-json", "--verbose", "--mcp-config", self.post.config,
                    "--strict-mcp-config", "--tools", "ToolSearch,WebSearch", "--allowedTools", ",".join(self.post.looks if alone else self.post.allowed)]
         if os.environ.get("CLAUDE_MODEL"):
             command += ["--model", os.environ["CLAUDE_MODEL"]]
@@ -316,8 +322,10 @@ class Lane:
             command += ["--resume", session]
         try:
             run = subprocess.run(command, input=prompt if alone else f"{self.post.who}\nŞu an: {moment()}.\n\n{prompt}", capture_output=True, text=True, cwd=self.post.state, timeout=40 * 60, check=False)
-            out = json.loads(run.stdout)
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            told = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
+            out = [t for t in told if t.get("type") == "result"][-1]
+            self.post.used(self, out, [t["rate_limit_info"] for t in told if t.get("type") == "rate_limit_event"])
+        except (OSError, ValueError, LookupError, subprocess.TimeoutExpired) as error:
             self.forget(kept)
             return None, type(error).__name__
         if run.returncode or out.get("is_error"):
@@ -355,6 +363,32 @@ class Post:
         # What happened in the business while Claude could not be reached; Jeeta tells of it only once.
         self.left = os.path.join(self.state, "left")
 
+        self.allowance = os.path.join(self.state, "allowance.json")
+        self.lock = threading.Lock()
+
+    def spent(self):
+        """Today's output tokens of its own work, and until when it leaves the rest of the allowance to others."""
+        try:
+            with open(self.allowance, encoding="utf-8") as file:
+                kept = json.load(file)
+        except (OSError, ValueError):
+            kept = {}
+        return (kept.get("out", 0) if kept.get("day") == datetime.date.today().isoformat() else 0), kept.get("rests", 0)
+
+    def used(self, lane, out, limits):
+        with self.lock:
+            sum_, rests = self.spent()
+            if lane is self.work:
+                sum_ += (out.get("usage") or {}).get("output_tokens") or 0
+            for limit in limits:
+                if limit.get("status") in ("allowed_warning", "rejected"):
+                    until = limit.get("resetsAt") or time.time() + 3600
+                    if until > rests:
+                        note(f"the allowance runs out ({limit['status']}): its own work rests until {datetime.datetime.fromtimestamp(until):%Y-%m-%d %H:%M}")
+                        rests = until
+            with open(os.open(self.allowance, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+                json.dump({"day": datetime.date.today().isoformat(), "out": sum_, "rests": rests}, file)
+
     def keep(self, prompt):
         with open(os.open(self.left, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
             file.write(prompt)
@@ -379,21 +413,24 @@ class Post:
                 if not self.work.busy and not self.work.undone and os.path.exists(self.owing):
                     os.remove(self.owing)
                 owner = not self.owner.busy
+                sum_, rests = self.spent()
+                spare = time.time() >= rests
+                able = spare and sum_ < DAILY
                 rested = not self.work.done or time.monotonic() - self.work.done >= GAP
-                if not self.work.busy and rested and os.path.exists(self.left):
+                if able and not self.work.busy and rested and os.path.exists(self.left):
                     with open(self.left, encoding="utf-8") as file:
                         kept = file.read()
                     os.remove(self.left)
                     note("work: what could not be looked at before")
                     self.work.begin(kept)
-                work = not self.work.busy and rested
-                busy = "answering" if not owner else "looking" if self.work.busy else ""
+                work = able and not self.work.busy and rested
+                busy = "answering" if not owner else "looking" if self.work.busy else "" if able else "resting"
                 # Short while something here may change what can be taken next.
                 # Its own work goes on as soon as the last is done; one that failed rests first.
-                duty = not self.work.busy and (rested or not self.work.undone)
+                duty = able and not self.work.busy and (rested or not self.work.undone)
                 undone, self.work.undone = duty and self.work.undone, self.work.undone and not duty
-                mind = not self.mind.busy and (not self.mind.undone or time.monotonic() - self.mind.done >= GAP)
-                seconds = 2 if not owner else 100 if work and mind else 10
+                mind = spare and not self.mind.busy and (not self.mind.undone or time.monotonic() - self.mind.done >= GAP)
+                seconds = 2 if not owner else 100 if not self.work.busy and not self.mind.busy and (work or not able) else 10
                 came = jeeta.call("jeeta_director_wait", owner=owner, work=work, think=mind, duty=duty, undone=undone, busy=busy, seconds=seconds)
                 self.take(came)
             except LOST as lost:

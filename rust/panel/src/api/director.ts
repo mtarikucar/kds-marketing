@@ -88,7 +88,7 @@ export interface DirectorPageOut {
   noticed: number;
   /** The director is at its post right now. */
   open: boolean;
-  busy: '' | 'answering' | 'looking';
+  busy: '' | 'answering' | 'looking' | 'resting';
   visited: string | null;
 }
 export interface RunOut {

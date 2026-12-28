@@ -402,7 +402,7 @@ static TOOLS: &[Tool] = &[
                     "duty": {"type": "boolean", "description": "Take up what it owes the business by itself"},
                     "think": {"type": "boolean", "description": "Take what a module gives Claude to think about"},
                     "undone": {"type": "boolean", "description": "The last duty did not finish"},
-                    "busy": {"type": "string", "enum": ["", "answering", "looking"], "description": "What the director is doing meanwhile"},
+                    "busy": {"type": "string", "enum": ["", "answering", "looking", "resting"], "description": "What the director is doing meanwhile"},
                     "seconds": {"type": "integer", "minimum": 1, "maximum": 100},
                 }),
                 json!([]),
