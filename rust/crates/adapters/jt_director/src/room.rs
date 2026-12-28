@@ -34,11 +34,17 @@ pub const PREVIEW: &str = "preview";
 pub const LOOK: &str = "look";
 /// How the director's own taking back of a proposal is written.
 pub const TAKEN_BACK: &str = "taken_back";
-/// How often a proposal and what corrects it are looked at before the owner speaks.
-const LOOKS: u8 = 3;
+/// How often a proposal and what corrects it are looked at before the owner speaks. What the last
+/// look finds is not corrected any more: the owner reads it on the proposal.
+const LOOKS: u8 = 4;
 const MAX_CODE: usize = 200_000;
 /// With this many proposals before the owner, the director brings no more by itself.
 const ENOUGH: usize = 3;
+/// How much of each a round begins with, in letters: Claude Code hands over at most 50,000 at once,
+/// and of a longer answer nothing.
+const LESSONS: usize = 14_000;
+const SAID: usize = 700;
+const TOLD: usize = 200;
 
 pub type Res<T> = Result<T, String>;
 fn sql<T>(r: rusqlite::Result<T>) -> Res<T> {
@@ -296,6 +302,48 @@ impl Room {
             Ok(json!({"topic": r.get::<_, String>(0)?, "text": r.get::<_, String>(1)?, "at": r.get::<_, String>(2)?}))
         })
     }
+    /// Where things stand, short enough to be read at once: the newest lessons whole, of the others
+    /// the topic, and the end of what was said and noticed.
+    pub fn stands(&self) -> Res<Value> {
+        let mut room = LESSONS;
+        let mut learned = self.learned()?;
+        for l in &mut learned {
+            let long = l["text"].as_str().unwrap_or_default().chars().count();
+            if long > room {
+                (room, l["text"]) = (0, Value::Null);
+            }
+            room = room.saturating_sub(long);
+        }
+        let mut talk = self.talk(12)?;
+        talk.iter_mut().for_each(|t| t.text = short(&t.text, SAID));
+        let mut findings = self.findings("status='open'")?;
+        let open = findings.len();
+        findings.truncate(20);
+        for f in &mut findings {
+            (f.title, f.detail) = (short(&f.title, TOLD), short(&f.detail, TOLD));
+        }
+        let briefs = |filter: &str, n: usize| -> Res<Vec<Value>> {
+            Ok(self
+                .requests(filter)?
+                .iter()
+                .take(n)
+                .map(crate::brief)
+                .collect())
+        };
+        Ok(json!({
+            "map": self.map()?, "map_first": self.first()?, "map_at": self.get("map_at")?,
+            "learned": learned, "findings": findings, "findings_open": open, "talk": talk,
+            "waiting": briefs("status='waiting'", 10)?,
+            "decided": briefs("status in ('live','accepted','refused')", 10)?,
+        }))
+    }
+    /// What the last look at a proposal found; `None` before one was finished.
+    pub fn faults(&self, id: i64) -> Res<Option<String>> {
+        self.get(&format!("goz:{id}"))
+    }
+    pub fn looked(&self, id: i64, faults: &str) -> Res<()> {
+        self.set(&format!("goz:{id}"), &short(faults.trim(), 6_000))
+    }
     fn rows<T>(
         &self,
         text: &str,
@@ -478,7 +526,7 @@ impl Room {
                 self.set(&checks(q), &(looks + 1).to_string())?;
                 self.forget(&format!("{LOOK}-{}.sqlite", q.id));
                 let idea = q.kind == "idea";
-                return Ok(Some(json!({"check": {
+                return Ok(Some(json!({"last": looks + 1 == LOOKS, "check": {
                     "id": q.id, "kind": q.kind, "title": q.title, "reason": q.reason, "module": q.payload["key"],
                     "first_step": q.payload["first_step"], "measure": q.payload["measure"],
                     "does": if idea { Value::Null } else { q.report.as_ref().map_or(Value::Null, |r| r["does"].clone()) },
@@ -1232,6 +1280,13 @@ impl Room {
         }
         let (info, f) = Self::admit(&v, module, name, input, person)?;
         self.call(&data, &v.modules, info, f, input, person, &reader(info))
+    }
+}
+
+fn short(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
 }
 

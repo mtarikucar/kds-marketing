@@ -238,12 +238,48 @@ static TOOLS: &[Tool] = &[
     Tool {
         use_case: row("director.start", "jeeta_director_start", Risk::Read),
         description: "Begin as this workspace's operations director (operasyon direktörü), or whenever the person wants \
-                      Jeeta itself to change: a new screen, a module of their own, a step done by itself. Answers how it is done \
-                      (guide), what was learned about the business before, what was noticed or asked for, what waits for the \
-                      owner and what they decided. [risk: READ]",
+                      Jeeta itself to change: a new screen, a module of their own, a step done by itself. Answers how the business \
+                      runs (map), what was learned about it before, what was noticed or asked for, what waits for the owner and \
+                      what they decided. jeeta_director_guide says how it is done: read it next. [risk: READ]",
         input: || (json!({}), json!([])),
         permission: MANAGE,
         run: |_, ctx, _| Box::pin(async move { me()?.start(ctx).await }),
+    },
+    Tool {
+        use_case: row("director.guide", "jeeta_director_guide", Risk::Read),
+        description: "How the operations director works: the guide, the business's other systems and their tools, Jeeta's modules \
+                      and the workspace's own. Read it once before anything is proposed or written. [risk: READ]",
+        input: || (json!({"from": from()}), json!([])),
+        permission: MANAGE,
+        run: |_, ctx, args| Box::pin(async move { Ok(part(me()?.guide(ctx).await?, &args)) }),
+    },
+    Tool {
+        use_case: row("director.learned", "jeeta_director_learned", Risk::Read),
+        description: "Read one topic of what was learned about the business, whose text jeeta_director_start left out. [risk: READ]",
+        input: || (json!({"topic": {"type": "string"}}), json!(["topic"])),
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move { me()?.learned(ctx, field(&args, "topic")?).await })
+        },
+    },
+    Tool {
+        use_case: row("director.looked", "jeeta_director_looked", Risk::Write),
+        description: "Keep what a second look found wrong with a waiting proposal, for the owner to read on it; empty when it found \
+                      nothing. [risk: WRITE]",
+        input: || {
+            (
+                json!({"proposal": {"type": "integer"}, "faults": {"type": "string"}}),
+                json!(["proposal", "faults"]),
+            )
+        },
+        permission: MANAGE,
+        run: |_, ctx, args| {
+            Box::pin(async move {
+                let id = args["proposal"].as_i64().unwrap_or_default();
+                me()?.looked(ctx, id, field(&args, "faults")?).await?;
+                Ok(json!({}))
+            })
+        },
     },
     Tool {
         use_case: row(
@@ -255,16 +291,17 @@ static TOOLS: &[Tool] = &[
                       of the module that waiting proposal would bring. [risk: READ]",
         input: || {
             (
-                json!({"module": {"type": "string"}, "proposal": {"type": "integer"}}),
+                json!({"module": {"type": "string"}, "proposal": {"type": "integer"}, "from": from()}),
                 json!(["module"]),
             )
         },
         permission: MANAGE,
         run: |_, ctx, args| {
             Box::pin(async move {
-                me()?
+                let read = me()?
                     .read(ctx, field(&args, "module")?, args["proposal"].as_i64())
-                    .await
+                    .await?;
+                Ok(part(read, &args))
             })
         },
     },
@@ -272,7 +309,7 @@ static TOOLS: &[Tool] = &[
         use_case: row("director.propose", "jeeta_director_propose", Risk::Write),
         description: "Propose a module, a change to one, or (without code) closing one. It is tried on a copy first: when every \
                       step holds it waits for the owner's yes in the panel, otherwise the answer says what did not hold. Nothing \
-                      changes until the owner agrees. Read the guide of jeeta_director_start first. [risk: WRITE]",
+                      changes until the owner agrees. Read jeeta_director_guide first. [risk: WRITE]",
         input: || {
             (
                 json!({
@@ -426,11 +463,11 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         use_case: row("director.look_at", "jeeta_director_look_at", Risk::Read),
-        description: "Read another system of the business: one tool of those jeeta_director_start lists under `systems`. \
+        description: "Read another system of the business: one tool of those jeeta_director_guide lists under `systems`. \
                       [risk: READ]",
         input: || {
             (
-                json!({"system": {"type": "string"}, "tool": {"type": "string"}, "input": {"type": "object"}}),
+                json!({"system": {"type": "string"}, "tool": {"type": "string"}, "input": {"type": "object"}, "from": from()}),
                 json!(["system", "tool"]),
             )
         },
@@ -438,9 +475,10 @@ static TOOLS: &[Tool] = &[
         run: |_, ctx, args| {
             Box::pin(async move {
                 let input = args.get("input").cloned().unwrap_or_else(|| json!({}));
-                me()?
+                let seen = me()?
                     .look_at(ctx, field(&args, "system")?, field(&args, "tool")?, input)
-                    .await
+                    .await?;
+                Ok(part(seen, &args))
             })
         },
     },
@@ -456,7 +494,7 @@ static TOOLS: &[Tool] = &[
                       Jeeta. [risk: READ]",
         input: || {
             (
-                json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}, "proposal": {"type": "integer"}}),
+                json!({"module": {"type": "string"}, "function": {"type": "string"}, "input": {"type": "object"}, "proposal": {"type": "integer"}, "from": from()}),
                 json!(["module", "function"]),
             )
         },
@@ -464,7 +502,7 @@ static TOOLS: &[Tool] = &[
         run: |_, ctx, args| {
             Box::pin(async move {
                 let input = args.get("input").cloned().unwrap_or_else(|| json!({}));
-                me()?
+                let told = me()?
                     .ask_module(
                         ctx,
                         field(&args, "module")?,
@@ -472,7 +510,8 @@ static TOOLS: &[Tool] = &[
                         input,
                         args["proposal"].as_i64(),
                     )
-                    .await
+                    .await?;
+                Ok(part(told, &args))
             })
         },
     },
@@ -539,6 +578,27 @@ fn me() -> Result<&'static Director, AppError> {
         .get()
         .ok_or_else(|| AppError::internal("no director"))
 }
+/// The most letters of one answer: Claude Code hands over no answer longer than 50,000.
+const PART: usize = 30_000;
+fn from() -> Value {
+    json!({"type": "integer", "minimum": 0, "description": "Where to go on reading: the `next` of the last part"})
+}
+/// A long answer comes in parts: its text from `from` on, and where the `next` part begins.
+fn part(answer: Value, args: &Value) -> Value {
+    let (text, from) = (
+        answer.to_string(),
+        args["from"].as_u64().unwrap_or(0) as usize,
+    );
+    let all = text.chars().count();
+    if all <= PART {
+        return answer;
+    }
+    let end = from.saturating_add(PART);
+    json!({
+        "text": text.chars().skip(from).take(PART).collect::<String>(), "of": all,
+        "next": (end < all).then_some(end),
+    })
+}
 fn typed<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, AppError> {
     serde_json::from_value(args).map_err(|e| AppError::validation(e.to_string(), json!({})))
 }
@@ -549,4 +609,22 @@ fn field(args: &Value, name: &str) -> Result<String, AppError> {
         .ok_or_else(|| {
             AppError::validation(format!("{name} is required"), json!({ "field": name }))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_answer_comes_in_parts() {
+        assert_eq!(part(json!({"a": 1}), &json!({})), json!({"a": 1}));
+        let long = json!({"code": "ş\n".repeat(35_000)});
+        let (mut text, mut from) = (String::new(), json!(0));
+        while !from.is_null() {
+            let next = part(long.clone(), &json!({ "from": from }));
+            text += next["text"].as_str().unwrap();
+            from = next["next"].clone();
+        }
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), long);
+    }
 }

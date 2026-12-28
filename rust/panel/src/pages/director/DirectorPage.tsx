@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, CircleDashed, CircleDot, XCircle, Eye, EyeOff, Lightbulb, Loader2, PencilLine, Send, Undo2, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { answerProposal, takeBack, tellDirector, type Decision, type DirectorPageOut, type MapStep, type OwnModule, type Proposal } from '@/api/director';
@@ -73,6 +73,20 @@ function Preview({ proposal, open, onOpenChange }: { proposal: Proposal; open: b
   );
 }
 
+/** What the one that did not write the proposal found when trying it. */
+function SecondLook({ faults }: { faults: Proposal['faults'] }) {
+  const copy = useDirectorWords();
+  if (faults) return (
+    <details className="text-sm">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"><AlertTriangle className="h-4 w-4" aria-hidden="true" /><span className="underline underline-offset-4">{copy.faults}</span></summary>
+      <p className="mt-3 max-w-3xl whitespace-pre-line border-s-2 border-border ps-3 leading-6">{faults}</p>
+    </details>
+  );
+  const seen = faults === '';
+  const Icon = seen ? CheckCircle2 : Eye;
+  return <p className={cn('flex items-center gap-1.5 text-sm', seen ? 'text-success' : 'text-muted-foreground')}><Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{seen ? copy.fine : copy.unseen}</p>;
+}
+
 function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; place: string | null | undefined; mayDecide: boolean }) {
   const { t, i18n } = useTranslation();
   const copy = useDirectorWords();
@@ -110,6 +124,7 @@ function ProposalCard({ proposal, place, mayDecide }: { proposal: Proposal; plac
           <ul className="mt-3 space-y-1.5 border-s-2 border-border ps-3">{report.steps.map((s) => <li key={s.step}><span className="font-medium">{s.step}</span> <span className="text-muted-foreground">{s.detail}</span></li>)}</ul>
         </details>
       </>}
+      <SecondLook faults={proposal.faults} />
       {mayDecide && (refusing ? (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); answer.mutate({ yes: false, why }); }}>
           <Textarea autoFocus aria-label={copy.why} placeholder={copy.why} value={why} maxLength={500} rows={2} onChange={(e) => setWhy(e.target.value)} />

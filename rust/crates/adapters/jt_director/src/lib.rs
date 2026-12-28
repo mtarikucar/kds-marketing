@@ -222,24 +222,46 @@ impl Director {
 
     // ---- the agent's side ----
 
-    /// Everything a round begins with. Looks around first, so that it is about now.
+    /// Where things stand: what a round begins with. Looks around first, so that it is about now.
     pub async fn start(&self, ctx: &Ctx) -> Result<Value, AppError> {
         ctx.require(Permission::CapabilitiesManage)?;
         self.look(ctx).await?;
+        self.room(ctx, |r| {
+            r.set("visited", &r.now)?;
+            r.stands()
+        })
+        .await
+    }
+
+    /// How the work is done and with what.
+    pub async fn guide(&self, ctx: &Ctx) -> Result<Value, AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
         let builtin: Vec<Value> = modules::list(&self.0.deps, ctx).await?.modules.iter()
             .map(|m| json!({"id": m.blueprint.id, "name": m.blueprint.name, "installed": m.installed, "own": !m.blueprint.builtin, "brief": m.config.brief, "goal": m.config.goal}))
             .collect();
         let others = self.0.jeeta.others(ctx).await;
         self.room(ctx, move |r| {
-            r.set("visited", &r.now)?;
             let v = r.version(None)?;
-            Ok(json!({
-                "guide": GUIDE, "map": r.map()?, "map_first": r.first()?, "map_at": r.get("map_at")?, "systems": others, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n,
-                "findings": r.findings("status='open'")?, "learned": r.learned()?, "talk": r.talk(TALK)?,
-                "waiting": r.requests("status='waiting'")?.iter().map(brief).collect::<Vec<_>>(),
-                "decided": r.requests("status in ('live','accepted','refused')")?.iter().take(15).map(brief).collect::<Vec<_>>(),
-            }))
-        }).await
+            Ok(json!({"guide": GUIDE, "systems": others, "jeeta_modules": builtin, "modules": v.manifest, "version": v.n}))
+        })
+        .await
+    }
+
+    pub async fn learned(&self, ctx: &Ctx, topic: String) -> Result<Value, AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        self.room(ctx, move |r| {
+            r.learned()?
+                .into_iter()
+                .find(|l| l["topic"] == topic.as_str())
+                .ok_or_else(|| format!("Böyle bir konu yok: {topic}"))
+        })
+        .await
+    }
+
+    /// What the one that did not write proposal `id` found wrong with it; nothing: it found nothing.
+    pub async fn looked(&self, ctx: &Ctx, id: i64, faults: String) -> Result<(), AppError> {
+        ctx.require(Permission::CapabilitiesManage)?;
+        self.room(ctx, move |r| r.looked(id, &faults)).await
     }
 
     pub async fn read(
@@ -617,12 +639,13 @@ impl Director {
                     let mut out = json!(q);
                     out["touches"] = json!(touches(&q.report));
                     out["step"] = q.payload["step"].clone();
+                    out["faults"] = json!(r.faults(q.id)?);
                     if q.kind == "module" {
                         out["module"] = q.payload["key"].clone();
                         out["payload"] = Value::Null;
                     }
-                    out
-                }).collect::<Vec<_>>(),
+                    Ok(out)
+                }).collect::<Result<Vec<_>, String>>()?,
                 "decided": r.requests("status in ('live','accepted','refused','stale','failed') and decided_at is not null")?.iter().map(brief).collect::<Vec<_>>(),
                 "talk": r.talk(TALK)?, "owes": !r.unanswered()?.is_empty(), "noticed": r.findings("status='open'")?.len(),
                 "open": attend::open(&r.get(attend::HERE)?, now), "busy": r.get(attend::BUSY)?.unwrap_or_default(),
@@ -1040,6 +1063,6 @@ fn open_to(v: &Version, person: &Person) -> Value {
 }
 
 /// A request without the code in it.
-fn brief(q: &room::Request) -> Value {
+pub(crate) fn brief(q: &room::Request) -> Value {
     json!({"id": q.id, "at": q.at, "by": q.by, "kind": q.kind, "title": q.title, "reason": q.reason, "status": q.status, "note": q.note, "decided_at": q.decided_at})
 }

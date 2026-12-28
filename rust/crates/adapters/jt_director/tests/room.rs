@@ -301,7 +301,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
 }
 
 #[test]
-fn a_proposal_and_what_corrects_it_are_looked_at_three_times_and_again_after_the_owner() {
+fn a_proposal_and_what_corrects_it_are_looked_at_four_times_and_again_after_the_owner() {
     let temp = Temp::new();
     let room = temp.room();
     room.draw(
@@ -328,9 +328,11 @@ fn a_proposal_and_what_corrects_it_are_looked_at_three_times_and_again_after_the
         room.undone().unwrap();
     }
     room.settle(lost, "taken_back", "a", "", None).unwrap();
-    for _ in 0..3 {
+    for turn in 0..4 {
         let id = put();
-        let check = room.duty("").unwrap().unwrap()["check"].clone();
+        let duty = room.duty("").unwrap().unwrap();
+        assert_eq!(duty["last"], turn == 3);
+        let check = duty["check"].clone();
         assert_eq!(
             (check["id"].clone(), check["module"].clone()),
             (json!(id), json!("kalip"))
@@ -622,7 +624,7 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
             .unwrap();
         room.duty("").unwrap().is_some()
     };
-    assert_eq!(["D", "E", "F"].map(looked), [true, true, false]);
+    assert_eq!(["D", "E", "F", "G"].map(looked), [true, true, true, false]);
     let last = room.requests("status='waiting'").unwrap()[0].id;
     other(last);
 
@@ -646,4 +648,38 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
         "adim-b"
     );
     assert_eq!(room.duty("dukkan").unwrap(), None);
+}
+
+#[test]
+fn a_round_begins_with_what_can_be_read_at_once() {
+    let temp = Temp::new();
+    let room = temp.room();
+    for n in 0..100 {
+        room.learn(&format!("konu {n}"), &"ş".repeat(400 + 20 * n))
+            .unwrap();
+        room.find(
+            &format!("bulgu {n}"),
+            "hata",
+            &"b".repeat(300),
+            &"a".repeat(2_000),
+            1,
+            n as i64,
+        )
+        .unwrap();
+        room.say("", true, &"söz ".repeat(900), None).unwrap();
+    }
+    let stands = room.stands().unwrap();
+    assert!(stands.to_string().chars().count() < 45_000);
+    let learned = stands["learned"].as_array().unwrap();
+    assert_eq!(learned.len(), 100);
+    // The rest are there by name.
+    assert!(learned[0]["text"].is_string() && learned[99]["text"].is_null());
+    assert_eq!(learned[99]["topic"].as_str().unwrap().find("konu"), Some(0));
+
+    let id = room
+        .ask("x", "idea", "A", "", &json!({}), None, "waiting")
+        .unwrap();
+    assert_eq!(room.faults(id).unwrap(), None);
+    room.looked(id, "").unwrap();
+    assert_eq!(room.faults(id).unwrap().as_deref(), Some(""));
 }

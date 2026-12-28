@@ -42,6 +42,8 @@ export interface Proposal {
   module?: string;
   /** The step of the map it closes. */
   step?: string | null;
+  /** What a second look found wrong with it: empty when nothing, absent before one was finished. */
+  faults?: string | null;
 }
 export interface Decision {
   id: number;

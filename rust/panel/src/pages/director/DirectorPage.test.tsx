@@ -61,6 +61,15 @@ describe('the operations director', () => {
     expect(screen.queryByText('Tarihi defterde')).toBeNull();
   });
 
+  it('says what a second look found', async () => {
+    const [one] = page.waiting;
+    mockFetch({ ...answers, 'GET /api/director': { ...page, waiting: [one, { ...one, id: 8, faults: '' }, { ...one, id: 9, faults: '1. Bir kayıt iki kez sayılıyor' }] } });
+    renderAt('/director');
+    expect(within(await screen.findByTestId('proposal-7')).getByText('İkinci göz henüz bakmadı')).toBeInTheDocument();
+    expect(within(screen.getByTestId('proposal-8')).getByText(/kusur bulmadı/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('proposal-9')).getByText('1. Bir kayıt iki kez sayılıyor')).toBeInTheDocument();
+  });
+
   it('asks why before a no', async () => {
     const user = userEvent.setup();
     const calls = mockFetch({ ...answers, 'POST /api/director/requests/7': { status: 'refused' } });
