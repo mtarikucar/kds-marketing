@@ -1142,10 +1142,11 @@ pub async fn review(
     id: Uuid,
     input: ReviewInput,
 ) -> Result<ReviewsOut, AppError> {
-    let user = person(ctx)?;
+    // First, so that nobody is asked for a yes that would not count.
     if !reviews_here(deps, ctx).await? {
         return Err(not_a_reviewer());
     }
+    let user = person(ctx)?;
     let reason = text(
         "reason",
         input.reason.as_deref().unwrap_or(""),

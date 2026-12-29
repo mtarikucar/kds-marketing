@@ -8,6 +8,7 @@
 //! | [`PaymentDesk::transfer`] | `POST /odeme/platform/transfer` (Platform Transfer) |
 //! | [`PaymentDesk::transfer_notice`] | the store's transfer notification address: `trans_ids`, `hash` |
 //! | [`PaymentDesk::refund`] | `POST /odeme/iade` |
+//! | [`PaymentDesk::look`] | `POST /odeme/durum-sorgu`: `returns`, `submerchant_payments` |
 //!
 //! Every request and notice is signed with base64 HMAC-SHA256 under the store's key over the
 //! fields in PayTR's own order with the store's salt; a signature is compared in constant time.
@@ -350,6 +351,3 @@ impl PaymentDesk for Paytr {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;

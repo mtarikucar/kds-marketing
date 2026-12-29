@@ -1,12 +1,26 @@
-use std::sync::Mutex;
+//! The adapter against an in-process mock of PayTR: what it signs and sends, and what it makes of
+//! the answers and notices. Nothing reaches the internet; every key and person is made up.
+
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
-use jt_app::ports::payments::Payer;
-use jt_outbound::FIXED_HOSTS;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use jt_app::ports::payments::{Charge, Payer, PaymentDesk, Transfer};
+use jt_connector::ConnectorError;
+use jt_outbound::{Egress, FIXED_HOSTS};
+use jt_paytr::{Paytr, Store};
+use url::Url;
 
-use super::*;
+fn form(body: &[u8]) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(body).into_owned().collect()
+}
+
+fn field(form: &[(String, String)], name: &str) -> Option<String> {
+    form.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+}
 
 /// What the mock heard: each call's path and form.
 type Heard = Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>;

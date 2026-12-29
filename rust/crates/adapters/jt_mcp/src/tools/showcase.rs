@@ -24,13 +24,15 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.list",
             description: "Read the showcase: modules other businesses built and offer. offers: \
                           each with offer_id, title, summary, seller, pricing ({kind: free}, \
-                          {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, taken (the version this workspace has, its \
+                          {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, taken (the version this workspace got, also after it \
+                          was removed here: jeeta_modules_list says what is installed; its \
                           module_id here, newer: true when a newer one is listed, trial_until \
                           while it is only tried), can_take, can_try, and \
                           quote (this workspace's open request for a price). own: this \
                           workspace's offers with the state of the latest version (pending: \
                           waits for the showcase's reviewer; listed; refused with its reason), \
-                          listed_version and takers (how many took it). quotes: every request \
+                          listed_version, withdrawn (true: off the showcase, whatever its state; who \
+                          took it or has an open quote still sees it) and takers (how many took it). quotes: every request \
                           for a price, selling: true when it was asked of this workspace. \
                           orders: every module bought here or sold from here (selling: true) \
                           with state (waiting, paid, refunding, refunded), pay_url while it can \
@@ -65,8 +67,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Jeeta, which keeps 20 percent; needs prices_open and \
                           jeeta_showcase_payout_set). What goes out is the module's definition: its description, \
                           steps and record kinds; no record, brief, member or connection of this \
-                          workspace. The showcase's reviewer looks at every version first; the \
-                          version listed before stays until then. A person decides it. \
+                          workspace. The showcase's reviewer looks at every version first, and the \
+                          version listed before stays until then; one that changes only its \
+                          pricing is listed at once. A person decides it. \
                           [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<OfferArgs>,
