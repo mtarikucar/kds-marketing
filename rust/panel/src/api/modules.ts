@@ -50,6 +50,8 @@ export interface ModulesOut {
   availability?: Record<string, ModuleAvailability>;
   /** The modules that stand in everybody's menu, in order. */
   pinned?: string[];
+  /** Jeeta's own modules that only the showcase offers and that are not installed here. */
+  shelf?: string[];
 }
 export function getModules(): Promise<ModulesOut> {
   return request('GET', '/api/workspace/modules');

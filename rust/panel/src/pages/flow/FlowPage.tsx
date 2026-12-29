@@ -187,6 +187,7 @@ export function FlowPage() {
     else if (params.has('add') || params.has('to')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); n.delete('to'); return n; }, { replace: true });
   }, [params, setParams, navigate]);
   const registry = useModules();
+  const shelf = registry.data?.shelf;
   const closed = useOwnCode().data?.closed;
   const [showAll, setShowAll] = useState(false);
   const phone = useMedia('(max-width: 767px)');
@@ -340,7 +341,7 @@ export function FlowPage() {
   const modelReply = copy('modelReply'), modelDraft = copy('modelDraft');
   const drawn = useMemo(() => {
     if (!g) return null;
-    const nodes = g.nodes.filter(n => n.installed || (showAll && !closed?.includes(n.id)));
+    const nodes = g.nodes.filter(n => n.installed || (showAll && !closed?.includes(n.id) && !shelf?.includes(n.id)));
     const edges = grouped(g.edges);
     if (showAll) for (const ghost of nodes.filter(n => !n.installed)) edges.push(...wouldConnect(g, ghost));
     const shown = new Set(nodes.map(n => n.id));
@@ -381,7 +382,7 @@ export function FlowPage() {
     const plan: FlowPlan = flowPlan([...nodes.map(n => n.id), ...ids.filter(id => byItself.has(id))], flowLinks, attachments, phone);
     const base0 = flowMode ? plan.pos : graphLayout(ids, [...edges, ...links], CENTER, small);
     return { nodes, edges, sources, wants, workers, links, base: base0, plan };
-  }, [g, byItself, showAll, closed, flowMode, modelReply, modelDraft, phone]);
+  }, [g, byItself, showAll, closed, shelf, flowMode, modelReply, modelDraft, phone]);
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;

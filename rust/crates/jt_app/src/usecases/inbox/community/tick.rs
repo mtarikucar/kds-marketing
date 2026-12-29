@@ -434,8 +434,6 @@ fn words(
     };
     lines.push(String::new());
     lines.push(format!("Hepsi: {base}/inbox"));
-    lines.push(
-        "Bu e-postaları Gelen kutusu ayarlarından kapatabilirsin.".to_owned(),
-    );
+    lines.push("Bu e-postaları Gelen kutusu ayarlarından kapatabilirsin.".to_owned());
     (subject, lines.join("\n"))
 }

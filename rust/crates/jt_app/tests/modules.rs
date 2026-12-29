@@ -915,6 +915,20 @@ async fn what_the_comment_answerer_had_stands_in_the_inbox() {
 }
 
 #[tokio::test]
+async fn what_few_businesses_need_waits_in_the_showcase_until_it_is_added() {
+    let (_, d, a, b) = world().await;
+    let shelf = async |c: &Ctx| modules::list(&d, c).await.unwrap().shelf;
+    assert_eq!(shelf(&a).await, ["calls", "design"]);
+
+    with(&d, &a, &["calls"]).await;
+    assert_eq!(shelf(&a).await, ["design"]);
+    assert_eq!(shelf(&b).await, ["calls", "design"]);
+
+    modules::remove(&d, &a, "calls").await.unwrap();
+    assert_eq!(shelf(&a).await, ["calls", "design"]);
+}
+
+#[tokio::test]
 async fn pins_keep_their_order_and_follow_what_is_installed() {
     let (_, d, a, b) = world().await;
     with(&d, &a, &["inbox", "sales", "calls"]).await;

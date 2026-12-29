@@ -94,7 +94,7 @@ const TR = {
     title: 'Ne yapmak istiyorsun?',
     agency: 'Sosyal medyamı yürüt',
     inbox: 'Mesajlara tek yerden cevap ver', social: 'Paylaşım planla', prospects: 'Yeni müşteri bul', sales: 'Siparişleri takip et',
-    calls: 'Telefonla ara', outreach: 'Toplu e-posta gönder', ideas: 'Ne paylaşacağını bul', materials: 'Fotoğraflarını topla',
+    outreach: 'Toplu e-posta gönder', ideas: 'Ne paylaşacağını bul', materials: 'Fotoğraflarını topla',
     other: 'Başka bir iş', back: 'Geri', map: 'Haritayı aç',
   },
   agency: {
@@ -186,7 +186,7 @@ const EN: typeof TR = {
     title: 'What do you want to do?',
     agency: 'Run my social media',
     inbox: 'Answer messages in one place', social: 'Plan posts', prospects: 'Find new customers', sales: 'Follow orders',
-    calls: 'Make phone calls', outreach: 'Send email to many', ideas: 'Find what to share', materials: 'Gather your photos',
+    outreach: 'Send email to many', ideas: 'Find what to share', materials: 'Gather your photos',
     other: 'Something else', back: 'Back', map: 'Open the map',
   },
   agency: {

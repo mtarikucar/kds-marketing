@@ -197,6 +197,8 @@ pub struct WorkspaceModule {
 pub struct ModulesOut {
     /// The modules in the menu, in order (`modules.pin`).
     pub pinned: Vec<String>,
+    /// Jeeta's own modules that only the showcase offers and that are not installed here.
+    pub shelf: Vec<String>,
     pub modules: Vec<WorkspaceModule>,
     pub catalog: Vec<Blueprint>,
     /// Per module id: whether the workspace's connected capabilities meet its requirements
@@ -272,6 +274,10 @@ pub struct Cut {
     pub from: String,
     pub to: String,
 }
+
+/// The builtin modules most businesses never need: they stand in the showcase until somebody adds
+/// them, and are offered nowhere else (owner 2026-12-29). An installed one is like any other.
+const SHELF: [&str; 2] = ["calls", DESIGN];
 
 /// The modules worked in every day, first in the menu while nobody chose.
 const DAILY: [&str; 5] = ["inbox", "social", "content", "prospects", "sales"];
@@ -741,7 +747,10 @@ fn into_inbox(r: &mut Registry) {
             || r.modules.iter().any(|m| {
                 !m.blueprint.builtin
                     && m.blueprint.id == from
-                    && m.blueprint.produces.iter().any(|k| kinds.contains(&k.as_str()))
+                    && m.blueprint
+                        .produces
+                        .iter()
+                        .any(|k| kinds.contains(&k.as_str()))
             })
     };
     let mut cuts: Vec<Cut> = Vec::new();
@@ -977,6 +986,12 @@ pub async fn missing_for(repos: &mut dyn TenantRepos, id: &str) -> Result<Vec<St
 fn out(r: Registry, caps: &[(String, StoredStatus)]) -> ModulesOut {
     ModulesOut {
         pinned: r.pinned(),
+        shelf: r
+            .modules
+            .iter()
+            .filter(|m| !m.installed && SHELF.contains(&m.blueprint.id.as_str()))
+            .map(|m| m.blueprint.id.clone())
+            .collect(),
         catalog: r.modules.iter().map(|m| m.blueprint.clone()).collect(),
         availability: r
             .modules
