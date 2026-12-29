@@ -335,6 +335,7 @@ async fn whoami_answers_the_same_over_the_panel_and_mcp() {
             "outreach.manage",
             "design.work",
             "flow.work",
+            "person.relay",
         ])
     );
 

@@ -5,7 +5,7 @@ import { toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { SESSION_KEY } from './useSession';
 
-/** Moves the session to another workspace of the person's; `then` runs once it is there. */
+/** Moves this tab to another workspace of the person's; `then` runs once it is there. */
 export function useSwitchWorkspace(then?: () => void) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();

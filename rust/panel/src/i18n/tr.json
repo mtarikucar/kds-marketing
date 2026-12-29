@@ -736,6 +736,9 @@
     },
     "flow": {
       "work": "Modüller arasında kayıt taşıma: kayıt bırakma ve işlendi diye işaretleme"
+    },
+    "person": {
+      "relay": "İnsanın sohbette verdiği kararı onun adına uygulama"
     }
   },
   "roleNames": {

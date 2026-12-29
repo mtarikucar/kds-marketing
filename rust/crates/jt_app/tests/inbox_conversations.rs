@@ -58,8 +58,8 @@ async fn handovers_increment_generation_and_agent_takeover_is_rejected() {
     let e = conversations::take_over(&w.deps, &agent, id)
         .await
         .unwrap_err();
-    assert_eq!(e.code, ErrorCode::Validation);
-    assert_eq!(e.message, "executor must be a person");
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.details["reason"], "human_required");
 }
 #[tokio::test]
 async fn unsnooze_and_close_clear_snooze() {

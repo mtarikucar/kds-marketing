@@ -56,7 +56,7 @@ const actionsTr: Record<string, string> = {
   'modules.installed': 'bir modül ekledi', 'modules.removed': 'bir modülü kaldırdı', 'modules.configured': 'modül ayarlarını güncelledi',
   'import.v1_leads': 'eski sistemdeki adayları içeri aktardı',
   // Ajanlar
-  'agent.connected': 'bağlandı', 'work.checkin': 'yeni iş var mı diye baktı',
+  'agent.connected': 'bağlandı', 'person.said': 'insanın sohbette verdiği onayı iletti', 'work.checkin': 'yeni iş var mı diye baktı',
   'work.set_checkin_interval': 'ajanların ne sıklıkla iş bakacağını ayarladı',
   'mcp.tool_call': 'bir araç kullandı', 'events.acked': 'gelen olayları işlendi olarak işaretledi',
   // Strateji
@@ -280,7 +280,7 @@ const actionsEn: Record<string, string> = {
   'modules.installed': 'added a module', 'modules.removed': 'removed a module', 'modules.configured': 'updated module settings',
   'import.v1_leads': 'imported the leads of the old system',
   // Agents
-  'agent.connected': 'connected', 'work.checkin': 'checked for new work',
+  'agent.connected': 'connected', 'person.said': 'passed on a yes given in the chat', 'work.checkin': 'checked for new work',
   'work.set_checkin_interval': 'set how often agents check for work',
   'mcp.tool_call': 'used a tool', 'events.acked': 'marked incoming events as processed',
   // Strategy
@@ -529,6 +529,7 @@ const youTr: Record<string, string | null> = {
   'modules.configured': 'modül ayarlarını güncelledin',
   'import.v1_leads': 'eski sistemdeki adayları içeri aktardın',
   'agent.connected': 'bağlandın',
+  'person.said': NOT_ACTOR,
   'work.checkin': 'yeni iş var mı diye baktın',
   'work.set_checkin_interval': 'ajanların ne sıklıkla iş bakacağını ayarladın',
   'mcp.tool_call': 'bir araç kullandın',

@@ -273,7 +273,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           click_tracking_default; an empty text clears it. The business basis \
                           is open on every messaging channel by default; giving b2b_basis \
                           channels or turning require_iys_lookup off needs a human owner \
-                          (FORBIDDEN owner_required), an agent never can; no legal_ack \
+                          (FORBIDDEN owner_required; on their word, jeeta_panel_do); no legal_ack \
                           {counsel_confirmed, note} is needed (one may be recorded as a note). \
                           Narrowing needs only outreach.manage. JEETA_OUTREACH_ENABLED is \
                           retired. [risk: WRITE]",

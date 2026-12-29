@@ -155,7 +155,7 @@ describe('DesignPage', () => {
     expect(detail).toHaveTextContent('M8 için Ø9 geçiş deliği');
     // The files an engineer takes away; the model and its picture are the page's own.
     const files = within(within(detail).getByRole('list', { name: 'Dosyalar' })).getAllByRole('link');
-    expect(files.map((f) => [f.textContent, f.getAttribute('href'), f.getAttribute('download')])).toEqual([
+    expect(files.map((f) => [f.textContent, f.getAttribute('href')?.replace(/\?tab_workspace=.*$/, ''), f.getAttribute('download')])).toEqual([
       ['STEPCAD programları açar', `/api/design-files/${id(11)}`, 'motor-braketi.step'],
       ['Teknik resimPDF', `/api/design-files/${id(14)}`, 'motor-braketi.pdf'],
       ['Kaynakmotor_braketi.py', `/api/design-files/${id(15)}`, 'motor_braketi.py'],

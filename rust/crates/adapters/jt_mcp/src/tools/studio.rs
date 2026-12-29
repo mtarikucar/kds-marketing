@@ -83,7 +83,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.piece_submit",
-            description: "Submit agent content and revision-bound Ready work atomically. The caption truth check never refuses a submission: its findings come back as material_check (what the texts name that the piece's olays do not back); until fixed by a new piece, or released by an owner or manager in the panel, they hold the publish. The current piece submitted again unchanged is a no-op (its approval stands). A piece a person approved (or passed on TikTok's posting screen) is theirs: an agent's different piece is refused (CONFLICT approved_piece) unless a person asked for a change; leave it. [risk: WRITE]",
+            description: "Submit agent content and revision-bound Ready work atomically. The caption truth check never refuses a submission: its findings come back as material_check (what the texts name that the piece's olays do not back); until fixed by a new piece, or released by an owner or manager (jeeta_panel_do, step studio.material_check_release), they hold the publish. The current piece submitted again unchanged is a no-op (its approval stands). A piece a person approved (or passed on TikTok's posting screen) is theirs: an agent's different piece is refused (CONFLICT approved_piece) unless a person asked for a change; leave it. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.piece_submit"),
             schema: || Schema::try_from(schema::input("piece_submit")).expect("studio schema"),
             run: piece_submit,
@@ -134,7 +134,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.approve",
-            description: "Record revision-bound consent. Only an owner or manager human can approve; agent credentials cannot satisfy human consent. [risk: WRITE]",
+            description: "Record revision-bound consent. Only an owner or manager approves: ask them and carry their yes through jeeta_panel_do. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.approve"),
             schema: || Schema::try_from(schema::input("approve")).expect("studio schema"),
             run: approve,
@@ -358,8 +358,8 @@ fn library_definitions() -> Vec<ToolDef> {
             "List the workspace's olays (the real context of a material: a workshop, an order, \
              a season collection, a special day, a product shoot), newest start first, each with \
              its count of live materials; status filters proposed or confirmed. Only a confirmed \
-             olay makes its materials usable, and only an owner or manager confirms one, in the \
-             panel. Read it before filing a material a person uploaded with no olay \
+             olay makes its materials usable, and only an owner or manager confirms one \
+             (jeeta_panel_do, step studio.olay_confirm). Read it before filing a material a person uploaded with no olay \
              (jeeta_studio_material_analysis_complete's filing): its kinds and dates tell you \
              which olay the files come from. Returns {olays: [{olay, materials}]}. Needs no \
              frame. [risk: READ]",
@@ -380,7 +380,7 @@ fn library_definitions() -> Vec<ToolDef> {
              less than 366 days apart), place, client {person_id: an inbox person, \
              organization}, notes, and occasion (the calendar key, required exactly for season \
              and special_day). An olay an agent creates is proposed: its materials are not usable \
-             until an owner or manager confirms it in the panel. Create one only for an event \
+             until an owner or manager confirms it (studio.olay_confirm). Create one only for an event \
              the owner told you about; never invent one. [risk: WRITE]",
             || library_schema("olay_create"),
             olay_create,
@@ -389,7 +389,8 @@ fn library_definitions() -> Vec<ToolDef> {
             "studio.olay_update",
             "Change an olay at expected_revision (olay_id): the fields given change; null clears \
              place, client or occasion. An agent changes proposed olays only: a confirmed olay \
-             is changed by an owner or manager in the panel (FORBIDDEN owner_or_manager_human). \
+             is changed on an owner's or manager's word, through jeeta_panel_do (FORBIDDEN \
+             owner_or_manager_human here). \
              [risk: WRITE]",
             || library_schema("olay_update"),
             olay_update,
@@ -546,7 +547,8 @@ fn library_definitions() -> Vec<ToolDef> {
              and ai_standalone: whether a visual an agent made, showing no person, may be the \
              only material of content that speaks about nothing specific; off, every content \
              shows at least one real capture). \
-             Only an owner or manager edits the calendar and the policy, in the panel. \
+             Only an owner or manager edits the calendar and the policy (jeeta_panel_do, steps \
+             studio.calendar_set and studio.material_policy_set). \
              [risk: READ]",
             || library_schema("calendar_list"),
             calendar_list,

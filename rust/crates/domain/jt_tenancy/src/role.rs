@@ -92,6 +92,11 @@ pub enum Permission {
     /// module consumed (`usecases::flow`).
     #[serde(rename = "flow.work")]
     FlowWork,
+    /// Pass on what a person decided: an agent carries out, in the name of the person who
+    /// connected it, a step only a person may take, quoting that person's own yes
+    /// (`usecases::relay`). It adds nothing the connection could not touch otherwise.
+    #[serde(rename = "person.relay")]
+    PersonRelay,
 }
 
 const ALL_PERMISSIONS: &[Permission] = &[
@@ -121,6 +126,7 @@ const ALL_PERMISSIONS: &[Permission] = &[
     Permission::OutreachManage,
     Permission::DesignWork,
     Permission::FlowWork,
+    Permission::PersonRelay,
 ];
 
 impl Permission {
@@ -145,6 +151,7 @@ impl Permission {
             Permission::OutreachManage => "outreach.manage",
             Permission::DesignWork => "design.work",
             Permission::FlowWork => "flow.work",
+            Permission::PersonRelay => "person.relay",
             Permission::WorkspaceRead => "workspace.read",
             Permission::TeamManage => "team.manage",
             Permission::ApiKeysManage => "api_keys.manage",
@@ -198,6 +205,7 @@ impl Permission {
             | Permission::AdsManage => datetime!(2026-11-11 04:03 UTC),
             Permission::DesignWork => datetime!(2026-12-08 14:01 UTC),
             Permission::FlowWork => datetime!(2026-12-11 09:08 UTC),
+            Permission::PersonRelay => datetime!(2026-12-29 09:46 UTC),
         }
     }
 }
@@ -210,7 +218,7 @@ pub enum SystemRole {
     Owner,
     /// Full control, but not counted as an owner.
     Manager,
-    /// Workspace reader, inbox worker and caller.
+    /// Workspace reader, inbox worker and caller, by hand or through an agent of their own.
     Rep,
 }
 
@@ -232,6 +240,7 @@ impl SystemRole {
                 Permission::WorkspaceRead,
                 Permission::InboxWork,
                 Permission::CallsWork,
+                Permission::PersonRelay,
             ]),
         }
     }

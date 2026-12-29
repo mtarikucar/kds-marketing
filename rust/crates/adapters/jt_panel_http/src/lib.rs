@@ -24,6 +24,7 @@ pub mod csrf;
 pub mod error;
 pub mod gate;
 pub mod headers;
+pub mod in_process;
 pub mod platform_session;
 pub mod routes;
 pub mod session;
@@ -37,6 +38,7 @@ use routes::ApiRoute;
 
 pub use error::{ApiError, ApiJson, ApiPath, ApiQuery};
 pub use headers::security_headers;
+pub use in_process::InProcess;
 pub use platform_session::PlatformAuthed;
 pub use routes::ROUTES;
 pub use session::{Authed, WorkspaceCtx};

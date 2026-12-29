@@ -110,8 +110,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           open ad campaigns still hold of it now (their unspent budgets) and no \
                           other campaign can take; it is left out when nothing is held. \
                           stop.modules lists the stopped modules: a spend \
-                          for one is refused with spend_stopped until a person lets it go on in \
-                          the budget page; no tool stops or releases spending. Returns {items: \
+                          for one is refused with spend_stopped until a person lets it go on \
+                          (jeeta_panel_do, step budget.stop). Returns {items: \
                           [...], stop: {...}}. [risk: READ]",
             permissions: &[
                 Permission::BudgetManage,
