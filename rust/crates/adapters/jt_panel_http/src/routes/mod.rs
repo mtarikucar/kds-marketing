@@ -44,6 +44,7 @@ pub mod roles;
 pub mod sales;
 pub mod setup;
 pub mod shoot;
+mod showcase;
 pub mod social;
 pub mod strategy;
 pub mod studio;
@@ -514,6 +515,17 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/designs/{key}/files"),
     ("GET", "/api/design-files/{file_id}"),
     ("POST", "/api/designs/{key}/send"),
+    ("GET", "/api/showcase"),
+    ("GET", "/api/showcase/offers/{offer_id}"),
+    ("POST", "/api/showcase/offers"),
+    ("POST", "/api/showcase/offers/{offer_id}/withdraw"),
+    ("POST", "/api/showcase/offers/{offer_id}/take"),
+    ("POST", "/api/showcase/offers/{offer_id}/quotes"),
+    ("POST", "/api/showcase/quotes/{quote_id}/answer"),
+    ("POST", "/api/showcase/quotes/{quote_id}/decide"),
+    ("POST", "/api/showcase/quotes/{quote_id}/open"),
+    ("GET", "/api/showcase/reviews"),
+    ("POST", "/api/showcase/offers/{offer_id}/review"),
     ("GET", "/api/sales/stages"),
     ("PUT", "/api/sales/stages"),
     ("GET", "/api/sales/orders"),
@@ -2807,6 +2819,67 @@ pub fn api_routes() -> Vec<ApiRoute> {
             design::file,
         ),
         api_route("POST", "/designs/{key}/send", "design.send", design::send),
+        api_route("GET", "/showcase", "showcase.list", showcase::list),
+        api_route(
+            "GET",
+            "/showcase/offers/{offer_id}",
+            "showcase.get",
+            showcase::get,
+        ),
+        api_route(
+            "POST",
+            "/showcase/offers",
+            "showcase.offer",
+            showcase::offer,
+        ),
+        api_route(
+            "POST",
+            "/showcase/offers/{offer_id}/withdraw",
+            "showcase.withdraw",
+            showcase::withdraw,
+        ),
+        api_route(
+            "POST",
+            "/showcase/offers/{offer_id}/take",
+            "showcase.take",
+            showcase::take,
+        ),
+        api_route(
+            "POST",
+            "/showcase/offers/{offer_id}/quotes",
+            "showcase.quote_ask",
+            showcase::quote_ask,
+        ),
+        api_route(
+            "POST",
+            "/showcase/quotes/{quote_id}/answer",
+            "showcase.quote_answer",
+            showcase::quote_answer,
+        ),
+        api_route(
+            "POST",
+            "/showcase/quotes/{quote_id}/decide",
+            "showcase.quote_decide",
+            showcase::quote_decide,
+        ),
+        api_route(
+            "POST",
+            "/showcase/quotes/{quote_id}/open",
+            "showcase.quote_open",
+            showcase::quote_open,
+        ),
+        api_route(
+            "GET",
+            "/showcase/reviews",
+            "showcase.reviews",
+            showcase::reviews,
+        ),
+        api_route(
+            "POST",
+            "/showcase/offers/{offer_id}/review",
+            "showcase.review",
+            showcase::review,
+        ),
         api_route(
             "GET",
             "/sales/stages",

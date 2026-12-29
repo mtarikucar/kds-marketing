@@ -18,6 +18,7 @@ import {
   PanelLeftOpen,
   Plug,
   Sparkles,
+  Store,
   Users,
   Wallet,
   Workflow,
@@ -148,6 +149,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },
     { to: '/users', label: t('nav.users'), Icon: Users },
+    { to: '/showcase', label: t('nav.showcase'), Icon: Store },
     { to: '/setup', label: t('nav.setup'), Icon: ClipboardCheck },
     { to: '/capabilities', label: t('nav.capabilities'), Icon: Plug },
     { to: '/agents', label: t('nav.agents'), Icon: Bot },

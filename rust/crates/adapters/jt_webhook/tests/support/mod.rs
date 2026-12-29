@@ -413,6 +413,9 @@ impl TenantRepos for FailingTenant {
     fn ideas(&mut self) -> &mut dyn jt_app::ports::ideas::IdeaRepo {
         self.0.ideas()
     }
+    fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
+        self.0.showcase()
+    }
     fn board(&mut self) -> &mut dyn jt_app::ports::board::BoardRepo {
         self.0.board()
     }

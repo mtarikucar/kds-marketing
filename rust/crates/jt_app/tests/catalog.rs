@@ -653,6 +653,17 @@ fn catalog_is_the_release_table() {
         ("research.tasks_create", Some("jeeta_research_tasks_create"), Some(("POST", "/api/research/tasks")), false, Risk::Write),
         ("research.tasks_claim", Some("jeeta_research_tasks_claim"), Some(("POST", "/api/research/tasks/{task_id}/claim")), false, Risk::Write),
         ("research.tasks_close", Some("jeeta_research_tasks_close"), Some(("POST", "/api/research/tasks/{task_id}/close")), false, Risk::Write),
+        ("showcase.list", Some("jeeta_showcase_list"), Some(("GET", "/api/showcase")), false, Risk::Read),
+        ("showcase.get", Some("jeeta_showcase_get"), Some(("GET", "/api/showcase/offers/{offer_id}")), false, Risk::Read),
+        ("showcase.offer", Some("jeeta_showcase_offer"), Some(("POST", "/api/showcase/offers")), false, Risk::Write),
+        ("showcase.withdraw", Some("jeeta_showcase_withdraw"), Some(("POST", "/api/showcase/offers/{offer_id}/withdraw")), false, Risk::Write),
+        ("showcase.take", Some("jeeta_showcase_take"), Some(("POST", "/api/showcase/offers/{offer_id}/take")), false, Risk::Write),
+        ("showcase.quote_ask", Some("jeeta_showcase_quote_ask"), Some(("POST", "/api/showcase/offers/{offer_id}/quotes")), false, Risk::Write),
+        ("showcase.quote_answer", Some("jeeta_showcase_quote_answer"), Some(("POST", "/api/showcase/quotes/{quote_id}/answer")), false, Risk::Write),
+        ("showcase.quote_decide", Some("jeeta_showcase_quote_decide"), Some(("POST", "/api/showcase/quotes/{quote_id}/decide")), false, Risk::Write),
+        ("showcase.quote_open", Some("jeeta_showcase_quote_open"), Some(("POST", "/api/showcase/quotes/{quote_id}/open")), false, Risk::Write),
+        ("showcase.reviews", Some("jeeta_showcase_reviews"), Some(("GET", "/api/showcase/reviews")), false, Risk::Read),
+        ("showcase.review", Some("jeeta_showcase_review"), Some(("POST", "/api/showcase/offers/{offer_id}/review")), false, Risk::Write),
         ("design.list", Some("jeeta_design_list"), Some(("GET", "/api/designs")), false, Risk::Read),
         ("design.get", Some("jeeta_design_get"), Some(("GET", "/api/designs/{key}")), false, Risk::Read),
         ("design.version_save", Some("jeeta_design_version_save"), Some(("POST", "/api/designs/{key}/versions")), false, Risk::Write),
@@ -753,7 +764,7 @@ fn catalog_is_the_release_table() {
         ("panel.do", Some("jeeta_panel_do"), None, false, Risk::Destructive),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 526);
+    assert_eq!(CATALOG.len(), 537);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

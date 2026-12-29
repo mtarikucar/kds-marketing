@@ -800,6 +800,18 @@ pub static CATALOG: &[UseCase] = &[
     twin("research.tasks_create", GateMode::Gated, "jeeta_research_tasks_create", ("POST", "/api/research/tasks"), Write),
     twin("research.tasks_claim", GateMode::Gated, "jeeta_research_tasks_claim", ("POST", "/api/research/tasks/{task_id}/claim"), Write),
     twin("research.tasks_close", GateMode::Gated, "jeeta_research_tasks_close", ("POST", "/api/research/tasks/{task_id}/close"), Write),
+    // The showcase (`usecases::showcase`): modules businesses offer one another.
+    twin("showcase.list", Exempt, "jeeta_showcase_list", ("GET", "/api/showcase"), Read),
+    twin("showcase.get", Exempt, "jeeta_showcase_get", ("GET", "/api/showcase/offers/{offer_id}"), Read),
+    twin("showcase.offer", Exempt, "jeeta_showcase_offer", ("POST", "/api/showcase/offers"), Write),
+    twin("showcase.withdraw", Exempt, "jeeta_showcase_withdraw", ("POST", "/api/showcase/offers/{offer_id}/withdraw"), Write),
+    twin("showcase.take", Exempt, "jeeta_showcase_take", ("POST", "/api/showcase/offers/{offer_id}/take"), Write),
+    twin("showcase.quote_ask", Exempt, "jeeta_showcase_quote_ask", ("POST", "/api/showcase/offers/{offer_id}/quotes"), Write),
+    twin("showcase.quote_answer", Exempt, "jeeta_showcase_quote_answer", ("POST", "/api/showcase/quotes/{quote_id}/answer"), Write),
+    twin("showcase.quote_decide", Exempt, "jeeta_showcase_quote_decide", ("POST", "/api/showcase/quotes/{quote_id}/decide"), Write),
+    twin("showcase.quote_open", Exempt, "jeeta_showcase_quote_open", ("POST", "/api/showcase/quotes/{quote_id}/open"), Write),
+    twin("showcase.reviews", Exempt, "jeeta_showcase_reviews", ("GET", "/api/showcase/reviews"), Read),
+    twin("showcase.review", Exempt, "jeeta_showcase_review", ("POST", "/api/showcase/offers/{offer_id}/review"), Write),
     // The design module (`usecases::design`): the parts an agent builds with a CAD engine of its
     // own, kept with their checks and files. No approved strategy is needed: a workshop designs
     // parts whether or not it markets them. A file's bytes are read by a person in the panel only.

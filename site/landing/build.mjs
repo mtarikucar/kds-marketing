@@ -139,7 +139,7 @@ ${c.faq.map(([q, a], i) => `      <details${i ? '' : ' open'}><summary><h3>${q}<
 </main>
 <footer class="wrap">
   <p><strong>Jeeta</strong> ${c.footer}</p>
-  <nav aria-label="${c.legalLabel}"><a href="/privacy">${c.legal[0]}</a><a href="/terms">${c.legal[1]}</a><a href="/data-deletion">${c.legal[2]}</a></nav>
+  <nav aria-label="${c.legalLabel}"><a href="/privacy">${c.legal[0]}</a><a href="/terms">${c.legal[1]}</a><a href="/data-deletion">${c.legal[2]}</a><a href="/terms#${c.lang === 'tr' ? 'tr-modul-satisi' : 'en-module-sales'}">${c.legal[3]}</a><a href="/terms#${c.lang === 'tr' ? 'tr-hakkimizda' : 'en-about'}">${c.legal[4]}</a></nav>
   <p>${c.updated}</p>
 </footer>
 </body>

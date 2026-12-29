@@ -32,6 +32,7 @@ mod research;
 mod results;
 mod roles;
 mod sales;
+mod showcase;
 mod social;
 mod strategy;
 mod studio;
@@ -84,6 +85,7 @@ pub(crate) fn definitions() -> Vec<ToolDef> {
         research::definitions(),
         design::definitions(),
         sales::definitions(),
+        showcase::definitions(),
         ideas::definitions(),
         results::definitions(),
         flow::definitions(),

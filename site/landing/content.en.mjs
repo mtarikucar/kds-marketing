@@ -1,5 +1,5 @@
 export default {
-  lang: 'en', locale: 'en_US', path: '/en/', updatedISO: '2026-12-27',
+  lang: 'en', locale: 'en_US', path: '/en/', updatedISO: '2026-12-29',
   other: { lang: 'tr', path: '/', label: 'Türkçe' },
   title: 'Jeeta: marketing and sales modules for AI agents',
   description: 'Plug your AI agent into a module; it learns the job there and runs it. Claude, Codex, Gemini or a tool of your own, swapped without changing any code.',
@@ -57,5 +57,5 @@ export default {
   ],
   startTitle: 'Get your first module working',
   start: [['Create an account.', 'Your workspace is set up.'], ['Make the payment.', 'Once the transfer is confirmed you receive your activation code.'], ['Plug in your agent.', 'Your first module starts you off step by step.']],
-  footer: 'Work modules for AI agents.', legal: ['Privacy', 'Terms', 'Data deletion'], updated: 'Last updated: 27 December 2026',
+  footer: 'Work modules for AI agents.', legal: ['Privacy', 'Terms', 'Data deletion', 'Sales and refunds', 'About us'], updated: 'Last updated: 29 December 2026',
 };
