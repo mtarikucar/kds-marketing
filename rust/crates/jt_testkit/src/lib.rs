@@ -17,6 +17,7 @@ pub mod board_contract;
 pub mod community_contract;
 pub mod compliance_contract;
 pub mod designs_contract;
+pub mod flow_contract;
 pub mod results_contract;
 pub mod sales_contract;
 pub mod showcase_contract;

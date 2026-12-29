@@ -336,7 +336,7 @@ curl -i -c jar.txt -X POST localhost:8080/api/auth/register \
    curl -si -X POST localhost:8080/mcp -H "Authorization: Bearer $KEY" \
      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
-   # 200, Mcp-Session-Id: …; ardından aynı başlıkla notifications/initialized ve tools/list (391 araç)
+   # 200, Mcp-Session-Id: …; ardından aynı başlıkla notifications/initialized ve tools/list (bütün araçlar)
    ```
 
    Geçersiz bir anahtar `401 {"code":"UNAUTHENTICATED","message":"invalid api key","details":{}}` alır.
@@ -2043,6 +2043,7 @@ zamanlayıcı (`bin/jeeta/src/scheduler.rs`) onu aralığında, kilidinin altın
 | `purge_request_keys` | 1 gün | Her alanda (durumu ne olursa olsun) süresi dolmuş istek anahtarlarını siler: 24 saatten (`REQUEST_KEY_TTL`) önce saklanmış, hiçbir tekrarın artık okuyamadığı anahtarlar (`RequestKeyRepo::purge_expired`); her alan kendi işleminde, ulaşılamayan alan sayılır, ötekiler yine silinir. Günlüğe kayıt yazmaz (anahtar yanıtı değil, yalnız bir kimliği tutar) | `jeeta.jobs.purge_request_keys` |
 | `tiktok_dm_poll` | 10 dakika | TikTok mesajlarının yedeği (`usecases::inbox::tiktok`): `active` ve `pending_payment` alanlarda her doğrulanmış `tiktok_dm` kabiliyeti için TikTok'un son bir saatte etkin listelediği konuşmaları (iki türün birer sayfası) okur, en yeniden en çok onunu hesabın kendi jetonuyla geri okur ve mesajlarını gelen olay olarak saklar (`tiktok-dm:<mesaj kimliği>`: webhook'un okuduğu mesaj ikinci kez yazılmaz; ham gövde yoktur). Sağlayıcı işlem açıkken çağrılmaz | `jeeta.jobs.tiktok_dm_poll` |
 | `flow_run` | 5 dakika | Modül grafiğinin çalıştırıcıları (`usecases::flow_run`): `active` alanlarda her doğrulanmış `tool_mcp` kabiliyetinin açık çalıştırıcısı, modülünün gelen kutusunda bekleyen en çok 10 kaydı araca gönderir; cevabı modülün kaydı olarak bırakır, kaydı `used` ya da `skipped` işaretler. Araç işlem açıkken çağrılmaz | `jeeta.jobs.flow_run` |
+| `own_code` | 1 dakika | İşletmelerin kendi modülleri (`usecases::own_code`, `docs/adr/0004`): aynı anda en çok iki alanda, bir alan için en çok bir dakika, yeni kayıtları `on` alan modüle verir, on dakikada bir `does` adımlarını çalıştırır, `watch` uyarılarını yeniler ve kapanan sunucunun yarım bıraktığı işin sonucunu modüle söyler. Kapalı kutunun kurulamadığı sunucuda hiç çalışmaz | `jeeta.jobs.own_code` |
 | `sale_report` | 30 dakika | Kazanılan satışları müşteriyi getiren reklam platformuna bildirir (`usecases::ads::conversions`): Reklam modülü kurulu `active` alanlarda, gelen kutusundan Reklam'a çizgiyle gelen ve müşterisi ilk mesajını bir reklamdan yazmış her satış, son yedi gün içindeyse bir kez Meta'ya gider (Conversions API, `business_messaging`: WhatsApp'ta reklamın tıklama kimliği, Messenger ve Instagram'da konuşmanın kişi kimliği; müşterinin sözü asla). Alınan satış `used`, bildirilmeyen nedeniyle `skipped` işaretlenir (`not_from_ad`, `too_old`, `no_click_id`, …); bağlantının izni yoksa ya da Meta meşgulse satış işaretsiz kalır ve sonraki çalışmada yeniden denenir. Messenger ya da Instagram bağlantısının kendi izni yoksa satış, izni olan Facebook sayfası bağlantısıyla gider: Messenger'da aynı sayfanın, Instagram'da Meta'nın o hesaba bağlı olduğunu söylediği sayfanın. Alınıp alınmadığı belirsiz bir gönderim asla yinelenmez. Sağlayıcı işlem açıkken çağrılmaz; `ads.sale.reported` / `ads.sale.not_reported` yazar | `jeeta.jobs.sale_report` |
 | `results_watch` | 30 dakika | Geçmiş sonuçlar kurulu `active` alanlarda işletmeyi yönetenlerin aynı gün bilmesi gerekeni arar (`usecases::results::watch`): gelmeyen ölçüm, yeniden giriş isteyen ya da iki gündür okunamayan hesap, ani düşüş ya da sıçrama, yedi günden uzun bekleyen iş, her zamanki saatinde gelmeyen ajan. Bulduğunu bildirim olarak saklar, geçince kapatır; günde en çok bir e-postada toplar ve yeni yazılan raporları bağlantısıyla gönderir (`usecases::results::mail`, yerel saatle 08.00-21.00, haftalık e-postanın anahtarına uyar) | `jeeta.jobs.results_watch` |
 | `knowledge_settle` | 10 dakika | `active` ve `pending_payment` her alanda, alanın kendi işleminde (tasarım 2026-11-19 §4.10.6): bilgi bankası henüz tohumlanmadıysa tohumlar; çerçevesi olmayan ama kartında metin olan bir alanda (yalnız atlanmış bir ilk kurulumdan sonra) ilk çerçeveyi yazar; çerçevenin sistem alanları bilgi bankasının söylediğinden farklıysa (kanallar `[any]` değil, bir konu `any` dışında ya da organik kadansı yok, kanal karışımı var, bütçe hatları Kurallar'ın sınırlarından farklı) her konuyu koruyarak `normalize` nedenli yeni bir sürüm yazar; artık hiçbir paylaşımın, bağlamanın, bütçe hareketinin ya da reklamın anmadığı kapanan konuları emekliye ayırır (`close`); süresi geçmiş önerileri `expired` yapar. Hiçbir ajanı uyandırmaz. `strategy.frame_applied {cause}` ve gerektiğinde `research.task_carried` yazar | `jeeta.jobs.knowledge_settle` |
@@ -4680,3 +4681,19 @@ Linked output identity cannot be edited or removed through the project. Scheduli
 content as published; the established preparation, approval and connector delivery flow still runs.
 Material deliveries require real live material IDs. This slice does not invent generated files,
 run autonomous creative rendering, or add a second publishing engine.
+
+## İşletmenin kendi modülleri
+
+Bir işletmenin ajanının o işletme için yazdığı kod (`docs/adr/0004-a-business-changes-itself-in-a-closed-box.md`).
+
+- **Araçlar:** `jeeta_code_guide`, `_list`, `_read`, `_state`, `_propose`, `_run`, `_screen`, `_decide`,
+  `_undo`. Rehber (`crates/adapters/jt_own_code/src/guide.md`) ajana kodun nasıl yazıldığını ve sınırları
+  anlatır. Evet ve geri alma sahibinindir; ajan sahibinin sözünü `jeeta_panel_do` ile aktarır.
+- **Kutu:** her çalışma için `jeeta own-box` süreci açılır (yalnız Linux, x86_64 ve aarch64). Sunucu açılırken
+  kutunun gerçekten kapandığı denenir; kapanmıyorsa günlüğe `the businesses' own code does not run on this
+  server` yazılır, işletme kodu çalışmaz ve Jeeta'nın kalanı etkilenmez.
+- **Kayıtlar:** `JEETA_FILES_DIR/own-modules/<çalışma alanı>/`. `state.sqlite` sürümler, öneriler ve sıradaki
+  işler; `data.sqlite` işletmenin kendi modüllerinin kayıtları; `from-<teklif>.sqlite` başka
+  işletmeden alınan modülün kayıtları (ayrı kutuda çalışır, ötekileri göremez); `kept/` geri almanın döneceği kopyalar; `try-*` denemeler.
+  Gece yedeği bu klasörü ötekilerle birlikte alır. Veritabanından ayrı oldukları için WAL ile bir ana
+  dönülürse son yedekteki halleriyle gelirler.

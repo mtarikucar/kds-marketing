@@ -177,6 +177,8 @@ fn deps(db: &TestDb) -> Deps {
         job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
         compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
         documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+        own_code: Arc::new(jt_app::ports::own_code::NoOwnCode),
+        jeeta_tools: Arc::new(jt_app::ports::own_code::NoTools),
     }
 }
 
@@ -1668,21 +1670,12 @@ async fn consent_needs_the_session_its_first_reader_and_the_consent_token() {
     // The consent page and its answers cannot be framed.
     let page = send(&app, get(&format!("/oauth/consent?request={handle}"))).await;
     assert_eq!(page.status(), StatusCode::OK);
-    assert_eq!(
-        page.headers()[header::CONTENT_SECURITY_POLICY],
-        "frame-ancestors 'none'"
-    );
-    assert_eq!(
-        decide(
-            &app,
-            &alice,
-            &handle,
-            json!({ "approve": true, "consent_token": "x" })
-        )
-        .await
-        .headers()[header::CONTENT_SECURITY_POLICY],
-        "frame-ancestors 'none'"
-    );
+    let refused = json!({ "approve": true, "consent_token": "x" });
+    for shown in [page, decide(&app, &alice, &handle, refused).await] {
+        let policy = shown.headers()[header::CONTENT_SECURITY_POLICY].to_str();
+        let mut said = policy.unwrap().split(';').map(str::trim);
+        assert!(said.any(|d| d == "frame-ancestors 'none'"));
+    }
     // With the fresh token, alice decides.
     let mut good_decision = decision;
     good_decision["consent_token"] = fresh["consent_token"].clone();

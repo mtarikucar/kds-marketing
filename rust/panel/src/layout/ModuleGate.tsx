@@ -12,6 +12,7 @@ import { can } from '@/lib/roles';
 import { ConnectStep } from '@/pages/guide/ConnectStep';
 import { Guided } from '@/pages/guide/Guided';
 import { fill, useGuideWords } from '@/pages/guide/words';
+import { OwnTabs } from '@/pages/own/OwnTabs';
 
 /**
  * Navigation availability: the module must be installed and its capability requirements met
@@ -56,7 +57,7 @@ export function ModuleGate({ moduleId, instead, children }: {
   const missing = moduleMissing(query.data, gateId);
   // Aramalar opens on its own line setup, which is how its missing line gets there.
   const shut = missing.length > 0 && gateId !== 'calls';
-  return <Guided moduleId={gateId}>{shut ? <ConnectFirst name={module.blueprint.name} missing={missing} /> : children}</Guided>;
+  return <OwnTabs moduleId={gateId}><Guided moduleId={gateId}>{shut ? <ConnectFirst name={module.blueprint.name} missing={missing} /> : children}</Guided></OwnTabs>;
 }
 
 /**

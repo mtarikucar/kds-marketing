@@ -706,6 +706,16 @@ pub fn installed_in(data: Option<&serde_json::Value>, id: &str) -> Result<bool, 
         .iter()
         .any(|m| m.installed && m.blueprint.id == id))
 }
+/// The modules that are installed.
+pub(crate) async fn installed_ids(
+    repos: &mut dyn TenantRepos,
+) -> Result<BTreeSet<String>, AppError> {
+    let installed = load(repos).await?.modules.into_iter();
+    Ok(installed
+        .filter(|m| m.installed)
+        .map(|m| m.blueprint.id)
+        .collect())
+}
 /// Whether a person took the line `from` → `to` off the map: a builtin module's own path that
 /// [`super::flow::CUT_STOPS`] names stops there.
 pub fn cut_in(data: Option<&serde_json::Value>, from: &str, to: &str) -> Result<bool, AppError> {

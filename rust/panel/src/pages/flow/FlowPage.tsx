@@ -18,6 +18,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
+import { useOwnCode } from '@/lib/ownCode';
 import { flowKey, formatLine, useFlowGraph, useKindWords } from '@/lib/flow';
 import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
 import { modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
@@ -178,6 +179,7 @@ export function FlowPage() {
   const [panel, setPanel] = useState<Panel>(() => { const add = params.get('add'); return add === 'module' ? 'addModule' : add === 'source' ? 'addSource' : null; });
   useEffect(() => { if (params.has('add') || params.has('to')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); n.delete('to'); return n; }, { replace: true }); }, [params, setParams]);
   const registry = useModules();
+  const closed = useOwnCode().data?.closed;
   const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const phone = useMedia('(max-width: 767px)');
@@ -314,9 +316,9 @@ export function FlowPage() {
   const modelReply = copy('modelReply'), modelDraft = copy('modelDraft');
   const drawn = useMemo(() => {
     if (!g) return null;
-    const nodes = g.nodes.filter(n => n.installed || showAll);
+    const nodes = g.nodes.filter(n => n.installed || (showAll && !closed?.includes(n.id)));
     const edges = grouped(g.edges);
-    if (showAll) for (const ghost of g.nodes.filter(n => !n.installed)) edges.push(...wouldConnect(g, ghost));
+    if (showAll) for (const ghost of nodes.filter(n => !n.installed)) edges.push(...wouldConnect(g, ghost));
     const shown = new Set(nodes.map(n => n.id));
     const sources = (g.sources ?? []).filter(s => s.status !== 'retired');
     const wants = (g.wants ?? []).filter(w => shown.has(w.module));
@@ -355,7 +357,7 @@ export function FlowPage() {
     const plan: FlowPlan = flowPlan(nodes.map(n => n.id), flowLinks, attachments, phone);
     const base0 = flowMode ? plan.pos : graphLayout(ids, [...edges, ...links], CENTER, small);
     return { nodes, edges, sources, wants, workers, links, base: base0, plan };
-  }, [g, showAll, flowMode, modelReply, modelDraft, phone]);
+  }, [g, showAll, closed, flowMode, modelReply, modelDraft, phone]);
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;
@@ -908,7 +910,7 @@ export function FlowPage() {
     <QueryState query={registry}>{(() => {
       const installedIds = new Set((registry.data?.modules ?? []).filter(m => m.installed).map(m => m.blueprint.id));
       const needle = moduleSearch.trim().toLocaleLowerCase();
-      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && moduleVisibleTo(b, session.data)
+      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && !closed?.includes(b.id) && moduleVisibleTo(b, session.data)
         && `${b.name} ${b.description}`.toLocaleLowerCase().includes(needle));
       return offered.length === 0 ? <p className="text-sm text-muted-foreground">{copy('noModules')}</p>
         : <ul aria-label={copy('addModule')} className="flex flex-col gap-2">{offered.map(b => <li key={b.id} className="flex items-start gap-3 rounded-lg border border-border p-3">

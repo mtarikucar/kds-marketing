@@ -44,7 +44,8 @@ use crate::error::AppError;
 use crate::ports::{ApiKeyStatus, TenantRepos};
 
 /// Tools every agent uses wherever it sits: who it is, where it sits, what waits, the knowledge
-/// base, the map's records and attached sources, and the uploads every producing module needs.
+/// base, the map's records and attached sources, the uploads every producing module needs, and
+/// the business's own modules, one of which may stand on the page the agent works in.
 pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_agent_whoami",
     "jeeta_agent_seat",
@@ -78,6 +79,9 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_panel_steps",
     "jeeta_panel_read",
     "jeeta_panel_do",
+    "jeeta_code_list",
+    "jeeta_code_run",
+    "jeeta_code_screen",
 ];
 
 /// Tools that run the workspace itself rather than a module's job: keys, roles and the team,
@@ -92,6 +96,7 @@ pub const ADMIN_TOOLS: &[&str] = &[
     "jeeta_connector_*",
     "jeeta_capability_*",
     "jeeta_modules_*",
+    "jeeta_code_*",
     "jeeta_showcase_*",
     "jeeta_flow_wire",
     "jeeta_flow_runner_set",

@@ -194,4 +194,12 @@ pub trait FlowRepo: Send + Sync {
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError>;
     /// Stores a consumer's mark. `CONFLICT` when that consumer marked the record already.
     async fn insert_receipt(&mut self, row: &FlowReceiptRow) -> Result<(), AppError>;
+    /// Marks, as `mark` says of any one record, every record of `kinds` put down by `until` that
+    /// waits for its consumer.
+    async fn mark_waiting(
+        &mut self,
+        kinds: &[String],
+        until: time::OffsetDateTime,
+        mark: &FlowReceiptRow,
+    ) -> Result<(), AppError>;
 }

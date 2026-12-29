@@ -362,4 +362,34 @@ impl FlowRepo for PgTenantRepos {
         .map_err(|e| refused(e, "mark flow record"))?;
         Ok(())
     }
+
+    async fn mark_waiting(
+        &mut self,
+        kinds: &[String],
+        until: time::OffsetDateTime,
+        mark: &FlowReceiptRow,
+    ) -> Result<(), AppError> {
+        if !receipt_row_valid(mark) {
+            return Err(invalid());
+        }
+        let sql = format!(
+            "insert into flow_receipts (workspace_id, record_id, consumer, outcome, note, \
+             acked_by, acked_at) select r.workspace_id, r.id, $2, $5, $6, $7, $8 {WAITING} \
+             and r.created_at <= $9 on conflict do nothing"
+        );
+        sqlx::query(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(&mark.consumer)
+            .bind(kinds)
+            .bind(producers(FromProducers::Any))
+            .bind(mark.outcome.key())
+            .bind(&mark.note)
+            .bind(encode(&mark.acked_by, "flow receipt actor")?)
+            .bind(mark.acked_at)
+            .bind(until)
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| refused(e, "mark flow records"))?;
+        Ok(())
+    }
 }
