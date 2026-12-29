@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Kaldırdığın modül artık çalışıyor görünmüyor",
+    "body": "Kendi modüllerin sayfasında, modüller listesinden kaldırdığın bir modül “Kullanımda” yerine “Kaldırılanlar” altında durur."
+  },
+  "en": {
+    "title": "A module you removed no longer looks like it is running",
+    "body": "On the page of your own modules, one you removed from the module list now stands under “Removed” instead of “In use”."
+  }
+}

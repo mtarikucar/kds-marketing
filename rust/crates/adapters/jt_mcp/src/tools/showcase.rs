@@ -101,7 +101,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           has proposal, the id jeeta_code_state shows and the owner answers (jeeta_code_decide); \
                           nothing of it runs before. It keeps its own module_id and records. What was set on the module here (brief, goal, \
                           owner, seat) stays through an update. Answers {module_id, version}; \
-                          jeeta_modules_remove takes it out again. [risk: WRITE]",
+                          jeeta_modules_remove takes it out again (one with runs_code stops, and \
+                          jeeta_code_propose without code then closes it). [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<TakeArgs>,
             run: take,
@@ -199,7 +200,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.reviews",
             description: "Read the module versions waiting for the showcase's reviewer (waiting) \
-                          and the ones on it (listed), each with its whole blueprint, and every paid sale (sales). Only for the reviewer (reviewer: true in \
+                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, and every paid sale (sales). Only for the reviewer (reviewer: true in \
                           jeeta_showcase_list). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,

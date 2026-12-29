@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleOff, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { undoVersion, type OwnCodeState, type OwnProposal } from '@/api/ownCode';
@@ -35,7 +35,7 @@ function Running({ state }: { state: OwnCodeState }) {
   const modules = useModules().data;
   return (
     <Section title={copy.running}>
-      <ul className={LIST}>{state.modules.map((m) => {
+      <ul className={LIST}>{state.modules.filter((m) => !state.removed.includes(m.key)).map((m) => {
         const path = ownPath(m, modules);
         const body = <>
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
@@ -44,6 +44,21 @@ function Running({ state }: { state: OwnCodeState }) {
         </>;
         return <li key={m.key}>{path ? <Link to={path} className={cn(ROW, 'hover:bg-surface-muted')}>{body}</Link> : <div className={ROW}>{body}</div>}</li>;
       })}</ul>
+    </Section>
+  );
+}
+
+/** Modules that do not run because they, or the module they join, were removed from Jeeta's list. */
+function Removed({ state }: { state: OwnCodeState }) {
+  const copy = useOwnWords();
+  return (
+    <Section title={copy.removed}>
+      <ul className={LIST}>{state.modules.filter((m) => state.removed.includes(m.key)).map((m) => (
+        <li key={m.key} className={ROW}>
+          <CircleOff className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{m.about}</span></span>
+        </li>
+      ))}</ul>
     </Section>
   );
 }
@@ -127,7 +142,8 @@ export function OwnModulesPage() {
         {state && <div className="flex min-w-0 max-w-5xl flex-col gap-8">
           {state.waiting.length ? <Section title={state.may_decide ? copy.waiting : copy.waitingOwner}>{state.waiting.map((p) => <ProposalCard key={p.id} proposal={p} mayDecide={state.may_decide} />)}</Section>
             : <p className="text-sm text-muted-foreground">{copy.nothing}</p>}
-          {state.modules.length > 0 && <Running state={state} />}
+          {state.modules.length > state.removed.length && <Running state={state} />}
+          {state.removed.length > 0 && <Removed state={state} />}
           {state.faults.length > 0 && <Faults state={state} />}
           {state.versions.length > 0 && <History state={state} />}
           {others.length > 0 && <Others decided={others} />}

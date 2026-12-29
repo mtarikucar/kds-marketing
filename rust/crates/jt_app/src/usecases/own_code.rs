@@ -209,6 +209,8 @@ pub struct StateOut {
     pub may_decide: bool,
     pub version: i64,
     pub modules: Vec<ModuleInfo>,
+    /// Those of them that do not run: a person removed them, or their place, from Jeeta's list.
+    pub removed: Vec<String>,
     pub waiting: Vec<ProposalOut>,
     pub decided: Vec<ProposalOut>,
     pub versions: Vec<Version>,
@@ -589,6 +591,9 @@ pub async fn state(deps: &Deps, ctx: &Ctx) -> Result<StateOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     let held = deps.own_code.held(ctx.workspace_id).await?;
     let history = deps.own_code.history(ctx.workspace_id).await?;
+    let runs = standing(deps, ctx.workspace_id).await?;
+    let off = |m: &&ModuleInfo| !runs.iter().any(|r| r.key == m.key);
+    let removed = held.modules.iter().filter(off);
     let (waiting, decided) = history
         .proposals
         .into_iter()
@@ -597,6 +602,7 @@ pub async fn state(deps: &Deps, ctx: &Ctx) -> Result<StateOut, AppError> {
     Ok(StateOut {
         may_decide: ctx.authority().is_owner,
         version: held.version,
+        removed: removed.map(|m| m.key.clone()).collect(),
         modules: held.modules,
         waiting,
         decided,
