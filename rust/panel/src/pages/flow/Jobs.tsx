@@ -87,7 +87,8 @@ function JobRow({ job, busy, onCancel }: { job: FlowJob; busy: boolean; onCancel
   const nameOf = useEndName();
   const { tr } = useKindWords();
   const going = OPEN.includes(job.state);
-  const note = noteOf(job.note, copy);
+  // What it was doing when it was called off is over: the state says so.
+  const note = job.state === 'cancelled' ? '' : noteOf(job.note, copy);
   // An id says nothing to a person.
   const answer = Object.entries(job.response ?? {}).filter(([k]) => !/_ids?$/.test(k)).slice(0, 6);
   return <li className="flex flex-col gap-1.5 rounded-lg border border-border p-3">

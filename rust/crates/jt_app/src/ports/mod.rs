@@ -855,6 +855,8 @@ pub struct ToolCallCount {
     pub connection_id: AgentConnectionId,
     pub tool: String,
     pub calls: u64,
+    /// When the last of them came.
+    pub last_at: OffsetDateTime,
 }
 
 /// How far each module got, counted from the records it keeps. Every count stops at

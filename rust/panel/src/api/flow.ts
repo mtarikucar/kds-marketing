@@ -73,6 +73,8 @@ export interface FlowWorker {
   last_seen_at: string | null; calls: number; feeds: string[];
   /** The modules whose worker place it sits in: a person put it there on the map. */
   seats?: string[];
+  /** When it last worked in each module, of the last 7 days. */
+  worked?: { module: string; at: string }[];
 }
 /** An agent (`agent-<key id>`) or a tool (`src-<capability id>`) on topics by itself, with no module; its lines are among `edges`. */
 export interface FlowOutside { id: string; name: string; inputs: FlowInput[]; outputs: string[] }

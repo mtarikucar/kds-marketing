@@ -35,6 +35,7 @@ import { aligned, bendIndex, cutAt, emptyDoc, midOf, pathOf, readDoc, readLocal,
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
+import { Hub, type HubEnd, type HubOffer } from './Hub';
 import { Jobs } from './Jobs';
 import { ModuleRunner } from './ModuleRecords';
 import { AddPort } from './AddPort';
@@ -191,9 +192,15 @@ export function FlowPage() {
   const phone = useMedia('(max-width: 767px)');
   const [linking, setLinking] = useState<false | { from: string | null; seat?: boolean }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
-  // A tapped box shows its actions on the map; its details open only when asked for.
-  const [details, setDetails] = useState(false);
-  useEffect(() => setDetails(false), [pick]);
+  // The module whose details a person asked for; they close with it.
+  const [details, setDetails] = useState<string | null>(null);
+  useEffect(() => { if (!pick) setDetails(null); }, [pick]);
+  // The module opened from the map: only it and what touches it. In the address, so back returns to the map.
+  const hubId = params.get('module');
+  const setHub = (id: string | null) => {
+    clearSel(); setPanel(null); stopLink();
+    setParams(p => { const n = new URLSearchParams(p); if (id) n.set('module', id); else n.delete('module'); return n; });
+  };
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [tool, setTool] = useState<'select' | 'hand'>(() => (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'hand' : 'select'));
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -657,6 +664,12 @@ export function FlowPage() {
     if (typing(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    // In a module's view the map's own keys rest: Escape closes what is open, then the view.
+    if (hub && !(mod && (k === 'z' || k === 'y'))) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (linking) stopLink(); else if (panel || pick) { clearSel(); setPanel(null); } else setHub(null);
+      return;
+    }
     let done = true;
     if (e.key === ' ') space.current = true;
     else if (e.key === 'Escape') { setMenu(null); if (linking) stopLink(); else { clearSel(); setPanel(null); } }
@@ -696,7 +709,8 @@ export function FlowPage() {
   const nameOf = (id: string) => nameOfAny(boxOfEnd(id));
   const untaken = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'output').map(l => l.kind) ?? [];
   const unfed = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'input').map(l => l.kind) ?? [];
-  const open = (n: FlowNode) => navigate(n.installed ? modulePath({ id: n.id, builtin: n.builtin, name: n.name, description: n.description, version: '', requirements: [], workflow: [] }) : moduleSettingsPath(n.id));
+  const screenOf = (n: FlowNode) => (n.installed ? modulePath({ id: n.id, builtin: n.builtin, name: n.name, description: n.description, version: '', requirements: [], workflow: [] }) : moduleSettingsPath(n.id));
+  const open = (n: FlowNode) => navigate(screenOf(n));
   const installedModules = g?.nodes.filter(n => n.installed) ?? [];
 
   /** A connection the picker opens (one that needs attention), or one just saved: its own panel. */
@@ -735,21 +749,41 @@ export function FlowPage() {
       if (linking.seat || from.startsWith('wk:')) { seatStep(from, id, true, stopLink); return; }
       // A source goes to any module, as many as a person likes.
       if (from.startsWith('src:')) { wire.reset(); wireStep({ from, to: id, connected: true }, { from, to: id, connected: false }, { onSuccess: () => stopLink() }); return; }
-      const a = g.nodes.find(n => n.id === from)!;
-      wire.reset();
-      wireStep({ from, to: id, connected: true }, { from, to: id, connected: false }, {
-        onSuccess: () => stopLink(),
-        onError: (e) => {
-          if (wireReason(e) !== 'kind_needed') return;
-          wire.reset();
-          const kinds = [...new Set([...a.produces, ...(!a.builtin ? target.consumes : [])])];
-          setAskKind({ from, to: id, kinds });
-        },
-      });
+      connect(g.nodes.find(n => n.id === from)!, target);
       return;
     }
+    if (g?.nodes.find(n => n.id === id)?.installed) { setHub(id); return; }
     selectOnly(id);
   }
+  /** Feeds `b` from `a`; what the line carries is asked when both could mean more than one thing. */
+  function connect(a: FlowNode, b: FlowNode) {
+    const from = a.id, to = b.id;
+    wire.reset();
+    wireStep({ from, to, connected: true }, { from, to, connected: false }, {
+      onSuccess: () => stopLink(),
+      onError: (e) => {
+        if (wireReason(e) !== 'kind_needed') { setLinking({ from }); return; }
+        wire.reset();
+        setLinking({ from });
+        setAskKind({ from, to, kinds: [...new Set([...a.produces, ...(!a.builtin ? b.consumes : [])])] });
+      },
+    });
+  }
+
+  const hub = g?.nodes.find(n => n.id === hubId && n.installed) ?? null;
+  /** The other ends of the module's lines, what really moved first. */
+  const endsOf = (n: FlowNode, side: 'in' | 'out'): HubEnd[] => (drawn?.edges ?? []).filter(e => !e.maybe && (side === 'in' ? e.to : e.from) === n.id).map(e => {
+    const id = side === 'in' ? e.from : e.to, module = g?.nodes.some(x => x.id === id);
+    return { id, name: nameOfAny(id), Icon: module ? MODULE_ICONS[id] ?? Boxes : id.startsWith('src:') ? Plug : Bot, kinds: e.kinds, moved: e.moved, waiting: e.waiting, cuttable: e.cuttable,
+      open: () => (module ? setHub(id) : (setPanel(null), setPick(pickOf(id)))), cut: () => cutEdge(e) };
+  }).sort((a, b) => (b.moved ?? 0) - (a.moved ?? 0));
+  /** The installed modules a line could join to it: one gives what the other takes, or either is the workspace's own. */
+  const offersOf = (n: FlowNode, side: 'in' | 'out'): HubOffer[] => installedModules.filter(x => x.id !== n.id && !drawn?.edges.some(e => (side === 'in' ? e.from === x.id && e.to === n.id : e.from === n.id && e.to === x.id))).map(x => {
+    const [a, b] = side === 'in' ? [x, n] : [n, x];
+    const kinds = a.produces.filter(k => b.consumes.includes(k));
+    return { x, a, b, kinds, fits: kinds.length > 0 || ((!a.builtin || !b.builtin) && a.produces.length > 0) };
+  }).filter(o => o.fits).sort((p, q) => q.kinds.length - p.kinds.length)
+    .map(({ x, a, b, kinds }) => ({ id: x.id, name: x.name, Icon: MODULE_ICONS[x.id] ?? Boxes, note: kinds.slice(0, 2).map(words.name).join(', ') || undefined, run: () => connect(a, b) }));
 
   /** What a line carries: each kind with its format's fields. */
   const formatOfKinds = (kinds: string[], sep: string) => kinds.map(k => `${words.name(k)}: ${formatLine(g?.kinds.find(x => x.key === k)?.fields) || '—'}`).join(sep);
@@ -761,6 +795,7 @@ export function FlowPage() {
       default: return undefined;
     }
   };
+  const wireProblem = wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />);
   const stalled = g?.edges.filter(e => stuck(e)) ?? [];
   const cuts = g?.cuts ?? [];
   const togglePanel = (p: Panel) => { setPick(null); stopLink(); setPanel(now => (now === p ? null : p)); };
@@ -785,7 +820,7 @@ export function FlowPage() {
       })}</ul>
     </section>);
   };
-  const side = !g ? null : node && node.installed && !details ? null : group ? <>
+  const side = !g ? null : node && node.installed && details !== node.id ? null : group ? <>
     <div className="flex items-center gap-2">
       <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: group.color }} aria-hidden="true" />
       <Input aria-label={copy('groupName')} value={group.name} onChange={e => updateGroup(group.id, { name: e.target.value })} className="h-9 min-w-0 flex-1 font-semibold" />
@@ -869,7 +904,7 @@ export function FlowPage() {
     {edge.approval && <p className="text-sm text-muted-foreground">{copy('approvalNote')}</p>}
     {manage && !edge.maybe && edge.cuttable
       && <Button size="sm" variant="outline" className="self-start" loading={wire.isPending} onClick={() => cutEdge(edge)}><Scissors className="h-4 w-4" aria-hidden="true" />{copy('cut')}</Button>}
-    {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
+    {wireProblem}
   </> : source ? <>
     <div className="flex justify-end">{closeButton}</div>
     <ConnectionDetail key={source.capability_id} capabilityId={source.capability_id} onRetired={() => setPick(null)} extra={
@@ -1059,7 +1094,7 @@ export function FlowPage() {
     ...(menuNode?.installed ? [{ label: copy('settings'), icon: Settings2, run: () => navigate(moduleSettingsPath(menuNode.id)) }] : []),
     ...(menuBox.startsWith('src:') && manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(menuBox) }] : []),
     ...(holderOf(menuBox) && manage ? [{ label: copy('seatIn'), icon: Armchair, run: () => startLink(menuBox, true) }] : []),
-    { label: copy('details'), icon: Info, run: () => { selectOnly(menuBox); setDetails(true); } },
+    { label: copy('details'), icon: Info, run: () => { selectOnly(menuBox); setDetails(menuBox); } },
     ...(flowMode ? [] : [{ label: copy('group'), icon: Group, run: groupSel }]),
     ...(!flowMode && sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []),
     { label: copy('hide'), icon: EyeOff, run: removeSel, danger: true },
@@ -1088,7 +1123,7 @@ export function FlowPage() {
   return <div ref={box} className="relative h-dvh min-h-[420px] w-full overflow-hidden bg-background">
     <TourHere tour="flow" {...pageShown(graph)} />
     <QueryState query={graph}>{g && drawn && <>
-      <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
+      {!hub && <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
         style={{ cursor: tool === 'hand' ? 'grab' : 'default' }}
         onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onContextMenu={e => onMenu(e, null)}>
         <defs>
@@ -1261,8 +1296,7 @@ export function FlowPage() {
             const sub = !n.installed ? copy('notInstalled') : waiting ? t('place.waits', { what: waiting }) : !n.ready ? copy('needsConnection') : '';
             const Icon = MODULE_ICONS[n.id] ?? Boxes;
             return <g key={n.id} role="button" tabIndex={0} aria-pressed={on} aria-label={sub ? `${n.name}: ${sub}` : n.name} className="cursor-pointer focus:outline-none"
-              onPointerDown={e => onDown(e, { box: n.id })} onContextMenu={e => onMenu(e, { node: n.id })} onDoubleClick={() => { if (!linking) open(n); }}
-              onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (on) open(n); else choose(n.id); } }}>
+              onPointerDown={e => onDown(e, { box: n.id })} onContextMenu={e => onMenu(e, { node: n.id })} onKeyDown={keyAct(() => choose(n.id))}>
               {(target || from) && <rect x={p.x - HW - 5} y={p.y - HH - 5} width={HW * 2 + 10} height={HH * 2 + 10} rx={12} className="fill-none stroke-primary" strokeOpacity={from ? 1 : 0.5} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
               <rect x={p.x - HW} y={p.y - HH} width={HW * 2} height={HH * 2} rx={8} strokeWidth={on || from ? 2 : 1} strokeDasharray={n.installed ? undefined : '5 4'}
                 className={cn('fill-surface', on || from ? 'stroke-primary' : 'stroke-border-strong')} style={{ filter: 'drop-shadow(0 1px 1px rgb(20 24 31 / .06))' }} />
@@ -1272,28 +1306,6 @@ export function FlowPage() {
               {n.installed && missing > 0 && <circle cx={p.x + HW - 2} cy={p.y - HH + 2} r={6} className="pointer-events-none fill-danger" />}
               {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="hidden">{copy('ownShort')}</text>}
               {picked(n.id) && sel.length > 1 && <rect x={p.x - HW - 6} y={p.y - HH - 6} width={HW * 2 + 12} height={HH * 2 + 12} rx={12} fill="var(--primary)" fillOpacity={0.1} stroke="var(--primary)" strokeOpacity={0.7} strokeWidth={1.5} className="pointer-events-none" />}
-              {on && n.installed && !linking && sel.length <= 1 && !gesture.current?.moved && (() => {
-                // The box's own actions, right under it: its screen, a link from it, its settings.
-                const acts: { label: string; icon: LucideIcon; run: () => void }[] = [
-                  { label: copy('openScreen'), icon: ArrowRight, run: () => open(n) },
-                  ...(manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(n.id) }] : []),
-                  ...(manage ? [{ label: copy('addSourceTo', n.name), icon: Plug, run: () => { setPick(null); setSel([]); setPanel('addSource'); setScope(n.id); } }] : []),
-                  { label: copy('settings'), icon: Settings2, run: () => navigate(moduleSettingsPath(n.id)) },
-                  { label: copy('details'), icon: Info, run: () => setDetails(d => !d) },
-                ];
-                // In the flow layout what serves the module stands under it: its actions go above.
-                const y = plan ? p.y - r - 30 : p.y + r + (n.builtin ? 44 : 56);
-                return acts.map((a, i) => {
-                  const x = p.x + (i - (acts.length - 1) / 2) * 44;
-                  const A = a.icon;
-                  return <g key={a.label} role="button" tabIndex={0} aria-label={a.label} className="cursor-pointer focus:outline-none"
-                    onPointerDown={ev => ev.stopPropagation()} onClick={ev => { ev.stopPropagation(); a.run(); }} onKeyDown={keyAct(a.run)}>
-                    <title>{a.label}</title>
-                    <circle cx={x} cy={y} r={18} className={i === 0 ? 'fill-primary' : 'fill-background stroke-border-strong'} strokeWidth={1.5} />
-                    <A x={x - 8} y={y - 8} width={16} height={16} className={cn('pointer-events-none', i === 0 ? 'text-primary-foreground' : 'text-foreground')} aria-hidden="true" />
-                  </g>;
-                });
-              })()}
             </g>;
           })}
           {folded.map(grp => {
@@ -1319,7 +1331,14 @@ export function FlowPage() {
         </g>
         {marquee && <rect x={Math.min(marquee.a.x, marquee.b.x)} y={Math.min(marquee.a.y, marquee.b.y)} width={Math.abs(marquee.a.x - marquee.b.x)} height={Math.abs(marquee.a.y - marquee.b.y)}
           fill="var(--primary)" fillOpacity={0.06} stroke="var(--primary)" strokeOpacity={0.55} strokeWidth={1} rx={2} className="pointer-events-none" />}
-      </svg>
+      </svg>}
+      {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={endsOf(hub, 'in')} outs={endsOf(hub, 'out')} from={offersOf(hub, 'in')} to={offersOf(hub, 'out')}
+        workers={drawn.workers} sources={drawn.sources.filter(s => s.feeds.includes(hub.id) || s.seats?.includes(hub.id))} wants={drawn.wants.filter(w => w.module === hub.id)}
+        sitters={(hub.seat ?? []).map(h => { const id = h.startsWith('agent:') ? `wk:${h}` : h; return { id, name: nameOfAny(id), leave: () => seatStep(id, hub.id, false) }; })}
+        seats={[...drawn.workers.filter(w => w.kind === 'agent').map(w => ({ id: wkId(w), name: w.name, Icon: Bot })), ...drawn.sources.filter(s => s.group === 'tool' || GENERIC_SOURCE.includes(s.kind_key)).map(s => ({ id: srcId(s), name: s.name, Icon: Plug }))]
+          .filter(o => !(hub.seat ?? []).includes(holderOf(o.id) ?? '')).map(o => ({ ...o, run: () => seatStep(o.id, hub.id, true) }))}
+        openTo={screenOf(hub)} problem={linking || sideOpen ? null : wireProblem} onBack={() => setHub(null)} onSource={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
+        onAddSource={() => { setPick(null); setPanel('addSource'); setScope(hub.id); }} onDetails={() => { setPanel(null); setPick({ node: hub.id }); setDetails(hub.id); }} />}
 
       <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface pl-14 pr-3 md:px-6">
         <PlaceMark />
@@ -1345,7 +1364,7 @@ export function FlowPage() {
           ? <div className="flex flex-wrap gap-2">{askKind.kinds.map(k => <Button key={k} size="sm" variant="outline" loading={wire.isPending && wire.variables?.kind === k} onClick={() => wire.mutate({ ...askKind, connected: true, kind: k }, { onSuccess: () => stopLink() })}>{words.name(k)}</Button>)}</div>
           : <p className="text-sm text-muted-foreground">{copy('nothingToGive')}</p>)}
         {wire.isPending && !askKind && <p className="text-sm text-muted-foreground">{copy('linking')}</p>}
-        {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
+        {wireProblem}
       </div>}
       {sel.length > 1 && !linking && <div role="toolbar" aria-label={copy('selection')} className="absolute left-1/2 top-16 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-background/95 p-1.5 shadow-md">
         <span role="status" aria-label={copy('groupPicked', sel.length)} className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground">{sel.length}</span>
@@ -1368,8 +1387,8 @@ export function FlowPage() {
             <I className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{it.label}</span></button>;
         })}
       </div>}
-      {manage && g.nodes.filter(n => n.installed).length <= YOUNG && !sideOpen && !linking && <Fitting ref={setOffered} className="absolute inset-x-4 bottom-32 md:inset-x-6 md:bottom-20" />}
-      <div role="toolbar" aria-label={copy('toolbar')} className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
+      {!hub && manage && g.nodes.filter(n => n.installed).length <= YOUNG && !sideOpen && !linking && <Fitting ref={setOffered} className="absolute inset-x-4 bottom-32 md:inset-x-6 md:bottom-20" />}
+      {!hub && <div role="toolbar" aria-label={copy('toolbar')} className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
         {manage && <Tool label={copy('linkStart')} icon={Link2} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))} />}
         <Tool label={copy('toolSelect')} icon={MousePointer2} pressed={tool === 'select'} onClick={() => setTool('select')} />
         <Tool label={copy('toolHand')} icon={Hand} pressed={tool === 'hand'} onClick={() => setTool('hand')} />
@@ -1386,7 +1405,7 @@ export function FlowPage() {
         <Tool label={copy('zoomOut')} icon={Minus} onClick={() => zoomMid(1 / 1.2)} />
         <Tool label={copy('fit')} icon={Maximize2} onClick={fit} />
         {doc.hidden.length > 0 && <Tool label={copy('showHidden', doc.hidden.length)} icon={RotateCcw} badge={doc.hidden.length} onClick={restoreHidden} />}
-      </div>
+      </div>}
       <aside data-tour="flow-side" aria-live="polite" className={cn(
         'absolute z-20 flex min-w-0 flex-col gap-4 overflow-y-auto border border-border bg-background/95 p-4 shadow-md backdrop-blur [overflow-wrap:anywhere]',
         'inset-x-0 bottom-0 max-h-[60%] rounded-t-lg md:inset-x-auto md:bottom-3 md:right-3 md:top-[4.25rem] md:max-h-none md:w-80 md:rounded-lg',

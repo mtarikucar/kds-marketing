@@ -7,6 +7,8 @@ type Words = {
 const tr = {
   title: 'Akış',
   lead: 'Modüller birbirini besler: her modül başka modüllerin ürettiğini alır, işler ve sonucunu bir sonrakine verir. Bir modüle tıkla, ekranını aç.',
+  wholeFlow: 'Bütün akış', comesIn: 'Gelen', goesOut: 'Giden', rightNow: 'Şu an', working: 'çalışıyor', ready: 'hazır', notYet: 'henüz çalışmadı', nothingWaits: 'Bekleyen iş yok',
+  hubSources: 'Kaynaklar', oneSource: 'Kaynak', seatAgent: 'Ajan oturt', standUp: (n: string) => `${n}: yerinden kaldır`, connectIn: 'Gelen bağla', connectOut: 'Giden bağla',
   showOthers: 'Eklenebilecekleri de göster',
   mapLabel: 'Modül haritası', notInstalled: 'Ekli değil',
   waitingN: (n: number) => `${n} kayıt bekliyor`, workN: (n: number) => `${n} iş bekliyor`,
@@ -101,6 +103,8 @@ const tr = {
 const en: typeof tr = {
   title: 'Flow',
   lead: 'Modules feed each other: each takes what other modules produce, works on it and hands the result on. Click a module to open its screen.',
+  wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not worked yet', nothingWaits: 'Nothing waits',
+  hubSources: 'Sources', oneSource: 'Source', seatAgent: 'Seat an agent', standUp: (n: string) => `${n}: take out of the seat`, connectIn: 'Connect an input', connectOut: 'Connect an output',
   showOthers: 'Show modules you could add',
   mapLabel: 'Module map', notInstalled: 'Not installed',
   waitingN: (n: number) => `${n} records waiting`, workN: (n: number) => `${n} jobs waiting`,
