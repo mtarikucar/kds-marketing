@@ -386,6 +386,9 @@ const TOOLS: &[&str] = &[
     "jeeta_events_pending",
     "jeeta_events_ack",
     "jeeta_events_list",
+    "jeeta_panel_steps",
+    "jeeta_panel_read",
+    "jeeta_panel_do",
 ];
 
 #[test]
