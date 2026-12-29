@@ -75,6 +75,9 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_capability_verify",
     "jeeta_studio_file_upload",
     "jeeta_studio_file_upload_link",
+    "jeeta_panel_steps",
+    "jeeta_panel_read",
+    "jeeta_panel_do",
 ];
 
 /// Tools that run the workspace itself rather than a module's job: keys, roles and the team,
@@ -421,6 +424,13 @@ pub fn on_module(module: &str, name: &str) -> Option<&'static str> {
     }
     let t = canonical(name)?;
     (SHARED_TOOLS.contains(&t) || names.iter().any(|(_, own)| *own == t)).then_some(t)
+}
+
+/// Whether the panel step `id` (`usecases::panel_steps`) is taken on `module`'s own address: one of
+/// an area the module's own tools work in.
+pub fn step_on_module(module: &str, id: &str) -> bool {
+    let area = format!("jeeta_{}_", id.split('.').next().unwrap_or_default());
+    tools_of_module(module).iter().any(|t| t.starts_with(&area))
 }
 
 /// Whether an agent sitting in `seats` lists `tool`: a shared tool, or one of its modules'.

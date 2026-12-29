@@ -39,6 +39,28 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
+    /// Every code.
+    pub const ALL: [ErrorCode; 13] = [
+        ErrorCode::BudgetCap,
+        ErrorCode::Unauthenticated,
+        ErrorCode::Forbidden,
+        ErrorCode::NotFound,
+        ErrorCode::Conflict,
+        ErrorCode::Validation,
+        ErrorCode::StrategyRequired,
+        ErrorCode::CapabilityRequired,
+        ErrorCode::ModuleNotInstalled,
+        ErrorCode::WorkspaceInactive,
+        ErrorCode::HostNotAllowed,
+        ErrorCode::UpstreamUnavailable,
+        ErrorCode::Internal,
+    ];
+
+    /// The code with this wire name, if any.
+    pub fn parse(name: &str) -> Option<ErrorCode> {
+        ErrorCode::ALL.into_iter().find(|c| c.as_str() == name)
+    }
+
     /// The wire name, e.g. `"STRATEGY_REQUIRED"`.
     pub fn as_str(&self) -> &'static str {
         match self {

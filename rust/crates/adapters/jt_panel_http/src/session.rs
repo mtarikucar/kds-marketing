@@ -13,6 +13,7 @@ use jt_app::usecases::auth::{self, Principal, SESSION_LIFETIME};
 
 use crate::error::ApiError;
 use crate::gate::current_workspace;
+use crate::in_process::Acting;
 use crate::state::AppState;
 
 /// The name of the panel session cookie.
@@ -71,7 +72,8 @@ pub fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// The signed-in user behind the request's session cookie. A missing, unknown, revoked or
-/// expired session is `401 UNAUTHENTICATED`.
+/// expired session is `401 UNAUTHENTICATED`. A step an agent takes ([`crate::in_process`]) has no
+/// cookie: the person behind it stands in the request already.
 #[derive(Clone, Debug)]
 pub struct Authed(pub Principal);
 
@@ -83,6 +85,9 @@ impl FromRequestParts<AppState> for Authed {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        if let Some(Acting(caller)) = parts.extensions.get::<Acting>() {
+            return Ok(Authed(caller.principal.clone()));
+        }
         if let Some(Resolved(principal)) = parts.extensions.get::<Resolved>() {
             return Ok(Authed(principal.clone()));
         }
@@ -106,6 +111,9 @@ impl FromRequestParts<AppState> for WorkspaceCtx {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        if let Some(Acting(caller)) = parts.extensions.get::<Acting>() {
+            return Ok(WorkspaceCtx(caller.ctx.clone()));
+        }
         let Authed(principal) = Authed::from_request_parts(parts, state).await?;
         let (ws, _status) = current_workspace(&principal)?;
         Ok(WorkspaceCtx(auth::ctx_for(

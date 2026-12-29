@@ -6,6 +6,7 @@ use jt_app::catalog::{self, UseCase};
 use jt_app::gate::StrategyGate;
 use jt_app::usecases::Deps;
 use jt_app::usecases::mcp_oauth::OAuthServer;
+use jt_app::usecases::panel_steps::PanelSteps;
 use rmcp::model::Tool;
 
 use crate::registry::{ToolSpec, registry};
@@ -38,6 +39,8 @@ pub struct McpState {
     oauth: Option<Arc<OAuthServer>>,
     /// The OAuth endpoints' rate limits, shared by every clone of this state.
     limits: Arc<crate::oauth::Limits>,
+    /// The panel's own routes, for the steps no tool has (`jeeta_panel_*`).
+    panel: Option<Arc<dyn PanelSteps>>,
 }
 
 impl McpState {
@@ -65,7 +68,20 @@ impl McpState {
             sessions: Arc::default(),
             oauth: None,
             limits: Arc::default(),
+            panel: None,
         }
+    }
+
+    /// The same state with the panel's own routes, which `jeeta_panel_read` and `jeeta_panel_do`
+    /// run a panel step on. Without them those steps answer `UPSTREAM_UNAVAILABLE`.
+    pub fn with_panel(mut self, panel: Arc<dyn PanelSteps>) -> McpState {
+        self.panel = Some(panel);
+        self
+    }
+
+    /// The panel's own routes, if the server has them.
+    pub(crate) fn panel(&self) -> Option<&dyn PanelSteps> {
+        self.panel.as_deref()
     }
 
     /// The same state with an OAuth authorization server: the discovery documents, the

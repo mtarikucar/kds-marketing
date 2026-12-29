@@ -37,7 +37,7 @@ use jt_mcp::{LOOPBACK_HOSTS, McpState};
 use jt_outbound::{
     Egress, EgressClientDocuments, EgressTenantHosts, FIXED_HOSTS, rebuild_tenant_hosts,
 };
-use jt_panel_http::AppState;
+use jt_panel_http::{AppState, InProcess};
 use jt_pg::{PgJobLock, PgStrategyGate, PgUnitOfWork};
 use jt_seal::AesSecretBox;
 use jt_webhook::WebhookState;
@@ -416,7 +416,9 @@ fn app_with_probes(
         readiness,
     );
     let signals = deps.ops_signals.clone();
-    let mut mcp = McpState::new(deps, gate).with_allowed_hosts(mcp_hosts(&config.allowed_hosts));
+    let mut mcp = McpState::new(deps, gate)
+        .with_allowed_hosts(mcp_hosts(&config.allowed_hosts))
+        .with_panel(Arc::new(InProcess::new(panel.clone())));
     if let Some(base) = config.apps.public_base_url() {
         mcp = mcp.with_oauth(oauth_server(
             &base,

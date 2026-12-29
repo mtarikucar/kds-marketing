@@ -306,6 +306,7 @@ async fn create_returns_plaintext_once_and_list_hides_it() {
             "outreach.manage",
             "design.work",
             "flow.work",
+            "person.relay",
         ])
     );
     assert!(created.get("key_hash").is_none());

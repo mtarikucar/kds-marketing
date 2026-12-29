@@ -91,6 +91,7 @@ fn capabilities_and_budget_permissions_belong_to_owner_and_manager_only() {
             "outreach.manage",
             "design.work",
             "flow.work",
+            "person.relay",
         ]
     );
 }
@@ -166,6 +167,19 @@ fn the_flow_permission_is_owner_and_manager_only() {
     assert!(SystemRole::Owner.permissions().contains(&p));
     assert!(SystemRole::Manager.permissions().contains(&p));
     assert!(!SystemRole::Rep.permissions().contains(&p));
+}
+
+#[test]
+fn every_system_role_may_pass_on_its_own_decisions() {
+    // Whoever may decide a thing in the panel may have an agent of theirs carry it out: the
+    // permission widens no role, so a rep holds it too.
+    let (p, key) = (Permission::PersonRelay, "person.relay");
+    assert_eq!(p.key(), key);
+    assert_eq!(Permission::parse(key), Some(p));
+    assert_eq!(serde_json::to_value(p).unwrap(), key);
+    for role in [SystemRole::Owner, SystemRole::Manager, SystemRole::Rep] {
+        assert!(role.permissions().contains(&p), "{}", role.key());
+    }
 }
 
 #[test]

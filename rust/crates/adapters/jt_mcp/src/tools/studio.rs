@@ -134,7 +134,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.approve",
-            description: "Record revision-bound consent. Only an owner or manager human can approve; agent credentials cannot satisfy human consent. [risk: WRITE]",
+            description: "Record revision-bound consent. Only an owner or manager approves: ask them and carry their yes through jeeta_panel_do. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.approve"),
             schema: || Schema::try_from(schema::input("approve")).expect("studio schema"),
             run: approve,

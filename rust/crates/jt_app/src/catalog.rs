@@ -110,6 +110,7 @@ pub const UNPAIRED_BRIDGE_USE_CASES: &[&str] = &["devices.pair.start", "devices.
 
 /// The status exemption of use case `id`. The exact `billing.status` row is Always and
 /// `billing.report_payment` and `billing.activate` are PendingPayment; no other billing name is exempt.
+/// The agents' way to the panel's steps (`panel.*`) is Always: the step it runs answers for itself.
 /// The [`OBJECTION_USE_CASES`], the [`UNPAIRED_BRIDGE_USE_CASES`] and the navigation registry
 /// `modules.list` are Always.
 /// For other rows: [`StatusExemption::Always`] for one of
@@ -121,6 +122,7 @@ pub const fn status_exemption(id: &str) -> StatusExemption {
         || equals(id, "billing.status")
         || equals_any(id, OBJECTION_USE_CASES)
         || equals_any(id, UNPAIRED_BRIDGE_USE_CASES)
+        || starts_with(id, "panel.")
         || starts_with_any(id, STATUS_EXEMPT_PREFIXES)
     {
         StatusExemption::Always
@@ -911,6 +913,12 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("platform.operators.reset_password", Exempt, ("POST", "/api/platform/operators/{operator_id}/reset-password"), Write),
     panel_only("ops.health", Exempt, ("GET", "/api/platform/health"), Read),
     panel_only("platform.workspaces.resume", Exempt, ("POST", "/api/platform/workspaces/{workspace_id}/resume"), Write),
+
+    // Whatever the panel does and no tool of its own does, for a connected agent
+    // (`usecases::panel_steps`, docs/adr/0003): list the steps, read, and do.
+    mcp_only("panel.steps", Exempt, "jeeta_panel_steps", Read),
+    mcp_only("panel.read", Exempt, "jeeta_panel_read", Read),
+    mcp_only("panel.do", Exempt, "jeeta_panel_do", Destructive),
 ];
 
 /// The use case with this id.
@@ -967,6 +975,7 @@ pub const TOOL_AREAS: &[&str] = &[
     "ledger",
     "modules",
     "outreach",
+    "panel",
     "prospects",
     "research",
     "results",

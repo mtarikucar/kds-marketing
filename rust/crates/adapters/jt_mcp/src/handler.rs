@@ -47,7 +47,7 @@ use crate::McpState;
 use crate::auth::INVALID_KEY;
 use crate::errors::{public, tool_error};
 use crate::state::Registered;
-use crate::tools::{NoArgs, args, to_json};
+use crate::tools::{NoArgs, args, panel, to_json};
 
 /// The most characters of a client-sent tool name echoed in an error or a log line.
 const NAME_ECHO_MAX: usize = agents::CLIENT_FIELD_MAX;
@@ -156,14 +156,24 @@ impl McpHandler {
         ctx.require_any(tool.spec.permissions)
     }
 
-    /// Gate, permission, arguments and use case of `tool` for the agent of `ctx`.
-    async fn run(&self, tool: &Registered, ctx: &Ctx, arguments: Value) -> Result<Value, AppError> {
+    /// What the server shares.
+    pub(crate) fn state(&self) -> &McpState {
+        &self.state
+    }
+
+    /// Gate, permission, arguments and use case of `tool` for the caller of `ctx`.
+    pub(crate) async fn run_tool(
+        &self,
+        tool: &Registered,
+        ctx: &Ctx,
+        arguments: Value,
+    ) -> Result<Value, AppError> {
         self.admit(tool, ctx).await?;
         let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
         (tool.spec.run)(&self.state.deps, ctx, arguments).await
     }
 
-    /// [`McpHandler::run`] on `module`'s own address: the seat is that module's and the pending
+    /// [`McpHandler::run_tool`] on `module`'s own address: the seat is that module's and the pending
     /// work is its own, whoever the map seats where.
     async fn run_at(
         &self,
@@ -189,7 +199,7 @@ impl McpHandler {
                 let NoArgs {} = args(arguments)?;
                 work::checkin(deps, ctx).await?
             }
-            _ => return self.run(tool, ctx, arguments).await,
+            _ => return self.run_tool(tool, ctx, arguments).await,
         };
         seats::only_of(deps, ctx.workspace_id, module, &mut out).await?;
         to_json(&out)
@@ -242,10 +252,21 @@ impl McpHandler {
             (_, Some(e)) => Err(e),
             (Some(tool), None) => {
                 let arguments = Value::Object(arguments.unwrap_or_default());
-                match &module {
-                    Some(module) => self.run_at(tool, &ctx, module, arguments).await,
-                    None => self.run(tool, &ctx, arguments).await,
-                }
+                let done = match (&module, tool.spec.name) {
+                    (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
+                        // The step's own gate and permission stand behind these.
+                        match self.admit(tool, &ctx).await {
+                            Ok(()) => {
+                                let at = module.as_deref();
+                                panel::serve(self, name, &principal, &ctx, at, arguments).await
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                    (Some(module), _) => self.run_at(tool, &ctx, module, arguments).await,
+                    (None, _) => self.run_tool(tool, &ctx, arguments).await,
+                };
+                done.map_err(|e| panel::with_way_on(tool.spec.use_case, e))
             }
             (None, None) => Err(no_such_tool(&name)),
         };
@@ -296,7 +317,9 @@ impl ServerHandler for McpHandler {
             .with_instructions(
                 "Jeeta workspace tools. Every tool acts in the workspace of the credential (an \
                  API key, or a connection a person approved over OAuth), with its permissions; \
-                 each description ends with the tool's risk.",
+                 each description ends with the tool's risk. \
+                 Nobody has to open the Jeeta panel: what no tool here does, and what a person decides, \
+                 goes through jeeta_panel_steps and jeeta_panel_do with that person's own answer.",
             )
     }
 
