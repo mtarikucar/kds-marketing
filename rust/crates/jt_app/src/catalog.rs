@@ -856,6 +856,8 @@ pub static CATALOG: &[UseCase] = &[
     twin("flow.ack", Exempt, "jeeta_flow_ack", ("POST", "/api/flow/receipts"), Write),
     twin("flow.runner_set", Exempt, "jeeta_flow_runner_set", ("POST", "/api/flow/runners"), Write),
     twin("flow.wire", Exempt, "jeeta_flow_wire", ("POST", "/api/flow/wires"), Write),
+    twin("flow.port_set", Exempt, "jeeta_flow_port_set", ("POST", "/api/flow/ports"), Write),
+    twin("flow.topic_save", Exempt, "jeeta_flow_topic_save", ("POST", "/api/flow/topics"), Write),
     // What the map attaches to a module, as its agent reads and uses it (`usecases::flow_context`).
     mcp_only("flow.module_context", Exempt, "jeeta_flow_module_context", Read),
     mcp_only("flow.source_call", Exempt, "jeeta_flow_source_call", Write),

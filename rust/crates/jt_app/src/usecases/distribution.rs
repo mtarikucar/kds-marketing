@@ -467,6 +467,21 @@ async fn record_backfill(deps: &Deps, ctx: &Ctx, out: &Distributed) -> Result<()
 // The decision
 // ---------------------------------------------------------------------------------------------
 
+/// [`assign_in`] for a journey module `from` hands to the inbox: nobody is given it once a person
+/// took their line off the map.
+pub(crate) async fn assign_from(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    from: &str,
+    journey: JourneyId,
+) -> Result<(), AppError> {
+    if !super::flow::line_off(r, from, "inbox").await? {
+        assign_in(deps, ctx, r, journey, false).await?;
+    }
+    Ok(())
+}
+
 /// Assigns journey `id` an owner in `r`, which holds the inbox lock: the rules, then the default
 /// rule unless the mode is manual; a recorded `no_eligible` decision when nobody is eligible. A
 /// journey that is closed or already owned is left alone (`None`). With `import_waits`, a

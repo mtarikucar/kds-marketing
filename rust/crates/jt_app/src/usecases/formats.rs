@@ -5,12 +5,10 @@
 //! code really puts down; a kind a workspace names gets its format from the module that brings it
 //! ([`super::modules::Blueprint::formats`]). A kind no one gave a format to is free: any object.
 //!
-//! Two things follow from a format:
-//! - **The gate.** A record is put down only when its `data` fits its kind's format ([`check`]);
-//!   one that does not is refused with every field that is wrong.
-//! - **What may connect.** A module may be linked to take a kind it does not name when that kind
-//!   carries every field one of its own inputs requires ([`fits`]): the name is a label, the
-//!   fields decide.
+//! The gate follows from a format: a record is put down only when its `data` fits its kind's
+//! format ([`check`]); one that does not is refused with every field that is wrong. What may
+//! connect does not: any module may listen to any topic (`usecases::topics`), and turns the
+//! types it knows into its own work.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,11 +46,6 @@ impl FieldType {
             Self::Object => v.is_object(),
             Self::Any => true,
         }
-    }
-
-    /// Whether a field of this type fills one that wants `want`.
-    fn fills(self, want: Self) -> bool {
-        want == Self::Any || self == want || (want == Self::Text && self == Self::Date)
     }
 
     pub fn key(self) -> &'static str {
@@ -207,6 +200,10 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("city", Text, o, "where"),
             f("score", Number, o, "how good a fit, 0 to 100"),
             f("contact", Text, o, "how to reach them"),
+            f("phone", Text, o, "their phone number"),
+            f("email", Text, o, "their email address"),
+            f("website", Text, o, "their website"),
+            f("instagram", Text, o, "their Instagram account"),
             f("reason", Text, o, "why they are a lead"),
             f("prospect_id", Text, o, "the prospect"),
             f("person_id", Text, o, "the person"),
@@ -228,6 +225,14 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("product", Text, o, "what"),
             f("journey_id", Text, o, "the conversation's journey"),
             f("person_id", Text, o, "who bought"),
+            f(
+                "name",
+                Text,
+                o,
+                "the customer's name, when they are not a person here yet",
+            ),
+            f("phone", Text, o, "the customer's phone number"),
+            f("email", Text, o, "the customer's email address"),
             f(
                 "first_touch",
                 Object,
@@ -298,17 +303,26 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
     })
 }
 
-/// The format of `key` in a workspace: Jeeta's own, else the one the first installed module that
-/// brings it declared; `None` when the kind is free.
+/// The format of what is written to topic `key` in a workspace, that of the topic's type
+/// (`usecases::topics`): Jeeta's own, else the one the workspace defined, else the one the first
+/// installed module that brings it declared; `None` when the type is free.
 pub(crate) fn of(r: &Registry, key: &str) -> Option<Vec<Field>> {
-    builtin(key).or_else(|| {
-        r.modules
-            .iter()
-            .filter(|m| m.installed)
-            .flat_map(|m| &m.blueprint.formats)
-            .find(|f| f.kind == key)
-            .map(|f| f.fields.clone())
-    })
+    let key = super::topics::type_of(r, key);
+    builtin(key)
+        .or_else(|| {
+            r.types
+                .iter()
+                .find(|t| t.key == key)
+                .map(|t| t.fields.clone())
+        })
+        .or_else(|| {
+            r.modules
+                .iter()
+                .filter(|m| m.installed)
+                .flat_map(|m| &m.blueprint.formats)
+                .find(|f| f.kind == key)
+                .map(|f| f.fields.clone())
+        })
 }
 
 /// What is wrong with `data` as a record of a kind of `fields`: a required field missing or
@@ -330,27 +344,33 @@ pub fn check(fields: &[Field], data: &Value) -> Vec<String> {
     wrong
 }
 
-/// Whether records of `given` fill an input of `wanted`: every field `wanted` requires is one
-/// `given` requires too, of a type that fills it. A format that requires nothing takes its own
-/// kind only.
-pub fn fits(given: &[Field], wanted: &[Field]) -> Result<(), Vec<String>> {
-    let needs: Vec<&Field> = wanted.iter().filter(|f| f.required).collect();
-    if needs.is_empty() {
-        return Err(vec!["it takes its own kind only".to_owned()]);
+/// Whether a type whose fields are `now` may become `next`: every field it has stays with its
+/// type and whether it is required, and what is new is optional. What breaks it is named.
+pub fn widens(now: &[Field], next: &[Field]) -> Result<(), Vec<String>> {
+    let mut broken = Vec::new();
+    for f in now {
+        match next.iter().find(|n| n.name == f.name) {
+            None => broken.push(format!("{}: may not be removed", f.name)),
+            Some(n) if n.ty != f.ty => {
+                broken.push(format!("{}: stays {}", f.name, f.ty.key()));
+            }
+            Some(n) if n.required != f.required => broken.push(format!(
+                "{}: stays {}",
+                f.name,
+                if f.required { "required" } else { "optional" }
+            )),
+            Some(_) => {}
+        }
     }
-    let missing: Vec<String> = needs
-        .iter()
-        .filter(|w| {
-            !given
-                .iter()
-                .any(|g| g.name == w.name && g.required && g.ty.fills(w.ty))
-        })
-        .map(|w| format!("{} ({})", w.name, w.ty.key()))
-        .collect();
-    if missing.is_empty() {
+    broken.extend(
+        next.iter()
+            .filter(|n| n.required && !now.iter().any(|f| f.name == n.name))
+            .map(|n| format!("{}: a new field is optional", n.name)),
+    );
+    if broken.is_empty() {
         Ok(())
     } else {
-        Err(missing)
+        Err(broken)
     }
 }
 
@@ -428,19 +448,17 @@ mod tests {
     }
 
     #[test]
-    fn the_fields_not_the_name_decide_what_connects() {
-        let material = builtin(kind::MATERIAL).unwrap();
-        let photo = vec![
-            f("material_id", FieldType::Text, true, ""),
-            f("mime", FieldType::Text, true, ""),
-            f("width", FieldType::Number, true, ""),
-        ];
-        assert!(fits(&photo, &material).is_ok());
+    fn a_type_changes_only_by_optional_addition() {
+        let now = [f("name", FieldType::Text, true, "")];
+        let more = |ty, required| [now[0].clone(), f("size", ty, required, "")];
+        assert!(widens(&now, &more(FieldType::Number, false)).is_ok());
         assert_eq!(
-            fits(&builtin(kind::POST).unwrap(), &material),
-            Err(vec!["material_id (text)".into(), "mime (text)".into()])
+            widens(&now, &more(FieldType::Number, true)),
+            Err(vec!["size: a new field is optional".into()])
         );
-        // A format that requires nothing takes only its own kind.
-        assert!(fits(&material, &builtin(kind::IDEA).unwrap()).is_err());
+        assert_eq!(
+            widens(&now, &[]),
+            Err(vec!["name: may not be removed".into()])
+        );
     }
 }

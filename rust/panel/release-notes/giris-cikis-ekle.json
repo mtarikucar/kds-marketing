@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Her modüle giriş ve çıkış ekle",
+    "body": "Sayfanın üstündeki “Buraya gelir” ve “Buradan gider” yanındaki artıya bas, ne gelsin ya da gitsin seç veya yeni bir şey yaz. Aday havuzuna gelen adaylar kim yazarsa yazsın kendiliğinden havuza girer."
+  },
+  "en": {
+    "title": "Add inputs and outputs to any module",
+    "body": "Press the plus beside “Comes from” and “Goes on to” at the top of the page, and pick what comes in or goes out, or write a new one. A lead sent to the prospect pool enters it by itself, whoever wrote it."
+  }
+}

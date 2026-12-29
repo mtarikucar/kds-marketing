@@ -321,9 +321,7 @@ async fn promote_in(
     // this commits. With the pool's line to the inbox taken off the map the prospect is promoted
     // all the same (the person and the lead are the pool's own output), and nobody in the inbox
     // is handed it.
-    if !crate::usecases::flow::line_off(r, "prospects", "inbox").await? {
-        crate::usecases::distribution::assign_in(deps, ctx, r, journey.id, false).await?;
-    }
+    crate::usecases::distribution::assign_from(deps, ctx, r, "prospects", journey.id).await?;
     record(
         r,
         ctx,

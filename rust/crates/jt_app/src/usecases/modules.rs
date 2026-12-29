@@ -202,6 +202,15 @@ pub(crate) struct Registry {
     /// the bends of the lines. The panel's own document; the server only keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) canvas: Option<serde_json::Value>,
+    /// The record types the workspace defined (`usecases::topics`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) types: Vec<super::topics::TypeDef>,
+    /// The topics it opened beside each type's default one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) topics: Vec<super::topics::TopicDef>,
+    /// The inputs and outputs a person or an agent added to modules (`flow.port_set`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) ports: Vec<super::topics::Port>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.
@@ -227,6 +236,15 @@ impl Registry {
     /// Whether a person linked `from` to `to` on the map.
     pub(crate) fn is_linked(&self, from: &str, to: &str) -> bool {
         self.links.iter().any(|l| l.from == from && l.to == to)
+    }
+
+    /// Whether `kind` goes from builtin `from` to builtin `to` by what a person added: a link
+    /// between them, or an input or output on its topic.
+    pub(crate) fn is_added(&self, from: &str, to: &str, kind: &str) -> bool {
+        use super::flow::Side;
+        self.is_linked(from, to)
+            || self.port(to, kind, Side::Input).is_some()
+            || self.port(from, kind, Side::Output).is_some()
     }
 }
 
@@ -490,7 +508,7 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         ADS => (&[POST, ENGAGEMENT, RESULT, SALE], &[RESULT, LEAD]),
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
-        "prospects" => (&[KNOWLEDGE], &[LEAD]),
+        "prospects" => (&[KNOWLEDGE, super::topics::RAW_LEAD], &[LEAD]),
         "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         "calls" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         DESIGN => (&[KNOWLEDGE], &[DESIGN_KIND]),
@@ -520,7 +538,7 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
             .id
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
-        || b.id.starts_with(super::flow::GIVEN)
+        || b.id.starts_with(crate::ports::flow::GIVEN)
     {
         return Err(invalid("blueprint.id", "invalid custom blueprint identity"));
     }
@@ -595,6 +613,16 @@ fn format_conflict(r: &Registry) -> Result<(), AppError> {
                     json!({"field":"blueprint.formats","kind":f.kind,"module":other}),
                 ));
             }
+            // The type the workspace keeps itself (`usecases::topics`) decides.
+            let topic = super::topics::type_of(r, &f.kind) != f.kind;
+            let kept = r.types.iter().find(|t| t.key == f.kind);
+            if topic || kept.is_some_and(|t| super::formats::widens(&f.fields, &t.fields).is_err())
+            {
+                return Err(AppError::validation(
+                    "the workspace gives this kind its fields: widen the type instead",
+                    json!({"field":"blueprint.formats","kind":f.kind,"reason":"type_defined"}),
+                ));
+            }
             seen.push((&m.blueprint.id, f));
         }
     }
@@ -666,6 +694,28 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
             m.installed = true;
         }
     }
+    // The inputs and outputs a person added: on top of a builtin module's own work's; a
+    // workspace's own module declares its own, and one it no longer declares is gone.
+    let modules = &r.modules;
+    r.ports.retain(|p| {
+        modules
+            .iter()
+            .find(|m| m.blueprint.id == p.module)
+            .is_some_and(|m| m.blueprint.builtin || declares(&m.blueprint, p))
+    });
+    for p in &r.ports {
+        if let Some(m) = r
+            .modules
+            .iter_mut()
+            .find(|m| m.blueprint.builtin && m.blueprint.id == p.module)
+            && !declares(&m.blueprint, p)
+        {
+            match p.side {
+                super::flow::Side::Input => m.blueprint.consumes.push(p.topic.clone()),
+                super::flow::Side::Output => m.blueprint.produces.push(p.topic.clone()),
+            }
+        }
+    }
     // A builtin module takes the kinds a person linked into it, on top of its own work's.
     let links = r.links.clone();
     for l in &links {
@@ -679,6 +729,13 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         }
     }
     Ok(r)
+}
+fn declares(b: &Blueprint, p: &super::topics::Port) -> bool {
+    match p.side {
+        super::flow::Side::Input => &b.consumes,
+        super::flow::Side::Output => &b.produces,
+    }
+    .contains(&p.topic)
 }
 pub(crate) async fn load(repos: &mut dyn TenantRepos) -> Result<Registry, AppError> {
     resolve(repos.workspace().module_registry().await?)

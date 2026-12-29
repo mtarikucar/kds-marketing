@@ -40,6 +40,9 @@ pub enum SourceRef {
     Manual { note: String },
     /// A record of an imported system ("v1"): the importer only.
     Import { system: String, record: String },
+    /// A record another module, an agent or a source wrote to a topic the pool listens to
+    /// (Akış): its id, and who wrote it with its title. Jeeta's own intake only.
+    Record { id: String, note: String },
 }
 
 /// Who recorded a value: always the authenticated actor, never input.
@@ -56,7 +59,7 @@ pub enum Recorder {
     /// The operator's import of another system's record.
     Import { system: String, record: String },
     /// A Jeeta job (`job` is its name, e.g. `research_plan`): what a job writes on its own, such
-    /// as a standing research task. The application refuses a system actor's pool writes.
+    /// as a standing research task or a lead taken off a topic.
     System { job: String },
 }
 
@@ -85,6 +88,11 @@ pub enum SourceRefInput {
     Manual {
         note: String,
     },
+    /// Jeeta's own intake of a flow record; refused from an agent or a person.
+    Record {
+        id: String,
+        note: String,
+    },
 }
 
 impl SourceRefInput {
@@ -96,6 +104,10 @@ impl SourceRefInput {
                 note: note.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
             },
             SourceRefInput::Manual { note } => SourceRef::Manual {
+                note: note.trim().to_owned(),
+            },
+            SourceRefInput::Record { id, note } => SourceRef::Record {
+                id,
                 note: note.trim().to_owned(),
             },
         }
@@ -123,6 +135,11 @@ pub(crate) fn validate_source(
 ) -> Result<(), ProspectError> {
     if matches!(source, SourceRefInput::Manual { .. }) && !recorder.is_human() {
         return Err(invalid(field, "manual_source_is_for_humans"));
+    }
+    if matches!(source, SourceRefInput::Record { .. })
+        && !matches!(recorder, Recorder::System { .. })
+    {
+        return Err(invalid(field, "record_source_is_jeetas"));
     }
     validate_source_format(field, source)
 }
@@ -153,7 +170,7 @@ pub(crate) fn validate_source_format(
             }
             Ok(())
         }
-        SourceRefInput::Manual { note } => {
+        SourceRefInput::Manual { note } | SourceRefInput::Record { note, .. } => {
             if (1..=MAX_NOTE_CHARS).contains(&chars(note.trim())) {
                 Ok(())
             } else {

@@ -287,10 +287,12 @@ function placeOf(pathname: string, t: TFunction, g: ReturnType<typeof useFlowGra
   const nodes = (g?.nodes ?? []).filter(n => (pathname === '/' ? n.installed : n.id === id));
   const near = (ids: string[]) => [...new Set(ids)].flatMap(n => { const m = all.find(x => x.blueprint.id === n); return m ? [{ id: n, name: m.blueprint.name, to: modulePath(m) }] : []; });
   const edges = (g?.edges ?? []);
+  const loose = (side: 'input' | 'output') => (g?.loose ?? []).filter(l => l.module === id && l.side === side).map(l => l.kind);
   return {
     up: here && pathname.startsWith(`${modulePath(here)}/`) ? { id: here.blueprint.id, name: here.blueprint.name, to: modulePath(here) } : null,
     Icon: (id && MODULE_ICONS[id]) || pageIcon(pathname), waiting: g && (id || pathname === '/') ? waitingWords(t, nodes) : null,
     from: near(id ? edges.filter(e => e.to === id).map(e => e.from) : []), next: near(id ? edges.filter(e => e.from === id).map(e => e.to) : []),
+    module: id, unfed: loose('input'), untaken: loose('output'),
   };
 }
 

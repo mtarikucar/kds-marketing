@@ -65,6 +65,7 @@ pub(crate) async fn check(
     distinct_from: &[ProspectId],
     except: Option<ProspectId>,
     now: OffsetDateTime,
+    known: Option<jt_inbox::PersonId>,
 ) -> Result<Vec<Flag>, AppError> {
     let hard: Vec<Key> = keys.iter().filter(|k| k.kind.hard()).cloned().collect();
     // 1. Erased identities, then the blocklist.
@@ -103,6 +104,7 @@ pub(crate) async fn check(
     for key in &hard {
         if let Some(channel) = identity_channel(key)
             && let Some(person) = r.people().find_by_identity(channel, &key.value).await?
+            && Some(person.id) != known
         {
             return Err(refused(
                 ErrorCode::Conflict,

@@ -44,7 +44,7 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::flow::{
-    FlowReceiptRow, FlowRecordRow, FromProducers, MAX_FLOW_DATA_BYTES, MAX_FLOW_INPUTS,
+    Feed, FlowReceiptRow, FlowRecordRow, GIVEN, Listening, MAX_FLOW_DATA_BYTES, MAX_FLOW_INPUTS,
     MAX_FLOW_PAGE, ReceiptOutcome, WaitingCount,
 };
 use jt_ledger::Actor;
@@ -185,41 +185,57 @@ pub fn kind_ok(key: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct KindOut {
     pub key: String,
+    /// The type of what is written to it (`usecases::topics`); its own name: the type's default
+    /// topic.
+    #[serde(rename = "type")]
+    pub type_key: String,
+    /// What the workspace calls it; empty: nothing given.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
     pub description: String,
-    /// Named by the workspace's own modules, not one of Jeeta's.
+    /// Named by the workspace or its own modules, not one of Jeeta's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
     /// Its format (`usecases::formats`): the fields a record of it carries. Empty: free.
     pub fields: Vec<super::formats::Field>,
 }
 
-/// Jeeta's kinds, then every other kind an installed module of `modules` takes in or puts out.
-pub(crate) fn kinds_of(modules: &[WorkspaceModule]) -> Vec<KindOut> {
+/// Jeeta's types and topics, then the workspace's own, then every other kind an installed module
+/// takes in or puts out: the topics there are, each with its type.
+pub(crate) fn kinds_of(r: &Registry) -> Vec<KindOut> {
+    use super::topics;
+    let row = |key: &str, label: &str, description: String, own: bool| KindOut {
+        key: key.to_owned(),
+        type_key: topics::type_of(r, key).to_owned(),
+        label: label.to_owned(),
+        description,
+        own,
+        fields: super::formats::of(r, key).unwrap_or_default(),
+    };
     let mut out: Vec<KindOut> = KINDS
         .iter()
-        .map(|k| KindOut {
-            key: k.key.to_owned(),
-            description: k.description.to_owned(),
-            own: false,
-            fields: super::formats::builtin(k.key).unwrap_or_default(),
-        })
+        .map(|k| row(k.key, "", k.description.to_owned(), false))
+        .chain(
+            topics::TOPICS
+                .iter()
+                .map(|(name, _, about)| row(name, "", (*about).to_owned(), false)),
+        )
+        .chain(
+            r.types
+                .iter()
+                .map(|t| row(&t.key, &t.label, t.description.clone(), true)),
+        )
+        .chain(
+            r.topics
+                .iter()
+                .map(|t| row(&t.name, &t.label, t.description.clone(), true)),
+        )
         .collect();
-    for m in modules.iter().filter(|m| m.installed) {
+    for m in r.modules.iter().filter(|m| m.installed) {
         for k in m.blueprint.consumes.iter().chain(&m.blueprint.produces) {
             if !out.iter().any(|o| &o.key == k) {
-                let fields = modules
-                    .iter()
-                    .filter(|m| m.installed)
-                    .flat_map(|m| &m.blueprint.formats)
-                    .find(|f| &f.kind == k)
-                    .map(|f| f.fields.clone())
-                    .unwrap_or_default();
-                out.push(KindOut {
-                    key: k.clone(),
-                    description: format!("A kind named by the module {}.", m.blueprint.name),
-                    own: true,
-                    fields,
-                });
+                let about = format!("A kind named by the module {}.", m.blueprint.name);
+                out.push(row(k, "", about, true));
             }
         }
     }
@@ -256,6 +272,12 @@ pub struct Node {
     pub waits: Vec<Waits>,
     /// What waits at its inputs, by kind.
     pub inputs: Vec<Input>,
+    /// The inputs and outputs that may be taken off (`flow.port_set`): those a person added to a
+    /// builtin module, all of a workspace's own.
+    pub added_inputs: Vec<String>,
+    pub added_outputs: Vec<String>,
+    /// The types a builtin module works by itself, with nobody in its place (`usecases::intake`).
+    pub works: Vec<&'static str>,
     /// The connection kinds its requirements admit: what a person may connect for it (the map
     /// offers only these when a source is added from the module).
     pub accepts: Vec<&'static str>,
@@ -431,7 +453,7 @@ pub(crate) fn connects(r: &Registry, a: &WorkspaceModule, b: &WorkspaceModule, k
     {
         return false;
     }
-    if !a.blueprint.builtin || !b.blueprint.builtin || r.is_linked(from, to) {
+    if !a.blueprint.builtin || !b.blueprint.builtin || r.is_added(from, to, kind) {
         return true;
     }
     let own = modules::catalog()
@@ -475,7 +497,7 @@ pub struct LooseEnd {
     pub side: Side,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     Input,
@@ -570,9 +592,6 @@ pub struct Want {
     pub kinds: Vec<&'static str>,
 }
 
-/// The start of the producer of a record given straight to a module; no module's id has it.
-pub(crate) const GIVEN: &str = "given-";
-
 /// The producer of the records given straight to `module` ([`give`]).
 pub(crate) fn given_to(module: &str) -> String {
     // A producer has at most 64 characters, as a module's id does.
@@ -583,22 +602,40 @@ pub(crate) fn given_to(module: &str) -> String {
     }
 }
 
-/// The producers a module's inbox takes records from: for a builtin module, the workspace's own
-/// modules, the linked builtin ones and what is given to it; for a workspace's own module, every
-/// module and what is given to it. A link taken off the map (`Registry::cuts`) keeps its producer
-/// out.
-fn producers_for(r: &Registry, m: &WorkspaceModule) -> Vec<String> {
+/// Whether what registry module or past module `from` writes to `kind` is not heard by `m`: a
+/// person took the line off, or both are builtin and nobody added the way between them (what
+/// builtin modules give each other by their own paths waits there, not in the inbox).
+fn unheard(r: &Registry, m: &WorkspaceModule, from: &str, kind: &str) -> bool {
     let to = m.blueprint.id.as_str();
-    r.modules
+    if r.is_cut(from, to) {
+        return true;
+    }
+    match r.modules.iter().find(|p| p.blueprint.id == from) {
+        Some(p) => m.blueprint.builtin && p.blueprint.builtin && !r.is_added(from, to, kind),
+        None => modules::RETIRED.contains(&from),
+    }
+}
+
+/// What `m`'s inbox listens to: each topic it takes, whoever writes to it, except those
+/// [`unheard`]; an input added "from now on" from its moment only.
+pub(crate) fn feeds(r: &Registry, m: &WorkspaceModule) -> Vec<Feed> {
+    m.blueprint
+        .consumes
         .iter()
-        .map(|p| (&p.blueprint, p.blueprint.id.as_str()))
-        .filter(|(p, id)| {
-            *id != to
-                && !r.is_cut(id, to)
-                && (!m.blueprint.builtin || !p.builtin || r.is_linked(id, to))
+        .map(|kind| Feed {
+            kind: kind.clone(),
+            not_from: r
+                .modules
+                .iter()
+                .map(|p| p.blueprint.id.as_str())
+                .chain(modules::RETIRED.iter().copied())
+                .filter(|from| *from != m.blueprint.id && unheard(r, m, from, kind))
+                .map(str::to_owned)
+                .collect(),
+            since: r
+                .port(&m.blueprint.id, kind, Side::Input)
+                .and_then(|p| p.since),
         })
-        .map(|(_, id)| id.to_owned())
-        .chain([given_to(to)])
         .collect()
 }
 
@@ -613,14 +650,13 @@ pub(crate) async fn inbox_counts(
         .iter()
         .filter(|m| m.installed && !m.blueprint.consumes.is_empty())
     {
-        let from = producers_for(&r, m);
         let counts = repos
             .flow()
-            .waiting_counts(
-                &m.blueprint.id,
-                &m.blueprint.consumes,
-                FromProducers::Only(&from),
-            )
+            .waiting_counts(Listening {
+                consumer: &m.blueprint.id,
+                given: &given_to(&m.blueprint.id),
+                feeds: &feeds(&r, m),
+            })
             .await?;
         out.push((m.blueprint.id.clone(), counts));
     }
@@ -690,7 +726,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 .iter()
                 .filter(|k| connects(&registry, a, b, k))
             {
-                let linked = registry.is_linked(&a.blueprint.id, &b.blueprint.id);
+                let linked = registry.is_added(&a.blueprint.id, &b.blueprint.id, k);
                 edges.push(Edge {
                     from: a.blueprint.id.clone(),
                     to: b.blueprint.id.clone(),
@@ -863,6 +899,9 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 } else {
                     Vec::new()
                 },
+                added_inputs: super::topics::added(&registry, m, Side::Input),
+                added_outputs: super::topics::added(&registry, m, Side::Output),
+                works: super::intake::works(&m.blueprint.id),
                 accepts: {
                     let mut kinds: Vec<&'static str> = m
                         .blueprint
@@ -962,7 +1001,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         since,
     );
     Ok(GraphOut {
-        kinds: kinds_of(&listed.modules),
+        kinds: kinds_of(&registry),
         nodes,
         edges,
         loose,
@@ -1103,13 +1142,14 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
     let records = match input.view {
         RecordsView::Inbox => {
             let m = installed(&r, &input.module_id)?;
-            let from = producers_for(&r, m);
             repos
                 .flow()
                 .inbox(
-                    &input.module_id,
-                    &m.blueprint.consumes,
-                    FromProducers::Only(&from),
+                    Listening {
+                        consumer: &input.module_id,
+                        given: &given_to(&input.module_id),
+                        feeds: &feeds(&r, m),
+                    },
                     limit,
                 )
                 .await?
@@ -1188,6 +1228,10 @@ pub struct EmitOut {
     pub created: bool,
     /// The installed modules it now waits for.
     pub consumers: Vec<String>,
+    /// What a consumer made of it already: a builtin module that works such a record by itself
+    /// marks it at once, used or skipped with the reason (`usecases::intake`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<FlowReceiptRow>,
 }
 
 fn field(field: &str, message: &str) -> AppError {
@@ -1212,19 +1256,13 @@ fn link_ok(link: &str) -> bool {
 
 /// The installed modules other than `producer` that consume `kind`.
 fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
-    let producer_builtin = r
-        .modules
-        .iter()
-        .any(|m| m.blueprint.id == producer && m.blueprint.builtin);
     r.modules
         .iter()
         .filter(|m| {
             m.installed
                 && m.blueprint.id != producer
                 && m.blueprint.consumes.iter().any(|k| k == kind)
-                // A builtin consumer takes the shared records of a workspace's own module only.
-                && !(m.blueprint.builtin && producer_builtin)
-                && !r.is_cut(producer, &m.blueprint.id)
+                && !unheard(r, m, producer, kind)
         })
         .map(|m| m.blueprint.id.clone())
         .collect()
@@ -1328,6 +1366,7 @@ async fn put_down(
             record: RecordOut::of(old, None),
             created: false,
             consumers,
+            receipts: vec![],
         });
     }
     repos.flow().insert_record(&row).await?;
@@ -1346,7 +1385,21 @@ async fn put_down(
         record: RecordOut::of(row, None),
         created: true,
         consumers,
+        receipts: vec![],
     })
+}
+
+/// `out` once the builtin modules it waits for took it in, with their marks.
+async fn taken(deps: &Deps, ctx: &Ctx, mut out: EmitOut) -> Result<EmitOut, AppError> {
+    super::intake::after(deps, ctx, &out.consumers).await;
+    out.receipts = deps
+        .uow
+        .tenant(ctx.workspace_id)
+        .await?
+        .flow()
+        .receipts(out.record.id)
+        .await?;
+    Ok(out)
 }
 
 /// Puts down a record a module produced, for the modules that consume its kind. Needs
@@ -1366,7 +1419,8 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
     }
     let producer = input.module_id.clone();
     let consumers = consumers_of(&r, &producer, &input.kind);
-    put_down(repos, ctx, &r, producer, input, data, consumers).await
+    let out = put_down(repos, ctx, &r, producer, input, data, consumers).await?;
+    taken(deps, ctx, out).await
 }
 
 /// Puts a record straight into the inbox of installed module `input.module_id`, with no producing
@@ -1385,7 +1439,8 @@ pub async fn give(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
         ));
     }
     let to = input.module_id.clone();
-    put_down(repos, ctx, &r, given_to(&to), input, data, vec![to]).await
+    let out = put_down(repos, ctx, &r, given_to(&to), input, data, vec![to]).await?;
+    taken(deps, ctx, out).await
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1503,19 +1558,61 @@ pub(crate) async fn waiting_for(
     if m.blueprint.consumes.is_empty() {
         return Ok(Vec::new());
     }
-    let from = producers_for(&r, m);
     Ok(repos
         .flow()
         .inbox(
-            module_id,
-            &m.blueprint.consumes,
-            FromProducers::Only(&from),
+            Listening {
+                consumer: module_id,
+                given: &given_to(module_id),
+                feeds: &feeds(&r, m),
+            },
             limit,
         )
         .await?
         .into_iter()
         .map(|r| RecordOut::of(r, None))
         .collect())
+}
+
+/// The records of `kind` that wait for builtin `module_id`'s own work, the oldest first, at most
+/// `limit`: whoever wrote them, along every line the map draws or may draw to it, the builtin
+/// modules' own paths included. What a use case takes its input by, without naming a producer.
+pub(crate) async fn reaching(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+    kind: &str,
+    limit: u32,
+) -> Result<Vec<FlowRecordRow>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let not_from = r
+        .modules
+        .iter()
+        .filter(|p| p.blueprint.id != module_id)
+        .map(|p| (p.blueprint.builtin, p.blueprint.id.as_str()))
+        .filter(|(builtin, from)| {
+            r.is_cut(from, module_id)
+                || (*builtin
+                    && NOT_NATIVE.contains(&(*from, module_id, kind))
+                    && !r.is_added(from, module_id, kind))
+        })
+        .map(|(_, from)| from.to_owned())
+        .collect();
+    let since = r.port(module_id, kind, Side::Input).and_then(|p| p.since);
+    repos
+        .flow()
+        .inbox(
+            Listening {
+                consumer: module_id,
+                given: &given_to(module_id),
+                feeds: &[Feed {
+                    kind: kind.to_owned(),
+                    not_from,
+                    since,
+                }],
+            },
+            limit,
+        )
+        .await
 }
 
 /// The records of `kinds` that `producer` put down at or after `since`, the newest first, at
@@ -1560,6 +1657,10 @@ pub(crate) async fn arrived(
     let mut out = Vec::new();
     for kind in kinds {
         let mut got = Vec::new();
+        let since = r
+            .port(module_id, kind, Side::Input)
+            .and_then(|p| p.since)
+            .map_or(since, |from| from.max(since));
         let connected = r.modules.iter().filter(|a| connects(&r, a, to, kind));
         for from in connected
             .map(|a| a.blueprint.id.clone())
@@ -1619,20 +1720,34 @@ pub(crate) async fn put_builtin(
             );
         }
     }
-    put_record(
-        repos,
-        ctx,
-        producer,
-        kind,
-        request_key,
-        title,
-        summary,
-        link,
-        data,
-        Vec::new(),
-    )
-    .await
-    .map(|_| ())
+    // The topics of this type a person had the module write to as well (`usecases::topics`).
+    let registry = modules::resolve(repos.workspace().module_registry().await?).unwrap_or_default();
+    let also = registry
+        .ports
+        .iter()
+        .filter(|p| {
+            p.side == Side::Output
+                && p.module == producer
+                && p.topic != kind
+                && super::topics::type_of(&registry, &p.topic) == kind
+        })
+        .map(|p| (p.topic.as_str(), format!("{}:{request_key}", p.topic)));
+    for (topic, key) in std::iter::once((kind, request_key.to_owned())).chain(also) {
+        put_record(
+            repos,
+            ctx,
+            producer,
+            topic,
+            &key,
+            title,
+            summary,
+            link.clone(),
+            data.clone(),
+            Vec::new(),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Puts a record of `producer` down once per `request_key` (an existing one is answered as it
@@ -1754,35 +1869,6 @@ fn wire_refused(reason: &str, message: &str) -> AppError {
 /// or new, by adding the kind to the declaration of the workspace's own module at one end. Two
 /// builtin modules are linked only by the kinds their code takes. Needs `capabilities.manage`;
 /// answers the map as it is after.
-/// A module takes a kind it does not name only when that kind carries every field one of its
-/// own inputs requires (`usecases::formats::fits`); one whose inputs require nothing takes any.
-fn fit_or_refuse(r: &Registry, kind: &str, to: &WorkspaceModule) -> Result<(), AppError> {
-    let given = super::formats::of(r, kind).unwrap_or_default();
-    let wanted: Vec<(String, Vec<super::formats::Field>)> = to
-        .blueprint
-        .consumes
-        .iter()
-        .filter_map(|c| super::formats::of(r, c).map(|f| (c.clone(), f)))
-        .filter(|(_, f)| f.iter().any(|x| x.required))
-        .collect();
-    if wanted.is_empty() {
-        return Ok(());
-    }
-    let mut missing = serde_json::Map::new();
-    for (c, fields) in &wanted {
-        match super::formats::fits(&given, fields) {
-            Ok(()) => return Ok(()),
-            Err(m) => {
-                missing.insert(c.clone(), json!(m));
-            }
-        }
-    }
-    Err(AppError::validation(
-        "the format does not fit: the module's inputs need fields this kind does not carry",
-        json!({"field":"kind","reason":"format_mismatch","kind":kind,"missing":missing}),
-    ))
-}
-
 pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     if input.from == input.to {
@@ -1809,6 +1895,19 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
         .produces
         .iter()
         .any(|k| r.modules[b].blueprint.consumes.contains(k));
+    // Two builtin modules may share a kind and yet pass nothing of it ([`NOT_NATIVE`]).
+    let common = r.modules[a]
+        .blueprint
+        .produces
+        .iter()
+        .find(|k| r.modules[b].blueprint.consumes.contains(k))
+        .cloned();
+    let flowing = shared
+        && r.modules[a]
+            .blueprint
+            .produces
+            .iter()
+            .any(|k| connects(&r, &r.modules[a], &r.modules[b], k));
     let was_cut = r.is_cut(&input.from, &input.to);
     let action = if !input.connected {
         if !shared {
@@ -1885,10 +1984,10 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
         r.cuts
             .retain(|c| !(c.from == input.from && c.to == input.to));
         "flow.link_restored"
-    } else if shared {
+    } else if flowing {
         return graph(deps, ctx).await;
     } else {
-        let k = match input.kind.clone() {
+        let k = match input.kind.clone().or(common) {
             Some(k) => k,
             None => {
                 // A producer that makes one kind only: that one.
@@ -1912,7 +2011,6 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
             r.modules[b].blueprint.builtin,
         );
         if r.modules[a].blueprint.produces.contains(&k) {
-            fit_or_refuse(&r, &k, &r.modules[b])?;
             if pb {
                 // A builtin consumer takes it into its inbox, for its agents.
                 if !r.modules[b].blueprint.consumes.contains(&k) {

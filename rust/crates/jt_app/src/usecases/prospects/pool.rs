@@ -178,13 +178,22 @@ async fn purpose(
 /// again, for 24 hours (a create racing with the same key replays once the first commits). The
 /// prospect's purpose is its research task's ICP entry, else the `icp_key` given, which must be
 /// an entry of the approved ICP.
-pub async fn create(
+pub async fn create(deps: &Deps, ctx: &Ctx, input: CreateInput) -> Result<ProspectOut, AppError> {
+    ctx.require(Permission::ProspectsWork)?;
+    let recorder = recorder(ctx)?;
+    create_by(deps, ctx, input, recorder, None).await
+}
+
+/// [`create`] by `recorder`, whoever may call it decided by the caller: a person or an agent, or
+/// Jeeta itself for a lead that came in on a topic (`usecases::intake`). `known` is the inbox
+/// person the business is already known to be: that person alone does not answer `in_inbox`.
+pub(crate) async fn create_by(
     deps: &Deps,
     ctx: &Ctx,
     mut input: CreateInput,
+    recorder: jt_prospects::Recorder,
+    known: Option<jt_inbox::PersonId>,
 ) -> Result<ProspectOut, AppError> {
-    ctx.require(Permission::ProspectsWork)?;
-    let recorder = recorder(ctx)?;
     jt_prospects::validate_create(&input, ctx.now, &recorder).map_err(invalid_from)?;
     let mut r = bundle(deps, ctx).await?;
     let key = input
@@ -248,6 +257,7 @@ pub async fn create(
         &p.origin.distinct_from,
         None,
         ctx.now,
+        known,
     )
     .await?;
     if let Inserted::DuplicateKey { prospect_id, .. } = r.prospects().insert(&p, &keys).await? {
@@ -398,6 +408,7 @@ pub async fn check(deps: &Deps, ctx: &Ctx, input: CheckInput) -> Result<CheckOut
         &input.distinct_from,
         None,
         ctx.now,
+        None,
     )
     .await
     {
@@ -468,6 +479,7 @@ pub async fn update(
             &p.origin.distinct_from,
             Some(p.id),
             ctx.now,
+            None,
         )
         .await?
     };

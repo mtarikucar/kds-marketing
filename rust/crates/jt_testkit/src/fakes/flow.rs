@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
-    FlowReceiptRow, FlowRecordRow, FlowRepo, FromProducers, MAX_FLOW_PAGE, WaitingCount,
+    FlowReceiptRow, FlowRecordRow, FlowRepo, GIVEN, Listening, MAX_FLOW_PAGE, WaitingCount,
     receipt_row_valid, record_row_valid,
 };
 use jt_tenancy::WorkspaceId;
@@ -51,24 +51,19 @@ impl MemTenant {
             .map(|(_, r)| r)
     }
 
-    fn flow_waiting(
-        &self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
-    ) -> Vec<FlowRecordRow> {
+    fn flow_waiting(&self, to: Listening<'_>) -> Vec<FlowRecordRow> {
         let mut rows: Vec<FlowRecordRow> = self
             .flow_records()
             .filter(|r| {
-                kinds.contains(&r.kind)
-                    && r.producer != consumer
-                    && match from {
-                        FromProducers::Any => true,
-                        FromProducers::Only(p) => p.contains(&r.producer),
-                    }
+                to.feeds.iter().any(|f| {
+                    f.kind == r.kind
+                        && !f.not_from.contains(&r.producer)
+                        && f.since.is_none_or(|s| r.created_at >= s)
+                }) && r.producer != to.consumer
+                    && (r.producer == to.given || !r.producer.starts_with(GIVEN))
                     && !self
                         .flow_receipts()
-                        .any(|c| c.record_id == r.id && c.consumer == consumer)
+                        .any(|c| c.record_id == r.id && c.consumer == to.consumer)
             })
             .cloned()
             .collect();
@@ -115,24 +110,17 @@ impl FlowRepo for MemTenant {
 
     async fn inbox(
         &mut self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
+        to: Listening<'_>,
         limit: u32,
     ) -> Result<Vec<FlowRecordRow>, AppError> {
-        let mut rows = self.flow_waiting(consumer, kinds, from);
+        let mut rows = self.flow_waiting(to);
         rows.truncate(page(limit));
         Ok(rows)
     }
 
-    async fn waiting_counts(
-        &mut self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
-    ) -> Result<Vec<WaitingCount>, AppError> {
+    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError> {
         let mut out: Vec<WaitingCount> = Vec::new();
-        for r in self.flow_waiting(consumer, kinds, from) {
+        for r in self.flow_waiting(to) {
             match out
                 .iter_mut()
                 .find(|c| c.producer == r.producer && c.kind == r.kind)

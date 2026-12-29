@@ -35,6 +35,7 @@ import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
 import { ModuleRunner } from './ModuleRecords';
+import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -778,7 +779,7 @@ export function FlowPage() {
     </div>
     <ErrorCallout error={install.error ?? remove.error} />
     <section>
-      <h3 className="mb-2 text-sm font-medium">{copy('consumes')}</h3>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{copy('consumes')}<AddPort moduleId={node.id} side="input" className="h-6 w-6" /></h3>
       {node.consumes.length === 0 ? <p className="text-sm text-muted-foreground">{copy('source')}</p> : <ul className="space-y-2">{node.consumes.map(k => {
         const input = node.inputs.find(i => i.kind === k);
         const from = input?.from ?? [];
@@ -789,7 +790,7 @@ export function FlowPage() {
       })}</ul>}
     </section>
     <section>
-      <h3 className="mb-2 text-sm font-medium">{copy('produces')}</h3>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{copy('produces')}<AddPort moduleId={node.id} side="output" className="h-6 w-6" /></h3>
       {node.produces.length === 0 ? <p className="text-sm text-muted-foreground">{copy('sink')}</p> : <ul className="space-y-2">{node.produces.map(k => {
         const out = g.edges.filter(e => e.from === node.id && e.kind === k);
         const to = out.map(e => nameOf(e.to));

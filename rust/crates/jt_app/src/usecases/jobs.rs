@@ -1062,16 +1062,30 @@ pub async fn run_tiktok_dm_poll(deps: &Deps, now: OffsetDateTime) -> JobReport {
     finish(job, report)
 }
 
-/// The module graph's runners (`flow_run`): in every `active` workspace holding a verified
+/// The records that wait for the builtin modules' own work, in every `active` workspace
+/// (`usecases::intake`), then the module graph's runners (`flow_run`): in every one holding a verified
 /// `tool_mcp` capability, each enabled runner calls its tool with the records waiting for its
 /// module (`usecases::flow_run::run_workspace`), with no transaction open during a call.
 ///
 /// `touched` counts the records sent, `changed` those the tool answered, `skipped` those marked
 /// skipped, `failed` the runners stopped for the run (the tool unreachable) and the workspaces
 /// that failed.
-pub async fn run_flow_run(deps: &Deps, _now: OffsetDateTime) -> JobReport {
+pub async fn run_flow_run(deps: &Deps, now: OffsetDateTime) -> JobReport {
     let job = Job::FlowRun;
     let mut report = JobReport::default();
+    for ws in workspaces(deps, job, ACTIVE, &mut report).await {
+        match super::intake::run_workspace(deps, ws, now).await {
+            Ok(r) => {
+                report.touched += r.used + r.skipped;
+                report.changed += r.used;
+                report.skipped += r.skipped;
+            }
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
+        }
+    }
     if deps.connectors.shop().is_none() {
         return finish(job, report);
     }
