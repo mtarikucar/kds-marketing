@@ -5,13 +5,13 @@
 //! - It takes what waits in the module's inbox (`flow::feeds`: whoever writes to its topics, cut
 //!   lines and inputs added "from now on" respected). What builtin modules hand each other by
 //!   their own paths does not wait there, so nothing is worked twice.
-//! - It runs right after a record is put down ([`after`]) and, for records written inside
+//! - It runs right after a record is put down (`after`) and, for records written inside
 //!   another module's own transaction or left by a failure, on the flow job ([`run_workspace`]).
 //! - A record is settled by one mark: used, or skipped with the reason. The module's own request
 //!   keys carry the record's id, so a run cut short before the mark makes nothing twice.
 //! - What the module cannot settle by itself (a type it has no handler for, a lead or sale
 //!   without a contact, stages not set) waits for whoever sits in its place, as before.
-//! - A sale the inbox wrote because an order was opened opens no other ([`ORDER_KEY`]).
+//! - A sale the inbox wrote because an order was opened opens no other (`ORDER_KEY`).
 //! - The module's own rules hold: duplicates, do-not-contact, erased people, daily caps, price
 //!   range. Nothing here writes to or calls a customer.
 //!
