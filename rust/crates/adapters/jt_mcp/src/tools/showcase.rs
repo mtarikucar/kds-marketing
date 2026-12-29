@@ -39,10 +39,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.get",
             description: "Read one offer of another business before taking it: its description, \
                           the steps of its work (headings only while can_take is false), the \
-                          record kinds it takes and gives, its requirements, missing (the \
-                          requirements this workspace has not connected) and id_taken_by (the \
-                          module here that already uses its id: give another module_id to \
-                          jeeta_showcase_take). [risk: READ]",
+                          record kinds it takes and gives, its requirements and missing (the \
+                          requirements this workspace has not connected). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<OfferIdArgs>,
             run: get,
@@ -76,8 +74,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Put another business's module into this workspace, or move the one \
                           taken before to the listed version. Works for a free offer and for one \
                           whose quote is open (can_take). The seller sees no record of this \
-                          workspace. module_id gives it another id here when its own is in use \
-                          (module_id_taken). What was set on the module here (brief, goal, \
+                          workspace. module_id names it here; left out, it keeps its own id, or a \
+                          free one like it when that is in use. What was set on the module here (brief, goal, \
                           owner, seat) stays through an update. Answers {module_id, version}; \
                           jeeta_modules_remove takes it out again. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -98,7 +96,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.quote_answer",
             description: "Answer a request for a price asked of this workspace (state asked, or \
                           answered to change it before the buyer said yes): price_minor in \
-                          kuruş (0 gives it free of charge), or leave it out to turn the request \
+                          kurus (0 gives it free of charge), or leave it out to turn the request \
                           down. answer: a word beside it, at most 1000 characters. A person \
                           decides it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -196,7 +194,7 @@ struct OfferArgs {
 #[serde(deny_unknown_fields)]
 struct TakeArgs {
     offer_id: Uuid,
-    /// Its id in this workspace, only when its own is in use here.
+    /// Its id in this workspace; may be left out.
     #[serde(default)]
     module_id: Option<String>,
 }

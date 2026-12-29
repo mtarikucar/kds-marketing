@@ -44,6 +44,9 @@
 //!   scored, for an agent that may write ideas;
 //! - `IdeasOffer` (2): a campaign an agent planned that promises a discount or costs money, for a
 //!   person who manages content;
+//! - `ShowcaseQuotes` (2): prices other businesses asked for a module this one offers, or agreed to
+//!   and wait to be opened, for who may answer them (`capabilities.manage`), and `ShowcaseReviews`
+//!   (2): module versions waiting for the showcase's reviewer, for that person (`usecases::showcase`);
 //! - `ReviewDue` (2 or 3): a review whose day came (`results::reviews`), at most two at a time, for an
 //!   agent holding `flow.work` and what the review reads;
 //! - `StudioPostRequest` (2): each open package request (olay-driven publishing), for a
@@ -270,6 +273,15 @@ pub enum WorkKind {
     /// or not.
     IdeasOffer {
         record_id: uuid::Uuid,
+    },
+    /// Other businesses asked the price of a module this one offers, or said yes to it and wait
+    /// for the module to be opened (`usecases::showcase`).
+    ShowcaseQuotes {
+        count: u32,
+    },
+    /// Module versions waiting for the showcase's reviewer.
+    ShowcaseReviews {
+        count: u32,
     },
     /// A review is due (`results::reviews`): a report on its day, or one of the checks an agency
     /// repeats. At most `MAX_REVIEWS_DUE` at a time. A report is urgent (2), and so is one check
@@ -582,6 +594,8 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::InboundEvents { .. }
         | WorkKind::PhoneOffline { .. }
         | WorkKind::SalesThanks { .. }
+        | WorkKind::ShowcaseQuotes { .. }
+        | WorkKind::ShowcaseReviews { .. }
         | WorkKind::FlowInbox { .. } => None,
     }
 }
@@ -658,6 +672,8 @@ impl WorkKind {
             WorkKind::IdeasBoard(_) => "ideas.board_put",
             WorkKind::IdeasHookScore { .. } => "ideas.hook_score",
             WorkKind::IdeasOffer { .. } => "ideas.board_decide",
+            WorkKind::ShowcaseQuotes { .. } => "showcase.quote_answer",
+            WorkKind::ShowcaseReviews { .. } => "showcase.review",
             WorkKind::ReviewDue(_) => "results.review_write",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
             WorkKind::SocialFinalCheck(_) => "social.post_check",
@@ -1666,6 +1682,7 @@ async fn pending_as_seen(
     items.extend(projects);
     items.extend(waiting);
     items.extend(campaigns);
+    items.extend(showcase_items(deps, ctx).await?);
     // Declaring, verifying and connecting a capability need `capabilities.manage`: as with
     // every item, one is listed only to a caller who can clear it, or an agent's check-in would
     // never come back empty.
@@ -2663,6 +2680,33 @@ async fn module_work_offered(
     };
     super::seats::release_absent(r, [&mut *m], ctx.now).await?;
     Ok(super::seats::works(m, agent, key))
+}
+/// What the showcase waits for from whoever asks.
+async fn showcase_items(deps: &Deps, ctx: &Ctx) -> Result<Vec<WorkItem>, AppError> {
+    let (quotes, reviews) = super::showcase::waiting(deps, ctx).await?;
+    let mut items = Vec::new();
+    if quotes > 0 && ctx.permissions.contains(&Permission::CapabilitiesManage) {
+        items.push(WorkItem {
+            kind: WorkKind::ShowcaseQuotes { count: quotes },
+            priority: 2,
+            hint:
+                "Other businesses asked the price of a module offered here, or agreed to it. Read \
+                   the quotes with selling: true (jeeta_showcase_list): a person names the price \
+                   of one in state asked (jeeta_showcase_quote_answer), and opens one in state \
+                   accepted once its money is there (jeeta_showcase_quote_open)."
+                    .into(),
+        });
+    }
+    if reviews > 0 {
+        items.push(WorkItem {
+            kind: WorkKind::ShowcaseReviews { count: reviews },
+            priority: 2,
+            hint: "Module versions wait for the showcase's reviewer (jeeta_showcase_reviews): the \
+                   person lists each or refuses it with a reason (jeeta_showcase_review)."
+                .into(),
+        });
+    }
+    Ok(items)
 }
 /// The modules whose work `kind` is when it is offered (any one of them installed and offered is
 /// enough); empty when none decides. The files' work falls to whoever holds files when the

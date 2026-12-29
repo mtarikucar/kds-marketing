@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 264] = [
+const POST_M4_ADDED: [(&str, &str); 275] = [
     ("api_keys.set_scopes", "jeeta_api_keys_set_scopes"),
     ("workspace.setup", "jeeta_workspace_setup"),
     ("workspace.request_open", "jeeta_workspace_request_open"),

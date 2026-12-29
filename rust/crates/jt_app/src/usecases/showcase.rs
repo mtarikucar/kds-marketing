@@ -62,7 +62,7 @@ pub struct OfferInput {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TakeInput {
-    /// The id the module gets here, when its own is already used by another module.
+    /// The id the module gets here; left out, its own, or a free one like it when that is used.
     #[serde(default)]
     pub module_id: Option<String>,
 }
@@ -185,8 +185,6 @@ pub struct DetailOut {
     pub requirements: Vec<String>,
     /// Which of the requirements this workspace has not connected.
     pub missing: Vec<String>,
-    /// The module here that already uses its id: give another one when taking it.
-    pub id_taken_by: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -446,7 +444,6 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
     let quotes = repos.showcase().quotes().await?;
     let card = card(ctx, &offer, &version, &takings, &quotes);
     let caps = modules::capability_states(repos.as_mut()).await?;
-    let registry = modules::load(repos.as_mut()).await?;
     let b = version.package.blueprint;
     Ok(DetailOut {
         description: b.description.clone(),
@@ -457,11 +454,6 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
             b.workflow.iter().map(|s| step_heading(s)).collect()
         },
         missing: modules::availability(&b, &caps).missing,
-        id_taken_by: registry
-            .modules
-            .iter()
-            .find(|m| m.blueprint.id == b.id && card.taken.is_none())
-            .map(|m| m.blueprint.name.clone()),
         consumes: b.consumes,
         produces: b.produces,
         requirements: b.requirements,
@@ -633,6 +625,18 @@ pub async fn withdraw(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<OwnOut, AppErr
 // Taking
 // ---------------------------------------------------------------------------------------------
 
+/// `id`, or the first of `id-2`, `id-3`… nobody `used`, within a module id's 64 characters.
+fn free_id(id: &str, used: impl Fn(&str) -> bool) -> String {
+    if !used(id) {
+        return id.to_owned();
+    }
+    let base = &id[..id.len().min(60)];
+    (2..=200)
+        .map(|n| format!("{base}-{n}"))
+        .find(|next| !used(next))
+        .unwrap_or_else(|| id.to_owned())
+}
+
 /// Puts the listed version into this workspace, or moves the one taken before to it. What the
 /// workspace set on its module (its brief, goal, owner, seat) stays.
 pub async fn take(deps: &Deps, ctx: &Ctx, id: Uuid, input: TakeInput) -> Result<TakeOut, AppError> {
@@ -661,13 +665,19 @@ pub async fn take(deps: &Deps, ctx: &Ctx, id: Uuid, input: TakeInput) -> Result<
         ));
     }
     let mut blueprint = version.package.blueprint;
-    blueprint.id = match &taking {
-        Some(t) => t.module_id.clone(),
-        None => input
-            .module_id
-            .map(|m| m.trim().to_owned())
-            .filter(|m| !m.is_empty())
-            .unwrap_or(blueprint.id),
+    let named = input
+        .module_id
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty());
+    blueprint.id = match (&taking, named) {
+        (Some(t), _) => t.module_id.clone(),
+        (None, Some(id)) => id,
+        (None, None) => {
+            let registry = modules::load(repos.as_mut()).await?;
+            free_id(&blueprint.id, |id| {
+                registry.modules.iter().any(|m| m.blueprint.id == id)
+            })
+        }
     };
     let module_id = blueprint.id.clone();
     modules::place(repos.as_mut(), ctx, blueprint, taking.is_some()).await?;

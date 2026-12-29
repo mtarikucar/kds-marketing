@@ -7,11 +7,15 @@ use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
 use jt_app::error::{AppError, ErrorCode};
+use jt_app::ports::UnitOfWork;
 use jt_app::ports::showcase::{Pricing, QuoteState, VersionState};
 use jt_app::usecases::modules::{self, Blueprint, InstallInput};
 use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, OfferInput, OwnOut, ReviewInput, TakeInput,
 };
+use jt_app::usecases::work::{self, WorkKind};
+use jt_ledger::Actor;
+use jt_tenancy::WorkspaceStatus;
 use jt_testkit::fakes::FakeAppConfig;
 use support::{World, world};
 
@@ -56,7 +60,17 @@ async fn market() -> (World, Ctx) {
         &["Kargoyu bul: takip numarasıyla"],
     )
     .await;
-    let (_, buyer) = w.other_workspace().await;
+    let (beta, buyer) = w.other_workspace().await;
+    for ws in [w.ws, beta] {
+        let by = Actor::System {
+            component: "test".into(),
+        };
+        let mut p = w.uow.platform().await.unwrap();
+        p.workspace_set_status(ws, WorkspaceStatus::Active, "test", &by)
+            .await
+            .unwrap();
+        p.commit().await.unwrap();
+    }
     (w, buyer)
 }
 
@@ -355,28 +369,26 @@ async fn a_quote_of_nothing_opens_at_the_buyers_yes_and_a_no_lets_the_buyer_ask_
 }
 
 #[tokio::test]
-async fn an_id_in_use_here_needs_another_one() {
+async fn an_id_in_use_here_gets_a_free_one_like_it() {
     let (w, buyer) = market().await;
     let o = listed(&w, Pricing::Free).await;
     install(&w, &buyer, "cargo", &["Kendi işim"]).await;
-    let detail = showcase::get(&w.deps, &buyer, o.offer_id).await.unwrap();
-    assert_eq!(detail.id_taken_by.as_deref(), Some("Kargo takibi"));
+    let named = TakeInput {
+        module_id: Some("cargo".into()),
+    };
     refused(
-        showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default()).await,
+        showcase::take(&w.deps, &buyer, o.offer_id, named).await,
         ErrorCode::Conflict,
         "module_id_taken",
     );
-    let other = TakeInput {
-        module_id: Some("cargo-acme".into()),
-    };
-    let got = showcase::take(&w.deps, &buyer, o.offer_id, other)
+    let got = showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
         .await
         .unwrap();
-    assert_eq!(got.module_id, "cargo-acme");
+    assert_eq!(got.module_id, "cargo-2");
     assert_eq!(steps(&w, &buyer, "cargo").await, ["Kendi işim"]);
     // The buyer cannot sell on what it took.
     let mut resale = offering(Pricing::Free);
-    resale.module_id = "cargo-acme".into();
+    resale.module_id = "cargo-2".into();
     refused(
         showcase::offer(&w.deps, &buyer, resale).await,
         ErrorCode::Conflict,
@@ -418,4 +430,45 @@ async fn only_a_person_offers_and_only_the_reviewer_reviews() {
         ErrorCode::Forbidden,
         "not_a_reviewer",
     );
+}
+
+/// The kinds of the caller's pending work that are the showcase's, with their counts.
+async fn waits(w: &World, ctx: &Ctx) -> Vec<WorkKind> {
+    let mut kinds = work::pending(&w.deps, ctx)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|i| i.kind)
+        .collect::<Vec<_>>();
+    kinds.retain(|k| {
+        matches!(
+            k,
+            WorkKind::ShowcaseQuotes { .. } | WorkKind::ShowcaseReviews { .. }
+        )
+    });
+    kinds
+}
+
+#[tokio::test]
+async fn what_waits_for_the_reviewer_and_the_seller_is_in_their_pending_work() {
+    let (w, buyer) = market().await;
+    let o = offer(&w, Pricing::Quote).await;
+    assert_eq!(
+        waits(&w, &w.owner_ctx).await,
+        [WorkKind::ShowcaseReviews { count: 1 }]
+    );
+    assert!(waits(&w, &buyer).await.is_empty());
+    review(&w, &o, true).await;
+    let ask = AskInput {
+        message: "Merhaba".into(),
+    };
+    showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask)
+        .await
+        .unwrap();
+    assert_eq!(
+        waits(&w, &w.owner_ctx).await,
+        [WorkKind::ShowcaseQuotes { count: 1 }]
+    );
+    assert!(waits(&w, &buyer).await.is_empty());
 }

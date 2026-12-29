@@ -40,6 +40,7 @@ const CONTENT: Record<string, unknown> = {
   'GET /api/budget/items': [],
   'GET /api/team': [],
   'GET /api/roles': [],
+  'GET /api/showcase': { offers: [], own: [], quotes: [], reviewer: false },
   'GET /api/workspace/setup': setup,
   'GET /api/capabilities': [],
   'GET /api/agents': [],

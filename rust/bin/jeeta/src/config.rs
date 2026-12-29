@@ -169,6 +169,10 @@ pub const PUBLIC_BASE_URL: &str = "JEETA_PUBLIC_BASE_URL";
 /// outreach is always on and the variable is no longer read; a value left in an env file is
 /// ignored (the start log says so).
 pub const OUTREACH_ENABLED: &str = "JEETA_OUTREACH_ENABLED";
+/// The accounts that answer for what goes on the showcase (`usecases::showcase`): the email
+/// addresses they sign in with, separated by commas. Optional: unset, nobody reviews and no
+/// offered module is listed.
+pub const SHOWCASE_REVIEWERS: &str = "JEETA_SHOWCASE_REVIEWERS";
 /// The platform switch for TikTok videos sent as `PULL_FROM_URL`: `1` or `true` turns it on;
 /// unset, blank, `0` or `false` keeps it off (the default, videos uploaded as `FILE_UPLOAD`); any
 /// other value is a configuration error and the server does not start. Turned on only once the file store's public host (`JEETA_PUBLIC_BASE_URL`'s)
@@ -257,6 +261,7 @@ const VARS: &[&str] = &[
     MICROSOFT_CLIENT_SECRET,
     PUBLIC_BASE_URL,
     TIKTOK_VIDEO_PULL,
+    SHOWCASE_REVIEWERS,
     ANTHROPIC_API_KEY,
     AUTOREPLY_MODEL,
     ACCOUNT_MAIL_HOST,
@@ -361,6 +366,8 @@ pub struct EnvPlatformApps {
     public_base_url: Option<Url>,
     /// [`TIKTOK_VIDEO_PULL`].
     tiktok_video_pull: bool,
+    /// [`SHOWCASE_REVIEWERS`].
+    showcase_reviewers: Vec<String>,
     /// [`ACCOUNT_MAIL_HOST`] and the variables beside it.
     account_mailbox: Option<AccountMailbox>,
 }
@@ -403,6 +410,7 @@ impl fmt::Debug for EnvPlatformApps {
                 &self.public_base_url.as_ref().map(Url::as_str),
             )
             .field("tiktok_video_pull", &self.tiktok_video_pull)
+            .field("showcase_reviewers", &self.showcase_reviewers.len())
             .field("account_mailbox", &self.account_mailbox)
             .finish()
     }
@@ -452,6 +460,10 @@ impl PlatformAppConfig for EnvPlatformApps {
     /// Always on: the switch is retired ([`OUTREACH_ENABLED`]).
     fn outreach_enabled(&self) -> bool {
         true
+    }
+
+    fn showcase_reviewers(&self) -> Vec<String> {
+        self.showcase_reviewers.clone()
     }
 
     fn tiktok_video_pull(&self) -> bool {
@@ -984,6 +996,12 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         microsoft,
         public_base_url,
         tiktok_video_pull: parse_flag(TIKTOK_VIDEO_PULL, get(TIKTOK_VIDEO_PULL))?,
+        showcase_reviewers: get(SHOWCASE_REVIEWERS)
+            .unwrap_or_default()
+            .split(',')
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect(),
         account_mailbox,
     })
 }
@@ -1508,6 +1526,18 @@ mod tests {
             let config = Config::from_map(&vars).unwrap();
             assert!(config.apps.outreach_enabled(), "{raw:?}");
         }
+    }
+
+    #[test]
+    fn the_showcase_reviewers_are_a_list_and_nobody_unless_named() {
+        let none = Config::from_map(&with(&[])).unwrap();
+        assert!(none.apps.showcase_reviewers().is_empty());
+        let raw = " A@Example.com, ,b@example.com";
+        let config = Config::from_map(&with(&[(SHOWCASE_REVIEWERS, raw)])).unwrap();
+        assert_eq!(
+            config.apps.showcase_reviewers(),
+            ["a@example.com", "b@example.com"]
+        );
     }
 
     #[test]
