@@ -214,6 +214,8 @@ pub trait FlowRepo: Send + Sync {
         consumer: &str,
         limit: u32,
     ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError>;
+    /// The notes of the marks `to`'s consumer put as used on what its feeds bring, however many.
+    async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError>;
     /// Every mark on record `record_id`, the earliest first.
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError>;
     /// Stores a consumer's mark. `CONFLICT` when that consumer marked the record already.

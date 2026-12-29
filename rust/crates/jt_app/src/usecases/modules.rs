@@ -499,8 +499,9 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         // The studio: an idea, an olay and its materials into a content package.
         CONTENT => (&[IDEA, OLAY, MATERIAL], &[CONTENT_PACKAGE]),
         // The calendar: a package's versions get their times and go out; their measurements and
-        // the comments they draw come back.
-        SOCIAL => (&[CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
+        // the comments they draw come back. A module that makes posts itself hands them over as
+        // drafts.
+        SOCIAL => (&[CONTENT_PACKAGE, POST_DRAFT], &[POST, RESULT, ENGAGEMENT]),
         // Advertising: the posts, what they drew and what they did (the campaign claim carries
         // the recent ones, the most engaging first) into campaigns whose results and form leads
         // come back. A campaign spends only once a person approves it. The inbox's won sales
@@ -769,11 +770,6 @@ pub(crate) async fn installed_ids(
         .filter(|m| m.installed)
         .map(|m| m.blueprint.id)
         .collect())
-}
-/// Whether a person took the line `from` → `to` off the map: a builtin module's own path that
-/// [`super::flow::CUT_STOPS`] names stops there.
-pub fn cut_in(data: Option<&serde_json::Value>, from: &str, to: &str) -> Result<bool, AppError> {
-    Ok(resolve(data.cloned())?.is_cut(from, to))
 }
 /// The Studio lanes stopped because their module is removed (S25): the organic lane with social
 /// media, the paid lane with advertising. What `StudioControl::removed` is read from.

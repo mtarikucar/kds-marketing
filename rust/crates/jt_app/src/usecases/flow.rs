@@ -63,6 +63,8 @@ pub mod kind {
     pub const OLAY: &str = "olay";
     pub const MATERIAL: &str = "material";
     pub const CONTENT_PACKAGE: &str = "content_package";
+    /// A finished post from whoever makes posts, for the calendar.
+    pub const POST_DRAFT: &str = "post_draft";
     pub const POST: &str = "post";
     pub const RESULT: &str = "result";
     pub const ENGAGEMENT: &str = "engagement";
@@ -117,6 +119,12 @@ pub static KINDS: &[RecordKind] = &[
         key: kind::CONTENT_PACKAGE,
         description: "A finished content with its platform versions, ready for a time. data: \
                       {project_id, versions}.",
+    },
+    RecordKind {
+        key: kind::POST_DRAFT,
+        description: "A finished post waiting for a time, from a module that makes posts itself: \
+                      its words and the library's files it shows. The calendar checks it as the \
+                      studio's own and offers it for a time. data: {format, text, material_ids}.",
     },
     RecordKind {
         key: kind::POST,
@@ -323,9 +331,6 @@ pub struct Edge {
     pub feedback: bool,
     /// What flows along it is spent only once a person approves it (an ad campaign).
     pub approval: bool,
-    /// A person can take it off the map (`flow.wire`) and nothing flows along it after: false
-    /// for a builtin module's own path that its code takes whatever the map says.
-    pub cuttable: bool,
 }
 
 /// Builtin pairs whose kinds match by name but between which the code passes nothing: an email
@@ -345,92 +350,71 @@ pub const READ_BY_CONNECTION: &[(&str, &str)] = &[
     (modules::ADS, kind::ENGAGEMENT),
 ];
 
-/// Builtin modules' own paths that stop when a person takes their line off the map: the code
-/// that hands the one's output to the other checks the line first. What stops is the handing
-/// over, never the module's own work: calling a person, opening an order or enrolling people by
-/// name is done whatever is linked or installed (owner 2026-12-22).
-pub const CUT_STOPS: &[(&str, &str)] = &[
-    // The planner opens production areas from the ideas.
-    (modules::IDEAS, modules::CONTENT),
-    // Past results learn from the measurements of posts and campaigns.
-    (modules::SOCIAL, modules::RESULTS),
-    (modules::ADS, modules::RESULTS),
-    // The planner weighs its ideas by what past results learned.
-    (modules::RESULTS, modules::IDEAS),
-    // A prospect promoted opens a conversation in the inbox.
-    ("prospects", "inbox"),
-    // Outreach enrolls the inbox's people and the pool's prospects.
-    ("inbox", "outreach"),
-    ("prospects", "outreach"),
-    // Calls ring the inbox's people.
-    ("inbox", "calls"),
-    // The calendar schedules the studio's delivered packages.
-    (modules::CONTENT, modules::SOCIAL),
-    // The planner asks the library for the captures an idea is short of.
-    (modules::IDEAS, modules::MATERIALS),
-    // The studio makes its contents of the library's files and olays.
-    (modules::MATERIALS, modules::CONTENT),
-    // A form lead opens a journey and a follow-up task in the inbox (the lead itself is kept).
-    (modules::ADS, "inbox"),
-    // A won sale opens an order in the sales module.
-    ("inbox", modules::SALES),
-    // Past results put a won sale beside the ad or post that brought its customer.
-    ("inbox", modules::RESULTS),
-    // Advertising reports a won sale back to the ad platform that brought its customer.
-    ("inbox", modules::ADS),
-    // The answerer drafts replies to the comments the calendar's posts drew (the comments
-    // themselves are kept).
-    (modules::SOCIAL, modules::REPLIES),
-    // Paths whose only way is the consumer's own reading of what its connections bring
-    // ([`arrived`], the module's context): the pool's and advertising's leads to calls and
-    // outreach, and the replies and calls outreach and calls draw to the answerer.
-    ("prospects", "calls"),
-    (modules::ADS, "calls"),
-    (modules::ADS, "outreach"),
-    ("outreach", modules::REPLIES),
-    ("calls", modules::REPLIES),
-];
-
-/// Whether a person took the line `from` → `to` off the map.
-pub(crate) async fn line_off(
-    repos: &mut dyn TenantRepos,
-    from: &str,
+/// How a module's own code asks about its input on `topic`, for the rows Jeeta's own modules keep
+/// of that type in their tables (ideas, files, packages, prospects): `None` when they come in,
+/// else the module whose line to `to` a person took off the map. The caller names itself and the
+/// type; which module writes it is the catalog's to know, or `writer`'s own when the row says
+/// who put it down. An output a person added brings records, not rows, so it keeps no line here on.
+/// A type no builtin module writes is never off.
+pub(crate) fn off(
+    registry: Option<&Value>,
     to: &str,
-) -> Result<bool, AppError> {
-    modules::cut_in(
-        repos.workspace().module_registry().await?.as_ref(),
-        from,
-        to,
-    )
+    topic: &str,
+    writer: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let r = modules::resolve(registry.cloned())?;
+    let mut writers = r
+        .modules
+        .iter()
+        .filter(|m| m.blueprint.builtin && m.blueprint.id != to)
+        .filter(|m| match writer {
+            Some(w) => m.blueprint.id == w,
+            None => {
+                m.blueprint.produces.iter().any(|k| k == topic)
+                    && r.port(&m.blueprint.id, topic, Side::Output).is_none()
+            }
+        })
+        .map(|m| m.blueprint.id.clone())
+        .peekable();
+    let first = writers.peek().cloned();
+    Ok(if writers.any(|w| !r.is_cut(&w, to)) {
+        None
+    } else {
+        first
+    })
 }
 
-/// `CONFLICT` (`line_off`) when a person took the line `from` → `to` off the map: a builtin
-/// path of [`CUT_STOPS`] does not run along it.
-pub(crate) async fn refuse_if_cut(
+/// Whether the rows of `topic` come in to `to` ([`off`]).
+pub(crate) fn hears(registry: Option<&Value>, to: &str, topic: &str) -> Result<bool, AppError> {
+    Ok(off(registry, to, topic, None)?.is_none())
+}
+
+/// Whether what `writer` puts down on `topic` comes in to `to` ([`off`]).
+pub(crate) async fn hears_from(
     repos: &mut dyn TenantRepos,
-    from: &str,
     to: &str,
+    topic: &str,
+    writer: &str,
+) -> Result<bool, AppError> {
+    let registry = repos.workspace().module_registry().await?;
+    Ok(off(registry.as_ref(), to, topic, Some(writer))?.is_none())
+}
+
+/// `CONFLICT` with `reason: line_off` when `topic` does not come in to `to` ([`off`]).
+pub(crate) async fn refuse_if_off(
+    repos: &mut dyn TenantRepos,
+    to: &str,
+    topic: &str,
+    writer: Option<&str>,
 ) -> Result<(), AppError> {
-    if modules::cut_in(
-        repos.workspace().module_registry().await?.as_ref(),
-        from,
-        to,
-    )? {
-        return Err(AppError {
+    let registry = repos.workspace().module_registry().await?;
+    match off(registry.as_ref(), to, topic, writer)? {
+        None => Ok(()),
+        Some(from) => Err(AppError {
             details: json!({"reason": "line_off", "from": from, "to": to}),
             ..AppError::conflict("this line is taken off the map")
-        });
+        }),
     }
-    Ok(())
-}
-
-fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule, kind: &str) -> bool {
-    let (a, b) = (from.blueprint.id.as_str(), to.blueprint.id.as_str());
-    !(from.blueprint.builtin && to.blueprint.builtin)
-        || READ_BY_CONNECTION.contains(&(b, kind))
-        || CUT_STOPS.contains(&(a, b))
-        // The knowledge base reaches a module along its line ([`knowledge_on`]).
-        || (a == modules::STRATEGY && kind == kind::KNOWLEDGE)
 }
 
 /// Whether the knowledge base's line to `module` is on the map: its cards and open notes reach
@@ -440,7 +424,7 @@ pub(crate) async fn knowledge_on(
     repos: &mut dyn TenantRepos,
     module: &str,
 ) -> Result<bool, AppError> {
-    Ok(!line_off(repos, modules::STRATEGY, module).await?)
+    hears_from(repos, module, kind::KNOWLEDGE, modules::STRATEGY).await
 }
 
 /// Whether `kind` goes from installed `a` to installed `b` on the map: `a` produces it, `b`
@@ -760,7 +744,6 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     }),
                     feedback: b.blueprint.id == modules::RESULTS,
                     approval: b.blueprint.id == modules::ADS,
-                    cuttable: linked || cuttable(a, b, k),
                 });
             }
         }
@@ -1583,6 +1566,27 @@ pub(crate) async fn waiting_for(
         .collect())
 }
 
+/// What installed `module_id` noted on the records it used, of those its lines bring now.
+pub(crate) async fn used_notes(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+) -> Result<Vec<String>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let Some(m) = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module_id && m.installed)
+    else {
+        return Ok(Vec::new());
+    };
+    let to = Listening {
+        consumer: module_id,
+        given: &given_to(module_id),
+        feeds: &feeds(&r, m),
+    };
+    repos.flow().used_notes(to).await
+}
+
 /// What waits for installed `module_id` on its topics of `types`, the oldest first, at most
 /// `limit`, each with its type: what the module's own code acts on (`usecases::own_code`).
 pub(crate) async fn waiting_of(
@@ -2052,20 +2056,6 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
             }
             "flow.link_cut"
         } else {
-            let (pa, pb) = (&r.modules[a], &r.modules[b]);
-            if !cuttable(pa, pb, "")
-                && !pa
-                    .blueprint
-                    .produces
-                    .iter()
-                    .filter(|k| pb.blueprint.consumes.contains(k))
-                    .any(|k| cuttable(pa, pb, k))
-            {
-                return Err(wire_refused(
-                    "builtin_path",
-                    "this link is the modules' own work; remove one of them to stop it",
-                ));
-            }
             if was_cut {
                 return graph(deps, ctx).await;
             }

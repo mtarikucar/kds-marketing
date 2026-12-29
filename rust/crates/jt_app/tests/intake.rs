@@ -12,7 +12,8 @@ use jt_app::usecases::topics::{self, PortInput};
 use jt_app::usecases::{
     Deps,
     auth::{self, RegisterInput},
-    intake, prospects, sales,
+    ideas, intake, prospects, sales,
+    studio::library,
 };
 use jt_testkit::fakes::{FIXED_NOW, FixedTokenGen, InMemoryUow, deps};
 use serde_json::{Value, json};
@@ -522,4 +523,109 @@ async fn one_sale_is_one_order_and_one_result() {
     .await
     .unwrap();
     assert_eq!(order.order.journey_id, j.id);
+}
+
+/// Ticket #681: an idea opens a production and a filming request whoever wrote it, and a
+/// workspace's module may take the ideas module's place.
+#[tokio::test]
+async fn an_idea_is_produced_and_filmed_whoever_had_it() {
+    let w = world(&["content", "materials"]).await;
+    w.own("fikirci", &["idea"]).await;
+    let data = json!({"angle": "Ustanın elleri", "format": "reel", "shoot": "Tezgâhı çek"});
+    let out = w.emit("fikirci", "idea", "1", data).await;
+    // First what has to be filmed for it; the production waits for that.
+    let marks: Vec<_> = out
+        .receipts
+        .iter()
+        .map(|r| (r.consumer.as_str(), r.outcome))
+        .collect();
+    assert_eq!(marks, [("materials", ReceiptOutcome::Used)]);
+    let mut r = w.uow.tenant(w.owner.workspace_id).await.unwrap();
+    let shoots = r.studio_materials().list_shoot_requests().await.unwrap();
+    assert_eq!(shoots.len(), 1);
+    assert_eq!(shoots[0].text, "Tezgâhı çek");
+    drop(r);
+    let resolve = serde_json::from_value(json!({"request_id": shoots[0].id, "status": "done"}));
+    library::shoot_resolve(&w.deps, &w.owner, resolve.unwrap())
+        .await
+        .unwrap();
+    let ran = intake::run_workspace(&w.deps, w.owner.workspace_id, w.owner.now)
+        .await
+        .unwrap();
+    assert_eq!((ran.used, ran.skipped), (1, 0));
+    let mut r = w.uow.tenant(w.owner.workspace_id).await.unwrap();
+    let marks = r.flow().receipts(out.record.id).await.unwrap();
+    let mark = marks.iter().find(|m| m.consumer == "content").unwrap();
+    let area = mark.note.strip_prefix("area:").unwrap();
+    let project = r
+        .studio_projects()
+        .get_project(area.parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(project.brief, "Kayıt 1\nUstanın elleri");
+    assert_eq!(project.hints.formats, [jt_studio::PostFormat::Reel]);
+    drop(r);
+
+    // What is for advertising is the seat's.
+    let paid = json!({"angle": "Teklif", "lane": "paid"});
+    let out = w.emit("fikirci", "idea", "3", paid).await;
+    assert!(out.receipts.iter().all(|r| r.consumer != "content"));
+
+    // One that is put aside opens nothing.
+    let out = w
+        .emit("fikirci", "idea", "2", json!({"status": "rejected"}))
+        .await;
+    assert!(
+        out.receipts
+            .iter()
+            .all(|r| r.outcome == ReceiptOutcome::Skipped),
+        "{:?}",
+        out.receipts
+    );
+    // The module gone, the two that took its ideas work on, with no other change.
+    modules::remove(&w.deps, &w.owner, "fikirci").await.unwrap();
+    let again = intake::run_workspace(&w.deps, w.owner.workspace_id, w.owner.now)
+        .await
+        .unwrap();
+    assert_eq!((again.used, again.skipped), (0, 0));
+}
+
+/// Spec #677: a line taken off stays off, whatever outputs are added elsewhere.
+#[tokio::test]
+async fn an_output_added_elsewhere_does_not_bring_a_line_back() {
+    let w = world(&["ideas", "materials", "prospects"]).await;
+    let cut = json!({"from": "ideas", "to": "materials", "connected": false});
+    flow::wire(&w.deps, &w.owner, serde_json::from_value(cut).unwrap())
+        .await
+        .unwrap();
+    let port = PortInput {
+        module_id: "prospects".into(),
+        topic: "idea".into(),
+        side: Side::Output,
+        connected: true,
+        waiting: false,
+    };
+    topics::port_set(&w.deps, &w.owner, port).await.unwrap();
+    let idea = json!({"title": "Ustanın elleri", "angle": "Nasıl boyanır", "shoot": "Tezgâhı çek"});
+    let idea = serde_json::from_value(idea).unwrap();
+    ideas::propose(&w.deps, &w.owner, idea).await.unwrap();
+    let mut r = w.uow.tenant(w.owner.workspace_id).await.unwrap();
+    let shoots = r.studio_materials().list_shoot_requests().await.unwrap();
+    assert!(shoots.is_empty(), "{shoots:?}");
+}
+
+/// Ticket #680: a lead straight into outreach or calls is a person they may name.
+#[tokio::test]
+async fn a_lead_is_someone_calls_and_outreach_may_name() {
+    let w = world(&["calls", "outreach"]).await;
+    w.own("liste", &["lead"]).await;
+    let data = json!({"name": "Örnek Atölye", "email": "atolye@example.test"});
+    let out = w.emit("liste", "lead", "1", data).await;
+    assert_eq!(out.receipts.len(), 2, "{:?}", out.receipts);
+    let note = &out.receipts[0].note;
+    assert!(note.starts_with("journey:"), "{note}");
+    assert_eq!(&out.receipts[1].note, note, "one person, one journey");
+    let out = w.emit("liste", "lead", "2", json!({"name": "Adsız"})).await;
+    assert!(out.receipts.is_empty(), "nobody to reach: it waits");
 }

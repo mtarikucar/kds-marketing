@@ -1958,7 +1958,10 @@ bir konudur: türü (alanları) belli bir ad. Hazır türler `formats.rs`'tedir;
 giriş ya da çıkış eklenir ve sökülür (`flow.port_set`); `waiting` şimdiye kadar yazılanları da
 getirir. Hazır modül bildiği türü kendisi işler, kimin yazdığına bakmaz (`usecases::intake`): Aday
 havuzu adayı kendi tekrar ve arama yasağı denetimiyle havuza alır, Gelen kutusu adaya kişi, yolculuk ve
-takip görevi açar, Satış satıştan sipariş açar. Reddettiğini nedeniyle `skipped` işaretler; bilmediği tür
+takip görevi açar, Satış satıştan sipariş açar; Stüdyo fikirden içerik açar, Materyal kütüphanesi fikrin
+çekim isteğini listesine alır, Takvim hazır paylaşımı (`post_draft`) teslimlerin denetiminden geçirip saat
+bekletir, Kampanyalar ve Aramalar adayı seçilebilir kişi yapar. Hiçbir modülün kodu öbürünü adıyla aramaz:
+kendi girişindeki türü sorar (`flow::hears`), bunu `jt_archtest/tests/modules_by_topic.rs` denetler. Reddettiğini nedeniyle `skipped` işaretler; bilmediği tür
 modülün başında oturanı bekler. İşleme, kayıt yazıldıktan hemen sonra, kalanlar `flow_run` işinde
 yapılır; modülün kendi girişinde 30 günden eskisi, eklenen girişte ise istenen bütün geçmiş işlenir.
 

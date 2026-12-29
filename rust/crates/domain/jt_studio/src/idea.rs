@@ -394,12 +394,7 @@ impl Idea {
     /// Whether it is meant for an account of `kind`: its channel names that kind (`facebook` names
     /// a `facebook_page`), or it names none.
     pub fn is_for(&self, kind: &str) -> bool {
-        let Some(channel) = self.channel.as_deref().map(fold).filter(|c| !c.is_empty()) else {
-            return true;
-        };
-        fold(kind)
-            .strip_prefix(&channel)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        channel_is(self.channel.as_deref(), kind)
     }
 
     /// Whether it waits for its shoot: something has to be shot, and nothing was uploaded yet.
@@ -501,6 +496,17 @@ impl Idea {
         self.revision += 1;
         Ok(())
     }
+}
+
+/// Whether `channel`, as an idea names it, is an account of `kind`: `facebook` names a
+/// `facebook_page`; none named is any.
+pub fn channel_is(channel: Option<&str>, kind: &str) -> bool {
+    let Some(channel) = channel.map(fold).filter(|c| !c.is_empty()) else {
+        return true;
+    };
+    fold(kind)
+        .strip_prefix(&channel)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
 }
 
 /// `s` folded for comparing: lower case, Turkish letters to their Latin base, every run of other

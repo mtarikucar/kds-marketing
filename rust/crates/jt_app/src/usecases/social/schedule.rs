@@ -133,12 +133,6 @@ pub async fn version_schedule(
     key(&i.request_key)?;
     let payload = json!(hash_token(&encode(&i)?.to_string()));
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    crate::usecases::flow::refuse_if_cut(
-        r.as_mut(),
-        crate::usecases::modules::CONTENT,
-        crate::usecases::modules::SOCIAL,
-    )
-    .await?;
     let frame = gated(r.as_mut(), ctx, &[Permission::SocialWork]).await?;
     r.studio_control().lock_control().await?;
     if let Some(saved) = r
@@ -150,6 +144,16 @@ pub async fn version_schedule(
         return answer(r.as_mut(), ctx, i.project_id, slot).await;
     }
     let mut project = projects::load(r.as_mut(), i.project_id, None, true).await?;
+    // The studio's packages come in along its line; a draft came on a topic of its own.
+    if !content::delivery::is_draft(&project) {
+        crate::usecases::flow::refuse_if_off(
+            r.as_mut(),
+            crate::usecases::modules::SOCIAL,
+            crate::usecases::flow::kind::CONTENT_PACKAGE,
+            None,
+        )
+        .await?;
+    }
     // A person asked for a change: what is there now is not what should go out.
     if project.redo.is_some() {
         return Err(chain::refuse("area_redo_open"));
@@ -807,14 +811,6 @@ pub async fn versions_waiting(
     ctx.require(Permission::SocialWork)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     chain::active(r.as_mut()).await?;
-    // The studio's line to the calendar taken off the map: nothing waits to be scheduled.
-    if crate::usecases::modules::cut_in(
-        r.workspace().module_registry().await?.as_ref(),
-        crate::usecases::modules::CONTENT,
-        crate::usecases::modules::SOCIAL,
-    )? {
-        return Ok(Vec::new());
-    }
     waiting(d, r.as_mut(), ctx.now).await
 }
 
@@ -1029,7 +1025,14 @@ pub(crate) async fn waiting(
     r: &mut dyn TenantRepos,
     now: OffsetDateTime,
 ) -> Result<Vec<WaitingPackage>, AppError> {
-    let areas = r.studio_projects().list_areas_waiting().await?;
+    // The studio's packages come in along its line on the map, drafts on a topic of their own.
+    let packages = crate::usecases::flow::hears(
+        r.workspace().module_registry().await?.as_ref(),
+        crate::usecases::modules::SOCIAL,
+        crate::usecases::flow::kind::CONTENT_PACKAGE,
+    )?;
+    let mut areas = r.studio_projects().list_areas_waiting().await?;
+    areas.retain(|p| packages || content::delivery::is_draft(p));
     if areas.is_empty() {
         return Ok(Vec::new());
     }

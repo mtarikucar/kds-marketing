@@ -495,6 +495,175 @@ pub async fn claims_backed(
     Ok(())
 }
 
+/// The words of `versions` as they would go out: no claim the business did not write (`asked`
+/// is what a person asked for or wrote themselves), and, unless a person wrote the caption, the
+/// writing rules.
+async fn words_ok(
+    r: &mut dyn crate::ports::TenantRepos,
+    ctx: &Ctx,
+    asked: &str,
+    versions: &[PackageVersion],
+    by_person: bool,
+) -> Result<(), AppError> {
+    let posts: Vec<_> = versions
+        .iter()
+        // A story's text never goes out.
+        .map(|v| match v.format {
+            PostFormat::Story => ("", &[][..]),
+            _ => (v.text.as_str(), v.tags.as_slice()),
+        })
+        .collect();
+    claims_backed(r, ctx.now, asked, &posts).await?;
+    let comments: Vec<_> = versions
+        .iter()
+        .map(|v| {
+            (
+                v.extras.first_comment.as_deref().unwrap_or_default(),
+                &[][..],
+            )
+        })
+        .collect();
+    claims_backed(r, ctx.now, asked, &comments).await?;
+    // A caption a person wrote or edited goes out as they left it.
+    if !by_person {
+        let mut kinds = Vec::with_capacity(versions.len());
+        for v in versions {
+            kinds.push(match v.capability_id {
+                Some(id) => r.capabilities().find(id).await?.map(|c| c.kind_key),
+                None => None,
+            });
+        }
+        let copy: Vec<_> = versions
+            .iter()
+            .zip(&kinds)
+            .map(|(v, kind)| board::Copy {
+                format: v.format,
+                channel: kind.as_deref(),
+                text: &v.text,
+            })
+            .collect();
+        board::copy_ok(r, &copy).await?;
+    }
+    Ok(())
+}
+
+/// The key of the area opened for a draft that came to the calendar on a topic.
+fn draft_key(record: Uuid) -> String {
+    format!("{DRAFT}{record}")
+}
+pub(crate) const DRAFT: &str = "draft:";
+
+/// The id of the area [`take_draft`] opens for `record`.
+pub(crate) fn draft_id(ctx: &Ctx, record: Uuid) -> Uuid {
+    crate::usecases::studio::planner::stable_id(ctx.workspace_id, &draft_key(record))
+}
+
+/// Whether `p` holds a draft that came to the calendar on a topic, not the studio's own work.
+pub(crate) fn is_draft(p: &ProductionProject) -> bool {
+    matches!(&p.opened_by, OpenedBy::System { key, .. } if key.starts_with(DRAFT))
+}
+
+/// A finished post that came to the calendar on a topic (`usecases::intake`), whoever made it:
+/// kept as a package of one version that waits for its time, once per `record`. It passes what
+/// every delivery passes: the claims and writing rules, the material gate and the truth check;
+/// refused, nothing is kept and the first finding is the reason. `idea` is Jeeta's own idea it is
+/// made from: it is in production from now on. Nothing goes out here.
+pub(crate) async fn take_draft(
+    d: &Deps,
+    ctx: &Ctx,
+    record: Uuid,
+    goal: &str,
+    idea: Option<jt_studio::IdeaId>,
+    version: VersionInput,
+) -> Result<Uuid, AppError> {
+    let looked = version.looked.unwrap_or(false);
+    let v = shaped(0, version)?;
+    let mut r = library::open(d, ctx, Permission::ContentWork).await?;
+    let frame = work::gated(r.as_mut(), ctx, &[Permission::ContentWork]).await?;
+    let (mut p, created) = areas::open_by_system(
+        r.as_mut(),
+        ctx,
+        AreaTrigger::Plan,
+        &draft_key(record),
+        goal,
+        &v.material_ids,
+        ctx.now,
+        AreaHints {
+            formats: vec![v.format],
+            capability_ids: v.capability_id.into_iter().collect(),
+            ..AreaHints::default()
+        },
+        None,
+        idea,
+    )
+    .await?;
+    if !created {
+        return Ok(p.id);
+    }
+    looked_at(r.as_mut(), &[(v.material_ids.clone(), looked)]).await?;
+    // Left out, the topic is the strategy's first live one; the time's own rule settles the
+    // account's (`social::schedule`).
+    let hypothesis_id = match v.hypothesis_id {
+        Some(h) => h,
+        None => r
+            .hypotheses()
+            .list(frame.id)
+            .await?
+            .into_iter()
+            .find(|h| {
+                h.state.is_live()
+                    && !crate::usecases::studio::owner_request::is(ctx.workspace_id, h.id)
+            })
+            .map(|h| h.id)
+            .ok_or_else(|| {
+                AppError::conflict_with(
+                    "the strategy has no topic in force",
+                    json!({"reason": "no_topic"}),
+                )
+            })?,
+    };
+    let versions = vec![PackageVersion {
+        id: d.ids.uuid(),
+        format: v.format,
+        capability_id: v.capability_id,
+        text: v.text,
+        title: v.title,
+        tags: v.tags,
+        link: v.link,
+        material_ids: v.material_ids,
+        hypothesis_id,
+        content_type: v.content_type,
+        trial: v.trial,
+        slot_id: None,
+        cancelled: None,
+        unknown: Default::default(),
+        extras: Default::default(),
+    }];
+    let loaded = studio::load(r.as_mut(), &p).await?;
+    words_ok(r.as_mut(), ctx, "", &versions, false).await?;
+    let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &[false]).await?;
+    if let Some(code) = held.first().map(|h| h["findings"][0]["code"].clone()) {
+        return Err(AppError::conflict_with(
+            "the draft does not pass what every delivery passes",
+            json!({"reason": code, "versions": held}),
+        ));
+    }
+    ai_said(r.as_mut(), &versions).await?;
+    let package = ContentPackage {
+        revision: next_revision(&p)?,
+        delivered_at: projects::whole_micros(ctx.now),
+        by: None,
+        summary: p.title.clone(),
+        versions,
+        released: None,
+        steps: vec![],
+    };
+    accept(&mut p, package);
+    let project = projects::save(r.as_mut(), ctx, p, "content.package.delivered").await?;
+    r.commit().await?;
+    Ok(project.id)
+}
+
 /// The next package of `p`, appended; the document keeps the newest [`MAX_PACKAGES`] (the ledger
 /// keeps every delivery). The area is finished with it: no claim, no refusal, nothing counted.
 pub(super) fn accept(p: &mut ProductionProject, mut package: ContentPackage) {
@@ -621,45 +790,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         asked.push('\n');
         asked.push_str(caption.text.as_deref().unwrap_or_default());
     }
-    let posts: Vec<_> = versions
-        .iter()
-        // A story's text never goes out.
-        .map(|v| match v.format {
-            PostFormat::Story => ("", &[][..]),
-            _ => (v.text.as_str(), v.tags.as_slice()),
-        })
-        .collect();
-    claims_backed(r.as_mut(), ctx.now, &asked, &posts).await?;
-    let comments: Vec<_> = versions
-        .iter()
-        .map(|v| {
-            (
-                v.extras.first_comment.as_deref().unwrap_or_default(),
-                &[][..],
-            )
-        })
-        .collect();
-    claims_backed(r.as_mut(), ctx.now, &asked, &comments).await?;
-    // A caption a person wrote or edited goes out as they left it.
-    if !by_person {
-        let mut kinds = Vec::with_capacity(versions.len());
-        for v in &versions {
-            kinds.push(match v.capability_id {
-                Some(id) => r.capabilities().find(id).await?.map(|c| c.kind_key),
-                None => None,
-            });
-        }
-        let copy: Vec<_> = versions
-            .iter()
-            .zip(&kinds)
-            .map(|(v, kind)| board::Copy {
-                format: v.format,
-                channel: kind.as_deref(),
-                text: &v.text,
-            })
-            .collect();
-        board::copy_ok(r.as_mut(), &copy).await?;
-    }
+    words_ok(r.as_mut(), ctx, &asked, &versions, by_person).await?;
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);

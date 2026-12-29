@@ -260,6 +260,9 @@ async fn put_record(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Result<(
     if let Some(f) = idea.format {
         d.insert("format".into(), json!(f.key()));
     }
+    if let Some(s) = &idea.shoot {
+        d.insert("shoot".into(), json!(s));
+    }
     if let Some(m) = &idea.goal_metric {
         d.insert("metric".into(), json!(m));
     }
@@ -585,10 +588,10 @@ async fn sync_shoot(
         .into_iter()
         .find(|q| q.key == key);
     if let (true, Some(text)) = (idea.awaits_shoot(), &idea.shoot) {
-        if crate::usecases::modules::cut_in(
+        if !crate::usecases::flow::hears(
             r.workspace().module_registry().await?.as_ref(),
-            crate::usecases::modules::IDEAS,
             crate::usecases::modules::MATERIALS,
+            crate::usecases::flow::kind::IDEA,
         )? {
             return Ok(());
         }
@@ -1303,9 +1306,7 @@ pub(crate) async fn for_new_area(
                 .get_idea(named)
                 .await?
                 .ok_or_else(|| AppError::not_found("no such idea"))?;
-            if !matches!(ctx.actor, Actor::System { .. }) {
-                hook_gate(r, &idea).await?;
-            }
+            hook_gate(r, &idea).await?;
             idea.started(area.id, ctx.now).map_err(refused)?;
             r.ideas().update_idea(&idea).await?;
             sync_shoot(r, ctx, &idea, ShootRequestId(id.0)).await?;
@@ -1350,7 +1351,11 @@ pub(crate) async fn for_new_area(
             idea
         }
     };
-    put_record(r, ctx, &idea).await?;
+    // What a record brought is on its topic already: told again as a new idea, a module that
+    // makes posts from ideas would make it again, for ever.
+    if idea_id.is_some() || !crate::usecases::intake::opened(area) {
+        put_record(r, ctx, &idea).await?;
+    }
     r.ledger()
         .append(ledger_entry(
             ctx,

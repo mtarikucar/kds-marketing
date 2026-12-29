@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::{dedupe, leads_policy, record};
+use super::{MODULE, dedupe, leads_policy, record};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -321,7 +321,7 @@ async fn promote_in(
     // this commits. With the pool's line to the inbox taken off the map the prospect is promoted
     // all the same (the person and the lead are the pool's own output), and nobody in the inbox
     // is handed it.
-    crate::usecases::distribution::assign_from(deps, ctx, r, "prospects", journey.id).await?;
+    crate::usecases::distribution::assign_from(deps, ctx, r, MODULE, journey.id).await?;
     record(
         r,
         ctx,
@@ -340,7 +340,7 @@ async fn promote_in(
     crate::usecases::flow::put_builtin(
         r,
         ctx,
-        "prospects",
+        MODULE,
         crate::usecases::flow::kind::LEAD,
         &format!("prospect:{}:promoted", p.id),
         &p.business_name,

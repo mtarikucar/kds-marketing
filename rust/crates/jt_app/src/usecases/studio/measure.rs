@@ -41,11 +41,13 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
     } else {
         crate::usecases::modules::SOCIAL
     };
-    let learns = !crate::usecases::modules::cut_in(
-        r.workspace().module_registry().await?.as_ref(),
-        measured_by,
+    let learns = crate::usecases::flow::hears_from(
+        r.as_mut(),
         crate::usecases::modules::RESULTS,
-    )?;
+        crate::usecases::flow::kind::RESULT,
+        measured_by,
+    )
+    .await?;
     // A story's counters teach nothing about posts: it has no reward.
     let teaches = m.status == MeasurementStatus::Complete
         && reward(&m, &LearningPolicy::default())
@@ -140,11 +142,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
         crate::usecases::flow::put_builtin(
             r.as_mut(),
             &ctx,
-            if m.binding_id.is_some() {
-                crate::usecases::modules::ADS
-            } else {
-                crate::usecases::modules::SOCIAL
-            },
+            measured_by,
             crate::usecases::flow::kind::RESULT,
             &format!("measurement:{}", m.id.0),
             &format!("Sonuç: {}", m.source),

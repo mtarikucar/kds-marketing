@@ -78,7 +78,7 @@ export function grouped(edges: FlowEdge[]): DrawnEdge[] {
     const key = edgeKey(e);
     const d = by.get(key) ?? {
       from: e.from, to: e.to, kinds: [], waiting: null, moved: null, native: e.native,
-      approval: !!e.approval, cuttable: e.cuttable ?? !e.native, maybe: false,
+      approval: !!e.approval, cuttable: true, maybe: false,
     };
     d.kinds.push(e.kind);
     if (e.waiting !== null) d.waiting = (d.waiting ?? 0) + e.waiting;
@@ -731,7 +731,6 @@ export function FlowPage() {
   const formatOfKinds = (kinds: string[], sep: string) => kinds.map(k => `${words.name(k)}: ${formatLine(g?.kinds.find(x => x.key === k)?.fields) || '—'}`).join(sep);
   const reasonText = (e: unknown) => {
     switch (wireReason(e)) {
-      case 'builtin_path': return copy('cutRefused');
       case 'builtin_kinds': return copy('linkRefused');
       case 'no_link': return copy('noLink');
       case 'same_module': return copy('sameModule');
@@ -825,9 +824,8 @@ export function FlowPage() {
     <p className="text-sm">{copy('carries', edge.kinds.map(words.name).join(', '))}</p>
     <p className="text-sm text-muted-foreground">{edge.moved === null ? copy('notCounted') : copy('movedN', edge.moved)}{edge.waiting ? ` · ${copy('waitingN', edge.waiting)}` : ''}</p>
     {edge.approval && <p className="text-sm text-muted-foreground">{copy('approvalNote')}</p>}
-    {manage && !edge.maybe && (edge.cuttable
-      ? <Button size="sm" variant="outline" className="self-start" loading={wire.isPending} onClick={() => wire.mutate({ from: edge.from, to: edge.to, connected: false }, { onSuccess: () => setPick(null) })}><Scissors className="h-4 w-4" aria-hidden="true" />{copy('cut')}</Button>
-      : <p className="text-sm text-muted-foreground">{copy('cutRefused')}</p>)}
+    {manage && !edge.maybe && edge.cuttable
+      && <Button size="sm" variant="outline" className="self-start" loading={wire.isPending} onClick={() => wire.mutate({ from: edge.from, to: edge.to, connected: false }, { onSuccess: () => setPick(null) })}><Scissors className="h-4 w-4" aria-hidden="true" />{copy('cut')}</Button>}
     {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
   </> : source ? <>
     <div className="flex justify-end">{closeButton}</div>

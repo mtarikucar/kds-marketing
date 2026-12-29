@@ -476,7 +476,7 @@ pub(crate) async fn assign_from(
     from: &str,
     journey: JourneyId,
 ) -> Result<(), AppError> {
-    if !super::flow::line_off(r, from, "inbox").await? {
+    if super::flow::hears_from(r, "inbox", super::flow::kind::LEAD, from).await? {
         assign_in(deps, ctx, r, journey, false).await?;
     }
     Ok(())

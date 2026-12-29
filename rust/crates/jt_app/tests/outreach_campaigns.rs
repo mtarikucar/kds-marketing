@@ -839,3 +839,50 @@ async fn preview_counts_by_skip_reason_and_basis() {
     assert_eq!(all.eligible + all.by_skip_reason.values().sum::<u32>(), 3);
     assert!(w.ledger("outreach.").is_empty(), "a preview writes nothing");
 }
+
+/// The people filter takes who comes in along the map (ticket #680): the inbox's line off, its
+/// people stay out, and whom another module's lead brought to outreach is still there.
+#[tokio::test]
+async fn an_audience_is_who_the_map_brings_in() {
+    use jt_app::usecases::{flow, modules};
+    let o = outreach_world().await;
+    let w = &o.w;
+    consented(w).await;
+    let count = async || {
+        let audience = serde_json::from_value(json!({"people": {}})).unwrap();
+        let input = PreviewInput {
+            audience,
+            mailbox_id: o.mailbox,
+        };
+        let p = outreach::audience_preview(&w.deps, &w.owner_ctx, input)
+            .await
+            .unwrap();
+        p.eligible + p.by_skip_reason.values().sum::<u32>()
+    };
+    assert_eq!(count().await, 1);
+    for id in ["outreach", "inbox"] {
+        let input = modules::InstallInput { blueprint: None };
+        modules::install(&w.deps, &w.owner_ctx, id, input)
+            .await
+            .unwrap();
+    }
+    let cut = json!({"from": "inbox", "to": "outreach", "connected": false});
+    flow::wire(&w.deps, &w.owner_ctx, serde_json::from_value(cut).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(count().await, 0);
+
+    let own = json!({"blueprint": {"id": "liste", "name": "Liste", "description": "",
+        "version": "1", "requirements": [], "workflow": ["Bul"], "builtin": false,
+        "consumes": [], "produces": ["lead"]}});
+    let own = serde_json::from_value(own).unwrap();
+    modules::install(&w.deps, &w.owner_ctx, "liste", own)
+        .await
+        .unwrap();
+    let lead = json!({"module_id": "liste", "kind": "lead", "title": "Örnek Atölye",
+        "request_key": "1", "data": {"name": "Örnek Atölye", "email": "atolye@example.invalid"}});
+    flow::emit(&w.deps, &w.owner_ctx, serde_json::from_value(lead).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(count().await, 1);
+}

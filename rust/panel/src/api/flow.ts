@@ -48,7 +48,6 @@ export interface FlowEdge {
   /** What flows along it is spent only after a person approves it. */
   approval?: boolean;
   /** A person can take it off the map. */
-  cuttable?: boolean;
 }
 export interface Cut { from: string; to: string }
 export interface LooseEnd { module: string; kind: string; side: 'input' | 'output' }

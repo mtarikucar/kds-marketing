@@ -138,6 +138,10 @@ _Avoid_: event, etkinlik
 Bitmiş içerik ve platformlara göre sürümleri.
 _Avoid_: gönderi
 
+**Hazır paylaşım** (`post_draft`):
+Metni ve dosyaları tamam, Takvim'de saatini bekleyecek tek paylaşım; hangi modül yazarsa yazsın.
+_Avoid_: gönderi
+
 **Paylaşım** (`post`):
 Bir hesapta yayına çıkmış ya da yeri ayrılmış içerik.
 _Avoid_: gönderi

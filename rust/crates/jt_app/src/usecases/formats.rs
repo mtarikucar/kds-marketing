@@ -134,6 +134,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             ),
             f("format", Text, o, "the format it is meant for"),
             f("area_id", Text, o, "the production opened from it"),
+            f("shoot", Text, o, "what has to be filmed or uploaded for it"),
         ],
         kind::OLAY => vec![
             f("olay_id", Text, r, "the event"),
@@ -151,6 +152,33 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("versions", Number, r, "how many platform versions it has"),
             f("revision", Number, o, "its revision"),
             f("olay_id", Text, o, "the event it is made from"),
+        ],
+        kind::POST_DRAFT => vec![
+            f(
+                "format",
+                Text,
+                r,
+                "feed_post, carousel, reel, story or another format of the calendar",
+            ),
+            f("text", Text, r, "the words under the post"),
+            f(
+                "material_ids",
+                List,
+                r,
+                "the library's files it shows, in order",
+            ),
+            f("capability_id", Text, o, "the account it is made for"),
+            f("title", Text, o, "its title, where the platform has one"),
+            f("tags", List, o, "its tags"),
+            f("link", Text, o, "the address it leads to"),
+            f("hypothesis_id", Text, o, "the strategy's topic it is about"),
+            f("idea_id", Text, o, "Jeeta's idea it is made from"),
+            f(
+                "looked",
+                Boolean,
+                o,
+                "true: you looked at every picture as it goes out; needed for one Jeeta drew",
+            ),
         ],
         kind::POST => vec![
             f("external_id", Text, r, "the post on the platform"),

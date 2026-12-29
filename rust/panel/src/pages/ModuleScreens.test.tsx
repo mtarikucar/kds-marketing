@@ -219,7 +219,7 @@ describe('the home canvas', () => {
   const graph: GraphOut = {
     kinds: [],
     nodes: [node('social', 'Takvim', ['content_package'], ['post']), node('ads', 'Reklam', ['post'], ['lead'])],
-    edges: [{ from: 'social', to: 'ads', kind: 'post', native: true, waiting: 0, moved: 4, feedback: false, approval: true, cuttable: true }],
+    edges: [{ from: 'social', to: 'ads', kind: 'post', native: true, waiting: 0, moved: 4, feedback: false, approval: true }],
     loose: [],
     cuts: [],
   };

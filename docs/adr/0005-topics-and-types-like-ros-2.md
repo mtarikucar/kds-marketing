@@ -13,6 +13,10 @@ the other module. The owner asked for ROS 2's architecture as it is, so:
 - **A builtin module works the types it knows, whoever wrote the record** (`usecases::intake`): a lead becomes
   a prospect by the pool's own duplicate and do-not-contact checks, a sale becomes an order. A type it does
   not know waits for whoever sits in the module. What it refuses it marks skipped, with the reason.
+- **A module's code names itself and a type, never the module on the other end** (`flow::hears`,
+  `flow::arrived`). The rows Jeeta keeps in its own tables come in while a line brings their type. A test
+  reads the source and fails on another module's name (`jt_archtest/tests/modules_by_topic.rs`); its short
+  list of exceptions says why each stays.
 
 A record never opens the way to a customer or to money: intake writes rows and tasks, and sending, calling and
 spending keep their own approvals.
@@ -25,5 +29,5 @@ before it, and what a module did with each record stays readable.
 ## Consequences
 
 Intake runs right after the record is stored, and a job goes over what is left, so a failure there never loses
-the record or fails the writer. While builtin modules still hand each other work along their own paths, the
-line between them is what stops it.
+the record or fails the writer. Builtin modules still hand each other rows inside one transaction, not
+records: the line between them brings the type, and taking it off stops it.

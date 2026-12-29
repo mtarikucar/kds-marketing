@@ -1,5 +1,7 @@
 //! What a builtin module does by itself with a record that came to it on a topic (spec #677,
-//! tickets #679 and #680): a lead enters the prospect pool or the inbox, a sale opens an order.
+//! tickets #679 to #682): a lead enters the prospect pool or the inbox, or is someone outreach and
+//! calls may reach; a sale opens an order; an idea opens a production or a filming request; a
+//! finished post waits in the calendar.
 //! The handler sees the topic's type and the record's fields, never who wrote it.
 //!
 //! - It takes what waits in the module's inbox (`flow::feeds`: whoever writes to its topics, cut
@@ -19,20 +21,27 @@
 
 use std::collections::BTreeSet;
 
-use jt_inbox::{IdentityChannel, Person, PersonId, Source, Task, TaskId, TaskStatus};
+use jt_inbox::{IdentityChannel, JourneyId, Person, PersonId, Source, Task, TaskId, TaskStatus};
 use jt_prospects::{CreateInput, EntityKind, FieldInput, Recorder, SourceRefInput};
+use jt_studio::{Idea, IdeaId, IdeaStatus, PostFormat, ShootStatus};
 use jt_tenancy::{Permission, WorkspaceId};
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use super::content::{self, delivery};
 use super::flow::{self, RecordOut, kind};
 use super::inbox::{consumer, people};
-use super::modules::{self, Registry, SALES};
+use super::modules::{self, CONTENT, MATERIALS, Registry, SALES, SOCIAL};
+use super::studio::planner::stable_id;
+use super::studio::{library, projects};
 use super::{Deps, flow_run, ledger_entry, prospects, sales, topics};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::flow::{GIVEN, ReceiptOutcome};
+use crate::ports::production_projects::{
+    AreaHints, AreaTrigger, MAX_GOAL_CHARS, OpenedBy, ProductionProject,
+};
 use crate::ports::{CapabilityFilter, TenantRepos};
 
 /// On an input that is the module's own, records older than this stay for whoever sits in the
@@ -47,19 +56,28 @@ const PAGE: u32 = 100;
 const PAGES: usize = 10;
 const PROSPECTS: &str = "prospects";
 const INBOX: &str = "inbox";
+const OUTREACH: &str = "outreach";
+const CALLS: &str = "calls";
 
 /// Where the inbox's sale names the order it was won with (its request key).
 pub(crate) const ORDER_KEY: &str = "order_key";
 
 /// The request key of what `record` makes in the module's own tables.
 fn request_key(record: Uuid) -> String {
-    format!("flow:{record}")
+    format!("{TAKEN}{record}")
+}
+const TAKEN: &str = "flow:";
+
+/// Whether `area` was opened from a record on a topic, not from the studio's own plan.
+pub(crate) fn opened(area: &ProductionProject) -> bool {
+    matches!(&area.opened_by, OpenedBy::System { key, .. }
+        if key.starts_with(TAKEN) || key.starts_with(delivery::DRAFT))
 }
 
 /// The record this one tells again: the inbox's sale of an order that a sale on a topic opened.
 /// Both stay readable; a reader counts one ([`flow::arrived`], `ads::conversions`).
 pub(crate) fn retells(data: &Value) -> Option<Uuid> {
-    text(data, ORDER_KEY)?.strip_prefix("flow:")?.parse().ok()
+    text(data, ORDER_KEY)?.strip_prefix(TAKEN)?.parse().ok()
 }
 
 /// What one workspace's run did.
@@ -83,6 +101,14 @@ enum Handler {
     PoolLead,
     InboxLead,
     Order,
+    /// Someone to write to or call: a person here, with an open journey.
+    Known,
+    /// An idea to make: a production of the studio.
+    Production,
+    /// An idea to film: a request of the library.
+    Shoot,
+    /// A finished post: it waits in the calendar for its time.
+    Draft,
 }
 
 /// The handler of `module` for the type `type_key`.
@@ -91,20 +117,28 @@ fn handler(module: &str, type_key: &str) -> Option<Handler> {
         (PROSPECTS, kind::LEAD) => Some(Handler::PoolLead),
         (INBOX, kind::LEAD) => Some(Handler::InboxLead),
         (SALES, kind::SALE) => Some(Handler::Order),
+        (OUTREACH | CALLS, kind::LEAD | kind::PERSON) => Some(Handler::Known),
+        (CONTENT, kind::IDEA) => Some(Handler::Production),
+        (MATERIALS, kind::IDEA) => Some(Handler::Shoot),
+        (SOCIAL, kind::POST_DRAFT) => Some(Handler::Draft),
         _ => None,
     }
 }
 
 /// The types `module` works by itself.
 pub(crate) fn works(module: &str) -> Vec<&'static str> {
-    [kind::LEAD, kind::SALE]
-        .into_iter()
+    flow::KINDS
+        .iter()
+        .map(|k| k.key)
         .filter(|t| handler(module, t).is_some())
         .collect()
 }
 
-/// The modules with a handler.
-const MODULES: &[&str] = &[PROSPECTS, INBOX, SALES];
+/// The modules with a handler. The library is asked for the pictures of an idea before the studio
+/// looks whether it waits for them.
+const MODULES: &[&str] = &[
+    PROSPECTS, INBOX, SALES, OUTREACH, CALLS, MATERIALS, CONTENT, SOCIAL,
+];
 
 /// Right after a record was put down for `consumers`: those with a handler take it now. A
 /// failure is logged and left to the next run, never the writer's.
@@ -144,7 +178,12 @@ async fn run_module(
     let mut report = IntakeReport::default();
     let ctx = Ctx {
         // What the handlers' own use cases ask for; a person's permissions are never borrowed.
-        permissions: BTreeSet::from([Permission::ProspectsWork, Permission::InboxWork]),
+        permissions: BTreeSet::from([
+            Permission::ProspectsWork,
+            Permission::InboxWork,
+            Permission::ContentWork,
+            Permission::MaterialsWork,
+        ]),
         ..flow::system_ctx(ws, now, "flow:intake")
     };
     let registry = {
@@ -201,6 +240,10 @@ async fn work(
             Handler::PoolLead => pool_lead(deps, ctx, registry, &record).await,
             Handler::InboxLead => inbox_lead(deps, ctx, &record).await,
             Handler::Order => order(deps, ctx, &record).await,
+            Handler::Known => known(deps, ctx, &record).await,
+            Handler::Production => production(deps, ctx, &record).await,
+            Handler::Shoot => shoot(deps, ctx, &record).await,
+            Handler::Draft => draft(deps, ctx, &record).await,
         };
         let took = took.or_else(refusal).unwrap_or_else(|e| {
             // One record that fails does not hold up the others; the next run tries it again.
@@ -248,12 +291,22 @@ async fn worked_by_a_tool(repos: &mut dyn TenantRepos, module: &str) -> Result<b
         .any(|r| r.enabled && r.module_id == module))
 }
 
+/// What may pass without the record being written again, so that it waits: tomorrow's cap, stages
+/// not named yet, an account to connect again, a topic to be approved, a hook to be scored.
+const LATER: &[&str] = &[
+    "daily_cap",
+    "no_stages",
+    "account_refused",
+    "no_topic",
+    "hook_score_missing",
+    "hook_score_below_minimum",
+];
+
 /// A refusal of the module's own rules settles the record with its reason; one that may pass
 /// later leaves it, and anything else is a failure.
 fn refusal(e: AppError) -> Result<Took, AppError> {
     let reason = e.details["reason"].as_str().unwrap_or_default();
-    // Tomorrow's cap, stages not named yet: the record waits.
-    if ["daily_cap", "no_stages"].contains(&reason) {
+    if LATER.contains(&reason) {
         return Ok(Took::Left);
     }
     match e.code {
@@ -476,41 +529,297 @@ async fn pool_lead(
     Ok(Took::Used(format!("prospect:{}", out.prospect.id)))
 }
 
+/// The person `record` is about: the one it names, else the one its phone or email matches or
+/// makes. `None` without either: whoever sits in the module finds them.
+async fn person_of(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    record: &RecordOut,
+) -> Result<Option<Person>, AppError> {
+    let d = &record.data;
+    if let Some(p) = named_person(r, d).await? {
+        return Ok(Some(p));
+    }
+    let contact = reach(d);
+    let identities: Vec<_> = [
+        (IdentityChannel::Phone, contact.phone),
+        (IdentityChannel::Email, contact.email),
+    ]
+    .into_iter()
+    .filter_map(|(channel, value)| {
+        Some(people::IdentityInput {
+            channel,
+            value: value?,
+            capability_id: None,
+        })
+    })
+    .collect();
+    if identities.is_empty() {
+        return Ok(None);
+    }
+    let input = people::CreateInput {
+        display_name: text(d, "name").unwrap_or(&record.title).to_owned(),
+        identities,
+        source: Source::Import,
+    };
+    let found = people::match_or_create(deps, ctx, r, input, None).await?;
+    Ok(Some(found.person))
+}
+
+/// Someone to write to or call, into outreach or calls: a person with an open journey, whom the
+/// campaigns' audiences and the call queues may then name. Nobody is written to or called.
+async fn known(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = repos.as_mut();
+    let Some(person) = person_of(deps, ctx, r, record).await? else {
+        return Ok(Took::Left);
+    };
+    let journey = consumer::journey(deps, ctx, r, &person).await?;
+    repos.commit().await?;
+    Ok(Took::Used(format!("{JOURNEY}{}", journey.id)))
+}
+
+/// How the mark of a record taken as somebody names their journey.
+const JOURNEY: &str = "journey:";
+
+/// The journeys [`known`] opened or found for `module` from records the map still brings it: whom
+/// it may name when nobody else hands it people.
+pub(crate) async fn brought(
+    repos: &mut dyn TenantRepos,
+    module: &str,
+) -> Result<BTreeSet<JourneyId>, AppError> {
+    Ok(flow::used_notes(repos, module)
+        .await?
+        .iter()
+        .filter_map(|note| note.strip_prefix(JOURNEY)?.parse().ok())
+        .collect())
+}
+
+fn parsed<T: serde::de::DeserializeOwned>(data: &Value, field: &str) -> Option<T> {
+    serde_json::from_value(data[field].clone()).ok()
+}
+
+/// An idea into the studio: a production opened from it, once per record. The studio's agent
+/// makes it as any other; nothing goes out.
+/// What is meant for advertising, whose productions carry a budget, stays for whoever sits there;
+/// what still has to be filmed waits for its pictures.
+async fn production(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
+    let d = &record.data;
+    if text(d, "lane") == Some("paid") {
+        return Ok(Took::Left);
+    }
+    let key = request_key(record.id);
+    if let Some(reason) = put_aside(d) {
+        return Ok(Took::Skipped(reason.into()));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = repos.as_mut();
+    let area = stable_id(ctx.workspace_id, &key);
+    if r.studio_projects().get_project(area).await?.is_some() {
+        // A run cut short before the mark.
+        return Ok(Took::Used(format!("area:{area}")));
+    }
+    let brake = r.studio_control().read_control().await?;
+    if brake.brake_engaged_for(jt_strategy::LaneKind::Organic) {
+        return Ok(Took::Left);
+    }
+    // One of Jeeta's own ideas, told by another module, is that idea.
+    let idea = match parsed::<IdeaId>(d, "idea_id") {
+        Some(id) => r.ideas().get_idea(id).await?,
+        None => None,
+    };
+    if let Some(idea) = &idea {
+        if !idea.is_open() {
+            return Ok(Took::Skipped(closed(idea).into()));
+        }
+        if idea.awaits_shoot() {
+            return Ok(Took::Left);
+        }
+    }
+    let mut sources = idea
+        .as_ref()
+        .map_or_else(Vec::new, |i| i.material_ids.clone());
+    let shoot_key = library::shoot_key(ctx, &key);
+    let shoots = r.studio_materials().list_shoot_requests().await?;
+    if let Some(shoot) = shoots.iter().find(|q| q.key == shoot_key) {
+        if shoot.status == ShootStatus::Open {
+            return Ok(Took::Left);
+        }
+        let shot = r.studio_materials().list_materials().await?;
+        sources.extend(shot.iter().filter_map(|m| {
+            let of = m.upload_for.as_ref()?.shoot_request_id;
+            (of == Some(shoot.id)).then_some(m.id)
+        }));
+        sources.truncate(100);
+    }
+    let channel = text(d, "channel");
+    let mut capability_ids = Vec::new();
+    if channel.is_some() {
+        for c in r.capabilities().list(CapabilityFilter::default()).await? {
+            if jt_studio::channel_is(channel, &c.kind_key)
+                && projects::validate_account(deps, r, ctx, c.id, None)
+                    .await
+                    .is_ok()
+            {
+                capability_ids.push(c.id);
+            }
+        }
+    }
+    let day = text(d, "scheduled_at")
+        .and_then(day_of)
+        .filter(|day| *day >= jt_studio::istanbul_day(ctx.now));
+    let goal = [
+        Some(record.title.as_str()),
+        text(d, "angle"),
+        Some(record.summary.as_str()).filter(|s| Some(s.trim()) != text(d, "angle")),
+        text(d, "audience"),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|p| !p.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n");
+    let hints = AreaHints {
+        formats: text(d, "format")
+            .and_then(PostFormat::parse)
+            .into_iter()
+            .collect(),
+        capability_ids,
+        publish_day: day,
+        ..AreaHints::default()
+    };
+    let (area, _) = content::open_by_system(
+        r,
+        ctx,
+        AreaTrigger::Plan,
+        &key,
+        &goal.chars().take(MAX_GOAL_CHARS).collect::<String>(),
+        &sources,
+        ctx.now,
+        hints,
+        None,
+        idea.map(|i| i.id),
+    )
+    .await?;
+    repos.commit().await?;
+    Ok(Took::Used(format!("area:{}", area.id)))
+}
+
+/// Why an idea told by a record is not worked: its writer put it aside, or it is made already.
+fn put_aside(d: &Value) -> Option<&'static str> {
+    match text(d, "status") {
+        Some("parked" | "rejected") => Some("not_open"),
+        Some("in_production") => Some("in_production"),
+        _ => None,
+    }
+}
+
+/// Why nothing is opened from `idea`.
+fn closed(idea: &Idea) -> &'static str {
+    match idea.status {
+        IdeaStatus::InProduction => "in_production",
+        _ => "not_open",
+    }
+}
+
+/// The Istanbul day a date or a moment names.
+fn day_of(value: &str) -> Option<time::Date> {
+    use time::format_description::well_known::Rfc3339;
+    OffsetDateTime::parse(value, &Rfc3339)
+        .map(jt_studio::istanbul_day)
+        .or_else(|_| {
+            time::Date::parse(
+                value,
+                time::macros::format_description!("[year]-[month]-[day]"),
+            )
+        })
+        .ok()
+}
+
+/// An idea into the library: what has to be filmed or uploaded for it, on the filming list.
+async fn shoot(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
+    let d = &record.data;
+    if let Some(reason) = put_aside(d) {
+        return Ok(Took::Skipped(reason.into()));
+    }
+    let Some(what) = text(d, "shoot") else {
+        return Ok(Took::Skipped("nothing_to_shoot".into()));
+    };
+    if let Some(id) = parsed::<IdeaId>(d, "idea_id") {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        if repos.ideas().get_idea(id).await?.is_some() {
+            // Jeeta's own idea asked for its pictures itself.
+            return Ok(Took::Skipped("already_asked".into()));
+        }
+    }
+    let input = library::ShootRequestInput {
+        request_key: request_key(record.id),
+        text: what.chars().take(500).collect(),
+        week_start: None,
+    };
+    let out = library::shoot_request(deps, ctx, input).await?;
+    Ok(Took::Used(format!("shoot:{}", out.id)))
+}
+
+/// A finished post into the calendar, by the checks every delivery passes; it waits for a time.
+async fn draft(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
+    let d = &record.data;
+    let Some(format) = text(d, "format").and_then(PostFormat::parse) else {
+        return Ok(Took::Skipped(
+            "format: name one of the calendar's, such as feed_post, carousel, reel or story".into(),
+        ));
+    };
+    let Some(material_ids) = parsed(d, "material_ids") else {
+        return Ok(Took::Skipped(
+            "material_ids: list the library's files the post shows, by their ids".into(),
+        ));
+    };
+    let version = delivery::VersionInput {
+        format,
+        capability_id: parsed(d, "capability_id"),
+        text: text(d, "text").unwrap_or_default().to_owned(),
+        title: text(d, "title").map(str::to_owned),
+        tags: parsed(d, "tags").unwrap_or_default(),
+        link: text(d, "link").map(str::to_owned),
+        material_ids,
+        hypothesis_id: parsed(d, "hypothesis_id"),
+        content_type: None,
+        looked: parsed(d, "looked"),
+        first_comment: None,
+        tagged: vec![],
+        collaborators: vec![],
+        trial: false,
+    };
+    let idea = match parsed::<IdeaId>(d, "idea_id") {
+        Some(id) => {
+            let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+            repos.ideas().get_idea(id).await?
+        }
+        None => None,
+    };
+    // Its own post in the calendar already, or somebody else's.
+    if let Some(idea) = idea.as_ref().filter(|i| !i.is_open()) {
+        let taken = delivery::draft_id(ctx, record.id);
+        return Ok(if idea.area_id == Some(taken) {
+            Took::Used(format!("area:{taken}"))
+        } else {
+            Took::Skipped(closed(idea).into())
+        });
+    }
+    let idea = idea.map(|i| i.id);
+    let area = delivery::take_draft(deps, ctx, record.id, &record.title, idea, version).await?;
+    Ok(Took::Used(format!("area:{area}")))
+}
+
 /// A lead into the inbox: its person, their open journey and a task to follow it up. Nobody is
 /// written to.
 async fn inbox_lead(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
-    let d = &record.data;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let r = repos.as_mut();
-    let person = match named_person(r, d).await? {
-        Some(p) => p,
-        None => {
-            let contact = reach(d);
-            let identities: Vec<_> = [
-                (IdentityChannel::Phone, contact.phone),
-                (IdentityChannel::Email, contact.email),
-            ]
-            .into_iter()
-            .filter_map(|(channel, value)| {
-                Some(people::IdentityInput {
-                    channel,
-                    value: value?,
-                    capability_id: None,
-                })
-            })
-            .collect();
-            if identities.is_empty() {
-                return Ok(Took::Left);
-            }
-            let input = people::CreateInput {
-                display_name: text(d, "name").unwrap_or(&record.title).to_owned(),
-                identities,
-                source: Source::Import,
-            };
-            people::match_or_create(deps, ctx, r, input, None)
-                .await?
-                .person
-        }
+    let Some(person) = person_of(deps, ctx, r, record).await? else {
+        return Ok(Took::Left);
     };
     let journey = consumer::journey(deps, ctx, r, &person).await?;
     let task = Task {

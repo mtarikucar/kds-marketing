@@ -306,6 +306,13 @@ pub async fn shoot_plan(d: &Deps, ctx: &Ctx, i: ShootPlanInput) -> Result<Vec<Sh
     Ok(out)
 }
 
+/// The key of the request `ctx` asks for with `request_key`, which replays it: an agent's keys and
+/// a person's are apart.
+pub(crate) fn shoot_key(ctx: &Ctx, request_key: &str) -> String {
+    let who = if is_agent(ctx) { "agent" } else { "human" };
+    format!("{who}:{request_key}")
+}
+
 /// Adds a request to the çekim listesi, keyed `agent:{request_key}` or `human:{request_key}`;
 /// replayed by that key (an agent's and a person's keys never meet), answering the request as it is
 /// now (D40).
@@ -326,12 +333,7 @@ pub async fn shoot_request(
         ));
     }
     let payload = json!(crate::usecases::hash_token(&encode(&i)?.to_string()));
-    // An agent's keys and a person's are apart: the request's key replays it.
-    let shoot_key = format!(
-        "{}:{}",
-        if is_agent(ctx) { "agent" } else { "human" },
-        i.request_key
-    );
+    let shoot_key = shoot_key(ctx, &i.request_key);
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     if let Some(v) = r
         .studio()

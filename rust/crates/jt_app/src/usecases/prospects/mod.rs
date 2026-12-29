@@ -18,6 +18,9 @@
 //!   the row again, and an erasure, a do-not-contact mark or a purge forgets the requests that
 //!   recorded the row.
 
+/// The module that keeps the prospects and writes the leads on the map.
+pub(crate) const MODULE: &str = "prospects";
+
 pub(crate) mod blocklist;
 pub(crate) mod dedupe;
 pub mod draft;

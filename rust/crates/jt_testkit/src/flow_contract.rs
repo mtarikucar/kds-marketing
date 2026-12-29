@@ -174,6 +174,16 @@ pub async fn what_waited_is_marked_at_once(uow: Arc<dyn UnitOfWork>) {
     let waiting = t.flow().inbox(heard(&both), 10);
     let waiting: Vec<Uuid> = waiting.await.unwrap().iter().map(|r| r.id).collect();
     assert_eq!(waiting, [other_kind.id, later.id]);
+    let notes = t.flow().used_notes(heard(&sales)).await.unwrap();
+    assert_eq!(
+        notes,
+        ["kendi işledi"],
+        "what it left out is not among them"
+    );
+    let mut unheard = sales.clone();
+    unheard[0].not_from = vec!["sales".into()];
+    let notes = t.flow().used_notes(heard(&unheard)).await.unwrap();
+    assert!(notes.is_empty());
     for row in [&old, &on_time] {
         assert_eq!(
             t.flow().receipts(row.id).await.unwrap(),
