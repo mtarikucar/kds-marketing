@@ -971,6 +971,31 @@ async fn a_metric_meta_refuses_is_read_around_and_named() {
         Some(&Unavailable::PermissionNotGranted)
     );
 
+    // A story too few people saw is refused with a missing permission's code, and is none.
+    r.mock.set(
+        "GET",
+        &insights,
+        graph_error(
+            10,
+            "(#10) Not enough viewers for the media to show insights",
+        ),
+    );
+    let OwnPostRead::Post(deep) = r
+        .meta
+        .own_post(
+            &page_cred(),
+            &public("instagram"),
+            "18000000000000002",
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("refused");
+    };
+    assert_eq!(deep.unavailable.get("reach"), Some(&Unavailable::NotGiven));
+
     // Another account's post: refused before any counter is read.
     r.mock.clear();
     r.mock.set(

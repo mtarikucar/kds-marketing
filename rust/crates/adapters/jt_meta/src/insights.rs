@@ -51,6 +51,11 @@ const STORY_MOVES: &[(&str, &str)] = &[
 /// missing permission, so only the text tells them apart).
 const TOO_FEW_VIEWERS: &str = "not enough viewers";
 
+/// Whether `e` is Instagram keeping back a story's counters for want of viewers.
+pub(crate) fn too_few_viewers(e: &ConnectorError) -> bool {
+    e.to_string().to_lowercase().contains(TOO_FEW_VIEWERS)
+}
+
 /// The metrics read for an Instagram account: the 24 hours before the reading.
 pub(crate) const INSTAGRAM_DAY_METRICS: &str =
     "reach,views,accounts_engaged,total_interactions,profile_views,website_clicks";
@@ -217,7 +222,7 @@ pub(crate) async fn story_metrics(
     let path = [node(post_id)?, "insights"];
     let mut out = match metrics_each(connector, &reader, &path, INSTAGRAM_STORY_METRICS, &[]).await
     {
-        Err(e) if e.to_string().to_lowercase().contains(TOO_FEW_VIEWERS) => {
+        Err(e) if too_few_viewers(&e) => {
             return Ok(Some(StoryMetrics::TooFewViewers));
         }
         read => read?,

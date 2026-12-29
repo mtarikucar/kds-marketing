@@ -161,7 +161,7 @@ pub(crate) fn claim<'a>(
         .as_ref()
         .filter(|c| {
             !p.archived
-                && p.refused < MAX_REFUSALS
+                && !p.held()
                 && c.agent == agent
                 && c.lease_until > ctx.now
                 && c.token_hash == hash_token(token)
@@ -417,7 +417,8 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
 
 /// `content.area_release`: the claim's agent gives the area back, because it stops or because it
 /// waits for a capture it asked for. The area keeps the step it reached, with the reason as its
-/// note, and is queued (or waiting for material) again.
+/// note, and is queued (or waiting for material) again; given back [`MAX_GIVE_BACKS`] times without
+/// getting any further, it is held for a person.
 pub async fn area_release(d: &Deps, ctx: &Ctx, i: ReleaseInput) -> Result<AreaOut, AppError> {
     ctx.require(Permission::ContentWork)?;
     agent(ctx)?;
@@ -432,6 +433,7 @@ pub async fn area_release(d: &Deps, ctx: &Ctx, i: ReleaseInput) -> Result<AreaOu
         note: reason,
         at: ctx.now,
     });
+    p.count_give_back();
     let project = projects::save(r.as_mut(), ctx, p, "content.area.released").await?;
     r.commit().await?;
     Ok(AreaOut { project })
@@ -709,6 +711,7 @@ pub async fn open_by_system(
         redo: None,
         refused: 0,
         refusal: None,
+        given_back: None,
         state: None,
         studio: None,
         unknown: Default::default(),

@@ -5771,7 +5771,8 @@
       "delivery_held": {
         "status": "Stuck",
         "sentence": "The agent prepared it three times but it did not pass the check: {{reason}}.",
-        "plain": "The agent prepared it three times but it did not pass the check."
+        "plain": "The agent prepared it three times but it did not pass the check.",
+        "givenBack": "The agent tried three times and could not finish it: {{note}}"
       },
       "check_hold": {
         "status": "Held",

@@ -508,6 +508,7 @@ pub(super) fn accept(p: &mut ProductionProject, mut package: ContentPackage) {
     p.claim = None;
     p.refused = 0;
     p.refusal = None;
+    p.given_back = None;
 }
 
 fn next_revision(p: &ProductionProject) -> Result<u32, AppError> {

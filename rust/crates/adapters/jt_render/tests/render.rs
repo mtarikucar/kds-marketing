@@ -98,38 +98,55 @@ fn every_role_and_variant_renders_at_its_size() {
     }
 }
 
-/// The framed story shows the photo to its very edges, whatever its shape, and keeps the text in
-/// the safe zone.
+/// Green, with a red strip at the left, a blue one at the right, a yellow one at the top and a
+/// magenta one at the bottom, each a tenth of its side.
+fn striped(w: u32, h: u32) -> Vec<u8> {
+    let img: RgbImage = ImageBuffer::from_fn(w, h, |x, y| {
+        Rgb(match (y * 10 / h, x * 10 / w) {
+            (0, _) => [255, 255, 0],
+            (9, _) => [255, 0, 255],
+            (_, 0) => [255, 0, 0],
+            (_, 9) => [0, 0, 255],
+            _ => [0, 255, 0],
+        })
+    });
+    let mut bytes = Cursor::new(Vec::new());
+    img.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+/// A framed story or cover shows the photo to its very edges, whatever its shape, and draws
+/// nothing in the free band under its text.
 #[test]
-fn a_framed_story_crops_nothing_of_its_photo() {
+fn a_framed_layout_crops_nothing_of_its_photo() {
+    use jt_studio::compose::Role;
     let renderer = Renderer::new(Limits::default());
-    let t = jt_studio::compose::template(jt_studio::compose::Role::Moment, "framed_dark").unwrap();
-    for (w, h) in [(1_600, 900), (900, 900), (900, 1_600)] {
-        // Green, with a red strip at the left and a blue one at the right, each a tenth wide.
-        let img: RgbImage = ImageBuffer::from_fn(w, h, |x, _| {
-            Rgb(match x * 10 / w {
-                0 => [255, 0, 0],
-                9 => [0, 0, 255],
-                _ => [0, 255, 0],
-            })
-        });
-        let mut bytes = Cursor::new(Vec::new());
-        img.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        let mut j = job(&t);
-        j.photos.get_mut("photo").unwrap().bytes = bytes.into_inner();
-        let out = renderer.compose_blocking(&j).unwrap();
-        let out = image::load_from_memory(&out.bytes).unwrap().to_rgb8();
-        let count = |c: [u8; 3]| out.pixels().filter(|p| p.0 == c).count() as f64;
-        let (red, green, blue) = (count([255, 0, 0]), count([0, 255, 0]), count([0, 0, 255]));
-        for strip in [red, blue] {
-            let share = strip / (red + green + blue);
-            assert!((share - 0.1).abs() < 0.01, "{w}x{h}: {share}");
-        }
-        for y in 1_670..1_920 {
-            assert!(
-                out.get_pixel(540, y).0 == out.get_pixel(0, 1_919).0,
-                "{w}x{h}: something is drawn at {y}"
-            );
+    for (role, free) in [(Role::Moment, 1_670..1_920), (Role::Cover, 1_282..1_350)] {
+        let t = jt_studio::compose::template(role, "framed_dark").unwrap();
+        for (w, h) in [(1_600, 900), (900, 900), (900, 1_200), (900, 1_600)] {
+            let mut j = job(&t);
+            j.photos.get_mut("photo").unwrap().bytes = striped(w, h);
+            let out = renderer.compose_blocking(&j).unwrap();
+            let out = image::load_from_memory(&out.bytes).unwrap().to_rgb8();
+            let count = |c: [u8; 3]| out.pixels().filter(|p| p.0 == c).count() as f64;
+            let parts = [
+                (count([255, 255, 0]), 0.1),
+                (count([255, 0, 255]), 0.1),
+                (count([255, 0, 0]), 0.08),
+                (count([0, 0, 255]), 0.08),
+            ];
+            let all = parts.iter().map(|p| p.0).sum::<f64>() + count([0, 255, 0]);
+            for (part, want) in parts {
+                let share = part / all;
+                assert!((share - want).abs() < 0.01, "{role:?} {w}x{h}: {share}");
+            }
+            let edge = out.get_pixel(0, out.height() - 1).0;
+            for y in free.clone() {
+                assert!(
+                    out.get_pixel(540, y).0 == edge,
+                    "{role:?} {w}x{h}: something is drawn at {y}"
+                );
+            }
         }
     }
 }

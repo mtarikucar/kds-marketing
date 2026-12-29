@@ -77,6 +77,9 @@ pub const AREA_LEASE: time::Duration = time::Duration::minutes(30);
 pub const AREA_STEPS: u8 = 14;
 /// Deliveries refused in a row before the area is held for a person (design B9).
 pub const MAX_REFUSALS: u8 = 3;
+/// Times in a row an agent gives an area back without getting any further before the area is held
+/// for a person: work nobody can finish is not offered again every hour.
+pub const MAX_GIVE_BACKS: u8 = 3;
 /// The longest one-line result of a step (design 2026-11-18 §4).
 pub const MAX_STEP_OUTPUT_CHARS: usize = 240;
 /// The most materials one step names (the files chosen at steps 9 and 10).
@@ -337,6 +340,14 @@ pub struct PackageRelease {
     pub findings: serde_json::Value,
 }
 
+/// How often an area came back from an agent undelivered, with nothing new done in between.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiveBacks {
+    pub times: u8,
+    /// The furthest step reported when it last came back.
+    pub step: u8,
+}
+
 /// The delivery the checks last refused, kept while it is the area's open matter: a person sees
 /// why an area is held, and may release it when only the text check holds it (design B9). An
 /// accepted delivery, a redo and a release clear it.
@@ -530,6 +541,9 @@ pub struct ProductionProject {
     /// The last refused delivery, while it stands.
     #[serde(default)]
     pub refusal: Option<RefusedDelivery>,
+    /// Undelivered returns since the last accepted delivery, redo or further step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_back: Option<GiveBacks>,
     /// The answer's projection ([`ProductionProject::present`]); never stored and never what
     /// decides the state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -589,12 +603,12 @@ impl ProductionProject {
             .any(|r| r.status == RequestStatus::Open)
     }
 
-    /// The first rule that holds: archived; held after [`MAX_REFUSALS`] refusals; waiting for a
-    /// requested material; worked by a live claim; done; otherwise queued.
+    /// The first rule that holds: archived; held ([`ProductionProject::held`]);
+    /// waiting for a requested material; worked by a live claim; done; otherwise queued.
     pub fn state(&self, now: OffsetDateTime) -> AreaState {
         if self.archived {
             AreaState::Archived
-        } else if self.refused >= MAX_REFUSALS {
+        } else if self.held() {
             AreaState::Held
         } else if self.awaits_material() {
             AreaState::WaitingMaterial
@@ -648,9 +662,33 @@ impl ProductionProject {
         self.steps.clear();
     }
 
-    /// Whether its deliveries were refused [`MAX_REFUSALS`] times in a row: held for a person.
+    /// Whether it is held for a person: its deliveries were refused [`MAX_REFUSALS`] times in a
+    /// row, or agents gave it back [`MAX_GIVE_BACKS`] times without getting any further.
     pub fn held(&self) -> bool {
-        !self.archived && self.refused >= MAX_REFUSALS
+        !self.archived
+            && (self.refused >= MAX_REFUSALS
+                || self
+                    .given_back
+                    .as_ref()
+                    .is_some_and(|g| g.times >= MAX_GIVE_BACKS))
+    }
+
+    /// Counts an agent's return of the area. Waiting for a requested material or for a person's
+    /// approval is no failure, and a step further than last time starts the count again.
+    pub fn count_give_back(&mut self) {
+        if self.awaits_material() || self.studio.as_ref().is_some_and(|s| s.gate().is_some()) {
+            return;
+        }
+        let step = self.steps.last().map_or(0, |s| s.step);
+        let before = self
+            .given_back
+            .as_ref()
+            .filter(|g| step <= g.step)
+            .map_or(0, |g| g.times);
+        self.given_back = Some(GiveBacks {
+            times: before.saturating_add(1),
+            step,
+        });
     }
 
     /// The planned posts made of its packages' versions, oldest package first, each with whether
@@ -911,6 +949,7 @@ mod tests {
             }),
             refused: 0,
             refusal: None,
+            given_back: None,
             state: None,
             id: Uuid::now_v7(),
             workspace_id: WorkspaceId::new_v7(),

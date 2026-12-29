@@ -122,6 +122,7 @@ pub async fn own_make(
         redo: None,
         refused: 0,
         refusal: None,
+        given_back: None,
         state: None,
         created_at: ctx.now,
         updated_at: ctx.now,

@@ -3,8 +3,8 @@ use async_trait::async_trait;
 use jt_app::{
     error::AppError,
     ports::production_projects::{
-        AreaCount, AreaOlay, AreaPost, AreaPosts, DoneCursor, MAX_REFUSALS, ProductionProject,
-        ProjectRepo,
+        AreaCount, AreaOlay, AreaPost, AreaPosts, DoneCursor, MAX_GIVE_BACKS, MAX_REFUSALS,
+        ProductionProject, ProjectRepo,
     },
 };
 use jt_studio::{MaterialId, OlayId, SlotId};
@@ -23,9 +23,10 @@ struct PostRow {
 
 // An area's planned posts, read out of its document in package then version order: each version
 // with a slot, and whether its package is the last one. The areas listed are those not archived
-// that are held (refused `$2` times) or have such a version.
+// that are held (refused `$2` times, or given back `$3` times) or have such a version.
 const AREA_POSTS: &str = r#"select p.id, p.olay_id,
-    coalesce((p.data->>'refused')::int, 0) >= $2 as held,
+    (coalesce((p.data->>'refused')::int, 0) >= $2
+        or coalesce((p.data#>>'{given_back,times}')::int, 0) >= $3) as held,
     p.done_at is not null as done,
     coalesce((select jsonb_agg(jsonb_build_object(
                   'version_id', v.value->'id', 'slot_id', v.value->'slot_id',
@@ -39,6 +40,7 @@ const AREA_POSTS: &str = r#"select p.id, p.olay_id,
     from studio_production_projects p
     where p.workspace_id = $1 and not p.archived
       and (coalesce((p.data->>'refused')::int, 0) >= $2
+           or coalesce((p.data#>>'{given_back,times}')::int, 0) >= $3
            or jsonb_path_exists(p.data, '$.packages[*].versions[*] ? (@.slot_id != null)'))
     order by p.id"#;
 
@@ -167,6 +169,7 @@ impl ProjectRepo for PgTenantRepos {
         let rows: Vec<(Uuid, Option<Uuid>, bool, bool, Value)> = sqlx::query_as(AREA_POSTS)
             .bind(self.workspace_id().0)
             .bind(i32::from(MAX_REFUSALS))
+            .bind(i32::from(MAX_GIVE_BACKS))
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list production area posts"))?;

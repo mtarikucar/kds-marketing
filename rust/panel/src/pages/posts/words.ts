@@ -187,10 +187,14 @@ export function waitSentence(t: TFunction, wait: Wait, channel: ChannelRef | nul
         ? t('postsPage.waits.files_quality.sentence', { reason: t(`postsPage.waits.files_quality.${f.finding}`) })
         : t('postsPage.waits.files_quality.plain');
     case 'delivery_held':
+      if (f.note) return t('postsPage.waits.delivery_held.givenBack', { note: f.note });
+      return f.finding
+        ? t('postsPage.waits.delivery_held.sentence', { reason: lowerFirst(findingText(t, f.finding)) })
+        : t('postsPage.waits.delivery_held.plain');
     case 'check_hold':
       return f.finding
-        ? t(`postsPage.waits.${wait.code}.sentence`, { reason: lowerFirst(findingText(t, f.finding)) })
-        : t(`postsPage.waits.${wait.code}.plain`);
+        ? t('postsPage.waits.check_hold.sentence', { reason: lowerFirst(findingText(t, f.finding)) })
+        : t('postsPage.waits.check_hold.plain');
     case 'failed':
       if (f.recovered && (f.reason === 'auth' || f.reason === 'permission')) return t('postsPage.waits.failed.recovered', { channel: platform });
       if (needsDraftGrant(f)) return t('postsPage.waits.failed.sentence', { channel: platform, reason: t('postsPage.reasons.app_not_audited_reconnect') });
