@@ -5341,14 +5341,7 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
     let cookie = sign_in(&app, user).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    let list = || {
-        panel(
-            Method::GET,
-            "/api/inbox/conversations?queue=ours",
-            Some(&cookie),
-            None,
-        )
-    };
+    let list = || panel(Method::GET, "/api/inbox/merges", Some(&cookie), None);
 
     // The inbox alone: the campaigns and the prospects answer the same conversations.
     for module in ["outreach", "prospects"] {
@@ -5368,14 +5361,7 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
         human["details"],
         json!({"module": "inbox", "missing": ["messaging|social_account"]})
     );
-    let agent = tool_result(
-        &app,
-        &key,
-        &session,
-        "jeeta_inbox_conversations_list",
-        json!({"queue": "ours"}),
-    )
-    .await;
+    let agent = tool_result(&app, &key, &session, "jeeta_inbox_merges_list", json!({})).await;
     assert_eq!(agent["isError"], json!(true));
     assert_eq!(agent["structuredContent"]["code"], human["code"]);
     assert_eq!(agent["structuredContent"]["details"], human["details"]);
@@ -5436,14 +5422,7 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
     r.capabilities().insert(mailbox, None).await.unwrap();
     r.commit().await.unwrap();
     assert_eq!(send(&app, list()).await.status(), StatusCode::OK);
-    call_tool(
-        &app,
-        &key,
-        &session,
-        "jeeta_inbox_conversations_list",
-        json!({"queue": "ours"}),
-    )
-    .await;
+    call_tool(&app, &key, &session, "jeeta_inbox_merges_list", json!({})).await;
 }
 
 /// Design 2026-11-10-uc-modul-ve-panel-iskeleti-design.md S25: with the database's gate as
