@@ -3,7 +3,7 @@
 //!
 //! A step goes through [`crate::router`] like a request of the panel: the route's gate, its
 //! extractors and its handler. Only the caller differs: it stands in the request's extensions as
-//! an [`Acting`], which nothing that arrives over the network can set, and the session extractors
+//! an `Acting`, which nothing that arrives over the network can set, and the session extractors
 //! take it instead of a cookie.
 
 use async_trait::async_trait;
