@@ -116,7 +116,7 @@ export const routes: RouteObject[] = [
           // A workspace with no module yet is asked what it is for.
           { index: true, element: <StartOr><FlowPage /></StartOr> },
           { path: 'overview', element: <Navigate to="/" replace /> },
-          { path: 'modules', element: <Navigate to="/?add=module" replace /> },
+          { path: 'modules', element: <Navigate to="/showcase" replace /> },
           { path: 'modules/:moduleId', element: <ModuleDetailPage /> },
           // Modules other businesses offer, and the ones this workspace offers them.
           { path: 'showcase', element: <ShowcasePage /> },

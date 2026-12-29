@@ -6419,8 +6419,8 @@
         "body": "See what it takes, what it produces and what waits."
       },
       "add": {
-        "title": "Your own module",
-        "body": "Add your own module or a tool you connected to the flow."
+        "title": "Add to your flow",
+        "body": "Add a module from the showcase, your own module or an account here."
       }
     },
     "inbox": {
@@ -6872,6 +6872,7 @@
     "back": "Use another account"
   },
   "showcase": {
+    "fitting": "Goes with your flow",
     "title": "Showcase",
     "tabs": "Sections of the showcase",
     "market": "Discover",

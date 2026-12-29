@@ -318,7 +318,8 @@ describe('the home canvas', () => {
     });
     renderAt('/');
     await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Kaynak ekle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Hesap ya da ajan/ }));
     await userEvent.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
     await userEvent.type(screen.getByLabelText('Adı'), 'Sipariş veritabanı');
     await userEvent.type(screen.getByLabelText('Ne için, nasıl kullanılır'), 'Siparişleri okur.');
@@ -344,7 +345,8 @@ describe('the home canvas', () => {
     });
     renderAt('/');
     await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Kaynak ekle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Hesap ya da ajan/ }));
     await userEvent.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
     await userEvent.type(screen.getByLabelText('Adı'), 'Şehir rehberi');
     expect(screen.queryByLabelText('Erişim anahtarı')).toBeNull();

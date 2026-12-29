@@ -15,13 +15,14 @@ import { ApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Input, cn } from '@/components/ui';
+import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { useOwnCode } from '@/lib/ownCode';
 import { boxOfEnd, endOfBox, flowKey, formatLine, isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
-import { modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
+import { Fitting } from '@/pages/showcase/Market';
+import { modulePath, moduleSettingsPath, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
 import { NewConnection } from '@/pages/connections/NewConnection';
@@ -31,7 +32,6 @@ import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, cutAt, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
-import { NewModule } from './NewModule';
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
@@ -105,7 +105,7 @@ function everyWords(minutes: number, tr: boolean) {
 }
 
 type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | { worker: string } | null;
-type Panel = 'state' | 'jobs' | 'addSource' | 'addModule' | null;
+type Panel = 'state' | 'jobs' | 'addSource' | null;
 interface View { x: number; y: number; k: number }
 /** One step a person can take back: a change of the arrangement, or a link put on or taken off. */
 type Step = { doc: CanvasDoc; after: CanvasDoc } | { wire: WireInput; back: WireInput };
@@ -144,14 +144,16 @@ function roundPath(pts: Point[], r = 6) {
   return `${d} L${e.x},${e.y}`;
 }
 
-function IconButton({ label, pressed, onClick, children, badge, tour, disabled }: { label: string; pressed?: boolean; onClick: () => void; children: React.ReactNode; badge?: number; tour?: string; disabled?: boolean }) {
-  return <button type="button" data-tour={tour} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick} disabled={disabled}
-    className={cn('relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md [&_svg]:h-[18px] [&_svg]:w-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-      pressed ? 'bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-primary' : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground')}>
-    {children}
-    {!!badge && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-semibold leading-5 text-white">{badge}</span>}
-  </button>;
+/** One tool of the map, in the bar at its foot. */
+function Tool({ label, icon: I, pressed, badge = 0, disabled, onClick }: { label: string; icon: LucideIcon; pressed?: boolean; badge?: number; disabled?: boolean; onClick: () => void }) {
+  return <Button size="sm" variant="ghost" className={cn('relative h-10 w-10 rounded-md px-0 md:h-8 md:w-8', pressed && 'bg-surface-muted text-primary')} aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    <I className="h-4 w-4" aria-hidden="true" />
+    {badge > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground">{badge}</span>}
+  </Button>;
 }
+
+/** Up to this many modules a flow is young, and what goes on from it is offered on the map. */
+const YOUNG = 3;
 
 export { sourceKey } from '@/pages/connections/OwnSourceForm';
 
@@ -175,17 +177,18 @@ export function FlowPage() {
   const client = useQueryClient();
   const [pick, setPick] = useState<Pick>(null);
   const [sel, setSel] = useState<string[]>([]);
-  // `?add=module` (the old "Modül ekle" page's links) opens the module catalog on the map;
-  // `?add=source&to=<module>` (a module page's "Kaynak ekle") the sources that module can use.
+  // `?add=source&to=<module>` (a module page's "Kaynak ekle") opens the sources that module can use.
   const [params, setParams] = useSearchParams();
-  const [panel, setPanel] = useState<Panel>(() => { const add = params.get('add'); return add === 'module' ? 'addModule' : add === 'source' ? 'addSource' : null; });
-  useEffect(() => { if (params.has('add') || params.has('to')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); n.delete('to'); return n; }, { replace: true }); }, [params, setParams]);
+  const [panel, setPanel] = useState<Panel>(() => (params.get('add') === 'source' ? 'addSource' : null));
+  useEffect(() => {
+    // The old "Modül ekle" links: modules are added in the showcase now.
+    if (params.get('add') === 'module') navigate('/showcase', { replace: true });
+    else if (params.has('add') || params.has('to')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); n.delete('to'); return n; }, { replace: true });
+  }, [params, setParams, navigate]);
   const registry = useModules();
   const closed = useOwnCode().data?.closed;
-  const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const phone = useMedia('(max-width: 767px)');
-  const narrow = useMedia('(max-width: 1023px)');
   const [linking, setLinking] = useState<false | { from: string | null; seat?: boolean }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
   // A tapped box shows its actions on the map; its details open only when asked for.
@@ -285,7 +288,6 @@ export function FlowPage() {
     await Promise.all([client.invalidateQueries({ queryKey: modulesKey(v) }), client.invalidateQueries({ queryKey: flowKey(v) })]);
     tell();
   };
-  const [making, setMaking] = useState(false);
   const install = useMutation({ mutationFn: (id: string) => installModule(id), onSuccess: () => refresh(workspaceId) });
   const remove = useMutation({ mutationFn: (id: string) => removeModule(id), onSuccess: () => { setPick(null); return refresh(workspaceId); } });
   const wire = useMutation({
@@ -396,6 +398,8 @@ export function FlowPage() {
   }, [doc.groups, membersOn]);
   const expand = (ids: string[]) => [...new Set(ids.flatMap(members))];
 
+  // What a young flow could go on with lies over the foot of the map.
+  const [offered, setOffered] = useState<HTMLElement | null>(null);
   // Fit the map to the screen the first time it is drawn, and on demand.
   const fit = useCallback(() => {
     if (!drawn || !box.current) return;
@@ -409,23 +413,27 @@ export function FlowPage() {
     const { clientWidth: cw, clientHeight: ch } = box.current;
     const wide = cw >= 768;
     const top = 60;
-    const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12) };
+    const foot = offered ? offered.offsetHeight + (wide ? 80 : 128) : 0;
+    const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12 - foot) };
     // Down a phone the map is as wide as the screen and read by scrolling, from its first step.
     if (plan?.upright) {
       // The lines that run beside the cards count too, so none is cut off at the edge.
       const xs = [minX, maxX, ...plan.islands.flatMap(i => [i.left, i.right]), ...[...(routes?.values() ?? [])].flat().flatMap(p => [p.x - 12, p.x + 12])];
       const left = Math.min(...xs), right = Math.max(...xs);
-      const k = Math.min(1.1, Math.max(0.25, room.w / (right - left)));
+      const k = Math.min(1.1, Math.max(0.25, Math.min(room.w / (right - left), foot ? room.h / (maxY - minY) : Infinity)));
       const tall = (maxY - minY) * k;
       setView({ k, x: 8 + (room.w - (right - left) * k) / 2 - left * k, y: top + Math.max(0, (room.h - tall) / 2) - minY * k });
       return;
     }
     const k = Math.min(1.25, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
     setView({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
-  }, [drawn, at, shownIds, plan, routes]);
+  }, [drawn, at, shownIds, plan, routes, offered]);
   const fitted = useRef(false);
   // A new layout is fitted to the screen at once.
   const lastMode = useRef(`${flowMode}${phone}`);
+  // The offer comes a moment after the map: make room for it, unless the person moved the map already.
+  const moved = useRef(false);
+  useEffect(() => { if (offered && !moved.current) { moved.current = true; fit(); } }, [offered, fit]);
   useEffect(() => { if (lastMode.current !== `${flowMode}${phone}`) { lastMode.current = `${flowMode}${phone}`; window.setTimeout(fit, 0); } }, [flowMode, phone, fit]);
   const setMode = (mode: 'flow' | 'free') => { edit(d => ({ ...d, mode: mode === 'free' ? 'free' : undefined })); clearSel(); };
   useEffect(() => {
@@ -580,6 +588,7 @@ export function FlowPage() {
     if (!g0.moved && Math.hypot(dx, dy) < 6) return;
     if (!g0.moved && g0.timer) window.clearTimeout(g0.timer);
     g0.moved = true;
+    moved.current = true;
     const free = e.altKey;
     const put = (q: Point) => (free ? q : { x: snap(q.x), y: snap(q.y) });
     if (g0.kind === 'pan') setView({ ...g0.start, x: g0.start.x + dx, y: g0.start.y + dy });
@@ -631,7 +640,10 @@ export function FlowPage() {
     const el = box.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
+      // What lies over the map scrolls by itself.
+      if (!(e.target as Element).closest('svg[data-tour="flow-map"]')) return;
       e.preventDefault();
+      moved.current = true;
       const r = el.getBoundingClientRect();
       zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     };
@@ -751,6 +763,12 @@ export function FlowPage() {
   };
   const stalled = g?.edges.filter(e => stuck(e)) ?? [];
   const cuts = g?.cuts ?? [];
+  const togglePanel = (p: Panel) => { setPick(null); stopLink(); setPanel(now => (now === p ? null : p)); };
+  const ways = [
+    { label: copy('fromShowcase'), hint: copy('fromShowcaseHint'), icon: Store, run: () => navigate('/showcase') },
+    { label: copy('ownModule'), hint: copy('ownModuleHint'), icon: Boxes, run: () => navigate('/showcase?tab=own') },
+    { label: copy('accountOrAgent'), hint: copy('accountOrAgentHint'), icon: Plug, run: () => { setPick(null); stopLink(); setPanel('addSource'); } },
+  ];
   const openCalls = (g?.services ?? []).reduce((n, s) => n + s.open, 0);
   const problems = stalled.length + (drawn?.wants.length ?? 0);
   const closeButton = <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => { setPick(null); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>;
@@ -922,28 +940,9 @@ export function FlowPage() {
     {wire.error != null && <ErrorCallout error={wire.error} />}
     <NewConnection key={`add-${scoped.id}`} compact kinds={(scoped.accepts ?? []).filter(isConnectable)} modules={installedModules} module={scoped.id} onOpen={openSource} onDone={connected} />
   </> : panel === 'addSource' ? <>
-    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addSource')}</h2>{closeButton}</div>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('accountOrAgent')}</h2>{closeButton}</div>
+    {active && can(session.data, 'api_keys.manage') && <Button asChild variant="outline"><Link to="/agents?connect=1"><Bot className="h-4 w-4" aria-hidden="true" />{t('onboarding.createKey')}</Link></Button>}
     <NewConnection key="add" compact modules={installedModules} module={scope} onOpen={openSource} onDone={connected} />
-  </> : panel === 'addModule' ? <>
-    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addModule')}</h2>{closeButton}</div>
-    {manage && (making
-      ? <NewModule onCreated={id => { setMaking(false); setPanel(null); setPick({ node: id }); }} />
-      : <Button size="sm" variant="outline" onClick={() => setMaking(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('createModule')}</Button>)}
-    <Button asChild size="sm" variant="outline"><Link to="/showcase"><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.title')}</Link></Button>
-    <Input aria-label={copy('searchModules')} placeholder={copy('searchModules')} value={moduleSearch} onChange={e => setModuleSearch(e.target.value)} />
-    <ErrorCallout error={install.error} />
-    <QueryState query={registry}>{(() => {
-      const installedIds = new Set((registry.data?.modules ?? []).filter(m => m.installed).map(m => m.blueprint.id));
-      const needle = moduleSearch.trim().toLocaleLowerCase();
-      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && !closed?.includes(b.id) && moduleVisibleTo(b, session.data)
-        && `${b.name} ${b.description}`.toLocaleLowerCase().includes(needle));
-      return offered.length === 0 ? <p className="text-sm text-muted-foreground">{copy('noModules')}</p>
-        : <ul aria-label={copy('addModule')} className="flex flex-col gap-2">{offered.map(b => <li key={b.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
-          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{b.name}</span>{b.description && <span className="mt-0.5 line-clamp-2 block text-caption text-muted-foreground">{b.description}</span>}</span>
-          {manage && <Button size="sm" variant="outline" loading={install.isPending && install.variables === b.id} disabled={install.isPending}
-            onClick={() => install.mutate(b.id, { onSuccess: () => { setPanel(null); setPick({ node: b.id }); } })}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
-        </li>)}</ul>;
-    })()}</QueryState>
   </> : panel === 'jobs' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('jobs')}</h2>{closeButton}</div>
     <Jobs />
@@ -1325,19 +1324,16 @@ export function FlowPage() {
       <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface pl-14 pr-3 md:px-6">
         <PlaceMark />
         <div className="min-w-0 shrink-0"><h1 className="font-display text-lg font-semibold leading-6">{copy('title')}</h1><PlaceSummary /></div>
-        <div role="toolbar" aria-label={copy('toolbar')} className="ms-3 hidden items-center gap-0.5 border-s border-border ps-3 lg:flex">
-          <Button size="sm" variant="ghost" title={tool === 'select' ? copy('toolSelect') : copy('toolHand')} aria-pressed={tool === 'hand'} className={cn('px-2.5 text-foreground', tool === 'hand' && 'bg-surface-muted text-primary')} onClick={() => setTool(v => (v === 'select' ? 'hand' : 'select'))}>{tool === 'select' ? <MousePointer2 className="h-4 w-4" aria-hidden="true" /> : <Hand className="h-4 w-4" aria-hidden="true" />}{tool === 'select' ? copy('toolSelectShort') : copy('toolHandShort')}</Button>
-          {manage && <Button size="sm" variant="ghost" title={linking ? copy('linkingDone') : copy('linkStart')} aria-pressed={!!linking} className={cn('px-2.5 text-foreground', !!linking && 'bg-surface-muted text-primary')} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-4 w-4" aria-hidden="true" />{linking ? copy('linkingDone') : copy('linkStart')}</Button>}
-          <Button size="sm" variant="ghost" title={flowMode ? copy('layoutFree') : copy('layoutFlow')} aria-pressed={flowMode} className={cn('px-2.5 text-foreground', flowMode && 'bg-surface-muted text-primary')} onClick={() => setMode(flowMode ? 'free' : 'flow')}><Workflow className="h-4 w-4" aria-hidden="true" />{copy('layoutShort')}</Button>
-          {!flowMode && <IconButton label={copy('group')} disabled={sel.length === 0} onClick={groupSel}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>}
-          {!flowMode && <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>}
-          <Button size="sm" variant="ghost" title={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} className={cn('px-2.5 text-foreground', showAll && 'bg-surface-muted text-primary')} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}{copy('showShort')}</Button>
-          <Button size="sm" variant="ghost" title={copy('stateButton')} aria-pressed={panel === 'state'} className={cn('px-2.5 text-foreground', panel === 'state' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" />{copy('stateButton')}</Button>
-          <Button size="sm" variant="ghost" title={copy('jobs')} aria-pressed={panel === 'jobs'} className={cn('px-2.5 text-foreground', panel === 'jobs' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'jobs' ? null : 'jobs')); }}><ListChecks className="h-4 w-4" aria-hidden="true" />{copy('jobs')}{openCalls > 0 && <span className="rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground">{openCalls}</span>}</Button>
-        </div>
-        {manage && <div data-tour="flow-add" className="ms-auto flex items-center gap-2">
-          <Button size="sm" variant="outline" aria-pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">{copy('addSource')}</span></Button>
-          <Button size="sm" aria-pressed={panel === 'addModule'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addModule' ? null : 'addModule')); }}><Plus className="h-4 w-4" aria-hidden="true" />{copy('addModule')}</Button>
+        {manage && <div data-tour="flow-add" className="ms-auto">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="sm"><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[17rem] p-1.5">
+              {ways.map(({ label, hint, icon: I, run }) => <DropdownMenuItem key={label} onSelect={run} className="gap-3 py-2">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><I className="h-4 w-4" aria-hidden="true" /></span>
+                <span><span className="block font-medium">{label}</span><span className="block text-caption text-muted-foreground">{hint}</span></span>
+              </DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>}
       </header>
       {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-lg border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
@@ -1372,20 +1368,24 @@ export function FlowPage() {
             <I className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{it.label}</span></button>;
         })}
       </div>}
-      <div className="absolute bottom-4 left-4 flex gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
-        {narrow && <>
-          {manage && <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', !!linking && 'bg-surface-muted text-primary')} aria-label={linking ? copy('linkingDone') : copy('linkStart')} aria-pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-4 w-4" aria-hidden="true" /></Button>}
-          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', showAll && 'bg-surface-muted text-primary')} aria-label={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</Button>
-          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'state' && 'bg-surface-muted text-primary')} aria-label={copy('stateButton')} aria-pressed={panel === 'state'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" /></Button>
-          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'jobs' && 'bg-surface-muted text-primary')} aria-label={copy('jobs')} aria-pressed={panel === 'jobs'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'jobs' ? null : 'jobs')); }}><ListChecks className="h-4 w-4" aria-hidden="true" /></Button>
-          <span aria-hidden="true" className="mx-0.5 w-px self-stretch bg-border" />
-        </>}
-        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('undo')} title={copy('undo')} disabled={past.current.length === 0} onClick={undo}><Undo2 className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('redo')} title={copy('redo')} disabled={future.current.length === 0} onClick={redo}><Redo2 className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomMid(1.2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('zoomOut')} title={copy('zoomOut')} onClick={() => zoomMid(1 / 1.2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('fit')} title={copy('fit')} onClick={fit}><Maximize2 className="h-4 w-4" aria-hidden="true" /></Button>
-        {doc.hidden.length > 0 && <Button size="sm" variant="ghost" className="relative h-8 w-8 rounded-md px-0" aria-label={copy('showHidden', doc.hidden.length)} title={copy('showHidden', doc.hidden.length)} onClick={restoreHidden}><Eye className="h-4 w-4" aria-hidden="true" /><span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-muted-foreground px-1 text-center text-[10px] font-semibold leading-4 text-background">{doc.hidden.length}</span></Button>}
+      {manage && g.nodes.filter(n => n.installed).length <= YOUNG && !sideOpen && !linking && <Fitting ref={setOffered} className="absolute inset-x-4 bottom-32 md:inset-x-6 md:bottom-20" />}
+      <div role="toolbar" aria-label={copy('toolbar')} className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
+        {manage && <Tool label={copy('linkStart')} icon={Link2} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))} />}
+        <Tool label={copy('toolSelect')} icon={MousePointer2} pressed={tool === 'select'} onClick={() => setTool('select')} />
+        <Tool label={copy('toolHand')} icon={Hand} pressed={tool === 'hand'} onClick={() => setTool('hand')} />
+        <Tool label={copy('layoutShort')} icon={Workflow} pressed={flowMode} onClick={() => setMode(flowMode ? 'free' : 'flow')} />
+        {!flowMode && <Tool label={copy('group')} icon={Group} disabled={sel.length === 0} onClick={groupSel} />}
+        {!flowMode && <Tool label={copy('lineSquare')} icon={Route} pressed={doc.route === 'square'} onClick={toggleRoute} />}
+        <Tool label={copy('showOthers')} icon={Eye} pressed={showAll} onClick={() => setShowAll(v => !v)} />
+        <Tool label={copy('stateButton')} icon={Activity} pressed={panel === 'state'} onClick={() => togglePanel('state')} />
+        <Tool label={openCalls > 0 ? `${copy('jobs')}: ${openCalls}` : copy('jobs')} icon={ListChecks} pressed={panel === 'jobs'} badge={openCalls} onClick={() => togglePanel('jobs')} />
+        <span aria-hidden="true" className="mx-0.5 hidden w-px self-stretch bg-border md:block" />
+        <Tool label={copy('undo')} icon={Undo2} disabled={past.current.length === 0} onClick={undo} />
+        <Tool label={copy('redo')} icon={Redo2} disabled={future.current.length === 0} onClick={redo} />
+        <Tool label={copy('zoomIn')} icon={Plus} onClick={() => zoomMid(1.2)} />
+        <Tool label={copy('zoomOut')} icon={Minus} onClick={() => zoomMid(1 / 1.2)} />
+        <Tool label={copy('fit')} icon={Maximize2} onClick={fit} />
+        {doc.hidden.length > 0 && <Tool label={copy('showHidden', doc.hidden.length)} icon={RotateCcw} badge={doc.hidden.length} onClick={restoreHidden} />}
       </div>
       <aside data-tour="flow-side" aria-live="polite" className={cn(
         'absolute z-20 flex min-w-0 flex-col gap-4 overflow-y-auto border border-border bg-background/95 p-4 shadow-md backdrop-blur [overflow-wrap:anywhere]',

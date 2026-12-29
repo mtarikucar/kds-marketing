@@ -39,6 +39,7 @@ describe('the jobs and services of the map', () => {
   it('shows a job with how far it is, and calls it off', async () => {
     const api = mockFetch({ ...base, 'GET /api/flow': graph([service()]), 'GET /api/flow/jobs': { jobs: [job({}), job({ id: '0190a000-0000-7000-8000-0000000000bb', title: 'Eski iş', state: 'done', can_cancel: false })] }, 'POST /api/flow/jobs/cancel': { jobs: [] } });
     await open();
+    expect(screen.getByRole('button', { name: 'İşler: 1' })).toBeInTheDocument();
     const running = await screen.findByRole('list', { name: 'Süren' });
     expect(within(running).getByRole('progressbar', { name: 'Görsel üret' })).toHaveAttribute('aria-valuenow', '40');
     expect(within(running).queryByText('Eski iş')).not.toBeInTheDocument();
