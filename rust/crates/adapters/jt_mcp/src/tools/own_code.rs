@@ -84,7 +84,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "code.run",
-            description: "Run a function of one of the business's own modules (names and inputs: jeeta_code_list) with your permissions. result is its answer, done what it then did in Jeeta. With proposal, it runs over a copy of the records kept for that proposal and does nothing in Jeeta: would lists what it would have done; there the name of one of its does works too. [risk: WRITE]",
+            description: "Run a function of one of the business's own modules (names and inputs: jeeta_code_list) with your permissions. result is its answer, done what it then did in Jeeta. With proposal, it runs over a copy of the records kept for that proposal and does nothing in Jeeta: would lists what it would have done; there the name of one of its does or watch works too. [risk: WRITE]",
             permissions: READ,
             schema: schema_for::<RunArgs>,
             run,

@@ -963,7 +963,7 @@ impl Room {
             let Some(m) = new else {
                 return Ok("Okunacak bir şey yok".into());
             };
-            let mut n = 0;
+            let (mut n, mut news) = (0, String::new());
             for f in m.functions.iter().filter(|f| {
                 !f.write && !f.internal && rules::check_input(&json!({}), &f.input).is_ok()
             }) {
@@ -973,14 +973,18 @@ impl Room {
                 n += 1;
             }
             for name in &m.watch {
-                self.look(&set, &mut trial, key, name, who)
-                    .map_err(|e| format!("{name}: {e}"))?;
+                let seen = self.look(&set, &mut trial, key, name, who);
+                // Only how many: the report stays, and a title may name a person.
+                news += &match seen.map_err(|e| format!("{name}: {e}"))?.len() {
+                    0 => format!("\n{name}: bugün haber vermezdi"),
+                    n => format!("\n{name}: bugün {n} haber verirdi"),
+                };
                 n += 1;
             }
             Ok(if n == 0 {
                 "Kendiliğinden okunan bir şey yok".into()
             } else {
-                format!("{n} okuma çalıştı")
+                format!("{n} okuma çalıştı{news}")
             })
         });
         step("Kendiliğinden yaptıkları", &mut || {
@@ -1202,8 +1206,8 @@ impl Room {
     }
 
     /// Runs a function of a waiting change over its own copy of the records, on which it has done
-    /// what it does by itself; or tells what one of its `does` would ask for now. What it asks of
-    /// Jeeta is only told, never done.
+    /// what it does by itself; or tells what one of its `does` would ask for now, or what one of its
+    /// `watch` sees on that copy. What it asks of Jeeta is only told, never done.
     pub fn try_run(
         &self,
         id: i64,
@@ -1230,6 +1234,13 @@ impl Room {
             self.prepare(&set.manifest, &mut fresh)?;
             let op = self.does(module, name, who.person);
             return told(self.operate(&set, &mut fresh, op, false, who.ask)?);
+        }
+        if info.function(name).is_none() && info.watch.iter().any(|w| w == name) {
+            let seen = self.look(&set, &mut data, module, name, who)?;
+            return Ok(Ran {
+                result: json!(seen),
+                ..Ran::default()
+            });
         }
         let f = admit(&set, module, name, input, who.person)?;
         let op = self.call(module, name, input, who.person);
