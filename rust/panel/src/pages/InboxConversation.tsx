@@ -16,6 +16,7 @@ import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { InboxPublic } from './InboxPublic';
+import { ConversationCase } from './inbox/Records';
 import { ReplyPicker } from './replies/shared';
 import { MailCopyFields, MailCopyLine, NO_COPIES, addressesIn, othersOn, type CopyText } from './inbox/MailCopies';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
@@ -224,6 +225,7 @@ export function InboxConversation({ id }: { id: string }) {
                 </div>
               </header>
               {action.error && <div className="shrink-0 px-4 pt-3 sm:px-6"><ErrorCallout error={action.error} /></div>}
+              <ConversationCase id={id} />
               <div
                 ref={scroller}
                 data-testid="conversation-scroll"

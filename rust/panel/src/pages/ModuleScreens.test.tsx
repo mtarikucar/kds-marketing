@@ -24,7 +24,7 @@ const builtin = (id: string, name: string) => ({
 });
 const registry = {
   ...legacyModules,
-  modules: [...legacyModules.modules, builtin('ideas', 'Fikir ve kampanya'), builtin('results', 'Geçmiş sonuçlar'), builtin('daily', 'Günlük içerik ajanı'), builtin('replies', 'Yorum yanıtlayıcı')],
+  modules: [...legacyModules.modules, builtin('ideas', 'Fikir ve kampanya'), builtin('results', 'Geçmiş sonuçlar'), builtin('daily', 'Günlük içerik ajanı')],
 };
 const record = (id: string, kind: string, producer: string, title: string, data: Record<string, unknown> = {}, summary = ''): FlowRecord => ({
   id, kind, producer, title, summary, link: null, data, inputs: [], created_by: null, created_at: new Date().toISOString(),
@@ -187,28 +187,6 @@ describe('the modules of the content chain', () => {
     expect(screen.getByText('1 geriledi')).toBeInTheDocument();
     expect(screen.getByText(/%20 →/)).toBeInTheDocument();
     expect(screen.getByText('4120')).toBeInTheDocument();
-  });
-
-  it('Yorum yanıtlayıcı lists only the comment threads, the ones owing a reply first', async () => {
-    const conv = (id: string, text: string, owed: number) => ({
-      id, workspace_id: 'w', person_id: `p-${id}`, capability_id: 'c', kind_key: 'instagram_comment', state: 'open', executor: 'agent', executor_generation: 1,
-      last_inbound_at: null, last_outbound_at: null, created_at: '2026-12-11T08:00:00Z', updated_at: '2026-12-11T08:00:00Z', surface: 'public', owed_items: owed,
-      preview: { direction: 'inbound', at: '2026-12-11T08:00:00Z', text },
-    });
-    const calls = mockFetch({
-      'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': registry,
-      'GET /api/inbox/conversations': { items: [conv('a', 'Teşekkürler', 0), conv('b', 'Fiyatı ne kadar?', 2)], next_cursor: null },
-    });
-    renderAt('/replies');
-    const first = await screen.findByText('Fiyatı ne kadar?');
-    expect(screen.getByText('2 yanıt bekliyor')).toBeInTheDocument();
-    const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/replies/'));
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/replies/b', '/replies/a']);
-    expect(first.closest('a')).toHaveAttribute('href', '/replies/b');
-    const list = calls.find((c) => c.path === '/api/inbox/conversations');
-    expect(new URLSearchParams(list?.search)).toMatchObject(new URLSearchParams('?queue=all&platform=comments&order=latest'));
-    expect(new URLSearchParams(list?.search).get('platform')).toBe('comments');
   });
 });
 

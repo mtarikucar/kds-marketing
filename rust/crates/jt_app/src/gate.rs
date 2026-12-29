@@ -68,6 +68,20 @@ pub const SETUP: &[&str] = &[
     "calls.line_confirm",
 ];
 
+/// The inbox's work that needs no connected account: a complaint heard on the phone, a crisis, the
+/// saved replies and the rules are written and read whatever is connected.
+pub const NEEDS_NO_ACCOUNT: &[&str] = &[
+    "inbox.community.get",
+    "inbox.community.set",
+    "inbox.community.open",
+    "inbox.community.update",
+    "inbox.community.report",
+    "inbox.community.check",
+    "inbox.comment_rules.list",
+    "inbox.comment_rules.set",
+    "inbox.comment_rules.due",
+];
+
 /// The module of a `studio.*` use case, since the Growth Studio became four modules (design
 /// `2026-11-10-uc-modul-ve-panel-iskeleti-design.md` Ek A): the shared materials library, content
 /// creation, social media, advertising. `None` for the use cases that belong to no single module:
@@ -214,7 +228,7 @@ pub const SHARED_PANEL: &[&str] = &["studio.file_stream", "studio.file_stream_ab
 
 /// Page use cases a module's own screen or work needs besides its tools ([`seats::MODULE_TOOLS`]),
 /// when another module owns them. The posts page and the files behind it serve the studio, the
-/// calendar, the ideas and the ads alike; the comment screen reads conversations.
+/// calendar, the ideas and the ads alike.
 pub const ALSO: &[(&str, &[&str])] = &[
     (
         CONTENT,
@@ -306,10 +320,10 @@ pub const ALSO: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The modules a customer answers besides the inbox: a comment under a post, a campaign's mail, a
-/// prospect's first message. Each opens the conversation it started, its person and its journey,
+/// The modules a customer answers besides the inbox: a campaign's mail, a prospect's first
+/// message. Each opens the conversation it started, its person and its journey,
 /// without the inbox.
-pub const ANSWERING: [&str; 3] = [crate::usecases::modules::REPLIES, "outreach", "prospects"];
+pub const ANSWERING: [&str; 2] = ["outreach", "prospects"];
 const INBOX: &str = "inbox";
 
 /// Every module that does use case `id` as part of its own job: the one that owns it
@@ -367,7 +381,8 @@ impl StrategyGate for NoStrategyYet {
 ///    installed ([`stops_when_removed`]: every module but the knowledge base always is), else
 ///    `MODULE_NOT_INSTALLED` (`details.module`: its owner).
 /// 4. Of those installed, one needs its capability requirements met, else `CAPABILITY_REQUIRED`
-///    (`details.module`, `details.missing`); not for what gets it that capability ([`SETUP`]).
+///    (`details.module`, `details.missing`); not for what gets it that capability ([`SETUP`]) or
+///    needs none ([`NEEDS_NO_ACCOUNT`]).
 pub async fn check_gate(
     uc: &UseCase,
     ws_status: WorkspaceStatus,
@@ -392,7 +407,7 @@ pub async fn check_gate(
         {
             continue;
         }
-        if SETUP.contains(&uc.id) {
+        if SETUP.contains(&uc.id) || NEEDS_NO_ACCOUNT.contains(&uc.id) {
             return Ok(());
         }
         let missing = gate.missing_capabilities(ws, module).await?;

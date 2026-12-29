@@ -27,9 +27,11 @@ pub const IDEAS: &str = "ideas";
 /// Past results (design `module-graph`, 2026-12-11): the measurements of posts and campaigns and
 /// what each taught the planner, put down as learning records.
 pub const RESULTS: &str = "results";
-/// The comment and message answerer: the inbox's assistant that answers what the posts, campaigns
-/// and channels draw.
-pub const REPLIES: &str = "replies";
+/// The conversations: messages and the comments under the posts, in one list.
+pub const INBOX: &str = "inbox";
+/// The comment answerer's id, until the inbox took its work over (owner 2026-12-30). A stored
+/// registry that still holds it is read with everything it had in the inbox ([`into_inbox`]).
+const ANSWERER: &str = "replies";
 /// The builtin entries retired from the catalog (owner 2026-12-18): Kişiler is the inbox's own
 /// contact list, and the daily content agent's note (`brief`) is an input of the ideas any
 /// connected module or agent gives. A stored registry that still holds them drops them when read
@@ -108,6 +110,40 @@ pub struct ModuleConfig {
     /// written by its module's own tool; a module update keeps them as they are.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rules: BTreeMap<String, i64>,
+}
+impl ModuleConfig {
+    /// Adds what `other` was set to; what stands here wins where only one can.
+    fn take_over(&mut self, other: ModuleConfig) {
+        fn add<T: PartialEq>(to: &mut Vec<T>, from: Vec<T>) {
+            for v in from {
+                if !to.contains(&v) {
+                    to.push(v);
+                }
+            }
+        }
+        if self.brief.trim().is_empty() {
+            self.brief = other.brief;
+        } else if !other.brief.trim().is_empty() {
+            self.brief = format!("{}\n\n{}", self.brief.trim_end(), other.brief);
+        }
+        // An empty place is open to every agent: only two filled ones become one.
+        let open = |c: &Vec<AgentConnectionId>, s: &Vec<String>| c.is_empty() && s.is_empty();
+        if open(&self.agent_ids, &self.seat) || open(&other.agent_ids, &other.seat) {
+            self.agent_ids.clear();
+            self.seat.clear();
+        } else {
+            add(&mut self.agent_ids, other.agent_ids);
+            add(&mut self.seat, other.seat);
+        }
+        add(&mut self.capability_ids, other.capability_ids);
+        add(&mut self.links, other.links);
+        self.links.truncate(MAX_LINKS);
+        self.goal = self.goal.take().or(other.goal);
+        self.owner = self.owner.or(other.owner);
+        for (key, value) in other.rules {
+            self.rules.entry(key).or_insert(value);
+        }
+    }
 }
 /// A module's goal: what it must achieve, the measure it is judged by and the value aimed at.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,32 +326,19 @@ impl Registry {
 pub fn catalog() -> Vec<Blueprint> {
     [
         (
-            "inbox",
+            INBOX,
             "Gelen kutusu",
-            "Tüm görüşmelerin ortak merkezi.",
-            vec!["messaging"],
+            "Messages and comments in one list: answer them, follow them up, settle complaints.",
+            // Messages come with a message line, comments with a social account.
+            vec!["messaging|social_account"],
             vec![
-                "Bekleyen görüşmeyi al: jeeta_inbox_pending yanıt bekleyenleri, görevleri ve süresi dolanları verir.",
-                "Görüşmeyi incele: jeeta_inbox_context ile kişiyi, geçmişi ve bilgi bankasını oku.",
-                "Yanıtla ve takip et: jeeta_inbox_reply ile yanıtla, gerekirse jeeta_inbox_tasks_create ile görev aç, bitince jeeta_inbox_close; emin değilsen jeeta_inbox_notes_add ile not bırak ve kişiye bırak.",
-                "Şikâyeti ve krizi izle: mesajla gelen şikâyeti jeeta_inbox_community_open ile aç, jeeta_inbox_community_get ile durumunu ve hazır cevapları oku; bitiren kişidir.",
-            ],
-        ),
-        (
-            REPLIES,
-            "Yorum yanıtlayıcı",
-            "Paylaşımlara gelen yorumları ve mesajları yanıtlar; satışa dönen görüşmeyi sonuna kadar sürdürür.",
-            vec![],
-            // The worker's guide: which tool does each step (owner 2026-12-20, every module's
-            // steps name their tools).
-            vec![
-                "Bekleyeni al: jeeta_agent_seat bu modülün işini verir: yanıt bekleyen yorumlar ve mesajlar, onay bekleyen yanıtlar.",
-                "Yorumu ya da mesajı oku: jeeta_inbox_context ile konuşmayı, kişiyi ve bilgi bankasını oku.",
-                "Yanıtla: jeeta_inbox_reply ile yanıtla; tutulan yanıtı kişi onaylar, vazgeçtiğin taslağı jeeta_inbox_public_discard ile kaldır.",
-                "Yanıt gerekmeyeni kapat: jeeta_inbox_public_mark_handled ile işaretle (yanıt gerekmez, spam, yinelenen, başka yerde yanıtlandı); uygunsuz yorumu jeeta_inbox_public_hide ile gizle. Silmek kişinindir.",
-                "Etiketle: jeeta_inbox_public_label ile her yorumun ne olduğunu yaz (soru, övgü, şikâyet, satış, spam, hakaret); şikâyet kendi dosyasını açar, spam ve hakareti sistem gizler.",
-                "Hazır cevapları, şikâyetleri ve krizi izle: jeeta_inbox_community_get ile oku, telefonda bitecek işi ya da dışarıda okuduğun yorumu jeeta_inbox_community_open ile yaz, ilerleyeni jeeta_inbox_community_update ile işle, baktığını jeeta_inbox_community_check ile bildir.",
-                "Satışa dönen görüşmeyi sürdür: aynı konuşmadan jeeta_inbox_reply ile devam et; Gelen kutusu kuruluysa görüşme orada da görünür.",
+                "Take what waits: jeeta_inbox_pending lists the messages and comments that need an answer, the replies held for approval, the tasks and what is overdue.",
+                "Read it: jeeta_inbox_context gives the conversation, the person, the history and the knowledge base.",
+                "Answer: jeeta_inbox_reply answers a message or a comment. A person approves a held reply; take back a draft you gave up with jeeta_inbox_public_discard. When unsure, leave a note with jeeta_inbox_notes_add and leave it to a person.",
+                "Follow up: open a task with jeeta_inbox_tasks_create, close the conversation with jeeta_inbox_close. A commenter who wants to buy goes on in the same conversation.",
+                "Settle comments that need no answer: jeeta_inbox_public_mark_handled (no reply needed, spam, duplicate, answered elsewhere); hide an improper one with jeeta_inbox_public_hide. Deleting is a person's.",
+                "Label: jeeta_inbox_public_label says what each comment is (question, praise, complaint, sale, spam, abuse). A complaint opens its own case; the system hides spam and abuse.",
+                "Watch complaints and crises: jeeta_inbox_community_get has them with the saved replies; write a complaint heard elsewhere or a job left to a phone with jeeta_inbox_community_open, move it on with jeeta_inbox_community_update, and say what you looked at with jeeta_inbox_community_check. A person closes them.",
             ],
         ),
         (
@@ -519,12 +542,10 @@ pub fn catalog() -> Vec<Blueprint> {
 fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
     use super::flow::kind::*;
     match id {
-        // Conversations: the knowledge base the answers come from, the leads and people handed over; out go the people it keeps and the
-        // sales it records as won.
-        "inbox" => (&[KNOWLEDGE, LEAD, PERSON], &[PERSON, SALE]),
-        // The answerer: every comment, message, reply and call drawn; a conversation that turns
-        // to a sale goes on in the inbox by its own path.
-        REPLIES => (&[KNOWLEDGE, ENGAGEMENT], &[]),
+        // Conversations: the knowledge base the answers come from, the comments, replies and calls
+        // drawn, the leads and people handed over; out go the people it keeps and the sales it
+        // records as won.
+        INBOX => (&[KNOWLEDGE, ENGAGEMENT, LEAD, PERSON], &[PERSON, SALE]),
         // The knowledge base: everything else reads it.
         STRATEGY => (&[], &[KNOWLEDGE]),
         // Past results: the measurements of posts and campaigns and the sales with where their
@@ -683,6 +704,98 @@ fn format_conflict(r: &Registry) -> Result<(), AppError> {
     }
     Ok(())
 }
+/// Moves what a stored registry kept for the comment answerer into the inbox, whose work it became:
+/// whether it is there, who sits in it and what was set or drawn for it. Nothing happens once the
+/// answerer's entry is gone, which it is from the next save on.
+fn into_inbox(r: &mut Registry) {
+    let of_answerer = |m: &WorkspaceModule| m.blueprint.builtin && m.blueprint.id == ANSWERER;
+    let Some(at) = r.modules.iter().position(of_answerer) else {
+        return;
+    };
+    let old = r.modules.remove(at);
+    let own = [
+        super::flow::kind::KNOWLEDGE,
+        super::flow::kind::LEAD,
+        super::flow::kind::PERSON,
+    ];
+    if let Some(m) = r.modules.iter_mut().find(|m| m.blueprint.id == INBOX) {
+        if old.installed && !m.installed {
+            // What stood in a removed inbox does not come back with the comments.
+            m.installed = true;
+            m.config = old.config;
+        } else if old.installed {
+            m.config.take_over(old.config);
+        }
+    } else if old.installed {
+        let blueprint = Blueprint {
+            id: INBOX.into(),
+            ..old.blueprint
+        };
+        r.modules.push(WorkspaceModule { blueprint, ..old });
+    }
+    // A line taken off the answerer stops everything from that module; one that also brings the
+    // inbox something of its own keeps coming in.
+    let brings = |from: &str, kinds: &[&str]| {
+        let (_, builtin) = builtin_flow(from);
+        builtin.iter().any(|k| kinds.contains(k))
+            || r.modules.iter().any(|m| {
+                !m.blueprint.builtin
+                    && m.blueprint.id == from
+                    && m.blueprint.produces.iter().any(|k| kinds.contains(&k.as_str()))
+            })
+    };
+    let mut cuts: Vec<Cut> = Vec::new();
+    for mut c in std::mem::take(&mut r.cuts) {
+        if c.from == ANSWERER || (c.to == ANSWERER && brings(&c.from, &own)) {
+            continue;
+        }
+        rename(&mut c.to);
+        if !cuts.contains(&c) {
+            cuts.push(c);
+        }
+    }
+    r.cuts = cuts;
+    let mut links: Vec<Link> = Vec::new();
+    for mut l in std::mem::take(&mut r.links) {
+        rename(&mut l.from);
+        rename(&mut l.to);
+        if l.from != l.to && !links.contains(&l) {
+            links.push(l);
+        }
+    }
+    r.links = links;
+    let mut ports: Vec<super::topics::Port> = Vec::new();
+    for mut p in std::mem::take(&mut r.ports) {
+        rename(&mut p.module);
+        let same = |q: &super::topics::Port| {
+            (&q.module, &q.topic, q.side) == (&p.module, &p.topic, p.side)
+        };
+        if !ports.iter().any(same) {
+            ports.push(p);
+        }
+    }
+    r.ports = ports;
+    for s in &mut r.services {
+        if let Some(p) = &mut s.provider {
+            rename(&mut p.node);
+        }
+    }
+    if let Some(pinned) = &mut r.pinned {
+        let mut kept: Vec<String> = Vec::new();
+        for mut id in std::mem::take(pinned) {
+            rename(&mut id);
+            if !kept.contains(&id) {
+                kept.push(id);
+            }
+        }
+        *pinned = kept;
+    }
+}
+fn rename(id: &mut String) {
+    if id == ANSWERER {
+        *id = INBOX.to_owned();
+    }
+}
 /// A stored registry (`None`: the workspace has no row) with the builtin catalog applied: every
 /// builtin blueprint is present and current, a builtin the catalog no longer has is dropped, and
 /// only the strategy is required. A builtin newer than the registry comes with what it was split
@@ -693,6 +806,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .transpose()
         .map_err(|_| AppError::internal("invalid stored module registry"))?
         .unwrap_or_default();
+    into_inbox(&mut r);
     let builtins = catalog();
     // The builtin modules the stored registry does not hold yet: newer than it.
     let mut fresh: Vec<String> = Vec::new();
@@ -735,17 +849,13 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .any(|m| m.installed && HAD_MATERIALS.contains(&m.blueprint.id.as_str()));
     // The chain's newer links come with what they serve the first time a registry meets them;
     // after that they are installed and removed like any module.
-    let answered = r
-        .modules
-        .iter()
-        .any(|m| m.installed && (m.blueprint.id == "inbox" || m.blueprint.id == SOCIAL));
     for m in r
         .modules
         .iter_mut()
         .filter(|m| fresh.contains(&m.blueprint.id))
     {
         let id = m.blueprint.id.as_str();
-        if (needed && [MATERIALS, IDEAS, RESULTS].contains(&id)) || (answered && id == REPLIES) {
+        if needed && [MATERIALS, IDEAS, RESULTS].contains(&id) {
             m.installed = true;
         }
     }

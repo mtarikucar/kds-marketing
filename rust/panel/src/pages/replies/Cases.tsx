@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Plus } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import * as api from '@/api/community';
 import type { CommunityRecord, UpdateInput } from '@/api/community';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Badge, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Disclosure, Field, Input, Textarea } from '@/components/ui';
+import { Badge, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, Input, Textarea } from '@/components/ui';
 import { Deadline, InboxTime, useInboxMutation, useMemberName } from '../InboxShared';
-import { AskText, Section, type PartProps } from './shared';
+import { AskText } from './shared';
 import { fill, useWords } from './words';
 
-function NewCase({ onClose }: { onClose: () => void }) {
+export function NewCase({ onClose }: { onClose: () => void }) {
   const w = useWords();
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
@@ -37,7 +37,8 @@ function NewCase({ onClose }: { onClose: () => void }) {
   );
 }
 
-function CaseRow({ row }: { row: CommunityRecord }) {
+/** A complaint: who answers for it, how far it is and how it ended. `inThread`: beside its own conversation. */
+export function CaseCard({ row, inThread = false }: { row: CommunityRecord; inThread?: boolean }) {
   const w = useWords();
   const member = useMemberName();
   const [ending, setEnding] = useState(false);
@@ -45,7 +46,7 @@ function CaseRow({ row }: { row: CommunityRecord }) {
   const open = !row.closed_at;
   const { data } = row;
   return (
-    <li className="space-y-2 px-4 py-3 text-sm">
+    <div className="space-y-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 basis-60 font-medium [overflow-wrap:anywhere]">{data.title}</span>
         {data.topic && <Badge>{data.topic}</Badge>}
@@ -56,9 +57,9 @@ function CaseRow({ row }: { row: CommunityRecord }) {
       {data.note && <p className="whitespace-pre-wrap text-muted-foreground">{data.note}</p>}
       {data.outcome && <p className="whitespace-pre-wrap">{data.outcome}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {row.conversation_id && (
+        {row.conversation_id && !inThread && (
           <Button size="sm" variant="outline" asChild>
-            <Link to={data.item_id ? `/replies/${row.conversation_id}` : `/inbox/${row.conversation_id}`}>{w.cases.conversation}</Link>
+            <Link to={`/inbox/${row.conversation_id}`}>{w.cases.conversation}</Link>
           </Button>
         )}
         {data.owner
@@ -72,16 +73,17 @@ function CaseRow({ row }: { row: CommunityRecord }) {
         open={ending} onOpenChange={setEnding} title={data.title} label={w.cases.outcome} confirm={w.cases.end}
         pending={move.isPending} error={move.error} onSubmit={(outcome) => move.mutate({ action: 'close', outcome })}
       />
-    </li>
+    </div>
   );
 }
 
-function OutsideRow({ row }: { row: CommunityRecord }) {
+/** A comment read on a site that is not connected. */
+export function OutsideCard({ row }: { row: CommunityRecord }) {
   const w = useWords();
   const answered = useInboxMutation(() => api.updateRecord(row.id, { action: 'replied' }));
   const { data } = row;
   return (
-    <li className="space-y-2 px-4 py-3 text-sm">
+    <div className="space-y-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">{data.title}</span>
         {data.platform && <Badge>{data.platform}</Badge>}
@@ -96,34 +98,6 @@ function OutsideRow({ row }: { row: CommunityRecord }) {
         {!row.closed_at && <Button size="sm" variant="ghost" loading={answered.isPending} onClick={() => answered.mutate()}>{w.cases.replied}</Button>}
       </div>
       <ErrorCallout error={answered.error} />
-    </li>
-  );
-}
-
-/** Complaints with who answers for them and how they ended, and what was read on other sites. */
-export function Cases({ data }: PartProps) {
-  const w = useWords();
-  const [adding, setAdding] = useState(false);
-  const open = data.cases.filter((c) => !c.closed_at);
-  const ended = data.cases.filter((c) => c.closed_at);
-  return (
-    <div className="space-y-4">
-      <Section title={w.tabs.cases} action={<Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden="true" />{w.cases.add}</Button>}>
-        {open.length
-          ? <ul className="divide-y divide-border">{open.map((row) => <CaseRow key={row.id} row={row} />)}</ul>
-          : <p className="p-4 text-sm text-muted-foreground">{w.cases.none}</p>}
-        {ended.length > 0 && (
-          <div className="border-t border-border p-4">
-            <Disclosure title={`${w.cases.ended} (${ended.length})`}><ul className="divide-y divide-border">{ended.map((row) => <CaseRow key={row.id} row={row} />)}</ul></Disclosure>
-          </div>
-        )}
-      </Section>
-      <Section title={w.cases.elsewhere}>
-        {data.outside.length
-          ? <ul className="divide-y divide-border">{data.outside.map((row) => <OutsideRow key={row.id} row={row} />)}</ul>
-          : <p className="p-4 text-sm text-muted-foreground">{w.cases.noElsewhere}</p>}
-      </Section>
-      {adding && <NewCase onClose={() => setAdding(false)} />}
     </div>
   );
 }

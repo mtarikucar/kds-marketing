@@ -1691,7 +1691,7 @@ mod public_side {
     async fn side() -> Rig {
         let r = rig().await;
         use jt_app::usecases::modules;
-        for id in [modules::REPLIES, modules::SOCIAL] {
+        for id in [modules::INBOX, modules::SOCIAL] {
             modules::install(&r.w.deps, &r.w.owner_ctx, id, Default::default())
                 .await
                 .unwrap();

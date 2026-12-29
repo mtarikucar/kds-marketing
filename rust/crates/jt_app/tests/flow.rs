@@ -115,7 +115,7 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
         "social",
         "ideas",
         "results",
-        "replies",
+        "inbox",
     ] {
         install(&w, id, None).await;
     }
@@ -126,7 +126,7 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
             .any(|e| e.from == from && e.to == to && e.kind == kind && e.native)
     };
     // The chain: the knowledge base and past results feed the ideas; the ideas feed the library
-    // and the studio; the studio the calendar; the calendar the answerer and, as feedback, past
+    // and the studio; the studio the calendar; the calendar the inbox and, as feedback, past
     // results. Kişiler and the daily agent are no modules (owner 2026-12-18): the day's note is
     // an open input of the ideas that any connected module or agent gives.
     assert!(has("strategy", "ideas", "knowledge"));
@@ -142,7 +142,7 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     assert!(has("materials", "content", "material"));
     assert!(has("materials", "content", "olay"));
     assert!(has("content", "social", "content_package"));
-    assert!(has("social", "replies", "engagement"));
+    assert!(has("social", "inbox", "engagement"));
     assert!(has("social", "results", "result"));
     assert!(!has("strategy", "content", "knowledge"));
     assert!(!has("social", "ideas", "result"));
@@ -165,12 +165,12 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     assert!(loose("social", "post", Side::Output));
     assert!(!loose("content", "material", Side::Input));
     // Every module of the registry is a node, the installed ones first.
-    let inbox = g.nodes.iter().find(|n| n.id == "inbox").unwrap();
-    assert!(!inbox.installed);
+    let calls = g.nodes.iter().find(|n| n.id == "calls").unwrap();
+    assert!(!calls.installed);
     // The six installed and the knowledge base, which every workspace has; nothing came along.
     assert_eq!(g.nodes.iter().take_while(|n| n.installed).count(), 7);
     assert_eq!(g.nodes.iter().filter(|n| n.installed).count(), 7);
-    assert!(!g.edges.iter().any(|e| e.from == "inbox" || e.to == "inbox"));
+    assert!(!g.edges.iter().any(|e| e.from == "calls" || e.to == "calls"));
 }
 
 #[tokio::test]
@@ -584,7 +584,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
     for id in ["content", "social", "materials", "ideas", "results"] {
         install(&w, id, None).await;
     }
-    install(&w, "replies", None).await;
+    install(&w, "inbox", None).await;
     install(&w, "prospects", None).await;
     install(&w, "calls", None).await;
     install(&w, "notes", Some(custom("notes", &[], &["brief"]))).await;
@@ -1039,7 +1039,6 @@ async fn every_builtin_path_can_be_taken_off() {
         "outreach",
         "calls",
         "materials",
-        "replies",
         "sales",
     ] {
         install(&w, id, None).await;

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, MessagesSquare, Phone, Plug, Send, ShoppingBag, Store, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, Phone, Plug, Send, ShoppingBag, Store, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { AddPort } from '@/pages/flow/AddPort';
 
 /** One mark per module, the same in the menu, in the page's title and on the map. */
 export const MODULE_ICONS: Record<string, LucideIcon> = {
-  strategy: BookOpen, results: BarChart3, ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays, replies: MessagesSquare,
+  strategy: BookOpen, results: BarChart3, ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays,
   inbox: Inbox, ads: Megaphone, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag,
 };
 const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/budget': Wallet, '/users': Users, '/showcase': Store, '/setup': ClipboardCheck, '/capabilities': Plug, '/agents': Bot, '/own-modules': Blocks };

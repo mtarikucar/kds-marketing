@@ -3,7 +3,7 @@
 //! business keeps ready, and what no platform lets Jeeta do, kept as a list a person finishes on
 //! a phone (pinning, blocking, commenting under others' posts).
 //!
-//! Who does what: whoever sits in the inbox or the replies module reads and labels; Jeeta itself
+//! Who does what: whoever sits in the inbox reads and labels; Jeeta itself
 //! only follows the workspace's written rules (`tick`: hiding what was labelled unwanted,
 //! counting the negative voices, stopping the posts, telling the managers). A person alone ends
 //! a complaint or a crisis and approves a crisis statement's words.

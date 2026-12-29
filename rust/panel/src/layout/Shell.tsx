@@ -313,9 +313,12 @@ function WorkspaceSwitcher({ me }: { me: MeOut }) {
  */
 const PAGE_FRAME = 'gap-5 px-4 pb-6 md:px-6 [&:not(:has([data-page-header]))]:pt-4';
 
+/** The inbox's ordinary pages; everything else under it is a conversation, edge to edge. */
+const INBOX_PAGES = ['/inbox/merges', '/inbox/setup', '/inbox/numbers'];
+
 /** Workspace screens that fill the whole content area edge to edge, under the 61px header. */
 function isFullBleed(pathname: string): boolean {
-  if (pathname === '/' || pathname === '/inbox' || (pathname.startsWith('/inbox/') && pathname !== '/inbox/merges')) return true;
+  if (pathname === '/' || pathname === '/inbox' || (pathname.startsWith('/inbox/') && !INBOX_PAGES.includes(pathname))) return true;
   // The prospect pool and a prospect in it; its research tasks are an ordinary page.
   return pathname === '/prospects' || (pathname.startsWith('/prospects/') && pathname !== '/prospects/tasks');
 }

@@ -37,6 +37,7 @@ const tr = {
     places: 'Değerlendirme yerleri', place: 'Yer', url: 'Adres', noPlaces: 'Henüz yer eklenmedi.', pace: 'Günlük işler', engage: 'Günde kaç yorum önerisi', follow: 'Sessiz müşteriye kaç gün sonra hatırlatma', off: '0: kapalı',
   },
   numbers: { days: '{{n}} gün', comments: 'Yorumlar', messages: 'Mesajlar', inTarget: '{{h}} saat içinde yanıt', median: 'Ortadaki yanıt süresi', waiting: 'Bekleyen', labels: 'Yorumlar ne diyor', topics: 'Şikâyet konuları', cases: 'Şikâyet', opened: 'açıldı', closed: 'kapandı', regulars: 'En sık yazanlar', wrote: '{{d}} gün, {{m}} mesaj', none: 'Bu aralıkta kayıt yok.', min: '{{n}} dk', hour: '{{n}} sa' },
+  inbox: { add: 'Ekle', person: 'Kişi', complaint: 'Şikâyet', hand: 'Telefonda bitecek iş', setup: 'Yanıtlar ve kurallar', numbers: 'Rakamlar', gone: 'Bu kayıt artık yok.', kinds: { case: 'Şikâyet', crisis: 'Kriz', hand: 'Telefonda', outside: 'Başka yerde yorum' } },
   gaps: { replies: 'Hazır cevap', crisis_statements: 'Kriz açıklaması', guard_rule: 'Engelleme kuralı', approve_statements: 'Açıklama onayı', deciders: 'Krizde karar veren', recovery: 'Hesap kurtarma' },
   missing: 'Eksik',
 };
@@ -77,6 +78,7 @@ const en: Words = {
     places: 'Review places', place: 'Place', url: 'Address', noPlaces: 'No place added yet.', pace: 'Daily work', engage: 'Comment ideas per day', follow: 'Days before reminding a quiet customer', off: '0: off',
   },
   numbers: { days: '{{n}} days', comments: 'Comments', messages: 'Messages', inTarget: 'Answered within {{h}} hours', median: 'Middle answer time', waiting: 'Waiting', labels: 'What the comments say', topics: 'Complaint topics', cases: 'Complaints', opened: 'opened', closed: 'closed', regulars: 'Who writes most', wrote: '{{d}} days, {{m}} messages', none: 'Nothing recorded in this period.', min: '{{n}} min', hour: '{{n}} h' },
+  inbox: { add: 'Add', person: 'Person', complaint: 'Complaint', hand: 'Job for the phone', setup: 'Replies and rules', numbers: 'Numbers', gone: 'This record is gone.', kinds: { case: 'Complaint', crisis: 'Crisis', hand: 'On the phone', outside: 'Comment elsewhere' } },
   gaps: { replies: 'Saved replies', crisis_statements: 'Crisis statements', guard_rule: 'Blocking rule', approve_statements: 'Statement approval', deciders: 'Who decides in a crisis', recovery: 'Account recovery' },
   missing: 'Missing',
 };

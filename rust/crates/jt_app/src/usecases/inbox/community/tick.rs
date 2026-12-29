@@ -45,9 +45,7 @@ pub(crate) async fn run_workspace(
     let mut out = Ticked::default();
     let policy = {
         let mut r = deps.uow.tenant(ws).await?;
-        if !modules::installed(r.as_mut(), "inbox").await?
-            && !modules::installed(r.as_mut(), modules::REPLIES).await?
-        {
+        if !modules::installed(r.as_mut(), "inbox").await? {
             return Ok(out);
         }
         r.workspace_policy().read().await?
@@ -435,9 +433,9 @@ fn words(
         (None, many) => format!("{} yeni şikâyet var", many.len()),
     };
     lines.push(String::new());
-    lines.push(format!("Hepsi: {base}/replies"));
+    lines.push(format!("Hepsi: {base}/inbox"));
     lines.push(
-        "Bu e-postaları Yorum yanıtlayıcı ekranındaki kurallardan kapatabilirsin.".to_owned(),
+        "Bu e-postaları Gelen kutusu ayarlarından kapatabilirsin.".to_owned(),
     );
     (subject, lines.join("\n"))
 }

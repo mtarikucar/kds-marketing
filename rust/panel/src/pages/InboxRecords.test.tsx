@@ -25,29 +25,62 @@ const community: CommunityOut = {
   hands: [row('hand', 'h1', { title: 'En iyi yorumu sabitle', job: 'pin', url: 'https://example.com/p/1' })],
   outside: [], checks: {}, unlabelled: 0, signals: { now: 8, before: 1, level: 2 }, hours_set: false,
 };
-const registry = {
-  ...legacyModules,
-  modules: [...legacyModules.modules, {
-    blueprint: { id: 'replies', name: 'Yorum yanıtlayıcı', description: '', version: '1', requirements: [], workflow: [], builtin: true, consumes: [], produces: [] },
-    installed: true, required: false, revision: 1, config: { brief: '', agent_ids: [], capability_ids: [] },
-  }],
-};
-const answers = (over: Partial<CommunityOut> = {}) => ({ ...inboxAnswers, 'GET /api/workspace/modules': registry, 'GET /api/inbox/community': { ...community, ...over }, 'PUT /api/inbox/community': community });
+const answers = (over: Partial<CommunityOut> = {}) => ({ ...inboxAnswers, 'GET /api/workspace/modules': legacyModules, 'GET /api/inbox/community': { ...community, ...over }, 'PUT /api/inbox/community': community });
 
-describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
-  it('counts what waits on each tab and leads to what is not prepared', async () => {
+const unconnected = { ...legacyModules, modules: legacyModules.modules.filter((m) => m.blueprint.id === 'inbox'), availability: { inbox: { ready: false, missing: ['messaging|social_account'] } } };
+
+describe('the inbox holds comments, complaints and crises beside the messages', () => {
+  it('shows what waits without a conversation in the one list, a crisis first, with no tab of its own', async () => {
     mockFetch(answers());
-    renderAt('/replies');
-    expect(await screen.findByRole('tab', { name: /Şikâyetler\s*1/ })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Engelleme kuralı' }));
-    expect(await screen.findByLabelText('Kimi engelliyoruz?')).toBeInTheDocument();
-    expect(screen.getByLabelText('Bu kelimeler geçerse gizle')).toHaveValue('dolandırıcı');
+    renderAt('/inbox');
+    const rows = await screen.findAllByTestId('record-row');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Ürün şikâyetleri');
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(expect.arrayContaining(['/inbox?record=k1', '/inbox?record=c1', '/inbox?record=h1']));
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  });
+
+  it('leaves the records out of one platform\'s list', async () => {
+    mockFetch(answers());
+    renderAt('/inbox?platform=whatsapp');
+    await screen.findByTestId('platform-filter');
+    expect(screen.queryByTestId('record-row')).not.toBeInTheDocument();
+  });
+
+  it('leads an old address of the comments\' screen to its place in the inbox', async () => {
+    mockFetch(answers());
+    const { router } = renderAt('/replies?tab=answers');
+    await screen.findByText('İnceliyoruz');
+    expect(router.state.location.pathname).toBe('/inbox/setup');
+  });
+
+  it('opens without an account while a complaint waits, and offers to connect one', async () => {
+    mockFetch({ ...answers(), 'GET /api/workspace/modules': unconnected });
+    renderAt('/inbox');
+    expect(await screen.findAllByTestId('record-row')).toHaveLength(3);
+    expect(screen.queryByTestId('module-missing')).not.toBeInTheDocument();
+  });
+
+  it('asks for an account first when nothing waits', async () => {
+    mockFetch({ ...answers({ cases: [], crises: [], hands: [] }), 'GET /api/workspace/modules': unconnected });
+    renderAt('/inbox');
+    expect(await screen.findByTestId('module-missing')).toBeInTheDocument();
+  });
+
+  it('adds a complaint from the one Add button', async () => {
+    const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records': community.cases[0] });
+    renderAt('/inbox');
+    await userEvent.click(await screen.findByRole('button', { name: 'Ekle' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Şikâyet' }));
+    await userEvent.type(await screen.findByLabelText('Ne oldu?'), 'Kutu ezik geldi');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ kind: 'case', title: 'Kutu ezik geldi' }));
   });
 
   it('closes a complaint only with how it ended', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/c1': community.cases[0] });
-    renderAt('/replies?tab=cases');
-    await screen.findByText('Kargo gelmedi');
+    renderAt('/inbox?record=c1');
+    await screen.findByRole('button', { name: 'Şikâyeti kapat' });
     await userEvent.click(screen.getByRole('button', { name: 'Şikâyeti kapat' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'Şikâyeti kapat' })).toBeDisabled();
@@ -58,16 +91,15 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
 
   it('shows an open crisis with its level and raises it', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/k1': community.crises[0] });
-    renderAt('/replies?tab=crisis');
-    await screen.findByText('Ürün şikâyetleri');
-    expect(screen.getByText('Paylaşımlar durduruldu')).toBeInTheDocument();
+    renderAt('/inbox?record=k1');
+    expect(await screen.findByText('Paylaşımlar durduruldu')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '3. seviyeye çıkar' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/k1'))?.body).toEqual({ action: 'raise', level: 3 }));
   });
 
   it('approves a crisis statement as it is written', async () => {
     const calls = mockFetch(answers());
-    renderAt('/replies?tab=answers');
+    renderAt('/inbox/setup');
     await screen.findByText('İnceliyoruz');
     await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -77,7 +109,7 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
 
   it('starts from examples: ten answers and the three crisis statements, none approved yet', async () => {
     const calls = mockFetch(answers({ settings: { ...community.settings, replies: [] } }));
-    renderAt('/replies?tab=answers');
+    renderAt('/inbox/setup');
     await userEvent.click(await screen.findByRole('button', { name: 'Örneklerle başla' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const { replies } = calls.find((c) => c.method === 'PUT')!.body as { replies: { situation: string; approved: boolean }[] };
@@ -88,14 +120,23 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
 
   it('leads to the working hours when the after-hours text has none to go by', async () => {
     mockFetch(answers({ settings: { ...community.settings, away: { on: true, text: 'Kapalıyız' } } }));
-    renderAt('/replies?tab=answers');
+    renderAt('/inbox/setup');
     expect(await screen.findByRole('link', { name: 'Çalışma saatini seç' })).toHaveAttribute('href', '/capabilities');
   });
 
   it('finishes a job left to the phone', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/h1': community.hands[0] });
-    renderAt('/replies?tab=hands');
+    renderAt('/inbox?record=h1');
     await userEvent.click(await screen.findByRole('button', { name: 'Bitti' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/h1'))?.body).toEqual({ action: 'close' }));
+  });
+
+  it('stands an open complaint over its own conversation and marks its row', async () => {
+    const [conversation] = (inboxAnswers['GET /api/inbox/conversations'] as { items: { id: string }[] }).items;
+    mockFetch(answers({ cases: [row('case', 'c2', { title: 'Yanlış renk' }, { conversation_id: conversation.id })], crises: [], hands: [] }));
+    renderAt(`/inbox/${conversation.id}`);
+    expect(await screen.findByRole('button', { name: 'Şikâyeti kapat' })).toBeInTheDocument();
+    expect(screen.getByTestId('mark-complaint')).toBeInTheDocument();
+    expect(screen.queryByTestId('record-row')).not.toBeInTheDocument();
   });
 });

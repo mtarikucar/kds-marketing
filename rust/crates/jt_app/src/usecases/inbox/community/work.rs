@@ -107,15 +107,6 @@ impl CommunityTask {
         }
     }
 
-    /// Whether it is the comments' work rather than any customer's.
-    pub(crate) fn about_comments(self) -> bool {
-        use CommunityTask::*;
-        matches!(
-            self,
-            Label | FirstHour | CommentsRound | Reviews | OutsideReply | Engage | Loyal
-        )
-    }
-
     /// The use case that clears it.
     pub(crate) fn cleared_by(self) -> &'static str {
         use CommunityTask::*;
@@ -238,14 +229,14 @@ fn due(
     checks.get(what).is_none_or(|at| now - *at >= every)
 }
 
-/// The caller's community work; nothing where neither the inbox nor the replies module stands.
+/// The caller's community work; nothing where the inbox is not installed.
 /// `comments_on` says that an account's comments arrive.
 pub(crate) async fn pending_in(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     comments_on: bool,
 ) -> Result<Vec<CommunityWork>, AppError> {
-    if !modules::installed(r, "inbox").await? && !modules::installed(r, modules::REPLIES).await? {
+    if !modules::installed(r, "inbox").await? {
         return Ok(Vec::new());
     }
     let s = r.workspace_policy().read().await?.inbox.community;

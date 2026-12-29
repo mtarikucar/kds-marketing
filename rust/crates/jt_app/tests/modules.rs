@@ -76,7 +76,7 @@ async fn new_workspaces_have_only_core_existing_seed_keeps_optional_and_tenants_
             .iter()
             .filter(|m| m.installed)
             .count(),
-        12
+        11
     );
     assert_eq!(
         modules::list(&d, &b)
@@ -421,7 +421,7 @@ async fn a_module_is_ready_only_once_a_capability_it_needs_is_connected() {
     let o = modules::list(&d, &a).await.unwrap();
     let inbox = &o.availability["inbox"];
     assert!(!inbox.ready);
-    assert_eq!(inbox.missing, vec!["messaging".to_owned()]);
+    assert_eq!(inbox.missing, vec!["messaging|social_account".to_owned()]);
     assert!(
         o.availability["strategy"].ready,
         "strategy never waits for a capability"
@@ -605,6 +605,13 @@ fn stored_registries_resolve_by_catalog_and_legacy_flag() {
         assert!(!installed(Some(&held), id), "{id}");
         assert!(!installed(Some(&legacy), id), "{id}");
     }
+    // The comment answerer is the inbox's own work since 2026-12-30: held installed, it brings the
+    // inbox; held removed, it takes nothing away from it.
+    let held = json!({"legacy": false, "modules": [entry("replies", true)]});
+    assert!(installed(Some(&held), modules::INBOX));
+    let held = json!({"legacy": true, "modules": [entry("replies", false)]});
+    assert!(installed(Some(&held), modules::INBOX));
+    assert!(!installed(Some(&held), "replies"));
     // The lanes a module that is not installed stops.
     assert_eq!(
         modules::removed_lanes(None).unwrap(),
@@ -825,6 +832,86 @@ async fn the_daily_modules_stand_in_the_menu_until_somebody_chooses() {
     let first = pinned(&d, &a).await;
     assert_eq!(first.len(), 5);
     assert_eq!(first[..2], ["inbox", "sales"]);
+}
+
+/// A workspace stored while the comment answerer was a module of its own opens with all it had
+/// there in the inbox: who sat in it, its brief, its documents, its pin and its lines.
+#[tokio::test]
+async fn what_the_comment_answerer_had_stands_in_the_inbox() {
+    use serde_json::json;
+    let (uow, d, a, _) = world().await;
+    with(&d, &a, &["inbox", "social", "strategy", "prospects"]).await;
+    let agent = |n: u128| AgentConnectionId::from(uuid::Uuid::from_u128(n));
+    let store = async |inbox_agents: Vec<AgentConnectionId>, cuts: serde_json::Value| {
+        let mut t = uow.tenant(a.workspace_id).await.unwrap();
+        t.workspace().lock().await.unwrap();
+        let mut stored = t.workspace().module_registry().await.unwrap().unwrap();
+        let entries = stored["modules"].as_array_mut().unwrap();
+        entries.retain(|m| m["blueprint"]["id"] != "replies");
+        let inbox = entries
+            .iter_mut()
+            .find(|m| m["blueprint"]["id"] == "inbox")
+            .unwrap();
+        inbox["config"]["brief"] = json!("Answer within the hour.");
+        inbox["config"]["agent_ids"] = json!(inbox_agents);
+        entries.push(json!({
+            "blueprint": {"id": "replies", "name": "Comments", "description": "", "version": "1.0",
+                          "requirements": [], "workflow": [], "builtin": true},
+            "installed": true, "required": false, "revision": 3,
+            "config": {"brief": "Thank every praise.", "agent_ids": [agent(2)],
+                       "capability_ids": [],
+                       "links": [{"title": "Tone", "url": "https://example.test/tone"}]}
+        }));
+        stored["pinned"] = json!(["replies", "social", "inbox"]);
+        stored["cuts"] = cuts;
+        stored["links"] = json!([{"from": "inbox", "to": "replies", "kind": "person"}]);
+        t.workspace().save_module_registry(stored).await.unwrap();
+        t.commit().await.unwrap();
+    };
+    let inbox = async || {
+        let out = modules::list(&d, &a).await.unwrap();
+        assert!(!out.modules.iter().any(|m| m.blueprint.id == "replies"));
+        assert!(!out.catalog.iter().any(|b| b.id == "replies"));
+        assert_eq!(out.pinned, ["inbox", "social"]);
+        out.modules
+            .into_iter()
+            .find(|m| m.blueprint.id == "inbox")
+            .unwrap()
+    };
+    let lines = async || -> Vec<String> {
+        let g = jt_app::usecases::flow::graph(&d, &a).await.unwrap();
+        g.edges
+            .into_iter()
+            .filter(|e| e.to == "inbox")
+            .map(|e| format!("{} {}", e.from, e.kind))
+            .collect()
+    };
+
+    store(vec![agent(1)], json!([])).await;
+    let m = inbox().await;
+    assert!(m.installed);
+    assert_eq!(
+        m.config.brief,
+        "Answer within the hour.\n\nThank every praise."
+    );
+    assert_eq!(m.config.agent_ids, [agent(1), agent(2)]);
+    assert_eq!(m.config.links[0].title, "Tone");
+    let all = lines().await;
+    for line in ["social engagement", "strategy knowledge", "prospects lead"] {
+        assert!(all.iter().any(|l| l == line), "{line}: {all:?}");
+    }
+
+    // The inbox's place stood open to every agent, so it stays open; the comments' line taken off
+    // stays off, while the knowledge base, which the inbox reads too, still comes in.
+    store(
+        vec![],
+        json!([{"from": "social", "to": "replies"}, {"from": "strategy", "to": "replies"}]),
+    )
+    .await;
+    assert!(inbox().await.config.agent_ids.is_empty());
+    let left = lines().await;
+    assert!(!left.iter().any(|l| l == "social engagement"), "{left:?}");
+    assert!(left.iter().any(|l| l == "strategy knowledge"), "{left:?}");
 }
 
 #[tokio::test]
