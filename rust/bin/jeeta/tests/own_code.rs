@@ -362,6 +362,27 @@ async fn a_name_that_is_taken_is_not_taken_over() {
     assert_eq!(e.code, ErrorCode::Conflict);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn it_does_not_go_live_on_the_page_of_a_module_that_is_not_open() {
+    let w = world("closed-place").await;
+    let code = CODE.replace("place: null", "place: \"calls\"");
+    let proposal = propose(&w, Some(&code)).await.proposal;
+    assert_eq!(proposal.status, Status::Waiting);
+    let warned = proposal.report.warnings.last().unwrap();
+    assert!(warned.contains("modülünü açın"), "{warned}");
+    let e = own_code::decide(&w.deps, &w.owner, proposal.id, yes())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.message, *warned);
+
+    modules::install(&w.deps, &w.owner, "calls", InstallInput { blueprint: None })
+        .await
+        .unwrap();
+    let out = own_code::decide(&w.deps, &w.owner, proposal.id, yes()).await;
+    assert_eq!(out.unwrap().proposal.status, Status::Live);
+}
+
 /// The server stops between keeping what a press wrote and doing in Jeeta what it asked for.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_stopped_server_left_is_told_to_the_module() {

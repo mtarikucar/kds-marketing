@@ -689,11 +689,13 @@ async fn put(
         free(deps, ctx, &change.key).await?;
     }
     let caller = caller(deps, ctx).await?;
-    let proposal = deps
+    let mut proposal = deps
         .own_code
         .propose(&caller, change, reason, replaces)
         .await?;
     if proposal.status == Status::Waiting {
+        let closed = closed_place(deps, ctx, &proposal).await?;
+        proposal.report.warnings.extend(closed);
         let what = json!({"proposal": proposal.id, "module": proposal.module});
         note(deps, ctx, "code.proposed", what).await?;
     }
@@ -715,6 +717,24 @@ async fn free(deps: &Deps, ctx: &Ctx, key: &str) -> Result<(), AppError> {
         ));
     }
     Ok(())
+}
+
+/// What to say when `proposal` joins a module of Jeeta that is not installed: it would run where
+/// nobody can see it.
+async fn closed_place(
+    deps: &Deps,
+    ctx: &Ctx,
+    proposal: &Proposal,
+) -> Result<Option<String>, AppError> {
+    let Some(place) = proposal.report.place.as_ref().filter(|_| !proposal.closes) else {
+        return Ok(None);
+    };
+    let listed = modules::list(deps, ctx).await?.modules;
+    let home = listed.iter().find(|m| m.blueprint.id == *place);
+    Ok(home.filter(|m| !m.installed).map(|m| {
+        let name = &m.blueprint.name;
+        format!("Önce \"{name}\" modülünü açın: bu modül onun sayfasında çalışır")
+    }))
 }
 
 /// `code.take_back`: takes back a proposal the owner has not answered.
@@ -779,6 +799,10 @@ async fn answer(
         let proposals = own.history(ctx.workspace_id).await?.proposals;
         if let Some(p) = proposals.iter().find(|p| p.id == id && !p.closes) {
             free(deps, ctx, &p.module).await?;
+            if let Some(why) = closed_place(deps, ctx, p).await? {
+                let details = json!({"own_code": true, "module": p.report.place});
+                return Err(AppError::conflict_with(why, details));
+            }
         }
         let (proposal, moved) = own.accept(&caller, id).await?;
         if let Some(moved) = moved {

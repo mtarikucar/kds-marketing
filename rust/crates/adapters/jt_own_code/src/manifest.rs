@@ -78,6 +78,12 @@ pub fn check(m: &ModuleInfo) -> Result<(), String> {
             )));
         }
     }
+    if let Some(place) = m.place.as_ref().filter(|_| !m.gives.is_empty()) {
+        return Err(here(format!(
+            "\"{place}\" sayfasına katılan modül gives yazamaz: Akış'ta kendi yeri yoktur. \
+             Kaydı \"{place}\" adına ver ya da place: null yap"
+        )));
+    }
     if let Some(kind) = m.gives.iter().find(|k| !kind_key_valid(k)) {
         return Err(here(format!("kayıt türü adı geçersiz: {kind}")));
     }

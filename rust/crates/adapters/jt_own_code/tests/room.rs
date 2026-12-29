@@ -478,6 +478,11 @@ fn a_change_that_would_hurt_is_refused() {
             TESTS,
             "watch en çok 10",
         ),
+        (
+            CODE.replace("place: null", "place: \"inbox\", gives: [\"kalip\"]"),
+            TESTS,
+            "gives yazamaz",
+        ),
         (step("create table baska.x(a)"), TESTS, "kalip-9"),
         (later("drop table _migrations"), TESTS, "not authorized"),
         (
