@@ -1,4 +1,5 @@
-//! A module's inbox (`jt_testkit::flow_contract`) over PostgreSQL, row-level security binding.
+//! The record flow's repository contract (`jt_testkit::flow_contract`) against PostgreSQL,
+//! row-level security binding.
 
 use std::sync::Arc;
 
@@ -10,4 +11,11 @@ async fn an_inbox_is_what_its_topics_bring() {
     let db = TestDb::new().await;
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::flow_contract::an_inbox_is_what_its_topics_bring(uow).await;
+}
+
+#[tokio::test]
+async fn what_waited_is_marked_at_once() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::flow_contract::what_waited_is_marked_at_once(uow).await;
 }

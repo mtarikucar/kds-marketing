@@ -162,6 +162,8 @@ pub enum Job {
     InboxMedia,
     TiktokDmPoll,
     FlowRun,
+    /// What the workspaces' own modules do with nobody there, each minute.
+    OwnCode,
     SaleReport,
     /// Follows the workspaces' written rules for their public side, each minute: unwanted
     /// comments, comment rules that send by themselves, complaints and crises
@@ -172,7 +174,7 @@ pub enum Job {
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 46] = [
+    pub const ALL: [Job; 47] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -216,6 +218,7 @@ impl Job {
         Job::InboxMedia,
         Job::TiktokDmPoll,
         Job::FlowRun,
+        Job::OwnCode,
         Job::SaleReport,
         Job::Community,
         Job::ResultsWatch,
@@ -277,7 +280,8 @@ impl Job {
             | Job::OwnerNotices
             | Job::InboxMedia
             | Job::TiktokDmPoll
-            | Job::FlowRun => None,
+            | Job::FlowRun
+            | Job::OwnCode => None,
         }
     }
 
@@ -328,6 +332,7 @@ impl Job {
             Job::InboxMedia => "inbox_media",
             Job::TiktokDmPoll => "tiktok_dm_poll",
             Job::FlowRun => "flow_run",
+            Job::OwnCode => "own_code",
             Job::SaleReport => "sale_report",
             Job::Community => "community",
             Job::ResultsWatch => "results_watch",
@@ -385,6 +390,7 @@ impl Job {
             Job::InboxMedia => run_inbox_media(deps, now).await,
             Job::TiktokDmPoll => run_tiktok_dm_poll(deps, now).await,
             Job::FlowRun => run_flow_run(deps, now).await,
+            Job::OwnCode => run_own_code(deps, now).await,
             Job::SaleReport => run_sale_report(deps, now).await,
             Job::Community => run_community(deps, now).await,
             Job::ResultsWatch => run_results_watch(deps, now).await,
@@ -1105,6 +1111,51 @@ pub async fn run_flow_run(deps: &Deps, now: OffsetDateTime) -> JobReport {
         }
     }
     finish(job, report)
+}
+
+/// What the workspaces' own modules do with nobody there (`usecases::own_code::turn`), in every
+/// `active` workspace that has any.
+///
+/// `touched` counts what ran, `failed` the workspaces whose turn failed; a module's own failure is
+/// kept with the module and counted nowhere here.
+pub async fn run_own_code(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::OwnCode;
+    let mut report = JobReport::default();
+    let holding = match deps.own_code.workspaces().await {
+        Ok(holding) => holding,
+        Err(e) => {
+            tracing::warn!(
+                code = e.code.as_str(),
+                "the own modules could not be listed"
+            );
+            report.failed += 1;
+            vec![]
+        }
+    };
+    if holding.is_empty() {
+        return finish(job, report);
+    }
+    let mut active = workspaces(deps, job, ACTIVE, &mut report).await;
+    active.retain(|ws| holding.contains(ws));
+    // Two at a time: one workspace's slow modules do not hold the others' back.
+    let (mut turns, mut active) = (JoinSet::new(), active.into_iter());
+    loop {
+        while turns.len() < 2
+            && let Some(ws) = active.next()
+        {
+            let deps = deps.clone();
+            turns.spawn(async move { (ws, super::own_code::turn(&deps, ws, now).await) });
+        }
+        match turns.join_next().await {
+            None => return finish(job, report),
+            Some(Ok((_, Ok(ran)))) => report.touched += ran,
+            Some(Ok((ws, Err(e)))) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
+            Some(Err(_)) => report.failed += 1,
+        }
+    }
 }
 
 /// Won sales reported back to the ad platform that brought their customer

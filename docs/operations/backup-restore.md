@@ -147,6 +147,10 @@ file snapshot and supply that snapshot as `JEETA_PITR_FILES_DIR` (record its pro
 pass. Missing references must fail. The supplemental directory must contain `files/` and a
 `SHA256SUMS` inventory covering every file below it (excluding the inventory itself); no provider fetch fills missing files.
 
+The businesses' own modules (`own-modules/` below `JEETA_FILES_DIR`) are the exception: their
+SQLite files change in place. A point-in-time target therefore gets them as they were at the
+snapshot it uses, not at the target; choose the snapshot nearest to the target.
+
 ## Logical restore path
 
 A logical dump restores into a newly initialized cluster. **WAL is never replayed

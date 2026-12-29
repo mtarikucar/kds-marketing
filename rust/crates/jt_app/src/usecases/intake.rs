@@ -41,7 +41,7 @@ use crate::ports::{CapabilityFilter, TenantRepos};
 pub const WITHIN: Duration = Duration::days(30);
 /// What was written before builtin modules worked records by themselves stays for whoever sits
 /// there: they may have been worked by hand.
-const FROM: OffsetDateTime = time::macros::datetime!(2026-12-29 15:00 UTC);
+const FROM: OffsetDateTime = time::macros::datetime!(2026-12-29 14:15 UTC);
 /// The records read at once, and how many times a run reads on past those it leaves.
 const PAGE: u32 = 100;
 const PAGES: usize = 10;

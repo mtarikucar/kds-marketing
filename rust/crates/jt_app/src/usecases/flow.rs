@@ -1583,6 +1583,40 @@ pub(crate) async fn waiting_for(
         .collect())
 }
 
+/// What waits for installed `module_id` on its topics of `types`, the oldest first, at most
+/// `limit`, each with its type: what the module's own code acts on (`usecases::own_code`).
+pub(crate) async fn waiting_of(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+    types: &[String],
+    limit: u32,
+) -> Result<Vec<(String, FlowRecordRow)>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let Some(m) = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module_id && m.installed)
+    else {
+        return Ok(Vec::new());
+    };
+    let mut feeds = feeds(&r, m);
+    feeds.retain(|f| {
+        types
+            .iter()
+            .any(|t| t == super::topics::type_of(&r, &f.kind))
+    });
+    let to = Listening {
+        consumer: module_id,
+        given: &given_to(module_id),
+        feeds: &feeds,
+    };
+    let rows = repos.flow().inbox(to, limit).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (super::topics::type_of(&r, &row.kind).to_owned(), row))
+        .collect())
+}
+
 /// What waits for `module_id` on the topics `take` names, the oldest first, at most `limit`, for
 /// the module's own work (`usecases::intake`). An input a person added brings what they asked
 /// for; the others what was written since `own`. `after` reads on from a moment.

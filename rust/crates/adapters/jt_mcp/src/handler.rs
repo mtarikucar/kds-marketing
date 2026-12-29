@@ -28,7 +28,6 @@ use std::time::Instant;
 
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
-use jt_app::gate::check_gate;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
 use jt_app::usecases::{seats, work};
@@ -140,22 +139,6 @@ impl McpHandler {
         Ok(id)
     }
 
-    /// Gate and permission of `tool` for the agent of `ctx`.
-    async fn admit(&self, tool: &Registered, ctx: &Ctx) -> Result<(), AppError> {
-        let status = {
-            let mut repos = self.state.deps.uow.tenant(ctx.workspace_id).await?;
-            repos.workspace().get().await?.status
-        };
-        check_gate(
-            tool.use_case,
-            status,
-            self.state.gate.as_ref(),
-            ctx.workspace_id,
-        )
-        .await?;
-        ctx.require_any(tool.spec.permissions)
-    }
-
     /// What the server shares.
     pub(crate) fn state(&self) -> &McpState {
         &self.state
@@ -170,7 +153,7 @@ impl McpHandler {
         arguments: Value,
     ) -> Result<Value, AppError> {
         let Some(module) = module else {
-            return self.run(tool, ctx, arguments).await;
+            return self.state.run(tool, ctx, arguments).await;
         };
         // The knowledge base reaches a module's address along its line on the map.
         if seats::KNOWLEDGE_TOOLS.contains(&tool.spec.name)
@@ -181,14 +164,7 @@ impl McpHandler {
         self.run_at(tool, ctx, module, arguments).await
     }
 
-    /// Gate, permission, arguments and use case of `tool` for the caller of `ctx`.
-    async fn run(&self, tool: &Registered, ctx: &Ctx, arguments: Value) -> Result<Value, AppError> {
-        self.admit(tool, ctx).await?;
-        let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
-        (tool.spec.run)(&self.state.deps, ctx, arguments).await
-    }
-
-    /// [`McpHandler::run`] on `module`'s own address: the seat is that module's and the pending
+    /// [`McpState::run`] on `module`'s own address: the seat is that module's and the pending
     /// work is its own, whoever the map seats where.
     async fn run_at(
         &self,
@@ -200,21 +176,21 @@ impl McpHandler {
         let deps = &self.state.deps;
         let mut out = match tool.spec.name {
             "jeeta_agent_seat" => {
-                self.admit(tool, ctx).await?;
+                self.state.admit(tool, ctx).await?;
                 let NoArgs {} = args(arguments)?;
                 return to_json(&seats::seat_at(deps, ctx, module).await?);
             }
             "jeeta_work_pending" => {
-                self.admit(tool, ctx).await?;
+                self.state.admit(tool, ctx).await?;
                 let NoArgs {} = args(arguments)?;
                 work::pending(deps, ctx).await?
             }
             "jeeta_work_checkin" => {
-                self.admit(tool, ctx).await?;
+                self.state.admit(tool, ctx).await?;
                 let NoArgs {} = args(arguments)?;
                 work::checkin(deps, ctx).await?
             }
-            _ => return self.run(tool, ctx, arguments).await,
+            _ => return self.state.run(tool, ctx, arguments).await,
         };
         seats::only_of(deps, ctx.workspace_id, module, &mut out).await?;
         to_json(&out)
@@ -253,7 +229,7 @@ impl McpHandler {
                 match (&module, tool.spec.name) {
                     (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
                         // The step's own gate and permission stand behind these.
-                        match self.admit(tool, &ctx).await {
+                        match self.state.admit(tool, &ctx).await {
                             Ok(()) => {
                                 let at = module.as_deref();
                                 panel::serve(self, name, &principal, &ctx, at, arguments).await

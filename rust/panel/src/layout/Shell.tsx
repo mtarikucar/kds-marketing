@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  BellRing,
+  Blocks,
   MoreHorizontal,
   BookOpen,
   Building2,
@@ -53,6 +55,8 @@ import {
   PageFrameContext,
 } from '@/components/ui';
 import { currentMembership } from '@/lib/roles';
+import { ownAt, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
+import { useOwnWords } from '@/pages/own/words';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
 import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
@@ -70,7 +74,7 @@ function readSidebarCollapsed(): boolean {
   try { return window.localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; } catch { return false; }
 }
 
-type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[]; waiting?: string; way?: { done: number; of: number } };
+type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[]; waiting?: string; way?: { done: number; of: number }; alerts?: number };
 
 /** Pages with no menu entry of their own, and the entry each belongs to. */
 const PAGE_OWNERS: [string, string][] = [
@@ -128,11 +132,19 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     const g = guideOf(guide.data, id);
     return onTheWay(g) ? { done: g.steps.filter((s) => s.done).length, of: g.steps.length } : undefined;
   };
+  const own = useOwnCode().data;
+  const ownState = useOwnCodeState().data;
+  const ownWords = useOwnWords();
+  const alertsAt = (path: string) => ownAt(own, modules.data, path).alerts.length;
+  // Whoever manages the modules finds here what the business had made for itself, once there is any.
+  const ownModules: NavItem | null = ownState && (ownState.version || ownState.waiting.length || ownState.decided.length)
+    ? { to: '/own-modules', label: ownWords.title, Icon: Blocks, waiting: ownState.waiting.length ? fill(ownWords.proposals, { n: ownState.waiting.length }) : '' }
+    : null;
   const core: NavItem[] = [
     // Whoever runs several businesses sees them all on one page.
     ...((me?.memberships.length ?? 0) > 1 ? [{ to: '/customers', label: t('nav.customers'), Icon: Building2 }] : []),
     { to: '/', label: t('nav.flow'), Icon: Workflow },
-    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, way: wayOf('strategy') },
+    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, way: wayOf('strategy'), alerts: alertsAt('/knowledge') },
   ];
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },
@@ -151,13 +163,14 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       ? 'bg-primary text-primary-foreground [&_span]:text-primary-foreground'
       : 'text-foreground hover:bg-surface-muted [&_svg]:text-muted-foreground',
   );
-  const link = ({ to, label, Icon, locked, ids, waiting, way }: NavItem) => {
+  const link = ({ to, label, Icon, locked, ids, waiting, way, alerts }: NavItem) => {
     const body = <>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
       {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
       {locked && !way && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
       {way && !collapsed && <span role="img" aria-label={fill(copy.left, { n: way.of - way.done })} title={fill(copy.left, { n: way.of - way.done })} className="ms-auto shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{way.done}/{way.of}</span>}
+      {!!alerts && !collapsed && <span role="img" aria-label={fill(ownWords.alertCount, { n: alerts })} title={fill(ownWords.alertCount, { n: alerts })} className={cn('inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums text-warning', !(waiting && !locked) && !locked && !way && 'ms-auto')}><BellRing className="h-3.5 w-3.5 !text-current" aria-hidden="true" />{alerts}</span>}
     </>;
     // A page with no entry of its own lights the entry it belongs to.
     if (ownsPage(to, ids, location.pathname)) {
@@ -178,6 +191,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     locked: m.blueprint.id !== 'calls' && !moduleReady(modules.data, m.blueprint.id),
     way: wayOf(m.blueprint.id),
     ids: [m.blueprint.id],
+    alerts: alertsAt(modulePath(m)),
     waiting: waitingWords(t, (graph.data?.nodes ?? []).filter(n => n.id === m.blueprint.id)),
   // Two modules on one screen are one entry: listed once, locked only when none opens.
   })).reduce<NavItem[]>((acc, item) => {
@@ -198,7 +212,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     return out.filter(grp => grp.items.length > 0);
   })();
   // What can still be added: each with its + to add it here.
-  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required);
+  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required && !own?.closed.includes(m.blueprint.id));
   return <>
     <div className="space-y-0.5">{core.map(link)}</div>
     <div className="space-y-0.5">
@@ -206,6 +220,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
       {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{tr ? 'Modüller yüklenemedi. Yeniden dene' : 'Modules unavailable. Retry'}</button>}
       {groups.map((g, gi) => <div key={gi} className={cn('space-y-0.5', gi > 0 && '!mt-2 border-t border-border pt-2')}>{g.items.map(link)}</div>)}
+      {ownModules && <div className="!mt-2 border-t border-border pt-2">{link(ownModules)}</div>}
     </div>
     {!collapsed && addable.length > 0 && <div className="space-y-0.5">
       <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.available')}</p>

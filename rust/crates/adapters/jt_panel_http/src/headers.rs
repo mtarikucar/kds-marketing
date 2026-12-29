@@ -4,8 +4,10 @@
 //! - `X-Content-Type-Options: nosniff`: a browser never second-guesses a declared content type.
 //! - `Referrer-Policy: no-referrer`: no URL (an `/invite/<token>` page among them) leaks to
 //!   another site through the `Referer` header.
-//! - `Content-Security-Policy: frame-ancestors 'none'`: no site may frame the panel
-//!   (clickjacking). A response whose own policy already forbids framing (a public link's page,
+//! - `Content-Security-Policy`: no site may frame the panel (`frame-ancestors 'none'`,
+//!   clickjacking), and a frame in it goes nowhere but to Meta's ad preview (`frame-src`): the
+//!   screen of a business's own module is a frame whose code could otherwise carry what it read
+//!   out in an address. A response whose own policy already forbids framing (a public link's page,
 //!   whose policy is stricter, `jt_webhook::links`) keeps it; any other policy is replaced.
 
 use axum::extract::Request;
@@ -14,11 +16,16 @@ use axum::http::header::{CONTENT_SECURITY_POLICY, REFERRER_POLICY, X_CONTENT_TYP
 use axum::middleware::Next;
 use axum::response::Response;
 
+/// The policy of the panel's pages. Meta names its ad previews on either host.
+const PANEL_POLICY: &str = "frame-ancestors 'none'; \
+     frame-src https://www.facebook.com/ads/api/preview_iframe.php \
+     https://business.facebook.com/ads/api/preview_iframe.php";
+
 /// The headers [`security_headers`] sets, as (name, value).
 pub const SECURITY_HEADERS: &[(&str, &str)] = &[
     ("x-content-type-options", "nosniff"),
     ("referrer-policy", "no-referrer"),
-    ("content-security-policy", "frame-ancestors 'none'"),
+    ("content-security-policy", PANEL_POLICY),
 ];
 
 /// Whether a content security policy holds the directive `frame-ancestors 'none'`.
@@ -50,7 +57,7 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
     if !own {
         headers.insert(
             CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("frame-ancestors 'none'"),
+            HeaderValue::from_static(PANEL_POLICY),
         );
     }
     resp

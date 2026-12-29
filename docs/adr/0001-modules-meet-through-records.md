@@ -13,5 +13,5 @@ every module works when it is installed alone.
 ## Consequences
 
 A feature that needs another module's data takes it as a record, and also accepts the same record given
-by hand or by an agent (`flow.give`). ADR-0004 adds topics, and inputs and outputs a person can give any
+by hand or by an agent (`flow.give`). ADR-0005 adds topics, and inputs and outputs a person can give any
 module.

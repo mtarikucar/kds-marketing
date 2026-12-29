@@ -3,11 +3,16 @@
 use std::sync::Arc;
 
 use jt_app::catalog::{self, UseCase};
-use jt_app::gate::StrategyGate;
+use jt_app::ctx::Ctx;
+use jt_app::error::AppError;
+use jt_app::gate::{StrategyGate, check_gate};
+use jt_app::ports::own_code::JeetaTools;
 use jt_app::usecases::Deps;
 use jt_app::usecases::mcp_oauth::OAuthServer;
 use jt_app::usecases::panel_steps::PanelSteps;
+use jt_tenancy::Permission;
 use rmcp::model::Tool;
+use serde_json::Value;
 
 use crate::registry::{ToolSpec, registry};
 use crate::sessions::SessionKeys;
@@ -137,6 +142,28 @@ impl McpState {
         self
     }
 
+    /// Gate and permission of `tool` for the caller of `ctx`.
+    pub(crate) async fn admit(&self, tool: &Registered, ctx: &Ctx) -> Result<(), AppError> {
+        let status = {
+            let mut repos = self.deps.uow.tenant(ctx.workspace_id).await?;
+            repos.workspace().get().await?.status
+        };
+        check_gate(tool.use_case, status, self.gate.as_ref(), ctx.workspace_id).await?;
+        ctx.require_any(tool.spec.permissions)
+    }
+
+    /// Gate, permission, arguments and use case of `tool` for the caller of `ctx`.
+    pub(crate) async fn run(
+        &self,
+        tool: &Registered,
+        ctx: &Ctx,
+        arguments: Value,
+    ) -> Result<Value, AppError> {
+        self.admit(tool, ctx).await?;
+        let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
+        (tool.spec.run)(&self.deps, ctx, arguments).await
+    }
+
     /// The same state accepting these `Host` header values (a host, or `host:port`) on the HTTP
     /// endpoint. An empty list accepts any host, which is not recommended.
     pub fn with_allowed_hosts(
@@ -177,6 +204,21 @@ impl McpState {
     /// Every tool, in registration order.
     pub(crate) fn tools(&self) -> impl Iterator<Item = &Registered> {
         self.tools.iter()
+    }
+}
+
+/// The tools for a business's own code: as its caller, through the same gate and permission as any
+/// agent's call.
+#[async_trait::async_trait]
+impl JeetaTools for McpState {
+    fn permissions(&self, tool: &str) -> Option<&'static [Permission]> {
+        self.tool(tool).map(|t| t.spec.permissions)
+    }
+    async fn call(&self, ctx: &Ctx, tool: &str, args: Value) -> Result<Value, AppError> {
+        let tool = self
+            .tool(tool)
+            .ok_or_else(|| AppError::not_found("no such tool"))?;
+        self.run(tool, ctx, args).await
     }
 }
 

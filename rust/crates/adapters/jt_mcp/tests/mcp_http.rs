@@ -129,6 +129,8 @@ impl World {
             job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
             compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
             documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+            own_code: Arc::new(jt_app::ports::own_code::NoOwnCode),
+            jeeta_tools: Arc::new(jt_app::ports::own_code::NoTools),
         };
         let (a, a_owner) = db.seed_workspace("alpha").await;
         let (b, b_owner) = db.seed_workspace("beta").await;
@@ -729,6 +731,9 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_flow_module_context",
         "jeeta_flow_records",
         "jeeta_flow_source_call",
+        "jeeta_code_list",
+        "jeeta_code_run",
+        "jeeta_code_screen",
         "jeeta_workspace_setup",
         "jeeta_showcase_list",
         "jeeta_showcase_get",
@@ -1648,7 +1653,7 @@ async fn stdio_transport_serves_the_same_handler_for_a_fixed_principal() {
         .expect("the client initialises over the pipe");
 
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 39, "only the workspace.read tools");
+    assert_eq!(tools.len(), 42, "only the workspace.read tools");
     let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(me["permissions"], json!(["workspace.read"]));
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();

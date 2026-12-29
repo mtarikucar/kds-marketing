@@ -122,7 +122,7 @@ struct ReceivedRecord {
     acked_at: OffsetDateTime,
 }
 
-/// What waits for consumer `$2`: the records of its feeds (`$4`, [`Feed`]s), those given to
+/// What waits for consumer `$2`: the records of its feeds (`$4`, `Feed`s), those given to
 /// another module (a `given-` producer that is not `$3`) and its own aside, with no mark of its.
 const WAITING: &str = "from jsonb_to_recordset($4) as f(kind text, not_from jsonb, \
                        since timestamptz) join flow_records r on r.kind = f.kind \
@@ -351,6 +351,36 @@ impl FlowRepo for PgTenantRepos {
         .execute(self.tx.conn())
         .await
         .map_err(|e| refused(e, "mark flow record"))?;
+        Ok(())
+    }
+
+    async fn mark_waiting(
+        &mut self,
+        to: Listening<'_>,
+        until: time::OffsetDateTime,
+        mark: &FlowReceiptRow,
+    ) -> Result<(), AppError> {
+        if !receipt_row_valid(mark) {
+            return Err(invalid());
+        }
+        let sql = format!(
+            "insert into flow_receipts (workspace_id, record_id, consumer, outcome, note, \
+             acked_by, acked_at) select r.workspace_id, r.id, $2, $5, $6, $7, $8 {WAITING} \
+             and r.created_at <= $9 on conflict do nothing"
+        );
+        sqlx::query(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(to.consumer)
+            .bind(to.given)
+            .bind(encode(&to.feeds, "flow feeds")?)
+            .bind(mark.outcome.key())
+            .bind(&mark.note)
+            .bind(encode(&mark.acked_by, "flow receipt actor")?)
+            .bind(mark.acked_at)
+            .bind(until)
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| refused(e, "mark flow records"))?;
         Ok(())
     }
 }
