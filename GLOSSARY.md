@@ -16,13 +16,28 @@ Tek bir işin veritabanı ve işlevleri. Başka hiçbir **Modül** olmadan da ç
 _Avoid_: sayfa, bölüm, özellik
 
 **Akış** (`flow`):
-**Modüllerin** birbirini nasıl beslediğini gösteren grafik. İki **Modül** arasındaki ok, birinin verdiği
-**Kayıt** türünü ötekinin almasından doğar.
+**Modüllerin** birbirini nasıl beslediğini gösteren grafik. İki **Modül** arasındaki ok, birinin yazdığı
+**Konuyu** ötekinin dinlemesinden doğar.
 _Avoid_: otomasyon, workflow
 
 **Kayıt** (`flow record`):
-Bir **Modülün** ötekine bıraktığı, türü belli tek iş parçası (fikir, materyal, aday, satış…).
+Bir **Konuya** yazılan, **Türü** belli tek iş parçası (fikir, materyal, aday, satış…). Kimin
+okuyacağını yazan bilmez.
 _Avoid_: event, mesaj
+
+**Konu** (`topic`):
+**Kayıtların** yazıldığı adlı kanal (Aday, Ham aday, Fuar ziyaretçisi…). İsteyen **Modül** yazar,
+isteyen dinler; yazan ile dinleyen birbirini adıyla tanımaz. Bir türün birden çok konusu olabilir.
+_Avoid_: kuyruk, kanal (o, müşteriyle konuşulan yerdir)
+
+**Tür** (`type`):
+Bir **Kaydın** alanlarının ortak tanımı (aday: ad, telefon, e-posta…). **Modüllerin** dışında durur ve
+yalnızca isteğe bağlı alan eklenerek değişir.
+_Avoid_: format, şema
+
+**Giriş, çıkış** (`port`):
+Bir **Modülün** bir **Konudaki** ucu: giriş dinler, çıkış yazar. Hazır modüllere de eklenir ve sökülür.
+_Avoid_: bağlantı (o, dışarıdaki bir hesaptır)
 
 **Ajan** (`agent`):
 Jeeta'ya dışarıdan bağlanıp **Modüllerin** işini yapan yapay zekâ (Claude, Codex, Gemini…).

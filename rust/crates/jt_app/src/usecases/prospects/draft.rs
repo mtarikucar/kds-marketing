@@ -184,7 +184,7 @@ fn source(s: &SourceRef) -> Option<String> {
     match s {
         SourceRef::Url { url, .. } => Some(url.clone()),
         SourceRef::Manual { note } => Some(format!("a person's note: {note}")),
-        SourceRef::Import { .. } => None,
+        SourceRef::Import { .. } | SourceRef::Record { .. } => None,
     }
 }
 

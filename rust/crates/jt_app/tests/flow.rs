@@ -649,12 +649,18 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
     .await
     .unwrap_err();
     assert_eq!(e.details["reason"], "builtin_kinds");
-    // A builtin consumer takes only a kind that carries what its own inputs require: the day's
-    // note is no content package, so the calendar refuses it.
-    let e = flow::wire(&w.deps, &w.owner, wire("notes", "social", true, None))
+    // A builtin consumer takes any kind a person links into it, and lets it go again.
+    let g = flow::wire(&w.deps, &w.owner, wire("notes", "social", true, None))
         .await
-        .unwrap_err();
-    assert_eq!(e.details["reason"], "format_mismatch");
+        .unwrap();
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from == "notes" && e.to == "social")
+    );
+    flow::wire(&w.deps, &w.owner, wire("notes", "social", false, None))
+        .await
+        .unwrap();
     // A module whose kind carries a package's fields: the calendar takes it into its inbox, from
     // that producer; the link comes off whole.
     let mut packer = custom("packer", &[], &["bundle"]);
@@ -819,7 +825,7 @@ fn an_agents_tool_names_the_module_it_works() {
 }
 
 #[tokio::test]
-async fn what_moves_has_a_format_the_gate_keeps_and_the_fields_decide_what_connects() {
+async fn what_moves_has_a_format_the_gate_keeps_and_any_module_may_listen() {
     let w = world().await;
     install(&w, "content", None).await;
     // An own module brings a kind of its own with its format: a photo with its file and size.
@@ -875,19 +881,20 @@ async fn what_moves_has_a_format_the_gate_keeps_and_the_fields_decide_what_conne
             .any(|e| e.from == "camera" && e.to == "content" && e.kind == "photo")
     );
 
-    // A note with no format carries none of it: refused, naming what is missing.
+    // A note with no format may feed it too (spec #677): what is no material waits for whoever
+    // works the studio.
     install(&w, "notebook", Some(custom("notebook", &[], &["note"]))).await;
-    let e = flow::wire(
+    let g = flow::wire(
         &w.deps,
         &w.owner,
         wire("notebook", "content", true, Some("note")),
     )
     .await
-    .unwrap_err();
-    assert_eq!(e.details["reason"], "format_mismatch");
-    assert_eq!(
-        e.details["missing"]["material"],
-        json!(["material_id (text)", "mime (text)"])
+    .unwrap();
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from == "notebook" && e.to == "content")
     );
 
     // Two modules that bring one kind must mean the same by it.

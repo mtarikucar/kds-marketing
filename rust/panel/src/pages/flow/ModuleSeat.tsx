@@ -9,6 +9,7 @@ import { QueryState } from '@/components/QueryState';
 import { Disclosure } from '@/components/ui';
 import { useKindWords } from '@/lib/flow';
 import { useModules } from '@/lib/modules';
+import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
 
 /**
@@ -33,12 +34,12 @@ export function ModuleSeat({ moduleId }: { moduleId: string }) {
           : <Link to="/" className="text-sm text-muted-foreground underline-offset-2 hover:underline">{copy('anyAgent')}</Link>}
         {seat.data.work.length > 0 && <span className="ms-auto rounded-full bg-surface-muted px-2 py-0.5 text-xs font-medium">{copy('workN', seat.data.work.length)}</span>}
       </div>
-      {seat.data.inputs.length > 0 && <ul aria-label={copy('consumesKinds')} className="flex flex-wrap gap-2">{seat.data.inputs.map(i => <li key={i.kind} className={chip} title={i.from.map(nameOf).join(', ')}>
+      <ul aria-label={copy('consumesKinds')} className="flex flex-wrap gap-2">{seat.data.inputs.map(i => <li key={i.kind} className={chip} title={i.from.map(nameOf).join(', ')}>
         <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />{words.name(i.kind)}{i.waiting > 0 && <span className="font-semibold tabular-nums">{i.waiting}</span>}
-      </li>)}</ul>}
-      {seat.data.outputs.length > 0 && <ul aria-label={copy('producesKinds')} className="flex flex-wrap gap-2">{seat.data.outputs.map(o => <li key={o.kind} className={chip} title={o.to.map(nameOf).join(', ')}>
+      </li>)}<li className="inline-flex items-center"><AddPort moduleId={moduleId} side="input" className="h-7 w-7" /></li></ul>
+      <ul aria-label={copy('producesKinds')} className="flex flex-wrap gap-2">{seat.data.outputs.map(o => <li key={o.kind} className={chip} title={o.to.map(nameOf).join(', ')}>
         {words.name(o.kind)}<ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-      </li>)}</ul>}
+      </li>)}<li className="inline-flex items-center"><AddPort moduleId={moduleId} side="output" className="h-7 w-7" /></li></ul>
       {seat.data.sources.length > 0 && <ul aria-label={copy('connectedSources')} className="flex flex-wrap gap-2">{seat.data.sources.map(s => <li key={s.capability_id} className={chip}><Plug className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />{s.name}</li>)}</ul>}
       {seat.data.tools.length > 0 && <Disclosure title={copy('toolsN', seat.data.tools.length)}>
         <ul className="flex flex-wrap gap-1.5">{seat.data.tools.map(t => <li key={t}><code className="rounded bg-surface-muted px-1.5 py-0.5 text-xs">{t}</code></li>)}</ul>

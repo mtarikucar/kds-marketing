@@ -26,15 +26,14 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::ports::connectors::{ConversionReporter, SaleReport};
-use crate::ports::flow::{FromProducers, ReceiptOutcome};
+use crate::ports::flow::ReceiptOutcome;
 use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::connector::{adapter_public, open_credential};
 use crate::usecases::flow::{self, kind};
-use crate::usecases::modules::{self, ADS};
+use crate::usecases::intake::retells;
+use crate::usecases::modules::ADS;
 use crate::usecases::{Deps, ledger_entry};
 
-/// The module that produces the sales.
-const INBOX: &str = "inbox";
 /// The oldest sale the platform still takes.
 pub const REPORT_WITHIN: Duration = Duration::days(7);
 /// The most sales one run looks at in a workspace.
@@ -86,20 +85,28 @@ pub async fn run_workspace(
     let mut ready = Vec::new();
     {
         let mut r = deps.uow.tenant(ws).await?;
-        // The line inbox → ads cut: the sales stay where they are, unmarked.
-        if modules::cut_in(r.workspace().module_registry().await?.as_ref(), INBOX, ADS)? {
-            return Ok(out);
-        }
-        let waiting = r
-            .flow()
-            .inbox(
-                ADS,
-                &[kind::SALE.to_owned()],
-                FromProducers::Only(&[INBOX.to_owned()]),
-                MAX_PER_RUN,
-            )
-            .await?;
+        // Every sale that reaches advertising, whoever won it; those of a line taken off stay
+        // where they are, unmarked.
+        let waiting = flow::reaching(r.as_mut(), ADS, kind::SALE, MAX_PER_RUN).await?;
+        let told_again: Vec<Uuid> = waiting.iter().filter_map(|w| retells(&w.data)).collect();
         for rec in waiting {
+            // One sale, told by the module that made it and by the inbox: reported once.
+            let twice = told_again.contains(&rec.id)
+                || match retells(&rec.data) {
+                    Some(first) => r
+                        .flow()
+                        .receipts(first)
+                        .await?
+                        .iter()
+                        .any(|m| m.consumer == ADS && m.outcome == ReceiptOutcome::Used),
+                    None => false,
+                };
+            if twice {
+                let why = "told_twice";
+                flow::mark(r.as_mut(), &ctx, ADS, rec.id, ReceiptOutcome::Skipped, why).await?;
+                out.skipped += 1;
+                continue;
+            }
             match prepare(deps, r.as_mut(), &rec.data, rec.id, rec.created_at, now).await? {
                 Step::Skip(reason) => {
                     flow::mark(

@@ -7,9 +7,10 @@ use jt_app::error::{AppError, ErrorCode};
 use jt_app::gate::NoStrategyYet;
 use jt_app::ports::own_code::Status;
 use jt_app::usecases::auth::{self, RegisterInput};
-use jt_app::usecases::flow::{self, EmitInput, RecordsInput, RecordsView};
+use jt_app::usecases::flow::{self, EmitInput, RecordsInput, RecordsView, Side, WireInput};
 use jt_app::usecases::modules::{self, Blueprint, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposalOut, ProposeInput};
+use jt_app::usecases::topics::{self, PortInput, TopicInput};
 use jt_app::usecases::{Deps, jobs};
 use jt_ledger::Actor;
 use jt_mcp::McpState;
@@ -144,9 +145,12 @@ fn yes() -> DecideInput {
     }
 }
 async fn trend(w: &World, title: &str) {
+    write(w, "trend", title).await;
+}
+async fn write(w: &World, topic: &str, title: &str) {
     let input = EmitInput {
         module_id: "trend-watch".into(),
-        kind: "trend".into(),
+        kind: topic.into(),
         title: title.into(),
         summary: String::new(),
         link: None,
@@ -293,6 +297,56 @@ async fn by_itself_it_works_on_new_records_and_never_writes_to_a_customer() {
         faults[0].error.contains("Müşteriye ulaşabilen"),
         "{faults:?}"
     );
+}
+
+/// It acts on a type, whatever the topic a person gave it as an input is called, and only on what
+/// the map's lines bring.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_works_on_a_topic_added_to_it_and_not_past_a_line_taken_off() {
+    let mut w = world("topics").await;
+    let id = propose(&w, Some(CODE)).await.proposal.id;
+    own_code::decide(&w.deps, &w.owner, id, yes())
+        .await
+        .unwrap();
+    let topic = TopicInput {
+        topic: "season".into(),
+        type_key: Some("trend".into()),
+        label: None,
+        description: None,
+        fields: None,
+    };
+    topics::topic_save(&w.deps, &w.owner, topic).await.unwrap();
+    for (module, side) in [("trend-watch", Side::Output), ("takip", Side::Input)] {
+        let port = PortInput {
+            module_id: module.into(),
+            topic: "season".into(),
+            side,
+            connected: true,
+            waiting: false,
+        };
+        topics::port_set(&w.deps, &w.owner, port).await.unwrap();
+    }
+    w.owner.now = FIXED_NOW + Duration::minutes(2);
+    write(&w, "season", "Bayram").await;
+    let tick = |n: i64| jobs::run_own_code(&w.deps, FIXED_NOW + Duration::minutes(n));
+    assert_eq!(tick(3).await.touched, 1);
+    assert_eq!(
+        jobs_of(&w).await,
+        json!([{"ad": "Bayram", "durum": "tamam"}])
+    );
+
+    let line = |connected| WireInput {
+        from: "trend-watch".into(),
+        to: "takip".into(),
+        connected,
+        kind: None,
+        seat: false,
+    };
+    flow::wire(&w.deps, &w.owner, line(false)).await.unwrap();
+    trend(&w, "Kesik").await;
+    assert_eq!(tick(4).await.touched, 0);
+    flow::wire(&w.deps, &w.owner, line(true)).await.unwrap();
+    assert_eq!(tick(5).await.touched, 1);
 }
 
 /// A module that reads the flow, tells of what it saw there and asks for something on a press.

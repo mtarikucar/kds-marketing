@@ -1754,6 +1754,8 @@ export const SCORE_BUCKETS: readonly ScoreBucket[] = ['0-24', '25-49', '50-74', 
 export type SourceRef =
   | { kind: 'url'; url: string; note?: string | null }
   | { kind: 'manual'; note: string }
+  /** A record that came in on a topic (Akış): who wrote it and its title. */
+  | { kind: 'record'; id: Uuid; note: string }
   | { kind: 'import'; system: string; record: string };
 
 /** `jt_prospects::Recorder`, tagged by `kind`: who recorded a value (never input). */

@@ -39,7 +39,7 @@ use crate::ports::sales::{
     OrderStep, StageRow,
 };
 use crate::usecases::budget;
-use crate::usecases::inbox::people;
+use crate::usecases::inbox::{journeys, people};
 use crate::usecases::modules::SALES;
 
 /// The inbox's stages up to the sale, in their order: every list starts with them.
@@ -614,7 +614,14 @@ async fn buyer(
     journey: Option<JourneyId>,
     person: Option<PersonId>,
     customer: Option<CustomerInput>,
+    request_key: &str,
 ) -> Result<JourneyId, AppError> {
+    {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        if let Some(won) = journeys::won_with(repos.as_mut(), request_key).await? {
+            return Ok(won);
+        }
+    }
     let person = match (journey, person, customer) {
         (Some(id), None, None) => return Ok(id),
         (None, Some(id), None) => id,
@@ -670,9 +677,11 @@ async fn buyer(
     match latest {
         // Opening the order answers `journey_lost`: a person decides whether it goes on.
         Some(j) if j.status == JourneyStatus::Lost => Ok(j.id),
-        _ => Ok(crate::usecases::inbox::journeys::open(deps, ctx, person)
-            .await?
-            .id),
+        _ => Ok(
+            journeys::open_for_order(deps, ctx, person, Some(request_key))
+                .await?
+                .id,
+        ),
     }
 }
 
@@ -725,7 +734,15 @@ pub async fn order_open(
         }
         price_ok(repos.as_mut(), input.amount_minor, &currency).await?;
     }
-    let journey_id = buyer(deps, ctx, input.journey_id, input.person_id, input.customer).await?;
+    let journey_id = buyer(
+        deps,
+        ctx,
+        input.journey_id,
+        input.person_id,
+        input.customer,
+        &input.request_key,
+    )
+    .await?;
     {
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
         let journey = repos
@@ -738,13 +755,17 @@ pub async fn order_open(
         }
         if journey.status != JourneyStatus::Won {
             drop(repos);
-            crate::usecases::inbox::journeys::report(
+            journeys::report(
                 deps,
                 ctx,
                 journey_id,
-                crate::usecases::inbox::journeys::ReportInput {
+                journeys::ReportInput {
                     kind: "won".into(),
-                    idempotency_key: Some(format!("order:{}", input.request_key)),
+                    idempotency_key: Some(format!(
+                        "{}{}",
+                        journeys::ORDER_EVENT,
+                        input.request_key
+                    )),
                     payload: json!({"product": product, "amount_minor": input.amount_minor,
                                     "currency": currency}),
                 },

@@ -10,12 +10,12 @@ export const FLOW_KINDS = [
 const KIND_TR: Record<string, string> = {
   knowledge: 'Bilgi kartı', trend: 'Trend', idea: 'Fikir / kampanya', olay: 'Olay', material: 'Materyal',
   content_package: 'İçerik paketi', post: 'Gönderi', result: 'Sonuç', engagement: 'Etkileşim', lead: 'Aday',
-  person: 'Kişi', sale: 'Satış', design: 'Tasarım', learning: 'Öğrenilen', brief: 'Günlük not', order: 'Sipariş',
+  person: 'Kişi', sale: 'Satış', design: 'Tasarım', learning: 'Öğrenilen', brief: 'Günlük not', order: 'Sipariş', raw_lead: 'Ham aday',
 };
 const KIND_EN: Record<string, string> = {
   knowledge: 'Knowledge card', trend: 'Trend', idea: 'Idea / campaign', olay: 'Event', material: 'Material',
   content_package: 'Content package', post: 'Post', result: 'Result', engagement: 'Engagement', lead: 'Lead',
-  person: 'Person', sale: 'Sale', design: 'Design', learning: 'Lesson', brief: 'Daily note', order: 'Order',
+  person: 'Person', sale: 'Sale', design: 'Design', learning: 'Lesson', brief: 'Daily note', order: 'Order', raw_lead: 'Raw lead',
 };
 const KIND_HINT_TR: Record<string, string> = {
   knowledge: 'İşletme hakkında bilinenler', trend: 'Yükselen konu, ses ya da biçim', idea: 'Üretilecek içerik ya da kampanya fikri',
@@ -24,6 +24,7 @@ const KIND_HINT_TR: Record<string, string> = {
   engagement: 'Yorum, mesaj, yanıt ya da arama', lead: 'İletişime geçilecek potansiyel müşteri', person: 'Bilinen kişi ya da müşteri',
   sale: 'Kazanılan satış', design: 'Tasarlanmış parça ya da ürün', order: 'Satış sonrası sipariş: aşaması, ödemesi',
   learning: 'Geçmiş bir sonuçtan öğrenilen: hangi biçim, saat, kanal iyi gitti', brief: 'Günün notu: müşterilerin sorduğu, satılan, gündemdeki',
+  raw_lead: 'Bulunmuş, henüz denetlenmemiş aday',
 };
 const KIND_HINT_EN: Record<string, string> = {
   knowledge: 'What is known about the business', trend: 'A rising topic, sound or format', idea: 'A content or campaign idea to produce',
@@ -32,6 +33,7 @@ const KIND_HINT_EN: Record<string, string> = {
   engagement: 'A comment, message, reply or call', lead: 'A potential customer to contact', person: 'A known contact or customer',
   sale: 'A won sale', design: 'A designed part or product', order: 'An order after a sale: its stage and payment',
   learning: 'What a past result taught: which format, time, channel did well', brief: 'The day\'s note: what customers asked, what sold, what is going on',
+  raw_lead: 'A lead as it was found, not checked yet',
 };
 
 const FOLD: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', i: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
@@ -46,9 +48,10 @@ export function kindKeyOf(text: string): string | null {
 export function useKindWords() {
   const { i18n } = useTranslation();
   const tr = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr');
+  const kinds = useFlowGraph().data?.kinds;
   return {
     tr,
-    name: (key: string) => (tr ? KIND_TR : KIND_EN)[key] ?? key.replace(/_/g, ' '),
+    name: (key: string) => (tr ? KIND_TR : KIND_EN)[key] ?? (kinds?.find(k => k.key === key)?.label || key.replace(/_/g, ' ')),
     hint: (key: string) => (tr ? KIND_HINT_TR : KIND_HINT_EN)[key] ?? '',
   };
 }
@@ -61,7 +64,7 @@ const FIELDS: Record<string, [string, string]> = {
   olay_id: ['Olay', 'Event'], starts_on: ['İlk gün', 'First day'], ends_on: ['Son gün', 'Last day'], place: ['Yer', 'Place'], material_id: ['Dosya', 'File'], mime: ['Dosya türü', 'File type'],
   tags: ['Etiketler', 'Tags'], project_id: ['İçerik', 'Content'], versions: ['Sürüm sayısı', 'Versions'], external_id: ['Platformdaki kimliği', 'Id on the platform'], url: ['Adres', 'Address'],
   metrics: ['Sayılar', 'Numbers'], scope: ['Kapsam', 'Scope'], window: ['Dönem', 'Period'], measured_at: ['Ölçüldüğü gün', 'Measured on'], counts: ['Neyi sayıyor', 'What counts'],
-  type: ['Tür', 'Type'], outcome: ['Sonuç', 'Outcome'], duration_s: ['Süre (sn)', 'Length (s)'], text: ['Metin', 'Text'], name: ['Ad', 'Name'], sector: ['Sektör', 'Sector'], city: ['Şehir', 'City'],
+  type: ['Tür', 'Type'], outcome: ['Sonuç', 'Outcome'], duration_s: ['Süre (sn)', 'Length (s)'], text: ['Metin', 'Text'], name: ['Ad', 'Name'], sector: ['Sektör', 'Sector'], city: ['Şehir', 'City'], phone: ['Telefon', 'Phone'], email: ['E-posta', 'Email'], website: ['Web sitesi', 'Website'], instagram: ['Instagram', 'Instagram'], prospect_id: ['Aday', 'Prospect'], journey_id: ['Görüşme', 'Conversation'],
   score: ['Puan (0-100)', 'Score (0-100)'], contact: ['İletişim', 'Contact'], reason: ['Neden', 'Why'], person_id: ['Kişi', 'Person'], amount_minor: ['Tutar (kuruş)', 'Amount (smallest unit)'],
   currency: ['Para birimi', 'Currency'], product: ['Ürün', 'Product'], first_touch: ['İlk temas', 'First touch'], order_id: ['Sipariş', 'Order'], stage: ['Aşama', 'Stage'], event: ['Ne oldu', 'What happened'],
   paid_minor: ['Ödenen (kuruş)', 'Paid (smallest unit)'], closed: ['Kapandı', 'Closed'], cancelled: ['İptal', 'Cancelled'], key: ['Anahtar', 'Key'], version: ['Sürüm', 'Version'], number: ['Numara', 'Number'],

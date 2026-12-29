@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
-    FlowReceiptRow, FlowRecordRow, FlowRepo, FromProducers, MAX_FLOW_PAGE, ReceiptOutcome,
+    FlowReceiptRow, FlowRecordRow, FlowRepo, Listening, MAX_FLOW_PAGE, ReceiptOutcome,
     WaitingCount, receipt_row_valid, record_row_valid,
 };
 use serde::Serialize;
@@ -122,16 +122,14 @@ struct ReceivedRecord {
     acked_at: OffsetDateTime,
 }
 
-/// The producer filter of an inbox query: `($4::text[] is null or producer = any($4))`.
-fn producers(from: FromProducers<'_>) -> Option<Vec<String>> {
-    match from {
-        FromProducers::Any => None,
-        FromProducers::Only(p) => Some(p.to_vec()),
-    }
-}
-
-const WAITING: &str = "from flow_records r where r.workspace_id = $1 and r.kind = any($3) \
-                       and r.producer <> $2 and ($4::text[] is null or r.producer = any($4)) \
+/// What waits for consumer `$2`: the records of its feeds (`$4`, `Feed`s), those given to
+/// another module (a `given-` producer that is not `$3`) and its own aside, with no mark of its.
+const WAITING: &str = "from jsonb_to_recordset($4) as f(kind text, not_from jsonb, \
+                       since timestamptz) join flow_records r on r.kind = f.kind \
+                       where r.workspace_id = $1 and r.producer <> $2 \
+                       and (r.producer = $3 or not starts_with(r.producer, 'given-')) \
+                       and not (f.not_from ? r.producer) \
+                       and (f.since is null or r.created_at >= f.since) \
                        and not exists (select 1 from flow_receipts c where c.workspace_id = \
                        r.workspace_id and c.record_id = r.id and c.consumer = $2)";
 
@@ -198,20 +196,18 @@ impl FlowRepo for PgTenantRepos {
 
     async fn inbox(
         &mut self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
+        to: Listening<'_>,
         limit: u32,
     ) -> Result<Vec<FlowRecordRow>, AppError> {
-        if kinds.is_empty() {
+        if to.feeds.is_empty() {
             return Ok(Vec::new());
         }
         let sql = format!("select {RECORD_COLUMNS} {WAITING} order by r.created_at, r.id limit $5");
         let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
-            .bind(consumer)
-            .bind(kinds)
-            .bind(producers(from))
+            .bind(to.consumer)
+            .bind(to.given)
+            .bind(encode(&to.feeds, "flow feeds")?)
             .bind(page(limit))
             .fetch_all(self.tx.conn())
             .await
@@ -219,13 +215,8 @@ impl FlowRepo for PgTenantRepos {
         rows.into_iter().map(RecordRecord::into_row).collect()
     }
 
-    async fn waiting_counts(
-        &mut self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
-    ) -> Result<Vec<WaitingCount>, AppError> {
-        if kinds.is_empty() {
+    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError> {
+        if to.feeds.is_empty() {
             return Ok(Vec::new());
         }
         let sql = format!(
@@ -234,9 +225,9 @@ impl FlowRepo for PgTenantRepos {
         );
         let rows: Vec<(String, String, i64)> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
-            .bind(consumer)
-            .bind(kinds)
-            .bind(producers(from))
+            .bind(to.consumer)
+            .bind(to.given)
+            .bind(encode(&to.feeds, "flow feeds")?)
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "count flow inbox"))?;
@@ -365,7 +356,7 @@ impl FlowRepo for PgTenantRepos {
 
     async fn mark_waiting(
         &mut self,
-        kinds: &[String],
+        to: Listening<'_>,
         until: time::OffsetDateTime,
         mark: &FlowReceiptRow,
     ) -> Result<(), AppError> {
@@ -379,9 +370,9 @@ impl FlowRepo for PgTenantRepos {
         );
         sqlx::query(&sql)
             .bind(self.workspace_id().as_uuid())
-            .bind(&mark.consumer)
-            .bind(kinds)
-            .bind(producers(FromProducers::Any))
+            .bind(to.consumer)
+            .bind(to.given)
+            .bind(encode(&to.feeds, "flow feeds")?)
             .bind(mark.outcome.key())
             .bind(&mark.note)
             .bind(encode(&mark.acked_by, "flow receipt actor")?)

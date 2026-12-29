@@ -4,6 +4,8 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { FlowNode } from '@/api/flow';
+import { useKindWords } from '@/lib/flow';
+import { AddPort } from '@/pages/flow/AddPort';
 
 /** One mark per module, the same in the menu, in the page's title and on the map. */
 export const MODULE_ICONS: Record<string, LucideIcon> = {
@@ -36,6 +38,7 @@ export interface Place {
   /** On a module's inner page, the module's own page. */
   up: Neighbour | null;
   Icon: LucideIcon; /** What waits here in words, '' when nothing does; null while the map is not read yet. */ waiting: string | null; from: Neighbour[]; next: Neighbour[];
+  /** The module this page is of, and its inputs nothing feeds and outputs nothing takes yet. */ module?: string; unfed?: string[]; untaken?: string[];
 }
 export const PlaceContext = createContext<Place | null>(null);
 export const usePlace = () => useContext(PlaceContext);
@@ -62,20 +65,27 @@ export function PlaceUp({ up }: { up: Pick<Neighbour, 'name' | 'to'> }) {
   return <Link to={up.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-primary hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
 }
 
+/** What comes in with nobody writing it yet, or goes out with nobody taking it. */
+function OpenEnds({ kinds }: { kinds: string[] }) {
+  const words = useKindWords();
+  return <>{kinds.slice(0, 2).map(k => <span key={k} title={words.hint(k) || undefined} className="text-caption leading-5 text-muted-foreground">{words.name(k)}</span>)}</>;
+}
+
 /** Where the page stands in the work: what comes in from which module, and where it goes on. */
 export function PlaceTrail() {
   const { t } = useTranslation();
   const place = usePlace();
-  if (!place || (!place.from.length && !place.next.length)) return null;
-  const side = (label: string, list: Neighbour[]) => list.length > 0 && <div className="min-w-0 border-s border-border ps-4">
+  if (!place || (!place.module && !place.from.length && !place.next.length)) return null;
+  const side = (label: string, list: Neighbour[], open: string[] | undefined, which: 'input' | 'output') => (place.module || list.length > 0) && <div className="min-w-0 border-s border-border ps-4">
     <p className="text-xs leading-4 text-muted-foreground">{label}</p>
-    <p className="flex gap-x-3 whitespace-nowrap">{list.map(n => {
+    <p className="flex items-center gap-x-3 whitespace-nowrap">{list.map(n => {
       const Icon = MODULE_ICONS[n.id] ?? Layers;
       return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-primary hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
-    })}</p>
+    })}
+    {place.module && <><OpenEnds kinds={open ?? []} /><AddPort moduleId={place.module} side={which} /></>}</p>
   </div>;
   return <nav aria-label={t('place.trail')} className="hidden shrink-0 gap-5 xl:flex">
-    {side(t('place.from'), place.from)}
-    {side(t('place.next'), place.next)}
+    {side(t('place.from'), place.from, place.unfed, 'input')}
+    {side(t('place.next'), place.next, place.untaken, 'output')}
   </nav>;
 }

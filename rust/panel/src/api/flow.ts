@@ -3,7 +3,7 @@ import { request, seg } from './client';
 /** A record kind of the module graph (`jt_app::usecases::flow::KINDS`). */
 /** One field of a record kind's format: what a record of the kind carries. */
 export interface FormatField { name: string; type: 'text' | 'number' | 'boolean' | 'date' | 'list' | 'object' | 'any'; required?: boolean; about?: string }
-export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean; /** Its format; empty: free. */ fields?: FormatField[] }
+export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean; /** Its format; empty: free. */ fields?: FormatField[]; /** The type it carries: its own name unless it is a further topic of a type. */ type?: string; /** What a person named it. */ label?: string }
 /** How many of one kind of thing wait in a module (`jt_app::usecases::flow::Waits`). */
 export interface FlowWaits { unit: string; count: number }
 export interface FlowInput { kind: string; waiting: number; from: string[] }
@@ -25,6 +25,11 @@ export interface FlowNode {
   /** Everything that waits in it, by what it is; absent on a server older than the panel. */
   waits?: FlowWaits[];
   inputs: FlowInput[];
+  /** The inputs and outputs that may be taken off: those a person added, all of a workspace's own module. */
+  added_inputs?: string[];
+  added_outputs?: string[];
+  /** The types it works by itself, with nobody in its place. */
+  works?: string[];
   /** The connection kinds its requirements admit: what may be connected for it. */
   accepts?: string[];
 }
@@ -122,6 +127,14 @@ export function saveFlowCanvas(canvas: Record<string, unknown>): Promise<void> {
 }
 export function wireFlow(input: WireInput): Promise<GraphOut> {
   return request('POST', '/api/flow/wires', { body: input });
+}
+/** Opens a topic, with a type there is or fields of its own (`flow.topic_save`). */
+export function saveFlowTopic(input: { topic: string; type?: string; label?: string; description?: string; fields?: FormatField[] }): Promise<GraphOut> {
+  return request('POST', '/api/flow/topics', { body: input });
+}
+/** Adds an input or output to a module, or takes an added one off (`flow.port_set`). */
+export function setFlowPort(input: { module_id: string; topic: string; side: 'input' | 'output'; connected: boolean; waiting?: boolean }): Promise<GraphOut> {
+  return request('POST', '/api/flow/ports', { body: input });
 }
 export function getFlowRecords(moduleId: string, view: RecordsView, limit = 50): Promise<RecordsOut> {
   return request('GET', `/api/flow/modules/${seg(moduleId)}/records`, { query: { view, limit } });

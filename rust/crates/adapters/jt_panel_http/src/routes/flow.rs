@@ -6,6 +6,7 @@ use axum::extract::State;
 use jt_app::usecases::flow::{
     self, AckInput, AckOut, EmitInput, EmitOut, GraphOut, RecordsInput, RecordsOut, RecordsView,
 };
+use jt_app::usecases::topics;
 use serde::Deserialize;
 
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
@@ -85,6 +86,24 @@ pub async fn wire(
     ApiJson(body): ApiJson<flow::WireInput>,
 ) -> Result<Json<flow::GraphOut>, ApiError> {
     Ok(Json(flow::wire(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the map after an input or output was added to a module or taken off.
+pub async fn port_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<topics::PortInput>,
+) -> Result<Json<GraphOut>, ApiError> {
+    Ok(Json(topics::port_set(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the map after a topic was opened or its type defined or widened.
+pub async fn topic_save(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<topics::TopicInput>,
+) -> Result<Json<GraphOut>, ApiError> {
+    Ok(Json(topics::topic_save(&state.deps, &ctx, body).await?))
 }
 
 /// `204`: the map's arrangement is kept.
