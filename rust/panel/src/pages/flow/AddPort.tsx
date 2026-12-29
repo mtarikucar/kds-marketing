@@ -6,7 +6,7 @@ import { can } from '@/lib/roles';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, Checkbox, cn, Dialog, DialogContent, DialogTitle, Input, Label } from '@/components/ui';
-import { fieldLabel, flowKey, kindKeyOf, useFlowGraph, useKindWords } from '@/lib/flow';
+import { fieldLabel, flowKey, kindKeyOf, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { FormatEditor } from './FormatEditor';
 import { useFlowCopy } from './copy';
 
@@ -19,7 +19,7 @@ const OWN = '';
 export function AddPort({ moduleId, side, className }: { moduleId: string; side: 'input' | 'output'; className?: string }) {
   const copy = useFlowCopy();
   const session = useSession();
-  const node = useFlowGraph().data?.nodes.find(n => n.id === moduleId);
+  const node = portNode(useFlowGraph().data, moduleId);
   const [open, setOpen] = useState(false);
   if (!node?.installed || !can(session.data, 'capabilities.manage')) return null;
   const label = copy(side === 'input' ? 'addInput' : 'addOutput');
@@ -45,7 +45,7 @@ function PortForm({ moduleId, side, onDone }: { moduleId: string; side: 'input' 
   const [type, setType] = useState(OWN);
   const [fields, setFields] = useState<FormatField[]>([]);
   const [waiting, setWaiting] = useState(false);
-  const node = graph?.nodes.find(n => n.id === moduleId);
+  const node = portNode(graph, moduleId);
   const has = (side === 'input' ? node?.consumes : node?.produces) ?? [];
   const added = (side === 'input' ? node?.added_inputs : node?.added_outputs) ?? [];
   const kinds = graph?.kinds ?? [];
@@ -58,7 +58,10 @@ function PortForm({ moduleId, side, onDone }: { moduleId: string; side: 'input' 
   const clash = !topic && !!fresh && kinds.some(k => k.key === fresh);
   const key = topic ?? fresh;
   const shown = topic ? kinds.find(k => k.key === topic) : type !== OWN ? kinds.find(k => k.key === type) : undefined;
-  const others = topic ? (graph?.nodes ?? []).filter(n => n.installed && n.id !== moduleId && (side === 'input' ? n.produces : n.consumes).includes(topic)).map(n => n.name) : [];
+  const others = topic ? [
+    ...(graph?.nodes ?? []).filter(n => n.installed),
+    ...(graph?.outside ?? []).map(o => ({ id: o.id, name: o.name, produces: o.outputs, consumes: o.inputs.map(i => i.kind) })),
+  ].filter(n => n.id !== moduleId && (side === 'input' ? n.produces : n.consumes).includes(topic)).map(n => n.name) : [];
   const after = (g: NonNullable<typeof graph>) => {
     client.setQueryData(flowKey(workspaceId), g);
     void client.invalidateQueries({ queryKey: ['module-seat', workspaceId] });

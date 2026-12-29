@@ -23,6 +23,7 @@ mod stale;
 mod state;
 pub mod stdio;
 mod tools;
+mod topics;
 mod upload;
 
 pub use http::{MCP_PATH, WORKSPACE_MCP_PATH, http_service};

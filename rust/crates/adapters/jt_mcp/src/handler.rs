@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use jt_app::catalog::Risk;
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
@@ -248,21 +249,35 @@ impl McpHandler {
 
         // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
         // the new spelling count as one tool; an unknown name as it was sent.
-        let call = ToolCall {
-            tool: tool.map_or(name.as_ref(), |t| t.spec.name),
-            risk: tool.map(|t| t.spec.risk),
-            ok: outcome.is_ok(),
-            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            error_code: outcome.as_ref().err().map(|e| e.code),
-        };
-        if let Err(err) = agents::record_tool_call(&self.state.deps, &ctx, call).await {
-            // The call itself has happened; its answer stands.
-            tracing::error!(code = err.code.as_str(), "could not ledger a tool call");
-        }
+        let called = tool.map_or(name.as_ref(), |t| t.spec.name);
+        let risk = tool.map(|t| t.spec.risk);
+        ledger_call(&self.state, &ctx, called, risk, started, &outcome).await;
         match outcome {
             Ok(output) => crate::tools::success(output),
             Err(err) => tool_error(err),
         }
+    }
+}
+
+/// Ledgers the call of `tool` that began at `started` and ended in `outcome`.
+pub(crate) async fn ledger_call(
+    state: &McpState,
+    ctx: &Ctx,
+    tool: &str,
+    risk: Option<Risk>,
+    started: Instant,
+    outcome: &Result<Value, AppError>,
+) {
+    let call = ToolCall {
+        tool,
+        risk,
+        ok: outcome.is_ok(),
+        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        error_code: outcome.as_ref().err().map(|e| e.code),
+    };
+    if let Err(err) = agents::record_tool_call(&state.deps, ctx, call).await {
+        // The call itself has happened; its answer stands.
+        tracing::error!(code = err.code.as_str(), "could not ledger a tool call");
     }
 }
 

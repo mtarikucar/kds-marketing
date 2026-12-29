@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { getFlowGraph } from '@/api/flow';
+import { getFlowGraph, type FlowNode, type GraphOut } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
 
 export const FLOW_KINDS = [
@@ -89,4 +89,24 @@ export const flowKey = (workspaceId: string | null | undefined) => ['flow-graph'
 export function useFlowGraph() {
   const workspaceId = useSession().data?.current_workspace;
   return useQuery({ queryKey: flowKey(workspaceId), queryFn: getFlowGraph, enabled: !!workspaceId, refetchInterval: 30_000 });
+}
+
+/** The box the map draws an outside node (`agent-<key id>`, `src-<capability id>`) as; a module's id is its own box. */
+export const boxOfEnd = (id: string) => (/^agent-[0-9a-f-]{36}$/.test(id) ? `wk:agent:${id.slice(6)}` : /^src-[0-9a-f-]{36}$/.test(id) ? `src:${id.slice(4)}` : id);
+/** The end of a line the server knows a box as: the other way round of `boxOfEnd`. */
+export const endOfBox = (box: string) => (box.startsWith('wk:agent:') ? `agent-${box.slice(9)}` : box.startsWith('src:') ? `src-${box.slice(4)}` : box);
+
+/** Whether `id` is an agent's or a tool's by itself, there still or not. */
+export const isOutside = (id: string) => boxOfEnd(id) !== id;
+
+/** Whoever may have inputs and outputs: a module, or an agent or a tool by itself, with ports or none yet. */
+export function portNode(g: GraphOut | undefined, id: string): Pick<FlowNode, 'id' | 'name' | 'builtin' | 'installed' | 'consumes' | 'produces' | 'added_inputs' | 'added_outputs' | 'works'> | undefined {
+  const module = g?.nodes.find(n => n.id === id);
+  const box = boxOfEnd(id);
+  if (module || box === id) return module;
+  const own = g?.outside?.find(o => o.id === id);
+  const name = own?.name ?? g?.workers?.find(w => `wk:${w.id}` === box)?.name ?? g?.sources?.find(s => `src:${s.capability_id}` === box)?.name;
+  if (!name) return undefined;
+  const consumes = own?.inputs.map(i => i.kind) ?? [], produces = own?.outputs ?? [];
+  return { id, name, builtin: false, installed: true, consumes, produces, added_inputs: consumes, added_outputs: produces, works: [] };
 }

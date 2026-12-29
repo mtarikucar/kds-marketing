@@ -2664,6 +2664,10 @@ async fn module_work_offered(
     ctx: &Ctx,
     module: &str,
 ) -> Result<bool, AppError> {
+    // An agent's own inbox is its own (`usecases::outside`).
+    if super::outside::who(module).is_some() {
+        return Ok(super::outside::own(r, ctx).await?.as_deref() == Some(module));
+    }
     if !super::modules::installed(r, module).await? {
         return Ok(false);
     }

@@ -165,6 +165,7 @@ async fn given(w: &World) -> usize {
         module_id: "takip".into(),
         view: RecordsView::Produced,
         limit: None,
+        topic: None,
     };
     let out = flow::records(&w.deps, &w.owner, input).await.unwrap();
     out.records.len()

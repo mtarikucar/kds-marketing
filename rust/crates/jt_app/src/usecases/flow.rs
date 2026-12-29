@@ -43,6 +43,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::modules::{self, Registry, WorkspaceModule};
+use super::outside;
 use super::{Deps, hash_token, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::AppError;
@@ -523,6 +524,9 @@ pub struct GraphOut {
     pub canvas: Option<serde_json::Value>,
     /// The agents and models that work the modules: sources of the map too.
     pub workers: Vec<Worker>,
+    /// The agents and sources on a topic by themselves (`usecases::outside`); their lines are
+    /// among `edges`.
+    pub outside: Vec<outside::Outside>,
 }
 
 /// A connected account or tool on the map.
@@ -614,6 +618,13 @@ fn unheard(r: &Registry, m: &WorkspaceModule, from: &str, kind: &str) -> bool {
     }
 }
 
+/// The outside nodes whose line to `to` a person took off.
+fn cut_outside<'a>(r: &'a Registry, to: &'a str) -> impl Iterator<Item = &'a str> {
+    let into = r.cuts.iter().filter(move |c| c.to == to);
+    into.map(|c| c.from.as_str())
+        .filter(|from| outside::who(from).is_some())
+}
+
 /// What `m`'s inbox listens to: each topic it takes, whoever writes to it, except those
 /// [`unheard`]; an input added "from now on" from its moment only.
 pub(crate) fn feeds(r: &Registry, m: &WorkspaceModule) -> Vec<Feed> {
@@ -628,6 +639,7 @@ pub(crate) fn feeds(r: &Registry, m: &WorkspaceModule) -> Vec<Feed> {
                 .map(|p| p.blueprint.id.as_str())
                 .chain(modules::RETIRED.iter().copied())
                 .filter(|from| *from != m.blueprint.id && unheard(r, m, from, kind))
+                .chain(cut_outside(r, &m.blueprint.id))
                 .map(str::to_owned)
                 .collect(),
             since: r
@@ -643,11 +655,7 @@ pub(crate) async fn inbox_counts(
 ) -> Result<Vec<(String, Vec<WaitingCount>)>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
     let mut out = Vec::new();
-    for m in r
-        .modules
-        .iter()
-        .filter(|m| m.installed && !m.blueprint.consumes.is_empty())
-    {
+    for m in ends(&r).iter().filter(|m| !m.blueprint.consumes.is_empty()) {
         let counts = repos
             .flow()
             .waiting_counts(Listening {
@@ -676,6 +684,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .produced_counts(ctx.now - time::Duration::days(MOVED_DAYS))
         .await?;
     let registry = modules::resolve(repos.workspace().module_registry().await?)?;
+    let outside = outside::standing(repos.as_mut(), &registry).await?;
     let capabilities = repos.capabilities().list(Default::default()).await?;
     let since = ctx.now - time::Duration::days(MOVED_DAYS);
     let tool_calls = repos.ledger().tool_calls_since(since).await?;
@@ -715,9 +724,10 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .map(|m| m.blueprint.id.as_str())
         .collect();
 
+    let ends: Vec<&WorkspaceModule> = installed.iter().copied().chain(&outside).collect();
     let mut edges = Vec::new();
-    for a in &installed {
-        for b in &installed {
+    for a in &ends {
+        for b in &ends {
             for k in a
                 .blueprint
                 .produces
@@ -841,6 +851,31 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         }
     }
 
+    let inputs_of = |m: &WorkspaceModule| -> Vec<Input> {
+        let id = m.blueprint.id.as_str();
+        let one = |k: &String| Input {
+            kind: k.clone(),
+            waiting: inputs
+                .get(&(id.to_owned(), k.clone()))
+                .copied()
+                .unwrap_or(0),
+            from: edges
+                .iter()
+                .filter(|e| e.to == id && e.kind == *k)
+                .map(|e| e.from.clone())
+                .collect(),
+        };
+        m.blueprint.consumes.iter().map(one).collect()
+    };
+    let outside: Vec<outside::Outside> = outside
+        .iter()
+        .map(|n| outside::Outside {
+            id: n.blueprint.id.clone(),
+            name: n.blueprint.name.clone(),
+            inputs: inputs_of(n),
+            outputs: n.blueprint.produces.clone(),
+        })
+        .collect();
     let mut nodes: Vec<Node> = listed
         .modules
         .iter()
@@ -877,22 +912,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     Vec::new()
                 },
                 inputs: if m.installed {
-                    m.blueprint
-                        .consumes
-                        .iter()
-                        .map(|k| Input {
-                            kind: k.clone(),
-                            waiting: inputs
-                                .get(&(id.to_owned(), k.clone()))
-                                .copied()
-                                .unwrap_or(0),
-                            from: edges
-                                .iter()
-                                .filter(|e| e.to == id && e.kind == *k)
-                                .map(|e| e.from.clone())
-                                .collect(),
-                        })
-                        .collect()
+                    inputs_of(m)
                 } else {
                     Vec::new()
                 },
@@ -933,7 +953,8 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             .map(|m| m.blueprint.id.clone())
             .collect();
         for r in runners.iter().filter(|r| r.capability_id == c.id) {
-            if r.runner.enabled && !feeds.contains(&r.runner.module_id) {
+            let own = outside::who(&r.runner.module_id).is_some();
+            if r.runner.enabled && !own && !feeds.contains(&r.runner.module_id) {
                 feeds.push(r.runner.module_id.clone());
             }
         }
@@ -991,10 +1012,13 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let workers = workers(
         deps,
         &installed,
-        &tool_calls,
-        &connections,
-        &wakes,
-        &keys,
+        &Agents {
+            keys: &keys,
+            connections: &connections,
+            tool_calls: &tool_calls,
+            wakes: &wakes,
+        },
+        &outside,
         since,
     );
     Ok(GraphOut {
@@ -1008,6 +1032,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         wants,
         canvas: registry.canvas,
         workers,
+        outside,
     })
 }
 
@@ -1078,8 +1103,13 @@ pub enum RecordsView {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordsInput {
+    /// Empty: the calling agent itself, with no module (`usecases::outside`).
+    #[serde(default)]
     pub module_id: String,
     pub view: RecordsView,
+    /// Of the inbox, one topic only.
+    #[serde(default)]
+    pub topic: Option<String>,
     #[serde(default)]
     pub limit: Option<u32>,
 }
@@ -1098,12 +1128,30 @@ fn module<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppError
         .ok_or_else(|| AppError::not_found("unknown module"))
 }
 
-fn installed<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppError> {
+/// `NOT_FOUND` unless `id` is a module's or an outside node's, still at work or not.
+fn past(r: &Registry, id: &str) -> Result<(), AppError> {
+    match outside::who(id) {
+        Some(_) => Ok(()),
+        None => module(r, id).map(|_| ()),
+    }
+}
+
+/// Installed module or outside node `id`.
+pub(crate) fn installed(r: &Registry, id: &str) -> Result<WorkspaceModule, AppError> {
+    if let Some(n) = outside::node(r, id) {
+        return Ok(n);
+    }
     let m = module(r, id)?;
     if !m.installed {
         return Err(AppError::module_not_installed(id));
     }
-    Ok(m)
+    Ok(m.clone())
+}
+
+/// Every end a line may have: the installed modules, then the outside nodes.
+fn ends(r: &Registry) -> Vec<WorkspaceModule> {
+    let modules = r.modules.iter().filter(|m| m.installed).cloned();
+    modules.chain(outside::nodes(r)).collect()
 }
 
 /// An agent works a module only when it sits on it, or when nobody does or everyone seated there
@@ -1118,7 +1166,8 @@ pub(crate) async fn assigned(
     };
     let key = super::seats::key_of(repos, ctx).await?;
     let mut m = m.clone();
-    if !super::seats::works(&m, agent, key) {
+    let own = outside::who(&m.blueprint.id).is_some();
+    if !own && !super::seats::works(&m, agent, key) {
         super::seats::release_absent(repos, [&mut m], ctx.now).await?;
     }
     match super::seats::works(&m, agent, key) {
@@ -1135,17 +1184,26 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
     ctx.require(Permission::WorkspaceRead)?;
     let limit = input.limit.unwrap_or(50).clamp(1, MAX_FLOW_PAGE);
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let id = outside::named(repos.as_mut(), ctx, input.module_id).await?;
+    let input = RecordsInput {
+        module_id: id,
+        ..input
+    };
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
     let records = match input.view {
         RecordsView::Inbox => {
             let m = installed(&r, &input.module_id)?;
+            let mut feeds = feeds(&r, &m);
+            if let Some(topic) = &input.topic {
+                feeds.retain(|f| f.kind == *topic);
+            }
             repos
                 .flow()
                 .inbox(
                     Listening {
                         consumer: &input.module_id,
                         given: &given_to(&input.module_id),
-                        feeds: &feeds(&r, m),
+                        feeds: &feeds,
                     },
                     limit,
                 )
@@ -1155,7 +1213,7 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
                 .collect()
         }
         RecordsView::Produced => {
-            module(&r, &input.module_id)?;
+            past(&r, &input.module_id)?;
             repos
                 .flow()
                 .produced(&input.module_id, limit)
@@ -1165,7 +1223,7 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
                 .collect()
         }
         RecordsView::Received => {
-            module(&r, &input.module_id)?;
+            past(&r, &input.module_id)?;
             repos
                 .flow()
                 .received(&input.module_id, limit)
@@ -1201,7 +1259,9 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmitInput {
-    /// The producing module.
+    /// The producing module; empty: the calling agent itself, with no module
+    /// (`usecases::outside`).
+    #[serde(default)]
     pub module_id: String,
     pub kind: String,
     pub title: String,
@@ -1253,11 +1313,10 @@ fn link_ok(link: &str) -> bool {
 
 /// The installed modules other than `producer` that consume `kind`.
 fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
-    r.modules
+    ends(r)
         .iter()
         .filter(|m| {
-            m.installed
-                && m.blueprint.id != producer
+            m.blueprint.id != producer
                 && m.blueprint.consumes.iter().any(|k| k == kind)
                 && !unheard(r, m, producer, kind)
         })
@@ -1403,11 +1462,15 @@ async fn taken(deps: &Deps, ctx: &Ctx, mut out: EmitOut) -> Result<EmitOut, AppE
 /// `flow.work`; the module must be installed and declare the kind among what it produces.
 pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, AppError> {
     ctx.require(Permission::FlowWork)?;
-    let (input, data) = judged(input)?;
+    let (mut input, data) = judged(input)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    input.module_id = outside::named(repos.as_mut(), ctx, input.module_id).await?;
+    if outside::who(&input.module_id).is_some() {
+        outside::writes(repos.as_mut(), ctx, &input.module_id, &input.kind).await?;
+    }
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
     let m = installed(&r, &input.module_id)?;
-    assigned(repos.as_mut(), m, ctx).await?;
+    assigned(repos.as_mut(), &m, ctx).await?;
     if !m.blueprint.produces.contains(&input.kind) {
         return Err(AppError::validation(
             "the module does not produce this kind",
@@ -1415,7 +1478,8 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
         ));
     }
     let producer = input.module_id.clone();
-    let consumers = consumers_of(&r, &producer, &input.kind);
+    let mut consumers = consumers_of(&r, &producer, &input.kind);
+    outside::keep_standing(repos.as_mut(), &r, &mut consumers).await?;
     let out = put_down(repos, ctx, &r, producer, input, data, consumers).await?;
     taken(deps, ctx, out).await
 }
@@ -1443,8 +1507,12 @@ pub async fn give(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AckInput {
-    /// The consuming module.
+    /// The consuming module; empty: the calling agent itself, with no module.
+    #[serde(default)]
     pub module_id: String,
+    /// The topic the records are on; left out, any the module takes.
+    #[serde(default)]
+    pub topic: Option<String>,
     pub record_ids: Vec<Uuid>,
     pub outcome: ReceiptOutcome,
     #[serde(default)]
@@ -1461,7 +1529,7 @@ pub struct AckOut {
 
 /// Marks records in a module's inbox used or skipped: they wait for it no more. Needs
 /// `flow.work`; each record must be of a kind the module consumes and put down by another module.
-pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppError> {
+pub async fn ack(deps: &Deps, ctx: &Ctx, mut input: AckInput) -> Result<AckOut, AppError> {
     ctx.require(Permission::FlowWork)?;
     let mut ids = input.record_ids.clone();
     ids.sort();
@@ -1473,9 +1541,10 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
         return Err(field("note", "a note of at most 500 characters"));
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    input.module_id = outside::named(repos.as_mut(), ctx, input.module_id).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
     let m = installed(&r, &input.module_id)?;
-    assigned(repos.as_mut(), m, ctx).await?;
+    assigned(repos.as_mut(), &m, ctx).await?;
     let (mut marked, mut already) = (0, 0);
     for id in &ids {
         let rec = repos
@@ -1483,6 +1552,12 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
             .find_record(*id)
             .await?
             .ok_or_else(|| AppError::not_found("flow record"))?;
+        if input.topic.as_ref().is_some_and(|t| *t != rec.kind) {
+            return Err(AppError::validation(
+                "the record is on another topic",
+                json!({"field":"record_ids","record_id":id,"topic":rec.kind}),
+            ));
+        }
         if rec.producer == input.module_id
             || !m.blueprint.consumes.contains(&rec.kind)
             || (rec.producer.starts_with(GIVEN) && rec.producer != given_to(&input.module_id))
@@ -1540,11 +1615,7 @@ pub(crate) async fn waiting_for(
     limit: u32,
 ) -> Result<Vec<RecordOut>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let Some(m) = r
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == module_id && m.installed)
-    else {
+    let Ok(m) = installed(&r, module_id) else {
         return Ok(Vec::new());
     };
     if m.blueprint.consumes.is_empty() {
@@ -1556,7 +1627,7 @@ pub(crate) async fn waiting_for(
             Listening {
                 consumer: module_id,
                 given: &given_to(module_id),
-                feeds: &feeds(&r, m),
+                feeds: &feeds(&r, &m),
             },
             limit,
         )
@@ -1572,17 +1643,13 @@ pub(crate) async fn used_notes(
     module_id: &str,
 ) -> Result<Vec<String>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let Some(m) = r
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == module_id && m.installed)
-    else {
+    let Ok(m) = installed(&r, module_id) else {
         return Ok(Vec::new());
     };
     let to = Listening {
         consumer: module_id,
         given: &given_to(module_id),
-        feeds: &feeds(&r, m),
+        feeds: &feeds(&r, &m),
     };
     repos.flow().used_notes(to).await
 }
@@ -1596,14 +1663,10 @@ pub(crate) async fn waiting_of(
     limit: u32,
 ) -> Result<Vec<(String, FlowRecordRow)>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let Some(m) = r
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == module_id && m.installed)
-    else {
+    let Ok(m) = installed(&r, module_id) else {
         return Ok(Vec::new());
     };
-    let mut feeds = feeds(&r, m);
+    let mut feeds = feeds(&r, &m);
     feeds.retain(|f| {
         types
             .iter()
@@ -1633,14 +1696,10 @@ pub(crate) async fn to_take_in(
     after: Option<OffsetDateTime>,
     limit: u32,
 ) -> Result<Vec<RecordOut>, AppError> {
-    let Some(m) = r
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == module_id && m.installed)
-    else {
+    let Ok(m) = installed(r, module_id) else {
         return Ok(Vec::new());
     };
-    let feeds: Vec<Feed> = feeds(r, m)
+    let feeds: Vec<Feed> = feeds(r, &m)
         .into_iter()
         .filter(|f| take(&f.kind))
         .map(|f| {
@@ -1684,7 +1743,9 @@ pub(crate) async fn reaching(
                     && NOT_NATIVE.contains(&(*from, module_id, kind))
                     && !r.is_added(from, module_id, kind))
         })
-        .map(|(_, from)| from.to_owned())
+        .map(|(_, from)| from)
+        .chain(cut_outside(&r, module_id))
+        .map(str::to_owned)
         .collect();
     let since = r.port(module_id, kind, Side::Input).and_then(|p| p.since);
     repos
@@ -1736,13 +1797,10 @@ pub(crate) async fn arrived(
     per_kind: usize,
 ) -> Result<Vec<RecordOut>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let Some(to) = r
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == module_id && m.installed)
-    else {
+    let Ok(to) = installed(&r, module_id) else {
         return Ok(Vec::new());
     };
+    let from = ends(&r);
     let mut out = Vec::new();
     for kind in kinds {
         let mut got = Vec::new();
@@ -1750,7 +1808,7 @@ pub(crate) async fn arrived(
             .port(module_id, kind, Side::Input)
             .and_then(|p| p.since)
             .map_or(since, |from| from.max(since));
-        let connected = r.modules.iter().filter(|a| connects(&r, a, to, kind));
+        let connected = from.iter().filter(|a| connects(&r, a, &to, kind));
         for from in connected
             .map(|a| a.blueprint.id.clone())
             .chain([given_to(module_id)])
@@ -1979,6 +2037,12 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
     if let Some(source) = input.from.strip_prefix("src:") {
         return wire_source(deps, ctx, source, &input).await;
     }
+    if [&input.from, &input.to]
+        .iter()
+        .any(|end| outside::who(end).is_some())
+    {
+        return wire_outside(deps, ctx, input).await;
+    }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
     let mut r = modules::load(repos.as_mut()).await?;
@@ -2130,6 +2194,67 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
     graph(deps, ctx).await
 }
 
+/// A line with an outside node (`usecases::outside`) at one end or both: taken off, it stays off
+/// whatever either writes; put on, both ends open the topic `input.kind` together or not at all.
+async fn wire_outside(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    let WireInput { from, to, kind, .. } = input;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let mut r = modules::load(repos.as_mut()).await?;
+    let was_cut = r.is_cut(&from, &to);
+    if input.connected {
+        r.cuts.retain(|c| !(c.from == from && c.to == to));
+    }
+    let (a, b) = (installed(&r, &from)?, installed(&r, &to)?);
+    let flowing = a.blueprint.produces.iter().any(|k| connects(&r, &a, &b, k));
+    let (action, changed) = if input.connected {
+        let mut opened = false;
+        match kind {
+            Some(topic) => {
+                for (module_id, side) in [(from, Side::Output), (to.clone(), Side::Input)] {
+                    let port = super::topics::PortInput {
+                        module_id,
+                        topic: topic.clone(),
+                        side,
+                        connected: true,
+                        waiting: false,
+                    };
+                    opened |= super::topics::set(repos.as_mut(), ctx, &mut r, &port).await?;
+                }
+            }
+            None if flowing => {}
+            None => {
+                return Err(wire_refused(
+                    "kind_needed",
+                    "name the topic the link carries",
+                ));
+            }
+        }
+        let action = if opened {
+            "flow.link_added"
+        } else {
+            "flow.link_restored"
+        };
+        (action, was_cut || opened)
+    } else if was_cut {
+        ("flow.link_cut", false)
+    } else if flowing {
+        let to = to.clone();
+        r.cuts.push(modules::Cut { from, to });
+        ("flow.link_cut", true)
+    } else {
+        return Err(wire_refused("no_link", "nothing flows between them"));
+    };
+    if changed {
+        modules::save(repos.as_mut(), ctx, &r, action, &to).await?;
+        repos.commit().await?;
+    } else {
+        drop(repos);
+    }
+    graph(deps, ctx).await
+}
+
 /// A connected source (an account, an MCP tool, anything) a person links to a module or takes off
 /// it (owner 2026-12-11: a source need not do any one module's work, and any number of modules
 /// may use it). The link is the module's `config.capability_ids`; a link a module's requirements
@@ -2271,17 +2396,29 @@ async fn wire_seat(deps: &Deps, ctx: &Ctx, input: &WireInput) -> Result<GraphOut
 /// The most holders one module's worker place takes.
 pub const MAX_SEAT: usize = 20;
 
+/// What Jeeta knows of the workspace's agents: their keys, connections, calls and wakes.
+struct Agents<'a> {
+    keys: &'a [crate::ports::ApiKeyRow],
+    connections: &'a [crate::ports::AgentConnectionRow],
+    tool_calls: &'a [crate::ports::ToolCallCount],
+    wakes: &'a [crate::ports::wake::AgentWakeRow],
+}
+
 /// The agents that worked the installed modules in the last days, by API key, and the platform's
 /// models the modules ask.
 fn workers(
     deps: &Deps,
     installed: &[&WorkspaceModule],
-    tool_calls: &[crate::ports::ToolCallCount],
-    connections: &[crate::ports::AgentConnectionRow],
-    wakes: &[crate::ports::wake::AgentWakeRow],
-    keys: &[crate::ports::ApiKeyRow],
+    agents: &Agents<'_>,
+    outside: &[outside::Outside],
     since: OffsetDateTime,
 ) -> Vec<Worker> {
+    let Agents {
+        keys,
+        connections,
+        tool_calls,
+        wakes,
+    } = *agents;
     let on = |id: &str| installed.iter().any(|m| m.blueprint.id == id);
     let mut out = Vec::new();
     for key in keys.iter().filter(|k| k.revoked_at.is_none()) {
@@ -2324,7 +2461,11 @@ fn workers(
         }
         // An agent that connected lately shows too, before its first call: a person may seat it.
         let lately = mine.iter().any(|c| c.last_seen_at >= since);
-        if calls == 0 && feeds.is_empty() && !lately {
+        // So does one that stands on a topic by itself: its lines end at its box.
+        let stands = outside
+            .iter()
+            .any(|o| o.id == outside::Who::Agent(key.id).node());
+        if calls == 0 && feeds.is_empty() && !lately && !stands {
             continue;
         }
         let wake = wakes.iter().find(|w| w.api_key_id == key.id);

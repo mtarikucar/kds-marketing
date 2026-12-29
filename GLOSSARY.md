@@ -37,6 +37,7 @@ _Avoid_: format, şema
 
 **Giriş, çıkış** (`port`):
 Bir **Modülün** bir **Konudaki** ucu: giriş dinler, çıkış yazar. Hazır modüllere de eklenir ve sökülür.
+Bir **Ajanın** ya da bağlı bir aracın da modülsüz, kendi adına ucu olur.
 _Avoid_: bağlantı (o, dışarıdaki bir hesaptır)
 
 **Ajan** (`agent`):

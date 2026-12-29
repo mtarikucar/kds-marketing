@@ -1534,6 +1534,7 @@ async fn a_campaign_is_stopped_let_go_on_and_ended_and_the_budget_ends_it_too() 
             module_id: "ads".into(),
             view: flow::RecordsView::Produced,
             limit: None,
+            topic: None,
         },
     )
     .await
@@ -1584,6 +1585,7 @@ async fn a_campaign_is_stopped_let_go_on_and_ended_and_the_budget_ends_it_too() 
             module_id: "ads".into(),
             view: flow::RecordsView::Produced,
             limit: None,
+            topic: None,
         },
     )
     .await

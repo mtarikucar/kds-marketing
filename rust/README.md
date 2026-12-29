@@ -1965,6 +1965,25 @@ kendi girişindeki türü sorar (`flow::hears`), bunu `jt_archtest/tests/modules
 modülün başında oturanı bekler. İşleme, kayıt yazıldıktan hemen sonra, kalanlar `flow_run` işinde
 yapılır; modülün kendi girişinde 30 günden eskisi, eklenen girişte ise istenen bütün geçmiş işlenir.
 
+**Modülsüz yazan ve dinleyen (`usecases::outside`).** Bir ajan (anahtarıyla) ya da bağlı bir araç, araya
+modül koymadan bir konuya kendi adıyla yazar ve dinler: `flow.emit`, `flow.records`, `flow.ack` ve
+`flow.port_set` araçlarında `module_id` boş bırakılınca çağıran ajanın kendisidir. İlk yazış çıkışı açar;
+Akış'ta kendi kutusu ve çizgileri görünür. Kişinin söktüğü ucu ajan kendisi geri açamaz
+(`capabilities.manage` ister). MCP konuşmayan bir program aynısını API anahtarıyla düz HTTP'den yapar:
+
+| İstek | Ne yapar |
+|---|---|
+| `POST /mcp/topics/{konu}` | Kayıt yazar: `title`, `request_key`, `data`, `summary`, `link`, `inputs` |
+| `PUT /mcp/topics/{konu}` | Bundan sonra yazılanı dinler; `DELETE` bırakır |
+| `GET /mcp/topics/{konu}?limit=` | O konuda kendisini bekleyen kayıtlar, en eskisi önce |
+| `POST /mcp/topics/{konu}/taken` | Kayıtları işaretler: `record_ids`, `outcome` (`used`, `skipped`), `note` |
+
+```bash
+curl -X POST https://<alan>/mcp/topics/raw_lead -H "Authorization: Bearer $JEETA_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Örnek Kafe","request_key":"kart-1","data":{"name":"Örnek Kafe","city":"İzmir"}}'
+```
+
 **Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
 depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene
 (`flow_receipts`: `used` ya da `skipped`) kadar bekler. Hazır modüller alanın kendi modülünün

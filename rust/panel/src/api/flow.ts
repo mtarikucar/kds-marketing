@@ -74,11 +74,13 @@ export interface FlowWorker {
   /** The modules whose worker place it sits in: a person put it there on the map. */
   seats?: string[];
 }
+/** An agent (`agent-<key id>`) or a tool (`src-<capability id>`) on topics by itself, with no module; its lines are among `edges`. */
+export interface FlowOutside { id: string; name: string; inputs: FlowInput[]; outputs: string[] }
 /** What an installed module needs and nothing connected gives: any one of `kinds` meets it. */
 export interface FlowWant { module: string; requirement: string; kinds: string[] }
 export interface GraphOut {
   kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[];
-  sources?: FlowSource[]; wants?: FlowWant[]; workers?: FlowWorker[];
+  sources?: FlowSource[]; wants?: FlowWant[]; workers?: FlowWorker[]; outside?: FlowOutside[];
   /** How a person arranged the map, kept for every device; null until then. */
   canvas?: Record<string, unknown> | null;
 }

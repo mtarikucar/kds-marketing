@@ -47,7 +47,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           received (what it marked, with its receipt) or arrived (what came in \
                           along its connections in the last 14 days, marked or not, the newest \
                           first). limit 1 to 200, 50 when \
-                          left out. Each record is {id, kind, producer, title, summary, link, \
+                          left out. Left module_id out: your own records, as an agent on \
+                          topics with no module (view inbox: what waits for you on the topics \
+                          you listen to; topic keeps to one of them). Each record is {id, kind, producer, title, summary, link, \
                           data, inputs (the records it was made from), created_by, created_at}. \
                           [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
@@ -66,8 +68,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           you made it from, at most 100) and request_key (the same key answers \
                           the first put; another payload under it is CONFLICT). An agent \
                           assigned to other modules than this one is FORBIDDEN \
-                          (module_not_assigned). Answers {record, created, consumers}. [risk: \
-                          WRITE]",
+                          (module_not_assigned). With module_id left out you write to the topic \
+                          kind yourself, no module needed: your box on the map gets that \
+                          output, and whoever listens to the topic takes it (taken_off: a \
+                          person took that output off, ask them). Answers {record, created, \
+                          consumers}. [risk: WRITE]",
             permissions: &[Permission::FlowWork],
             schema: emit_schema,
             run: emit,
@@ -83,7 +88,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           request_key. Works whether or not anything is linked to the module. \
                           Answers {record, created, consumers}. [risk: WRITE]",
             permissions: &[Permission::FlowWork],
-            schema: emit_schema,
+            schema: give_schema,
             run: give,
         },
         ToolDef {
@@ -91,7 +96,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Mark records of module_id's inbox (record_ids, 1 to 100) used (taken \
                           into its work) or skipped (looked at and passed), with an optional \
                           note: they wait for it no more. Each must be of a kind the module \
-                          consumes and put down by another module. A record the module marked \
+                          consumes and put down by another module. module_id left out: your \
+                          own inbox, for the topics you listen to yourself. A record the module marked \
                           already keeps its first mark. Answers {marked, already}. [risk: WRITE]",
             permissions: &[Permission::FlowWork],
             schema: ack_schema,
@@ -109,7 +115,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           that field of the record; left out: title, summary, kind and data), \
                           the record is marked used (answered) or skipped, and the answer is \
                           put down as the module's record of kind produces (one it produces; \
-                          left out: nothing is put down). enabled false stops it. Only a \
+                          left out: nothing is put down). module_id src-<capability id> lets \
+                          the tool stand on topics by itself, with no module: open its inputs \
+                          and outputs with jeeta_flow_port_set first. enabled false stops it. Only a \
                           person sets it: an agent's call is FORBIDDEN (person_only). [risk: \
                           WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -135,7 +143,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "flow.port_set",
             description: "Add an input or an output to any installed module, builtin or the \
-                          workspace's own, or take one off (connected false). Modules do not \
+                          workspace's own, or take one off (connected false). With module_id \
+                          left out it is your own: you listen to a topic or write to it with \
+                          no module, then read jeeta_flow_records and mark with \
+                          jeeta_flow_ack, module_id left out too. module_id may also be \
+                          agent-<key id> or src-<capability id>, another agent or source. Modules do not \
                           know each other: a module writes to a topic (side output) or listens \
                           to one (side input), and whoever writes to a topic reaches whoever \
                           listens to it. topic is one of the kinds jeeta_flow_graph lists; \
@@ -148,7 +160,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           jeeta_flow_wire. Answers the map as flow.graph does (a node's \
                           added_inputs and added_outputs are what can be taken off). [risk: \
                           WRITE]",
-            permissions: &[Permission::CapabilitiesManage],
+            permissions: &[Permission::CapabilitiesManage, Permission::FlowWork],
             schema: port_schema,
             run: port_set,
         },
@@ -265,9 +277,10 @@ fn records_schema() -> Schema {
         "properties": {
             "module_id": module_id(),
             "view": { "type": "string", "enum": ["inbox", "produced", "received", "arrived"] },
+            "topic": topic_name("of the inbox, one topic only"),
             "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
         },
-        "required": ["module_id", "view"],
+        "required": ["view"],
         "additionalProperties": false,
     })
 }
@@ -285,9 +298,18 @@ fn emit_schema() -> Schema {
             "inputs": { "type": "array", "items": { "type": "string", "format": "uuid" }, "maxItems": 100 },
             "request_key": { "type": "string", "minLength": 1, "maxLength": 200 },
         },
-        "required": ["module_id", "kind", "title", "request_key"],
+        "required": ["kind", "title", "request_key"],
         "additionalProperties": false,
     })
+}
+
+fn give_schema() -> Schema {
+    let mut schema = emit_schema();
+    schema.insert(
+        "required".into(),
+        serde_json::json!(["module_id", "kind", "title", "request_key"]),
+    );
+    schema
 }
 
 fn ack_schema() -> Schema {
@@ -295,11 +317,12 @@ fn ack_schema() -> Schema {
         "type": "object",
         "properties": {
             "module_id": module_id(),
+            "topic": { "type": "string", "description": "the topic the records are on; left out, any the module takes" },
             "record_ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "maxItems": 100 },
             "outcome": { "type": "string", "enum": ["used", "skipped"] },
             "note": { "type": "string", "maxLength": 500 },
         },
-        "required": ["module_id", "record_ids", "outcome"],
+        "required": ["record_ids", "outcome"],
         "additionalProperties": false,
     })
 }
@@ -325,7 +348,7 @@ fn wire_schema() -> Schema {
         "type": "object",
         "properties": {
             "from": { "type": "string", "minLength": 2, "maxLength": 100,
-                       "description": "a module id, src:<capability id> (a source) or agent:<key id> (an agent)" },
+                       "description": "a module id, src:<capability id> (a source) or agent:<key id> (an agent); with a dash (agent-<key id>, src-<capability id>) its own line on a topic, with no module" },
             "to": module_id(),
             "connected": { "type": "boolean" },
             "kind": { "type": "string", "description": KINDS },
@@ -350,7 +373,7 @@ fn port_schema() -> Schema {
             "connected": { "type": "boolean" },
             "waiting": { "type": "boolean", "description": "for a new input: take what waits on the topic already too" },
         },
-        "required": ["module_id", "topic", "side", "connected"],
+        "required": ["topic", "side", "connected"],
         "additionalProperties": false,
     })
 }

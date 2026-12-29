@@ -13,8 +13,8 @@
 //!   before does not flood in. A builtin module's own inputs and outputs are its catalog's and
 //!   are not taken off here (one line is, by `flow.wire`).
 //!
-//! Use cases: `flow.topic_save` and `flow.port_set`; both need `capabilities.manage` and answer
-//! the map after (`flow.graph`).
+//! Use cases: `flow.topic_save` and `flow.port_set`; both answer the map after (`flow.graph`) and
+//! need `capabilities.manage`, but for an agent's own ends (`usecases::outside`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -24,8 +24,10 @@ use super::Deps;
 use super::flow::{self, GraphOut, Side, kind};
 use super::formats::{self, Field, Format};
 use super::modules::{self, Registry, WorkspaceModule};
+use super::outside;
 use crate::ctx::Ctx;
 use crate::error::AppError;
+use crate::ports::TenantRepos;
 use jt_tenancy::Permission;
 
 /// At most this many types, and as many topics, a workspace defines.
@@ -77,6 +79,10 @@ pub struct Port {
         skip_serializing_if = "Option::is_none"
     )]
     pub since: Option<OffsetDateTime>,
+    /// An outside node's (`usecases::outside`) a person took off: it stays off until one who may
+    /// arrange the map opens it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 impl Registry {
@@ -84,7 +90,7 @@ impl Registry {
     pub(crate) fn port(&self, module: &str, topic: &str, side: Side) -> Option<&Port> {
         self.ports
             .iter()
-            .find(|p| p.module == module && p.topic == topic && p.side == side)
+            .find(|p| p.module == module && p.topic == topic && p.side == side && !p.closed)
     }
 }
 
@@ -339,6 +345,8 @@ fn save_type(
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortInput {
+    /// Empty: the calling agent itself, with no module (`usecases::outside`).
+    #[serde(default)]
     pub module_id: String,
     pub topic: String,
     pub side: Side,
@@ -350,20 +358,53 @@ pub struct PortInput {
     pub waiting: bool,
 }
 
-/// Makes installed module `module_id` listen to `topic` or write to it, or stops it. Needs
-/// `capabilities.manage`; answers the map after.
+/// Makes installed module `module_id`, an agent or a source (`usecases::outside`) listen to
+/// `topic` or write to it, or stops it. Needs `capabilities.manage`, except for an agent's own;
+/// answers the map after.
 pub async fn port_set(deps: &Deps, ctx: &Ctx, input: PortInput) -> Result<GraphOut, AppError> {
-    ctx.require(Permission::CapabilitiesManage)?;
-    let (side, topic) = (input.side, input.topic.trim().to_owned());
+    // The map it answers needs it: asked first, so that nothing changes behind a refusal.
+    ctx.require(Permission::WorkspaceRead)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let id = outside::named(repos.as_mut(), ctx, input.module_id.clone()).await?;
+    let input = PortInput {
+        module_id: id,
+        ..input
+    };
     repos.workspace().lock().await?;
     let mut r = modules::load(repos.as_mut()).await?;
+    let action = if input.connected {
+        "flow.port_added"
+    } else {
+        "flow.port_removed"
+    };
+    if set(repos.as_mut(), ctx, &mut r, &input).await? {
+        modules::save(repos.as_mut(), ctx, &r, action, &input.module_id).await?;
+        repos.commit().await?;
+    } else {
+        drop(repos);
+    }
+    flow::graph(deps, ctx).await
+}
+
+/// [`port_set`] on the registry `r` alone, for the module or outside node `input` names; the
+/// caller holds the lock and saves. `false` when it stood so already.
+pub(crate) async fn set(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    r: &mut Registry,
+    input: &PortInput,
+) -> Result<bool, AppError> {
+    if outside::who(&input.module_id).is_some() {
+        return outside::port_set(repos, ctx, r, &input.module_id, input).await;
+    }
+    ctx.require(Permission::CapabilitiesManage)?;
+    let (side, topic) = (input.side, input.topic.trim().to_owned());
     let at = r
         .modules
         .iter()
         .position(|m| m.blueprint.id == input.module_id && m.installed)
         .ok_or_else(|| AppError::module_not_installed(&input.module_id))?;
-    if input.connected && !known(&r, &topic) {
+    if input.connected && !known(r, &topic) {
         return Err(refused(
             "topic",
             "unknown_topic",
@@ -375,8 +416,7 @@ pub async fn port_set(deps: &Deps, ctx: &Ctx, input: PortInput) -> Result<GraphO
     let list = side.of(b);
     let has = list.contains(&topic);
     if has == input.connected {
-        drop(repos);
-        return flow::graph(deps, ctx).await;
+        return Ok(false);
     }
     if input.connected {
         if list.len() >= modules::MAX_KINDS {
@@ -388,6 +428,7 @@ pub async fn port_set(deps: &Deps, ctx: &Ctx, input: PortInput) -> Result<GraphO
             topic: topic.clone(),
             side,
             since: (side == Side::Input && !input.waiting).then_some(ctx.now),
+            closed: false,
         });
     } else {
         if builtin && own_work(&input.module_id, &topic, side) {
@@ -404,20 +445,13 @@ pub async fn port_set(deps: &Deps, ctx: &Ctx, input: PortInput) -> Result<GraphO
             r.links
                 .retain(|l| !(l.to == input.module_id && l.kind == topic));
         }
-        keep_type(&mut r, at, &topic);
+        keep_type(r, at, &topic);
     }
     if !builtin {
         r.modules[at].revision += 1;
         modules::validate_blueprint(&r.modules[at].blueprint, &input.module_id)?;
     }
-    let action = if input.connected {
-        "flow.port_added"
-    } else {
-        "flow.port_removed"
-    };
-    modules::save(repos.as_mut(), ctx, &r, action, &input.module_id).await?;
-    repos.commit().await?;
-    flow::graph(deps, ctx).await
+    Ok(true)
 }
 
 /// Module `id` may not change a type others here write or read, or the workspace keeps, except by

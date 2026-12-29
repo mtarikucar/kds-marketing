@@ -330,6 +330,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         module_id: module.into(),
         view: RecordsView::Inbox,
         limit: None,
+        topic: None,
     };
     let got = flow::records(&w.deps, &w.owner, inbox("idea-lab"))
         .await
@@ -367,6 +368,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         &w.owner,
         AckInput {
             module_id: "idea-lab".into(),
+            topic: None,
             record_ids: vec![out.record.id],
             outcome: ReceiptOutcome::Used,
             note: "Figür akımı için fikir".into(),
@@ -380,6 +382,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         &w.owner,
         AckInput {
             module_id: "idea-lab".into(),
+            topic: None,
             record_ids: vec![out.record.id],
             outcome: ReceiptOutcome::Skipped,
             note: String::new(),
@@ -409,6 +412,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
             module_id: "idea-lab".into(),
             view: RecordsView::Received,
             limit: None,
+            topic: None,
         },
     )
     .await
@@ -432,6 +436,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         &w.owner,
         AckInput {
             module_id: "trends".into(),
+            topic: None,
             record_ids: vec![out.record.id],
             outcome: ReceiptOutcome::Used,
             note: String::new(),
@@ -587,6 +592,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         module_id: module.into(),
         view: RecordsView::Inbox,
         limit: None,
+        topic: None,
     };
     let wire = |from: &str, to: &str, connected: bool, kind: Option<&str>| WireInput {
         from: from.into(),
@@ -1079,6 +1085,7 @@ async fn a_record_given_by_hand_waits_for_the_module_that_takes_it() {
             module_id: "ideas".into(),
             view: RecordsView::Inbox,
             limit: None,
+            topic: None,
         },
     )
     .await

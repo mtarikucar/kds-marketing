@@ -39,6 +39,7 @@ pub mod ledger;
 pub mod mcp_oauth;
 pub mod modules;
 pub mod outreach;
+pub mod outside;
 pub mod own_code;
 pub(crate) mod page_link;
 pub mod panel_steps;

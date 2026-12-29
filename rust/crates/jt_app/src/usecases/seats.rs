@@ -713,7 +713,7 @@ fn static_id(id: &str) -> &'static str {
 /// of its own's records.
 pub fn keeps(seats: &[String], item: &WorkItem, installed: &[String]) -> bool {
     if let WorkKind::FlowInbox { module_id, .. } = &item.kind {
-        return seats.contains(module_id);
+        return seats.contains(module_id) || super::outside::who(module_id).is_some();
     }
     if matches!(item.kind, WorkKind::KnowledgeNote { .. }) {
         return true;

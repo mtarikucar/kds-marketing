@@ -44,6 +44,7 @@ pub async fn records(
                 module_id,
                 view: query.view,
                 limit: query.limit,
+                topic: None,
             },
         )
         .await?,

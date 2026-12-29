@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Ajanın ya da programın modülsüz de bağlanır",
+    "body": "Bağladığın bir ajan ya da kendi programın, araya modül kurmadan aday, satış ya da başka bir iş yazabilir ve yazılanı dinleyebilir. Akış'ta kendi kutusuyla görünür; ne yazıp ne dinlediğini oradan ekler, istersen sökersin."
+  },
+  "en": {
+    "title": "Your agent or program connects without a module",
+    "body": "An agent you connected or your own program can write leads, sales or other work, and listen to what is written, with no module between. It has its own box on the Flow page; add or take off what it writes and hears there."
+  }
+}
