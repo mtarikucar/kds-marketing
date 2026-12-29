@@ -217,6 +217,75 @@ pub async fn material_production_list(
         })
         .collect())
 }
+/// The newest `limit` productions, or of those still going on, for the list of the workspace's
+/// jobs (`usecases::services`).
+pub(crate) async fn recent(
+    d: &Deps,
+    ctx: &Ctx,
+    open: bool,
+    limit: u32,
+) -> Result<Vec<MaterialProduction>, AppError> {
+    ctx.require(jt_tenancy::Permission::ContentWork)?;
+    let statuses: &[ProductionStatus] = if open {
+        &[ProductionStatus::Pending, ProductionStatus::Running]
+    } else {
+        &ProductionStatus::ALL
+    };
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    let rows = r
+        .studio_productions()
+        .list_productions_in(statuses, limit)
+        .await?;
+    Ok(rows.into_iter().map(|r| r.production).collect())
+}
+
+/// Calls a production off (`usecases::services::job_cancel`): one that waits or runs is
+/// `cancelled`, and the agent that ran it can deliver nothing more. Its lease stays until it says
+/// it stopped (by calling the same production off itself) or its time ends: until then it calls
+/// no connected source ([`called_off`]). `CONFLICT` `closed` when it is over already.
+pub(crate) async fn cancel(d: &Deps, ctx: &Ctx, id: Uuid) -> Result<MaterialProduction, AppError> {
+    let mut r = open(d, ctx, jt_tenancy::Permission::ContentWork).await?;
+    r.studio_control().lock_control().await?;
+    let mut row = load(r.as_mut(), id, None).await?;
+    let own = agent(ctx)
+        .ok()
+        .is_some_and(|me| row.lease.as_ref().is_some_and(|l| l.owner == me));
+    match row.production.status {
+        ProductionStatus::Pending | ProductionStatus::Running => {}
+        ProductionStatus::Cancelled if own => {}
+        _ => return Err(crate::usecases::services::over("closed")),
+    }
+    row.production.status = ProductionStatus::Cancelled;
+    if own {
+        row.lease = None;
+    }
+    let out = save(r.as_mut(), ctx, row, "studio.material.production_cancelled").await?;
+    r.commit().await?;
+    Ok(out)
+}
+
+/// The production the calling agent ran when it was called off, while it has not let go of it.
+pub(crate) async fn called_off(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+) -> Result<Option<Uuid>, AppError> {
+    let Ok(me) = agent(ctx) else {
+        return Ok(None);
+    };
+    let rows = r
+        .studio_productions()
+        .list_productions_in(&[ProductionStatus::Cancelled], 200)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .find(|p| {
+            p.lease
+                .as_ref()
+                .is_some_and(|l| l.owner == me && l.expires_at > ctx.now)
+        })
+        .map(|p| p.production.id))
+}
+
 pub async fn material_production_request(
     d: &Deps,
     ctx: &Ctx,

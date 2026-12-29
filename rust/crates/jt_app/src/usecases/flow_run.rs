@@ -111,7 +111,7 @@ fn invalid(field: &str, message: &str) -> AppError {
     AppError::validation(message, json!({"field": field}))
 }
 
-fn tool_name_ok(tool: &str) -> bool {
+pub(crate) fn tool_name_ok(tool: &str) -> bool {
     (1..=128).contains(&tool.len())
         && tool
             .chars()
@@ -382,6 +382,13 @@ pub struct RunReport {
 
 /// Runs workspace `ws`'s enabled runners once (see the module docs).
 pub async fn run_workspace(deps: &Deps, ws: WorkspaceId) -> Result<RunReport, AppError> {
+    // The services' calls are not the runners': one failing leaves the other to its work.
+    if let Err(e) = super::services::run_waiting(deps, ws).await {
+        tracing::warn!(
+            code = e.code.as_str(),
+            "the waiting service calls were not run"
+        );
+    }
     let mut report = RunReport::default();
     let Some(client) = deps.connectors.shop() else {
         return Ok(report);

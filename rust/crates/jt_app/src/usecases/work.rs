@@ -483,6 +483,14 @@ pub enum WorkKind {
         count: u64,
         kinds: Vec<String>,
     },
+    /// `count` calls of `services` wait for `module_id` (a module, or the agent itself) or are to
+    /// be stopped (`usecases::services`): read them with `jeeta_flow_jobs` (`view: for_me`) and
+    /// answer each with `jeeta_flow_service_answer`.
+    ServiceCalls {
+        module_id: String,
+        count: u64,
+        services: Vec<String>,
+    },
     /// The public side's work (`usecases::inbox::community`): comments to label, complaints,
     /// a crisis, looks that are due, and what only a person finishes.
     Community(super::inbox::community::CommunityWork),
@@ -596,7 +604,8 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::SalesThanks { .. }
         | WorkKind::ShowcaseQuotes { .. }
         | WorkKind::ShowcaseReviews { .. }
-        | WorkKind::FlowInbox { .. } => None,
+        | WorkKind::FlowInbox { .. }
+        | WorkKind::ServiceCalls { .. } => None,
     }
 }
 
@@ -715,6 +724,7 @@ impl WorkKind {
             WorkKind::CampaignApproval { .. } => "outreach.campaigns_approve",
             WorkKind::PromotedNotContacted { .. } => "outreach.enroll",
             WorkKind::FlowInbox { .. } => "flow.ack",
+            WorkKind::ServiceCalls { .. } => "flow.service_answer",
             WorkKind::Community(w) => w.task.cleared_by(),
         }
     }
@@ -1371,6 +1381,29 @@ async fn pending_as_seen(
                        with them (its workflow and brief: jeeta_modules_list), put down what it \
                        produces with jeeta_flow_emit (inputs: the records you used), and mark \
                        each record with jeeta_flow_ack (used or skipped)."
+                    .into(),
+            });
+        }
+        for (module_id, services, count) in
+            super::services::waiting(repos.as_mut(), ctx.now).await?
+        {
+            if !module_work_offered(repos.as_mut(), ctx, &module_id).await? {
+                continue;
+            }
+            flow_items.push(WorkItem {
+                kind: WorkKind::ServiceCalls {
+                    module_id,
+                    count,
+                    services,
+                },
+                priority: 1,
+                hint: "Somebody asked a service you answer and waits. Read the calls with \
+                       jeeta_flow_jobs (view for_me): request is what is asked. Take one with \
+                       jeeta_flow_service_answer (said accepted), tell how far a long one is \
+                       (progress), and end it with done and the response in the service's type, \
+                       or refused or failed with a note that says why. A call in state \
+                       cancelling was called off: stop at once, spend nothing more on it, and \
+                       say stopped."
                     .into(),
             });
         }

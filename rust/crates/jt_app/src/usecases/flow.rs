@@ -527,6 +527,8 @@ pub struct GraphOut {
     /// The agents and sources on a topic by themselves (`usecases::outside`); their lines are
     /// among `edges`.
     pub outside: Vec<outside::Outside>,
+    /// The workspace's services, with who answers and who asks each (`usecases::services`).
+    pub services: Vec<super::services::ServiceOut>,
 }
 
 /// A connected account or tool on the map.
@@ -1021,7 +1023,12 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         &outside,
         since,
     );
+    let services = {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        super::services::listed(repos.as_mut(), &registry, ctx.now).await?
+    };
     Ok(GraphOut {
+        services,
         kinds: kinds_of(&registry),
         nodes,
         edges,

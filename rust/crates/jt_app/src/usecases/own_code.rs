@@ -52,6 +52,8 @@ pub const CLOSED: &[&str] = &[
     "code.",
     "connector.",
     "devices.",
+    "flow.service_provide",
+    "flow.service_save",
     "flow.source_call",
     "flow.wire",
     "flow.runner_set",

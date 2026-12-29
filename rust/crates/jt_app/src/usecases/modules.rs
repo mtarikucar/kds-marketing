@@ -211,6 +211,9 @@ pub(crate) struct Registry {
     /// The inputs and outputs a person or an agent added to modules (`flow.port_set`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) ports: Vec<super::topics::Port>,
+    /// Its services, with who answers each (`usecases::services`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) services: Vec<super::services::ServiceDef>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.

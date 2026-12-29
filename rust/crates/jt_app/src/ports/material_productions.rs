@@ -23,6 +23,25 @@ pub enum ProductionStatus {
     Failed,
     Cancelled,
 }
+impl ProductionStatus {
+    pub const ALL: [ProductionStatus; 5] = [
+        ProductionStatus::Pending,
+        ProductionStatus::Running,
+        ProductionStatus::Completed,
+        ProductionStatus::Failed,
+        ProductionStatus::Cancelled,
+    ];
+    /// Its name in the stored document.
+    pub fn key(self) -> &'static str {
+        match self {
+            ProductionStatus::Pending => "pending",
+            ProductionStatus::Running => "running",
+            ProductionStatus::Completed => "completed",
+            ProductionStatus::Failed => "failed",
+            ProductionStatus::Cancelled => "cancelled",
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionSource {
@@ -55,6 +74,7 @@ pub struct ProductionLease {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductionRecord {
     pub production: MaterialProduction,
+    /// Who works on it; on a cancelled one, who was working on it and has not let go yet.
     pub lease: Option<ProductionLease>,
 }
 impl ProductionRecord {
@@ -68,6 +88,12 @@ impl ProductionRecord {
 pub trait ProductionRepo: Send + Sync {
     async fn get_production(&mut self, id: Uuid) -> Result<Option<ProductionRecord>, AppError>;
     async fn list_productions(&mut self) -> Result<Vec<ProductionRecord>, AppError>;
+    /// At most `limit` productions in one of `statuses`, the newest first.
+    async fn list_productions_in(
+        &mut self,
+        statuses: &[ProductionStatus],
+        limit: u32,
+    ) -> Result<Vec<ProductionRecord>, AppError>;
     /// The caller holds the Studio control lock; expected revision is None on insert only.
     async fn save_production(
         &mut self,

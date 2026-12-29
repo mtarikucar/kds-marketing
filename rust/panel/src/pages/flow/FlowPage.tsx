@@ -4,7 +4,7 @@ import {
   Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
   CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
-  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
+  Lightbulb, Link2, ListChecks, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
   Armchair, Settings2, Store, Sparkles, Spline, Undo2, Unplug, UserSearch, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +35,7 @@ import { NewModule } from './NewModule';
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
+import { Jobs } from './Jobs';
 import { ModuleRunner } from './ModuleRecords';
 import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
@@ -104,7 +105,7 @@ function everyWords(minutes: number, tr: boolean) {
 }
 
 type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | { worker: string } | null;
-type Panel = 'state' | 'addSource' | 'addModule' | null;
+type Panel = 'state' | 'jobs' | 'addSource' | 'addModule' | null;
 interface View { x: number; y: number; k: number }
 /** One step a person can take back: a change of the arrangement, or a link put on or taken off. */
 type Step = { doc: CanvasDoc; after: CanvasDoc } | { wire: WireInput; back: WireInput };
@@ -750,6 +751,7 @@ export function FlowPage() {
   };
   const stalled = g?.edges.filter(e => stuck(e)) ?? [];
   const cuts = g?.cuts ?? [];
+  const openCalls = (g?.services ?? []).reduce((n, s) => n + s.open, 0);
   const problems = stalled.length + (drawn?.wants.length ?? 0);
   const closeButton = <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => { setPick(null); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>;
 
@@ -942,6 +944,9 @@ export function FlowPage() {
             onClick={() => install.mutate(b.id, { onSuccess: () => { setPanel(null); setPick({ node: b.id }); } })}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
         </li>)}</ul>;
     })()}</QueryState>
+  </> : panel === 'jobs' ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('jobs')}</h2>{closeButton}</div>
+    <Jobs />
   </> : panel === 'state' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('stateButton')}</h2>{closeButton}</div>
     {cuts.length > 0 && <div className="flex flex-col gap-2">
@@ -1163,6 +1168,16 @@ export function FlowPage() {
             return <path key={`${e.from}>${e.to}`} d={l.d} fill="none" strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
               className={cn('pointer-events-none', e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground')} opacity={pick && !on ? 0.3 : 0.9} />;
           })}
+          {(g?.services ?? []).flatMap(s => s.askers.map(a => ({ s, from: vis(boxOfEnd(a)), to: vis(boxOfEnd(s.provider?.node ?? '')) })))
+            // A question to a service and its answer: one double-headed line, whoever answers now.
+            .filter(({ from, to }) => from !== to && [from, to].every(id => !hidden(id) && (drawn.base[id] || id.startsWith('grp:'))))
+            .map(({ s, from, to }) => {
+              const l = line(from, to, false), name = s.label || s.key.replace(/_/g, ' ');
+              return <g key={`${s.key}:${from}>${to}`} className="pointer-events-none" aria-label={`${nameOfAny(from)} ⇄ ${nameOfAny(to)}: ${name}`} opacity={pick && !hot(from) && !hot(to) ? 0.25 : 1}>
+                <path d={l.d} fill="none" strokeWidth={1.75} strokeDasharray="7 3" className="stroke-primary" markerStart="url(#flow-arrow-hot)" markerEnd="url(#flow-arrow-hot)" />
+                <text x={l.mx} y={l.my - 8} textAnchor="middle" className="fill-primary text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{clip(name, 24)}</text>
+              </g>;
+            })}
           {edgesV.map(e => {
             if (!(drawn.base[e.from] || e.from.startsWith('grp:')) || !(drawn.base[e.to] || e.to.startsWith('grp:'))) return null;
             const viaGroup = e.from.startsWith('grp:') || e.to.startsWith('grp:');
@@ -1314,6 +1329,7 @@ export function FlowPage() {
           {!flowMode && <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>}
           <Button size="sm" variant="ghost" title={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} className={cn('px-2.5 text-foreground', showAll && 'bg-surface-muted text-primary')} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}{copy('showShort')}</Button>
           <Button size="sm" variant="ghost" title={copy('stateButton')} aria-pressed={panel === 'state'} className={cn('px-2.5 text-foreground', panel === 'state' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" />{copy('stateButton')}</Button>
+          <Button size="sm" variant="ghost" title={copy('jobs')} aria-pressed={panel === 'jobs'} className={cn('px-2.5 text-foreground', panel === 'jobs' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'jobs' ? null : 'jobs')); }}><ListChecks className="h-4 w-4" aria-hidden="true" />{copy('jobs')}{openCalls > 0 && <span className="rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground">{openCalls}</span>}</Button>
         </div>
         {manage && <div data-tour="flow-add" className="ms-auto flex items-center gap-2">
           <Button size="sm" variant="outline" aria-pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">{copy('addSource')}</span></Button>
@@ -1357,6 +1373,7 @@ export function FlowPage() {
           {manage && <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', !!linking && 'bg-surface-muted text-primary')} aria-label={linking ? copy('linkingDone') : copy('linkStart')} aria-pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-4 w-4" aria-hidden="true" /></Button>}
           <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', showAll && 'bg-surface-muted text-primary')} aria-label={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</Button>
           <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'state' && 'bg-surface-muted text-primary')} aria-label={copy('stateButton')} aria-pressed={panel === 'state'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" /></Button>
+          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'jobs' && 'bg-surface-muted text-primary')} aria-label={copy('jobs')} aria-pressed={panel === 'jobs'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'jobs' ? null : 'jobs')); }}><ListChecks className="h-4 w-4" aria-hidden="true" /></Button>
           <span aria-hidden="true" className="mx-0.5 w-px self-stretch bg-border" />
         </>}
         <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('undo')} title={copy('undo')} disabled={past.current.length === 0} onClick={undo}><Undo2 className="h-4 w-4" aria-hidden="true" /></Button>

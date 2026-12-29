@@ -153,6 +153,8 @@ fn mcp_registry_matches_catalog() {
 /// reports (`jeeta_results_reviews`, `review_get`, `review_open`, `review_write`, `results` +4),
 /// and what the ideas are planned from (`jeeta_ideas_board` and its `_put` and `_decide`, +3).
 /// The modules businesses offer one another (`showcase` +15) came after them.
+/// The services and the jobs (`flow` +6: `service_save`, `_provide`, `_ask`, `_answer`, `jobs`,
+/// `job_cancel`) came next.
 /// The panel's own steps for an agent (`jeeta_panel_steps`, `_read` and `_do`, `panel` +3).
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
@@ -182,7 +184,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("approvals", 3),
     ("ideas", 12),
     ("results", 10),
-    ("flow", 11),
+    ("flow", 17),
     ("distribution", 5),
     ("outreach", 18),
     ("events", 3),
@@ -197,9 +199,9 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 407);
+    assert_eq!(specs.len(), 413);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 407);
+    assert_eq!(total, 413);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -208,7 +210,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 407);
+    assert_eq!(catalog, 413);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -402,7 +404,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 543);
+    assert_eq!(CATALOG.len(), 549);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

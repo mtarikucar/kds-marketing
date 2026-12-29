@@ -1,4 +1,4 @@
-//! Modules do not know each other (spec #677, docs/adr/0004): a module's code asks for a type on
+//! Modules do not know each other (spec #677, docs/adr/0005): a module's code asks for a type on
 //! its own input and says itself; which module writes it is the map's to know. This reads the
 //! use cases' source: code of one module that hands another module's name to the flow or asks
 //! after it fails here.

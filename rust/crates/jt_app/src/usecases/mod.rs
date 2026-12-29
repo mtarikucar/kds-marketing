@@ -53,6 +53,7 @@ pub mod results;
 pub mod roles;
 pub mod sales;
 pub mod seats;
+pub mod services;
 pub mod setup;
 pub mod showcase;
 pub mod showcase_sales;

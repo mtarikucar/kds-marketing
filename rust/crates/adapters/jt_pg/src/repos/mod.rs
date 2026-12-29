@@ -56,6 +56,7 @@ mod research;
 mod results;
 pub(crate) mod roles;
 mod sales;
+mod services;
 mod sessions;
 pub(crate) mod showcase;
 mod strategy;

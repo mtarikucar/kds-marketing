@@ -772,7 +772,7 @@ pub async fn tasks_close(
     input: CloseInput,
 ) -> Result<TaskOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
-    recorder(ctx)?;
+    let by = recorder(ctx)?;
     let note = input.note.as_deref().unwrap_or_default().trim().to_owned();
     if note.chars().count() > MAX_CLOSE_NOTE_CHARS {
         return Err(invalid("note", "a note is at most 1000 characters"));
@@ -801,6 +801,11 @@ pub async fn tasks_close(
     r.research_tasks()
         .set_status(id, status, ctx.now, &note)
         .await?;
+    // Whoever closes the task it works on is done with it; another's claim stays until its
+    // holder lets go ([`let_go`]) or its time ends.
+    if task.claim.as_ref().is_some_and(|c| c.by == by) {
+        r.research_tasks().set_claim(id, None).await?;
+    }
     record(
         r.as_mut(),
         ctx,
@@ -815,6 +820,51 @@ pub async fn tasks_close(
         task,
         remaining_today: 0,
     })
+}
+
+/// Lets go of task `id`, called off while the caller held its claim; `false` when it is not so.
+pub(crate) async fn let_go(deps: &Deps, ctx: &Ctx, id: ResearchTaskId) -> Result<bool, AppError> {
+    ctx.require(Permission::ProspectsWork)?;
+    let by = recorder(ctx)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let task = r
+        .research_tasks()
+        .lock(id)
+        .await?
+        .ok_or_else(no_such_task)?;
+    if task.status != TaskStatus::Canceled || task.claim.is_none_or(|c| c.by != by) {
+        return Ok(false);
+    }
+    r.research_tasks().set_claim(id, None).await?;
+    r.commit().await?;
+    Ok(true)
+}
+
+/// The task whose claim the calling agent held when it was called off, while it has not let go.
+pub(crate) async fn called_off(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+) -> Result<Option<ResearchTaskId>, AppError> {
+    let Ok(by) = recorder(ctx) else {
+        return Ok(None);
+    };
+    let page = r
+        .research_tasks()
+        .list(&ResearchTaskQuery {
+            status: Some(TaskStatus::Canceled),
+            after: None,
+            limit: MAX_PROSPECT_PAGE,
+        })
+        .await?;
+    Ok(page
+        .items
+        .into_iter()
+        .find(|t| {
+            t.claim
+                .as_ref()
+                .is_some_and(|c| c.by == by && c.until > ctx.now)
+        })
+        .map(|t| t.id))
 }
 
 /// Closes ad-hoc task `task` as done when the prospects recorded for it reach its target: the

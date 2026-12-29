@@ -8,6 +8,14 @@
 //! - `GET /mcp/topics/{topic}?limit=`: what waits for it there, the oldest first.
 //! - `POST /mcp/topics/{topic}/taken`: marks records (`record_ids`, `outcome`, `note`).
 //!
+//! A service the same way (`jt_app::usecases::services`):
+//!
+//! - `POST /mcp/services/{service}`: asks (`jeeta_flow_service_ask`'s fields without `service`).
+//! - `PUT /mcp/services/{service}`: answers it from now on; `DELETE` stops.
+//! - `GET /mcp/services/{service}`: the open calls that wait for it.
+//! - `GET /mcp/calls/{call_id}?wait_s=`: one call; `POST` says what becomes of it
+//!   (`jeeta_flow_service_answer`'s fields without `call_id`); `DELETE` calls it off.
+//!
 //! `200` with the tool's answer, or the structured error with its HTTP status.
 
 use std::time::Instant;
@@ -34,7 +42,12 @@ pub const TOPIC_PATH: &str = "/mcp/topics/{topic}";
 /// Where the records of a topic are marked.
 pub const TAKEN_PATH: &str = "/mcp/topics/{topic}/taken";
 
-/// The topics' routes; the caller puts the bearer check in front.
+/// A service's own address.
+pub const SERVICE_PATH: &str = "/mcp/services/{service}";
+/// One call of a service.
+pub const CALL_PATH: &str = "/mcp/calls/{call_id}";
+
+/// The topics' and services' routes; the caller puts the bearer check in front.
 pub(crate) fn router(state: McpState) -> Router {
     Router::new()
         .route(
@@ -42,6 +55,11 @@ pub(crate) fn router(state: McpState) -> Router {
             get(waiting).post(write).put(listen).delete(stop),
         )
         .route(TAKEN_PATH, post(taken))
+        .route(
+            SERVICE_PATH,
+            get(asked).post(ask).put(provide).delete(let_go),
+        )
+        .route(CALL_PATH, get(one_call).post(say).delete(call_off))
         .with_state(state)
 }
 
@@ -80,8 +98,7 @@ async fn waiting(
 ) -> Response {
     let mut own = json!({"view": "inbox", "topic": topic});
     if let Some(limit) = page.limit {
-        // Not a number: the tool refuses it by name.
-        own["limit"] = limit.parse::<u32>().map_or(json!(limit), |n| json!(n));
+        own["limit"] = number(limit);
     }
     run(&state, &who, "jeeta_flow_records", json!({}), own).await
 }
@@ -123,6 +140,92 @@ async fn taken(
         json!({"topic": topic}),
     )
     .await
+}
+
+#[derive(Debug, Deserialize)]
+struct Wait {
+    wait_s: Option<String>,
+}
+
+async fn ask(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(service): Path<String>,
+    body: Bytes,
+) -> Response {
+    let own = json!({ "service": service });
+    run(&state, &who, "jeeta_flow_service_ask", parsed(&body), own).await
+}
+
+async fn asked(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(service): Path<String>,
+) -> Response {
+    let own = json!({"view": "for_me", "service": service});
+    run(&state, &who, "jeeta_flow_jobs", json!({}), own).await
+}
+
+async fn provide(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(service): Path<String>,
+) -> Response {
+    let own = json!({"service": service, "connected": true});
+    run(&state, &who, "jeeta_flow_service_provide", json!({}), own).await
+}
+
+async fn let_go(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(service): Path<String>,
+) -> Response {
+    let own = json!({"service": service, "connected": false});
+    run(&state, &who, "jeeta_flow_service_provide", json!({}), own).await
+}
+
+async fn one_call(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(id): Path<String>,
+    Query(wait): Query<Wait>,
+) -> Response {
+    let mut own = json!({ "call_id": id });
+    if let Some(s) = wait.wait_s {
+        own["wait_s"] = number(s);
+    }
+    run(&state, &who, "jeeta_flow_jobs", json!({}), own).await
+}
+
+async fn say(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let own = json!({ "call_id": id });
+    run(
+        &state,
+        &who,
+        "jeeta_flow_service_answer",
+        parsed(&body),
+        own,
+    )
+    .await
+}
+
+async fn call_off(
+    State(state): State<McpState>,
+    Extension(who): Extension<AgentPrincipal>,
+    Path(id): Path<String>,
+) -> Response {
+    let own = json!({ "id": id });
+    run(&state, &who, "jeeta_flow_job_cancel", json!({}), own).await
+}
+
+/// A query's number; what is none goes on as it is, and the tool refuses it by name.
+fn number(s: String) -> Value {
+    s.parse::<u32>().map_or(json!(s), |n| json!(n))
 }
 
 async fn run(

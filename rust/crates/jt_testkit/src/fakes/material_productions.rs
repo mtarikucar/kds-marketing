@@ -3,7 +3,7 @@ use super::tenant::MemTenant;
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::material_productions::{ProductionRecord, ProductionRepo},
+    ports::material_productions::{ProductionRecord, ProductionRepo, ProductionStatus},
 };
 use uuid::Uuid;
 #[async_trait]
@@ -26,6 +26,16 @@ impl ProductionRepo for MemTenant {
             .cloned()
             .collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.production.id));
+        Ok(rows)
+    }
+    async fn list_productions_in(
+        &mut self,
+        statuses: &[ProductionStatus],
+        limit: u32,
+    ) -> Result<Vec<ProductionRecord>, AppError> {
+        let mut rows = self.list_productions().await?;
+        rows.retain(|r| statuses.contains(&r.production.status));
+        rows.truncate(limit as usize);
         Ok(rows)
     }
     async fn save_production(

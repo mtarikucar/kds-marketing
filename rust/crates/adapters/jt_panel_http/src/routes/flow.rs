@@ -6,7 +6,7 @@ use axum::extract::State;
 use jt_app::usecases::flow::{
     self, AckInput, AckOut, EmitInput, EmitOut, GraphOut, RecordsInput, RecordsOut, RecordsView,
 };
-use jt_app::usecases::topics;
+use jt_app::usecases::{services, topics};
 use serde::Deserialize;
 
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
@@ -135,4 +135,63 @@ pub async fn module_seat(
     Ok(Json(
         jt_app::usecases::seats::module_seat(&state.deps, &ctx, &module_id).await?,
     ))
+}
+
+/// `200` with the service as saved, `null` once it is taken away.
+pub async fn service_save(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<services::ServiceInput>,
+) -> Result<Json<Option<services::ServiceOut>>, ApiError> {
+    Ok(Json(services::service_save(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the service and who answers it now.
+pub async fn service_provide(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<services::ProvideInput>,
+) -> Result<Json<services::ServiceOut>, ApiError> {
+    Ok(Json(
+        services::service_provide(&state.deps, &ctx, body).await?,
+    ))
+}
+
+/// `200` with the call as it stands: answered, or still open.
+pub async fn service_ask(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<services::AskInput>,
+) -> Result<Json<services::JobOut>, ApiError> {
+    Ok(Json(services::service_ask(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the call after its provider's word.
+pub async fn service_answer(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<services::AnswerInput>,
+) -> Result<Json<services::JobOut>, ApiError> {
+    Ok(Json(
+        services::service_answer(&state.deps, &ctx, body).await?,
+    ))
+}
+
+/// `200` with the workspace's jobs: `?view=all|asked|for_me&service&open&limit`, or one call by
+/// `?call_id&wait_s`.
+pub async fn jobs(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<services::JobsInput>,
+) -> Result<Json<services::JobsOut>, ApiError> {
+    Ok(Json(services::jobs(&state.deps, &ctx, query).await?))
+}
+
+/// `200` with the job after it was called off.
+pub async fn job_cancel(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<services::CancelInput>,
+) -> Result<Json<services::JobsOut>, ApiError> {
+    Ok(Json(services::job_cancel(&state.deps, &ctx, body).await?))
 }

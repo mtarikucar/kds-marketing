@@ -171,6 +171,9 @@ impl TenantRepos for Tenant {
     fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
         self.inner.flow()
     }
+    fn services(&mut self) -> &mut dyn jt_app::ports::services::ServiceRepo {
+        self.inner.services()
+    }
     fn consents(&mut self) -> &mut dyn ConsentRepo {
         self.inner.consents()
     }

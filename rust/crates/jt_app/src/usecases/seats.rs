@@ -64,6 +64,10 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_flow_give",
     "jeeta_flow_ack",
     "jeeta_flow_source_call",
+    "jeeta_flow_service_ask",
+    "jeeta_flow_service_answer",
+    "jeeta_flow_jobs",
+    "jeeta_flow_job_cancel",
     "jeeta_strategy_get",
     "jeeta_strategy_knowledge_get",
     "jeeta_strategy_note_claim",
@@ -101,6 +105,8 @@ pub const ADMIN_TOOLS: &[&str] = &[
     "jeeta_flow_wire",
     "jeeta_flow_port_set",
     "jeeta_flow_topic_save",
+    "jeeta_flow_service_save",
+    "jeeta_flow_service_provide",
     "jeeta_flow_runner_set",
     "jeeta_devices_pair_approve",
 ];
@@ -689,12 +695,14 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         | WorkKind::CampaignBlocked { .. }
         | WorkKind::CampaignApproval { .. }
         | WorkKind::PromotedNotContacted { .. } => vec!["outreach"],
-        WorkKind::FlowInbox { module_id, .. } => modules::catalog()
-            .iter()
-            .chain(std::iter::empty())
-            .find(|b| &b.id == module_id)
-            .map(|b| vec![static_id(&b.id)])
-            .unwrap_or_default(),
+        WorkKind::FlowInbox { module_id, .. } | WorkKind::ServiceCalls { module_id, .. } => {
+            modules::catalog()
+                .iter()
+                .chain(std::iter::empty())
+                .find(|b| &b.id == module_id)
+                .map(|b| vec![static_id(&b.id)])
+                .unwrap_or_default()
+        }
         _ => Vec::new(),
     }
 }
@@ -712,7 +720,9 @@ fn static_id(id: &str) -> &'static str {
 /// modules (of the workspace's `installed` ones), a note the owner left for any agent, or a module
 /// of its own's records.
 pub fn keeps(seats: &[String], item: &WorkItem, installed: &[String]) -> bool {
-    if let WorkKind::FlowInbox { module_id, .. } = &item.kind {
+    if let WorkKind::FlowInbox { module_id, .. } | WorkKind::ServiceCalls { module_id, .. } =
+        &item.kind
+    {
         return seats.contains(module_id) || super::outside::who(module_id).is_some();
     }
     if matches!(item.kind, WorkKind::KnowledgeNote { .. }) {

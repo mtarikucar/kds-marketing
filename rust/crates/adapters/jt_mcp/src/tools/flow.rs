@@ -5,7 +5,7 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
-use jt_app::usecases::{flow, topics};
+use jt_app::usecases::{flow, services, topics};
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
 use serde_json::Value;
@@ -180,6 +180,100 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: topic_schema,
             run: topic_save,
+        },
+        ToolDef {
+            use_case: "flow.service_save",
+            description: "Open a service: a name others ask without knowing who answers. request \
+                          and response name types of the map's kinds (define a new one with \
+                          jeeta_flow_topic_save first). long true makes it a job that reports \
+                          progress and can be called off; timeout_s (10 to 604800, 900 when left \
+                          out) is how long a call waits for its answer, a long one for its next \
+                          sign of progress. For a service there is, label, description, long and \
+                          timeout_s change and its types stay. remove true takes it away \
+                          (open_calls: calls are open). Then name who answers with \
+                          jeeta_flow_service_provide. Answers the service. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: service_schema,
+            run: service_save,
+        },
+        ToolDef {
+            use_case: "flow.service_provide",
+            description: "Name who answers a service from now on, whoever did before; whoever \
+                          asks does not notice, and calls nobody took yet go to the new one. \
+                          provider is a module's id (whoever works it answers), agent-<key id>, \
+                          or src-<capability id>, a connected tool_mcp tool Jeeta calls itself: \
+                          then tool names its tool, the request is its arguments and its \
+                          structured content the answer, and a person decides it \
+                          (human_required: ask them, then jeeta_panel_do with this tool's name \
+                          and their answer). Left out: you yourself, when nobody answers it. \
+                          connected false lets it go. jeeta_flow_graph lists the services with \
+                          their providers. Answers the service. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: provide_schema,
+            run: service_provide,
+        },
+        ToolDef {
+            use_case: "flow.service_ask",
+            description: "Ask a service: request is an object of its request type (jeeta_flow_graph \
+                          lists the services and the types' fields), request_key makes the same \
+                          question one call. module_id asks as a module you work. Waits up to \
+                          wait_s seconds (0 to 25; 20 when left out, 0 for a long job) and \
+                          answers the call {id, state, progress, note, response, expires_at}: \
+                          state done brings response; asked or accepted: read it again with \
+                          jeeta_flow_jobs (call_id, wait_s); refused, failed, timed_out and \
+                          cancelled say why in note (for a connected tool tool_unreachable, \
+                          tool_disconnected, tool_refused, tool_error, tool_answer_unfit, \
+                          tool_no_answer or its own words). CONFLICT no_provider: nobody answers it \
+                          now. [risk: WRITE]",
+            permissions: &[Permission::FlowWork],
+            schema: ask_schema,
+            run: service_ask,
+        },
+        ToolDef {
+            use_case: "flow.service_answer",
+            description: "Say what becomes of a call that waits for you (jeeta_flow_jobs, view \
+                          for_me): accepted (you work on it; nobody else can take it after), \
+                          progress (0 to 100 with a note; gives a long job its time again), done \
+                          with response in the service's response type, refused or failed with a \
+                          note that says why, or stopped once a call in state cancelling is \
+                          stopped. When progress answers state cancelling the asker called it \
+                          off: stop and spend nothing more. CONFLICT timed_out or closed: it is \
+                          over. [risk: WRITE]",
+            permissions: &[Permission::FlowWork],
+            schema: answer_schema,
+            run: service_answer,
+        },
+        ToolDef {
+            use_case: "flow.jobs",
+            description: "List the workspace's jobs, the newest first, all in one shape: the \
+                          services' calls, the research tasks asked for by hand and the material \
+                          productions {id, source: service, research or production, service, \
+                          title, state: asked, accepted, cancelling, done, refused, failed, \
+                          cancelled or timed_out, progress, note, asker, provider, request, \
+                          response, asked_at, updated_at, expires_at, can_cancel}. provider null \
+                          on a call that is asked: nobody is there to answer it now. view all, \
+                          asked (the calls you made, for yourself or a module you work) or for_me (the open calls you may take or \
+                          work on); service and open narrow it; limit 1 to 200, 50 when left \
+                          out. call_id reads one call, waiting up to wait_s seconds (0 to 25) for \
+                          its end. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: jobs_schema,
+            run: jobs,
+        },
+        ToolDef {
+            use_case: "flow.job_cancel",
+            description: "Call a job off: id and source as jeeta_flow_jobs lists them (source \
+                          left out: a service's call). A call nobody took is cancelled at once; \
+                          one somebody works on is cancelling until they say they stopped, and \
+                          their calls to connected sources and their asks are refused until \
+                          then (called_off). A research task is closed as canceled, a material \
+                          production loses its claim; the agent that worked on one says it \
+                          stopped by calling it off itself. \
+                          Another's call needs capabilities.manage. Answers the job. [risk: \
+                          WRITE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: cancel_schema,
+            run: job_cancel,
         },
         ToolDef {
             use_case: "flow.module_context",
@@ -404,6 +498,123 @@ fn topic_schema() -> Schema {
         "required": ["topic"],
         "additionalProperties": false,
     })
+}
+
+fn service_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "service": topic_name("the service's name"),
+            "label": { "type": "string", "maxLength": 60 },
+            "description": { "type": "string", "maxLength": 500 },
+            "request": topic_name("the type of what is asked"),
+            "response": topic_name("the type of the answer"),
+            "long": { "type": "boolean" },
+            "timeout_s": { "type": "integer", "minimum": 10, "maximum": 604800 },
+            "remove": { "type": "boolean" },
+        },
+        "required": ["service"],
+        "additionalProperties": false,
+    })
+}
+
+fn provide_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "service": topic_name("the service's name"),
+            "provider": { "type": "string", "maxLength": 64 },
+            "tool": { "type": "string", "maxLength": 128 },
+            "connected": { "type": "boolean" },
+        },
+        "required": ["service", "connected"],
+        "additionalProperties": false,
+    })
+}
+
+fn wait_s() -> Schema {
+    json_schema!({ "type": "integer", "minimum": 0, "maximum": 25 })
+}
+
+fn ask_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "service": topic_name("the service's name"),
+            "request": { "type": "object" },
+            "request_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "module_id": module_id(),
+            "wait_s": wait_s(),
+        },
+        "required": ["service", "request_key"],
+        "additionalProperties": false,
+    })
+}
+
+fn answer_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "said": { "type": "string", "enum": ["accepted", "progress", "done", "refused", "failed", "stopped"] },
+            "progress": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "note": { "type": "string", "maxLength": 500 },
+            "response": { "type": "object" },
+        },
+        "required": ["call_id", "said"],
+        "additionalProperties": false,
+    })
+}
+
+fn jobs_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "wait_s": wait_s(),
+            "view": { "type": "string", "enum": ["all", "asked", "for_me"] },
+            "service": topic_name("only this service's calls"),
+            "open": { "type": "boolean" },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        },
+        "additionalProperties": false,
+    })
+}
+
+fn cancel_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "format": "uuid" },
+            "source": { "type": "string", "enum": ["service", "research", "production"] },
+        },
+        "required": ["id"],
+        "additionalProperties": false,
+    })
+}
+
+fn service_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&services::service_save(d, c, args(v)?).await?) })
+}
+
+fn service_provide<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&services::service_provide(d, c, args(v)?).await?) })
+}
+
+fn service_ask<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&services::service_ask(d, c, args(v)?).await?) })
+}
+
+fn service_answer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&services::service_answer(d, c, args(v)?).await?) })
+}
+
+fn jobs<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&services::jobs(d, c, args(v)?).await?) })
+}
+
+fn job_cancel<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&services::job_cancel(d, c, args(v)?).await?) })
 }
 
 fn port_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

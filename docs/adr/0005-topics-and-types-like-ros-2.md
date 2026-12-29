@@ -21,6 +21,14 @@ the other module. The owner asked for ROS 2's architecture as it is, so:
   belong to a package: it writes and listens as `agent-<key id>` or `src-<capability id>`, has its own box and
   lines on the map, and a program without MCP does the same over plain HTTP (`/mcp/topics/{topic}`). An agent
   opens its own ends; what a person takes off, only somebody who manages connections puts back.
+- **A service is a name with a request type and a response type** (`usecases::services`), as a ROS 2 service
+  is. Whoever asks names the service, never who answers; one provider stands in its place (a module, an agent,
+  or a connected tool, which only a person may put there) and can be changed while calls wait: they go to the
+  new one. No provider and no answer in time are answers the asker sees.
+- **A long job is a ROS 2 action**: accepted or refused, progress, called off, a result. Research tasks and
+  material productions keep their own tables and show in the same shape (`flow.jobs`). Once a job is called
+  off, its worker's calls to connected sources and its asks are refused until it says it stopped or its hold on
+  the job ends, so it spends no more. What an agent buys with its own tools Jeeta does not see.
 
 A record never opens the way to a customer or to money: intake writes rows and tasks, and sending, calling and
 spending keep their own approvals.

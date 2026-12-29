@@ -393,7 +393,8 @@ fn refused(reason: &str, message: &str) -> AppError {
 /// Calls `input.tool` of the MCP source `input.capability_id` for module `input.module_id`, once
 /// (never retried), with the source's sealed credentials. Needs `workspace.read`; refused unless
 /// the source is attached to the module on the map now (`not_attached`), reachable over MCP and
-/// verified (`not_callable`), and the agent may work the module. Each call is on the ledger (the
+/// verified (`not_callable`), the agent may work the module, and no job of its was called off
+/// (`called_off`, `usecases::services`). Each call is on the ledger (the
 /// tool's name, never its arguments or answer).
 pub async fn source_call(
     deps: &Deps,
@@ -422,6 +423,10 @@ pub async fn source_call(
         ));
     }
     let (_, caps) = working(deps, ctx, &input.module_id).await?;
+    {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        super::services::not_called_off(repos.as_mut(), ctx).await?;
+    }
     let g = flow::graph(deps, ctx).await?;
     let attached = g
         .sources
