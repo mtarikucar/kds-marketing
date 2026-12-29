@@ -138,6 +138,9 @@ pub struct CardOut {
     pub seller: String,
     pub pricing: Pricing,
     pub version: i32,
+    /// The kinds it takes in and puts out: what it would join in a workspace's flow.
+    pub consumes: Vec<String>,
+    pub produces: Vec<String>,
     /// The version this workspace has, and the module it is here.
     pub taken: Option<TakenOut>,
     /// Whether it runs its own code: then this workspace's owner says yes to it before it runs.
@@ -228,8 +231,6 @@ pub struct DetailOut {
     pub note: String,
     /// The steps of its work; only their headings until the module may be taken.
     pub steps: Vec<String>,
-    pub consumes: Vec<String>,
-    pub produces: Vec<String>,
     pub requirements: Vec<String>,
     /// Which of the requirements this workspace has not connected.
     pub missing: Vec<String>,
@@ -441,6 +442,8 @@ fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, had: &Had) -> CardOut {
         seller: v.seller_name.clone(),
         pricing: v.pricing.clone(),
         version: v.version,
+        consumes: v.package.blueprint.consumes.clone(),
+        produces: v.package.blueprint.produces.clone(),
         runs_code,
         taken: taking.filter(|t| !t.ended).map(|t| TakenOut {
             version: here(t),
@@ -664,8 +667,6 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
             b.workflow.iter().map(|s| step_heading(s)).collect()
         },
         missing: modules::availability(&b, &caps).missing,
-        consumes: b.consumes,
-        produces: b.produces,
         requirements: b.requirements,
         code,
         card,

@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
-import { getShowcase, type Pricing, type Put } from '@/api/showcase';
+import { getShowcase, type Pricing, type Put, type ShowcaseQuote } from '@/api/showcase';
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { Badge, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
-import { useKindWords } from '@/lib/flow';
+import { flowKey, useKindWords } from '@/lib/flow';
 import { modulesKey } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 
@@ -23,6 +23,9 @@ export function useShowcase() {
   const workspaceId = useSession().data?.current_workspace;
   return useQuery({ queryKey: showcaseKey(workspaceId), queryFn: getShowcase, enabled: !!workspaceId, refetchInterval: 20_000 });
 }
+
+/** Whether a quote waits for this side's next step. */
+export const waitsHere = (q: ShowcaseQuote) => (q.selling ? q.state === 'asked' || q.state === 'accepted' : q.state === 'answered');
 
 /** Who may add modules here speaks for the business on the showcase too. */
 export function useCanDeal(): boolean {
@@ -54,6 +57,7 @@ export function useDeal<V, R>(run: (v: V) => Promise<R>, done: (r: R) => string,
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: ['showcase'] }),
       client.invalidateQueries({ queryKey: modulesKey(workspaceId) }),
+      client.invalidateQueries({ queryKey: flowKey(workspaceId) }),
     ]),
   });
 }

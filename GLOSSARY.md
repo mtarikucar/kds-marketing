@@ -76,8 +76,9 @@ Bir **Kendi modülünün** şu an doğru olduğu sürece gösterdiği, bir kişi
 _Avoid_: bildirim, hata
 
 **Vitrin** (`showcase`):
-İşletmelerin kendi yaptıkları **Modülleri** birbirine sunduğu yer. Oraya **Modülün** tarifi ve varsa kodu gider,
-**Kayıtlar** gitmez; her sürüm onaycının evetiyle çıkar.
+**Akışa** eklenecek bütün **Modüllerin** durduğu yer: Jeeta'nın hazır modülleri ve işletmelerin birbirine
+sunduğu kendi modülleri. Sunulan **Modülün** tarifi ve varsa kodu gider, **Kayıtlar** gitmez; her sürüm onaycının
+evetiyle çıkar.
 _Avoid_: mağaza, pazar yeri
 
 **Teklif** (`quote`):

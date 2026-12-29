@@ -22,10 +22,10 @@ const modules = {
 };
 const card = (over: Partial<ShowcaseCard> = {}): ShowcaseCard => ({
   offer_id: 'o1', title: 'Randevu hatırlatma', summary: 'Bir gün önce hatırlatır.', seller: 'Berber', pricing: { kind: 'free' },
-  version: 1, taken: null, runs_code: false, can_take: true, can_try: false, quote: null, ...over,
+  version: 1, consumes: [], produces: [], taken: null, runs_code: false, can_take: true, can_try: false, quote: null, ...over,
 });
 const detail = (over: Partial<ShowcaseDetail> = {}): ShowcaseDetail => ({
-  ...card(), name: 'Randevu hatırlatma', clashes_with: null, code: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], consumes: [], produces: [], requirements: [], missing: [], ...over,
+  ...card(), name: 'Randevu hatırlatma', clashes_with: null, code: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], requirements: [], missing: [], ...over,
 });
 const quote = (over: Partial<ShowcaseQuote> = {}): ShowcaseQuote => ({
   quote_id: 'q1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: false, buyer: 'Kuaför', message: 'Üç şube için', state: 'asked',
@@ -47,6 +47,101 @@ const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {
   ...more,
 });
 const sent = (calls: FetchCall[], path: string) => calls.find((c) => c.method === 'POST' && c.path === path);
+
+/** The registry with the inbox putting out people, and two modules not added. */
+const selling = {
+  ...modules,
+  modules: modules.modules.map((m) => (m.blueprint.id === 'inbox' ? { ...m, blueprint: { ...m.blueprint, produces: ['person', 'knowledge'] } }
+    : m.blueprint.id === 'calls' ? { ...m, installed: false, blueprint: { ...m.blueprint, consumes: ['person'], produces: ['engagement'] } }
+      : m.blueprint.id === 'ads' ? { ...m, installed: false, blueprint: { ...m.blueprint, consumes: ['knowledge'] } } : m)),
+};
+
+describe('Keşfet', () => {
+  it('shows_jeetas_modules_when_no_business_offers_one_and_adds_one_in_one_tap', async () => {
+    const calls = mockFetch(answers({}, { 'GET /api/workspace/modules': selling, 'PUT /api/workspace/modules/calls': selling }));
+    renderAt('/showcase');
+    const add = await screen.findByRole('button', { name: 'Ekle: Aramalar' }, LOADED);
+    const inbox = screen.getAllByRole('listitem').find((li) => li.textContent?.includes('Gelen kutusu'))!;
+    expect(within(inbox).getByText('Akışında')).toBeInTheDocument();
+    expect(screen.getByRole('main')).not.toHaveTextContent('Bilgi bankası');
+    await userEvent.click(add);
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/workspace/modules/calls')).toBe(true));
+  });
+
+  it('leaves_only_what_takes_something_the_flow_makes', async () => {
+    mockFetch(answers({ offers: [card({ consumes: ['person'] }), card({ offer_id: 'o2', title: 'Kargo', consumes: ['order'] })] }, { 'GET /api/workspace/modules': selling }));
+    renderAt('/showcase');
+    await userEvent.click(await screen.findByRole('button', { name: 'Akışıma uyan' }, LOADED));
+    const shown = within(screen.getByRole('main'));
+    expect(shown.getByRole('link', { name: 'Aramalar' })).toBeInTheDocument();
+    expect(shown.getByRole('button', { name: 'Randevu hatırlatma' })).toBeInTheDocument();
+    // Neither one that takes only what everybody has, nor one whose input nothing here makes.
+    for (const out of ['Reklam yönetimi', 'Kargo']) expect(shown.queryByText(out)).not.toBeInTheDocument();
+  });
+
+  it('finds_by_name_and_by_who_made_it', async () => {
+    mockFetch(answers({ offers: [card()] }));
+    renderAt('/showcase');
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Modül ara' }, LOADED), 'berber');
+    await waitFor(() => expect(within(screen.getByRole('main')).queryByText('Aramalar')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Randevu hatırlatma' })).toBeInTheDocument();
+  });
+
+  it('gives_nothing_to_add_to_who_may_not', async () => {
+    mockFetch(answers({}, { 'GET /api/auth/me': me, 'GET /api/workspace/modules': selling }));
+    renderAt('/showcase');
+    expect(await screen.findByRole('link', { name: 'Aramalar' }, LOADED)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Ekle/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Benim modüllerim', () => {
+  const row = (name: string) => screen.findByRole('listitem', { name }, LOADED);
+  const path = (li: HTMLElement) => within(within(li).getByRole('list', { name: 'Nerede' })).getAllByRole('listitem').map((s) => s.dataset.step);
+
+  it('offers_a_module_from_its_own_row', async () => {
+    mockFetch(answers());
+    renderAt('/showcase?tab=own');
+    const li = await row('Stok sayımı');
+    expect(path(li)).toEqual(['done', 'done', 'ahead']);
+    await userEvent.click(within(li).getByRole('button', { name: 'Vitrinde sun' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onaya gönder' })).toBeInTheDocument();
+  });
+
+  it('brings_the_quotes_that_wait_to_the_modules_row', async () => {
+    mockFetch(answers({ own: [own({ state: 'listed', listed_version: 1 })], quotes: [quote({ selling: true, offer_id: 'mine' })] }));
+    const { router } = renderAt('/showcase?tab=own');
+    const li = await row('Stok sayımı');
+    expect(path(li)).toEqual(['done', 'done', 'done']);
+    await userEvent.click(within(li).getByRole('button', { name: '1 teklif' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=quotes'));
+  });
+
+  it('leaves_out_modules_of_others_and_keeps_an_offer_whose_module_is_gone', async () => {
+    mockFetch(answers({ taken_modules: ['stock-count'], own: [own({ module_id: 'eski', title: 'Eski modül', state: 'pending' })] }));
+    renderAt('/showcase?tab=own');
+    expect(path(await row('Eski modül'))).toEqual(['done', 'ahead', 'waits']);
+    expect(screen.queryByRole('listitem', { name: 'Stok sayımı' })).not.toBeInTheDocument();
+  });
+
+  it('starts_one_with_an_agent_or_by_hand', async () => {
+    mockFetch(answers());
+    renderAt('/showcase?tab=own');
+    await userEvent.click(await screen.findByRole('button', { name: /Ajanına yaptır/ }, LOADED));
+    expect(within(await screen.findByRole('dialog')).getByDisplayValue(/\/mcp/)).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(await screen.findByRole('button', { name: /Kendin tanımla/ }));
+    expect(within(await screen.findByRole('dialog')).getByRole('textbox', { name: /Ad/ })).toBeInTheDocument();
+  });
+
+  it('shows_quotes_and_orders_only_once_there_are_any', async () => {
+    mockFetch(answers({ prices_open: true }));
+    renderAt('/showcase?tab=own');
+    await row('Stok sayımı');
+    const tabs = within(screen.getByRole('group', { name: 'Vitrinin bölümleri' }));
+    expect(tabs.getAllByRole('button').map((b) => b.textContent)).toEqual(['Keşfet', 'Benim modüllerim']);
+  });
+});
 
 describe('ShowcasePage', () => {
   it('adds_a_free_module_in_one_tap', async () => {
