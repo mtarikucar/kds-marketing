@@ -2,7 +2,8 @@
 //! keep (`data.sqlite`), a copy of that from before each change (`kept/`), and one per preview.
 //! Everything here is synchronous and runs under the workspace's lock (`lib.rs`).
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -910,7 +911,9 @@ impl Room {
     /// What the modules' watches see right now, for the owner: gone as soon as it is over, whatever
     /// the director made of it.
     pub fn alerts(&self) -> Res<Vec<Value>> {
-        self.get("alerts")?.map_or(Ok(Vec::new()), |a| parse(&a))
+        self.get("alerts")?
+            .map_or(Ok(Vec::new()), |a| parse(&a))
+            .map(first_of_each)
     }
     /// A number that only grows, for findings that have no ledger entry behind them.
     fn version_of_words(&self) -> Res<i64> {
@@ -1579,4 +1582,41 @@ pub fn reader(uses: Vec<String>, ask: Ask) -> Reader {
             ))
         }
     })
+}
+
+/// The first of every watch, then the second of every watch: a long list of one module does not
+/// push another's most urgent one out of sight. Among equals the one that began last is first.
+fn first_of_each(alerts: Vec<Value>) -> Vec<Value> {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut ranked: Vec<_> = alerts
+        .into_iter()
+        .map(|a| {
+            let place = seen
+                .entry(format!("{}.{}", a["module"], a["watch"]))
+                .or_default();
+            *place += 1;
+            (*place, Reverse(a["at"].as_str().map(str::to_owned)), a)
+        })
+        .collect();
+    ranked.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    ranked.into_iter().map(|(_, _, a)| a).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_does_not_hide_what_another_module_calls_for() {
+        let one = |module: &str, key: &str, at: &str| json!({"module": module, "watch": "w", "key": key, "at": at});
+        let sorted = first_of_each(vec![
+            one("cevap", "1", "2026-12-25"),
+            one("cevap", "2", "2026-12-29"),
+            one("cevap", "3", "2026-12-29"),
+            one("kargo", "a", "2026-12-27"),
+            one("kargo", "b", "2026-12-27"),
+        ]);
+        let keys: Vec<_> = sorted.iter().filter_map(|a| a["key"].as_str()).collect();
+        assert_eq!(keys, ["a", "1", "2", "b", "3"]);
+    }
 }
