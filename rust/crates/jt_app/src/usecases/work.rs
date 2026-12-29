@@ -538,15 +538,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         WorkKind::ReplyDue { .. } | WorkKind::AnswerDeadline { .. } => {
             one("inbox", Some(("inbox", ENGAGEMENT)))
         }
-        WorkKind::Community(w) => many(
-            if w.task.about_comments() {
-                super::modules::REPLIES
-            } else {
-                "inbox"
-            },
-            None,
-            w.count,
-        ),
+        WorkKind::Community(w) => many("inbox", None, w.count),
         WorkKind::UnprocessedMessages { count } => {
             many("inbox", Some(("inbox", ENGAGEMENT)), *count)
         }
@@ -1408,10 +1400,10 @@ async fn pending_as_seen(
             });
         }
     }
-    // Comments wait for the answerer along the line of whoever brought them.
-    let replies_on = super::flow::hears_from(
+    // Comments wait in the inbox along the line of whoever brought them.
+    let comments_on = super::flow::hears_from(
         repos.as_mut(),
-        super::modules::REPLIES,
+        super::modules::INBOX,
         super::flow::kind::ENGAGEMENT,
         super::inbox::public::WRITER,
     )
@@ -1455,7 +1447,7 @@ async fn pending_as_seen(
         items.extend(
             p.public_due
                 .into_iter()
-                .filter(|_| replies_on)
+                .filter(|_| comments_on)
                 .filter_map(|d| {
                     let deadline = d
                         .deadline
@@ -1473,7 +1465,7 @@ async fn pending_as_seen(
             })
                 }),
         );
-        items.extend(p.approvals.into_iter().filter(|_| replies_on).map(|a| {
+        items.extend(p.approvals.into_iter().filter(|_| comments_on).map(|a| {
             WorkItem {
                 priority: if a
                     .deadline

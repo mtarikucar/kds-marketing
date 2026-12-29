@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, Image, Inbox, Layers, Lightbulb, MoreHorizontal, Phone, Send, ShoppingBag, Sparkles, UserSearch, Workflow, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChevronLeft, Image, Inbox, Layers, Lightbulb, MoreHorizontal, Send, ShoppingBag, Sparkles, UserSearch, Workflow, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { installModule, type WorkspaceModule } from '@/api/modules';
@@ -17,7 +17,7 @@ type Job = Exclude<keyof GuideWords['start'], 'title' | 'agency' | 'other' | 'ba
 /** What people come for, in their words, and the module that does it (its id). */
 const JOBS: [Job, LucideIcon][] = [
   ['inbox', Inbox], ['social', CalendarDays], ['prospects', UserSearch], ['sales', ShoppingBag],
-  ['calls', Phone], ['outreach', Send], ['ideas', Lightbulb], ['materials', Image],
+  ['outreach', Send], ['ideas', Lightbulb], ['materials', Image],
 ];
 
 /**
@@ -37,7 +37,7 @@ export function StartOr({ children }: { children: ReactNode }) {
   if (!may || map || search || hash) return <>{children}</>;
   if (agency) return <AgencySetup steps={agency} onMap={() => setMap(true)} />;
   if (!empty) return <>{children}</>;
-  return <StartScreen modules={optional} onMap={() => setMap(true)} />;
+  return <StartScreen modules={optional.filter((m) => !modules?.shelf?.includes(m.blueprint.id))} onMap={() => setMap(true)} />;
 }
 
 function StartScreen({ modules, onMap }: { modules: WorkspaceModule[]; onMap: () => void }) {

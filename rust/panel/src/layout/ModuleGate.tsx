@@ -18,7 +18,7 @@ import { OwnTabs } from '@/pages/own/OwnTabs';
  * Navigation availability: the module must be installed and its capability requirements met
  * (spec 2026-11-10 module gating). The server refuses the module's use cases on its own too.
  */
-export function ModuleGate({ moduleId, instead, children }: {
+export function ModuleGate({ moduleId, instead, anyway = false, children }: {
   moduleId: string | string[];
   /**
    * Other modules whose screen shows the same places: an address naming one (a file, an account)
@@ -26,6 +26,8 @@ export function ModuleGate({ moduleId, instead, children }: {
    * 2026-12-22: every module works without another).
    */
   instead?: string[];
+  /** Opens without the module's account: the page has something to show or set without one. */
+  anyway?: boolean;
   children: ReactNode;
 }) {
   const query = useModules();
@@ -54,7 +56,7 @@ export function ModuleGate({ moduleId, instead, children }: {
   />;
   const missing = moduleMissing(query.data, gateId);
   // Aramalar opens on its own line setup, which is how its missing line gets there.
-  const shut = missing.length > 0 && gateId !== 'calls';
+  const shut = missing.length > 0 && gateId !== 'calls' && !anyway;
   return <OwnTabs moduleId={gateId}><Guided moduleId={gateId}>{shut ? <ConnectFirst name={module.blueprint.name} missing={missing} /> : children}</Guided></OwnTabs>;
 }
 

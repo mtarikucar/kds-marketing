@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, CornerUpLeft, PanelRight, GitMerge, Search, UserPlus } from 'lucide-react';
+import { BarChart3, ChevronDown, CornerUpLeft, PanelRight, GitMerge, Search, Settings } from 'lucide-react';
 import type { InboxPlatform } from '@/api/types';
 import * as api from '@/api/inbox';
 import type { InboxConversationRow, InboxPageOut } from '@/api/types';
@@ -11,8 +11,9 @@ import { useSession } from '@/auth/useSession';
 import { kindLabel } from '@/lib/capabilities';
 import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
-import { moduleVisibleTo, useModules } from '@/lib/modules';
+import { moduleMissing, useModules } from '@/lib/modules';
 import { connectForModule } from '@/lib/requirements';
+import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, cn, Dialog, DialogContent, DialogTitle, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
 import { InboxCompliance } from './InboxCompliance';
@@ -23,7 +24,10 @@ import { Deadline, InboxDrawer, conversationClass, useInboxKey } from './InboxSh
 import { PersonMessage } from './inbox/PersonMessage';
 import { NewPerson } from './people/PeoplePicker';
 import { previewLine } from './inbox/MessageFiles';
-import { ALL_PLATFORMS, isCommentPlatform, MESSAGES, platformIcon, platformName, platformOf } from './inbox/platforms';
+import { ALL_PLATFORMS, platformIcon, platformName, platformOf } from './inbox/platforms';
+import { AddMenu, ComplaintMark, complaintsByConversation, oneList, openRecords, RecordLink, RecordPane } from './inbox/Records';
+import { useCommunity } from './replies/shared';
+import { useWords } from './replies/words';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** How often the head of the open list (its first page) is read again while the page is visible: a new message moves its conversation up. */
@@ -98,9 +102,10 @@ function Mark({ tone = 'muted', children, testId }: { tone?: 'muted' | 'strong' 
 }
 
 /** The state marks that apply to a row, in a fixed order; none when nothing asks for attention. */
-function RowMarks({ row }: { row: InboxConversationRow }) {
+function RowMarks({ row, complaint }: { row: InboxConversationRow; complaint: boolean }) {
   const { t } = useTranslation();
   const marks: ReactNode[] = [];
+  if (complaint) marks.push(<ComplaintMark key="complaint" />);
   if (row.owner_items) marks.push(<Badge key="you" size="sm" tone="warning" data-testid="needs-you">{t('inbox.needsYou')}</Badge>);
   if (row.state === 'ours') marks.push(<Mark key="ours" tone="strong" testId="mark-ours">{t('inbox.mark.ours')}</Mark>);
   if (typeof row.executor === 'object' && row.executor.human.user_id === null && row.state !== 'closed') {
@@ -122,7 +127,7 @@ function RowMarks({ row }: { row: InboxConversationRow }) {
  * One conversation as a compact mail-list row: who (and, in "all", the platform's mark), when it
  * last moved, its latest message on one line, and the state marks that apply.
  */
-function ConversationLink({ row, showPlatform = false }: { row: InboxConversationRow; showPlatform?: boolean }) {
+function ConversationLink({ row, showPlatform = false, complaint = false }: { row: InboxConversationRow; showPlatform?: boolean; complaint?: boolean }) {
   const { t } = useTranslation();
   const key = useInboxKey();
   const [params] = useSearchParams();
@@ -170,7 +175,7 @@ function ConversationLink({ row, showPlatform = false }: { row: InboxConversatio
         )}
         <span className="truncate">{preview ? previewLine(t, preview) : platform ? platformName(t, platform) : kindLabel(t, row.kind_key)}</span>
       </span>
-      <RowMarks row={row} />
+      <RowMarks row={row} complaint={complaint} />
     </Link>
   );
 }
@@ -241,6 +246,9 @@ function PlatformFilter({
   );
 }
 
+/** The modules whose conversations these are: the inbox and `gate::ANSWERING`. */
+export const INBOX_MODULES = ['inbox', 'outreach', 'prospects'];
+
 export function InboxPage() {
   const { t } = useTranslation();
   const session = useSession();
@@ -250,13 +258,11 @@ export function InboxPage() {
   const key = useInboxKey();
   const { conversationId } = useParams();
   const [params, setParams] = useSearchParams();
-  // Where Yorum yanıtlayıcı is installed the comments are its job, not the inbox's (owner request
-  // 2026-12-11: each module only its own work): the inbox lists the private messages only.
-  const modules = useModules();
-  const repliesModule = modules.data?.modules.find((m) => m.blueprint.id === 'replies' && m.installed);
-  const commentsElsewhere = !!repliesModule && moduleVisibleTo(repliesModule, session.data);
-  const rawAsked = params.get('platform') || ALL_PLATFORMS;
-  const asked = commentsElsewhere && isCommentPlatform(rawAsked) ? ALL_PLATFORMS : rawAsked;
+  const w = useWords();
+  const community = useCommunity(allowed);
+  const complaints = complaintsByConversation(community.data);
+  const recordId = params.get('record');
+  const asked = params.get('platform') || ALL_PLATFORMS;
   const waiting = params.get('waiting') === '1';
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -307,7 +313,7 @@ export function InboxPage() {
     if (unknownPlatform) setListParam('platform', null);
   }, [unknownPlatform]);
   const queryClient = useQueryClient();
-  const listQuery = { queue: waiting ? 'ours' : 'all', platform: platform === ALL_PLATFORMS ? (commentsElsewhere ? MESSAGES : undefined) : platform, order: 'latest' } as const;
+  const listQuery = { queue: waiting ? 'ours' : 'all', platform: platform === ALL_PLATFORMS ? undefined : platform, order: 'latest' } as const;
   const listKey = [...key, 'conversations', 'latest', platform, listQuery.queue];
   const listEnabled = allowed && !approvalsOpen && platformSettled;
   // The pages read so far, newest first. They are not read again on a timer or on focus: each
@@ -396,7 +402,16 @@ export function InboxPage() {
   }, [rows.data]);
   const task = tasks.data?.find((row) => row.id === taskId);
   const journeyId = task?.journey_id ?? selectedPerson.data?.open_journey?.id;
-  const hasSelection = !!conversationId || !!personId || !!taskId;
+  const hasSelection = !!conversationId || !!personId || !!taskId || !!recordId;
+  // A platform's own list holds its conversations, the comments' list the comments of other sites
+  // too; a crisis stands over every list, and the rest in the whole one.
+  const list = oneList(listed, activityAt, openRecords(community.data).filter((r) =>
+    platform === ALL_PLATFORMS || r.kind === 'crisis' || (platform === 'comments' && r.kind === 'outside')));
+  const recordLink = (id: string) => {
+    const next = new URLSearchParams(listSearch(params));
+    next.set('record', id);
+    return `/inbox?${next.toString()}`;
+  };
   if (session.isPending) return <QueryState query={session} />;
   if (!allowed)
     return (
@@ -404,13 +419,12 @@ export function InboxPage() {
         {t('errors.missingPermission', { permission: t('permissions.inbox.work') })}
       </Callout>
     );
-  const known = (platforms.data?.items ?? []).filter((p) => !(commentsElsewhere && isCommentPlatform(p.platform)));
+  const known = platforms.data?.items ?? [];
   const entries = [ALL_PLATFORMS, ...known.map((p) => p.platform)];
   // A link to a platform the workspace does not have (yet) still shows where the reader is.
   if (!entries.includes(platform)) entries.push(platform);
   const current = known.find((p) => p.platform === platform);
-  // The held public replies wait on Yorum yanıtlayıcı's screen where it is installed.
-  const approvals = commentsElsewhere ? [] : pending.data?.approvals ?? [];
+  const approvals = pending.data?.approvals ?? [];
   const listTitle = search.trim() ? t('inbox.search') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
   return (
     <div ref={frame} className="flex h-dvh min-h-[30rem] min-w-0 flex-col">
@@ -431,7 +445,9 @@ export function InboxPage() {
         <PlaceTrail />
         <div className="ms-2 flex items-center gap-2">
           {manage && <Button asChild variant="outline" className="max-md:hidden"><Link to="/inbox/merges"><GitMerge className="h-4 w-4" aria-hidden="true" />{t('inbox.mergePeople')}</Link></Button>}
-          <Button onClick={() => setAdding(true)}><UserPlus aria-hidden="true" className="h-4 w-4" />{t('inbox.addPerson')}</Button>
+          <Button asChild variant="outline"><Link to="/inbox/numbers" aria-label={w.inbox.numbers} title={w.inbox.numbers}><BarChart3 className="h-4 w-4" aria-hidden="true" /></Link></Button>
+          <Button asChild variant="outline"><Link to="/inbox/setup" aria-label={w.inbox.setup} title={w.inbox.setup}><Settings className="h-4 w-4" aria-hidden="true" /></Link></Button>
+          <AddMenu onPerson={() => setAdding(true)} crisisOpen={!!community.data?.crises.some((c) => !c.closed_at)} />
         </div>
       </header>
       <div
@@ -513,10 +529,12 @@ export function InboxPage() {
             </QueryState>
           ) : (
             <QueryState query={rows}>
-              {listed.map((row) => (
-                <ConversationLink key={row.id} row={row} showPlatform={platform === ALL_PLATFORMS} />
-              ))}
-              {rows.data && listed.length === 0 && (
+              <ErrorCallout error={community.error} />
+              {list.map((entry) => 'record' in entry
+                ? <RecordLink key={entry.record.id} row={entry.record} selected={recordId === entry.record.id || (!!conversationId && conversationId === entry.record.conversation_id)}
+                    to={entry.record.kind === 'case' && entry.record.conversation_id ? `/inbox/${encodeURIComponent(entry.record.conversation_id)}${listSearch(params)}` : recordLink(entry.record.id)} />
+                : <ConversationLink key={entry.conversation.id} row={entry.conversation} showPlatform={platform === ALL_PLATFORMS} complaint={complaints.has(entry.conversation.id)} />)}
+              {rows.data && list.length === 0 && (
                 <div data-testid="list-empty" className="space-y-2 px-3 py-4 text-sm text-muted-foreground">
                   {waiting ? (
                     <>
@@ -560,7 +578,7 @@ export function InboxPage() {
             key={`${session.data?.current_workspace}:${conversationId}`}
             id={conversationId}
           />
-        ) : (
+        ) : recordId ? <RecordPane key={recordId} id={recordId} community={community} /> : (
           <>
             <section className={cn(conversationClass, !hasSelection && 'hidden lg:flex')} aria-label={t('inbox.thread')}>
               <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-6">

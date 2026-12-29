@@ -124,7 +124,8 @@ Hedef ve bütçeden yayındaki reklama giden iş.
 _Avoid_: kampanya
 
 **Gelen kutusu** (`inbox`):
-Bütün kanallardaki müşteri görüşmelerinin ortak merkezi.
+Bütün kanallardaki müşteri görüşmelerinin ortak merkezi: mesajlar, yorumlar, şikâyetler, krizler ve
+telefonda bitecek işler tek listede.
 
 **Aday havuzu** (`prospects`):
 Araştırmayla bulunan, henüz konuşulmamış işletmeler.

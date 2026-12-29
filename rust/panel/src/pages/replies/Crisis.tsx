@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ExternalLink, Plus, X } from 'lucide-react';
 import * as api from '@/api/community';
-import type { CommunityRecord, Contact, CrisisPlan, RecoveryContact, UpdateInput } from '@/api/community';
+import type { CommunityOut, CommunityRecord, Contact, CrisisPlan, RecoveryContact, UpdateInput } from '@/api/community';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Badge, Button, Disclosure, Field, IconButton, Input, Switch } from '@/components/ui';
@@ -59,7 +59,7 @@ function PastCrisis({ row }: { row: CommunityRecord }) {
   const [writing, setWriting] = useState(false);
   const review = useInboxMutation((text: string) => api.updateRecord(row.id, { action: 'review', text }), () => setWriting(false));
   return (
-    <li className="space-y-2 py-3 text-sm">
+    <div className="space-y-2 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{fill(w.crisis.level, { n: row.data.level ?? 1 })}</Badge>
         <span className="min-w-0 flex-1 basis-52 font-medium [overflow-wrap:anywhere]">{row.data.title}</span>
@@ -70,7 +70,7 @@ function PastCrisis({ row }: { row: CommunityRecord }) {
         ? <p className="whitespace-pre-wrap rounded-md bg-surface-muted px-3 py-2">{row.data.review}</p>
         : <Button size="sm" variant="outline" onClick={() => { review.reset(); setWriting(true); }}>{w.crisis.review}</Button>}
       <AskText open={writing} onOpenChange={setWriting} title={row.data.title} label={w.crisis.review} confirm={w.save} pending={review.isPending} error={review.error} onSubmit={(text) => review.mutate(text)} />
-    </li>
+    </div>
   );
 }
 
@@ -162,37 +162,49 @@ function Recovery({ rows, manage }: { rows: RecoveryContact[]; manage: boolean }
   );
 }
 
-/** The state now, the open crisis with its approved statements, the plan, and the accounts' way back. */
-export function Crisis({ data, manage }: PartProps) {
+/** Starts a crisis by hand, at the level the person gives it. */
+export function NewCrisis({ onClose }: { onClose: () => void }) {
   const w = useWords();
-  const [starting, setStarting] = useState(false);
   const [level, setLevel] = useState(1);
-  const start = useInboxMutation((title: string) => api.openRecord({ kind: 'crisis', title, level }), () => setStarting(false));
-  const open = data.crises.find((c) => !c.closed_at);
-  const past = data.crises.filter((c) => c.closed_at);
-  const statements = data.settings.replies.filter((r) => api.isCrisisSituation(r.situation) && r.approved).map((r) => r.text);
-  const now = open?.data.level ?? data.signals.level;
+  const start = useInboxMutation((title: string) => api.openRecord({ kind: 'crisis', title, level }), onClose);
   return (
-    <div className="space-y-4">
-      <Section
-        title={w.tabs.crisis}
-        action={!open && <Button size="sm" variant="outline" onClick={() => { start.reset(); setLevel(1); setStarting(true); }}>{w.crisis.open}</Button>}
-      >
-        <dl className="grid gap-4 border-b border-border p-4 text-sm sm:grid-cols-3">
-          <div><dt className="sr-only">{w.tabs.crisis}</dt><dd><Badge tone={tone(now)}>{now ? fill(w.crisis.level, { n: now }) : w.crisis.calm}</Badge></dd></div>
-          <div><dt className="text-xs text-muted-foreground">{w.crisis.voices}</dt><dd className="text-lg font-semibold tabular-nums">{data.signals.now}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">{w.crisis.usual}</dt><dd className="text-lg font-semibold tabular-nums">{data.signals.before}</dd></div>
-        </dl>
-        {open && <OpenCrisis row={open} statements={statements} />}
-        {past.length > 0 && <div className="border-t border-border p-4"><Disclosure title={`${w.crisis.past} (${past.length})`}><ul className="divide-y divide-border">{past.map((row) => <PastCrisis key={row.id} row={row} />)}</ul></Disclosure></div>}
-      </Section>
+    <AskText open onOpenChange={(open) => { if (!open) onClose(); }} title={w.crisis.open} label={w.crisis.what} confirm={w.crisis.open} pending={start.isPending} error={start.error} onSubmit={(title) => start.mutate(title.slice(0, 200))}>
+      <select className={selectClass} aria-label={fill(w.crisis.level, { n: '' }).trim()} value={level} onChange={(e) => setLevel(Number(e.target.value))}>
+        {LEVELS.map((l) => <option key={l} value={l}>{fill(w.crisis.level, { n: l })}</option>)}
+      </select>
+    </AskText>
+  );
+}
+
+/** A crisis: the open one with its approved statements and its steps, a past one with what it taught. */
+export function CrisisCard({ row, data }: { row: CommunityRecord; data: CommunityOut }) {
+  if (row.closed_at) return <div className="px-4"><PastCrisis row={row} /></div>;
+  return (
+    <>
+      <OpenCrisis row={row} statements={data.settings.replies.filter((r) => api.isCrisisSituation(r.situation) && r.approved).map((r) => r.text)} />
+      <Voices signals={data.signals} />
+    </>
+  );
+}
+
+/** How many negative voices there are now, beside the usual. */
+export function Voices({ signals }: { signals: CommunityOut['signals'] }) {
+  const w = useWords();
+  return (
+    <dl className="grid gap-4 p-4 text-sm sm:grid-cols-2">
+      <div><dt className="text-xs text-muted-foreground">{w.crisis.voices}</dt><dd className="text-lg font-semibold tabular-nums">{signals.now}{signals.level > 0 && <Badge className="ms-2" tone="danger">{fill(w.crisis.level, { n: signals.level })}</Badge>}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">{w.crisis.usual}</dt><dd className="text-lg font-semibold tabular-nums">{signals.before}</dd></div>
+    </dl>
+  );
+}
+
+/** What happens in a crisis and who decides, and how a lost account is taken back. */
+export function CrisisSetup({ data, manage }: PartProps) {
+  const w = useWords();
+  return (
+    <>
       {manage && <Section title={w.crisis.plan}><Plan plan={data.settings.crisis} mail={data.settings.mail} /></Section>}
       <Section title={w.crisis.recovery}><Recovery rows={data.settings.recovery} manage={manage} /></Section>
-      <AskText open={starting} onOpenChange={setStarting} title={w.crisis.open} label={w.crisis.what} confirm={w.crisis.open} pending={start.isPending} error={start.error} onSubmit={(title) => start.mutate(title.slice(0, 200))}>
-        <select className={selectClass} aria-label={fill(w.crisis.level, { n: '' }).trim()} value={level} onChange={(e) => setLevel(Number(e.target.value))}>
-          {LEVELS.map((l) => <option key={l} value={l}>{fill(w.crisis.level, { n: l })}</option>)}
-        </select>
-      </AskText>
-    </div>
+    </>
   );
 }

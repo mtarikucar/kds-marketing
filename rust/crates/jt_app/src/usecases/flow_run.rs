@@ -104,7 +104,10 @@ pub(crate) fn runner_of(c: &Capability) -> Option<Runner> {
     if c.kind_key != TOOL_KIND {
         return None;
     }
-    serde_json::from_value(c.connector_public.get(RUNNER_KEY)?.clone()).ok()
+    let mut runner: Runner =
+        serde_json::from_value(c.connector_public.get(RUNNER_KEY)?.clone()).ok()?;
+    runner.module_id = modules::today(runner.module_id);
+    Some(runner)
 }
 
 fn invalid(field: &str, message: &str) -> AppError {

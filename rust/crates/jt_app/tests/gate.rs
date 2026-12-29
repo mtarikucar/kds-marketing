@@ -352,8 +352,7 @@ fn a_locked_module_refuses_its_use_cases_on_both_transports_but_never_legal_or_s
     use jt_app::gate::{CAPABILITY_EXEMPT, gating_module};
     let ws = WorkspaceId::new_v7();
     for (id, module) in [
-        ("inbox.conversations.list", "inbox"),
-        ("inbox.reply", "inbox"),
+        ("inbox.send", "inbox"),
         ("studio.posts_list", "social"),
         ("studio.adsets_list", "ads"),
         ("studio.project_list", "content"),

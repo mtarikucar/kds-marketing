@@ -26,7 +26,7 @@ Only what the running product does. Where the claims come from:
 
 | Claim | Evidence |
 | --- | --- |
-| The fourteen modules, each working alone | `rust/crates/jt_app/src/usecases/modules.rs` |
+| The thirteen modules, each working alone | `rust/crates/jt_app/src/usecases/modules.rs` |
 | Which work waits for a person: posts and comment replies when the account asks for it, an agent's new ad campaign always, ordinary DM and email replies never | `inbox/replies.rs`, `ads/mod.rs`; rust/README.md, Onay (S18, B35) |
 | A campaign ends when its budget is spent, and is bound by the general ad budget | `usecases/ads/watch.rs`, `usecases/ads/mod.rs` |
 | Claude, Codex and Gemini connected and did work | tried by hand in December 2026 |

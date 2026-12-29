@@ -91,7 +91,7 @@ const WORDS = {
     title: 'What do you want to do?',
     agency: 'Run my social media',
     inbox: 'Answer messages in one place', social: 'Plan posts', prospects: 'Find new customers', sales: 'Follow orders',
-    calls: 'Make phone calls', outreach: 'Send email to many', ideas: 'Find what to share', materials: 'Gather your photos',
+    outreach: 'Send email to many', ideas: 'Find what to share', materials: 'Gather your photos',
     other: 'Something else', back: 'Back', map: 'Open the map',
   },
   agency: {

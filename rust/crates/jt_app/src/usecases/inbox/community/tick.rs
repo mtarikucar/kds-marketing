@@ -45,9 +45,7 @@ pub(crate) async fn run_workspace(
     let mut out = Ticked::default();
     let policy = {
         let mut r = deps.uow.tenant(ws).await?;
-        if !modules::installed(r.as_mut(), "inbox").await?
-            && !modules::installed(r.as_mut(), modules::REPLIES).await?
-        {
+        if !modules::installed(r.as_mut(), "inbox").await? {
             return Ok(out);
         }
         r.workspace_policy().read().await?
@@ -435,8 +433,7 @@ fn words(
         (None, many) => format!("There are {} new complaints", many.len()),
     };
     lines.push(String::new());
-    lines.push(format!("All of them: {base}/replies"));
-    lines
-        .push("You can turn these emails off in the rules on the Comment replies page.".to_owned());
+    lines.push(format!("All of them: {base}/inbox"));
+    lines.push(format!("Turn these emails off: {base}/inbox/setup"));
     (subject, lines.join("\n"))
 }

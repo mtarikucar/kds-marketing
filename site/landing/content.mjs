@@ -39,10 +39,10 @@ export default {
     ['inbox', 'Inbox', 'Jeeta inbox: WhatsApp, Instagram and email conversations on the left, and on the right a customer asking for two red mugs.'],
     ['sales', 'Sales and orders', 'Jeeta Sales and orders: orders with their amounts and paid share in the columns deposit, proof approval, production, shipping and delivered.'],
   ],
-  modulesTitle: '14 modules, add the ones you need',
+  modulesTitle: '13 modules, add the ones you need',
   modules: [
     ['Content and ads', ['Ideas and campaigns', 'Materials', 'Studio', 'Calendar', 'Ads', 'Past results']],
-    ['Customers and sales', ['Inbox', 'Comment replies', 'Sales and orders', 'Prospects', 'Campaigns', 'Calls']],
+    ['Customers and sales', ['Inbox', 'Sales and orders', 'Prospects', 'Campaigns', 'Calls']],
     ['Your business', ['Knowledge base', 'Design']],
   ],
   connect: ['Accounts that connect', 'WhatsApp Business, Instagram, Messenger, Facebook, TikTok, X, email and Meta ads'],

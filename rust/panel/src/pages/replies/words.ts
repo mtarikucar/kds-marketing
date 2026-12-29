@@ -4,21 +4,21 @@ import type { CommentLabel } from '@/api/types';
 export type Words = typeof WORDS;
 
 const WORDS = {
-  tabs: { comments: 'Comments', cases: 'Complaints', hands: 'On the phone', crisis: 'Crisis', answers: 'Saved replies', rules: 'Rules', numbers: 'Numbers' },
+  tabs: { crisis: 'Crisis', answers: 'Saved replies', numbers: 'Numbers' },
   save: 'Save', saved: 'Saved', cancel: 'Cancel', add: 'Add', remove: 'Remove', close: 'Close', open: 'Open', edit: 'Edit',
   labels: { question: 'Question', praise: 'Praise', complaint: 'Complaint', sale: 'Wants to buy', spam: 'Spam', abuse: 'Abuse', other: 'Other' } as Record<CommentLabel, string>,
   label: 'Label', noLabel: 'No label',
   cases: {
-    none: 'No open complaint.', add: 'Add a complaint', what: 'What happened?', topic: 'Topic', topicHint: 'delivery, price, quality…', note: 'Note',
+    add: 'Add a complaint', what: 'What happened?', topic: 'Topic', topicHint: 'delivery, price, quality…', note: 'Note',
     take: 'Take it', replied: 'Answered', end: 'Close the complaint', outcome: 'How did it end?', owner: 'Handled by', conversation: 'Conversation', ended: 'Closed complaints',
-    waiting: 'Waiting for an answer', answered: 'Answered', elsewhere: 'Comments elsewhere', noElsewhere: 'No comment recorded from places that are not connected.', look: 'Open', stars: '{{n}} stars',
+    waiting: 'Waiting for an answer', answered: 'Answered', elsewhere: 'Comments elsewhere', look: 'Open', stars: '{{n}} stars',
   },
   hands: {
-    none: 'Nothing to finish on the phone.', add: 'Add a job', job: 'Job', what: 'What is to be done?', url: 'Address', reply: 'Text to write', done: 'Done', copy: 'Copy the text', copied: 'Copied', look: 'Open',
+    add: 'Add a job', job: 'Job', what: 'What is to be done?', url: 'Address', reply: 'Text to write', done: 'Done', copy: 'Copy the text', copied: 'Copied', look: 'Open',
     jobs: { pin: 'Pin the comment', block: 'Block the account', engage: 'Write a comment', hide: 'Hide the comment', reply: 'Answer', other: 'Other' },
   },
   crisis: {
-    calm: 'Calm', level: 'Level {{n}}', voices: 'Negative voices in 24 hours', usual: 'The 14 days before', open: 'Start a crisis', what: 'What happened?', raise: 'Raise to level {{n}}', end: 'End the crisis',
+    level: 'Level {{n}}', voices: 'Negative voices in 24 hours', usual: 'The 14 days before', open: 'Start a crisis', what: 'What happened?', raise: 'Raise to level {{n}}', end: 'End the crisis',
     outcome: 'How did it end?', resume: 'Let the posts go out again', stopped: 'Posts are stopped', since: 'Began', review: 'What did we learn?', plan: 'Crisis plan',
     from: 'From how many negative voices does level {{n}} begin?', stop: 'When do the posts stop?', never: 'Never', at: 'At level {{n}}', decides: 'Who decides', backup: 'Their backup', name: 'Name', phone: 'Phone',
     mail: 'Email the managers about complaints and crises', past: 'Past crises', statement: 'Prepared statements',
@@ -38,6 +38,7 @@ const WORDS = {
     places: 'Review places', place: 'Place', url: 'Address', noPlaces: 'No place added yet.', pace: 'Daily work', engage: 'Comment ideas per day', follow: 'Days before reminding a quiet customer', off: '0: off',
   },
   numbers: { days: '{{n}} days', comments: 'Comments', messages: 'Messages', inTarget: 'Answered within {{h}} hours', median: 'Middle answer time', waiting: 'Waiting', labels: 'What the comments say', topics: 'Complaint topics', cases: 'Complaints', opened: 'opened', closed: 'closed', regulars: 'Who writes most', wrote: '{{d}} days, {{m}} messages', none: 'Nothing recorded in this period.', min: '{{n}} min', hour: '{{n}} h' },
+  inbox: { add: 'Add', person: 'Person', complaint: 'Complaint', hand: 'Job for the phone', setup: 'Replies and rules', numbers: 'Numbers', gone: 'This record is gone.', kinds: { case: 'Complaint', crisis: 'Crisis', hand: 'On the phone', outside: 'Comment elsewhere' } },
   gaps: { replies: 'Saved replies', crisis_statements: 'Crisis statements', guard_rule: 'Blocking rule', approve_statements: 'Statement approval', deciders: 'Who decides in a crisis', recovery: 'Account recovery' },
   missing: 'Missing',
 };

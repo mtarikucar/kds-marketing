@@ -17,9 +17,8 @@ use serde::Serialize;
 /// The key of the platform that gathers both public channels' comments.
 pub const COMMENTS: &str = "comments";
 
-/// The key that gathers every private channel: the inbox's own list where Yorum yanıtlayıcı
-/// (`replies`) takes the comments (owner request 2026-12-11: each module only its own job). It is
-/// never listed as a platform of its own.
+/// The key that gathers every private channel, for whoever reads the messages without the
+/// comments. It is never listed as a platform of its own.
 pub const MESSAGES: &str = "messages";
 
 /// The private channels that lead the list, in the inbox's order; the comments follow them, then

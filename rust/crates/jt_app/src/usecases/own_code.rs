@@ -334,7 +334,11 @@ async fn standing(deps: &Deps, ws: WorkspaceId) -> Result<Vec<ModuleInfo>, AppEr
     let mut repos = deps.uow.tenant(ws).await?;
     let installed = modules::installed_ids(repos.as_mut()).await?;
     let stands = |m: &ModuleInfo| installed.contains(m.place.as_ref().unwrap_or(&m.key));
-    Ok(held.modules.into_iter().filter(stands).collect())
+    let today = |mut m: ModuleInfo| {
+        m.place = m.place.map(modules::today);
+        m
+    };
+    Ok(held.modules.into_iter().map(today).filter(stands).collect())
 }
 
 async fn note(deps: &Deps, ctx: &Ctx, what: &str, payload: Value) -> Result<(), AppError> {

@@ -22,14 +22,13 @@ function answers(extra: Record<string, unknown> = {}) {
 }
 
 describe('modular agent center', () => {
-  it('locks the inbox until a messaging channel is connected, without asking the inbox anything', async () => {
-    const locked = { ...registry(), modules: registry().modules.map(m => m.blueprint.id === 'inbox' ? { ...m, installed: true } : m), availability: { inbox: { ready: false, missing: ['messaging'] }, strategy: { ready: true, missing: [] } } };
+  it('locks the campaigns until a messaging channel is connected, without asking them anything', async () => {
+    const locked = { ...registry(), pinned: ['outreach'], modules: registry().modules.map(m => m.blueprint.id === 'outreach' ? { ...m, installed: true } : m), availability: { outreach: { ready: false, missing: ['messaging'] }, strategy: { ready: true, missing: [] } } };
     const calls = mockFetch(answers({ 'GET /api/workspace/modules': locked }));
-    renderAt('/inbox');
-    expect(await screen.findByRole('heading', { name: 'Connect an account for Inbox', level: 1 })).toBeInTheDocument();
+    renderAt('/outreach');
+    expect(await screen.findByRole('heading', { name: 'Connect an account for Campaigns', level: 1 })).toBeInTheDocument();
     expect(await within(screen.getByTestId('module-missing')).findByRole('button', { name: /WhatsApp/ })).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Locked: its capability is not connected').length).toBeGreaterThan(0);
-    expect(calls.some(call => call.path.startsWith('/api/inbox/'))).toBe(false);
+    expect(calls.some(call => call.path.startsWith('/api/outreach/'))).toBe(false);
   });
 
   it('shows on the module screen who sits in it and what the seat holds, as the agent reads it', async () => {

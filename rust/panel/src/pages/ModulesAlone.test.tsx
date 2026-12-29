@@ -253,7 +253,8 @@ describe('Gelen kutusu alone', () => {
       [`POST /api/inbox/people/${person.id}/consents`]: {},
     });
     const { router } = renderAt('/inbox');
-    await userEvent.click(await screen.findByRole('button', { name: en.inbox.addPerson }, LOADED));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add' }, LOADED));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Person' }));
     const group = await screen.findByRole('group', { name: en.peoplePicker.new.title });
     await userEvent.type(within(group).getByLabelText(en.peoplePicker.new.name), 'Ada Yılmaz');
     await userEvent.type(within(group).getByLabelText(en.peoplePicker.new.email), 'ada@example.com');
