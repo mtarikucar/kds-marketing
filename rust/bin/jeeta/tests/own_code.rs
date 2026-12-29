@@ -406,3 +406,34 @@ async fn what_a_stopped_server_left_is_told_to_the_module() {
     assert_eq!(jobs_of(&w).await, told, "once");
     assert_eq!(given(&w).await, 0, "nothing is done again by itself");
 }
+
+/// What `scripts/backup.sh` does with the files directory: `cp -a` while the server is down.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_backup_goes_on_where_it_was() {
+    let mut w = world("backup").await;
+    watching(&w).await;
+    run(&w, "ekle", json!({})).await.unwrap();
+    let before = jobs_of(&w).await;
+
+    let restored = w.dir.with_extension("restored");
+    let copied = std::process::Command::new("cp")
+        .arg("-a")
+        .args([&w.dir, &restored])
+        .status();
+    assert!(copied.unwrap().success());
+    std::fs::remove_dir_all(&w.dir).unwrap();
+    w.dir = restored;
+    let cage = Closed {
+        program: env!("CARGO_BIN_EXE_jeeta").into(),
+        args: vec!["own-box".into()],
+    };
+    w.deps.own_code = Arc::new(FileOwnCode::new(w.dir.clone(), cage).unwrap());
+
+    assert_eq!(jobs_of(&w).await, before);
+    run(&w, "ekle", json!({})).await.unwrap();
+    assert_ne!(jobs_of(&w).await, before, "it still works");
+    let version = own_code::state(&w.deps, &w.owner).await.unwrap().version;
+    own_code::undo(&w.deps, &w.owner, version).await.unwrap();
+    let state = own_code::state(&w.deps, &w.owner).await.unwrap();
+    assert!(state.modules.is_empty(), "and can be taken back");
+}

@@ -21,12 +21,20 @@ The last change can be taken back in one step, and again after that; the records
 - The code reaches Jeeta only through Jeeta's own tools, as whoever pressed, with that caller's
   permissions, and only the tools the owner saw in the proposal. Tools that spend money, cannot be
   undone or run the account itself are closed to it.
+- What the code asks Jeeta to do is put down in the same step as its own records, and only then done. If
+  the server stops in between, the module is told which work never began and which has an unknown outcome;
+  Jeeta repeats neither.
 - A module may also work with nobody there: on a new record, and every few minutes. Then it has the
-  permissions of the tools the owner approved and no other, and nothing it does reaches a customer: that
-  needs somebody who pressed.
+  permissions of the tools the owner approved, and of those only the ones on a list of work that stays
+  inside Jeeta (`usecases::own_code::ALONE`). The list names what is allowed, so a tool added later stays
+  closed until somebody has judged that it cannot reach a customer.
 - **The border is the workspace, not the module.** All modules of a workspace share one box and one file.
   A module could read another's records or use a tool that only another named. That is right for modules
   one business wrote for itself; modules that come from another business need a file and a box of their
   own before they are offered.
-- Screens run in a sandboxed frame. A frame could still navigate itself elsewhere, so the owner's yes is
-  what stands between the code and the people using it.
+- Within that border the modules of one business may call each other (`ctx.call`, `emit`), which ADR 0001
+  dropped for Jeeta's own. The reason there was that swapping a step needed new Jeeta code; here the same
+  agent writes both sides and tries them together. Between a module of the business and one of Jeeta, 0001
+  holds: records and tools.
+- Screens run in a sandboxed frame without the panel's cookie or the network. The panel's policy
+  (`frame-src`) lets no frame go to another address, and the panel closes one that tries.
