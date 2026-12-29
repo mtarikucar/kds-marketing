@@ -6195,9 +6195,9 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 37);
-    // The registered clients' table, the upload links' table, the MCP endpoint's four tables
+    // The registered clients' table, the two of module sales, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 40);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 42);
     // Read as that release does: the column 0096 adds is gone too.
     let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
     for (id, status) in [
@@ -7026,7 +7026,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 36);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 38);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
         .await
