@@ -42,16 +42,6 @@ export interface FlowPlan {
   tray: string[];
 }
 
-/** One tone per island, on the map's frame (static class names). */
-export const ISLAND_TONES = [
-  { frame: 'fill-sky-500 stroke-sky-500', bar: 'border-sky-500' },
-  { frame: 'fill-emerald-500 stroke-emerald-500', bar: 'border-emerald-500' },
-  { frame: 'fill-amber-500 stroke-amber-500', bar: 'border-amber-500' },
-  { frame: 'fill-violet-500 stroke-violet-500', bar: 'border-violet-500' },
-  { frame: 'fill-rose-500 stroke-rose-500', bar: 'border-rose-500' },
-] as const;
-export const islandTone = (i: number) => ISLAND_TONES[i % ISLAND_TONES.length];
-
 export const COL = 232;
 /** Half the width and height of a module's card. */
 export const HW = 76;

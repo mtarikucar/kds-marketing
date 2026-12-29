@@ -5,6 +5,7 @@ import { ArrowRight, Check, Layers, Plus, RefreshCw, Search, Sparkles, Store, ty
 import { installModule, type ModulesOut } from '@/api/modules';
 import type { Pricing, Showcase, ShowcaseCard } from '@/api/showcase';
 import { useSession } from '@/auth/useSession';
+import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, EmptyState, Input, cn, filterChip } from '@/components/ui';
 import { MODULE_ICONS } from '@/layout/place';
@@ -152,6 +153,7 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
         </div>
         {agency.offered && canDeal && <Button variant="secondary" size="sm" className="sm:ms-auto" loading={agency.add.isPending} onClick={() => agency.add.mutate()}><Sparkles className="h-4 w-4" aria-hidden="true" />{copy.start.agency}</Button>}
       </div>
+      <ErrorCallout error={agency.add.error} />
       {/* What businesses offer stays when Jeeta's own list cannot be read. */}
       <QueryState query={{ ...modules, data: modules.data ?? (items.length > 0 || undefined) }} keepOnError>
         {shown.length === 0

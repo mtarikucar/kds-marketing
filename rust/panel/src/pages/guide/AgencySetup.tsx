@@ -12,7 +12,7 @@ import { useGuideWords, type GuideWords } from './words';
 export const AGENCY = ['materials', 'ideas', 'content', 'social', 'results'] as const;
 
 /** Adds the modules of {@link AGENCY} that `modules` still lacks: one choice, the whole work. */
-export function useAddAgency(modules: WorkspaceModule[], onDone?: () => void) {
+export function useAddAgency(modules: WorkspaceModule[]) {
   const client = useQueryClient();
   const all = AGENCY.flatMap((id) => modules.find((m) => m.blueprint.id === id) ?? []);
   const missing = all.filter((m) => !m.installed);
@@ -20,7 +20,6 @@ export function useAddAgency(modules: WorkspaceModule[], onDone?: () => void) {
     mutationFn: async () => {
       for (const m of missing) await installModule(m.blueprint.id);
     },
-    onSuccess: onDone,
     onSettled: () => client.invalidateQueries(),
   });
   return { add, offered: all.length === AGENCY.length && missing.length > 0 };

@@ -1285,10 +1285,16 @@ pub async fn pin(deps: &Deps, ctx: &Ctx, input: PinInput) -> Result<ModulesOut, 
             .iter()
             .any(|m| m.installed && m.blueprint.id == *id)
         {
-            return Err(invalid("module_ids", "a pinned module is installed here"));
+            return Err(invalid(
+                "module_ids",
+                &format!("{id} is not installed here: install it first or leave it out"),
+            ));
         }
         if !seen.insert(id) {
-            return Err(invalid("module_ids", "a module is pinned twice"));
+            return Err(invalid(
+                "module_ids",
+                &format!("{id} is in the list twice: name each module once"),
+            ));
         }
     }
     if r.pinned.as_ref() == Some(&input.module_ids) {

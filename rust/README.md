@@ -1335,8 +1335,8 @@ planlı paylaşım çıkar. Duraklatan ve sürdüren günlüğe yazılır (`soci
 `revision`'ı söyler (`409`: ayarlar değişmiş).
 
 **Onay (S18, B35).** Yayın öncesi onay yoktur. Şeridin "insan onayı ister" ayarı ve `studio.policy_set`
-kalktı. Kalan tek onay bağlantının kendi ayarıdır (`policy.requires_human_approval`, Yetenekler ve
-bağlantılar): açıksa o hesaba gidecek paylaşım ana sayfada onay bekler. `studio.approve` bunun,
+kalktı. Kalan tek onay bağlantının kendi ayarıdır (`policy.requires_human_approval`, Bağlantılar
+sayfası): açıksa o hesaba gidecek paylaşım ana sayfada onay bekler. `studio.approve` bunun,
 TikTok ekranının ve bütçe hamlelerinin onayıdır.
 
 **"Olmamış" ve tetikleyiciler.** `content.area_redo`, paketin yayınlanmamış planlı paylaşımlarını geri

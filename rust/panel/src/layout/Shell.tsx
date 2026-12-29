@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
@@ -126,8 +126,9 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const ownWords = useOwnWords();
   const pinned = usePinned();
   const canPin = !!currentMembership(me)?.permissions.includes('capabilities.manage');
-  // Opened by hand on this page; the next page opens it only when it is listed in there.
-  const [opened, setOpened] = useState<{ at: string; open: boolean } | null>(null);
+  // Opened or shut by hand on this page; the next page opens it only when it is listed in there.
+  const [byHand, setByHand] = useState<boolean | null>(null);
+  useEffect(() => setByHand(null), [pathname]);
   const pin = useMutation({
     mutationFn: pinModules,
     onSuccess: (out) => client.setQueryData(modulesKey(me?.current_workspace), out),
@@ -150,7 +151,8 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   );
   const rowBody = ({ label, Icon, locked, waiting, way, alerts }: Omit<NavItem, 'to'>) => <>
     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-    <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
+    <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}{collapsed && waiting ? ` ${waiting}` : ''}</span>
+    {collapsed && (!!alerts || (!!waiting && !way && !locked)) && <span aria-hidden="true" className="absolute end-2 top-1.5 h-2 w-2 rounded-full bg-warning" />}
     {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
     {locked && !way && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t('place.locked')} />}
     {way && !collapsed && <span role="img" aria-label={fill(copy.left, { n: way.of - way.done })} title={fill(copy.left, { n: way.of - way.done })} className="ms-auto shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{way.done}/{way.of}</span>}
@@ -160,10 +162,10 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     const { to, label, ids } = item;
     // A page with no entry of its own lights the entry it belongs to.
     if (ownsPage(to, ids, pathname)) {
-      return <Link key={to} to={to} onClick={onNavigate} title={collapsed ? label : undefined} aria-current="page" className={linkClass(true)}>{rowBody(item)}</Link>;
+      return <Link key={to} to={to} onClick={onNavigate} title={collapsed ? [label, item.waiting].filter(Boolean).join(' · ') : undefined} aria-current="page" className={linkClass(true)}>{rowBody(item)}</Link>;
     }
     return (
-      <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? label : undefined}
+      <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? [label, item.waiting].filter(Boolean).join(' · ') : undefined}
         className={({ isActive }) => linkClass(isActive)}>
         {rowBody(item)}
       </NavLink>
@@ -186,14 +188,18 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     else acc.push(item);
     return acc;
   }, []);
-  const knowledge = { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, ids: ['strategy'], way: wayOf('strategy'), alerts: alertsAt('/knowledge'), waiting: waitsIn(['strategy']) };
+  const knowledge: NavItem & { ids: string[] } = { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, ids: ['strategy'], way: wayOf('strategy'), alerts: alertsAt('/knowledge'), waiting: waitsIn(['strategy']) };
   const all = [knowledge, ...items];
   const shown = [...new Set(pinned.flatMap((id) => all.find((i) => i.ids.includes(id)) ?? []))];
   const rest = all.filter((i) => !shown.includes(i));
-  const inRest = rest.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`) || ownsPage(i.to, i.ids, pathname));
-  const open = opened?.at === pathname ? opened.open : inRest;
+  const isHere = (to: string, ids?: string[]) => pathname === to || pathname.startsWith(`${to}/`) || ownsPage(to, ids, pathname);
+  const open = byHand ?? rest.some((i) => isHere(i.to, i.ids));
   /** Moves an entry between the pinned ones and the rest, leaving in place the pins this person cannot see. */
-  const move = (item: { ids: string[] }, on: boolean) => pin.mutate([...pinned.filter((id) => !item.ids.includes(id)), ...(on ? item.ids.slice(0, 1) : [])]);
+  const move = (item: { ids: string[] }, on: boolean) => {
+    // Pinning the page's own module does not shut the list under the hand.
+    setByHand(true);
+    pin.mutate([...pinned.filter((id) => !item.ids.includes(id)), ...(on ? item.ids.slice(0, 1) : [])]);
+  };
   const moduleRow = (item: NavItem & { ids: string[] }) => {
     if (!open || collapsed || !canPin) return link(item);
     const on = shown.includes(item);
@@ -208,8 +214,10 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       </div>
     );
   };
+  // What waits in the modules out of sight stays in sight; a module not ready yet says so itself.
+  const restWaits = open ? '' : waitsIn(rest.filter((i) => !i.locked && !i.way).flatMap((i) => i.ids));
   const proposals = ownState?.waiting.length ?? 0;
-  const inSettings = SETTINGS.some(([to]) => pathname === to || pathname.startsWith(`${to}/`) || ownsPage(to, undefined, pathname));
+  const inSettings = SETTINGS.some(([to]) => isHere(to));
   return <>
     <div className="space-y-0.5">
       {link({ to: '/', label: t('nav.flow'), Icon: Workflow })}
@@ -221,11 +229,10 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{t('place.modulesFailed')}</button>}
       {shown.map(moduleRow)}
       {items.length > 0 && (
-        <button type="button" aria-expanded={open} title={collapsed ? t('place.all', { n: all.length }) : undefined} className={linkClass(false)} onClick={() => setOpened({ at: pathname, open: !open })}>
+        <button type="button" aria-expanded={open} title={collapsed ? [open ? t('place.fewer') : t('place.all', { n: all.length }), restWaits].filter(Boolean).join(' · ') : undefined} className={linkClass(false)} onClick={() => setByHand(!open)}>
           {rowBody({
             label: open ? t('place.fewer') : t('place.all', { n: all.length }), Icon: LayoutGrid,
-            // What waits in the modules out of sight stays in sight.
-            waiting: open ? '' : waitsIn(rest.flatMap((i) => i.ids)), alerts: open ? 0 : rest.reduce((n, i) => n + (i.alerts ?? 0), 0),
+            waiting: restWaits, alerts: open ? 0 : rest.reduce((n, i) => n + (i.alerts ?? 0), 0),
           })}
         </button>
       )}

@@ -1039,7 +1039,8 @@
       "linkTitle": "Invite link",
       "linkWarning": "This link is shown only now. Copy it and send it to the person you invited; once closed you cannot see it again.",
       "expiresAt": "Valid until {{date}}"
-    }
+    },
+    "members": "Members"
   },
   "roles": {
     "title": "Roles",

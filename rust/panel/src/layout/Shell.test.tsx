@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
@@ -235,10 +235,15 @@ describe('the pinned modules', () => {
     const first = renderAt('/budget');
     expect(await (await menu()).findByRole('button', { name: /^Tümü \(9\)\s*3 onay/ })).toBeInTheDocument();
     first.unmount();
-    renderAt('/calls');
+    const calls = renderAt('/calls');
     const nav = await menu();
     expect(await nav.findByRole('link', { name: /^Aramalar/ })).toHaveAttribute('aria-current', 'page');
     expect(nav.getByRole('button', { name: 'Daha az' })).toHaveAttribute('aria-expanded', 'true');
+    // Shut by hand here, it is open again on coming back.
+    await userEvent.click(nav.getByRole('button', { name: 'Daha az' }));
+    await userEvent.click(nav.getByRole('link', { name: tr.nav.showcase }));
+    await act(() => calls.router.navigate('/calls'));
+    expect(await nav.findByRole('button', { name: 'Daha az' })).toBeInTheDocument();
   });
 });
 

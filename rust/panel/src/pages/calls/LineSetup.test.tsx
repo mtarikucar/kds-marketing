@@ -6,7 +6,7 @@ import type { ReadinessCheck } from '@/api/readiness';
 import tr from '@/i18n/tr.json';
 import { me } from '@/test/fixtures';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
-import { call, caller } from '../CallsPage.test';
+import { call, caller, noCalls } from '../CallsPage.test';
 
 const text = tr.calls.line;
 const LINE = '0193b000-0000-7000-8000-0000000000e1';
@@ -236,7 +236,7 @@ describe('phone line setup', () => {
   });
 
   it('keeps the page for a member without the call permission', async () => {
-    const calls = mockFetch({ 'GET /api/auth/me': me });
+    const calls = mockFetch({ 'GET /api/auth/me': noCalls });
     renderAt('/calls');
     expect(await screen.findByText(tr.calls.noPermission)).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/api/calls/line')).toBe(false);

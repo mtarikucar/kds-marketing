@@ -9,7 +9,7 @@ it('combines team and role actions under one Team heading in that order', async 
   renderAt('/users');
   expect(await screen.findByRole('heading', { level: 1, name: 'Ekip' })).toBeVisible();
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-  const team = screen.getByRole('region', { name: 'Kişiler' });
+  const team = screen.getByRole('region', { name: 'Üyeler' });
   const roleSection = screen.getByRole('region', { name: 'Roller' });
   expect(team.compareDocumentPosition(roleSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(await within(team).findByText(members[0].email)).toBeVisible();

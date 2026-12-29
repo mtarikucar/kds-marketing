@@ -51,6 +51,7 @@ export const me: MeOut = {
         'social.manage',
         'ads.work',
         'ads.manage',
+        'calls.work',
         'capabilities.manage',
         'ledger.read',
         'team.manage',

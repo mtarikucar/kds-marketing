@@ -284,7 +284,7 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <>
-      {/* Ekip's tour: the team section is drawn by Kullanıcılar, its list is the page's content. */}
+      {/* Ekip's tour: the team section is drawn by UsersPage, its list is the page's content. */}
       <TourHere tour="users" {...pageShown(team, roles)} />
       <PageHeader embedded={embedded}
         title={t('team.title')}

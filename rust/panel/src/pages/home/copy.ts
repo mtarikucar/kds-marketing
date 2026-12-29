@@ -53,7 +53,7 @@ const actionsTr: Record<string, string> = {
   'team.remove': 'bir üyeyi ekipten çıkardı', 'team.set_role': 'bir üyenin rolünü değiştirdi',
   'roles.create': 'bir rol oluşturdu', 'roles.update': 'bir rolü güncelledi', 'roles.delete': 'bir rolü sildi',
   'api_keys.create': 'bir API anahtarı oluşturdu', 'api_keys.set_scopes': 'bir ajanın yapabileceklerini değiştirdi', 'api_keys.revoke': 'bir API anahtarını iptal etti',
-  'modules.installed': 'bir modül ekledi', 'modules.removed': 'bir modülü kaldırdı', 'modules.configured': 'modül ayarlarını güncelledi',
+  'modules.installed': 'bir modül ekledi', 'modules.removed': 'bir modülü kaldırdı', 'modules.pinned': 'menüdeki modülleri değiştirdi', 'modules.configured': 'modül ayarlarını güncelledi',
   'import.v1_leads': 'eski sistemdeki adayları içeri aktardı',
   // Ajanlar
   'agent.connected': 'bağlandı', 'person.said': 'insanın sohbette verdiği onayı iletti', 'work.checkin': 'yeni iş var mı diye baktı',
@@ -277,7 +277,7 @@ const actionsEn: Record<string, string> = {
   'team.remove': 'removed a member from the team', 'team.set_role': 'changed the role of a member',
   'roles.create': 'created a role', 'roles.update': 'updated a role', 'roles.delete': 'deleted a role',
   'api_keys.create': 'created an API key', 'api_keys.set_scopes': 'changed what an agent may do', 'api_keys.revoke': 'revoked an API key',
-  'modules.installed': 'added a module', 'modules.removed': 'removed a module', 'modules.configured': 'updated module settings',
+  'modules.installed': 'added a module', 'modules.removed': 'removed a module', 'modules.pinned': 'changed the modules in the menu', 'modules.configured': 'updated module settings',
   'import.v1_leads': 'imported the leads of the old system',
   // Agents
   'agent.connected': 'connected', 'person.said': 'passed on a yes given in the chat', 'work.checkin': 'checked for new work',
@@ -526,6 +526,7 @@ const youTr: Record<string, string | null> = {
   'api_keys.revoke': 'bir API anahtarını iptal ettin',
   'modules.installed': 'bir modül ekledin',
   'modules.removed': 'bir modülü kaldırdın',
+  'modules.pinned': 'menüdeki modülleri değiştirdin',
   'modules.configured': 'modül ayarlarını güncelledin',
   'import.v1_leads': 'eski sistemdeki adayları içeri aktardın',
   'agent.connected': 'bağlandın',
