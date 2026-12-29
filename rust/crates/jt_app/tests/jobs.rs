@@ -312,10 +312,10 @@ fn every_job_has_a_lock_named_after_it() {
             "inbox_media",
             "tiktok_dm_poll",
             "flow_run",
+            "own_code",
             "sale_report",
             "community",
             "results_watch",
-            "own_code",
         ]
     );
     for job in Job::ALL {

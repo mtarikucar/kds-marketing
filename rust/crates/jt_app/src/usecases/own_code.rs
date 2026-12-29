@@ -3,7 +3,7 @@
 //!
 //! The code itself runs in a closed box ([`OwnCode`]) and changes nothing outside its own records.
 //! What it wants done in Jeeta comes back from the run and is done here, as the caller, with the
-//! tools the owner approved ([`carry`]). What it does with nobody there ([`turn`]) is done with
+//! tools the owner approved (`carry`). What it does with nobody there ([`turn`]) is done with
 //! the permissions of those tools and no other, and never reaches a customer.
 
 use std::collections::{BTreeSet, VecDeque};
