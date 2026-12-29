@@ -7,7 +7,6 @@ import { askQuote, decideQuote, getOffer, takeOffer, type ShowcaseDetail, type S
 import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
 import { formatWhen } from '@/lib/format';
-import { useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { Touches } from '@/pages/own/OwnProposal';
 import { useOwnWords } from '@/pages/own/words';
@@ -54,7 +53,7 @@ function Terms({ offer }: { offer: ShowcaseDetail }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { taken, quote } = offer;
-  const update = !!taken && !taken.trial_until;
+  const update = !!taken && taken.runs && !taken.trial_until;
   const take = useDeal(
     () => takeOffer(offer.offer_id),
     (r) => t(r.proposal ? 'showcase.waitsOwner' : update ? 'showcase.updated' : 'showcase.added'),
@@ -84,12 +83,12 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
-  const modules = useModules().data?.modules;
   const { taken } = offer;
-  // Its code does not run before the owner's yes.
-  const waits = offer.runs_code && !!modules && !modules.some((m) => m.installed && m.blueprint.id === taken?.module_id);
-  if (taken && (taken.trial_until || !taken.newer)) {
-    const go = <Button variant="outline" onClick={() => navigate(waits ? '/own-modules' : modulePage(taken.module_id))}>{t(waits ? 'showcase.waitsOwner' : 'showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
+  // With its own code it stands here only once the owner said yes; until then, or after a no, it can be asked for again.
+  const waits = !!taken?.waits;
+  const here = !!taken && (taken.runs || waits);
+  if (taken && (taken.trial_until || waits || (here && !taken.newer))) {
+    const go = here && <Button variant="outline" onClick={() => navigate(waits ? '/own-modules' : modulePage(taken.module_id))}>{t(waits ? 'showcase.waitsOwner' : 'showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
     if (!taken.trial_until) return go;
     return (
       <div className="space-y-3">

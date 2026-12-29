@@ -12,7 +12,9 @@ use jt_app::usecases::auth::{self, RegisterInput};
 use jt_app::usecases::modules::{self, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposeInput};
 use jt_app::usecases::showcase::{self, OfferInput, ReviewInput, TRIAL, TakeInput};
-use jt_app::usecases::showcase_sales::{self, BuyInput, HOLD, PayoutInput, RefundInput};
+use jt_app::usecases::showcase_sales::{
+    self, BuyInput, DELIVER_WITHIN, HOLD, PayoutInput, RefundInput,
+};
 use jt_ledger::Actor;
 use jt_mcp::McpState;
 use jt_own_code::{FileOwnCode, closed::Closed};
@@ -136,19 +138,22 @@ fn agent(ctx: &Ctx, d: &Deps) -> Ctx {
 impl World {
     /// The seller's own module as it runs there.
     async fn build(&self, title: &str, place: &str) {
+        self.build_at(&self.seller, KEY, code(title, place)).await;
+    }
+    async fn build_at(&self, ctx: &Ctx, key: &str, code: String) {
         let input = ProposeInput {
-            module: KEY.into(),
-            code: Some(code(title, place)),
-            tests: TESTS.into(),
+            module: key.into(),
+            code: Some(code.replace(KEY, key)),
+            tests: TESTS.replace(KEY, key),
             reason: "Notlar dağınık".into(),
             replaces: None,
         };
-        let p = own_code::propose(&self.deps, &self.seller, input)
+        let p = own_code::propose(&self.deps, ctx, input)
             .await
             .unwrap()
             .proposal;
         assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
-        own_code::decide(&self.deps, &self.seller, p.id, yes())
+        own_code::decide(&self.deps, ctx, p.id, yes())
             .await
             .unwrap();
     }
@@ -194,6 +199,11 @@ impl World {
     }
     /// Orders `offer` and pays for it.
     async fn paid(&self, offer: Uuid) -> Uuid {
+        let order = self.order(offer).await.unwrap();
+        self.pay(order).await;
+        order
+    }
+    async fn order(&self, offer: Uuid) -> Result<Uuid, AppError> {
         let payer = BuyInput {
             price_minor: PRICE,
             name: "Ada".into(),
@@ -201,10 +211,10 @@ impl World {
             phone: "+90 555 000 00 00".into(),
             address: "Ankara".into(),
         };
-        let order = showcase_sales::buy(&self.deps, &self.buyer, offer, payer)
-            .await
-            .unwrap()
-            .order_id;
+        let bought = showcase_sales::buy(&self.deps, &self.buyer, offer, payer).await?;
+        Ok(bought.order_id)
+    }
+    async fn pay(&self, order: Uuid) {
         showcase_sales::pay_open(&self.deps, order, "203.0.113.7".into())
             .await
             .unwrap();
@@ -220,7 +230,22 @@ impl World {
         let body = format!("{no},paid,{PRICE}");
         let told = showcase_sales::payment_notice(&self.deps, body.as_bytes()).await;
         assert!(told.unwrap());
-        order
+    }
+    async fn paid_to(&self) {
+        let account = PayoutInput {
+            name: "Acme Ltd".into(),
+            iban: "TR330006100519786457841326".into(),
+            address: "Konya".into(),
+            contact: "satis@example.test".into(),
+        };
+        showcase_sales::payout_set(&self.deps, &self.seller, account)
+            .await
+            .unwrap();
+    }
+    async fn undo(&self) -> Result<(), AppError> {
+        let last = self.deps.own_code.history(self.buyer.workspace_id).await?;
+        let n = last.versions[0].n;
+        own_code::undo(&self.deps, &self.buyer, n).await.map(|_| ())
     }
 }
 
@@ -298,15 +323,7 @@ async fn code_from_the_showcase_runs_only_after_its_new_owner_says_yes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_module_with_code_is_tried_bought_and_given_back() {
     let w = world("paid").await;
-    let account = PayoutInput {
-        name: "Acme Ltd".into(),
-        iban: "TR330006100519786457841326".into(),
-        address: "Konya".into(),
-        contact: "satis@example.test".into(),
-    };
-    showcase_sales::payout_set(&w.deps, &w.seller, account)
-        .await
-        .unwrap();
+    w.paid_to().await;
     let price = Pricing::Price { price_minor: PRICE };
     let offer = w.listed(price).await;
     let tried = showcase::try_module(&w.deps, &w.buyer, offer, TakeInput::default())
@@ -327,6 +344,7 @@ async fn a_module_with_code_is_tried_bought_and_given_back() {
     assert!(w.notes(&w.buyer).await.is_err());
     let held = w.deps.own_code.held(w.buyer.workspace_id).await.unwrap();
     assert!(held.modules.is_empty());
+    assert!(w.undo().await.is_err(), "no step back brings it here again");
 
     // Paying is the owner's yes: it runs at once, with what they wrote while they tried it.
     let order = w.paid(offer).await;
@@ -363,4 +381,107 @@ async fn a_module_inside_one_of_jeetas_pages_is_not_offered() {
     w.build("Defter", "\"inbox\"").await;
     let r = showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true)).await;
     refused(r, "stands_in_a_page");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trial_ends_whatever_waits_and_whatever_was_done_since() {
+    let w = world("ends").await;
+    w.build_at(&w.buyer, "kendi", code("Kendi", "null")).await;
+    let offer = w.listed(Pricing::Quote).await;
+    let try_it = || showcase::try_module(&w.deps, &w.buyer, offer, TakeInput::default());
+    let first = try_it().await.unwrap();
+    refused(try_it().await, "tried_already");
+    // Refused at first, asked for again while its days run.
+    let no = DecideInput {
+        yes: false,
+        why: "Şimdi değil".into(),
+    };
+    own_code::decide(&w.deps, &w.buyer, first.proposal.unwrap(), no)
+        .await
+        .unwrap();
+    let card = showcase::get(&w.deps, &w.buyer, offer).await.unwrap().card;
+    let taken = card.taken.unwrap();
+    assert!(card.can_try && !taken.runs && taken.waits.is_none());
+    let again = try_it().await.unwrap();
+    assert_eq!(again.trial_until, first.trial_until);
+    let card = showcase::get(&w.deps, &w.buyer, offer).await.unwrap().card;
+    assert_eq!(card.taken.unwrap().waits, again.proposal);
+    own_code::decide(&w.deps, &w.buyer, again.proposal.unwrap(), yes())
+        .await
+        .unwrap();
+    // A change of the business's own after it, and as many proposals as may wait.
+    w.build_at(&w.buyer, "kendi", code("Kendi 2", "null")).await;
+    for n in 0..5 {
+        let input = ProposeInput {
+            module: format!("yeni{n}"),
+            code: Some(code("Yeni", "null").replace(KEY, &format!("yeni{n}"))),
+            tests: TESTS.replace(KEY, &format!("yeni{n}")),
+            reason: "Denensin".into(),
+            replaces: None,
+        };
+        own_code::propose(&w.deps, &w.buyer, input).await.unwrap();
+    }
+    let ended = w.tick(FIXED_NOW + TRIAL).await;
+    assert_eq!((ended.changed, ended.failed), (1, 0));
+    assert!(w.notes(&w.buyer).await.is_err());
+    // One step back is a step of the business's own module.
+    w.undo().await.unwrap();
+    let held = w.deps.own_code.held(w.buyer.workspace_id).await.unwrap();
+    let titles: Vec<_> = held.modules.iter().map(|m| m.title.as_str()).collect();
+    assert_eq!(titles, ["Kendi"]);
+    refused(try_it().await, "tried_already");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_paid_back_does_not_run_after_a_late_yes() {
+    let mut w = world("late").await;
+    w.paid_to().await;
+    let price = Pricing::Price { price_minor: PRICE };
+    let offer = w.listed(price.clone()).await;
+    let order = w.order(offer).await.unwrap();
+    // The owner did not read what was listed after the order: it waits for them.
+    w.seller.now += time::Duration::minutes(5);
+    w.build("Defter 2", "null").await;
+    assert_eq!(w.listed(price).await, offer);
+    w.pay(order).await;
+    assert!(w.notes(&w.buyer).await.is_err());
+    let waits = || async {
+        let own = w.deps.own_code.history(w.buyer.workspace_id).await;
+        let all = own.unwrap().proposals;
+        all.into_iter().find(|p| p.status == Status::Waiting)
+    };
+    let waiting = waits().await.unwrap().id;
+    let back = w.tick(FIXED_NOW + DELIVER_WITHIN).await;
+    assert_eq!((back.changed, back.failed), (1, 0));
+    assert!(waits().await.is_none());
+    assert!(
+        own_code::decide(&w.deps, &w.buyer, waiting, yes())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_in_the_way_is_said_before_the_money_moves() {
+    let w = world("name").await;
+    w.paid_to().await;
+    let offer = w.listed(Pricing::Price { price_minor: PRICE }).await;
+    w.build_at(&w.buyer, KEY, code("Benimki", "null")).await;
+    let seen = showcase::get(&w.deps, &w.buyer, offer).await.unwrap();
+    assert_eq!(seen.clashes_with.as_deref(), Some("Benimki"));
+    refused(w.order(offer).await, "clashes");
+    let tried = showcase::try_module(&w.deps, &w.buyer, offer, TakeInput::default()).await;
+    refused(tried, "clashes");
+    // Whoever has the module has its records under its name: another module is another offer.
+    w.build_at(&w.seller, "ajanda", code("Ajanda", "null"))
+        .await;
+    let other = OfferInput {
+        module_id: "ajanda".into(),
+        offer_id: Some(offer),
+        ..w.offering(Pricing::Free, true)
+    };
+    refused(
+        showcase::offer(&w.deps, &w.seller, other).await,
+        "another_module",
+    );
 }

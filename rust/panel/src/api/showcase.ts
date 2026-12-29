@@ -20,6 +20,7 @@ export interface ShowcaseQuote {
   currency: string;
   answer: string | null;
 }
+export interface CodeTouch { tool: string; module: string | null; reach: Reach | null }
 export interface ShowcaseCard {
   offer_id: string;
   title: string;
@@ -27,8 +28,8 @@ export interface ShowcaseCard {
   seller: string;
   pricing: Pricing;
   version: number;
-  /** What this workspace has of it; `newer` when the listed version is a later one. */
-  taken: { version: number; module_id: string; newer: boolean; trial_until: string | null } | null;
+  /** What this workspace has of it; `newer` when the listed version is a later one, `waits` the proposal its owner answers. */
+  taken: { version: number; module_id: string; newer: boolean; runs: boolean; waits: number | null; trial_until: string | null } | null;
   /** It runs its own code: the owner here says yes to it before it runs. */
   runs_code: boolean;
   can_take: boolean;
@@ -114,7 +115,7 @@ export interface ShowcaseDetail extends ShowcaseCard {
   /** The module here it cannot stand beside. */
   clashes_with: string | null;
   /** What a module that runs its own code may do here. */
-  code: { touches: { tool: string; module: string | null; reach: Reach | null }[]; does: string[]; screens: string[] } | null;
+  code: { touches: CodeTouch[]; does: string[]; screens: string[] } | null;
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -128,6 +129,8 @@ export interface ShowcaseReview {
   blueprint: Blueprint;
   /** Its own code, while it waits for the answer. */
   code: { code: string; tests: string; uses: string[]; does: string[] } | null;
+  /** What that code may do where it is taken. */
+  touches: CodeTouch[];
 }
 export interface OfferInput {
   module_id: string;

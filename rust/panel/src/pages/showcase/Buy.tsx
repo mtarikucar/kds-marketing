@@ -4,7 +4,9 @@ import { CreditCard, FlaskConical } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { buyOffer, tryOffer, type Payer, type ShowcaseDetail } from '@/api/showcase';
 import { Button, Field, Input } from '@/components/ui';
+import { useSession } from '@/auth/useSession';
 import { formatMoney } from '@/lib/format';
+import { isOwner } from '@/lib/roles';
 import { putPage, useDeal, useShowcase } from './shared';
 
 const PAYER = [['name', 60, 'name', 'text'], ['email', 100, 'email', 'email'], ['phone', 20, 'tel', 'tel'], ['address', 400, 'street-address', 'text']] as const;
@@ -27,7 +29,10 @@ export function Buy({ offer }: { offer: ShowcaseDetail }) {
   // An order at an earlier price cannot be paid any more.
   const waiting = useShowcase().data?.orders.find((o) => o.offer_id === offer.offer_id && !o.selling && o.pay_url && o.amount_minor === price);
   const buy = useDeal((body: Payer) => buyOffer(offer.offer_id, { ...body, price_minor: price }), () => t('showcase.ordered'), (o) => { if (o.pay_url) window.location.assign(o.pay_url); });
+  // Paying puts its code to work, so only the owner pays for one.
+  const owner = isOwner(useSession().data);
   const ready = PAYER.every(([key]) => payer[key].trim());
+  if (offer.runs_code && !owner) return <div className="space-y-3"><p className="text-sm text-muted-foreground">{t('showcase.ownerBuys')}</p><Try offer={offer} /></div>;
   if (!open) {
     return (
       <div className="flex flex-wrap gap-2">
@@ -48,6 +53,7 @@ export function Buy({ offer }: { offer: ShowcaseDetail }) {
       {PAYER.map(([key, max, auto, type]) => (
         <Field key={key} label={t(`showcase.payer.${key}`)}>{({ id }) => <Input id={id} type={type} autoComplete={auto} maxLength={max} value={payer[key]} onChange={(e) => setPayer({ ...payer, [key]: e.target.value })} />}</Field>
       ))}
+      {offer.runs_code && <p className="text-sm">{t('showcase.payingIsYes')}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={buy.isPending} disabled={!ready}>{t('showcase.toPayment')}</Button>
         <Button type="button" variant="ghost" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>

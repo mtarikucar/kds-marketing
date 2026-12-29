@@ -7040,10 +7040,12 @@
       "nothing_to_refund": "Bu siparişte iade edilecek para kalmadı; güncel durumu gösteriliyor.",
       "refund_running": "İade sürüyor. Jeeta sonucu kendisi izliyor; birkaç dakika sonra yeniden bak.",
       "refund_refused": "Ödeme şirketi iadeyi yapmadı, sipariş olduğu gibi duruyor. Biraz sonra yeniden dene; sürerse Jeeta’ya yaz.",
-      "clashes": "Bu modül, hesabındaki bir modülle aynı kaydı tutuyor; önce onu kaldır.",
+      "clashes": "Hesabındaki bir modül aynı kaydı tutuyor ya da aynı adı taşıyor; önce onu kaldır.",
       "stands_in_a_page": "Jeeta'nın bir sayfasının içinde açılan modül sunulamaz",
       "does_not_hold": "Modül kayıtlarının kopyasındaki denemeden geçmedi; burada hiçbir şey değişmedi",
-      "owner_only": "Buna yalnız işletmenin sahibi karar verir"
+      "owner_only": "Buna yalnız işletmenin sahibi karar verir",
+      "another_module": "Bu ayrı bir modül; yeni bir teklif olarak gönder",
+      "not_taken": "Bu modülün süresi doldu ya da parası geri verildi; vitrinden yeniden al"
     },
     "fixPayer": "Bilgilerimi düzelt",
     "payerSeen": "Satıcı, faturanı kesmek için bunları ödemeden sonra görür.",
@@ -7059,7 +7061,11 @@
     },
     "waitsOwner": "Sahibinin onayını bekliyor",
     "mayDo": "Senin adına yapabilecekleri",
-    "goesOutCode": "Tanımı ve kodu; alan işletme kodu okuyabilir",
-    "code": "Kodu"
+    "goesOutCode": "Tanımı ve kodu",
+    "code": "Kodu",
+    "codeIsRead": "Alan işletme kodu okuyabilir, kabul ediyorum",
+    "tests": "Denemeleri",
+    "ownerBuys": "Bu modül kendi kodunu çalıştırıyor; onu yalnız işletmenin sahibi satın alabilir.",
+    "payingIsYes": "Ödeme, modülün burada çalışmasına onayındır."
   }
 }

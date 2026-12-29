@@ -5,7 +5,7 @@ import { LockKeyhole, Plus, Send, Store } from 'lucide-react';
 import { sendOffer, withdrawOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import {
-  Badge, Button, ConfirmDialog, Disclosure, EmptyState, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Badge, Button, Checkbox, ConfirmDialog, Disclosure, EmptyState, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea,
 } from '@/components/ui';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
@@ -60,7 +60,8 @@ function OfferForm({ data, first, before, choices, onDone }: { data: Showcase; f
   const minor = parseMinor(price, minorDigits('TRY'), i18n.language);
   const pricing: Pricing | null = kind !== 'price' ? { kind } : minor ? { kind, price_minor: minor } : null;
   const code = data.code_modules.includes(moduleId);
-  const ready = !!moduleId && !!title.trim() && !!summary.trim() && !!pricing;
+  const [read, setRead] = useState(false);
+  const ready = !!moduleId && !!title.trim() && !!summary.trim() && !!pricing && (!code || read);
   return (
     <form
       className="flex flex-col gap-5"
@@ -88,6 +89,7 @@ function OfferForm({ data, first, before, choices, onDone }: { data: Showcase; f
         <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t(code ? 'showcase.goesOutCode' : 'showcase.goesOutList')}</dd></div>
         <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
       </dl>
+      {code && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={read} onCheckedChange={(v) => setRead(v === true)} /><span>{t('showcase.codeIsRead')}</span></label>}
       <Button type="submit" className="self-start" loading={send.isPending} disabled={!ready}>{t('showcase.send')}</Button>
     </form>
   );

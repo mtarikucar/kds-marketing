@@ -6,7 +6,7 @@
 //! tools the owner approved (`carry`). What it does with nobody there ([`turn`]) is done with
 //! the permissions of those tools and no other, and never reaches a customer.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -772,37 +772,68 @@ pub(super) async fn put_live(deps: &Deps, ctx: &Ctx, id: i64) -> Result<Proposal
     uncut(async move { answer(&deps, &ctx, id, true, "").await }).await
 }
 
-/// Closes the module `offer` brought here and takes back what of it waits for the owner. Its
-/// records stay for the same offer.
-pub(super) async fn close(deps: &Deps, ctx: &Ctx, offer: Uuid, key: &str) -> Result<(), AppError> {
-    let own = &deps.own_code;
+/// Takes out for good what `offer` brought here, and what of it waits for the owner. Its records
+/// stay for the same offer.
+pub(super) async fn close(deps: &Deps, ctx: &Ctx, offer: Uuid) -> Result<(), AppError> {
     let ctx = &agreed(deps, ctx, &[]);
     let caller = caller(deps, ctx).await?;
-    let ours = offer.to_string();
-    for p in own.history(ctx.workspace_id).await?.proposals {
-        if p.status == Status::Waiting && p.from.as_ref().is_some_and(|o| o.offer == ours) {
-            let why = "Modülün süresi doldu ya da parası geri verildi";
-            own.settle(&caller, p.id, Status::TakenBack, why).await?;
-        }
-    }
-    if !runs(deps, ctx.workspace_id, offer, key).await? {
-        return Ok(());
-    }
-    let change = Change {
-        key: key.to_owned(),
-        code: None,
-        tests: String::new(),
-        from: None,
-    };
     let why = "Vitrinden gelen modülün süresi doldu ya da parası geri verildi";
-    let proposal = own.propose(&caller, change, why, None).await?;
-    if proposal.status == Status::Waiting {
-        put_live(deps, ctx, proposal.id).await?;
-    }
-    if runs(deps, ctx.workspace_id, offer, key).await? {
-        return Err(AppError::internal("a module of the showcase did not close"));
+    let own = &deps.own_code;
+    if let Some(moved) = own.withdraw(&caller, &offer.to_string(), why).await? {
+        list_follows(deps, ctx, &moved).await;
+        let what = json!({"offer": offer, "version": moved.n});
+        note(deps, ctx, "code.withdrawn", what).await?;
     }
     Ok(())
+}
+
+/// What of an offer's code stands in a workspace.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Standing {
+    pub(super) runs: bool,
+    /// The version that runs; `None` when it was changed here since.
+    pub(super) version: Option<i64>,
+    /// The proposal of it that waits for the owner.
+    pub(super) waits: Option<i64>,
+}
+
+/// What the offers of the showcase brought to `ws`, by offer.
+pub(super) async fn from_offers(
+    deps: &Deps,
+    ws: WorkspaceId,
+) -> Result<BTreeMap<String, Standing>, AppError> {
+    let own = &deps.own_code;
+    let mut all = BTreeMap::<String, Standing>::new();
+    for m in own.held(ws).await?.modules {
+        let source = own.source(ws, &m.key, None).await?;
+        if let Some(offer) = source.apart {
+            let one = all.entry(offer).or_default();
+            one.runs = true;
+            one.version = source.from.map(|o| o.version);
+        }
+    }
+    for p in own.history(ws).await?.proposals {
+        if let Some(from) = p.from.filter(|_| p.status == Status::Waiting) {
+            let one = all.entry(from.offer).or_default();
+            one.waits = one.waits.max(Some(p.id));
+        }
+    }
+    Ok(all)
+}
+
+/// The module here that has the name `key` already, so that `offer` cannot bring one.
+pub(super) async fn in_the_way(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: Uuid,
+    key: &str,
+) -> Result<Option<String>, AppError> {
+    let held = deps.own_code.held(ctx.workspace_id).await?;
+    if let Some(m) = held.modules.iter().find(|m| m.key == key) {
+        let ours = runs(deps, ctx.workspace_id, offer, key).await?;
+        return Ok((!ours).then(|| m.title.clone()));
+    }
+    Ok(free(deps, ctx, key).await.is_err().then(|| key.to_owned()))
 }
 
 async fn put(
@@ -930,6 +961,9 @@ async fn answer(
         let proposals = own.history(ctx.workspace_id).await?.proposals;
         if let Some(p) = proposals.iter().find(|p| p.id == id && !p.closes) {
             free(deps, ctx, &p.module).await?;
+            if let Some(from) = &p.from {
+                super::showcase::still_ours(deps, ctx, &from.offer).await?;
+            }
             if let Some(why) = closed_place(deps, ctx, p).await? {
                 let details = json!({"own_code": true, "module": p.report.place});
                 return Err(AppError::conflict_with(why, details));

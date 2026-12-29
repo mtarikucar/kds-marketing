@@ -486,6 +486,15 @@ pub trait OwnCode: Send + Sync {
     -> Result<(Proposal, Option<Moved>), AppError>;
     /// The version before `n`, live again; `n` is the one that runs now. Records stay.
     async fn undo(&self, caller: &Caller, n: i64) -> Result<Moved, AppError>;
+    /// Takes out for good what `offer` brought, whatever its code says to it, and what of it still
+    /// waits: no [`OwnCode::undo`] brings it back. `None` when nothing of it ran. Records stay, for
+    /// the same offer.
+    async fn withdraw(
+        &self,
+        caller: &Caller,
+        offer: &str,
+        why: &str,
+    ) -> Result<Option<Moved>, AppError>;
     async fn screen(
         &self,
         caller: &Caller,
@@ -592,6 +601,9 @@ impl OwnCode for NoOwnCode {
     }
     async fn undo(&self, _: &Caller, _: i64) -> Result<Moved, AppError> {
         closed()
+    }
+    async fn withdraw(&self, _: &Caller, _: &str, _: &str) -> Result<Option<Moved>, AppError> {
+        Ok(None)
     }
     async fn screen(
         &self,

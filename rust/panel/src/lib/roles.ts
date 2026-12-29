@@ -27,6 +27,11 @@ export function canAny(me: MeOut | undefined, permissions: readonly Permission[]
   return permissions.some(permission => can(me, permission));
 }
 
+/** Whether the current membership's role is `owner` (the server checks again). */
+export function isOwner(me: MeOut | undefined): boolean {
+  return currentMembership(me)?.role_key === 'owner';
+}
+
 /** Whether the current membership's role is `owner` or `manager` (the server checks again). */
 export function isOwnerOrManager(me: MeOut | undefined): boolean {
   const role = currentMembership(me)?.role_key;

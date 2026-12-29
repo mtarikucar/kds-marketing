@@ -50,6 +50,8 @@ pub const ANSWER_WITHIN: Duration = Duration::minutes(5);
 pub const DELIVER_WITHIN: Duration = Duration::hours(24);
 /// How long an order may be paid.
 pub const PAY_WITHIN: Duration = Duration::days(3);
+/// How long before the end of a trial a purchase waits for that end, so that the two do not meet.
+const TRIAL_ENDS: Duration = Duration::minutes(3);
 /// How often the payment form of one order may be opened.
 const MAX_ATTEMPTS: i32 = 50;
 /// The page a buyer pays on, followed by the order's id.
@@ -338,6 +340,12 @@ pub async fn buy(deps: &Deps, ctx: &Ctx, id: Uuid, input: BuyInput) -> Result<Or
             &format!("take out the module {name} first: it keeps the same records otherwise"),
         ));
     }
+    if version.package.code.is_some()
+        && let Some(name) =
+            own_code::in_the_way(deps, ctx, id, &version.package.blueprint.id).await?
+    {
+        return Err(showcase::taken_name(&name));
+    }
     let seller = deps
         .uow
         .platform()
@@ -597,8 +605,30 @@ async fn deliver_code(
     let key = &version.package.blueprint.id;
     let uses = version.package.code.as_ref().map(|c| c.uses.as_slice());
     let ctx = &own_code::agreed(deps, ctx, uses.unwrap_or_default());
-    // One that was tried runs on as it is.
-    if !own_code::runs(deps, ws, id, key).await? {
+    // A trial at its end is taken out first ([`tick`]); what is paid comes after that.
+    let mut repos = deps.uow.tenant(ws).await?;
+    let had = showcase::had(repos.as_mut(), ctx).await?;
+    let until = had.taking(id).filter(|t| !t.ended);
+    if until
+        .and_then(|t| t.trial_until)
+        .is_some_and(|until| until <= ctx.now + TRIAL_ENDS)
+    {
+        return Err(conflict(
+            "trial_ends",
+            "the trial of this module ends first",
+        ));
+    }
+    let registry = modules::load(repos.as_mut()).await?;
+    let mut listed = registry.modules.iter().filter(|m| m.installed);
+    let listed = listed.any(|m| m.blueprint.id == *key);
+    drop(repos);
+    let running = own_code::runs(deps, ws, id, key).await?;
+    if running && !listed {
+        // Taken off the list by hand: put there anew.
+        own_code::close(deps, ctx, id).await?;
+    }
+    // One that is being tried runs on as it is.
+    if !running || !listed {
         let last = own_code::brought(deps, ws, id, i64::from(version.version)).await?;
         let since = |p: &Proposal| {
             let at = OffsetDateTime::parse(&p.at, &Rfc3339).ok();
@@ -627,7 +657,7 @@ async fn deliver_code(
     if !had.paid(order.id) {
         // Given back meanwhile.
         drop(repos);
-        return own_code::close(deps, ctx, id, key).await;
+        return own_code::close(deps, ctx, id).await;
     }
     let taking = had.taking(id).cloned();
     let n = version.version;

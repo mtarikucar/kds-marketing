@@ -76,11 +76,23 @@ describe('ShowcasePage', () => {
     expect(sent(calls, '/api/showcase/offers/o1/take')).toBeTruthy();
   });
 
+  it('leads_to_the_owners_answer_while_the_code_waits_and_asks_again_after_a_no', async () => {
+    const taken = { version: 1, module_id: 'randevu', newer: false, runs: false, waits: 4, trial_until: null };
+    mockFetch(answers({}, { 'GET /api/showcase/offers/o1': detail({ runs_code: true, taken }) }));
+    const { unmount } = renderAt('/showcase?offer=o1');
+    expect(await screen.findByRole('button', { name: 'Sahibinin onayını bekliyor' }, LOADED)).toBeInTheDocument();
+    unmount();
+    mockFetch(answers({}, { 'GET /api/showcase/offers/o1': detail({ runs_code: true, taken: { ...taken, waits: null } }) }));
+    renderAt('/showcase?offer=o1');
+    expect(await screen.findByRole('button', { name: 'Ekle' }, LOADED)).toBeInTheDocument();
+  });
+
   it('says_that_the_code_of_an_own_module_goes_out', async () => {
     const calls = mockFetch(answers({ code_modules: ['stock-count'] }, { 'POST /api/showcase/offers': own() }));
     renderAt('/showcase?tab=own&module=stock-count');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    expect(within(sheet).getByText(/kodu okuyabilir/)).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Onaya gönder' })).toBeDisabled();
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: /kodu okuyabilir/ }));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Onaya gönder' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ code_is_read: true }));
   });
