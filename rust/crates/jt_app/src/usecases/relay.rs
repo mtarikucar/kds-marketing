@@ -10,7 +10,7 @@
 //! The person's context reaches no further than the connection does: its permissions are the
 //! connection's own. The one addition is the owner's side of the workspace (`team.manage`) and the
 //! keys, which the consent page never grants (`mcp_oauth::NOT_GRANTABLE`) and the person's words
-//! open for the one step: see [`opened`]. A key made this way never carries those two
+//! open for the one step: see `opened`. A key made this way never carries those two
 //! ([`check_key`]), so no answer given once turns into a standing right.
 
 use std::collections::BTreeSet;

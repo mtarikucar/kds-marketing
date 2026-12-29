@@ -485,7 +485,7 @@ async fn switch_workspace_moves_the_session_and_workspace_info_follows() {
     assert_eq!(info["my_role"], "rep");
     assert_eq!(
         info["my_permissions"],
-        json!(["workspace.read", "inbox.work", "calls.work"])
+        json!(["workspace.read", "inbox.work", "calls.work", "person.relay"])
     );
     let resp = p.call(get("/api/auth/me", Some(&cookie))).await;
     assert_eq!(body_json(resp).await["current_workspace"], json!(ws_b));

@@ -7008,10 +7008,10 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
     assert_eq!(rows().await, 0);
-    // 0069 runs again after it and gives `flow.work` too.
+    // 0069 and 0098 run again after it and give `flow.work` and `person.relay` too.
     assert_eq!(
         role_permissions(&db.pool, owner).await,
-        as_strings(&[&granted[..], &["flow.work"]].concat())
+        as_strings(&[&granted[..], &["flow.work", "person.relay"]].concat())
     );
 }
 

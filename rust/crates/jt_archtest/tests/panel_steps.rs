@@ -13,7 +13,7 @@ use jt_app::std_impls::{RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::Deps;
 use jt_app::usecases::api_keys::{self, CreateKey};
 use jt_app::usecases::capabilities::UowChannelCatalog;
-use jt_app::usecases::panel_steps::STEPS;
+use jt_app::usecases::panel_steps::{STEPS, sum_of};
 use jt_app::usecases::strategy::NoopArchivedHook;
 use jt_ledger::Actor;
 use jt_mcp::McpState;
@@ -179,7 +179,16 @@ impl Agent {
 
     /// `step` with `input` and the person's words.
     async fn on_their_word(&self, step: &str, input: Value) -> Result<Value, Value> {
-        let person = json!({ "said": "evet, yapabilirsin", "amount": "500 TL" });
+        self.on_their_word_for(step, input, "500 TL").await
+    }
+
+    async fn on_their_word_for(
+        &self,
+        step: &str,
+        input: Value,
+        amount: &str,
+    ) -> Result<Value, Value> {
+        let person = json!({ "said": "evet, yapabilirsin", "amount": amount });
         self.call(
             "jeeta_panel_do",
             json!({ "step": step, "input": input, "person": person }),
@@ -217,7 +226,11 @@ async fn every_step_takes_the_input_its_example_shows() {
         .unwrap();
     let mut wrong = Vec::new();
     for step in STEPS {
-        let Err(e) = agent.on_their_word(step.id, filled(step.input)).await else {
+        let input = filled(step.input);
+        let amount = sum_of(input.as_object().unwrap()).map_or(500, |minor| minor / 100);
+        let amount = format!("{amount} TL");
+        let answer = agent.on_their_word_for(step.id, input, &amount);
+        let Err(e) = answer.await else {
             continue;
         };
         let fits = match e["code"].as_str().unwrap_or_default() {
