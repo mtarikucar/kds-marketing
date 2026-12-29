@@ -129,9 +129,10 @@ describe('modular agent center', () => {
   it('does not offer mutation controls without capability management permission', async () => {
     mockFetch(answers({ 'GET /api/auth/me': { ...repMe, memberships: repMe.memberships.map(m => ({ ...m, workspace_status: 'active' })) } }));
     const { router } = renderAt('/modules');
-    // The catalog lives on the map now; without management it offers nothing to add.
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
-    expect(screen.queryByRole('button', { name: 'Modül ekle' })).not.toBeInTheDocument();
+    // The catalog lives in the showcase now; without management it offers nothing to add.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/showcase'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vitrin' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Ekle/ })).not.toBeInTheDocument();
   });
 });
 

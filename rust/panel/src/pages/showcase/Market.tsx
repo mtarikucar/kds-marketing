@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { forwardRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Layers, Plus, RefreshCw, Search, Sparkles, Store, type LucideIcon } from 'lucide-react';
 import { installModule, type ModulesOut } from '@/api/modules';
 import type { Pricing, Showcase, ShowcaseCard } from '@/api/showcase';
@@ -13,7 +13,7 @@ import { useKindWords } from '@/lib/flow';
 import { modulePath, moduleSettingsPath, moduleVisibleTo, useModules } from '@/lib/modules';
 import { useAddAgency } from '@/pages/guide/AgencySetup';
 import { useGuideWords } from '@/pages/guide/words';
-import { useCanDeal, useDeal, usePrice } from './shared';
+import { useCanDeal, useDeal, usePrice, useShowcase } from './shared';
 
 /** A module to add, whoever made it: Jeeta or another business. */
 interface Item {
@@ -43,7 +43,7 @@ export function flowing(modules: ModulesOut | undefined): Set<string> {
 /** Whether a module could go on from something this flow already makes. */
 const fits = (item: Item, flows: Set<string>) => !item.here && item.takes.some((k) => flows.has(k));
 
-function useItems(data: Showcase, registry: ModulesOut | undefined): Item[] {
+function useItems(cards: ShowcaseCard[], registry: ModulesOut | undefined): Item[] {
   const me = useSession().data;
   const jeeta = (registry?.modules ?? [])
     .filter((m) => m.blueprint.builtin && !m.required && moduleVisibleTo(m, me))
@@ -51,7 +51,7 @@ function useItems(data: Showcase, registry: ModulesOut | undefined): Item[] {
       id: m.blueprint.id, name: m.blueprint.name, seller: null, text: m.blueprint.description, takes: m.blueprint.consumes ?? [], gives: m.blueprint.produces ?? [],
       pricing: { kind: 'free' }, here: m.installed, Icon: MODULE_ICONS[m.blueprint.id] ?? Layers, to: m.installed ? modulePath(m) : moduleSettingsPath(m.blueprint.id),
     }));
-  const offers = data.offers.map((o): Item => ({
+  const offers = cards.map((o): Item => ({
     id: o.offer_id, name: o.title, seller: o.seller, text: o.summary, takes: o.consumes ?? [], gives: o.produces ?? [], pricing: o.pricing,
     // It may have been taken out of the flow since.
     here: !!o.taken?.runs && registry?.modules.find((m) => m.blueprint.id === o.taken?.module_id)?.installed !== false,
@@ -124,7 +124,7 @@ type Filter = (typeof FILTERS)[number];
 export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: string) => void }) {
   const { t, i18n } = useTranslation();
   const modules = useModules();
-  const items = useItems(data, modules.data);
+  const items = useItems(data.offers, modules.data);
   const flows = flowing(modules.data);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
@@ -163,3 +163,23 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
     </div>
   );
 }
+
+/** The modules that go on from what a young flow makes, on its map; nothing while none does. */
+export const Fitting = forwardRef<HTMLElement, { className?: string }>(function Fitting({ className }, ref) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const modules = useModules().data;
+  const flows = flowing(modules);
+  const share = (m: Item) => { const takes = m.takes.filter((k) => !everywhere(k)); return takes.filter((k) => flows.has(k)).length / takes.length; };
+  const list = useItems(useShowcase().data?.offers ?? [], modules).filter((m) => fits(m, flows)).sort((a, b) => share(b) - share(a)).slice(0, 3);
+  if (list.length === 0) return null;
+  return (
+    <section ref={ref} aria-label={t('showcase.fitting')} className={className}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium">{t('showcase.fitting')}</h2>
+        <Link to="/showcase" className="inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline"><Store className="h-3.5 w-3.5" aria-hidden="true" />{t('showcase.title')}</Link>
+      </div>
+      <ul className="flex gap-3 overflow-x-auto lg:grid lg:grid-cols-3 [&>li]:max-lg:w-72 [&>li]:max-lg:shrink-0">{list.map((m) => <MarketCard key={m.offer ? `offer:${m.id}` : m.id} item={m} flows={flows} onOpen={() => navigate(`/showcase?offer=${encodeURIComponent(m.id)}`)} />)}</ul>
+    </section>
+  );
+});

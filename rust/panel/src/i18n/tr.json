@@ -6419,8 +6419,8 @@
         "body": "Ne aldığını, ne ürettiğini ve neyin beklediğini görürsün."
       },
       "add": {
-        "title": "Kendi modülün",
-        "body": "Kendi modülünü ya da bağladığın aracı akışa eklersin."
+        "title": "Akışına ekle",
+        "body": "Vitrinden bir modülü, kendi modülünü ya da bir hesabını buradan eklersin."
       }
     },
     "inbox": {
@@ -6872,6 +6872,7 @@
     "back": "Başka hesapla gir"
   },
   "showcase": {
+    "fitting": "Akışına uyanlar",
     "title": "Vitrin",
     "tabs": "Vitrinin bölümleri",
     "market": "Keşfet",

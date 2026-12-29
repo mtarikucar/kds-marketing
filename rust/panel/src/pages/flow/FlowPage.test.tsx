@@ -170,8 +170,8 @@ describe('the flow screen', () => {
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     // Groups, bends and line styles belong to placing the boxes by hand.
     await userEvent.click(screen.getByRole('button', { name: 'Düzenli', pressed: true }));
-    await user.click(screen.getByRole('button', { name: 'Düz çizgiler' }));
-    expect(screen.getByRole('button', { name: 'Devre çizgileri' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Devre çizgileri', pressed: true }));
+    expect(screen.getByRole('button', { name: 'Devre çizgileri', pressed: false })).toBeInTheDocument();
     await user.pointer({ keys: '[MouseRight]', target: within(map).getByRole('button', { name: 'Trend radarı → İçerik' }) });
     const menu = screen.getByRole('menu', { name: 'Harita menüsü' });
     await user.click(within(menu).getByRole('menuitem', { name: 'Kırılmaları kaldır' }));
@@ -194,12 +194,61 @@ describe('the sources on the map', () => {
     ],
   };
 
-  it('makes an own module on the map that takes a kind Jeeta never named', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'PUT /api/workspace/modules/yorum-analizi-i': legacyModules });
+  it('adds from one button that leads three ways', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources });
     const user = userEvent.setup();
+    renderAt('/flow');
+    await user.click(await screen.findByRole('button', { name: 'Ekle' }));
+    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual([expect.stringMatching(/^Vitrinden modül/), expect.stringMatching(/^Kendi modülün/), expect.stringMatching(/^Hesap ya da ajan/)]);
+    await user.click(screen.getByRole('menuitem', { name: /^Hesap ya da ajan/ }));
+    expect(await screen.findByRole('heading', { name: 'Hesap ya da ajan' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ajan bağla' })).toHaveAttribute('href', '/agents?connect=1');
+    await user.click(screen.getByRole('button', { name: 'Ekle' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Kendi modülün/ }));
+    expect(await screen.findByRole('button', { name: 'Benim modüllerim', pressed: true })).toBeInTheDocument();
+  });
+
+  it('sends the old add-a-module links to the showcase', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources });
     renderAt('/?add=module');
-    await user.click(await screen.findByRole('button', { name: 'Yeni modül' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vitrin' })).toBeInTheDocument();
+  });
+
+  it('keeps every tool of the map in the one bar', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources });
+    renderAt('/flow');
+    const bar = await screen.findByRole('toolbar', { name: 'Harita araçları' });
+    for (const name of ['Bağla', 'Seçme (V)', 'Kaydırma (H)', 'Düzenli', 'Eklenebilecekleri de göster', 'Durum', 'İşler', 'Geri al', 'Yinele', 'Yakınlaştır', 'Uzaklaştır', 'Ekrana sığdır']) expect(within(bar).getByRole('button', { name })).toBeInTheDocument();
+    // Arranging by hand has two tools of its own.
+    await userEvent.click(within(bar).getByRole('button', { name: 'Düzenli' }));
+    expect(within(bar).getByRole('button', { name: 'Grupla' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Devre çizgileri' })).toBeInTheDocument();
+  });
+
+  it('offers a young flow what goes on from it, and a grown one nothing', async () => {
+    const [first, ...others] = legacyModules.modules;
+    const put = (m: typeof first, id: string, consumes: string[], produces: string[], installed: boolean) => ({ ...m, installed, required: false, blueprint: { ...m.blueprint, id, name: id, builtin: true, consumes, produces } });
+    const registry = { ...legacyModules, modules: [put(first, 'inbox', ['knowledge'], ['person'], true), put(others[0], 'calls', ['person'], ['engagement'], false), put(others[0], 'ads', ['knowledge'], ['lead'], false)] };
+    const young = { ...graph, nodes: graph.nodes.slice(0, 2), edges: graph.edges.slice(0, 1), loose: [] };
+    const base = { 'GET /api/auth/me': managing, 'GET /api/workspace/modules': registry };
+    mockFetch({ ...base, 'GET /api/flow': young });
+    const { unmount } = renderAt('/flow');
+    const strip = await screen.findByRole('region', { name: 'Akışına uyanlar' });
+    expect(within(strip).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(strip).getByRole('button', { name: 'Ekle: calls' })).toBeInTheDocument();
+    unmount();
+    mockFetch({ ...base, 'GET /api/flow': graph });
+    renderAt('/flow');
+    await screen.findByRole('group', { name: 'Modül haritası' });
+    expect(screen.queryByRole('region', { name: 'Akışına uyanlar' })).not.toBeInTheDocument();
+  });
+
+  it('makes an own module that takes a kind Jeeta never named', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false }, 'PUT /api/workspace/modules/yorum-analizi-i': legacyModules });
+    const user = userEvent.setup();
+    renderAt('/showcase?tab=own');
+    await user.click(await screen.findByRole('button', { name: /^Kendin tanımla/ }));
     const form = screen.getByRole('form', { name: 'Yeni modül' });
     await user.type(within(form).getByLabelText('Adı'), 'Yorum analizi');
     await user.type(within(form).getByLabelText('İşi'), 'Gönderileri oku{Enter}Duyguyu çıkar');
