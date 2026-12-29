@@ -35,7 +35,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "code.state",
-            description: "Read where the business's own modules stand: the version that runs, proposals waiting for the owner, those decided and why, earlier versions, and faults, what a module could not do lately and its error. [risk: READ]",
+            description: "Read where the business's own modules stand: the version that runs, its modules, removed (those of them that do not run because a person removed them or their place: jeeta_modules_install starts one again, jeeta_code_propose without code closes it), proposals waiting for the owner, those decided and why (status is the answer they got, live even when it was undone or closed later), earlier versions, and faults, what a module could not do lately and its error. [risk: READ]",
             permissions: MANAGE,
             schema: schema_for::<NoArgs>,
             run: state,

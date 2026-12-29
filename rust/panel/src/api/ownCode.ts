@@ -72,6 +72,8 @@ export interface OwnCodeState {
   /** The version that runs now; 0 before the first. */
   version: number;
   modules: RunningModule[];
+  /** The keys of those that do not run: removed from Jeeta's list, or their place was. */
+  removed: string[];
   waiting: OwnProposal[];
   decided: OwnProposal[];
   /** Newest first; only the first can be taken back. */

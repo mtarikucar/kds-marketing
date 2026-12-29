@@ -241,10 +241,14 @@ async fn an_agent_brings_a_module_and_only_the_owner_lets_it_in() {
     // Taken off Jeeta's list by a person, it runs no more.
     modules::remove(&w.deps, &w.owner, "takip").await.unwrap();
     assert!(run(&w, "liste", json!({})).await.is_err());
+    let removed = own_code::state(&w.deps, &w.owner).await.unwrap().removed;
+    assert_eq!(removed, ["takip"]);
     modules::install(&w.deps, &w.owner, "takip", InstallInput { blueprint: None })
         .await
         .unwrap();
     assert_eq!(jobs_of(&w).await.as_array().unwrap().len(), 2);
+    let removed = own_code::state(&w.deps, &w.owner).await.unwrap().removed;
+    assert!(removed.is_empty());
 
     // One step back: the module leaves the list, too.
     let e = own_code::undo(&w.deps, &w.agent, 1).await.unwrap_err();

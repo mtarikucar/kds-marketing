@@ -19,7 +19,7 @@ const proposal: OwnProposal = {
   touches: [{ tool: 'jeeta_calls_list', module: 'calls', reach: 'read' }, { tool: 'jeeta_calls_queue_add', module: 'calls', reach: 'write' }, { tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }],
 };
 const state: OwnCodeState = {
-  may_decide: true, version: 3, modules: [{ ...calendar, functions: [{ name: 'ekle', about: 'Teslim günü yazar' }], does: [] }], waiting: [proposal], decided: [],
+  may_decide: true, version: 3, modules: [{ ...calendar, functions: [{ name: 'ekle', about: 'Teslim günü yazar' }], does: [] }], removed: [], waiting: [proposal], decided: [],
   versions: [{ n: 3, at: AT, by: 'Sahip', title: 'Teslim takvimi', reason: '' }, { n: 2, at: AT, by: 'Sahip', title: 'İlk ekran', reason: '' }], faults: [],
 };
 const answers = { 'GET /api/auth/me': me, 'GET /api/code': own, 'GET /api/code/state': state };
@@ -112,6 +112,16 @@ describe('a proposal', () => {
     await act(async () => { window.dispatchEvent(new MessageEvent('message', { source: inside, data: { id: 1, fn: 'ekle', input: { ad: 'a' } } })); });
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ input: { ad: 'a' }, proposal: 7 }));
     expect(await screen.findByText('Denemede yapılmadı: Aramalar')).toBeInTheDocument();
+  });
+});
+
+describe('what runs', () => {
+  it('does not count one that was removed', async () => {
+    mockFetch({ ...answers, 'GET /api/code/state': { ...state, removed: ['teslim'] } });
+    renderAt('/own-modules');
+    const heading = await screen.findByRole('heading', { name: 'Kaldırılanlar' });
+    expect(within(heading.closest('section')!).getByText('Teslim takvimi')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Kullanımda' })).toBeNull();
   });
 });
 
