@@ -17,10 +17,8 @@ jt_files.workspace = true
 # The post renderer (`studio.post_render`).
 jt_render.workspace = true
 jt_documents.workspace = true
-# The operations director (`src/director.rs`), only with JEETA_DIRECTOR_DIR.
-jt_director.workspace = true
-serde.workspace = true
-schemars.workspace = true
+# Keeps and runs the businesses' own modules, and is the closed box they run in.
+jt_own_code.workspace = true
 jt_pg.workspace = true
 jt_panel_http.workspace = true
 jt_mcp.workspace = true
@@ -44,7 +42,6 @@ jt_wake.workspace = true
 # The inbox's automatic replies' model (the Claude API), only with JEETA_ANTHROPIC_API_KEY.
 jt_claude.workspace = true
 jt_mcp_client.workspace = true
-url.workspace = true
 sqlx.workspace = true
 tokio = { workspace = true, features = ["net", "time"] }
 axum.workspace = true
@@ -62,7 +59,7 @@ time.workspace = true
 futures-util.workspace = true
 jt_strategy.workspace = true
 jt_ledger.workspace = true
-tokio = { workspace = true, features = ["process", "io-util", "test-util"] }
+tokio = { workspace = true, features = ["process", "io-util"] }
 jt_tenancy.workspace = true
 jt_capability.workspace = true
 jt_testkit = { workspace = true, features = ["panel"] }

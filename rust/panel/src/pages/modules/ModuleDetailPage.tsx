@@ -13,8 +13,9 @@ import { Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, c
 import { moduleMissing, modulePath, modulesKey, portableBlueprint, useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { can, currentMembership } from '@/lib/roles';
-import { useOwnModules } from '@/lib/director';
-import { OwnScreen } from '@/pages/director/OwnScreen';
+import { useOwnAt } from '@/lib/ownCode';
+import { OwnAlerts } from '@/pages/own/OwnAlerts';
+import { OwnScreen } from '@/pages/own/OwnScreen';
 import { FormField } from './FormField';
 import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
@@ -153,11 +154,13 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   const flowCopy = useFlowCopy();
   // The chain's links whose work is their records open on them.
   const [chosen, setTab] = useState<string | null>(null);
-  // A module its operations director made has screens of its own, and opens on the first.
-  const own = useOwnModules().data?.modules.find((m) => m.key === module.blueprint.id && m.place === null);
-  const screens = own?.screens ?? [];
-  const tab = chosen ?? (screens[0] ? `own:${screens[0].name}` : ['ideas', 'results'].includes(module.blueprint.id) ? 'flow' : 'summary');
-  const shown = screens.find((s) => tab === `own:${s.name}`);
+  const nativePath = modulePath(module);
+  const native = !nativePath.startsWith('/modules/');
+  // A module written for this business has screens of its own, and opens on the first.
+  const own = useOwnAt(native ? '' : nativePath);
+  const viewOf = (s: { module: string; name: string }) => `own:${s.module}.${s.name}`;
+  const tab = chosen ?? (own.screens[0] ? viewOf(own.screens[0]) : ['ideas', 'results'].includes(module.blueprint.id) ? 'flow' : 'summary');
+  const shown = own.screens.find((s) => viewOf(s) === tab);
   const [removing, setRemoving] = useState(false);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -168,16 +171,15 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(portableBlueprint(module.blueprint), null, 2)], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = `${module.blueprint.id}.blueprint.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const nativePath = modulePath(module);
-  const native = !nativePath.startsWith('/modules/');
   return <>
     {/* A module the workspace added for itself: its page is its whole work area. */}
     {!module.blueprint.builtin && <TourHere module={module} />}
     <PageHeader tour="module-head" up={{ name: copy('map'), to: '/' }} title={module.blueprint.name} description={module.blueprint.description} actions={native && <Button asChild><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>} />
     {!workspaceActive && <ActivationNotice />}
+    <OwnAlerts alerts={own.alerts} />
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>
-    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{screens.map(s => <button type="button" key={s.name} aria-pressed={s === shown} onClick={() => setTab(`own:${s.name}`)} className={lineTab(s === shown)}>{s.title}</button>)}{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
-    {shown ? <OwnScreen key={shown.name} module={module.blueprint.id} name={shown.name} /> : tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 overflow-x-auto border-b border-border">{own.screens.map(s => <button type="button" key={viewOf(s)} aria-pressed={s === shown} onClick={() => setTab(viewOf(s))} className={lineTab(s === shown)}>{s.title}</button>)}{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
+    {shown ? <OwnScreen key={viewOf(shown)} module={shown.module} name={shown.name} /> : tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
         <ModuleIdentity config={module.config} />
         {module.config.brief && <section><h2 className="mb-3 text-base font-medium">{copy('storedInstructions')}</h2><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{module.config.brief}</p></section>}
@@ -193,8 +195,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
         </li>;
       })}</ul> : <p className="text-sm text-muted-foreground">{copy('requirementsEmpty')}</p>}</section></aside>
     </div> : tab === 'flow' ? <ModuleRecords key={module.blueprint.id} module={module} /> : <ModuleSettings key={module.blueprint.id} module={module} />}
-    {/* Its director's page takes such a module back, its code and records with it. */}
-    {!module.required && !own && canManage && <div className="mt-2 border-t border-border pt-4"><Button variant="ghost" size="sm" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" aria-hidden="true" />{copy('remove')}</Button><ErrorCallout error={remove.error} /></div>}
+    {!module.required && canManage && <div className="mt-2 border-t border-border pt-4"><Button variant="ghost" size="sm" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" aria-hidden="true" />{copy('remove')}</Button><ErrorCallout error={remove.error} /></div>}
     <ConfirmDialog open={removing && canManage} onOpenChange={setRemoving} title={copy('removeTitle')} description={copy('removeBody')} confirmLabel={copy('remove')} loading={remove.isPending} onConfirm={() => { if (canManage) remove.mutate({ id: module.blueprint.id, workspaceId }); }} />
   </>;
 }

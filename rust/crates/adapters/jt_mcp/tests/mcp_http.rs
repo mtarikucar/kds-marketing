@@ -129,6 +129,8 @@ impl World {
             job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
             compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
             documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+            own_code: Arc::new(jt_app::ports::own_code::NoOwnCode),
+            jeeta_tools: Arc::new(jt_app::ports::own_code::NoTools),
         };
         let (a, a_owner) = db.seed_workspace("alpha").await;
         let (b, b_owner) = db.seed_workspace("beta").await;

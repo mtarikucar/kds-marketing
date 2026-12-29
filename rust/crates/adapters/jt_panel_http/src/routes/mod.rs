@@ -33,6 +33,7 @@ pub mod oauth_callback;
 pub mod oauth_consent;
 pub mod ops;
 pub mod outreach;
+mod own_code;
 pub mod plan_page;
 pub mod platform;
 pub mod platform_payments;
@@ -316,6 +317,16 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/workspace/handover/{part}"),
     ("GET", "/api/intake/{token}"),
     ("POST", "/api/intake/{token}"),
+    ("GET", "/api/code"),
+    ("GET", "/api/code/state"),
+    ("GET", "/api/code/guide"),
+    ("GET", "/api/code/modules/{module}"),
+    ("POST", "/api/code/proposals"),
+    ("POST", "/api/code/proposals/{id}/take-back"),
+    ("POST", "/api/code/proposals/{id}/decision"),
+    ("POST", "/api/code/versions/{version}/undo"),
+    ("GET", "/api/code/modules/{module}/screens/{screen}"),
+    ("POST", "/api/code/modules/{module}/functions/{function}"),
     ("GET", "/api/workspace/modules"),
     ("PUT", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/workspace/guide"),
@@ -1860,6 +1871,41 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "workspace.intake_send",
             setup::intake_send,
         ),
+        api_route("GET", "/code", "code.list", own_code::list),
+        api_route("GET", "/code/state", "code.state", own_code::state),
+        api_route("GET", "/code/guide", "code.guide", own_code::guide),
+        api_route("GET", "/code/modules/{module}", "code.read", own_code::read),
+        api_route("POST", "/code/proposals", "code.propose", own_code::propose),
+        api_route(
+            "POST",
+            "/code/proposals/{id}/take-back",
+            "code.take_back",
+            own_code::take_back,
+        ),
+        api_route(
+            "POST",
+            "/code/proposals/{id}/decision",
+            "code.decide",
+            own_code::decide,
+        ),
+        api_route(
+            "POST",
+            "/code/versions/{version}/undo",
+            "code.undo",
+            own_code::undo,
+        ),
+        api_route(
+            "GET",
+            "/code/modules/{module}/screens/{screen}",
+            "code.screen",
+            own_code::screen,
+        ),
+        api_route(
+            "POST",
+            "/code/modules/{module}/functions/{function}",
+            "code.run",
+            own_code::run,
+        ),
         api_route("GET", "/workspace/modules", "modules.list", modules::list),
         api_route(
             "PUT",
@@ -3136,6 +3182,8 @@ mod tests {
                 job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
                 compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
                 documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+                own_code: Arc::new(jt_app::ports::own_code::NoOwnCode),
+                jeeta_tools: Arc::new(jt_app::ports::own_code::NoTools),
             },
             gate: Arc::new(NoStrategyYet),
             cookie_secure: false,

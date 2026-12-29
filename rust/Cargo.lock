@@ -1811,7 +1811,6 @@ dependencies = [
  "jt_capability",
  "jt_claude",
  "jt_connector",
- "jt_director",
  "jt_documents",
  "jt_files",
  "jt_google",
@@ -1823,6 +1822,7 @@ dependencies = [
  "jt_meta",
  "jt_netgsm",
  "jt_outbound",
+ "jt_own_code",
  "jt_panel_http",
  "jt_pg",
  "jt_render",
@@ -1837,9 +1837,7 @@ dependencies = [
  "jt_webhook",
  "jt_x",
  "libc",
- "schemars",
  "sentry",
- "serde",
  "serde_json",
  "sha2 0.11.1",
  "sqlx",
@@ -1849,7 +1847,6 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
- "url",
 ]
 
 [[package]]
@@ -2064,26 +2061,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "time",
- "uuid",
-]
-
-[[package]]
-name = "jt_director"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "jt_app",
- "jt_ledger",
- "jt_tenancy",
- "jt_testkit",
- "regex",
- "rquickjs",
- "rusqlite",
- "serde",
- "serde_json",
- "time",
- "tokio",
- "tracing",
  "uuid",
 ]
 
@@ -2358,6 +2335,26 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "jt_own_code"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "jt_app",
+ "jt_tenancy",
+ "regex",
+ "rquickjs",
+ "rusqlite",
+ "rustix",
+ "seccompiler",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -2719,9 +2716,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libm"
@@ -2758,6 +2755,12 @@ name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
+
+[[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "litemap"
@@ -3996,6 +3999,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustix"
+version = "1.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rustls"
 version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4075,6 +4091,15 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "self_cell"

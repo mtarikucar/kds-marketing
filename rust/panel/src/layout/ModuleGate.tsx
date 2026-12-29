@@ -10,9 +10,9 @@ import { moduleMissing, modulePath, useModules } from '@/lib/modules';
 import { requirementLabel } from '@/lib/requirements';
 import { can } from '@/lib/roles';
 import { ConnectStep } from '@/pages/guide/ConnectStep';
-import { OwnTabs } from '@/pages/director/OwnTabs';
 import { Guided } from '@/pages/guide/Guided';
 import { fill, useGuideWords } from '@/pages/guide/words';
+import { OwnTabs } from '@/pages/own/OwnTabs';
 
 /**
  * Navigation availability: the module must be installed and its capability requirements met

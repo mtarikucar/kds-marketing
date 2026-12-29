@@ -6,8 +6,10 @@ use jt_app::catalog::{self, UseCase};
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::gate::{StrategyGate, check_gate};
+use jt_app::ports::own_code::JeetaTools;
 use jt_app::usecases::Deps;
 use jt_app::usecases::mcp_oauth::OAuthServer;
+use jt_tenancy::Permission;
 use rmcp::model::Tool;
 use serde_json::Value;
 
@@ -124,35 +126,6 @@ impl McpState {
         self
     }
 
-    /// The same state with tools the binary brings of its own (the operations director's), each
-    /// backed by the use case beside it, which is not in the catalog.
-    ///
-    /// # Panics
-    ///
-    /// As [`McpState::with_test_tool`].
-    pub fn with_tools(
-        self,
-        tools: impl IntoIterator<Item = (ToolSpec, &'static UseCase)>,
-    ) -> McpState {
-        tools.into_iter().fold(self, |state, (spec, use_case)| {
-            state.with_test_tool(spec, use_case)
-        })
-    }
-
-    /// The risk of the tool called `name`, if there is one.
-    pub fn risk(&self, name: &str) -> Option<jt_app::catalog::Risk> {
-        self.tool(name).map(|t| t.spec.risk)
-    }
-
-    /// Runs the tool called `name` as `ctx`, through the gate and the permission an agent's call
-    /// goes through: for code inside the server that acts on a caller's behalf.
-    pub async fn run_as(&self, ctx: &Ctx, name: &str, arguments: Value) -> Result<Value, AppError> {
-        let tool = self
-            .tool(name)
-            .ok_or_else(|| AppError::not_found("no such tool"))?;
-        self.run(tool, ctx, arguments).await
-    }
-
     /// Gate and permission of `tool` for the caller of `ctx`.
     pub(crate) async fn admit(&self, tool: &Registered, ctx: &Ctx) -> Result<(), AppError> {
         let status = {
@@ -215,6 +188,21 @@ impl McpState {
     /// Every tool, in registration order.
     pub(crate) fn tools(&self) -> impl Iterator<Item = &Registered> {
         self.tools.iter()
+    }
+}
+
+/// The tools for a business's own code: as its caller, through the same gate and permission as any
+/// agent's call.
+#[async_trait::async_trait]
+impl JeetaTools for McpState {
+    fn permissions(&self, tool: &str) -> Option<&'static [Permission]> {
+        self.tool(tool).map(|t| t.spec.permissions)
+    }
+    async fn call(&self, ctx: &Ctx, tool: &str, args: Value) -> Result<Value, AppError> {
+        let tool = self
+            .tool(tool)
+            .ok_or_else(|| AppError::not_found("no such tool"))?;
+        self.run(tool, ctx, args).await
     }
 }
 

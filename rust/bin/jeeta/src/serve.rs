@@ -27,6 +27,7 @@ use axum::middleware;
 use jt_app::error::ErrorCode;
 use jt_app::gate::StrategyGate;
 use jt_app::ports::connectors::{PlatformAppConfig, Url};
+use jt_app::ports::own_code::{NoOwnCode, NoTools, OwnCode};
 use jt_app::std_impls::{Argon2Hasher, RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::capabilities::UowChannelCatalog;
 use jt_app::usecases::jobs::Job;
@@ -48,7 +49,6 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 use crate::config::{self, Bootstrap, Config};
-use crate::elsewhere::Elsewhere;
 use crate::{connectors, net, scheduler};
 
 /// How long open connections may take to finish after a shutdown signal.
@@ -230,6 +230,7 @@ pub(crate) async fn boot(
     config: &Config,
 ) -> Result<(Deps, Arc<Egress>, Arc<crate::ops::RuntimeOps>)> {
     let (mut deps, egress) = ports(pool.clone(), config);
+    let gate_pool = pool.clone();
     let dir = config
         .files_dir
         .as_deref()
@@ -238,12 +239,7 @@ pub(crate) async fn boot(
         .apps
         .public_base_url()
         .context("JEETA_PUBLIC_BASE_URL is required for file transport")?;
-    let open = if config.local_copy {
-        jt_files::DiskFiles::local
-    } else {
-        jt_files::DiskFiles::new
-    };
-    let files=Arc::new(open(dir,base,*config.secret_key.bytes(),deps.clock.clone()).map_err(|_|anyhow::anyhow!("JEETA_FILES_DIR must be an existing absolute private directory and JEETA_PUBLIC_BASE_URL a public HTTPS origin"))?);
+    let files=Arc::new(jt_files::DiskFiles::new(dir,base,*config.secret_key.bytes(),deps.clock.clone()).map_err(|_|anyhow::anyhow!("JEETA_FILES_DIR must be an existing absolute private directory and JEETA_PUBLIC_BASE_URL a public HTTPS origin"))?);
     deps.files = files.clone();
     deps.file_maintenance = files;
     deps.media_fetch = Arc::new(jt_files::CheckedMediaFetcher(egress.clone()));
@@ -262,8 +258,36 @@ pub(crate) async fn boot(
     rebuild_tenant_hosts(&egress, deps.uow.as_ref())
         .await
         .context("cannot rebuild the egress tenant tier from the capability records")?;
+    deps.own_code = own_code(dir.join("own-modules")).await;
+    // The tools as a business's own code asks for them; over ports without that code, which no
+    // module may ask for.
+    let tools = Deps {
+        own_code: Arc::new(NoOwnCode),
+        ..deps.clone()
+    };
+    deps.jeeta_tools = Arc::new(McpState::new(tools, strategy_gate(gate_pool)));
     ops.booted();
     Ok((deps, egress, ops))
+}
+
+/// The businesses' own modules in `dir`, beside the uploaded files and so in the same backup. When
+/// the box does not close on this machine, no business's code runs and everything else does.
+async fn own_code(dir: std::path::PathBuf) -> Arc<dyn OwnCode> {
+    let opened = tokio::task::spawn_blocking(move || {
+        let cage = jt_own_code::closed::Closed::this_program().map_err(|e| e.to_string())?;
+        jt_own_code::FileOwnCode::new(dir, cage)
+    });
+    match opened.await {
+        Ok(Ok(own)) => Arc::new(own),
+        failed => {
+            let why = match failed {
+                Ok(Err(why)) => why,
+                _ => "the check stopped".into(),
+            };
+            tracing::error!(why, "the businesses' own code does not run on this server");
+            Arc::new(NoOwnCode)
+        }
+    }
 }
 
 /// The production ports over `pool`, sealing secrets under the configured secret key. One
@@ -291,11 +315,7 @@ pub(crate) async fn boot(
 ///
 /// The tenant tier starts empty: [`boot`] refills it.
 pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
-    let egress = Arc::new(if config.local_copy {
-        Egress::closed()
-    } else {
-        Egress::new(FIXED_HOSTS)
-    });
+    let egress = Arc::new(Egress::new(FIXED_HOSTS));
     let apps: Arc<dyn PlatformAppConfig> = Arc::new(config.apps.clone());
     let job_lock = Arc::new(PgJobLock::with_own_pool(&pool, JOB_LOCK_CONNECTIONS));
     let uow = Arc::new(PgUnitOfWork::new(pool));
@@ -329,6 +349,8 @@ pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
         job_lock,
         compositor: Arc::new(jt_render::Renderer::new(jt_render::Limits::default())),
         documents: Arc::new(jt_documents::Documents::default()),
+        own_code: Arc::new(NoOwnCode),
+        jeeta_tools: Arc::new(NoTools),
         apps,
     };
     (deps, egress)
@@ -427,25 +449,7 @@ fn app_with_probes(
     );
     let signals = deps.ops_signals.clone();
     let mut mcp = McpState::new(deps, gate).with_allowed_hosts(mcp_hosts(&config.allowed_hosts));
-    let director = match &config.director_dir {
-        Some(dir) => {
-            let (state, routes) = crate::director::add(
-                dir,
-                mcp,
-                panel.clone(),
-                config.local_copy,
-                Elsewhere::new(
-                    config.director_reads.clone(),
-                    config.director_reads_not.clone(),
-                ),
-            );
-            mcp = state;
-            routes
-        }
-        None => Router::new(),
-    };
-    // An agent of a local copy signs in with a key: OAuth would fetch its client's document.
-    if let Some(base) = config.apps.public_base_url().filter(|_| !config.local_copy) {
+    if let Some(base) = config.apps.public_base_url() {
         mcp = mcp.with_oauth(oauth_server(
             &base,
             config.oauth_client_hosts.as_deref(),
@@ -453,7 +457,6 @@ fn app_with_probes(
         ));
     }
     jt_panel_http::router(panel)
-        .merge(director)
         .merge(jt_mcp::http_service(mcp))
         .merge(jt_webhook::router(hooks))
         .merge(files)
@@ -660,6 +663,8 @@ mod tests {
             job_lock: Arc::new(FakeJobLock::new()),
             compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
             documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+            own_code: Arc::new(NoOwnCode),
+            jeeta_tools: Arc::new(NoTools),
         }
     }
 

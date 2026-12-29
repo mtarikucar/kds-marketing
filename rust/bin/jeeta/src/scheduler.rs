@@ -94,6 +94,7 @@ pub struct Intervals {
     /// Calls the module graph's runners: a connected MCP tool with the records waiting for its
     /// module.
     pub flow_run: Duration,
+    pub own_code: Duration,
     /// Reports won sales whose customer came from an ad back to the ad platform.
     pub sale_report: Duration,
     /// Follows the workspaces' rules for comments, complaints and crises.
@@ -162,6 +163,7 @@ impl Default for Intervals {
             inbox_media: Duration::from_secs(15),
             tiktok_dm_poll: 10 * MINUTE,
             flow_run: 5 * MINUTE,
+            own_code: MINUTE,
             sale_report: 30 * MINUTE,
             community: MINUTE,
             results_watch: 30 * MINUTE,
@@ -217,6 +219,7 @@ impl Intervals {
             Job::InboxMedia => self.inbox_media,
             Job::TiktokDmPoll => self.tiktok_dm_poll,
             Job::FlowRun => self.flow_run,
+            Job::OwnCode => self.own_code,
             Job::SaleReport => self.sale_report,
             Job::Community => self.community,
             Job::ResultsWatch => self.results_watch,
@@ -563,6 +566,7 @@ mod tests {
             inbox_media: every,
             tiktok_dm_poll: every,
             flow_run: every,
+            own_code: every,
             sale_report: every,
             community: every,
             results_watch: every,

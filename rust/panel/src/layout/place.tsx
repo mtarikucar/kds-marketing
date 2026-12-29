@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { ArrowLeft, BarChart3, BookOpen, Bot, Building2, CalendarDays, Clapperboard, ClipboardCheck, Compass, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, MessagesSquare, Phone, Plug, Send, ShoppingBag, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, Building2, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, MessagesSquare, Phone, Plug, Send, ShoppingBag, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -10,7 +10,7 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   strategy: BookOpen, results: BarChart3, ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays, replies: MessagesSquare,
   inbox: Inbox, ads: Megaphone, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag,
 };
-const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/customers': Building2, '/budget': Wallet, '/users': Users, '/setup': ClipboardCheck, '/capabilities': Plug, '/agents': Bot, '/director': Compass };
+const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/customers': Building2, '/budget': Wallet, '/users': Users, '/setup': ClipboardCheck, '/capabilities': Plug, '/agents': Bot, '/own-modules': Blocks };
 export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathname] ?? Layers; }
 
 /** The things a count can be said with; anything else is "jobs". */

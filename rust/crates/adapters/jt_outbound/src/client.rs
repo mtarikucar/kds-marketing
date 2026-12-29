@@ -133,15 +133,6 @@ impl Egress {
         Egress::build(fixed, PublicResolver::system())
     }
 
-    /// A client that reaches nothing: every request and socket is refused before any lookup, as
-    /// one to a host that is not allowed. For a copy of a workspace that must not speak to the
-    /// world its original speaks to.
-    pub fn closed() -> Egress {
-        let mut egress = Egress::new(&[]);
-        egress.allowlist.close();
-        egress
-    }
-
     /// [`Egress::new`] with a scripted DNS guard lookup.
     #[cfg(test)]
     pub(crate) fn with_lookup(
@@ -397,30 +388,6 @@ mod tests {
 
     fn reaches(egress: &Egress, ws: WorkspaceId, url: &str) -> bool {
         egress.permits(EgressScope::Tenant(ws), &Url::parse(url).unwrap())
-    }
-
-    #[tokio::test]
-    async fn a_closed_client_reaches_nothing_by_any_scope() {
-        let egress = Egress::closed();
-        let ws = WorkspaceId::new_v7();
-        egress.allow_tenant_host(ws, "mail.example.com");
-        let url = Url::parse("https://mail.example.com/x").unwrap();
-        for scope in [
-            EgressScope::Tenant(ws),
-            EgressScope::PublicWebhook,
-            EgressScope::PublicDocument,
-        ] {
-            assert!(!egress.permits(scope, &url));
-            let refused = egress
-                .connect_public(
-                    scope,
-                    "mail.example.com",
-                    443,
-                    std::time::Duration::from_secs(1),
-                )
-                .await;
-            assert!(matches!(refused, Err(EgressError::HostNotAllowed { .. })));
-        }
     }
 
     #[test]

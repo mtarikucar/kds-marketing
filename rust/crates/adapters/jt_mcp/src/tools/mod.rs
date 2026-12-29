@@ -24,6 +24,7 @@ mod inbox;
 mod ledger;
 mod modules;
 mod outreach;
+mod own_code;
 mod projects;
 mod prospects;
 mod research;
@@ -66,6 +67,7 @@ pub(crate) fn definitions() -> Vec<ToolDef> {
         agents::definitions(),
         workspace::definitions(),
         modules::definitions(),
+        own_code::definitions(),
         team::definitions(),
         roles::definitions(),
         api_keys::definitions(),

@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { getOwnScreen, runOwn } from '@/api/director';
+import { getOwnScreen, runOwn } from '@/api/ownCode';
 import { useSession } from '@/auth/useSession';
 import { Callout, Skeleton, toast } from '@/components/ui';
-import { directorError } from '@/lib/director';
+import { OWN_CODE, isPanelPath, ownCodeError } from '@/lib/ownCode';
 import { fill } from '@/pages/guide/words';
 import { frameDocument } from './frame';
-import { useDirectorWords } from './words';
+import { useOwnWords } from './words';
 
 /** Whether the panel is dark, followed as it changes: the frame has its own document. */
 function useDark(): boolean {
@@ -28,14 +28,14 @@ export function OwnScreen({ module, name, preview, toolModule }: {
   toolModule?: (tool: string) => string;
 }) {
   const { t, i18n } = useTranslation();
-  const copy = useDirectorWords();
+  const copy = useOwnWords();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const navigate = useNavigate();
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(320);
   const dark = useDark();
-  const query = useQuery({ queryKey: ['director', workspaceId, 'screen', module, name, preview ?? 0], queryFn: () => getOwnScreen(module, name, preview), retry: false });
+  const query = useQuery({ queryKey: [OWN_CODE, workspaceId, 'screen', module, name, preview ?? 0], queryFn: () => getOwnScreen(module, name, preview), retry: false });
   const html = query.data?.html;
   // `dark` is read by frameDocument from the page itself.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -51,28 +51,26 @@ export function OwnScreen({ module, name, preview, toolModule }: {
       // A key pressed inside the frame never reaches the panel, and Escape closes what holds it.
       if (escape === true) return void frame.current?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       if (typeof open === 'string') {
-        if (/^\/(?![/\\])/.test(open)) navigate(open);
+        if (isPanelPath(open)) navigate(open);
         return;
       }
       if (typeof id !== 'number' || typeof fn !== 'string') return;
       try {
         const out = await runOwn(module, fn, input ?? {}, preview);
-        for (const d of out.done) {
-          if (d.preview) toast.info(fill(copy.would, { module: (d.tool && toolModule?.(d.tool)) ?? '' }));
-          else if (!d.ok) toast.error(fill(copy.notDone, { why: d.error ?? '' }));
-        }
+        for (const at of new Set((out.would ?? []).map((w) => toolModule?.(w.tool) || w.tool))) toast.info(fill(copy.would, { module: at }));
+        for (const d of out.done) if (!d.ok) toast.error(fill(copy.notDone, { why: d.error ?? '' }));
         // What it did in Jeeta shows on the pages behind it.
-        if (!preview && out.done.length) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'director' });
+        if (out.done.length) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OWN_CODE });
         window.postMessage({ id, result: out.result }, '*');
       } catch (error) {
-        window.postMessage({ id, error: directorError(t, error) }, '*');
+        window.postMessage({ id, error: ownCodeError(t, error) }, '*');
       }
     };
     globalThis.addEventListener('message', heard);
     return () => globalThis.removeEventListener('message', heard);
   }, [module, preview, client, navigate, t, copy, toolModule]);
 
-  if (query.isError) return <Callout tone="danger">{copy.screenError}: {directorError(t, query.error)}</Callout>;
+  if (query.isError) return <Callout tone="danger">{copy.screenError}: {ownCodeError(t, query.error)}</Callout>;
   if (!query.data) return <Skeleton className="h-64 w-full" />;
   return <iframe ref={frame} title={query.data.title} sandbox="allow-scripts" srcDoc={source} style={{ height }} className="block w-full border-0" />;
 }

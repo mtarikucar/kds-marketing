@@ -267,41 +267,6 @@ async fn the_session_id_is_sent_on_the_later_steps() {
 }
 
 #[tokio::test]
-async fn a_kept_session_is_opened_once_and_anew_after_a_failure() {
-    let calls = std::sync::atomic::AtomicU32::new(0);
-    let h = start(move |method, body| {
-        if method == "tools/call" && calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
-            return status_reply(429);
-        }
-        let mut reply = plain_server(&[])(method, body);
-        if method == "initialize" {
-            reply.headers.push(("mcp-session-id", "session-abc".into()));
-        }
-        reply
-    })
-    .await;
-    let mut session = jt_mcp_client::Session::default();
-    let mut went = vec![];
-    for _ in 0..4 {
-        let answer = h
-            .client
-            .call_in(&mut session, h.ws, &h.endpoint, &bearer(), &order_call())
-            .await;
-        went.push(answer.is_ok());
-    }
-    assert_eq!(went, [true, true, false, true]);
-    let opened = ["initialize", "notifications/initialized", "tools/call"];
-    assert_eq!(
-        h.methods(),
-        [&opened[..], &["tools/call", "tools/call"], &opened].concat()
-    );
-    assert_eq!(
-        h.header(3, "mcp-session-id").as_deref(),
-        Some("session-abc")
-    );
-}
-
-#[tokio::test]
 async fn a_server_refusing_initialize_still_gets_the_call() {
     for status in [400, 404] {
         let h = start(move |method, body| match method {

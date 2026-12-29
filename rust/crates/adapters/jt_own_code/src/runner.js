@@ -1,5 +1,5 @@
 // Runs inside the closed box, beside code an agent wrote. It is glue, not a border: what a call may
-// read or write, who may call it and what is kept is decided outside (engine.rs, director.rs).
+// read or write, who may call it and what is kept is decided outside (engine.rs, room.rs).
 import { list, tests } from "box:code";
 
 const modules = new Map(list);
@@ -17,21 +17,21 @@ const sql = (mode, text, args) => JSON.parse(__sql(mode, String(text), JSON.stri
 const moduleOf = (key) => { const m = modules.get(key); if (!m) throw new Error(`Modül yok: ${key}`); return m; };
 const sync = (out) => { if (out && typeof out.then === "function") throw new Error("Kod eşzamanlı olmalı, async olamaz"); return out; };
 
-function context(at, depth) {
+function context(at, module, depth) {
   return {
     now: at.now, person: at.person,
     all: (text, ...a) => sql("all", text, a),
     one: (text, ...a) => sql("all", text, a)[0] ?? null,
     run: (text, ...a) => sql("run", text, a),
     insert: (text, ...a) => sql("insert", text, a),
-    call: (module, fn, input = {}) => run(at, module, fn, input, depth + 1),
+    call: (other, fn, input = {}) => run(at, other, fn, input, depth + 1),
     emit: (event, data) => {
-      at.effects.events.push(String(event));
-      for (const m of modules.values()) if (m.on?.[event]) sync(m.on[event](context(at, depth + 1), plain(data)));
+      if (depth > 8) throw new Error("Olaylar birbirini sonsuza kadar doğuruyor");
+      for (const [key, m] of modules) if (m.on?.[event]) sync(m.on[event](context(at, key, depth + 1), plain(data)));
     },
     jeeta: {
-      read: (tool, args = {}) => (at.fakes && tool in at.fakes ? plain(typeof at.fakes[tool] === "function" ? at.fakes[tool](args) : at.fakes[tool]) : JSON.parse(__jeeta(String(tool), JSON.stringify(plain(args))))),
-      write: (tool, args = {}, then = null) => { at.effects.writes.push({ tool: String(tool), args: plain(args), then: plain(then) }); },
+      read: (tool, args = {}) => (at.fakes && tool in at.fakes ? plain(typeof at.fakes[tool] === "function" ? at.fakes[tool](args) : at.fakes[tool]) : JSON.parse(__jeeta(module, String(tool), JSON.stringify(plain(args))))),
+      write: (tool, args = {}, then = null) => { at.effects.writes.push({ module, tool: String(tool), args: plain(args), then: plain(then) }); },
     },
   };
 }
@@ -40,9 +40,9 @@ function run(at, module, fn, input, depth) {
   if (depth > 8) throw new Error("İşlevler birbirini sonsuza kadar çağırıyor");
   const def = moduleOf(module).functions?.[fn];
   if (!def) throw new Error(`İşlev yok: ${module}.${fn}`);
-  return sync(def.run(context(at, depth), input));
+  return sync(def.run(context(at, module, depth), input));
 }
-const fresh = () => ({ writes: [], events: [] });
+const fresh = () => ({ writes: [] });
 
 const ops = {
   describe: () => [...modules].map(([key, m]) => ({
@@ -54,14 +54,14 @@ const ops = {
     })),
     screens: Object.entries(m.screens ?? {}).map(([name, s]) => ({ name, title: String(s.title ?? name), needs: strings(s.needs), mark: mark(s.html) })),
     on: Object.keys(m.on ?? {}), watch: Object.keys(m.watch ?? {}),
-    does: Object.entries(m.does ?? {}).map(([name, d]) => ({ name, about: String(d.about ?? "") })),
+    does: Object.entries(m.does ?? {}).map(([name, d]) => ({ name, about: String(d.about ?? ""), mark: mark(d.run) })),
   })),
   screen: ({ module, name }) => { const s = moduleOf(module).screens?.[name]; if (!s) throw new Error(`Ekran yok: ${module}.${name}`); return String(s.html); },
   call: ({ module, fn, input, person, now }) => { const effects = fresh(); return { result: plain(run({ person, now, effects }, module, fn, input, 0)), ...effects }; },
-  event: ({ module, event, data, person, now }) => { const effects = fresh(); sync(moduleOf(module).on[event](context({ person, now, effects }, 0), data)); return { result: null, ...effects }; },
-  does: ({ module, name, person, now }) => { const effects = fresh(); sync(moduleOf(module).does[name].run(context({ person, now, effects }, 0))); return { result: null, ...effects }; },
-  watch: ({ module, name, person, now }) => (sync(moduleOf(module).watch[name].run(context({ person, now, effects: fresh() }, 0))) ?? [])
-    .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? "") })),
+  event: ({ module, event, data, person, now }) => { const effects = fresh(); sync(moduleOf(module).on[event](context({ person, now, effects }, module, 0), data)); return { result: null, ...effects }; },
+  does: ({ module, name, person, now }) => { const effects = fresh(); sync(moduleOf(module).does[name].run(context({ person, now, effects }, module, 0))); return { result: null, ...effects }; },
+  watch: ({ module, name, person, now }) => (sync(moduleOf(module).watch[name].run(context({ person, now, effects: fresh() }, module, 0))) ?? [])
+    .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? ""), open: f.open == null ? null : String(f.open) })),
   tests: () => tests.map(([module, name]) => ({ module, name })),
   test: ({ index, now }) => {
     const effects = fresh(), fakes = {}, [, , body] = tests[index];
@@ -72,10 +72,10 @@ const ops = {
       effects,
       fake: (tool, answer) => { fakes[tool] = answer; },
       call: (module, fn, input = {}) => plain(run(at("owner"), module, fn, input, 0)),
-      does: (module, name) => { sync(moduleOf(module).does[name].run(context(at("system"), 0))); },
+      does: (module, name) => { sync(moduleOf(module).does[name].run(context(at("system"), module, 0))); },
       /** From here on it is this moment. */
       time: (iso) => { now = new Date(iso).toISOString(); },
-      event: (module, event, data) => sync(moduleOf(module).on[event](context(at("system"), 0), plain(data))),
+      event: (module, event, data) => sync(moduleOf(module).on[event](context(at("system"), module, 0), plain(data))),
       equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} beklenen ${text(b)}, gelen ${text(a)}`.trim()); },
       ok: (v, note = "koşul tutmadı") => { if (!v) throw new Error(note); },
       throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`hata bekleniyordu (${part}), gelen: ${m ?? "hata yok"}`); },

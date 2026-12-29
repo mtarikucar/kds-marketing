@@ -141,19 +141,6 @@ impl DiskFiles {
         }
         jt_outbound::validate_public_host(base.host_str().unwrap_or_default())
             .map_err(|_| storage())?;
-        Self::at(path, base, key, clock)
-    }
-    /// The store of a copy that serves this machine only: its files' addresses are on `base`
-    /// whatever it is, and nothing outside is ever handed one.
-    pub fn local(
-        path: &Path,
-        base: Url,
-        key: [u8; 32],
-        clock: Arc<dyn Clock>,
-    ) -> Result<Self, AppError> {
-        Self::at(path, base, key, clock)
-    }
-    fn at(path: &Path, base: Url, key: [u8; 32], clock: Arc<dyn Clock>) -> Result<Self, AppError> {
         Ok(Self {
             root: Arc::new(root(path)?),
             root_path: path.to_owned(),

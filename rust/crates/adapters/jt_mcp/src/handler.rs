@@ -235,10 +235,7 @@ impl McpHandler {
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             error_code: outcome.as_ref().err().map(|e| e.code),
         };
-        // An agent that stays at its post asks again and again; a wait in which nothing came is
-        // no news for the ledger.
-        let idle = name == "jeeta_director_wait" && outcome.as_ref().is_ok_and(|v| *v == json!({}));
-        if !idle && let Err(err) = agents::record_tool_call(&self.state.deps, &ctx, call).await {
+        if let Err(err) = agents::record_tool_call(&self.state.deps, &ctx, call).await {
             // The call itself has happened; its answer stands.
             tracing::error!(code = err.code.as_str(), "could not ledger a tool call");
         }

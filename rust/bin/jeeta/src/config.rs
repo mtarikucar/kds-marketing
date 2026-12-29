@@ -37,20 +37,6 @@ pub const DATABASE_URL: &str = "JEETA_DATABASE_URL";
 pub const BIND: &str = "JEETA_BIND";
 /// The built panel's directory (optional).
 pub const FILES_DIR: &str = "JEETA_FILES_DIR";
-/// `true` makes this instance a copy for its own machine: it listens on loopback only, every
-/// request to the outside is refused before it is made, and no scheduled job runs. For trying
-/// something on a workspace's records without its customers or providers hearing of it.
-pub const LOCAL_COPY: &str = "JEETA_LOCAL_COPY";
-/// The directory of the operations director (`jt_director`), one directory per workspace in it.
-/// Unset, the feature does not exist: no tool, no route, no page.
-pub const DIRECTOR_DIR: &str = "JEETA_DIRECTOR_DIR";
-/// Other systems of the business that a local copy's director and its modules may read over MCP:
-/// `name=url=<file with the key>`, separated by spaces. The key must be one the other system
-/// itself keeps to reading. Only with [`LOCAL_COPY`], whose records are one workspace's.
-pub const DIRECTOR_READS: &str = "JEETA_DIRECTOR_READS";
-/// Tools and operations of those systems that are never called, separated by spaces: a list that
-/// marks what it shows as read, or one that holds codes worth money.
-pub const DIRECTOR_READS_NOT: &str = "JEETA_DIRECTOR_READS_NOT";
 pub const PANEL_DIR: &str = "JEETA_PANEL_DIR";
 /// Whether the session cookies carry `Secure` (default `true`).
 pub const COOKIE_SECURE: &str = "JEETA_COOKIE_SECURE";
@@ -224,10 +210,6 @@ const VARS: &[&str] = &[
     BIND,
     PANEL_DIR,
     FILES_DIR,
-    LOCAL_COPY,
-    DIRECTOR_DIR,
-    DIRECTOR_READS,
-    DIRECTOR_READS_NOT,
     COOKIE_SECURE,
     SECRET_KEY,
     ALLOWED_HOSTS,
@@ -525,14 +507,6 @@ pub struct Config {
     pub allow_test_loopback: bool,
     /// Run the scheduled jobs (token renewal, probes, NetGSM polls, purges) in `jeeta serve`.
     pub jobs_enabled: bool,
-    /// This is a copy for its own machine ([`LOCAL_COPY`]): nothing it does leaves the machine.
-    pub local_copy: bool,
-    /// Where the operations director keeps its workspaces ([`DIRECTOR_DIR`]); off when unset.
-    pub director_dir: Option<PathBuf>,
-    /// What else it may read ([`DIRECTOR_READS`]).
-    pub director_reads: Vec<System>,
-    /// What it never calls there ([`DIRECTOR_READS_NOT`]).
-    pub director_reads_not: Vec<String>,
     /// The platform's provider apps and public address.
     pub apps: EnvPlatformApps,
     /// The inbox's automatic replies' model; none without [`ANTHROPIC_API_KEY`].
@@ -545,39 +519,6 @@ pub struct Config {
 pub struct AutoReplyModel {
     pub key: jt_claude::ApiKey,
     pub model: String,
-}
-
-/// Another system of the business, read over MCP with the key in `key_file`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct System {
-    pub name: String,
-    pub url: url::Url,
-    pub key_file: PathBuf,
-}
-
-impl System {
-    fn parse(given: &str) -> Result<System, &'static str> {
-        let mut parts = given.splitn(3, '=');
-        let (Some(name), Some(url), Some(key)) = (parts.next(), parts.next(), parts.next()) else {
-            return Err("takes name=url=<file with the key>");
-        };
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        {
-            return Err("needs a name of lower case letters and digits");
-        }
-        let url = url::Url::parse(url).map_err(|_| "needs a whole address")?;
-        if url.scheme() != "https" || url.host_str().is_none() {
-            return Err("needs an https address");
-        }
-        Ok(System {
-            name: name.into(),
-            url,
-            key_file: key.into(),
-        })
-    }
 }
 
 impl fmt::Debug for Config {
@@ -598,10 +539,6 @@ impl fmt::Debug for Config {
             .field("allow_superuser", &self.allow_superuser)
             .field("allow_test_loopback", &self.allow_test_loopback)
             .field("jobs_enabled", &self.jobs_enabled)
-            .field("local_copy", &self.local_copy)
-            .field("director_dir", &self.director_dir)
-            .field("director_reads", &self.director_reads)
-            .field("director_reads_not", &self.director_reads_not)
             .field("apps", &self.apps)
             .field(
                 "auto_reply",
@@ -686,28 +623,6 @@ impl Config {
         let allow_superuser = parse_bool(ALLOW_SUPERUSER, get(ALLOW_SUPERUSER), false)?;
         let allow_test_loopback = parse_flag(ALLOW_TEST_LOOPBACK, get(ALLOW_TEST_LOOPBACK))?;
         let jobs_enabled = parse_bool(JOBS_ENABLED, get(JOBS_ENABLED), true)?;
-        let local_copy = parse_bool(LOCAL_COPY, get(LOCAL_COPY), false)?;
-        if local_copy && !bind.ip().is_loopback() {
-            return Err(ConfigError::new(
-                LOCAL_COPY,
-                "needs a loopback address to listen on",
-            ));
-        }
-        let director_dir = get(DIRECTOR_DIR).map(PathBuf::from);
-        let director_reads = get(DIRECTOR_READS)
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(System::parse)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|why| ConfigError::new(DIRECTOR_READS, why))?;
-        let director_reads_not = get(DIRECTOR_READS_NOT)
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
-        if !local_copy && !director_reads.is_empty() {
-            return Err(ConfigError::new(DIRECTOR_READS, "is for a local copy only"));
-        }
         let model = get(AUTOREPLY_MODEL).map_or(jt_claude::DEFAULT_MODEL, str::trim);
         if jt_claude::Prices::of(model).is_none() {
             return Err(ConfigError::new(
@@ -857,12 +772,7 @@ impl Config {
             log_format,
             allow_superuser,
             allow_test_loopback,
-            // A copy works nothing by itself: its original does.
-            jobs_enabled: jobs_enabled && !local_copy,
-            local_copy,
-            director_dir,
-            director_reads,
-            director_reads_not,
+            jobs_enabled,
             apps,
             auto_reply,
         })
@@ -1393,35 +1303,6 @@ mod tests {
 
     fn error(vars: &HashMap<String, String>) -> ConfigError {
         Config::from_map(vars).expect_err("the configuration must be refused")
-    }
-
-    #[test]
-    fn a_local_copy_listens_on_its_own_machine_and_runs_no_jobs() {
-        let copy = Config::from_map(&with(&[
-            (LOCAL_COPY, "true"),
-            (BIND, "127.0.0.1:8788"),
-            (JOBS_ENABLED, "true"),
-        ]))
-        .unwrap();
-        assert!(copy.local_copy && !copy.jobs_enabled);
-        let e = error(&with(&[(LOCAL_COPY, "true"), (BIND, "0.0.0.0:8788")]));
-        assert!(e.to_string().contains(LOCAL_COPY));
-        let live = Config::from_map(&with(&[])).unwrap();
-        assert!(!live.local_copy && live.director_dir.is_none());
-        let reads = (
-            DIRECTOR_READS,
-            "dukkan=https://dukkan.example/mcp=/yok/anahtar",
-        );
-        assert!(error(&with(&[reads])).to_string().contains("local copy"));
-        let copy = Config::from_map(&with(&[(LOCAL_COPY, "true"), reads])).unwrap();
-        assert_eq!(copy.director_reads[0].name, "dukkan");
-        for bad in [
-            "dukkan=http://dukkan.example/mcp=/a",
-            "dukkan",
-            "A:b=https://x.example=/a",
-        ] {
-            error(&with(&[(LOCAL_COPY, "true"), (DIRECTOR_READS, bad)]));
-        }
     }
 
     #[test]

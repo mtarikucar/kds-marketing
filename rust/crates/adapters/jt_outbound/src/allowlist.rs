@@ -125,15 +125,9 @@ pub(crate) struct Allowlist {
     /// The fixed tier's wildcard entries, per connector: each a name's suffix with its dot.
     fixed_suffixes: Arc<HashMap<&'static str, Vec<String>>>,
     tenant: Arc<RwLock<HashMap<WorkspaceId, HashSet<String>>>>,
-    /// Nothing passes, whatever the tiers hold ([`crate::Egress::closed`]).
-    closed: bool,
 }
 
 impl Allowlist {
-    pub(crate) fn close(&mut self) {
-        self.closed = true;
-    }
-
     /// Builds the fixed tier from `fixed`.
     ///
     /// # Panics
@@ -168,7 +162,6 @@ impl Allowlist {
             fixed: Arc::new(by_connector),
             fixed_suffixes: Arc::new(suffixes),
             tenant: Arc::default(),
-            closed: false,
         }
     }
 
@@ -247,9 +240,6 @@ impl Allowlist {
     /// and, in a test build, to this machine.
     pub(crate) fn check(&self, scope: EgressScope, url: &Url) -> Result<(), String> {
         let refused = || url.host_str().unwrap_or_default().to_owned();
-        if self.closed {
-            return Err(refused());
-        }
         let Some(parsed) = url.host() else {
             return Err(refused());
         };

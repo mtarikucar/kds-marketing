@@ -1,4 +1,5 @@
-//! The closed box: agent-written JavaScript in QuickJS over one SQLite file.
+//! Agent-written JavaScript in QuickJS over one workspace's records in SQLite, inside the closed
+//! process ([`crate::cage`]).
 //!
 //! The code has no clock of its own to wait on, no network, no files and no other workspace: only
 //! the two functions given to it here, `__sql` (its own records) and `__jeeta` (a Jeeta tool its
@@ -9,105 +10,75 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use jt_app::ports::own_code::{Code, Step};
 use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx as Js, Function, Module, Runtime};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, params_from_iter};
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::job::{ASKS, MAX_DATA, TIME, Table};
+
 const RUNNER: &str = include_str!("runner.js");
-/// How long one run may take; what it spends waiting for Jeeta's own answers is not counted.
-const TIME: Duration = Duration::from_secs(5);
-const MEMORY: usize = 96 << 20;
+const MEMORY: usize = 64 << 20;
 const STACK: usize = 1 << 20;
-/// How many times one run may ask Jeeta.
-const READS: u64 = 60;
+/// What SQLite may take: the records twice over, for while they grow.
+const HEAP: usize = 3 * MAX_DATA;
+const PAGE: usize = 4096;
 const MAX_ROWS: usize = 5_000;
 /// The table that remembers which steps built the records; agent code cannot touch it, nor any
 /// table whose name starts with `_`.
 const STEPS: &str =
     "create table if not exists _migrations(id text primary key, sql text not null)";
 
-/// A module's code and its tests, as the agent wrote them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Code {
-    pub key: String,
-    pub code: String,
-    #[serde(default)]
-    pub tests: String,
-}
+/// Asks Jeeta for something on the running code's behalf (`module`, tool, arguments); blocks until
+/// it is answered.
+pub type Reader = Rc<dyn Fn(&str, &str, Value) -> Result<Value, String>>;
 
-/// Asks Jeeta for something on the running code's behalf; blocks until it is answered.
-pub type Reader = Rc<dyn Fn(&str, Value) -> Result<Value, String>>;
-
-/// No Jeeta behind the box: for reading code, not running it.
+/// No Jeeta behind the box: for reading code and for its tests.
 pub fn no_reader() -> Reader {
-    Rc::new(|_, _| Err("Burada Jeeta okunamaz".into()))
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Step {
-    pub id: String,
-    pub sql: String,
-}
-
-/// What a run asked to be done once its records are kept.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Ran {
-    pub result: Value,
-    #[serde(default)]
-    pub writes: Vec<JeetaWrite>,
-    #[serde(default)]
-    pub events: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct JeetaWrite {
-    pub tool: String,
-    pub args: Value,
-    /// The module's own function told the outcome: `{ module, fn, with }`.
-    #[serde(default)]
-    pub then: Option<Then>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Then {
-    pub module: String,
-    #[serde(rename = "fn")]
-    pub function: String,
-    #[serde(default)]
-    pub with: Map<String, Value>,
-}
-
-impl Then {
-    /// What that function is told: how it went, beside what the module wanted to remember.
-    pub fn told(&self, out: Result<Value, String>) -> Value {
-        let mut input = self.with.clone();
-        input.insert("ok".into(), json!(out.is_ok()));
-        input.insert("error".into(), json!(out.as_ref().err()));
-        input.insert("result".into(), out.unwrap_or(Value::Null));
-        Value::Object(input)
-    }
+    Rc::new(|_, _, _| Err("Burada Jeeta okunamaz".into()))
 }
 
 /// The records of a workspace's modules.
 pub struct Records(Rc<RefCell<Connection>>);
 
 impl Records {
-    pub fn open(path: &std::path::Path) -> rusqlite::Result<Records> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch(STEPS)?;
-        Ok(Records(Rc::new(RefCell::new(conn))))
+    /// The records kept as `data`; empty: of a workspace whose modules have written nothing.
+    pub fn load(data: &[u8]) -> Result<Records, String> {
+        let open = || -> rusqlite::Result<Connection> {
+            let mut conn = Connection::open_in_memory()?;
+            if !data.is_empty() {
+                conn.deserialize_read_exact(rusqlite::MAIN_DB, data, data.len(), false)?;
+            }
+            conn.execute_batch(&format!(
+                "pragma hard_heap_limit={HEAP}; pragma max_page_count={}; pragma trusted_schema=off; pragma temp_store=memory;{STEPS}",
+                MAX_DATA / PAGE
+            ))?;
+            Ok(conn)
+        };
+        open()
+            .map(|conn| Records(Rc::new(RefCell::new(conn))))
+            .map_err(|e| format!("Kayıtlar açılamadı: {e}"))
     }
 
-    /// Records of nobody, for code that is only read.
-    pub fn blank() -> Result<Records, String> {
-        let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        Ok(Records(Rc::new(RefCell::new(conn))))
+    /// What moves when anything here is written.
+    pub fn mark(&self) -> Result<(u64, i64), String> {
+        let conn = self.0.borrow();
+        let schema = conn.query_row("pragma schema_version", [], |r| r.get(0));
+        Ok((conn.total_changes(), schema.map_err(|e| e.to_string())?))
+    }
+
+    /// The records as they are now, to be kept.
+    pub fn dump(&self) -> Result<Vec<u8>, String> {
+        let mut conn = self.0.borrow_mut();
+        let data = conn
+            .serialize(rusqlite::MAIN_DB)
+            .map_err(|e| e.to_string())?;
+        Ok(data.to_vec())
     }
 
     /// Runs `work` and keeps what it wrote only when it succeeds and `keep` says so.
@@ -124,6 +95,13 @@ impl Records {
         };
         sql("begin immediate")?;
         let out = work(self);
+        // SQLite ends the transaction itself when the records are full, also when the code went
+        // on as if nothing had happened.
+        if self.0.borrow().is_autocommit() {
+            return out.and(Err(
+                "Kayıtlar için ayrılan yer doldu (database is full)".into()
+            ));
+        }
         sql(if keep && out.is_ok() {
             "commit"
         } else {
@@ -178,7 +156,7 @@ impl Records {
     }
 
     /// Every table with its columns and how many rows it has.
-    pub fn shape(&self) -> Result<Vec<(String, Vec<String>, i64)>, String> {
+    pub fn shape(&self) -> Result<Vec<Table>, String> {
         let read = || -> rusqlite::Result<_> {
             let names: Vec<String> = self.0.borrow().prepare("select name from sqlite_master where type='table' and substr(name,1,1)<>'_' and substr(name,1,7)<>'sqlite_' order by name")?
                 .query_map([], |r| r.get(0))?
@@ -413,21 +391,24 @@ fn engine(
         )
         .map_err(ours)?;
         let (reader, until, asked) = (Rc::clone(reader), Arc::clone(until), Cell::new(0));
-        let jeeta = Function::new(js.clone(), move |js: Js<'_>, tool: String, args: String| {
-            asked.set(asked.get() + 1);
-            if asked.get() > READS {
-                return answer(
-                    &js,
-                    Err(format!("Bir çalışmada Jeeta en çok {READS} kez okunabilir")),
-                );
-            }
-            let begun = Instant::now();
-            let read = serde_json::from_str(&args)
-                .map_err(|e| e.to_string())
-                .and_then(|args| reader(&tool, args));
-            until.fetch_add(begun.elapsed().as_millis() as u64, Ordering::Relaxed);
-            answer(&js, read)
-        })
+        let jeeta = Function::new(
+            js.clone(),
+            move |js: Js<'_>, module: String, tool: String, args: String| {
+                asked.set(asked.get() + 1);
+                if asked.get() > ASKS {
+                    return answer(
+                        &js,
+                        Err(format!("Bir çalışmada Jeeta en çok {ASKS} kez okunabilir")),
+                    );
+                }
+                let begun = Instant::now();
+                let read = serde_json::from_str(&args)
+                    .map_err(|e| e.to_string())
+                    .and_then(|args| reader(&module, &tool, args));
+                until.fetch_add(begun.elapsed().as_millis() as u64, Ordering::Relaxed);
+                answer(&js, read)
+            },
+        )
         .map_err(ours)?;
         globals.set("__sql", sql).map_err(ours)?;
         globals.set("__jeeta", jeeta).map_err(ours)?;
