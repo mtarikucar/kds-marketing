@@ -37,6 +37,15 @@ _Avoid_: entegrasyon, eklenti
 Bir **Modülde** işi yapanın oturduğu yer; bir **Ajan** ya da bir **Kaynak** oturur.
 _Avoid_: atama, rol
 
+**Vitrin** (`showcase`):
+İşletmelerin kendi yaptıkları **Modülleri** birbirine sunduğu yer. Oraya yalnızca **Modülün** tarifi gider,
+**Kayıtlar** gitmez; her sürüm onaycının evetiyle çıkar.
+_Avoid_: mağaza, pazar yeri
+
+**Teklif** (`quote`):
+Bir işletmenin **Vitrindeki** bir **Modül** için istediği, satıcının verdiği fiyat ve alıcının ona cevabı.
+_Avoid_: sipariş, pazarlık
+
 ### Modüller
 
 **Bilgi bankası** (`strategy`):

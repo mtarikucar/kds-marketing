@@ -19,6 +19,7 @@ pub mod compliance_contract;
 pub mod designs_contract;
 pub mod results_contract;
 pub mod sales_contract;
+pub mod showcase_contract;
 
 pub mod studio_contract;
 

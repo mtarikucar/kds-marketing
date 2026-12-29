@@ -62,8 +62,9 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// the site counts and the knowledge cards' checks of `0091_agency_numbers`; and what the ideas are planned from
 /// of `0092_board`; and the two-step
 /// sign-ins and the businesses' setups of `0093_business_setup`; and what is kept about
-/// the advertising of `0094_ads_book`.
-const TABLES_AFTER_ALL: i64 = 157;
+/// the advertising of `0094_ads_book`; and the offers, their versions, the quotes and the takings
+/// of `0099_showcase`.
+const TABLES_AFTER_ALL: i64 = 161;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -71,8 +72,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0098_person_relay` (which adds no table).
-const MIGRATIONS: i64 = 98;
+/// Migrations `0001_foundation` through `0099_showcase`.
+const MIGRATIONS: i64 = 99;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -290,6 +291,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0099_showcase",
         "0098_person_relay",
         "0097_brand_logo",
         "0096_api_key_scopes_at",
@@ -1633,6 +1635,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0096_api_key_scopes_at.up.sql"),
         include_str!("../../../../migrations/0097_brand_logo.up.sql"),
         include_str!("../../../../migrations/0098_person_relay.up.sql"),
+        include_str!("../../../../migrations/0099_showcase.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1670,6 +1673,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0099_showcase.down.sql"),
         include_str!("../../../../migrations/0098_person_relay.down.sql"),
         include_str!("../../../../migrations/0097_brand_logo.down.sql"),
         include_str!("../../../../migrations/0095_instagram_unified_flow.down.sql"),
@@ -3174,6 +3178,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -5284,6 +5289,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -5448,7 +5454,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 37);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 38);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5551,6 +5557,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -5708,7 +5715,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 36);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 37);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5791,6 +5798,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -5941,7 +5949,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 36);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -6033,6 +6041,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -6177,10 +6186,10 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 36);
     // The registered clients' table, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 36);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 40);
     // Read as that release does: the column 0096 adds is gone too.
     let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
     for (id, status) in [
@@ -6249,6 +6258,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -6392,7 +6402,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -6876,6 +6886,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
@@ -7004,8 +7015,8 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 32);
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 32);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 33);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 36);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
         .await

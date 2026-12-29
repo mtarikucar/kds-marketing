@@ -128,6 +128,56 @@ impl PlatformSessionRepo for MemPlatform {
 
 #[async_trait]
 impl PlatformRepos for MemPlatform {
+    async fn showcase_pending(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        Ok(self.state().showcase.pending())
+    }
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        Ok(self.state().showcase.on_show())
+    }
+    async fn showcase_lock_version(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+    ) -> Result<
+        Option<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        Ok(self
+            .state()
+            .showcase
+            .answerable()
+            .into_iter()
+            .find(|(o, v)| o.id == offer && v.version == version))
+    }
+    async fn showcase_decide(
+        &mut self,
+        version: &jt_app::ports::showcase::OfferVersion,
+    ) -> Result<(), AppError> {
+        let version = version.clone();
+        self.call(|t| {
+            t.tx.write(move |s| s.showcase.decide(&version));
+            Ok(())
+        })
+    }
     async fn connector_health_counts(
         &mut self,
     ) -> Result<Vec<jt_app::ports::ops::ConnectorHealthCount>, AppError> {

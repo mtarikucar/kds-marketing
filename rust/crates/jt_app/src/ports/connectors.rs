@@ -329,6 +329,12 @@ pub trait PlatformAppConfig: Send + Sync {
     fn account_mailbox(&self) -> Option<AccountMailbox> {
         None
     }
+    /// Who lets offered modules onto the showcase (`usecases::showcase`): the emails, lowercase,
+    /// of the accounts that answer. Empty (the default) while `JEETA_SHOWCASE_REVIEWERS` is not
+    /// set, and then every offer waits.
+    fn showcase_reviewers(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The platform's own mailbox for account mail, sent over SMTP with mandatory TLS. It belongs to

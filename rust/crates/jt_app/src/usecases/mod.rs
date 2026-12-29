@@ -51,6 +51,7 @@ pub mod roles;
 pub mod sales;
 pub mod seats;
 pub mod setup;
+pub mod showcase;
 pub mod social;
 pub mod spending;
 pub mod strategy;

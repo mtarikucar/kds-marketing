@@ -57,6 +57,7 @@ mod results;
 pub(crate) mod roles;
 mod sales;
 mod sessions;
+pub(crate) mod showcase;
 mod strategy;
 pub(crate) mod upload_links;
 mod users;

@@ -270,10 +270,15 @@ pub fn spends(id: &str, needs: Needs, input: &Map<String, Value>) -> bool {
 
 /// The one sum `input` sets by itself, in hundredths, if it does.
 pub fn sum_of(input: &Map<String, Value>) -> Option<i64> {
-    ["budget_minor", "daily_budget_minor", "amount_minor"]
-        .iter()
-        .find_map(|name| input.get(*name)?.as_i64())
-        .filter(|n| *n > 0)
+    [
+        "budget_minor",
+        "daily_budget_minor",
+        "amount_minor",
+        "price_minor",
+    ]
+    .iter()
+    .find_map(|name| input.get(*name)?.as_i64())
+    .filter(|n| *n > 0)
 }
 
 /// The step of use case `id`.

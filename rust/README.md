@@ -236,6 +236,7 @@ hiçbir günlük satırında görünmez.
 | `JEETA_GOOGLE_CLIENT_ID` | — | Platformun Google uygulamasının OAuth istemci kimliği: Google Ads API'si açık olan Google Cloud projesinin "Web application" istemcisi. Google Ads API erişimi projeye verilir (geliştirici belirteci gönderilmez); üretim hesaplarını çağırmak için projenin erişim düzeyi en az "Explorer" olmalıdır. Sırla birlikte verilir |
 | `JEETA_GOOGLE_CLIENT_SECRET` | — | Google uygulamasının istemci sırrı; kimlikle birlikte verilir |
 | `JEETA_OUTREACH_ENABLED` | kapalı | Soğuk e-posta (outreach) platform anahtarı: yalnız `1`/`true` açar, `0`/`false` ya da boş kapalı tutar, başka bir değer açılışı durdurur. Kapalıyken hiçbir kampanya başlatılmaz ya da sürdürülmez (`403` `details.reason = "outreach_disabled_on_platform"`), gönderici kimliği ayarlı olsa bile hiçbir kampanya e-postası gitmez ve hiçbir ticari gönderi işletme alıcısı dayanağına (B2B) dayanmaz: aday havuzundaki «Mesaj gönder» de (e-posta ve SMS) bu dayanağa dayandığı için rızası olmayan bir adaya gitmez (`403` `IZIN_YOK`). Yalnız abonelikten çıkma ve tıklama adresleri yayına alındıktan ve sahibin avukatı yanıtladıktan sonra açılır (bkz. tasarım D24) |
+| `JEETA_SHOWCASE_REVIEWERS` | boş | Vitrine sunulan modül sürümlerini onaylayan ya da geri çeviren hesapların giriş e-postaları, virgülle ayrılır. Boşken kimse onaylayamaz; sunulan modüller bekler, başka işletmeler hiçbirini görmez |
 | `JEETA_TIKTOK_VIDEO_PULL` | kapalı | TikTok videoları platform anahtarı: yalnız `1`/`true` açar, `0`/`false` ya da boş kapalı tutar, başka bir değer açılışı durdurur. Kapalıyken TikTok videosu `FILE_UPLOAD` ile yüklenir; açıkken TikTok onu dosya deposunun imzalı adresinden kendisi çeker (`PULL_FROM_URL`, fotoğraflar gibi). Yalnız dosya deposunun genel alan adı TikTok geliştirici portalında (URL properties) doğrulandıktan sonra açılır; bkz. [`docs/operations/tiktok.md`](../docs/operations/tiktok.md) §7 |
 | `JEETA_PUBLIC_BASE_URL` | — | Panelin dışarıdan ulaşılan genel adresi: `https://alan-adi` ya da `https://alan-adi:port`; yol, sorgu, parça ya da kullanıcı yok (yalnız yerel geliştirmede `http://localhost:port`). Herhangi bir sağlayıcı uygulaması yapılandırılmışsa **zorunlu**. OAuth yönlendirme adresleri ve webhook adresleri bundan kurulur; boşken akış başlamaz ve webhook adresi gösterilmez (`409`, `details.reason = "public_base_url_not_configured"`) |
 
@@ -335,7 +336,7 @@ curl -i -c jar.txt -X POST localhost:8080/api/auth/register \
    curl -si -X POST localhost:8080/mcp -H "Authorization: Bearer $KEY" \
      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
-   # 200, Mcp-Session-Id: …; ardından aynı başlıkla notifications/initialized ve tools/list (380 araç)
+   # 200, Mcp-Session-Id: …; ardından aynı başlıkla notifications/initialized ve tools/list (391 araç)
    ```
 
    Geçersiz bir anahtar `401 {"code":"UNAUTHENTICATED","message":"invalid api key","details":{}}` alır.
@@ -407,7 +408,7 @@ Ayrıntı ve sorun giderme: [`docs/marketing/mcp-oauth-connector.md`](../docs/ma
 
 ## MCP araçları
 
-Sunucu 380 araç tanımlar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
+Sunucu 391 araç tanımlar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
 gösterir (ör. `team.manage` taşımayan bir anahtar ekibi değiştiren araçları görmez). Her açıklama
 risk etiketiyle biter (`[risk: READ]`, `WRITE`, `SPEND`, `DESTRUCTIVE`); geri dönüşü olmayan üç araç,
 `jeeta_strategy_archive` (strateji kapısını kapatır), `jeeta_capability_retire` (kabiliyeti kesin olarak

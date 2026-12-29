@@ -212,6 +212,9 @@ impl TenantRepos for PgTenantRepos {
     fn community(&mut self) -> &mut dyn jt_app::ports::community::CommunityRepo {
         self
     }
+    fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
+        self
+    }
     fn board(&mut self) -> &mut dyn jt_app::ports::board::BoardRepo {
         self
     }
@@ -511,6 +514,47 @@ pub struct PgPlatformRepos {
 
 #[async_trait]
 impl PlatformRepos for PgPlatformRepos {
+    async fn showcase_pending(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        crate::repos::showcase::pending(&mut self.tx).await
+    }
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        crate::repos::showcase::on_show(&mut self.tx).await
+    }
+    async fn showcase_lock_version(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+    ) -> Result<
+        Option<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        crate::repos::showcase::lock_version(self.tx.conn(), offer, version).await
+    }
+    async fn showcase_decide(
+        &mut self,
+        version: &jt_app::ports::showcase::OfferVersion,
+    ) -> Result<(), AppError> {
+        crate::repos::showcase::decide(self.tx.conn(), version).await
+    }
     async fn connector_health_counts(
         &mut self,
     ) -> Result<Vec<jt_app::ports::ops::ConnectorHealthCount>, AppError> {

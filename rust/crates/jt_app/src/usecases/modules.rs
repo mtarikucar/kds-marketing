@@ -581,6 +581,21 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
     }
     Ok(())
 }
+/// The name of an installed module (other than `except`) that `b` cannot stand beside: it gives a
+/// kind `b` brings too in another format.
+pub(crate) fn clash(r: &Registry, b: &Blueprint, except: Option<&str>) -> Option<String> {
+    r.modules
+        .iter()
+        .filter(|m| m.installed && Some(m.blueprint.id.as_str()) != except)
+        .find(|m| {
+            m.blueprint.formats.iter().any(|f| {
+                b.formats
+                    .iter()
+                    .any(|g| g.kind == f.kind && g.fields != f.fields)
+            })
+        })
+        .map(|m| m.blueprint.name.clone())
+}
 /// Two installed modules that bring the same kind must mean the same by it: one format.
 fn format_conflict(r: &Registry) -> Result<(), AppError> {
     let mut seen: Vec<(&str, &super::formats::Format)> = Vec::new();
@@ -732,7 +747,7 @@ pub(crate) async fn capability_states(
         .map(|c| (c.kind_key, c.status))
         .collect())
 }
-fn availability(b: &Blueprint, caps: &[(String, StoredStatus)]) -> Availability {
+pub(crate) fn availability(b: &Blueprint, caps: &[(String, StoredStatus)]) -> Availability {
     let states: Vec<(&str, StoredStatus)> = caps.iter().map(|(k, s)| (k.as_str(), *s)).collect();
     let missing = missing_requirements(b.requirements.iter().map(String::as_str), &states);
     Availability {
@@ -890,6 +905,45 @@ pub async fn install(
     repos.commit().await?;
     resume_or_pause(deps, ctx, id).await;
     Ok(out(r, &caps))
+}
+/// Puts a module that came from the showcase into the locked workspace of `repos`: a new one, or
+/// (`replace`) the next version of the one standing there, whose configuration stays.
+pub(crate) async fn place(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    b: Blueprint,
+    replace: bool,
+) -> Result<(), AppError> {
+    let id = b.id.clone();
+    validate_blueprint(&b, &id)?;
+    let mut r = load(repos).await?;
+    let full = r.modules.len() >= 100;
+    match r.modules.iter_mut().find(|m| m.blueprint.id == id) {
+        Some(m) if replace && !m.blueprint.builtin => {
+            m.blueprint = b;
+            m.installed = true;
+            m.revision += 1;
+        }
+        Some(m) => {
+            return Err(AppError {
+                code: crate::error::ErrorCode::Conflict,
+                message: "another module here has this id: give the new one another".into(),
+                details: json!({"reason":"module_id_taken","module_id":id,"name":m.blueprint.name}),
+            });
+        }
+        None if full => {
+            return Err(invalid("blueprint", "workspace module limit reached"));
+        }
+        None => r.modules.push(WorkspaceModule {
+            blueprint: b,
+            installed: true,
+            required: false,
+            config: ModuleConfig::default(),
+            revision: 1,
+        }),
+    }
+    format_conflict(&r)?;
+    save(repos, ctx, &r, "modules.installed", &id).await
 }
 /// After `ads` was installed or removed: the bound ad sets and the campaigns Jeeta built follow
 /// at their provider, as they do after a brake. Best effort; the scheduler's reconciliation and
