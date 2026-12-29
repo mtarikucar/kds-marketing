@@ -972,11 +972,6 @@ impl Room {
                     .map_err(|e| format!("{}: {e}", f.name))?;
                 n += 1;
             }
-            for name in &m.watch {
-                self.look(&set, &mut trial, key, name, who)
-                    .map_err(|e| format!("{name}: {e}"))?;
-                n += 1;
-            }
             Ok(if n == 0 {
                 "Kendiliğinden okunan bir şey yok".into()
             } else {
@@ -1019,6 +1014,21 @@ impl Room {
                 "Kendiliğinden yaptığı bir iş yok".into()
             } else {
                 told_.join("\n")
+            })
+        });
+        // After what it does by itself, as once it is live.
+        step("Vereceği haberler", &mut || {
+            let watches = new.map_or(&[][..], |m| &m.watch);
+            let mut alerts = 0;
+            for name in watches {
+                let seen = self.look(&set, &mut trial, key, name, who);
+                alerts += seen.map_err(|e| format!("{name}: {e}"))?.len();
+            }
+            // Only how many: the report stays, and a title may name a person.
+            Ok(match (watches.len(), alerts.min(MAX_ALERTS)) {
+                (0, _) => "Haber verdiği bir şey yok".into(),
+                (_, 0) => "Bugün verecek haberi yok".into(),
+                (_, n) => format!("Bugün {n} haber verirdi"),
             })
         });
         if live.n > 0 {
@@ -1202,8 +1212,8 @@ impl Room {
     }
 
     /// Runs a function of a waiting change over its own copy of the records, on which it has done
-    /// what it does by itself; or tells what one of its `does` would ask for now. What it asks of
-    /// Jeeta is only told, never done.
+    /// what it does by itself; or tells what one of its `does` would ask for now, or what one of its
+    /// `watch` sees on that copy. What it asks of Jeeta is only told, never done.
     pub fn try_run(
         &self,
         id: i64,
@@ -1230,6 +1240,13 @@ impl Room {
             self.prepare(&set.manifest, &mut fresh)?;
             let op = self.does(module, name, who.person);
             return told(self.operate(&set, &mut fresh, op, false, who.ask)?);
+        }
+        if info.function(name).is_none() && info.watch.iter().any(|w| w == name) {
+            let seen = self.look(&set, &mut data, module, name, who)?;
+            return Ok(Ran {
+                result: json!(seen),
+                ..Ran::default()
+            });
         }
         let f = admit(&set, module, name, input, who.person)?;
         let op = self.call(module, name, input, who.person);

@@ -46,6 +46,9 @@ function run(at, module, fn, input, depth) {
   return sync(def.run(context(at, module, depth), input));
 }
 const fresh = () => ({ writes: [] });
+const own = (module, part, name) => { const x = moduleOf(module)[part]?.[name]; if (!x) throw new Error(`Yok: ${module}.${part}.${name}`); return x; };
+const watched = (at, module, name) => (sync(own(module, "watch", name).run(context(at, module, 0))) ?? [])
+  .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? ""), open: f.open == null ? null : String(f.open) }));
 
 const ops = {
   describe: ({ codes }) => [...modules].map(([key, m]) => ({
@@ -65,8 +68,7 @@ const ops = {
   call: ({ module, fn, input, person, now }) => { const effects = fresh(); return { result: plain(run({ person, now, effects }, module, fn, input, 0)), ...effects }; },
   event: ({ module, event, data, person, now }) => { const effects = fresh(); sync(moduleOf(module).on[event](context({ person, now, effects }, module, 0), data)); return { result: null, ...effects }; },
   does: ({ module, name, person, now }) => { const effects = fresh(); sync(moduleOf(module).does[name].run(context({ person, now, effects }, module, 0))); return { result: null, ...effects }; },
-  watch: ({ module, name, person, now }) => (sync(moduleOf(module).watch[name].run(context({ person, now, effects: fresh() }, module, 0))) ?? [])
-    .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? ""), open: f.open == null ? null : String(f.open) })),
+  watch: ({ module, name, person, now }) => watched({ person, now, effects: fresh() }, module, name),
   tests: () => tests.map(([module, name]) => ({ module, name })),
   test: ({ index, now }) => {
     const effects = fresh(), fakes = {}, [, , body] = tests[index];
@@ -77,7 +79,8 @@ const ops = {
       effects,
       fake: (tool, answer) => { fakes[tool] = answer; },
       call: (module, fn, input = {}) => plain(run(at("owner"), module, fn, input, 0)),
-      does: (module, name) => { sync(moduleOf(module).does[name].run(context(at("system"), module, 0))); },
+      does: (module, name) => { sync(own(module, "does", name).run(context(at("system"), module, 0))); },
+      watch: (module, name) => watched(at("system"), module, name),
       /** From here on it is this moment. */
       time: (iso) => { now = new Date(iso).toISOString(); },
       event: (module, event, data) => sync(moduleOf(module).on[event](context(at("system"), module, 0), plain(data))),
