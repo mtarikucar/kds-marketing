@@ -1,5 +1,5 @@
 export default {
-  lang: 'tr', locale: 'tr_TR', path: '/', updatedISO: '2026-12-27',
+  lang: 'tr', locale: 'tr_TR', path: '/', updatedISO: '2026-12-29',
   other: { lang: 'en', path: '/en/', label: 'English' },
   title: 'Jeeta: yapay zekâ ajanları için pazarlama ve satış modülleri',
   description: 'Yapay zekâ ajanınızı bir modüle takın, işi oradan öğrenip yürütsün. Claude, Codex, Gemini ya da kendi aracınız; kod değişmeden takılır, çıkarılır, değiştirilir.',
@@ -58,5 +58,5 @@ export default {
   ],
   startTitle: 'İlk modülünüzü çalıştırın',
   start: [['Hesap oluşturun.', 'Çalışma alanınız kurulur.'], ['Ödemeyi yapın.', 'Havale onaylanınca etkinleştirme kodunuz iletilir.'], ['Ajanınızı takın.', 'İlk modülünüz sizi adım adım başlatır.']],
-  footer: 'Yapay zekâ ajanları için iş modülleri.', legal: ['Gizlilik', 'Kullanım koşulları', 'Veri silme'], updated: 'Son güncelleme: 27 Aralık 2026',
+  footer: 'Yapay zekâ ajanları için iş modülleri.', legal: ['Gizlilik', 'Kullanım koşulları', 'Veri silme', 'Satış ve iade', 'Hakkımızda'], updated: 'Son güncelleme: 29 Aralık 2026',
 };

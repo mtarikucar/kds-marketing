@@ -92,6 +92,7 @@ pub const ADMIN_TOOLS: &[&str] = &[
     "jeeta_connector_*",
     "jeeta_capability_*",
     "jeeta_modules_*",
+    "jeeta_showcase_*",
     "jeeta_flow_wire",
     "jeeta_flow_runner_set",
     "jeeta_devices_pair_approve",
