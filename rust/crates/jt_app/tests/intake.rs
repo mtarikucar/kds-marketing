@@ -280,7 +280,7 @@ async fn an_unknown_type_and_an_old_record_wait_for_the_seat() {
     assert!(out.receipts.is_empty());
     w.put(
         "fair",
-        FIXED_NOW - Duration::days(8),
+        FIXED_NOW - Duration::days(31),
         json!({"name":"Örnek Kafe"}),
     )
     .await;
@@ -371,4 +371,155 @@ async fn a_sale_opens_an_order_whoever_made_it() {
         (orders[0].product.as_str(), orders[0].amount_minor),
         ("Figür", 250_000)
     );
+}
+
+/// What stays waiting never holds up what came later, and an input added with what waits already
+/// takes it however old.
+#[tokio::test]
+async fn what_is_left_waiting_holds_nothing_up_and_a_backlog_asked_for_comes_whole() {
+    let w = world(&["prospects"]).await;
+    w.own("fair", &["visitor", "lead"]).await;
+    // Old raw leads of a topic the pool did not listen to when they were written.
+    let mut r = w.uow.tenant(w.owner.workspace_id).await.unwrap();
+    for n in 0..230u128 {
+        // Half have no name the pool could keep apart: the same business, told again and again.
+        r.flow()
+            .insert_record(&FlowRecordRow {
+                id: uuid::Uuid::from_u128(1000 + n),
+                kind: "lead".into(),
+                producer: "fair".into(),
+                title: format!("Kafe {}", n / 2),
+                summary: String::new(),
+                link: None,
+                data: json!({"name": format!("Kafe {}", n / 2), "city": "İzmir"}),
+                inputs: vec![],
+                request_key: format!("old:{n}"),
+                created_by: w.owner.actor.clone(),
+                created_at: FIXED_NOW - Duration::days(60) + Duration::minutes(n as i64),
+            })
+            .await
+            .unwrap();
+    }
+    r.commit().await.unwrap();
+    let port = PortInput {
+        module_id: "prospects".into(),
+        topic: "lead".into(),
+        side: Side::Input,
+        connected: true,
+        waiting: true,
+    };
+    // The pool writes leads itself, so its own never come back to it.
+    topics::port_set(&w.deps, &w.owner, port).await.unwrap();
+    let ran = intake::run_workspace(&w.deps, w.owner.workspace_id, FIXED_NOW)
+        .await
+        .unwrap();
+    assert_eq!(ran.used + ran.skipped + ran.left, 230, "{ran:?}");
+    assert_eq!(ran.skipped, ran.used, "{ran:?}");
+}
+
+/// Who may write to a topic may not read the inbox's people by naming one.
+#[tokio::test]
+async fn an_own_modules_lead_does_not_bring_a_persons_contact_out() {
+    let w = world(&["prospects", "inbox"]).await;
+    w.own("fair", &["raw_lead"]).await;
+    let person = people::create(
+        &w.deps,
+        &w.owner,
+        serde_json::from_value(json!({"display_name":"Ada Örnek","source":"form",
+            "identities":[{"channel":"phone","value":"+905000000000"}]}))
+        .unwrap(),
+    )
+    .await
+    .unwrap()
+    .person;
+    let data = json!({"name":"Örnek Kafe","person_id":person.id});
+    let out = w.emit("fair", "raw_lead", "l-1", data).await;
+    assert_eq!(mark(&out).1, ReceiptOutcome::Used, "{}", mark(&out).2);
+    let p = &w.pool().await[0];
+    assert_eq!(p.business_name, "Örnek Kafe");
+    assert!(p.contact.phone.is_none());
+}
+
+/// A sale a module made is one sale: the inbox tells it again with the customer's journey, and
+/// neither results nor a second order counts it twice. A run cut short goes on where it was.
+#[tokio::test]
+async fn one_sale_is_one_order_and_one_result() {
+    let w = world(&["inbox", "sales", "results"]).await;
+    w.own("shop", &["sale"]).await;
+    let template = sales::templates()[0].key;
+    let stages = serde_json::from_value(json!({ "template": template })).unwrap();
+    sales::stages_set(&w.deps, &w.owner, stages).await.unwrap();
+    // The inbox writes to a side topic of sales the orders listen to as well.
+    topics::topic_save(
+        &w.deps,
+        &w.owner,
+        serde_json::from_value(json!({"topic":"vip_sale","type":"sale","label":"VIP satış"}))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    for (module, side) in [("inbox", Side::Output), ("sales", Side::Input)] {
+        let port = PortInput {
+            module_id: module.into(),
+            topic: "vip_sale".into(),
+            side,
+            connected: true,
+            waiting: false,
+        };
+        topics::port_set(&w.deps, &w.owner, port).await.unwrap();
+    }
+    let sale = json!({"amount_minor":100_000,"currency":"TRY","product":"Figür","name":"Ada","phone":"+905000000000"});
+    let out = w.emit("shop", "sale", "s-1", sale).await;
+    assert_eq!(mark(&out).1, ReceiptOutcome::Used);
+    intake::run_workspace(&w.deps, w.owner.workspace_id, FIXED_NOW)
+        .await
+        .unwrap();
+    let mut r = w.uow.tenant(w.owner.workspace_id).await.unwrap();
+    let orders = r.sales().orders(true, 10).await.unwrap();
+    assert_eq!(orders.len(), 1);
+    drop(r);
+    let c = jt_app::usecases::results::compare(
+        &w.deps,
+        &w.owner,
+        serde_json::from_value(json!({})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((c.totals.sales, c.totals.revenue_minor), (1, 100_000));
+
+    // The win was reported and the run died before the order: the next one finds that journey.
+    let person = people::create(
+        &w.deps,
+        &w.owner,
+        serde_json::from_value(json!({"display_name":"Bora","source":"form",
+            "identities":[{"channel":"phone","value":"+905000000001"}]}))
+        .unwrap(),
+    )
+    .await
+    .unwrap()
+    .person;
+    use jt_app::usecases::inbox::journeys;
+    let mut r = w.uow.tenant(w.owner.workspace_id).await.unwrap();
+    let j = r.journeys().open_for(person.id).await.unwrap().unwrap();
+    drop(r);
+    journeys::report(
+        &w.deps,
+        &w.owner,
+        j.id,
+        serde_json::from_value(json!({"kind":"won","idempotency_key":"order:o-9",
+            "payload":{"product":"Figür","amount_minor":100_000,"currency":"TRY"}}))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let order = sales::order_open(
+        &w.deps,
+        &w.owner,
+        serde_json::from_value(json!({"customer":{"name":"Bora","phone":"+905000000001"},
+            "product":"Figür","amount_minor":100_000,"currency":"TRY","request_key":"o-9"}))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(order.order.journey_id, j.id);
 }

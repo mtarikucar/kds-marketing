@@ -60,10 +60,42 @@ pub(crate) fn initial(
     )
 }
 pub async fn open(deps: &Deps, ctx: &Ctx, person: PersonId) -> Result<Journey, AppError> {
+    open_for_order(deps, ctx, person, None).await
+}
+
+/// The journey the order with request key `order` was won with.
+pub(crate) async fn won_with(
+    r: &mut dyn TenantRepos,
+    order: &str,
+) -> Result<Option<JourneyId>, AppError> {
+    Ok(r.journeys()
+        .event_by_key(&format!("{ORDER_EVENT}{order}"))
+        .await?
+        .map(|e| e.journey_id))
+}
+
+/// What starts the event key of a win reported by the sales module's order with the request key
+/// after it.
+pub(crate) const ORDER_EVENT: &str = "order:";
+
+/// [`open`] for the order `order` (its request key): the journey a run cut short, or one beside
+/// this, already won with it is the journey, not a second one.
+pub(crate) async fn open_for_order(
+    deps: &Deps,
+    ctx: &Ctx,
+    person: PersonId,
+    order: Option<&str>,
+) -> Result<Journey, AppError> {
     ctx.require(Permission::InboxWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     r.people().lock_workspace().await?;
     r.people().set_write_time(ctx.now).await?;
+    if let Some(order) = order
+        && let Some(id) = won_with(r.as_mut(), order).await?
+        && let Some(j) = r.journeys().get(id).await?
+    {
+        return Ok(j);
+    }
     let person = people::resolve(r.as_mut(), person).await?;
     if r.journeys().open_for(person.id).await?.is_some() {
         return Err(AppError::conflict("an open journey already exists"));
@@ -289,6 +321,9 @@ pub async fn report(
     } = &kind
     {
         let mut data = json!({"product":product,"amount_minor":amount_minor,"currency":currency,"journey_id":id,"person_id":person});
+        if let Some(order) = event_key.strip_prefix(ORDER_EVENT) {
+            data[crate::usecases::intake::ORDER_KEY] = json!(order);
+        }
         // What brought the customer, so the sale can be traced to its ad or post.
         if let Some(t) = super::touches::first(r.as_mut(), id).await? {
             data["first_touch"] = super::touches::as_record(&t);

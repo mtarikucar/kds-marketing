@@ -508,6 +508,16 @@ pub enum Side {
     Output,
 }
 
+impl Side {
+    /// The topics `b` has on this side.
+    pub(crate) fn of(self, b: &mut modules::Blueprint) -> &mut Vec<String> {
+        match self {
+            Side::Input => &mut b.consumes,
+            Side::Output => &mut b.produces,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct GraphOut {
     pub kinds: Vec<KindOut>,
@@ -1538,7 +1548,7 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
     Ok(AckOut { marked, already })
 }
 
-/// What waits for installed `module_id`, newest first, at most `limit`: what a use case hands
+/// What waits for installed `module_id`, the oldest first, at most `limit`: what a use case hands
 /// the module's agent with its work (a content area's claim). Nothing when it is not installed
 /// or consumes nothing.
 pub(crate) async fn waiting_for(
@@ -1571,6 +1581,48 @@ pub(crate) async fn waiting_for(
         .into_iter()
         .map(|r| RecordOut::of(r, None))
         .collect())
+}
+
+/// What waits for `module_id` on the topics `take` names, the oldest first, at most `limit`, for
+/// the module's own work (`usecases::intake`). An input a person added brings what they asked
+/// for; the others what was written since `own`. `after` reads on from a moment.
+pub(crate) async fn to_take_in(
+    repos: &mut dyn TenantRepos,
+    r: &Registry,
+    module_id: &str,
+    take: impl Fn(&str) -> bool,
+    own: OffsetDateTime,
+    after: Option<OffsetDateTime>,
+    limit: u32,
+) -> Result<Vec<RecordOut>, AppError> {
+    let Some(m) = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module_id && m.installed)
+    else {
+        return Ok(Vec::new());
+    };
+    let feeds: Vec<Feed> = feeds(r, m)
+        .into_iter()
+        .filter(|f| take(&f.kind))
+        .map(|f| {
+            let from = match r.port(module_id, &f.kind, Side::Input) {
+                Some(p) => p.since,
+                None => Some(own),
+            };
+            Feed {
+                since: from.max(after),
+                ..f
+            }
+        })
+        .collect();
+    let to = Listening {
+        consumer: module_id,
+        given: &given_to(module_id),
+        feeds: &feeds,
+    };
+    let rows = repos.flow().inbox(to, limit).await?;
+    Ok(rows.into_iter().map(|r| RecordOut::of(r, None)).collect())
 }
 
 /// The records of `kind` that wait for builtin `module_id`'s own work, the oldest first, at most
@@ -1671,6 +1723,12 @@ pub(crate) async fn arrived(
         got.truncate(per_kind);
         out.extend(got);
     }
+    // A sale both its module and the inbox told is one sale.
+    let twice: BTreeSet<Uuid> = out
+        .iter()
+        .filter_map(|o| super::intake::retells(&o.data))
+        .collect();
+    out.retain(|o| !twice.contains(&o.id));
     Ok(out)
 }
 
@@ -1869,8 +1927,8 @@ fn wire_refused(reason: &str, message: &str) -> AppError {
 }
 
 /// Takes the link from `from` to `to` off the map, or puts it on: back where it was taken off,
-/// or new, by adding the kind to the declaration of the workspace's own module at one end. Two
-/// builtin modules are linked only by the kinds their code takes. Needs `capabilities.manage`;
+/// or new, by adding the kind as an input of `to`, whichever module that is (`Registry::links`
+/// keeps it for a builtin one). Needs `capabilities.manage`;
 /// answers the map as it is after.
 pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;

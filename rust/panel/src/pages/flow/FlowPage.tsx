@@ -732,10 +732,6 @@ export function FlowPage() {
       case 'builtin_path': return copy('cutRefused');
       case 'builtin_kinds': return copy('linkRefused');
       case 'no_link': return copy('noLink');
-      case 'format_mismatch': {
-        const missing = (e instanceof ApiError ? (e.details as { missing?: Record<string, string[]> }).missing : undefined) ?? {};
-        return copy('formatMismatch', [...new Set(Object.values(missing).flat())].join(', '));
-      }
       case 'same_module': return copy('sameModule');
       default: return undefined;
     }

@@ -11,6 +11,7 @@
 //!   keys carry the record's id, so a run cut short before the mark makes nothing twice.
 //! - What the module cannot settle by itself (a type it has no handler for, a lead or sale
 //!   without a contact, stages not set) waits for whoever sits in its place, as before.
+//! - A sale the inbox wrote because an order was opened opens no other ([`ORDER_KEY`]).
 //! - The module's own rules hold: duplicates, do-not-contact, erased people, daily caps, price
 //!   range. Nothing here writes to or calls a customer.
 //!
@@ -23,6 +24,7 @@ use jt_prospects::{CreateInput, EntityKind, FieldInput, Recorder, SourceRefInput
 use jt_tenancy::{Permission, WorkspaceId};
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 use super::flow::{self, RecordOut, kind};
 use super::inbox::{consumer, people};
@@ -33,13 +35,32 @@ use crate::error::{AppError, ErrorCode};
 use crate::ports::flow::{GIVEN, ReceiptOutcome};
 use crate::ports::{CapabilityFilter, TenantRepos};
 
-/// Records older than this stay for whoever sits in the module: a handler does not work through
-/// what waited for months.
-pub const WITHIN: Duration = Duration::days(7);
-/// The most records one run looks at per module.
-const MAX_PER_RUN: u32 = 100;
+/// On an input that is the module's own, records older than this stay for whoever sits in the
+/// module: one installed today does not work through months. An input a person added takes what
+/// they asked for (`topics::Port::since`), however old.
+pub const WITHIN: Duration = Duration::days(30);
+/// What was written before builtin modules worked records by themselves stays for whoever sits
+/// there: they may have been worked by hand.
+const FROM: OffsetDateTime = time::macros::datetime!(2026-12-29 15:00 UTC);
+/// The records read at once, and how many times a run reads on past those it leaves.
+const PAGE: u32 = 100;
+const PAGES: usize = 10;
 const PROSPECTS: &str = "prospects";
 const INBOX: &str = "inbox";
+
+/// Where the inbox's sale names the order it was won with (its request key).
+pub(crate) const ORDER_KEY: &str = "order_key";
+
+/// The request key of what `record` makes in the module's own tables.
+fn request_key(record: Uuid) -> String {
+    format!("flow:{record}")
+}
+
+/// The record this one tells again: the inbox's sale of an order that a sale on a topic opened.
+/// Both stay readable; a reader counts one ([`flow::arrived`], `ads::conversions`).
+pub(crate) fn retells(data: &Value) -> Option<Uuid> {
+    text(data, ORDER_KEY)?.strip_prefix("flow:")?.parse().ok()
+}
 
 /// What one workspace's run did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,27 +147,60 @@ async fn run_module(
         permissions: BTreeSet::from([Permission::ProspectsWork, Permission::InboxWork]),
         ..flow::system_ctx(ws, now, "flow:intake")
     };
-    let (registry, mut waiting) = {
+    let registry = {
         let mut repos = deps.uow.tenant(ws).await?;
-        let waiting = flow::waiting_for(repos.as_mut(), module, MAX_PER_RUN).await?;
-        if waiting.is_empty() || worked_by_a_tool(repos.as_mut(), module).await? {
+        let registry = modules::resolve(repos.workspace().module_registry().await?)?;
+        if worked_by_a_tool(repos.as_mut(), module).await? {
             return Ok(report);
         }
-        let registry = modules::resolve(repos.workspace().module_registry().await?)?;
-        (registry, waiting)
+        registry
     };
-    waiting.retain(|r| r.created_at >= now - WITHIN);
-    // The inbox lists the newest first; the oldest is worked first.
-    waiting.reverse();
-    for record in waiting {
-        let Some(h) = handler(module, topics::type_of(&registry, &record.kind)) else {
+    // The oldest first; what is left waiting is read past, so it never holds up what came later.
+    let own = Some(FROM)
+        .filter(|f| *f <= now)
+        .max(Some(now - WITHIN))
+        .unwrap_or(now);
+    let mut seen = BTreeSet::new();
+    let mut after = None;
+    for _ in 0..PAGES {
+        let page = {
+            let mut repos = deps.uow.tenant(ws).await?;
+            let topics = |t: &str| handler(module, topics::type_of(&registry, t)).is_some();
+            flow::to_take_in(repos.as_mut(), &registry, module, topics, own, after, PAGE).await?
+        };
+        let full = page.len() == PAGE as usize;
+        let last = page.last().map(|r| r.created_at);
+        let fresh: Vec<_> = page.into_iter().filter(|r| seen.insert(r.id)).collect();
+        if fresh.is_empty() {
+            break;
+        }
+        work(deps, &ctx, &registry, module, fresh, &mut report).await?;
+        if !full {
+            break;
+        }
+        after = last;
+    }
+    Ok(report)
+}
+
+/// Works `records` one by one, and marks each that is settled.
+async fn work(
+    deps: &Deps,
+    ctx: &Ctx,
+    registry: &Registry,
+    module: &str,
+    records: Vec<RecordOut>,
+    report: &mut IntakeReport,
+) -> Result<(), AppError> {
+    for record in records {
+        let Some(h) = handler(module, topics::type_of(registry, &record.kind)) else {
             report.left += 1;
             continue;
         };
         let took = match h {
-            Handler::PoolLead => pool_lead(deps, &ctx, &registry, &record).await,
-            Handler::InboxLead => inbox_lead(deps, &ctx, &record).await,
-            Handler::Order => order(deps, &ctx, &record).await,
+            Handler::PoolLead => pool_lead(deps, ctx, registry, &record).await,
+            Handler::InboxLead => inbox_lead(deps, ctx, &record).await,
+            Handler::Order => order(deps, ctx, &record).await,
         };
         let took = took.or_else(refusal).unwrap_or_else(|e| {
             // One record that fails does not hold up the others; the next run tries it again.
@@ -161,12 +215,12 @@ async fn run_module(
                 continue;
             }
         };
-        let mut repos = deps.uow.tenant(ws).await?;
-        if flow::mark(repos.as_mut(), &ctx, module, record.id, outcome, &note).await? {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        if flow::mark(repos.as_mut(), ctx, module, record.id, outcome, &note).await? {
             repos
                 .ledger()
                 .append(ledger_entry(
-                    &ctx,
+                    ctx,
                     "flow.records_marked",
                     "module",
                     module,
@@ -180,7 +234,7 @@ async fn run_module(
             }
         }
     }
-    Ok(report)
+    Ok(())
 }
 
 /// Whether a connected tool is set to work for `module`.
@@ -324,9 +378,14 @@ async fn pool_lead(
     let mut known = None;
     {
         // A lead that names an inbox person (advertising's form lead) carries no contact: it is
-        // read where erasure reaches.
+        // read where erasure reaches, and only for what Jeeta wrote itself. Who may write to a
+        // topic may not read the inbox's people by it.
+        let builtin = registry
+            .modules
+            .iter()
+            .any(|m| m.blueprint.builtin && m.blueprint.id == record.producer);
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-        if let Some(person) = named_person(repos.as_mut(), d).await? {
+        if let Some(person) = named_person(repos.as_mut(), d).await?.filter(|_| builtin) {
             for i in repos.identities().list(person.id).await? {
                 let slot = match i.channel {
                     IdentityChannel::Phone => &mut contact.phone,
@@ -342,6 +401,29 @@ async fn pool_lead(
         }
     }
     let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+    // Nothing but a name and a city to know it by: one that is there already is not added again.
+    let unreachable = [
+        &contact.phone,
+        &contact.email,
+        &contact.website,
+        &contact.instagram,
+    ]
+    .iter()
+    .all(|c| c.is_none());
+    if unreachable && let Some(city) = text(d, "city") {
+        let same = prospects::pool::CheckInput {
+            business_name: Some(clip(&name, 200)),
+            city: Some(clip(city, 80)),
+            ..Default::default()
+        };
+        if !prospects::pool::check(deps, ctx, same)
+            .await?
+            .flags
+            .is_empty()
+        {
+            return Ok(Took::Skipped("duplicate".into()));
+        }
+    }
     let source = SourceRefInput::Record {
         id: record.id.to_string(),
         note: clip(
@@ -387,7 +469,7 @@ async fn pool_lead(
         research_task_id: None,
         discovered_at: vec![source.clone()],
         distinct_from: vec![],
-        request_key: Some(format!("flow:{}", record.id)),
+        request_key: Some(request_key(record.id)),
     };
     let recorder = Recorder::System { job: "flow".into() };
     let out = prospects::pool::create_by(deps, ctx, input, recorder, known).await?;
@@ -464,6 +546,9 @@ async fn inbox_lead(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, 
 /// A sale into the sales module: an order at its first stage, by the module's own path.
 async fn order(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
     let d = &record.data;
+    if text(d, ORDER_KEY).is_some() {
+        return Ok(Took::Skipped("already_an_order".into()));
+    }
     let contact = reach(d);
     let journey_id = text(d, "journey_id").and_then(|j| j.parse().ok());
     let person_id = text(d, "person_id").and_then(|p| p.parse().ok());
@@ -491,7 +576,7 @@ async fn order(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppEr
         amount_minor: d["amount_minor"].as_f64().map_or(0, |a| a as i64),
         currency: text(d, "currency").map(str::to_uppercase),
         paid_minor: None,
-        request_key: format!("flow:{}", record.id),
+        request_key: request_key(record.id),
         note: record.summary.chars().take(500).collect(),
         heard_from: None,
         code: text(d, "code").map(str::to_owned),

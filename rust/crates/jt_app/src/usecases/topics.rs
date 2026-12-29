@@ -372,10 +372,7 @@ pub async fn port_set(deps: &Deps, ctx: &Ctx, input: PortInput) -> Result<GraphO
     }
     let builtin = r.modules[at].blueprint.builtin;
     let b = &mut r.modules[at].blueprint;
-    let list = match side {
-        Side::Input => &mut b.consumes,
-        Side::Output => &mut b.produces,
-    };
+    let list = side.of(b);
     let has = list.contains(&topic);
     if has == input.connected {
         drop(repos);
@@ -421,6 +418,39 @@ pub async fn port_set(deps: &Deps, ctx: &Ctx, input: PortInput) -> Result<GraphO
     modules::save(repos.as_mut(), ctx, &r, action, &input.module_id).await?;
     repos.commit().await?;
     flow::graph(deps, ctx).await
+}
+
+/// Module `id` may not change a type others here write or read, or the workspace keeps, except by
+/// an added optional field: its next blueprint `b` brings the same formats, or wider ones.
+pub(crate) fn keeps_shared(r: &Registry, id: &str, b: &modules::Blueprint) -> Result<(), AppError> {
+    let Some(now) = r.modules.iter().find(|m| m.blueprint.id == id) else {
+        return Ok(());
+    };
+    for f in &now.blueprint.formats {
+        let shared = r.types.iter().any(|t| t.key == f.kind)
+            || r.modules.iter().any(|m| {
+                let o = &m.blueprint;
+                m.installed
+                    && o.id != id
+                    && o.consumes.iter().chain(&o.produces).any(|k| *k == f.kind)
+            });
+        let Some(next) = b
+            .formats
+            .iter()
+            .find(|n| n.kind == f.kind)
+            .filter(|_| shared)
+        else {
+            continue;
+        };
+        if let Err(broken) = super::formats::widens(&f.fields, &next.fields) {
+            return Err(AppError::validation(
+                "other modules use this type: add an optional field, or open another topic",
+                json!({"field": "blueprint.formats", "reason": "type_in_use", "kind": f.kind,
+                       "broken": broken}),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A module that lets go of the type it brought leaves it to the workspace: whoever else writes

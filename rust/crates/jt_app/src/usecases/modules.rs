@@ -183,7 +183,7 @@ pub struct UpdateInput {
     pub config: ModuleConfig,
     pub revision: u32,
 }
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Registry {
     #[serde(default)]
     legacy: bool,
@@ -725,10 +725,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
             .find(|m| m.blueprint.builtin && m.blueprint.id == p.module)
             && !declares(&m.blueprint, p)
         {
-            match p.side {
-                super::flow::Side::Input => m.blueprint.consumes.push(p.topic.clone()),
-                super::flow::Side::Output => m.blueprint.produces.push(p.topic.clone()),
-            }
+            p.side.of(&mut m.blueprint).push(p.topic.clone());
         }
     }
     // A builtin module takes the kinds a person linked into it, on top of its own work's.
@@ -905,6 +902,7 @@ pub async fn install(
     repos.workspace().lock().await?;
     let mut r = load(repos.as_mut()).await?;
     let caps = capability_states(repos.as_mut()).await?;
+    let before = r.clone();
     if let Some(m) = r.modules.iter_mut().find(|m| m.blueprint.id == id) {
         let mut rewired = false;
         if let Some(mut b) = input.blueprint {
@@ -928,6 +926,7 @@ pub async fn install(
                     ));
                 }
                 validate_blueprint(&b, id)?;
+                super::topics::keeps_shared(&before, id, &b)?;
                 m.blueprint = b;
                 m.revision += 1;
                 rewired = true;
@@ -968,12 +967,22 @@ pub async fn install(
 pub(crate) async fn place(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
-    b: Blueprint,
+    mut b: Blueprint,
     replace: bool,
 ) -> Result<(), AppError> {
     let id = b.id.clone();
-    validate_blueprint(&b, &id)?;
     let mut r = load(repos).await?;
+    if replace {
+        // The inputs and outputs a person here added stay with the next version.
+        for p in r.ports.iter().filter(|p| p.module == id) {
+            let list = p.side.of(&mut b);
+            if !list.contains(&p.topic) && list.len() < MAX_KINDS {
+                list.push(p.topic.clone());
+            }
+        }
+        super::topics::keeps_shared(&r, &id, &b)?;
+    }
+    validate_blueprint(&b, &id)?;
     let full = r.modules.len() >= 100;
     match r.modules.iter_mut().find(|m| m.blueprint.id == id) {
         Some(m) if replace && !m.blueprint.builtin => {

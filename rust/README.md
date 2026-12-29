@@ -1958,7 +1958,7 @@ getirir. Hazır modül bildiği türü kendisi işler, kimin yazdığına bakmaz
 havuzu adayı kendi tekrar ve arama yasağı denetimiyle havuza alır, Gelen kutusu adaya kişi, yolculuk ve
 takip görevi açar, Satış satıştan sipariş açar. Reddettiğini nedeniyle `skipped` işaretler; bilmediği tür
 modülün başında oturanı bekler. İşleme, kayıt yazıldıktan hemen sonra, kalanlar `flow_run` işinde
-yapılır.
+yapılır; modülün kendi girişinde 30 günden eskisi, eklenen girişte ise istenen bütün geçmiş işlenir.
 
 **Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
 depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene

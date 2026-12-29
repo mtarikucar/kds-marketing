@@ -30,6 +30,7 @@ use crate::ports::flow::ReceiptOutcome;
 use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::connector::{adapter_public, open_credential};
 use crate::usecases::flow::{self, kind};
+use crate::usecases::intake::retells;
 use crate::usecases::modules::ADS;
 use crate::usecases::{Deps, ledger_entry};
 
@@ -87,7 +88,25 @@ pub async fn run_workspace(
         // Every sale that reaches advertising, whoever won it; those of a line taken off stay
         // where they are, unmarked.
         let waiting = flow::reaching(r.as_mut(), ADS, kind::SALE, MAX_PER_RUN).await?;
+        let told_again: Vec<Uuid> = waiting.iter().filter_map(|w| retells(&w.data)).collect();
         for rec in waiting {
+            // One sale, told by the module that made it and by the inbox: reported once.
+            let twice = told_again.contains(&rec.id)
+                || match retells(&rec.data) {
+                    Some(first) => r
+                        .flow()
+                        .receipts(first)
+                        .await?
+                        .iter()
+                        .any(|m| m.consumer == ADS && m.outcome == ReceiptOutcome::Used),
+                    None => false,
+                };
+            if twice {
+                let why = "told_twice";
+                flow::mark(r.as_mut(), &ctx, ADS, rec.id, ReceiptOutcome::Skipped, why).await?;
+                out.skipped += 1;
+                continue;
+            }
             match prepare(deps, r.as_mut(), &rec.data, rec.id, rec.created_at, now).await? {
                 Step::Skip(reason) => {
                     flow::mark(

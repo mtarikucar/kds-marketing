@@ -372,6 +372,33 @@ async fn a_type_outlives_the_module_that_brought_it() {
     assert_eq!(e.unwrap_err().details["wrong"], json!(["code: required"]));
 }
 
+/// A module may not change, by its next version, a type another module here uses.
+#[tokio::test]
+async fn a_type_in_use_is_not_broken_by_the_module_that_brought_it() {
+    let w = world(&[]).await;
+    let maker = |fields: Value| {
+        let blueprint: Blueprint = serde_json::from_value(json!({"id":"maker","name":"Maker",
+            "description":"","version":"1","requirements":[],"workflow":["Make"],"builtin":false,
+            "consumes":[],"produces":["part"],"formats":[{"kind":"part","fields":fields}]}))
+        .unwrap();
+        InstallInput {
+            blueprint: Some(blueprint),
+        }
+    };
+    let code = json!({"name":"code","type":"text","required":true});
+    let install = |i| modules::install(&w.deps, &w.owner, "maker", i);
+    install(maker(json!([code]))).await.unwrap();
+    // Nobody else uses it: its maker may still change it.
+    let number = json!({"name":"code","type":"number","required":true});
+    install(maker(json!([number]))).await.unwrap();
+    install(maker(json!([code]))).await.unwrap();
+    w.own("reader", &["part"], &[]).await;
+    let refused = install(maker(json!([number]))).await.unwrap_err();
+    assert_eq!(refused.details["reason"], "type_in_use");
+    let size = json!({"name":"size","type":"text","required":false});
+    install(maker(json!([code, size]))).await.unwrap();
+}
+
 #[tokio::test]
 async fn only_who_manages_the_map_adds_ports_and_topics() {
     let w = world(&["prospects"]).await;

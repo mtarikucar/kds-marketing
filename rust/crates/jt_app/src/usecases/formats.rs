@@ -226,6 +226,12 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("journey_id", Text, o, "the conversation's journey"),
             f("person_id", Text, o, "who bought"),
             f(
+                "order_key",
+                Text,
+                o,
+                "written by Jeeta: the order this sale came with",
+            ),
+            f(
                 "name",
                 Text,
                 o,
