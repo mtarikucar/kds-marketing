@@ -63,8 +63,8 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// of `0092_board`; and the two-step
 /// sign-ins and the businesses' setups of `0093_business_setup`; and what is kept about
 /// the advertising of `0094_ads_book`; and the offers, their versions, the quotes and the takings
-/// of `0099_showcase`.
-const TABLES_AFTER_ALL: i64 = 161;
+/// of `0099_showcase` and the two of `0100_module_sales`.
+const TABLES_AFTER_ALL: i64 = 163;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -72,8 +72,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0099_showcase`.
-const MIGRATIONS: i64 = 99;
+/// Migrations `0001_foundation` through `0100_module_sales`.
+const MIGRATIONS: i64 = 100;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -291,6 +291,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0100_module_sales",
         "0099_showcase",
         "0098_person_relay",
         "0097_brand_logo",
@@ -1636,6 +1637,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0097_brand_logo.up.sql"),
         include_str!("../../../../migrations/0098_person_relay.up.sql"),
         include_str!("../../../../migrations/0099_showcase.up.sql"),
+        include_str!("../../../../migrations/0100_module_sales.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1673,6 +1675,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0100_module_sales.down.sql"),
         include_str!("../../../../migrations/0099_showcase.down.sql"),
         include_str!("../../../../migrations/0098_person_relay.down.sql"),
         include_str!("../../../../migrations/0097_brand_logo.down.sql"),
@@ -3178,6 +3181,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
@@ -5289,6 +5293,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
@@ -5557,6 +5562,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
@@ -5798,6 +5804,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
@@ -6041,6 +6048,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
@@ -6258,6 +6266,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
@@ -6886,6 +6895,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
     going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;

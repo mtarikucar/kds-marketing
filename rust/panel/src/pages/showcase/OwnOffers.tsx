@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { LockKeyhole, Plus, Send, Store } from 'lucide-react';
-import { sendOffer, withdrawOffer, type OfferInput, type OwnOffer, type Showcase } from '@/api/showcase';
+import { sendOffer, withdrawOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import {
-  Badge, Button, ConfirmDialog, EmptyState, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Badge, Button, ConfirmDialog, Disclosure, EmptyState, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea,
 } from '@/components/ui';
+import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
 import { useModules } from '@/lib/modules';
+import { PayoutForm } from './PayoutForm';
 import { PriceBadge, useCanDeal, useDeal } from './shared';
 
 const TONES = { pending: 'warning', listed: 'success', refused: 'danger', withdrawn: 'neutral' } as const;
@@ -39,13 +41,14 @@ function OwnRow({ offer, onNext }: { offer: OwnOffer; onNext: () => void }) {
 }
 
 /** Sending a module to the showcase: which one, how it reads there and how it is given. */
-function OfferForm({ first, before, choices, onDone }: { first: string; before?: OwnOffer; choices: { id: string; name: string; description: string }[]; onDone: () => void }) {
-  const { t } = useTranslation();
+function OfferForm({ data, first, before, choices, onDone }: { data: Showcase; first: string; before?: OwnOffer; choices: { id: string; name: string; description: string }[]; onDone: () => void }) {
+  const { t, i18n } = useTranslation();
   const chosen = choices.find((c) => c.id === first) ?? choices[0];
   const [moduleId, setModuleId] = useState(chosen?.id ?? '');
   const [title, setTitle] = useState(before?.title ?? chosen?.name ?? '');
   const [summary, setSummary] = useState(before?.summary ?? chosen?.description.slice(0, 600) ?? '');
-  const [kind, setKind] = useState<'free' | 'quote'>(before?.pricing.kind === 'quote' ? 'quote' : 'free');
+  const [kind, setKind] = useState<Pricing['kind']>(before?.pricing.kind ?? 'free');
+  const [price, setPrice] = useState(before?.pricing.kind === 'price' ? minorToInput(before.pricing.price_minor, minorDigits('TRY')) : '');
   const [note, setNote] = useState('');
   const send = useDeal((body: OfferInput) => sendOffer(body), (o) => t(o.state === 'listed' ? 'showcase.sentListed' : 'showcase.sent'), onDone);
   const pick = (id: string) => {
@@ -54,13 +57,15 @@ function OfferForm({ first, before, choices, onDone }: { first: string; before?:
     // The words of a version before stay; a first offer reads as the module does.
     if (next && !before) { setTitle(next.name); setSummary(next.description.slice(0, 600)); }
   };
-  const ready = !!moduleId && !!title.trim() && !!summary.trim();
+  const minor = parseMinor(price, minorDigits('TRY'), i18n.language);
+  const pricing: Pricing | null = kind !== 'price' ? { kind } : minor ? { kind, price_minor: minor } : null;
+  const ready = !!moduleId && !!title.trim() && !!summary.trim() && !!pricing;
   return (
     <form
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready) send.mutate({ module_id: moduleId, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing: { kind }, note: note.trim() });
+        if (ready && pricing) send.mutate({ module_id: moduleId, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim() });
       }}
     >
       <div className="space-y-1.5">
@@ -74,8 +79,9 @@ function OfferForm({ first, before, choices, onDone }: { first: string; before?:
       <Field label={t('showcase.offerSummary')}>{({ id }) => <Textarea id={id} rows={3} maxLength={600} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
       <div className="space-y-1.5">
         <span className="block text-sm font-medium">{t('showcase.pricing')}</span>
-        <SegmentedControl aria-label={t('showcase.pricing')} value={kind} onChange={setKind} options={[{ value: 'free', label: t('showcase.free') }, { value: 'quote', label: t('showcase.byQuote') }]} />
+        <SegmentedControl aria-label={t('showcase.pricing')} value={kind} onChange={setKind} options={[{ value: 'free', label: t('showcase.free') }, { value: 'quote', label: t('showcase.byQuote') }, ...(data.prices_open ? [{ value: 'price' as const, label: t('showcase.fixedPrice') }] : [])]} />
       </div>
+      {kind === 'price' && <Field label={t('showcase.price')} hint={t('showcase.shareHint')}>{({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />}</Field>}
       {before && <Field label={t('showcase.noteLabel')}>{({ id }) => <Input id={id} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
       <dl className="grid gap-3 rounded-lg bg-surface-muted p-4 text-sm sm:grid-cols-2">
         <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.goesOutList')}</dd></div>
@@ -109,13 +115,15 @@ export function OwnOffers({ data, module, onModuleDone }: { data: Showcase; modu
       </> : <QueryState query={modules}>{choices.length === 0
         ? <EmptyState icon={<Store className="h-8 w-8" />} title={t('showcase.noOwnModule')} description={t('showcase.noOwnModuleBody')} action={deal && <Button asChild variant="outline"><Link to="/?add=module">{t('showcase.makeModule')}</Link></Button>} />
         : <EmptyState icon={<Store className="h-8 w-8" />} title={t('showcase.emptyOwn')} action={start} />}</QueryState>}
+      {deal && data.payout && <Disclosure title={t('showcase.payoutTitle')}><PayoutForm key={data.payout.iban} payout={data.payout} /></Disclosure>}
       <Sheet open={!!open} onOpenChange={(on) => { if (!on) close(); }}>
         <SheetContent side="right" className="w-full sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{t(open?.before ? 'showcase.newVersion' : 'showcase.offerOne')}</SheetTitle>
             <SheetDescription className="sr-only">{t('showcase.goesOutList')}</SheetDescription>
           </SheetHeader>
-          {open && <OfferForm key={`${open.first}:${open.before?.offer_id ?? ''}`} {...open} choices={open.before ? choices.filter((c) => c.id === open.before?.module_id || free.includes(c)) : free} onDone={close} />}
+          {open && data.prices_open && !data.payout && <Disclosure title={t('showcase.payoutTitle')}><PayoutForm payout={null} /></Disclosure>}
+          {open && <OfferForm data={data} key={`${open.first}:${open.before?.offer_id ?? ''}`} {...open} choices={open.before ? choices.filter((c) => c.id === open.before?.module_id || free.includes(c)) : free} onDone={close} />}
         </SheetContent>
       </Sheet>
     </div>

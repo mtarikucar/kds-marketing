@@ -1,4 +1,5 @@
-//! The showcase: a business offers a module it built to other businesses, free or by quote
+//! The showcase: a business offers a module it built to other businesses, free, for a price
+//! or by quote
 //! (migration `0099_showcase`).
 //!
 //! 1. The seller sends a version ([`offer`]); it waits for the showcase's reviewer ([`review`]).
@@ -7,6 +8,8 @@
 //! 3. A free one is taken at once ([`take`]). For one by quote the buyer asks ([`quote_ask`]),
 //!    the seller names a price ([`quote_answer`]), the buyer says yes ([`quote_decide`]) and the
 //!    seller opens it when the money is there ([`quote_open`]).
+//!    One with a fixed price is bought in Jeeta ([`super::showcase_sales`]). Before that the
+//!    buyer may try it for [`TRIAL`] ([`try_module`]).
 //! 4. A newer version reaches the businesses that took the module when each of them takes it.
 //!
 //! What crosses from one business to another is the module's definition and the words of an offer
@@ -18,6 +21,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use jt_ledger::{Actor, LedgerEntry, Subject};
@@ -25,18 +29,24 @@ use jt_tenancy::Permission;
 
 use super::knowledge::{conflict, person};
 use super::modules::{self, Blueprint};
+use super::showcase_sales::{self, OrderOut, PayoutOut};
 use super::{Deps, action, hash_token, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::ports::showcase::{
-    Offer, OfferVersion, Package, Pricing, Quote, QuoteState, Taking, VersionState,
+    Offer, OfferVersion, Order, OrderState, Package, Pricing, Quote, QuoteState, Taking,
+    VersionState,
 };
 
 /// The currency of every price on the showcase.
 pub const CURRENCY: &str = "TRY";
 /// The highest price, in kuruş.
 pub const MAX_PRICE_MINOR: i64 = 100_000_000;
+/// The lowest fixed price, in kuruş.
+pub const MIN_PRICE_MINOR: i64 = 1_000;
+/// How long a business tries a module it would pay for.
+pub const TRIAL: Duration = Duration::days(7);
 /// The most characters of a step shown to a business that may not take the module yet.
 const STEP_PREVIEW: usize = 80;
 
@@ -121,6 +131,8 @@ pub struct CardOut {
     pub taken: Option<TakenOut>,
     /// Whether this workspace may take the listed version now.
     pub can_take: bool,
+    /// Whether it may try the module first, for [`TRIAL`]; once per offer.
+    pub can_try: bool,
     /// This workspace's own open request for a price.
     pub quote: Option<QuoteOut>,
 }
@@ -131,6 +143,9 @@ pub struct TakenOut {
     pub module_id: String,
     /// Whether the listed version is newer.
     pub newer: bool,
+    /// While it is only tried: when the trial ends and the module is taken out again.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trial_until: Option<OffsetDateTime>,
 }
 
 /// One of the workspace's own offers.
@@ -173,6 +188,12 @@ pub struct ShowcaseOut {
     pub taken_modules: Vec<String>,
     /// The requests for a price, asked here and asked of here.
     pub quotes: Vec<QuoteOut>,
+    /// The paid modules bought here and sold from here.
+    pub orders: Vec<OrderOut>,
+    /// Who is paid for what this workspace sells; only for who may change it.
+    pub payout: Option<PayoutOut>,
+    /// Whether Jeeta can charge a fixed price.
+    pub prices_open: bool,
     /// Whether whoever asks answers for what goes on the showcase (`showcase.reviews`).
     pub reviewer: bool,
 }
@@ -202,6 +223,9 @@ pub struct DetailOut {
 pub struct TakeOut {
     pub module_id: String,
     pub version: i32,
+    /// Set for a trial: when it ends.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trial_until: Option<OffsetDateTime>,
 }
 
 /// A version the reviewer answers for, with everything in it.
@@ -224,13 +248,15 @@ pub struct ReviewsOut {
     pub waiting: Vec<ReviewOut>,
     /// What is on the showcase now; the reviewer may take it off.
     pub listed: Vec<ReviewOut>,
+    /// Every sale that was paid, the newest first; the reviewer may give the money back.
+    pub sales: Vec<OrderOut>,
 }
 
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
 // ---------------------------------------------------------------------------------------------
 
-fn text(field: &str, raw: &str, most: usize, needed: bool) -> Result<String, AppError> {
+pub(super) fn text(field: &str, raw: &str, most: usize, needed: bool) -> Result<String, AppError> {
     let v = raw.trim();
     if (needed && v.is_empty())
         || v.chars().count() > most
@@ -256,12 +282,12 @@ fn price(raw: i64) -> Result<i64, AppError> {
     }
 }
 
-fn gone() -> AppError {
+pub(super) fn gone() -> AppError {
     AppError::not_found("no such offer on the showcase")
 }
 
 /// Whoever speaks for the business to another one: `capabilities.manage`, in person.
-fn speaks(ctx: &Ctx) -> Result<jt_tenancy::UserId, AppError> {
+pub(super) fn speaks(ctx: &Ctx) -> Result<jt_tenancy::UserId, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     person(ctx)
 }
@@ -281,23 +307,51 @@ fn quote_out(ctx: &Ctx, q: Quote) -> QuoteOut {
     }
 }
 
-/// Whether a workspace holding `taking` and `quotes` may take `offer` at `pricing`: it is free, it
-/// was taken before (its newer versions come with it), or the seller opened it.
-fn may_take(offer: Uuid, pricing: &Pricing, taking: Option<&Taking>, quotes: &[Quote]) -> bool {
-    *pricing == Pricing::Free
-        || taking.is_some()
-        || quotes
-            .iter()
-            .any(|q| q.offer_id == offer && q.state == QuoteState::Open)
+/// What a workspace has of the showcase: what it took, asked for and paid for.
+pub(super) struct Had {
+    takings: Vec<Taking>,
+    quotes: Vec<Quote>,
+    orders: Vec<Order>,
 }
 
-fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, takings: &[Taking], quotes: &[Quote]) -> CardOut {
-    let bought: Vec<Quote> = quotes
-        .iter()
-        .filter(|q| q.workspace_id == ctx.workspace_id && q.offer_id == o.id)
-        .cloned()
-        .collect();
-    let taking = takings.iter().find(|t| t.offer_id == o.id);
+pub(super) async fn had(repos: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Had, AppError> {
+    let mine = ctx.workspace_id;
+    let mut had = Had {
+        takings: repos.showcase().takings().await?,
+        quotes: repos.showcase().quotes().await?,
+        orders: repos.showcase().orders().await?,
+    };
+    had.quotes.retain(|q| q.workspace_id == mine);
+    had.orders.retain(|o| o.workspace_id == mine);
+    Ok(had)
+}
+
+impl Had {
+    pub(super) fn taking(&self, offer: Uuid) -> Option<&Taking> {
+        self.takings.iter().find(|t| t.offer_id == offer)
+    }
+
+    /// Whether the module of `offer`, at `pricing`, may be taken for good: it is free, it was
+    /// taken before (its newer versions come with it), the seller opened it, or it is paid.
+    pub(super) fn may_take(&self, offer: Uuid, pricing: &Pricing) -> bool {
+        *pricing == Pricing::Free
+            || self
+                .taking(offer)
+                .is_some_and(|t| t.trial_until.is_none() && !t.ended)
+            || self
+                .quotes
+                .iter()
+                .any(|q| q.offer_id == offer && q.state == QuoteState::Open)
+            || self
+                .orders
+                .iter()
+                .any(|o| o.offer_id == offer && o.state == OrderState::Paid)
+    }
+}
+
+fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, had: &Had) -> CardOut {
+    let taking = had.taking(o.id);
+    let can_take = had.may_take(o.id, &v.pricing);
     CardOut {
         offer_id: o.id,
         title: v.title.clone(),
@@ -305,22 +359,25 @@ fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, takings: &[Taking], quotes: &[Qu
         seller: v.seller_name.clone(),
         pricing: v.pricing.clone(),
         version: v.version,
-        taken: taking.map(|t| TakenOut {
+        taken: taking.filter(|t| !t.ended).map(|t| TakenOut {
             version: t.version,
             module_id: t.module_id.clone(),
             newer: v.version > t.version,
+            trial_until: t.trial_until,
         }),
-        can_take: may_take(o.id, &v.pricing, taking, &bought),
-        quote: bought
-            .into_iter()
-            .find(|q| q.state != QuoteState::Closed)
-            .map(|q| quote_out(ctx, q)),
+        can_take,
+        can_try: !can_take && taking.is_none(),
+        quote: had
+            .quotes
+            .iter()
+            .find(|q| q.offer_id == o.id && q.state != QuoteState::Closed)
+            .map(|q| quote_out(ctx, q.clone())),
     }
 }
 
 /// Whether whoever acts answers for the showcase: their account is one of
 /// `JEETA_SHOWCASE_REVIEWERS`.
-async fn reviews_here(deps: &Deps, ctx: &Ctx) -> Result<bool, AppError> {
+pub(super) async fn reviews_here(deps: &Deps, ctx: &Ctx) -> Result<bool, AppError> {
     let reviewers = deps.apps.showcase_reviewers();
     let Some(user) = super::acting_user(&ctx.actor).filter(|_| !reviewers.is_empty()) else {
         return Ok(false);
@@ -378,14 +435,16 @@ pub(crate) async fn waiting(deps: &Deps, ctx: &Ctx) -> Result<(u32, u32), AppErr
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let takings = repos.showcase().takings().await?;
+    let had = had(repos.as_mut(), ctx).await?;
     let quotes = repos.showcase().quotes().await?;
+    let orders = repos.showcase().orders().await?;
+    let payout = repos.showcase().payout().await?;
     let offers = repos
         .showcase()
         .listed()
         .await?
         .iter()
-        .map(|(o, v)| card(ctx, o, v, &takings, &quotes))
+        .map(|(o, v)| card(ctx, o, v, &had))
         .collect();
     let mut own = Vec::new();
     for o in repos.showcase().own().await? {
@@ -396,8 +455,21 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     Ok(ShowcaseOut {
         offers,
         own,
-        taken_modules: takings.into_iter().map(|t| t.module_id).collect(),
+        taken_modules: had
+            .takings
+            .into_iter()
+            .filter(|t| !t.ended)
+            .map(|t| t.module_id)
+            .collect(),
         quotes: quotes.into_iter().map(|q| quote_out(ctx, q)).collect(),
+        orders: orders
+            .into_iter()
+            .map(|o| showcase_sales::order_out(deps, ctx, o))
+            .collect(),
+        payout: payout
+            .filter(|_| ctx.require(Permission::CapabilitiesManage).is_ok())
+            .map(showcase_sales::payout_out),
+        prices_open: deps.connectors.payments().is_some(),
         reviewer: reviews_here(deps, ctx).await?,
     })
 }
@@ -432,7 +504,7 @@ async fn own_out(
 
 /// The listed version of another business's offer. One taken off the showcase is still there for a
 /// business the seller opened it to: it may have paid.
-async fn seen(
+pub(super) async fn seen(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
     id: Uuid,
@@ -465,9 +537,8 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
     ctx.require(Permission::WorkspaceRead)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let (offer, version) = seen(repos.as_mut(), ctx, id).await?;
-    let takings = repos.showcase().takings().await?;
-    let quotes = repos.showcase().quotes().await?;
-    let card = card(ctx, &offer, &version, &takings, &quotes);
+    let had = had(repos.as_mut(), ctx).await?;
+    let card = card(ctx, &offer, &version, &had);
     let caps = modules::capability_states(repos.as_mut()).await?;
     let b = version.package.blueprint;
     let here = card.taken.as_ref().map(|t| t.module_id.as_str());
@@ -503,14 +574,28 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     let summary = text("summary", &input.summary, 600, true)?;
     let note = text("note", &input.note, 500, false)?;
     if let Pricing::Price { price_minor } = input.pricing {
-        price(price_minor)?;
-        return Err(conflict(
-            "payments_not_open",
-            "a fixed price cannot be charged on Jeeta yet: offer it free or by quote",
-        ));
+        if price(price_minor)? < MIN_PRICE_MINOR {
+            return Err(invalid(
+                "price_minor",
+                &format!("price_minor: at least {MIN_PRICE_MINOR}, in kuruş, or offer it free"),
+            ));
+        }
+        if deps.connectors.payments().is_none() {
+            return Err(conflict(
+                "payments_not_open",
+                "a fixed price cannot be charged on Jeeta yet: offer it free or by quote",
+            ));
+        }
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let seller = repos.workspace().lock().await?;
+    if matches!(input.pricing, Pricing::Price { .. }) && repos.showcase().payout().await?.is_none()
+    {
+        return Err(conflict(
+            "payout_needed",
+            "say first who is paid for what this business sells: the name and the IBAN",
+        ));
+    }
     let registry = modules::load(repos.as_mut()).await?;
     let module = registry
         .modules
@@ -528,7 +613,7 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         .takings()
         .await?
         .iter()
-        .any(|t| t.module_id == input.module_id)
+        .any(|t| !t.ended && t.module_id == input.module_id)
     {
         return Err(conflict(
             "not_your_module",
@@ -681,67 +766,153 @@ pub async fn take(deps: &Deps, ctx: &Ctx, id: Uuid, input: TakeInput) -> Result<
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
     let (offer, version) = seen(repos.as_mut(), ctx, id).await?;
-    let taking = repos
-        .showcase()
-        .takings()
-        .await?
-        .into_iter()
-        .find(|t| t.offer_id == id);
-    let bought: Vec<Quote> = repos
-        .showcase()
-        .quotes()
-        .await?
-        .into_iter()
-        .filter(|q| q.workspace_id == ctx.workspace_id)
-        .collect();
-    if !may_take(id, &version.pricing, taking.as_ref(), &bought) {
+    let had = had(repos.as_mut(), ctx).await?;
+    if !had.may_take(id, &version.pricing) {
+        return Err(if version.pricing == Pricing::Quote {
+            conflict(
+                "quote_needed",
+                "the seller names a price for this module: ask for a quote first",
+            )
+        } else {
+            conflict("not_paid", "this module has a price: buy it first")
+        });
+    }
+    let taking = had.taking(id).cloned();
+    let out = put(
+        repos.as_mut(),
+        ctx,
+        &offer,
+        version,
+        taking,
+        input.module_id,
+        None,
+    )
+    .await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+/// Puts a module that must be paid for into this workspace for [`TRIAL`], once. It is taken out
+/// again at the end unless it was bought by then.
+pub async fn try_module(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: TakeInput,
+) -> Result<TakeOut, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    super::knowledge::settle::ready(deps, ctx).await?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let (offer, version) = seen(repos.as_mut(), ctx, id).await?;
+    let had = had(repos.as_mut(), ctx).await?;
+    if had.may_take(id, &version.pricing) {
         return Err(conflict(
-            "quote_needed",
-            "the seller names a price for this module: ask for a quote first",
+            "no_trial_needed",
+            "this module is open to you: take it",
         ));
     }
+    if had.taking(id).is_some() {
+        return Err(conflict(
+            "tried_already",
+            "this module was tried here already; a module is tried once",
+        ));
+    }
+    let until = Some(ctx.now + TRIAL);
+    let out = put(
+        repos.as_mut(),
+        ctx,
+        &offer,
+        version,
+        None,
+        input.module_id,
+        until,
+    )
+    .await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+/// Puts `version` into the locked workspace of `repos`, in place of what `taking` left there.
+pub(super) async fn put(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    offer: &Offer,
+    version: OfferVersion,
+    taking: Option<Taking>,
+    named: Option<String>,
+    trial_until: Option<OffsetDateTime>,
+) -> Result<TakeOut, AppError> {
     let mut blueprint = version.package.blueprint;
-    let named = input
-        .module_id
-        .map(|m| m.trim().to_owned())
-        .filter(|m| !m.is_empty());
-    blueprint.id = match (&taking, named) {
+    let named = named.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty());
+    let standing = taking.as_ref().filter(|t| !t.ended);
+    blueprint.id = match (standing, named) {
         (Some(t), _) => t.module_id.clone(),
         (None, Some(id)) => id,
         (None, None) => {
-            let registry = modules::load(repos.as_mut()).await?;
+            let registry = modules::load(repos).await?;
             free_id(&blueprint.id, |id| {
                 registry.modules.iter().any(|m| m.blueprint.id == id)
             })
         }
     };
     let module_id = blueprint.id.clone();
-    modules::place(repos.as_mut(), ctx, blueprint, taking.is_some()).await?;
+    modules::place(repos, ctx, blueprint, standing.is_some()).await?;
     let taking = Taking {
         workspace_id: ctx.workspace_id,
-        offer_id: id,
+        offer_id: offer.id,
         seller_workspace_id: offer.workspace_id,
         version: version.version,
         module_id: module_id.clone(),
+        trial_until,
+        ended: false,
         taken_at: taking.map_or(ctx.now, |t| t.taken_at),
         updated_at: ctx.now,
     };
     repos.showcase().save_taking(&taking).await?;
+    let action = if trial_until.is_some() {
+        "showcase.tried"
+    } else {
+        "showcase.taken"
+    };
+    let payload = json!({ "module_id": module_id, "version": version.version });
     repos
         .ledger()
-        .append(ledger_entry(
-            ctx,
-            "showcase.taken",
-            "offer",
-            id,
-            json!({ "module_id": module_id, "version": version.version }),
-        )?)
+        .append(ledger_entry(ctx, action, "offer", offer.id, payload)?)
         .await?;
-    repos.commit().await?;
     Ok(TakeOut {
         module_id,
         version: version.version,
+        trial_until,
     })
+}
+
+/// Takes out of `ctx`'s workspace the module of `offer`: its trial is over (`trial`: only while it
+/// is still tried), or its money went back.
+pub(super) async fn take_out(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: Uuid,
+    trial: bool,
+) -> Result<bool, AppError> {
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let Some(mut taking) = repos
+        .showcase()
+        .takings()
+        .await?
+        .into_iter()
+        .find(|t| t.offer_id == offer && !t.ended)
+        .filter(|t| !trial || t.trial_until.is_some_and(|until| until <= ctx.now))
+    else {
+        return Ok(false);
+    };
+    modules::take_out(repos.as_mut(), ctx, &taking.module_id).await?;
+    taking.ended = true;
+    taking.updated_at = ctx.now;
+    repos.showcase().save_taking(&taking).await?;
+    repos.commit().await?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -930,6 +1101,12 @@ pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
     Ok(ReviewsOut {
         waiting: out(platform.showcase_pending().await?),
         listed: out(platform.showcase_listed().await?),
+        sales: platform
+            .showcase_paid_orders()
+            .await?
+            .into_iter()
+            .map(|o| showcase_sales::order_out(deps, ctx, o))
+            .collect(),
     })
 }
 

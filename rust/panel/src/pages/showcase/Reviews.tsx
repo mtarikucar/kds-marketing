@@ -6,6 +6,7 @@ import { getReviews, reviewOffer, type ShowcaseReview } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Disclosure, EmptyState, Field, Input } from '@/components/ui';
 import { requirementLabel } from '@/lib/requirements';
+import { AllSales } from './Orders';
 import { Kinds, PriceBadge, Steps, useDeal } from './shared';
 
 /** A version in full, and the reviewer's yes or no to it; `shown`: it is on the showcase already. */
@@ -70,6 +71,7 @@ export function Reviews() {
               <ul className="space-y-3">{reviews.data.listed.map((r) => <ReviewCard key={r.offer_id} review={r} shown />)}</ul>
             </section>
           )}
+          <AllSales orders={reviews.data.sales} />
         </div>
       )}
     </QueryState>

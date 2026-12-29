@@ -370,6 +370,7 @@ fn only_outbound_uses_reqwest_and_only_pg_uses_sqlx() {
         "jt_tiktok",
         "jt_telegram",
         "jt_verimor",
+        "jt_paytr",
         "jt_linkedin",
         "jt_google",
         "jt_wake",
@@ -554,6 +555,7 @@ const CONNECTOR_ADAPTERS: &[&str] = &[
     "jt_tiktok",
     "jt_telegram",
     "jt_verimor",
+    "jt_paytr",
     "jt_linkedin",
     "jt_google",
     "jt_mail",
@@ -662,6 +664,7 @@ const WEBHOOK_ALLOW: &[&str] = &[
     "axum",
     "http-body-util",
     "url",
+    "uuid",
     "tracing",
 ];
 

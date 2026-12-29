@@ -46,6 +46,14 @@ _Avoid_: mağaza, pazar yeri
 Bir işletmenin **Vitrindeki** bir **Modül** için istediği, satıcının verdiği fiyat ve alıcının ona cevabı.
 _Avoid_: sipariş, pazarlık
 
+**Modül siparişi** (`module order`):
+Fiyatı belli bir **Vitrin** **Modülünün** satın alınması: ödemesi, kurulumu, satıcının payı ve iadesi.
+_Avoid_: teklif, abonelik
+
+**Deneme süresi** (`trial`):
+Ücretli bir **Modülün** satın alınmadan önce bir kez, 7 gün için eklenmesi.
+_Avoid_: demo
+
 ### Modüller
 
 **Bilgi bankası** (`strategy`):

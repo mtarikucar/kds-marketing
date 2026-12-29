@@ -6963,6 +6963,62 @@
     "replaces": "Vitrindeki sürüm {{n}} yerine",
     "sellThis": "Vitrinde sun",
     "others": "Başka işletmelerin modülleri",
+    "clash": "“{{name}}” aynı kaydı başka biçimde tutuyor. Bu modülü eklemek için önce onu kaldır.",
+    "nameHere": "Hesabında “{{name}}” adıyla görünür.",
+    "neverPaid": "Ödeme gelmedi, kapat",
+    "neverPaidTitle": "{{buyer}} isteği kapansın mı?",
+    "neverPaidBody": "Modül açılmaz. İsterse yeniden teklif isteyebilir.",
+    "takeOff": "Vitrinden kaldır",
+    "takeOffWhy": "Neden kaldırıyorsun?",
+    "takenOff": "Modül vitrinden kaldırıldı.",
+    "onShow": "Vitrindekiler",
+    "orders": "Satışlar",
+    "fixedPrice": "Fiyatla",
+    "shareHint": "KDV dahil. Paranın %80’i sana gelir, %20’si Jeeta’nın payıdır.",
+    "buy": "{{price}} ile satın al",
+    "try": "7 gün dene",
+    "trying": "Modül denemen için eklendi.",
+    "trialUntil": "Deneme süresi: {{when}}. Satın almazsan modül kendiliğinden kaldırılır.",
+    "invoiceTo": "Fatura bilgilerin",
+    "payer": {
+      "name": "Ad soyad ya da şirket adı",
+      "email": "E-posta",
+      "phone": "Telefon",
+      "address": "Fatura adresi"
+    },
+    "toPayment": "Ödemeye geç",
+    "ordered": "Sipariş açıldı.",
+    "goPay": "Ödemeye git",
+    "emptyOrders": "Henüz ücretli satış yok",
+    "sold": "Sattıkların",
+    "bought": "Satın aldıkların",
+    "allSales": "Bütün satışlar",
+    "orderState": {
+      "waiting": "Ödeme bekliyor",
+      "paid": "Ödendi",
+      "refunding": "İade ediliyor",
+      "refunded": "İade edildi"
+    },
+    "transfer": {
+      "none": "Payın {{amount}}, gönderileceği tarih: {{when}}",
+      "sending": "Payın {{amount}} gönderiliyor.",
+      "sent": "Payın {{amount}} gönderildi, bankaya geçmesi bekleniyor.",
+      "arrived": "Payın {{amount}} hesabına geçti."
+    },
+    "refund": "Parayı iade et",
+    "refundTitle": "{{amount}} iade edilsin mi?",
+    "refundBody": "Para ödeyenin kartına döner, modül işletmesinden kaldırılır. Bu adım geri alınamaz.",
+    "refunded": "Para iade edildi.",
+    "refundStarted": "İade başladı; tamamlanınca burada görünür.",
+    "payoutTitle": "Paranın geleceği hesap",
+    "payoutSaved": "Hesap kaydedildi.",
+    "payout": {
+      "name": "Hesap sahibinin adı",
+      "iban": "IBAN",
+      "ibanHint": "Alıcılar IBAN’ını görmez; adını, adresini ve iletişimini görür.",
+      "address": "Adres",
+      "contact": "E-posta ya da telefon"
+    },
     "refused": {
       "payments_not_open": "Sabit fiyatlı satış henüz açılmadı; ücretsiz ya da teklifle sun.",
       "jeetas_own_module": "Jeeta’nın hazır modülleri her işletmede var; kendi yaptığın bir modülü sun.",
@@ -6974,16 +7030,14 @@
       "quote_moved_on": "İstek bu arada değişti; son hâli gösteriliyor.",
       "price_changed": "Satıcı fiyatı değiştirdi; yeni fiyata bak.",
       "review_moved_on": "Bu sürüm bu arada yanıtlandı ya da geri çekildi; güncel liste gösteriliyor.",
-      "not_a_reviewer": "Vitrin onayını yalnız Jeeta’nın onaycısı verebilir; gönderilen modül ona kendiliğinden düşer."
-    },
-    "clash": "“{{name}}” aynı kaydı başka biçimde tutuyor. Bu modülü eklemek için önce onu kaldır.",
-    "nameHere": "Hesabında “{{name}}” adıyla görünür.",
-    "neverPaid": "Ödeme gelmedi, kapat",
-    "neverPaidTitle": "{{buyer}} isteği kapansın mı?",
-    "neverPaidBody": "Modül açılmaz. İsterse yeniden teklif isteyebilir.",
-    "takeOff": "Vitrinden kaldır",
-    "takeOffWhy": "Neden kaldırıyorsun?",
-    "takenOff": "Modül vitrinden kaldırıldı.",
-    "onShow": "Vitrindekiler"
+      "not_a_reviewer": "Vitrin onayını yalnız Jeeta’nın onaycısı verebilir; gönderilen modül ona kendiliğinden düşer.",
+      "not_paid": "Bu modül satın alınmadan eklenemez.",
+      "no_trial_needed": "Bu modülü denemeden doğrudan ekleyebilirsin.",
+      "tried_already": "Bu modülün deneme süresini kullandın.",
+      "payout_needed": "Fiyat koymak için önce paranın geleceği hesabı kaydet.",
+      "too_late_to_refund": "Satıcının payı gönderildiği için buradan iade edilemez.",
+      "nothing_to_pay": "Bu modül için ödenecek bir şey yok.",
+      "not_for_a_price": "Bu modül fiyatla satılmıyor; sayfayı yenile."
+    }
   }
 }

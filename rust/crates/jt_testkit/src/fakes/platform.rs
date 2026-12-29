@@ -178,6 +178,47 @@ impl PlatformRepos for MemPlatform {
             Ok(())
         })
     }
+    async fn showcase_payout(
+        &mut self,
+        ws: WorkspaceId,
+    ) -> Result<Option<jt_app::ports::showcase::PayoutAccount>, AppError> {
+        Ok(self.state().showcase.payout(ws))
+    }
+    async fn showcase_order(
+        &mut self,
+        id: uuid::Uuid,
+    ) -> Result<Option<jt_app::ports::showcase::Order>, AppError> {
+        let orders = &self.state().showcase.orders;
+        Ok(orders.iter().find(|b| b.id == id).cloned())
+    }
+    async fn showcase_save_order(
+        &mut self,
+        order: &jt_app::ports::showcase::Order,
+    ) -> Result<(), AppError> {
+        if self.showcase_order(order.id).await?.is_none() {
+            return Err(AppError::not_found("no such order"));
+        }
+        let order = order.clone();
+        self.call(|t| {
+            t.tx.write(move |s| {
+                for b in s.showcase.orders.iter_mut().filter(|b| b.id == order.id) {
+                    *b = order.clone();
+                }
+            });
+            Ok(())
+        })
+    }
+    async fn showcase_paid_orders(
+        &mut self,
+    ) -> Result<Vec<jt_app::ports::showcase::Order>, AppError> {
+        Ok(self.state().showcase.paid_orders())
+    }
+    async fn showcase_trials_over(
+        &mut self,
+        now: OffsetDateTime,
+    ) -> Result<Vec<jt_app::ports::showcase::Taking>, AppError> {
+        Ok(self.state().showcase.trials_over(now))
+    }
     async fn connector_health_counts(
         &mut self,
     ) -> Result<Vec<jt_app::ports::ops::ConnectorHealthCount>, AppError> {

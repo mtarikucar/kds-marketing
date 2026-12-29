@@ -16,6 +16,7 @@
 //! | `POST /hooks/verimor/{workspace_id}/{token}` | `200` once the event is stored or dropped; see **Verimor** below |
 //! | `GET`, `POST /u/{workspace_id}/{token}/{mac}` | a commercial email's one-click unsubscribe; see [`links`] |
 //! | `GET`, `HEAD /c/{workspace_id}/{token}/{link}/{mac}` | an outreach email's click redirect; see [`links`] |
+//! | `GET`, `POST /hooks/paytr/pay/{order_id}`, `POST /hooks/paytr`, `POST /hooks/paytr/transfer` | the payment of a showcase module; see [`pay`] |
 //! | `GET`, `POST /s/{token}` | the line on a business's own site and what it counts; see [`site`] |
 //!
 //! **Meta** (synchronous: a delivery is answered only after its events are stored, so a lost
@@ -133,6 +134,7 @@
 pub mod links;
 mod meta;
 mod netgsm;
+pub mod pay;
 mod raw;
 pub mod site;
 mod telegram;
@@ -148,6 +150,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::Router;
 use axum::routing::{get, post};
 use jt_app::usecases::Deps;
+use jt_app::usecases::showcase_sales::{PAY_PATH, PAYMENT_HOOK_PATH, TRANSFER_HOOK_PATH};
 use jt_app::usecases::webhook::{
     META_HOOK_PATH, NETGSM_HOOK_PATH, TELEGRAM_HOOK_PATH, TIKTOK_DM_HOOK_PATH, TIKTOK_HOOK_PATH,
     VERIMOR_HOOK_PATH,
@@ -297,6 +300,12 @@ pub fn router(state: WebhookState) -> Router {
             get(links::unsubscribe_page).post(links::unsubscribe),
         )
         .route(links::CLICK_ROUTE, get(links::click))
+        .route(
+            &format!("{PAY_PATH}/{{order_id}}"),
+            get(pay::show).post(pay::open),
+        )
+        .route(PAYMENT_HOOK_PATH, post(pay::payment))
+        .route(TRANSFER_HOOK_PATH, post(pay::transfer))
         .route(site::SITE_ROUTE, get(site::script).post(site::hit))
         .with_state(state)
 }

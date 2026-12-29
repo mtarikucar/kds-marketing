@@ -168,11 +168,14 @@ pub enum Job {
     /// (`inbox::community::tick`).
     Community,
     ResultsWatch,
+    /// Moves the showcase's paid modules on: trials that are over, modules not in place yet, the
+    /// sellers' shares (`showcase_sales::tick`).
+    ShowcaseSales,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 46] = [
+    pub const ALL: [Job; 47] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -219,6 +222,7 @@ impl Job {
         Job::SaleReport,
         Job::Community,
         Job::ResultsWatch,
+        Job::ShowcaseSales,
     ];
 
     /// The module whose work the job does, if it does one's (owner 2026-12-18, one rule for
@@ -277,7 +281,8 @@ impl Job {
             | Job::OwnerNotices
             | Job::InboxMedia
             | Job::TiktokDmPoll
-            | Job::FlowRun => None,
+            | Job::FlowRun
+            | Job::ShowcaseSales => None,
         }
     }
 
@@ -331,6 +336,7 @@ impl Job {
             Job::SaleReport => "sale_report",
             Job::Community => "community",
             Job::ResultsWatch => "results_watch",
+            Job::ShowcaseSales => "showcase_sales",
         }
     }
 
@@ -388,6 +394,7 @@ impl Job {
             Job::SaleReport => run_sale_report(deps, now).await,
             Job::Community => run_community(deps, now).await,
             Job::ResultsWatch => run_results_watch(deps, now).await,
+            Job::ShowcaseSales => run_showcase_sales(deps, now).await,
         }
     }
 }
@@ -1625,6 +1632,29 @@ pub async fn run_knowledge_settle(deps: &Deps, now: OffsetDateTime) -> JobReport
                 report.failed += 1;
                 step_failed(job, ws, None, &Failure::App(e));
             }
+        }
+    }
+    finish(job, report)
+}
+
+/// Moves the showcase's paid modules on ([`super::showcase_sales::tick`]). `changed` counts the
+/// trials ended, the modules put in place and the shares sent.
+pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::ShowcaseSales;
+    let mut report = JobReport::default();
+    match super::showcase_sales::tick(deps, now).await {
+        Ok(done) => {
+            report.touched = done.changed + done.failed;
+            report.changed = done.changed;
+            report.failed = done.failed;
+        }
+        Err(e) => {
+            report.failed += 1;
+            tracing::error!(
+                job = job.name(),
+                code = e.code.as_str(),
+                "the showcase's sales could not be read"
+            );
         }
     }
     finish(job, report)

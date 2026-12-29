@@ -6963,6 +6963,62 @@
     "replaces": "Replaces version {{n}} on the showcase",
     "sellThis": "Offer on the showcase",
     "others": "Modules of other businesses",
+    "clash": "“{{name}}” keeps the same record in another shape. Remove it first to add this module.",
+    "nameHere": "It shows as “{{name}}” in your account.",
+    "neverPaid": "No payment came, close",
+    "neverPaidTitle": "Close the request of {{buyer}}?",
+    "neverPaidBody": "The module stays closed. They can ask for a price again.",
+    "takeOff": "Take off the showcase",
+    "takeOffWhy": "Why are you taking it off?",
+    "takenOff": "The module is off the showcase.",
+    "onShow": "On the showcase",
+    "orders": "Sales",
+    "fixedPrice": "For a price",
+    "shareHint": "VAT included. 80% comes to you, 20% is Jeeta’s share.",
+    "buy": "Buy for {{price}}",
+    "try": "Try for 7 days",
+    "trying": "The module was added for you to try.",
+    "trialUntil": "Trial until {{when}}. Unless you buy it, the module is taken out by itself.",
+    "invoiceTo": "Your invoice details",
+    "payer": {
+      "name": "Full name or company name",
+      "email": "E-mail",
+      "phone": "Phone",
+      "address": "Invoice address"
+    },
+    "toPayment": "Go to payment",
+    "ordered": "Order opened.",
+    "goPay": "Go to payment",
+    "emptyOrders": "No paid sales yet",
+    "sold": "Sold by you",
+    "bought": "Bought by you",
+    "allSales": "All sales",
+    "orderState": {
+      "waiting": "Waiting for payment",
+      "paid": "Paid",
+      "refunding": "Being refunded",
+      "refunded": "Refunded"
+    },
+    "transfer": {
+      "none": "Your share {{amount}}, to be sent: {{when}}",
+      "sending": "Your share {{amount}} is being sent.",
+      "sent": "Your share {{amount}} was sent and is on its way to the bank.",
+      "arrived": "Your share {{amount}} arrived in your account."
+    },
+    "refund": "Give the money back",
+    "refundTitle": "Give {{amount}} back?",
+    "refundBody": "The money goes back to the payer’s card and the module leaves their business. This cannot be undone.",
+    "refunded": "The money was given back.",
+    "refundStarted": "The refund started; it shows here once it is done.",
+    "payoutTitle": "The account you are paid into",
+    "payoutSaved": "Account saved.",
+    "payout": {
+      "name": "Name of the account holder",
+      "iban": "IBAN",
+      "ibanHint": "Buyers never see your IBAN; they see your name, address and contact.",
+      "address": "Address",
+      "contact": "E-mail or phone"
+    },
     "refused": {
       "payments_not_open": "Fixed prices are not open yet; offer it free or by quote.",
       "jeetas_own_module": "Every business has Jeeta’s own modules; offer one you made.",
@@ -6974,16 +7030,14 @@
       "quote_moved_on": "The request changed meanwhile; this is how it stands now.",
       "price_changed": "The seller changed the price; see the new one.",
       "review_moved_on": "This version was answered or withdrawn meanwhile; the current list is shown.",
-      "not_a_reviewer": "Only Jeeta’s reviewer answers for the showcase; an offer you send reaches them by itself."
-    },
-    "clash": "“{{name}}” keeps the same record in another shape. Remove it first to add this module.",
-    "nameHere": "It shows as “{{name}}” in your account.",
-    "neverPaid": "No payment came, close",
-    "neverPaidTitle": "Close the request of {{buyer}}?",
-    "neverPaidBody": "The module stays closed. They can ask for a price again.",
-    "takeOff": "Take off the showcase",
-    "takeOffWhy": "Why are you taking it off?",
-    "takenOff": "The module is off the showcase.",
-    "onShow": "On the showcase"
+      "not_a_reviewer": "Only Jeeta’s reviewer answers for the showcase; an offer you send reaches them by itself.",
+      "not_paid": "This module cannot be added before it is bought.",
+      "no_trial_needed": "You can add this module without a trial.",
+      "tried_already": "You have used this module’s trial.",
+      "payout_needed": "Save the account you are paid into before setting a price.",
+      "too_late_to_refund": "The seller’s share has been sent, so it cannot be refunded here.",
+      "nothing_to_pay": "There is nothing to pay for this module.",
+      "not_for_a_price": "This module is not sold for a price; refresh the page."
+    }
   }
 }

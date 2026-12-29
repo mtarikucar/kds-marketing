@@ -483,6 +483,26 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: module sales 0100 (going back to the release before it)
+
+`0100_module_sales` adds two tables, who is paid for what a business sells and the orders of the
+modules with a price, and the trial's end on who took what. The release before refuses a database
+holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0100_module_sales.down.sql
+delete from _sqlx_migrations where version = 100;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 99 applied. The
+orders are lost: first note the paid ones whose share has not reached the seller, and settle them in
+PayTR's own panel. A module on trial stays installed.
+
 ### Release note: showcase 0099 (going back to the release before it)
 
 `0099_showcase` adds the four tables of the modules businesses offer one another: the offers, their

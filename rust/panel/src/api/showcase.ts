@@ -1,8 +1,8 @@
 import { request, seg } from './client';
 import type { Blueprint } from './modules';
 
-// The showcase (`jt_app::usecases::showcase`): modules businesses offer one another, free or by
-// quote. Only a module's definition crosses; no business sees another's records.
+// The showcase (`jt_app::usecases::showcase`): modules businesses offer one another, free, for a
+// price or by quote. Only a module's definition crosses; no business sees another's records.
 
 export type Pricing = { kind: 'free' } | { kind: 'quote' } | { kind: 'price'; price_minor: number };
 export type QuoteState = 'asked' | 'answered' | 'accepted' | 'open' | 'closed';
@@ -27,8 +27,10 @@ export interface ShowcaseCard {
   pricing: Pricing;
   version: number;
   /** What this workspace has of it; `newer` when the listed version is a later one. */
-  taken: { version: number; module_id: string; newer: boolean } | null;
+  taken: { version: number; module_id: string; newer: boolean; trial_until: string | null } | null;
   can_take: boolean;
+  /** It costs money and was not tried here yet. */
+  can_try: boolean;
   /** This workspace's own request for a price, while it is not closed. */
   quote: ShowcaseQuote | null;
 }
@@ -45,12 +47,50 @@ export interface OwnOffer {
   withdrawn: boolean;
   takers: number;
 }
+/** A paid module: `selling` when this workspace is the one that sells. */
+export interface ShowcaseOrder {
+  order_id: string;
+  offer_id: string;
+  title: string;
+  selling: boolean;
+  state: 'waiting' | 'paid' | 'refunding' | 'refunded';
+  amount_minor: number;
+  seller_minor: number;
+  currency: string;
+  seller: { name: string; address: string; contact: string };
+  payer: Payer;
+  pay_url: string | null;
+  paid_at: string | null;
+  installed: boolean;
+  /** Where the seller's share stands, sent from `transfer_from` on. */
+  transfer: 'none' | 'sending' | 'sent' | 'arrived';
+  transfer_from: string | null;
+  transfer_reason: string | null;
+  can_refund: boolean;
+}
+export interface Payer {
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+}
+/** Who is paid for what this workspace sells; a buyer never reads the IBAN. */
+export interface Payout {
+  name: string;
+  iban: string;
+  address: string;
+  contact: string;
+}
 export interface Showcase {
   offers: ShowcaseCard[];
   own: OwnOffer[];
   /** The modules here that came from another business. */
   taken_modules: string[];
   quotes: ShowcaseQuote[];
+  orders: ShowcaseOrder[];
+  payout: Payout | null;
+  /** Whether Jeeta can charge a fixed price. */
+  prices_open: boolean;
   /** Whether the person answers for what goes on the showcase. */
   reviewer: boolean;
 }
@@ -107,6 +147,18 @@ export function withdrawOffer(id: string): Promise<OwnOffer> {
 export function takeOffer(id: string): Promise<{ module_id: string; version: number }> {
   return request('POST', `${offer(id)}/take`, { body: {} });
 }
+export function tryOffer(id: string): Promise<{ module_id: string; version: number }> {
+  return request('POST', `${offer(id)}/try`, { body: {} });
+}
+export function buyOffer(id: string, body: Payer & { price_minor: number }): Promise<ShowcaseOrder> {
+  return request('POST', `${offer(id)}/buy`, { body });
+}
+export function refundOrder(id: string): Promise<ShowcaseOrder> {
+  return request('POST', `/api/showcase/orders/${seg(id)}/refund`);
+}
+export function setPayout(body: Payout): Promise<Payout> {
+  return request('PUT', '/api/showcase/payout', { body });
+}
 export function askQuote(id: string, message: string): Promise<ShowcaseQuote> {
   return request('POST', `${offer(id)}/quotes`, { body: { message } });
 }
@@ -124,6 +176,8 @@ export interface ShowcaseReviews {
   waiting: ShowcaseReview[];
   /** On the showcase now. */
   listed: ShowcaseReview[];
+  /** Every paid module. */
+  sales: ShowcaseOrder[];
 }
 export function getReviews(): Promise<ShowcaseReviews> {
   return request('GET', '/api/showcase/reviews');

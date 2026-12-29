@@ -22,6 +22,8 @@
 //! reaches only the tenant host its capability names.
 //! The inbox's automatic replies' model (`jt_claude`, the Claude API) is offered only when the
 //! platform's key is configured (`JEETA_ANTHROPIC_API_KEY`); without it `reply_model` is `None`.
+//! The showcase's payments (`jt_paytr`, PayTR) are offered only when the platform's store is
+//! configured (`JEETA_PAYTR_MERCHANT_ID`); without it `payments` is `None`.
 //!
 //! (the same matrix `jt_testkit::fakes::ScriptedRegistry` offers, so the use cases' tests never
 //! count on more than production has). The OAuth flows need the platform's provider apps
@@ -37,6 +39,7 @@ use jt_app::ports::connectors::{
     SmsSender, Telephony,
 };
 use jt_app::ports::draft_model::DraftModel;
+use jt_app::ports::payments::PaymentDesk;
 use jt_app::ports::reply_model::ReplyModel;
 use jt_app::ports::shop::ShopClient;
 use jt_app::ports::wake::AgentWaker;
@@ -49,6 +52,7 @@ use jt_mcp_client::McpClient;
 use jt_meta::{MetaBases, MetaConnector};
 use jt_netgsm::{NetgsmBases, NetgsmConnector};
 use jt_outbound::Egress;
+use jt_paytr::Paytr;
 use jt_telegram::{TelegramBases, TelegramConnector};
 use jt_tiktok::{TiktokBases, TiktokConnector};
 use jt_verimor::{VerimorBases, VerimorConnector};
@@ -62,6 +66,7 @@ pub fn registry(
     egress: Arc<Egress>,
     apps: Arc<dyn PlatformAppConfig>,
     auto_reply: Option<&crate::config::AutoReplyModel>,
+    paytr: Option<&jt_paytr::Store>,
 ) -> Arc<dyn ConnectorRegistry> {
     // The inbox's automatic replies' model, only with the platform's key (`JEETA_ANTHROPIC_API_KEY`).
     let reply_model = auto_reply.and_then(|a| {
@@ -75,6 +80,7 @@ pub fn registry(
     });
     Arc::new(ProviderRegistry {
         reply_model,
+        paytr: paytr.map(|store| Arc::new(Paytr::new(Arc::clone(&egress), store.clone()))),
         meta: Arc::new(MetaConnector::new(
             Arc::clone(&egress),
             MetaBases::production(),
@@ -139,9 +145,14 @@ struct ProviderRegistry {
     verimor: Arc<VerimorConnector>,
     waker: Arc<EgressWaker>,
     reply_model: Option<Arc<ClaudeModel>>,
+    paytr: Option<Arc<Paytr>>,
 }
 
 impl ConnectorRegistry for ProviderRegistry {
+    fn payments(&self) -> Option<Arc<dyn PaymentDesk>> {
+        self.paytr.clone().map(|p| p as Arc<dyn PaymentDesk>)
+    }
+
     fn connector(&self, provider: Provider) -> Option<Arc<dyn Connector>> {
         Some(match provider {
             Provider::Meta => self.meta.clone(),
@@ -352,7 +363,7 @@ mod tests {
 
     fn production() -> Arc<dyn ConnectorRegistry> {
         let egress = Arc::new(Egress::new(FIXED_HOSTS));
-        registry(egress, Arc::new(NoPlatformApps), None)
+        registry(egress, Arc::new(NoPlatformApps), None, None)
     }
 
     #[test]
@@ -363,7 +374,7 @@ mod tests {
             key: jt_claude::ApiKey::new("sk-ant-api03-SYNTHETIC".into()),
             model: jt_claude::DEFAULT_MODEL.into(),
         };
-        let with_key = registry(egress, Arc::new(NoPlatformApps), Some(&config));
+        let with_key = registry(egress, Arc::new(NoPlatformApps), Some(&config), None);
         assert_eq!(
             with_key.reply_model().map(|m| m.model().to_owned()),
             Some("claude-haiku-5-5".to_owned())

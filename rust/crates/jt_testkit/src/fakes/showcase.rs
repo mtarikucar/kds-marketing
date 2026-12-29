@@ -3,7 +3,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Quote, QuoteState, ShowcaseRepo, Taking, VersionState,
+    Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, ShowcaseRepo, Taking,
+    VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use std::cmp::Reverse;
@@ -19,6 +20,8 @@ pub struct MemShowcase {
     pub versions: Vec<OfferVersion>,
     pub quotes: Vec<Quote>,
     pub takings: Vec<Taking>,
+    pub payouts: Vec<PayoutAccount>,
+    pub orders: Vec<Order>,
 }
 
 impl MemShowcase {
@@ -33,7 +36,33 @@ impl MemShowcase {
     fn seen(&self, ws: WorkspaceId, o: &Offer) -> bool {
         let opened =
             |q: &Quote| (q.workspace_id, q.offer_id, q.state) == (ws, o.id, QuoteState::Open);
-        o.listed_version.is_some() && (!o.withdrawn || self.quotes.iter().any(opened))
+        let paid =
+            |b: &Order| (b.workspace_id, b.offer_id, b.state) == (ws, o.id, OrderState::Paid);
+        o.listed_version.is_some()
+            && (!o.withdrawn || self.quotes.iter().any(opened) || self.orders.iter().any(paid))
+    }
+
+    pub(super) fn payout(&self, ws: WorkspaceId) -> Option<PayoutAccount> {
+        self.payouts.iter().find(|a| a.workspace_id == ws).cloned()
+    }
+
+    pub(super) fn paid_orders(&self) -> Vec<Order> {
+        let mut out: Vec<_> = self
+            .orders
+            .iter()
+            .filter(|b| b.state != OrderState::Waiting)
+            .cloned()
+            .collect();
+        out.sort_by_key(|b| (Reverse(b.paid_at), b.id));
+        out
+    }
+
+    pub(super) fn trials_over(&self, now: time::OffsetDateTime) -> Vec<Taking> {
+        self.takings
+            .iter()
+            .filter(|t| !t.ended && t.trial_until.is_some_and(|until| until <= now))
+            .cloned()
+            .collect()
     }
 
     pub(super) fn pending(&self) -> Vec<(Offer, OfferVersion)> {
@@ -158,6 +187,7 @@ impl ShowcaseRepo for MemTenant {
             .takings
             .iter()
             .filter(|t| t.seller_workspace_id == ws && t.offer_id == offer)
+            .filter(|t| t.trial_until.is_none() && !t.ended)
             .count();
         Ok(i64::try_from(n).unwrap_or(i64::MAX))
     }
@@ -231,5 +261,40 @@ impl ShowcaseRepo for MemTenant {
             });
             Ok(())
         })
+    }
+    async fn payout(&mut self) -> Result<Option<PayoutAccount>, AppError> {
+        let ws = self.ws;
+        Ok(self.state().showcase.payout(ws))
+    }
+    async fn save_payout(&mut self, account: &PayoutAccount) -> Result<(), AppError> {
+        let account = account.clone();
+        self.call(|t| {
+            t.tx.write(move |s: &mut MemState| {
+                let payouts = &mut s.showcase.payouts;
+                payouts.retain(|a| a.workspace_id != account.workspace_id);
+                payouts.push(account.clone());
+            });
+            Ok(())
+        })
+    }
+    async fn add_order(&mut self, order: &Order) -> Result<(), AppError> {
+        let order = order.clone();
+        self.call(|t| {
+            t.tx.write(move |s: &mut MemState| s.showcase.orders.push(order.clone()));
+            Ok(())
+        })
+    }
+    async fn orders(&mut self) -> Result<Vec<Order>, AppError> {
+        let ws = self.ws;
+        let mut out: Vec<_> = self
+            .state()
+            .showcase
+            .orders
+            .iter()
+            .filter(|b| b.workspace_id == ws || b.seller_workspace_id == ws)
+            .cloned()
+            .collect();
+        out.sort_by_key(|b| (Reverse(b.created_at), b.id));
+        Ok(out)
     }
 }

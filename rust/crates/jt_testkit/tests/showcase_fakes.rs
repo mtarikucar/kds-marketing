@@ -29,3 +29,9 @@ async fn a_listed_version_that_is_refused_is_off_the_showcase() {
     ))
     .await;
 }
+
+#[tokio::test]
+async fn an_order_is_moved_on_by_the_platform_alone() {
+    showcase_contract::an_order_is_moved_on_by_the_platform_alone(Arc::new(InMemoryUow::new()))
+        .await;
+}

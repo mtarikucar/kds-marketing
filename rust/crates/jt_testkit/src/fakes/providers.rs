@@ -2679,9 +2679,16 @@ pub struct ScriptedRegistry {
     model: Option<Arc<ScriptedModel>>,
     shop: Option<Arc<super::ScriptedShop>>,
     drafter: Option<Arc<super::ScriptedDrafter>>,
+    desk: Option<Arc<super::ScriptedDesk>>,
 }
 
 impl ScriptedRegistry {
+    /// Registers `desk` as the platform's payment desk ([`ConnectorRegistry::payments`]).
+    pub fn with_desk(mut self, desk: Arc<super::ScriptedDesk>) -> Self {
+        self.desk = Some(desk);
+        self
+    }
+
     /// Registers `waker` as the agents' waker ([`ConnectorRegistry::agent_waker`]).
     pub fn with_waker(mut self, waker: Arc<ScriptedWaker>) -> Self {
         self.waker = Some(waker);
@@ -2855,6 +2862,12 @@ impl ConnectorRegistry for ScriptedRegistry {
         self.model
             .clone()
             .map(|m| m as Arc<dyn jt_app::ports::reply_model::ReplyModel>)
+    }
+
+    fn payments(&self) -> Option<Arc<dyn jt_app::ports::payments::PaymentDesk>> {
+        self.desk
+            .clone()
+            .map(|d| d as Arc<dyn jt_app::ports::payments::PaymentDesk>)
     }
 
     fn shop(&self) -> Option<Arc<dyn jt_app::ports::shop::ShopClient>> {

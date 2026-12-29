@@ -65,8 +65,9 @@ impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, Time
 }
 
 /// Middleware: puts the connection's address (when the server recorded one) into the request's
-/// extensions as `jt_mcp::oauth::PeerAddr`, where the OAuth endpoints read it. Nothing is
-/// derived from headers here.
+/// extensions as `jt_mcp::oauth::PeerAddr`, where the OAuth endpoints read it, and the
+/// caller's own ([`jt_mcp::oauth::client_address`]) as `jt_webhook::pay::ClientIp`, which the payment
+/// company asks for.
 pub async fn peer_address(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -76,7 +77,12 @@ pub async fn peer_address(
         .get::<axum::extract::ConnectInfo<Peer>>()
         .map(|info| info.0.0);
     if let Some(addr) = peer {
-        req.extensions_mut().insert(jt_mcp::oauth::PeerAddr(addr));
+        let client = jt_mcp::oauth::client_address(Some(addr), req.headers());
+        let extensions = req.extensions_mut();
+        extensions.insert(jt_mcp::oauth::PeerAddr(addr));
+        if let Some(ip) = client {
+            extensions.insert(jt_webhook::pay::ClientIp(ip));
+        }
     }
     next.run(req).await
 }

@@ -6,10 +6,10 @@ import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw } from 'lucide-react';
 import { askQuote, decideQuote, getOffer, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
+import { formatWhen } from '@/lib/format';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
-import { Kinds, PriceBadge, Steps, useCanDeal, useDeal, usePrice } from './shared';
-
-const modulePage = (id: string) => `/modules/${encodeURIComponent(id)}`;
+import { Buy } from './Buy';
+import { Kinds, PriceBadge, modulePage, Steps, useCanDeal, useDeal, usePrice } from './shared';
 
 /** The price the seller named, and the buyer's yes or no to it. */
 export function PriceAnswer({ quote }: { quote: ShowcaseQuote }) {
@@ -48,7 +48,7 @@ function Ask({ offer }: { offer: ShowcaseDetail }) {
 
 /** The one step this business can take on the offer now. */
 function NextStep({ offer }: { offer: ShowcaseDetail }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
   const take = useDeal(
@@ -58,7 +58,15 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
   );
   const { taken, quote } = offer;
   if (taken && !taken.newer) {
-    return <Button variant="outline" onClick={() => navigate(modulePage(taken.module_id))}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
+    const go = <Button variant="outline" onClick={() => navigate(modulePage(taken.module_id))}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
+    if (!taken.trial_until) return go;
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">{t('showcase.trialUntil', { when: formatWhen(taken.trial_until, i18n.language) })}</p>
+        {deal && <Buy offer={offer} />}
+        {go}
+      </div>
+    );
   }
   if (!deal) return <Callout tone="info">{t('showcase.readOnly')}</Callout>;
   if (offer.clashes_with) return <Callout tone="warning">{t('showcase.clash', { name: offer.clashes_with })}</Callout>;
@@ -70,6 +78,7 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
       </Button>
     );
   }
+  if (offer.pricing.kind === 'price') return <Buy offer={offer} />;
   if (!quote) return <Ask offer={offer} />;
   if (quote.state === 'answered') return <PriceAnswer quote={quote} />;
   return <Callout tone="info"><span className="inline-flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t(quote.state === 'accepted' ? 'showcase.payOutside' : 'showcase.waitingPrice')}</span></Callout>;

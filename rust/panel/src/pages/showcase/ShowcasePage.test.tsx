@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { OwnOffer, Showcase, ShowcaseCard, ShowcaseDetail, ShowcaseQuote } from '@/api/showcase';
+import type { OwnOffer, Showcase, ShowcaseCard, ShowcaseDetail, ShowcaseOrder, ShowcaseQuote } from '@/api/showcase';
 import { me } from '@/test/fixtures';
 import { LOADED } from '@/test/leads';
 import { legacyModules } from '@/test/modules';
@@ -22,7 +22,7 @@ const modules = {
 };
 const card = (over: Partial<ShowcaseCard> = {}): ShowcaseCard => ({
   offer_id: 'o1', title: 'Randevu hatırlatma', summary: 'Bir gün önce hatırlatır.', seller: 'Berber', pricing: { kind: 'free' },
-  version: 1, taken: null, can_take: true, quote: null, ...over,
+  version: 1, taken: null, can_take: true, can_try: false, quote: null, ...over,
 });
 const detail = (over: Partial<ShowcaseDetail> = {}): ShowcaseDetail => ({
   ...card(), name: 'Randevu hatırlatma', clashes_with: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], consumes: [], produces: [], requirements: [], missing: [], ...over,
@@ -35,10 +35,15 @@ const own = (over: Partial<OwnOffer> = {}): OwnOffer => ({
   offer_id: 'mine', module_id: 'stock-count', title: 'Stok sayımı', summary: 'Sayar.', pricing: { kind: 'free' }, latest_version: 1,
   state: 'pending', reason: null, listed_version: null, withdrawn: false, takers: 0, ...over,
 });
+const order = (over: Partial<ShowcaseOrder> = {}): ShowcaseOrder => ({
+  order_id: 's1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: true, state: 'paid', amount_minor: 100_000, seller_minor: 80_000, currency: 'TRY',
+  seller: { name: 'Berber Ltd', address: 'Konya', contact: 'berber@example.test' }, payer: { name: 'Ada', email: 'ada@example.test', phone: '0555', address: 'Ankara' },
+  pay_url: null, paid_at: '2026-12-29T10:00:00Z', installed: true, transfer: 'none', transfer_from: '2027-01-13T10:00:00Z', transfer_reason: null, can_refund: true, ...over,
+});
 const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': managing,
   'GET /api/workspace/modules': modules,
-  'GET /api/showcase': { offers: [], own: [], quotes: [], taken_modules: [], reviewer: false, ...over },
+  'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], reviewer: false, ...over },
   ...more,
 });
 const sent = (calls: FetchCall[], path: string) => calls.find((c) => c.method === 'POST' && c.path === path);
@@ -101,5 +106,43 @@ describe('ShowcasePage', () => {
     renderAt('/showcase?tab=reviews');
     expect(await screen.findByRole('button', { name: /Randevu hatırlatma/ }, LOADED)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Onay' })).not.toBeInTheDocument();
+  });
+
+  it('sets_a_price_once_the_account_is_there', async () => {
+    const payout = { name: 'Berber Ltd', iban: 'TR330006100519786457841326', address: 'Konya', contact: 'berber@example.test' };
+    const calls = mockFetch(answers({ prices_open: true, payout }, { 'POST /api/showcase/offers': own() }));
+    renderAt('/showcase?tab=own&module=stock-count');
+    const sheet = await screen.findByRole('dialog', {}, LOADED);
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Fiyatla' }));
+    expect(within(sheet).getByRole('button', { name: 'Onaya gönder' })).toBeDisabled();
+    await userEvent.type(within(sheet).getByLabelText(/^Fiyat/), '1.000');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Onaya gönder' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ pricing: { kind: 'price', price_minor: 100_000 } }));
+  });
+
+  it('orders_a_priced_module_at_the_price_it_shows', async () => {
+    const priced = { pricing: { kind: 'price' as const, price_minor: 100_000 }, can_take: false, can_try: true };
+    const calls = mockFetch(answers({ prices_open: true, offers: [card(priced)] }, {
+      'GET /api/showcase/offers/o1': detail(priced),
+      'POST /api/showcase/offers/o1/buy': order({ selling: false, state: 'waiting' }),
+    }));
+    renderAt('/showcase?offer=o1');
+    const sheet = await screen.findByRole('dialog', {}, LOADED);
+    expect(await within(sheet).findByRole('button', { name: '7 gün dene' })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: /satın al/ }));
+    for (const [label, text] of [['Ad soyad ya da şirket adı', 'Ada'], ['E-posta', 'ada@example.test'], ['Telefon', '0555'], ['Fatura adresi', 'Ankara']]) {
+      await userEvent.type(within(sheet).getByLabelText(label), text);
+    }
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Ödemeye geç' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/buy')?.body).toEqual({ name: 'Ada', email: 'ada@example.test', phone: '0555', address: 'Ankara', price_minor: 100_000 }));
+  });
+
+  it('gives_the_money_back_only_from_the_side_that_sold', async () => {
+    const calls = mockFetch(answers({ orders: [order(), order({ order_id: 's2', selling: false, title: 'Kargo' })] }, { 'POST /api/showcase/orders/s1/refund': order({ state: 'refunded' }) }));
+    renderAt('/showcase?tab=orders');
+    const refund = await screen.findByRole('button', { name: 'Parayı iade et' }, LOADED);
+    await userEvent.click(refund);
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Parayı iade et' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/orders/s1/refund')).toBeTruthy());
   });
 });

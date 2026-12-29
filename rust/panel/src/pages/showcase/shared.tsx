@@ -11,6 +11,8 @@ import { useKindWords } from '@/lib/flow';
 import { modulesKey } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 
+export const modulePage = (id: string) => `/modules/${encodeURIComponent(id)}`;
+
 export const showcaseKey = (workspaceId: string | null | undefined) => ['showcase', workspaceId] as const;
 
 /** The showcase as this workspace sees it; read again now and then, for the other side's answer. */
@@ -27,7 +29,8 @@ export function useCanDeal(): boolean {
 
 const REFUSALS = [
   'payments_not_open', 'jeetas_own_module', 'not_your_module', 'offered_already', 'quote_needed', 'not_by_quote', 'quote_open',
-  'quote_moved_on', 'price_changed', 'review_moved_on', 'not_a_reviewer',
+  'quote_moved_on', 'price_changed', 'review_moved_on', 'not_a_reviewer', 'not_paid', 'no_trial_needed',
+  'tried_already', 'payout_needed', 'too_late_to_refund', 'nothing_to_pay', 'not_for_a_price',
 ] as const;
 
 /** One step on the showcase: what it says when done, and a refusal in the person's words. */

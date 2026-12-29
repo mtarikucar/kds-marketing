@@ -3,7 +3,10 @@
 //! the same.
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::showcase::{Offer, OfferVersion, Quote, ShowcaseRepo, Taking, VersionState};
+use jt_app::ports::showcase::{
+    Offer, OfferVersion, Order, PayoutAccount, Quote, ShowcaseRepo, Taking, VersionState,
+};
+use jt_tenancy::WorkspaceId;
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -25,11 +28,13 @@ fn json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppError> {
 }
 
 /// Whether workspace `$1` may see offer `o`: it is on the showcase, or its seller opened it to this
-/// workspace before taking it off.
+/// workspace before taking it off, or it paid for it.
 macro_rules! seen {
     () => {
         "o.listed_version is not null and (not o.withdrawn or exists (select 1 from module_quotes q \
-         where q.offer_id=o.id and q.workspace_id=$1 and q.state='open'))"
+         where q.offer_id=o.id and q.workspace_id=$1 and q.state='open') \
+         or exists (select 1 from module_orders b \
+         where b.offer_id=o.id and b.workspace_id=$1 and b.state='paid'))"
     };
 }
 
@@ -161,7 +166,7 @@ impl ShowcaseRepo for PgTenantRepos {
     async fn takers(&mut self, offer: Uuid) -> Result<i64, AppError> {
         sqlx::query_scalar(
             "select count(*) from module_takings where seller_workspace_id=$1 and offer_id=$2 \
-             and workspace_id<>$1",
+             and workspace_id<>$1 and trial_until is null and not ended",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(offer)
@@ -184,8 +189,10 @@ impl ShowcaseRepo for PgTenantRepos {
     async fn save_taking(&mut self, t: &Taking) -> Result<(), AppError> {
         sqlx::query(
             "insert into module_takings (workspace_id,offer_id,seller_workspace_id,version,\
-             module_id,taken_at,updated_at) values ($1,$2,$3,$4,$5,$6,$7) \
-             on conflict (workspace_id,offer_id) do update set version=$4,module_id=$5,updated_at=$7",
+             module_id,taken_at,updated_at,trial_until,ended) \
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9) \
+             on conflict (workspace_id,offer_id) do update set version=$4,module_id=$5,updated_at=$7,\
+             trial_until=$8,ended=$9",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(t.offer_id)
@@ -194,6 +201,8 @@ impl ShowcaseRepo for PgTenantRepos {
         .bind(&t.module_id)
         .bind(t.taken_at)
         .bind(t.updated_at)
+        .bind(t.trial_until)
+        .bind(t.ended)
         .execute(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "save taking"))?;
@@ -267,6 +276,122 @@ impl ShowcaseRepo for PgTenantRepos {
         }
         Ok(())
     }
+    async fn payout(&mut self) -> Result<Option<PayoutAccount>, AppError> {
+        let ws = self.workspace_id();
+        payout(self.tx.conn(), ws).await
+    }
+    async fn save_payout(&mut self, a: &PayoutAccount) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into module_payout_accounts (workspace_id,name,iban,address,contact,\
+             updated_at) values ($1,$2,$3,$4,$5,$6) on conflict (workspace_id) do update \
+             set name=$2,iban=$3,address=$4,contact=$5,updated_at=$6",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(&a.name)
+        .bind(&a.iban)
+        .bind(&a.address)
+        .bind(&a.contact)
+        .bind(a.updated_at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "save payout account"))?;
+        Ok(())
+    }
+    async fn add_order(&mut self, order: &Order) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into module_orders select * from jsonb_populate_record(null::module_orders, \
+             $2::jsonb || jsonb_build_object('workspace_id', $1))",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(json(order)?)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "add module order"))?;
+        Ok(())
+    }
+    async fn orders(&mut self) -> Result<Vec<Order>, AppError> {
+        rows(
+            sqlx::query_scalar(
+                "select to_jsonb(b) from module_orders b \
+                 where b.workspace_id=$1 or b.seller_workspace_id=$1 \
+                 order by b.created_at desc,b.id limit 500",
+            )
+            .bind(self.workspace_id().as_uuid())
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list module orders"))?,
+        )
+    }
+}
+
+/// Who is paid for what `ws` sells.
+pub(crate) async fn payout(
+    conn: &mut PgConnection,
+    ws: WorkspaceId,
+) -> Result<Option<PayoutAccount>, AppError> {
+    let found: Option<serde_json::Value> = sqlx::query_scalar(
+        "select to_jsonb(a) from module_payout_accounts a where a.workspace_id=$1",
+    )
+    .bind(ws.as_uuid())
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "read payout account"))?;
+    found.map(row).transpose()
+}
+
+/// An order of any workspace, locked.
+pub(crate) async fn order(conn: &mut PgConnection, id: Uuid) -> Result<Option<Order>, AppError> {
+    // archtest: platform-wide
+    let found: Option<serde_json::Value> =
+        sqlx::query_scalar("select to_jsonb(b) from module_orders b where b.id=$1 for update")
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+            .map_err(|e| map_sqlx(e, "lock module order"))?;
+    found.map(row).transpose()
+}
+
+/// Writes what may change of an order ([`jt_app::ports::PlatformRepos::showcase_save_order`]).
+pub(crate) async fn save_order(conn: &mut PgConnection, order: &Order) -> Result<(), AppError> {
+    let done = sqlx::query(
+        "update module_orders b set state=n.state,attempts=n.attempts,paid_no=n.paid_no,\
+         paid_at=n.paid_at,installed_at=n.installed_at,transfer=n.transfer,\
+         transfer_reason=n.transfer_reason,updated_at=n.updated_at \
+         from jsonb_populate_record(null::module_orders, $3) n \
+         where b.workspace_id=$1 and b.id=$2",
+    )
+    .bind(order.workspace_id.as_uuid())
+    .bind(order.id)
+    .bind(json(order)?)
+    .execute(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "save module order"))?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::not_found("no such order"));
+    }
+    Ok(())
+}
+
+/// Every order that was ever paid, the newest payment first.
+pub(crate) async fn paid_orders(tx: &mut PlatformTx<'_>) -> Result<Vec<Order>, AppError> {
+    // archtest: platform-wide
+    rows(sqlx::query_scalar("select to_jsonb(b) from module_orders b where b.state<>'waiting' order by b.paid_at desc,b.id")
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "paid module orders"))?)
+}
+
+/// The trials that ended by `now` with the module still standing.
+pub(crate) async fn trials_over(
+    tx: &mut PlatformTx<'_>,
+    now: time::OffsetDateTime,
+) -> Result<Vec<Taking>, AppError> {
+    // archtest: platform-wide
+    rows(sqlx::query_scalar("select to_jsonb(t) from module_takings t where t.trial_until<=$1 and not t.ended order by t.trial_until limit 200")
+        .bind(now)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "ended trials"))?)
 }
 
 /// The versions that wait for the showcase's reviewer, the oldest first.

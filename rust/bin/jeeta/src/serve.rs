@@ -315,6 +315,7 @@ pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
             Arc::clone(&egress),
             Arc::clone(&apps),
             config.auto_reply.as_ref(),
+            config.paytr.as_ref(),
         ),
         job_lock,
         compositor: Arc::new(jt_render::Renderer::new(jt_render::Limits::default())),
