@@ -9,26 +9,33 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use jt_app::ports::own_code::{
-    Alert, Alone, Change, Code, Fault, FunctionInfo, JeetaWrite, ModuleInfo, Moved, Person,
-    Proposal, Ran, Reach, Report, Screen, ScreenName, Source, Status, TrialStep, Version,
+    AT, Alert, Alone, Change, Code, Fault, FunctionInfo, Held, JeetaWrite, Left, ModuleInfo, Moved,
+    Origin, Person, Proposal, Ran, Reach, Report, Screen, ScreenName, Source, Status, TrialStep,
+    Version, WRITES,
 };
-use jt_app::usecases::own_code::reach;
+use jt_app::usecases::own_code::{PRESSED, reach};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use time::format_description::well_known::Rfc3339;
 
+use crate::bad::{Bad, Kind, Res};
 use crate::closed::{Closed, nobody};
 use crate::job::{Job, Prepared, Tested, Work};
 use crate::{manifest, rules};
 
 const STATE: &str = "
 create table if not exists versions(n integer primary key, at text not null, by text not null, title text not null, reason text not null, back integer not null, modules text not null, manifest text not null);
-create table if not exists proposals(id integer primary key autoincrement, at text not null, by text not null, module text not null, title text not null, reason text not null, payload text not null, report text not null, status text not null, decided_at text, decided_by text, note text);
+create table if not exists proposals(id integer primary key autoincrement, at text not null, by text not null, module text not null, title text not null, reason text not null, closes integer not null, origin text, payload text not null, report text not null, status text not null, decided_at text, decided_by text, note text);
 create table if not exists faults(module text not null, what text not null, error text not null, times integer not null, at text not null, primary key(module, what));
+create table if not exists writes(id integer primary key autoincrement, boot text not null, begun integer not null default 0, what text not null);
 create table if not exists kv(key text primary key, value text not null);";
 const DATA: &str = "data.sqlite";
+/// Where a change stands until Jeeta's own list of modules has followed it.
+const MOVING: &str = "moving";
 /// How many versions stay, and how many of them with the records from before them.
 const VERSIONS: i64 = 20;
 const KEPT: i64 = 3;
@@ -39,20 +46,35 @@ const MAX_MODULES: usize = 30;
 /// The longest a module's code or its tests may be, and all modules of a workspace together.
 const MAX_CODE: usize = 200_000;
 const MAX_ALL: usize = 2_000_000;
-const MAX_ALERTS: usize = 200;
+/// How many alerts one module may keep standing.
+const MAX_ALERTS: usize = 50;
+/// How long all that is asked of the box in one visit to a room may take.
+const VISIT: Duration = Duration::from_secs(120);
+/// How long what went wrong once is told.
+const OLD: time::Duration = time::Duration::WEEK;
+/// After this long whoever made a change is not still telling Jeeta's list of it.
+const FOLLOWED: time::Duration = time::Duration::MINUTE;
 
-pub type Res<T> = Result<T, String>;
+fn broken(e: impl std::fmt::Display) -> Bad {
+    Bad::new(Kind::Broken, e.to_string())
+}
 fn sql<T>(r: rusqlite::Result<T>) -> Res<T> {
-    r.map_err(|e| format!("Modül kaydı okunamadı: {e}"))
+    r.map_err(broken)
 }
 fn file<T>(r: std::io::Result<T>) -> Res<T> {
-    r.map_err(|e| format!("Modül dosyası yazılamadı: {e}"))
+    r.map_err(broken)
 }
 fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Res<T> {
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    serde_json::from_str(text).map_err(broken)
 }
 fn told<T: serde::de::DeserializeOwned>(out: Value) -> Res<T> {
-    serde_json::from_value(out).map_err(|e| format!("Kod beklenmeyen bir cevap verdi: {e}"))
+    serde_json::from_value(out).map_err(|e| format!("Kod beklenmeyen bir cevap verdi: {e}").into())
+}
+fn missing(what: impl Into<String>) -> Bad {
+    Bad::new(Kind::Missing, what)
+}
+fn clash(what: impl Into<String>) -> Bad {
+    Bad::new(Kind::Clash, what)
 }
 
 /// The modules of one moment: their code and what they say of themselves.
@@ -67,21 +89,28 @@ pub struct Set {
 impl Set {
     pub fn info(&self, key: &str) -> Res<&ModuleInfo> {
         let found = self.manifest.iter().find(|m| m.key == key);
-        found.ok_or_else(|| format!("Modül yok: {key}"))
+        found.ok_or_else(|| missing(format!("Modül yok: {key}")))
     }
     fn code(&self, key: &str) -> Option<&Code> {
         self.modules.iter().find(|m| m.key == key)
     }
 }
 
-/// A proposal as it is kept.
+/// What a proposal brings, as it is kept.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Payload {
     change: Change,
-    /// What the new code says of itself; `None` when the module closes or did not open.
+    /// What the new code says of itself; `None` when the module closes or the trial failed.
     info: Option<ModuleInfo>,
     /// The module as it was when the change was written: a yes holds only while it still is.
     old: Option<Code>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Moving {
+    boot: String,
+    at: String,
+    moved: Moved,
 }
 
 /// What a trial left behind.
@@ -91,7 +120,7 @@ struct Tried {
 }
 
 /// How the running code reads Jeeta: the tool and its arguments.
-pub type Asking<'a> = &'a dyn Fn(&str, Value) -> Res<Value>;
+pub type Asking<'a> = &'a dyn Fn(&str, Value) -> Result<Value, String>;
 
 /// For whom something runs.
 #[derive(Clone, Copy)]
@@ -105,10 +134,13 @@ pub struct Room {
     state: Connection,
     cage: Closed,
     pub now: String,
+    /// This run of the server.
+    boot: String,
+    begun: Instant,
 }
 
 impl Room {
-    pub fn open(dir: &Path, cage: Closed, now: String) -> Res<Room> {
+    pub fn open(dir: &Path, cage: Closed, now: String, boot: String) -> Res<Room> {
         file(std::fs::create_dir_all(dir.join("kept")))?;
         let state = sql(Connection::open(dir.join("state.sqlite")))?;
         sql(state.execute_batch(STATE))?;
@@ -117,6 +149,8 @@ impl Room {
             state,
             cage,
             now,
+            boot,
+            begun: Instant::now(),
         })
     }
 
@@ -127,7 +161,31 @@ impl Room {
             state: sql(Connection::open_in_memory())?,
             cage,
             now: "2026-01-01T09:00:00Z".into(),
+            boot: String::new(),
+            begun: Instant::now(),
         })
+    }
+
+    /// Hands the box one job over `data`.
+    fn hand(
+        &self,
+        job: Job,
+        data: &[u8],
+        answer: crate::closed::Answer<'_>,
+    ) -> Res<(Value, Option<Vec<u8>>)> {
+        if self.begun.elapsed() > VISIT {
+            return Err("Hepsi birlikte çok uzun sürdü, durduruldu".into());
+        }
+        self.cage.run(job, data, answer)
+    }
+
+    /// Everything `work` writes in `state.sqlite`, or nothing of it.
+    fn whole<T>(&self, work: impl FnOnce() -> Res<T>) -> Res<T> {
+        sql(self.state.execute_batch("begin immediate"))?;
+        let out = work();
+        let end = if out.is_ok() { "commit" } else { "rollback" };
+        sql(self.state.execute_batch(end))?;
+        out
     }
 
     // ---- files ----
@@ -152,6 +210,15 @@ impl Room {
     }
     fn forget(&self, name: &str) {
         let _ = std::fs::remove_file(self.dir.join(name));
+    }
+    /// The copies on which proposal `id` was tried.
+    fn forget_copies(&self, id: i64) {
+        let (ours, files) = (format!("try-{id}-"), std::fs::read_dir(&self.dir));
+        for f in files.into_iter().flatten().flatten() {
+            if f.file_name().to_string_lossy().starts_with(&ours) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
     }
 
     // ---- small stores ----
@@ -184,13 +251,13 @@ impl Room {
             ))?,
             Err(e) => sql(self.state.execute(
                 "insert into faults values(?1,?2,?3,1,?4) on conflict(module,what) do update set error=?3, times=times+1, at=?4",
-                params![module, what, short(e, 1_000), self.now],
+                params![module, what, short(&e.message, 1_000), self.now],
             ))?,
         };
         out
     }
-    pub fn fault(&self, module: &str, what: &str, error: String) -> Res<()> {
-        let _ = self.went::<()>(module, what, Err(error));
+    pub fn fault(&self, module: &str, what: &str, error: &str) -> Res<()> {
+        let _ = self.went::<()>(module, what, Err(error.into()));
         Ok(())
     }
     pub fn faults(&self) -> Res<Vec<Fault>> {
@@ -208,7 +275,99 @@ impl Room {
         )
     }
 
+    // ---- what was asked of Jeeta and is not done yet ----
+
+    /// Keeps `data` and what the run that wrote it asks for, together.
+    fn keep(&self, data: Option<&[u8]>, writes: &mut [JeetaWrite]) -> Res<()> {
+        if writes.is_empty() {
+            return data.map_or(Ok(()), |d| self.save(DATA, d));
+        }
+        self.whole(|| {
+            for w in writes {
+                let put = "insert into writes(boot,what) values(?,?)";
+                sql(self.state.execute(put, [&self.boot, &json!(w).to_string()]))?;
+                w.id = self.state.last_insert_rowid();
+            }
+            data.map_or(Ok(()), |d| self.save(DATA, d))
+        })
+    }
+    pub fn began(&self, id: i64) -> Res<()> {
+        let mark = "update writes set begun=1 where id=?";
+        sql(self.state.execute(mark, [id])).map(drop)
+    }
+    pub fn ended(&self, id: i64) -> Res<()> {
+        sql(self.state.execute("delete from writes where id=?", [id])).map(drop)
+    }
+    /// What an earlier run of the server did not end.
+    pub fn left(&self) -> Res<Left> {
+        if let Ok(now) = time::OffsetDateTime::parse(&self.now, &Rfc3339) {
+            // One that still goes wrong is written again each time.
+            let old = (now - OLD).format(&Rfc3339).map_err(broken)?;
+            sql(self.state.execute("delete from faults where at<?", [old]))?;
+        }
+        let mut writes = Vec::new();
+        for (id, boot, begun, what) in self.rows(
+            "select id,boot,begun,what from writes order by id limit 50",
+            |r| {
+                let (boot, what): (String, String) = (r.get(1)?, r.get(3)?);
+                Ok((r.get(0)?, boot, r.get(2)?, what))
+            },
+        )? {
+            if boot != self.boot {
+                writes.push((
+                    JeetaWrite {
+                        id,
+                        ..parse(&what)?
+                    },
+                    begun,
+                ));
+            }
+        }
+        let moving = self.get(MOVING)?.map(|m| parse::<Moving>(&m)).transpose()?;
+        let moved = moving.filter(|m| m.boot != self.boot || self.after(&m.at) > FOLLOWED);
+        Ok(Left {
+            moved: moved.map(|m| m.moved),
+            writes,
+        })
+    }
+    /// How long after `at` it is now.
+    fn after(&self, at: &str) -> time::Duration {
+        let read = |t: &str| time::OffsetDateTime::parse(t, &Rfc3339);
+        match (read(&self.now), read(at)) {
+            (Ok(now), Ok(at)) => now - at,
+            _ => time::Duration::MAX,
+        }
+    }
+    pub fn moved(&self, n: i64) -> Res<()> {
+        let moving = self.get(MOVING)?.map(|m| parse::<Moving>(&m)).transpose()?;
+        if moving.is_some_and(|m| m.moved.n == n) {
+            sql(self.state.execute("delete from kv where key=?", [MOVING]))?;
+        }
+        Ok(())
+    }
+
     // ---- versions ----
+
+    pub fn held(&self) -> Res<Held> {
+        let (version, modules) = self.shown()?;
+        Ok(Held {
+            version,
+            alerts: self.alerts(&modules)?,
+            closed: self.closed()?.into_iter().collect(),
+            modules,
+        })
+    }
+    /// The version that runs and what its modules say of themselves, without their code.
+    fn shown(&self) -> Res<(i64, Vec<ModuleInfo>)> {
+        let last = "select n,manifest from versions order by n desc limit 1";
+        let last = self
+            .state
+            .query_row(last, [], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)));
+        match sql(last.optional())? {
+            Some((n, manifest)) => Ok((n, parse(&manifest)?)),
+            None => Ok((0, vec![])),
+        }
+    }
 
     pub fn live(&self) -> Res<Set> {
         self.version(None).map(|v| v.unwrap_or_default().0)
@@ -254,9 +413,12 @@ impl Room {
 
     // ---- proposals ----
 
-    fn found(&self, filter: &str) -> Res<Vec<(Proposal, Payload)>> {
+    pub fn proposals(&self) -> Res<Vec<Proposal>> {
+        self.found("true")
+    }
+    fn found(&self, filter: &str) -> Res<Vec<Proposal>> {
         let text = format!(
-            "select id,at,by,module,title,reason,payload,report,status,decided_at,decided_by,note from proposals where {filter} order by id desc"
+            "select id,at,by,module,title,reason,closes,origin,report,status,decided_at,decided_by,note from proposals where {filter} order by id desc"
         );
         self.rows(&text, |r| {
             let text = |i| r.get::<_, String>(i);
@@ -266,42 +428,45 @@ impl Room {
                     at: text(1)?,
                     by: text(2)?,
                     module: text(3)?,
-                    closes: false,
+                    closes: r.get(6)?,
                     from: None,
                     title: text(4)?,
                     reason: text(5)?,
                     report: Report::default(),
                     status: Status::Failed,
-                    decided_at: r.get(9)?,
-                    decided_by: r.get(10)?,
-                    note: r.get(11)?,
+                    decided_at: r.get(10)?,
+                    decided_by: r.get(11)?,
+                    note: r.get(12)?,
                 },
-                (text(6)?, text(7)?, text(8)?),
+                (r.get::<_, Option<String>>(7)?, text(8)?, text(9)?),
             ))
         })?
         .into_iter()
-        .map(|(mut p, (payload, report, status))| {
-            let payload: Payload = parse(&payload)?;
-            p.closes = payload.change.code.is_none();
-            p.from.clone_from(&payload.change.from);
+        .map(|(mut p, (origin, report, status))| {
+            p.from = origin.map(|o| parse::<Origin>(&o)).transpose()?;
             (p.report, p.status) = (parse(&report)?, told(json!(status))?);
-            Ok((p, payload))
+            Ok(p)
         })
         .collect()
     }
-    pub fn proposals(&self) -> Res<Vec<Proposal>> {
-        Ok(self.found("true")?.into_iter().map(|(p, _)| p).collect())
-    }
-    fn proposal(&self, id: i64) -> Res<(Proposal, Payload)> {
+    fn proposal(&self, id: i64) -> Res<Proposal> {
         let found = self.found(&format!("id={id}"))?.pop();
-        found.ok_or_else(|| format!("Öneri yok: {id}"))
+        found.ok_or_else(|| missing(format!("Öneri yok: {id}")))
     }
-    fn waiting(&self, id: i64) -> Res<(Proposal, Payload)> {
+    fn payload(&self, id: i64) -> Res<Payload> {
+        let one = "select payload from proposals where id=?";
+        let found = sql(self
+            .state
+            .query_row(one, [id], |r| r.get::<_, String>(0))
+            .optional())?;
+        parse(&found.ok_or_else(|| missing(format!("Öneri yok: {id}")))?)
+    }
+    fn waiting(&self, id: i64) -> Res<Proposal> {
         let found = self.proposal(id)?;
-        if found.0.status == Status::Waiting {
+        if found.status == Status::Waiting {
             Ok(found)
         } else {
-            Err("Bu öneri zaten sonuçlanmış".into())
+            Err(clash("Bu öneri zaten sonuçlanmış"))
         }
     }
     /// Ends a waiting proposal.
@@ -322,8 +487,8 @@ impl Room {
             "update proposals set status=?, decided_at=?, decided_by=?, note=?, report=ifnull(?,report) where id=?",
             params![status.as_str(), self.now, by, note, report.map(|r| json!(r).to_string()), id],
         ))?;
-        self.forget(&copy(id));
-        self.proposal(id).map(|(p, _)| p)
+        self.forget_copies(id);
+        self.proposal(id)
     }
 
     /// Tries a change and, when it holds, puts it before the owner.
@@ -339,19 +504,19 @@ impl Room {
         if let Some(id) = replaces {
             self.waiting(id)?;
         } else if waiting.len() >= WAITING {
-            return Err(format!(
+            return Err(clash(format!(
                 "{WAITING} öneri sahibinin kararını bekliyor; önce onlar sonuçlansın ya da birini geri al"
-            ));
+            )));
         }
         let live = self.live()?;
         let old = live.code(&change.key).cloned();
         if let (Some(new), Some(old)) = (&change.from, &old)
             && old.from.as_ref().map(|o| &o.offer) != Some(&new.offer)
         {
-            return Err(format!(
+            return Err(clash(format!(
                 "Bu adla başka bir modül var: {}; önce onu kapat",
                 change.key
-            ));
+            )));
         }
         let verb = match (&change.code, &old) {
             (None, _) => "kapansın",
@@ -359,33 +524,27 @@ impl Room {
             _ => "eklensin",
         };
         let tried = self.attempt(&live, &change, who)?;
-        let payload = Payload {
-            info: tried.set.info(&change.key).ok().cloned(),
-            change,
-            old,
-        };
-        let status = if tried.report.ok {
-            Status::Waiting
-        } else {
-            Status::Failed
-        };
+        let ok = tried.report.ok;
+        let info = tried.set.info(&change.key).ok().filter(|_| ok).cloned();
+        let payload = Payload { info, change, old };
+        let status = if ok { Status::Waiting } else { Status::Failed };
         sql(self.state.execute(
-            "insert into proposals(at,by,module,title,reason,payload,report,status) values(?,?,?,?,?,?,?,?)",
+            "insert into proposals(at,by,module,title,reason,closes,origin,payload,report,status) values(?,?,?,?,?,?,?,?,?,?)",
             params![
                 self.now,
                 who.person.name,
                 payload.change.key,
                 format!("{} {verb}", tried.report.title),
                 reason,
+                payload.change.code.is_none(),
+                payload.change.from.as_ref().map(|o| json!(o).to_string()),
                 json!(payload).to_string(),
                 json!(tried.report).to_string(),
                 json!(status).as_str()
             ],
         ))?;
         let id = self.state.last_insert_rowid();
-        if tried.report.ok
-            && let Some(old) = replaces
-        {
+        if ok && let Some(old) = replaces {
             let why = format!("Yerini düzeltilmişi aldı: {id}");
             self.mark(old, Status::TakenBack, &who.person.name, &why, None)?;
         }
@@ -393,12 +552,12 @@ impl Room {
             "delete from proposals where status<>'waiting' and id<=?-?",
             [id, PROPOSALS],
         ))?;
-        self.proposal(id).map(|(p, _)| p)
+        self.proposal(id)
     }
 
     pub fn source(&self, key: &str, proposal: Option<i64>) -> Res<Source> {
         if let Some(id) = proposal {
-            let change = self.proposal(id)?.1.change;
+            let change = self.payload(id)?.change;
             return Ok(Source {
                 module: change.key,
                 code: change.code,
@@ -409,7 +568,8 @@ impl Room {
             });
         }
         let live = self.live()?;
-        let m = live.code(key).ok_or_else(|| format!("Modül yok: {key}"))?;
+        let m = live.code(key);
+        let m = m.ok_or_else(|| missing(format!("Modül yok: {key}")))?;
         Ok(Source {
             module: key.into(),
             code: Some(m.code.clone()),
@@ -442,31 +602,33 @@ impl Room {
         };
         let mut answer = |module: &str, tool: &str, args: Value| {
             // The owner approved the tools a module names, and saw them by its name.
-            if !set.info(module)?.uses.iter().any(|t| t == tool) {
-                return Err(format!(
-                    "Bu modül {tool} aracını kullanacağını söylemedi (uses)"
-                ));
-            }
+            names(set, module, tool)?;
             if reach(tool) != Some(Reach::Read) {
                 return Err(format!("{tool} bir okuma aracı değil"));
             }
             ask(tool, args)
         };
-        let (out, changed) = self.cage.run(job, data, &mut answer)?;
+        let (out, changed) = self.hand(job, data, &mut answer)?;
         if let Some(new) = changed.filter(|_| keep) {
             *data = new;
         }
         Ok(out)
     }
 
-    /// An operation over the live records, kept with `keep`.
-    fn live_run(&self, set: &Set, op: (&str, Value), keep: bool, who: For<'_>) -> Res<Ran> {
+    /// An operation over the live records, kept with `keep`, that may ask for `most` things.
+    fn live_run(
+        &self,
+        set: &Set,
+        op: (&str, Value),
+        keep: bool,
+        most: usize,
+        who: For<'_>,
+    ) -> Res<Ran> {
         let mut data = self.load(DATA)?;
         let before = data.clone();
-        let ran = told(self.operate(set, &mut data, op, keep, who.ask)?)?;
-        if data != before {
-            self.save(DATA, &data)?;
-        }
+        let mut ran: Ran = told(self.operate(set, &mut data, op, keep, who.ask)?)?;
+        asked(set, &ran, most)?;
+        self.keep((data != before).then_some(&data), &mut ran.writes)?;
         Ok(ran)
     }
 
@@ -481,17 +643,28 @@ impl Room {
         let live = self.live()?;
         let f = admit(&live, module, name, input, who.person)?;
         let op = self.call(module, name, input, who.person);
-        let out = self.live_run(&live, op, f.write, who);
+        let out = self.live_run(&live, op, f.write, WRITES, who);
         self.went(module, name, out)
     }
 
     /// Tells a module's own function how something it asked of Jeeta went.
-    pub fn follow(&self, module: &str, name: &str, input: &Value, who: For<'_>) -> Res<Ran> {
+    pub fn follow(
+        &self,
+        module: &str,
+        name: &str,
+        input: &Value,
+        most: usize,
+        who: For<'_>,
+    ) -> Res<Ran> {
         let live = self.live()?;
-        let f = live.info(module)?.function(name);
-        let f = f.ok_or_else(|| format!("Böyle bir iş yok: {module}.{name}"))?;
-        let op = self.call(module, name, input, who.person);
-        let out = self.live_run(&live, op, f.write, who);
+        let there = || {
+            let f = live.info(module)?.function(name);
+            f.ok_or_else(|| missing(format!("Böyle bir iş yok: {module}.{name}")))
+        };
+        let out = there().and_then(|f| {
+            let op = self.call(module, name, input, who.person);
+            self.live_run(&live, op, f.write, most, who)
+        });
         self.went(module, name, out)
     }
 
@@ -516,7 +689,7 @@ impl Room {
                 ),
             ),
         };
-        let out = self.live_run(&live, op, true, who);
+        let out = self.live_run(&live, op, true, WRITES, who);
         self.went(module, name, out)
     }
     fn does(&self, module: &str, name: &str, person: &Person) -> (&'static str, Value) {
@@ -536,7 +709,7 @@ impl Room {
             None => self.live()?,
         };
         let s = set.info(module)?.screens.iter().find(|s| s.name == name);
-        let s = s.ok_or("Bu ekran yok")?;
+        let s = s.ok_or_else(|| missing("Bu ekran yok"))?;
         holds(&s.needs, person)?;
         let op = ("screen", json!({"module": module, "name": name}));
         let html = self.operate(&set, &mut Vec::new(), op, false, &nothing)?;
@@ -548,36 +721,32 @@ impl Room {
 
     // ---- what the modules look out for ----
 
-    pub fn watch(&self, who: For<'_>) -> Res<()> {
+    pub fn watch(&self, module: &str, who: For<'_>) -> Res<()> {
         let live = self.live()?;
         let mut data = self.load(DATA)?;
-        let (before, mut alerts) = (self.alerts()?, Vec::new());
-        for m in &live.manifest {
-            for name in &m.watch {
-                let seen = self.look(&live, &mut data, &m.key, name, who);
-                match self.went(&m.key, name, seen) {
-                    // Since when it is so, however often it is seen.
-                    Ok(found) => alerts.extend(found.into_iter().map(|mut a| {
-                        let same = |b: &&Alert| {
-                            (&b.module, &b.watch, &b.key) == (&a.module, &a.watch, &a.key)
-                        };
-                        if let Some(old) = before.iter().find(same) {
-                            a.at.clone_from(&old.at);
-                        }
-                        a
-                    })),
-                    // Not seen is not over.
-                    Err(_) => alerts.extend(
-                        before
-                            .iter()
-                            .filter(|a| (&a.module, &a.watch) == (&m.key, name))
-                            .cloned(),
-                    ),
-                }
+        let (mut others, before): (Vec<Alert>, Vec<Alert>) = self
+            .alerts(&live.manifest)?
+            .into_iter()
+            .partition(|a| a.module != module);
+        let mut mine = Vec::new();
+        for name in &live.info(module)?.watch {
+            let seen = self.look(&live, &mut data, module, name, who);
+            match self.went(module, name, seen) {
+                // Since when it is so, however often it is seen.
+                Ok(found) => mine.extend(found.into_iter().map(|mut a| {
+                    let same = |b: &&Alert| (&b.watch, &b.key) == (&a.watch, &a.key);
+                    if let Some(old) = before.iter().find(same) {
+                        a.at.clone_from(&old.at);
+                    }
+                    a
+                })),
+                // Not seen is not over.
+                Err(_) => mine.extend(before.iter().filter(|a| a.watch == *name).cloned()),
             }
         }
-        alerts.truncate(MAX_ALERTS);
-        self.set("alerts", &json!(alerts).to_string())
+        mine.truncate(MAX_ALERTS);
+        others.extend(mine);
+        self.set("alerts", &json!(others).to_string())
     }
     fn look(
         &self,
@@ -610,13 +779,12 @@ impl Room {
         };
         Ok(found.into_iter().map(alert).collect())
     }
-    /// What the watches of the modules that run saw last.
-    pub fn alerts(&self) -> Res<Vec<Alert>> {
-        let live = self.live()?;
+    /// What the watches of `running` saw last.
+    fn alerts(&self, running: &[ModuleInfo]) -> Res<Vec<Alert>> {
         let mut alerts: Vec<Alert> = self.get("alerts")?.map_or(Ok(vec![]), |a| parse(&a))?;
         alerts.retain(|a| {
-            live.info(&a.module)
-                .is_ok_and(|m| m.watch.contains(&a.watch))
+            let m = running.iter().find(|m| m.key == a.module);
+            m.is_some_and(|m| m.watch.contains(&a.watch))
         });
         Ok(alerts)
     }
@@ -629,7 +797,12 @@ impl Room {
             modules,
             manifest: vec![],
         };
-        let op = ("describe", json!({}));
+        let codes: Map<String, Value> = set
+            .modules
+            .iter()
+            .map(|m| (m.key.clone(), json!(m.code)))
+            .collect();
+        let op = ("describe", json!({ "codes": codes }));
         let manifest = told(self.operate(&set, &mut Vec::new(), op, false, &nothing)?)?;
         Ok(Set { manifest, ..set })
     }
@@ -646,7 +819,7 @@ impl Room {
                 steps: steps.collect(),
             },
         };
-        let (out, changed) = self.cage.run(job, data, &mut nobody)?;
+        let (out, changed) = self.hand(job, data, &mut nobody)?;
         if let Some(new) = changed {
             *data = new;
         }
@@ -662,14 +835,14 @@ impl Room {
                 now: self.now.clone(),
             },
         };
-        let out: Tested = told(self.cage.run(job, data, &mut nobody)?.0)?;
+        let out: Tested = told(self.hand(job, data, &mut nobody)?.0)?;
         if needs.is_some_and(|key| !out.of.iter().any(|m| m == key)) {
             return Err("Modülün en az bir testi olmalı".into());
         }
         if out.bad.is_empty() {
             Ok(format!("{} test geçti", out.of.len()))
         } else {
-            Err(out.bad.join("\n"))
+            Err(out.bad.join("\n").into())
         }
     }
 
@@ -701,10 +874,10 @@ impl Room {
             (Some(new), Some(m)) => *m = new,
             (Some(new), None) => modules.push(new),
             (None, Some(_)) => modules.retain(|m| m.key != key),
-            (None, None) => return Err(format!("Modül yok: {key}")),
+            (None, None) => return Err(missing(format!("Modül yok: {key}"))),
         }
         if modules.len() > MAX_MODULES {
-            return Err(format!("Bir işletmenin en çok {MAX_MODULES} modülü olur"));
+            return Err(format!("Bir işletmenin en çok {MAX_MODULES} modülü olur").into());
         }
         if modules
             .iter()
@@ -726,7 +899,7 @@ impl Room {
             if report.steps.iter().all(|s| s.ok) {
                 let (ok, detail) = match run() {
                     Ok(d) => (true, d),
-                    Err(e) => (false, short(&e, 1_500)),
+                    Err(e) => (false, short(&e.message, 1_500)),
                 };
                 report.steps.push(TrialStep {
                     step: name.into(),
@@ -782,15 +955,10 @@ impl Room {
                         .operate(&set, &mut trial, op, true, who.ask)
                         .and_then(told)
                         .map_err(|e| format!("{}: {e}", d.name))?;
-                    if let Some(w) = ran
-                        .writes
-                        .iter()
-                        .find(|w| reach(&w.tool) == Some(Reach::Contact))
-                    {
-                        return Err(format!(
-                            "{}: {} müşteriye ulaşır; bunu ancak bir insan basınca yapabilir",
-                            d.name, w.tool
-                        ));
+                    asked(&set, &ran, WRITES).map_err(|e| format!("{}: {e}", d.name))?;
+                    let mut writes = ran.writes.iter();
+                    if let Some(w) = writes.find(|w| reach(&w.tool) == Some(Reach::Contact)) {
+                        return Err(format!("{}: {PRESSED}{AT}{}", d.name, w.tool).into());
                     }
                     Ok(ran.writes)
                 };
@@ -802,7 +970,8 @@ impl Room {
                     return Err(format!(
                         "{}: ikinci çalışmada aynı işi bir daha istedi; istediğini kendi kaydına yazıp tekrarlamamalı",
                         d.name
-                    ));
+                    )
+                    .into());
                 }
                 told_.push(match first.len() {
                     0 => format!("{}: çalıştı", d.about.trim()),
@@ -832,7 +1001,7 @@ impl Room {
     /// Tries a waiting proposal on today's records and puts it live. Without [`Moved`] it did not
     /// go live and the proposal says why.
     pub fn accept(&self, id: i64, who: For<'_>) -> Res<(Proposal, Option<Moved>)> {
-        let (q, payload) = self.waiting(id)?;
+        let (q, payload) = (self.waiting(id)?, self.payload(id)?);
         let by = who.person.name.as_str();
         let live = self.live()?;
         if live.code(&q.module) != payload.old.as_ref() {
@@ -846,25 +1015,22 @@ impl Room {
             let q = self.mark(id, Status::Failed, by, why, Some(&tried.report))?;
             return Ok((q, None));
         }
-        let moved = self.switch(
-            &live,
-            &tried.set,
-            live.n,
-            by,
-            &tried.report.title,
-            &q.reason,
-        )?;
-        let q = self.mark(id, Status::Live, by, "", Some(&tried.report))?;
-        Ok((q, Some(moved)))
+        let title = &tried.report.title;
+        self.switch(&live, &tried.set, live.n, by, title, &q.reason, |moved| {
+            let q = self.mark(id, Status::Live, by, "", Some(&tried.report))?;
+            Ok((q, Some(moved)))
+        })
     }
 
     /// What ran before the version that runs now, live again. Records stay as they are.
     pub fn undo(&self, n: i64, by: &str) -> Res<Moved> {
         let Some((live, back)) = self.version(None)? else {
-            return Err("Geri alınacak bir değişiklik yok".into());
+            return Err(clash("Geri alınacak bir değişiklik yok"));
         };
         if live.n != n {
-            return Err("Bu arada başka bir değişiklik oldu; önce son haline bak".into());
+            return Err(clash(
+                "Bu arada başka bir değişiklik oldu; önce son haline bak",
+            ));
         }
         let title: String =
             sql(self
@@ -872,18 +1038,20 @@ impl Room {
                 .query_row("select title from versions where n=?", [n], |r| r.get(0)))?;
         let (to, back) = if back == 0 {
             if live.modules.is_empty() {
-                return Err("Geri alınacak bir değişiklik yok".into());
+                return Err(clash("Geri alınacak bir değişiklik yok"));
             }
             (Set::default(), 0)
         } else {
             let to = self.version(Some(back))?;
-            to.ok_or("Daha eskisi saklanmıyor, geri alınamaz")?
+            to.ok_or_else(|| clash("Daha eskisi saklanmıyor, geri alınamaz"))?
         };
-        self.switch(&live, &to, back, by, &title, "Geri alındı")
+        self.switch(&live, &to, back, by, &title, "Geri alındı", Ok)
     }
 
-    /// Puts `to` live: keeps a copy of the records, prepares them, remembers the version.
-    fn switch(
+    /// Puts `to` live: keeps a copy of the records, prepares them, remembers the version, all of
+    /// it with what `also` writes or none of it.
+    #[allow(clippy::too_many_arguments)]
+    fn switch<T>(
         &self,
         live: &Set,
         to: &Set,
@@ -891,57 +1059,64 @@ impl Room {
         by: &str,
         title: &str,
         reason: &str,
-    ) -> Res<Moved> {
+        also: impl FnOnce(Moved) -> Res<T>,
+    ) -> Res<T> {
         let n = live.n + 1;
         let old = self.load(DATA)?;
         let mut data = old.clone();
         self.prepare(&to.manifest, &mut data)?;
         self.save(&kept(n), &old)?;
-        if data != old {
-            self.save(DATA, &data)?;
-        }
-        let put = sql(self.state.execute(
-            "insert into versions values(?,?,?,?,?,?,?,?)",
-            params![
-                n,
-                self.now,
-                by,
-                title,
-                reason,
-                back,
-                json!(to.modules).to_string(),
-                json!(to.manifest).to_string()
-            ],
-        ));
-        if let Err(e) = put {
-            self.save(DATA, &old)?;
-            return Err(e);
-        }
-        self.forget(&kept(n - KEPT));
-        sql(self
-            .state
-            .execute("delete from versions where n<=?", [n - VERSIONS]))?;
-        // What is done by itself begins with the next turn of the clock, and an error of the old
-        // code says nothing of the new.
-        sql(self
-            .state
-            .execute("delete from kv where key in ('did','looked')", []))?;
-        sql(self.state.execute("delete from faults", []))?;
-        let mut closed = self.closed()?;
-        closed.extend(live.manifest.iter().map(|m| m.key.clone()));
-        closed.retain(|key| to.info(key).is_err());
-        self.set("closed", &json!(closed).to_string())?;
-        // One that comes back is given what is new from then on, not what it missed.
-        for key in &closed {
-            sql(self
-                .state
-                .execute("delete from kv where key=?", [since(key)]))?;
-        }
-        Ok(Moved {
+        let moved = Moved {
             n,
+            at: self.now.clone(),
             before: live.manifest.clone(),
             after: to.manifest.clone(),
-        })
+        };
+        let run = |text: &str, with: &[&dyn rusqlite::ToSql]| {
+            sql(self.state.execute(text, with)).map(drop)
+        };
+        let done = self.whole(|| {
+            run(
+                "insert into versions values(?,?,?,?,?,?,?,?)",
+                params![
+                    n,
+                    self.now,
+                    by,
+                    title,
+                    reason,
+                    back,
+                    json!(to.modules).to_string(),
+                    json!(to.manifest).to_string()
+                ],
+            )?;
+            run("delete from versions where n<=?", params![n - VERSIONS])?;
+            // What is done by itself begins with the next turn of the clock, and an error of the
+            // old code says nothing of the new.
+            run(
+                "delete from kv where key like 'did:%' or key like 'looked:%'",
+                &[],
+            )?;
+            run("delete from faults", &[])?;
+            let mut closed = self.closed()?;
+            closed.extend(live.manifest.iter().map(|m| m.key.clone()));
+            closed.retain(|key| to.info(key).is_err());
+            self.set("closed", &json!(closed).to_string())?;
+            let moving = Moving {
+                boot: self.boot.clone(),
+                at: self.now.clone(),
+                moved: moved.clone(),
+            };
+            self.set(MOVING, &json!(moving).to_string())?;
+            let out = also(moved)?;
+            if data != old {
+                self.save(DATA, &data)?;
+            }
+            Ok(out)
+        });
+        if done.is_ok() {
+            self.forget(&kept(n - KEPT));
+        }
+        done
     }
 
     /// The modules that ran once and were closed.
@@ -950,23 +1125,12 @@ impl Room {
             .map_or(Ok(BTreeSet::new()), |c| parse(&c))
     }
 
-    /// Takes version `n` back as if it never was, records included: for a change whose last step,
-    /// outside this file, failed.
-    pub fn withdraw(&self, n: i64, proposal: i64, by: &str, why: &str) -> Res<()> {
-        if self.live()?.n != n {
-            return Err("Bu arada başka bir değişiklik oldu".into());
-        }
-        let old = self.load(&kept(n))?;
-        self.save(DATA, &old)?;
-        sql(self.state.execute("delete from versions where n=?", [n]))?;
-        self.mark(proposal, Status::Failed, by, why, None).map(drop)
-    }
-
     // ---- looking before saying yes ----
 
     /// The workspace's modules as a waiting proposal would leave them.
     fn proposed(&self, id: i64) -> Res<Set> {
-        let payload = self.waiting(id)?.1;
+        self.waiting(id)?;
+        let payload = self.payload(id)?;
         let mut set = self.live()?;
         let (Some(code), Some(info)) = (payload.change.code, payload.info) else {
             return Err("Kapanan bir modülün önizlemesi yok".into());
@@ -996,7 +1160,8 @@ impl Room {
     ) -> Res<Ran> {
         let set = self.proposed(id)?;
         let info = set.info(module)?;
-        let mut data = self.load(&copy(id))?;
+        let copy = copy(id, who.person);
+        let mut data = self.load(&copy)?;
         if data.is_empty() {
             data = self.load(DATA)?;
             self.prepare(&set.manifest, &mut data)?;
@@ -1004,7 +1169,7 @@ impl Room {
                 let op = self.does(module, &d.name, who.person);
                 self.operate(&set, &mut data, op, true, who.ask)?;
             }
-            self.save(&copy(id), &data)?;
+            self.save(&copy, &data)?;
         }
         if info.function(name).is_none() && info.does.iter().any(|d| d.name == name) {
             let mut fresh = self.load(DATA)?;
@@ -1017,27 +1182,49 @@ impl Room {
         let before = data.clone();
         let ran = told(self.operate(&set, &mut data, op, f.write, who.ask)?)?;
         if data != before {
-            self.save(&copy(id), &data)?;
+            self.save(&copy, &data)?;
         }
         Ok(ran)
     }
 }
 
-/// Where it stands since when module `key` is given records.
-pub fn since(key: &str) -> String {
-    format!("since:{key}")
-}
-/// The copy of the records on which waiting proposal `id` is tried.
-fn copy(id: i64) -> String {
-    format!("try-{id}.sqlite")
+/// The copy of the records on which `person` tries waiting proposal `id`: what an agent writes
+/// there does not stand before the owner who looks.
+fn copy(id: i64, person: &Person) -> String {
+    let who = person.id.as_deref().unwrap_or("-");
+    let agent = if person.agent { "-agent" } else { "" };
+    format!("try-{id}-{who}{agent}.sqlite")
 }
 /// The records from before version `n`.
 fn kept(n: i64) -> String {
     format!("kept/{n}.sqlite")
 }
 
+/// Whether `module` said it uses `tool`: the owner approved the tools it names, and saw them by
+/// its name.
+fn names(set: &Set, module: &str, tool: &str) -> Result<(), String> {
+    let info = set.info(module).map_err(|e| e.message)?;
+    if info.uses.iter().any(|t| t == tool) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Bu modül {tool} aracını kullanacağını söylemedi (uses)"
+        ))
+    }
+}
+/// Refuses a run that asks Jeeta for more than it may.
+fn asked(set: &Set, ran: &Ran, most: usize) -> Res<()> {
+    if ran.writes.len() > most {
+        return Err(format!("Bir seferde Jeeta'da en çok {WRITES} iş başlatılabilir").into());
+    }
+    for w in &ran.writes {
+        names(set, &w.module, &w.tool)?;
+    }
+    Ok(())
+}
+
 /// No Jeeta behind the box.
-fn nothing(_: &str, _: Value) -> Res<Value> {
+fn nothing(_: &str, _: Value) -> Result<Value, String> {
     Err("Burada Jeeta okunamaz".into())
 }
 
@@ -1059,7 +1246,8 @@ fn holds(needs: &[String], person: &Person) -> Res<()> {
     if person.may(needs) {
         Ok(())
     } else {
-        Err(format!("Bunun için iznin yok: {}", needs.join(", ")))
+        let what = format!("Bunun için iznin yok{AT}{}", needs.join(", "));
+        Err(Bad::new(Kind::Forbidden, what))
     }
 }
 
@@ -1072,13 +1260,13 @@ fn admit<'a>(
     person: &Person,
 ) -> Res<&'a FunctionInfo> {
     let f = set.info(module)?.function(name).filter(|f| !f.internal);
-    let f = f.ok_or_else(|| format!("Böyle bir iş yok: {module}.{name}"))?;
+    let f = f.ok_or_else(|| missing(format!("Böyle bir iş yok: {module}.{name}")))?;
     holds(&f.needs, person)?;
     rules::check_input(input, &f.input)?;
     Ok(f)
 }
 
-/// Refuses steps that take a table, a column or a record away.
+/// Refuses steps that take a table, a column or a record away, or change what a record says.
 fn unharmed(p: &Prepared) -> Res<String> {
     let mut lost = Vec::new();
     for (table, columns, rows) in &p.before {
@@ -1089,6 +1277,8 @@ fn unharmed(p: &Prepared) -> Res<String> {
                 lost.extend(gone.map(|c| format!("{table}.{c} alanı siliniyor")));
                 if n < rows {
                     lost.push(format!("{table}: {} kayıt kayboluyor", rows - n));
+                } else if let Some((_, n)) = p.changed.iter().find(|(t, _)| t == table) {
+                    lost.push(format!("{table}: {n} eski kayıt değişiyor"));
                 }
             }
         }
@@ -1097,7 +1287,7 @@ fn unharmed(p: &Prepared) -> Res<String> {
         let all: i64 = p.before.iter().map(|t| t.2).sum();
         Ok(format!("{all} kaydın hepsi yerinde"))
     } else {
-        Err(lost.join("\n"))
+        Err(lost.join("\n").into())
     }
 }
 

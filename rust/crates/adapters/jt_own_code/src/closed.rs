@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use crate::bad::{Bad, Kind, Res};
 use crate::job::{ASKING, ASKS, JOB, Job, MAX_DATA, MAX_LINE, Say, TIME, Work};
 
 /// How the process is started: this very program, told to be the box.
@@ -55,10 +56,10 @@ impl Closed {
         mut job: Job,
         data: &[u8],
         answer: Answer<'_>,
-    ) -> Result<(Value, Option<Vec<u8>>), String> {
+    ) -> Res<(Value, Option<Vec<u8>>)> {
         job.data = data.len();
         let first = line(&job)?;
-        let cannot = |e: std::io::Error| format!("Kapalı kutu açılamadı: {e}");
+        let cannot = |e: std::io::Error| Bad::new(Kind::Broken, format!("the box: {e}"));
         let mut child = Command::new(&self.program)
             .args(&self.args)
             .env_clear()
@@ -70,7 +71,7 @@ impl Closed {
             .map_err(cannot)?;
         let (Some(mut to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
-            return Err("Kapalı kutu açılamadı".into());
+            return Err(Bad::new(Kind::Broken, "the box has no pipes"));
         };
         // A box that does not read or write must not hold the server: both ends are other
         // threads, and killing the process frees them.
@@ -120,7 +121,9 @@ impl Closed {
                         }
                         break Err("Kod beklenmedik biçimde durdu".into());
                     }
-                    Ok(Heard::Done(out, data)) => break out.map(|o| (o, data)),
+                    Ok(Heard::Done(out, data)) => {
+                        break out.map(|o| (o, data)).map_err(Bad::from);
+                    }
                     Ok(Heard::Say(Say::Done { .. }) | Heard::Broken)
                     | Err(RecvTimeoutError::Disconnected) => {
                         break Err(

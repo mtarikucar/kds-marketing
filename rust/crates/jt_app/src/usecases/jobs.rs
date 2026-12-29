@@ -1121,19 +1121,27 @@ pub async fn run_own_code(deps: &Deps, now: OffsetDateTime) -> JobReport {
     if holding.is_empty() {
         return finish(job, report);
     }
-    for ws in workspaces(deps, job, ACTIVE, &mut report).await {
-        if !holding.contains(&ws) {
-            continue;
+    let mut active = workspaces(deps, job, ACTIVE, &mut report).await;
+    active.retain(|ws| holding.contains(ws));
+    // Two at a time: one workspace's slow modules do not hold the others' back.
+    let (mut turns, mut active) = (JoinSet::new(), active.into_iter());
+    loop {
+        while turns.len() < 2
+            && let Some(ws) = active.next()
+        {
+            let deps = deps.clone();
+            turns.spawn(async move { (ws, super::own_code::turn(&deps, ws, now).await) });
         }
-        match super::own_code::turn(deps, ws, now).await {
-            Ok(ran) => report.touched += ran,
-            Err(e) => {
+        match turns.join_next().await {
+            None => return finish(job, report),
+            Some(Ok((_, Ok(ran)))) => report.touched += ran,
+            Some(Ok((ws, Err(e)))) => {
                 report.failed += 1;
                 step_failed(job, ws, None, &Failure::App(e));
             }
+            Some(Err(_)) => report.failed += 1,
         }
     }
-    finish(job, report)
 }
 
 /// Won sales reported back to the ad platform that brought their customer

@@ -1,12 +1,20 @@
 //! What a module may say about itself, and what a new version of it changes.
 
+use std::collections::BTreeMap;
+
 use jt_app::ports::flow::{kind_key_valid, module_id_valid};
 use jt_app::ports::own_code::ModuleInfo;
 use jt_app::usecases::modules;
 use jt_app::usecases::own_code::reach;
 use jt_tenancy::Permission;
+use serde_json::json;
 
 use crate::rules;
+
+/// The most one module may have of each kind of part, and may say of itself, as JSON.
+const PARTS: usize = 40;
+const ALONE: usize = 10;
+const SAID: usize = 100_000;
 
 fn name_ok(name: &str) -> bool {
     (2..=48).contains(&name.len())
@@ -33,6 +41,26 @@ pub fn key_ok(key: &str) -> Result<(), String> {
 pub fn check(m: &ModuleInfo) -> Result<(), String> {
     let here = |e: String| format!("{}: {e}", m.key);
     key_ok(&m.key)?;
+    for (what, n, most) in [
+        ("uses", m.uses.len(), PARTS),
+        ("gives", m.gives.len(), PARTS),
+        ("migrations", m.migrations.len(), 200),
+        ("functions", m.functions.len(), PARTS),
+        ("screens", m.screens.len(), PARTS),
+        ("on", m.on.len(), ALONE),
+        ("does", m.does.len(), ALONE),
+        ("watch", m.watch.len(), ALONE),
+    ] {
+        if n > most {
+            return Err(here(format!("{what} en çok {most} tane olabilir")));
+        }
+    }
+    if json!(m).to_string().len() > SAID {
+        return Err(here(
+            "kendini anlatan kısmı (adımlar, girdiler, açıklamalar) çok büyük".into(),
+        ));
+    }
+    let mut patterns = 0;
     for (what, text, most) in [("title", &m.title, 60), ("about", &m.about, 400)] {
         if text.trim().is_empty() || text.chars().count() > most {
             return Err(here(format!("{what} 1 ile {most} harf arasında olmalı")));
@@ -61,7 +89,7 @@ pub fn check(m: &ModuleInfo) -> Result<(), String> {
         if f.about.trim().is_empty() && !f.internal {
             return Err(at("about gerekli".into()));
         }
-        rules::valid(&f.input, "girdi").map_err(at)?;
+        rules::valid(&f.input, "girdi", &mut patterns).map_err(at)?;
     }
     if let Some(d) = m
         .does
@@ -88,7 +116,7 @@ pub fn check(m: &ModuleInfo) -> Result<(), String> {
 /// What a new version of the module changes, in the owner's words.
 pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String> {
     let (Some(new), old) = (new, old) else {
-        return vec!["Bu bölüm kapanıyor; kayıtları saklanıyor".into()];
+        return vec!["Bu modül kapanıyor; kayıtları saklanıyor".into()];
     };
     let mut out = Vec::new();
     for s in &new.screens {
@@ -116,6 +144,36 @@ pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String
             Some(_) => {}
         }
     }
+    let kinds = |m: &ModuleInfo| m.on.clone();
+    let before = old.map(kinds).unwrap_or_default();
+    for kind in &new.on {
+        let mark = format!("on.{kind}");
+        if !before.contains(kind) {
+            out.push(format!("Kendiliğinden işleyeceği yeni kayıt türü: {kind}"));
+        } else if old.is_some_and(|o| o.marks.get(&mark) != new.marks.get(&mark)) {
+            out.push(format!("Kendiliğinden işleyişi değişen kayıt türü: {kind}"));
+        }
+    }
+    for kind in before.iter().filter(|k| !new.on.contains(k)) {
+        out.push(format!(
+            "Artık kendiliğinden işlemeyeceği kayıt türü: {kind}"
+        ));
+    }
+    let watches = |m: &ModuleInfo| -> BTreeMap<String, String> {
+        let marks = m.marks.iter().filter(|(k, _)| k.starts_with("watch."));
+        marks.map(|(k, v)| (k.clone(), v.clone())).collect()
+    };
+    let seen = old.map(watches).unwrap_or_default();
+    if seen != watches(new) {
+        out.push(
+            match (seen.is_empty(), new.watch.is_empty()) {
+                (true, _) => "Yeni: dikkat etmeniz gerekeni kendiliğinden haber verir",
+                (_, true) => "Artık kendiliğinden haber vermez",
+                _ => "Haber verdiği şeyler değişiyor",
+            }
+            .into(),
+        );
+    }
     for o in old.into_iter() {
         for s in o
             .screens
@@ -141,6 +199,8 @@ pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String
     }
     if out.is_empty() {
         out.push("Görünen bir şey değişmiyor, yalnız iç işleyişi değişiyor".into());
+    } else if old.is_some_and(|o| o.rest != new.rest) {
+        out.push("Bunların dışında iç işleyişi de değişiyor".into());
     }
     out
 }

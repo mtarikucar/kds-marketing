@@ -7,6 +7,7 @@
 //! ends here. What a run may keep is the caller's decision: nothing is committed by this file.
 
 use std::cell::{Cell, RefCell};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +22,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 
 use crate::job::{ASKS, MAX_DATA, TIME, Table};
+use jt_app::ports::own_code::AT;
 
 const RUNNER: &str = include_str!("runner.js");
 const MEMORY: usize = 64 << 20;
@@ -164,7 +166,7 @@ impl Records {
             names
                 .into_iter()
                 .map(|name| {
-                    let quoted = format!("\"{}\"", name.replace('"', "\"\""));
+                    let quoted = quoted(&name);
                     let columns = self
                         .0
                         .borrow()
@@ -182,6 +184,76 @@ impl Records {
         };
         read().map_err(|e| e.to_string())
     }
+
+    /// A mark of every row of `tables`, sorted, table by table.
+    pub fn rows(&self, tables: &[Table]) -> Result<Vec<Vec<u64>>, String> {
+        let conn = self.0.borrow();
+        let read = |(name, columns, _): &Table| -> rusqlite::Result<Vec<u64>> {
+            let columns: Vec<String> = columns.iter().map(|c| quoted(c)).collect();
+            let text = format!("select {} from {}", columns.join(","), quoted(name));
+            let mut statement = conn.prepare(&text)?;
+            let mut rows = statement.query([])?;
+            let mut marks = Vec::new();
+            while let Some(row) = rows.next()? {
+                let mut mark = DefaultHasher::new();
+                for i in 0..columns.len() {
+                    match row.get_ref(i)? {
+                        ValueRef::Null => 0_u8.hash(&mut mark),
+                        ValueRef::Integer(n) => (1_u8, n).hash(&mut mark),
+                        ValueRef::Real(n) => (2_u8, n.to_bits()).hash(&mut mark),
+                        ValueRef::Text(t) => (3_u8, t).hash(&mut mark),
+                        ValueRef::Blob(b) => (4_u8, b).hash(&mut mark),
+                    }
+                }
+                marks.push(mark.finish());
+            }
+            marks.sort_unstable();
+            Ok(marks)
+        };
+        tables
+            .iter()
+            .map(|t| read(t).map_err(|e| e.to_string()))
+            .collect()
+    }
+
+    /// The tables of `before`, still there with all their columns, of whose `rows` some are not
+    /// as they were; and how many.
+    pub fn changed(
+        &self,
+        before: &[Table],
+        after: &[Table],
+        rows: &[Vec<u64>],
+    ) -> Result<Vec<(String, usize)>, String> {
+        let stands = |t: &Table| {
+            let now = after.iter().find(|(name, ..)| *name == t.0);
+            now.is_some_and(|(_, columns, _)| t.1.iter().all(|c| columns.contains(c)))
+        };
+        let (tables, rows): (Vec<Table>, Vec<&Vec<u64>>) = before
+            .iter()
+            .cloned()
+            .zip(rows)
+            .filter(|(t, _)| stands(t))
+            .unzip();
+        let now = self.rows(&tables)?;
+        let gone = |old: &[u64], now: &[u64]| {
+            let mut now = now.iter().peekable();
+            let there = |mark: &&u64| -> bool {
+                while now.next_if(|n| n < mark).is_some() {}
+                now.next_if(|n| n == mark).is_some()
+            };
+            old.len() - old.iter().filter(there).count()
+        };
+        Ok(tables
+            .into_iter()
+            .zip(rows.into_iter().zip(&now))
+            .map(|((name, ..), (old, now))| (name, gone(old, now)))
+            .filter(|(_, n)| *n > 0)
+            .collect())
+    }
+}
+
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }
 
 /// Agent SQL reaches its own tables and nothing else: no other file, no settings, no ending the
@@ -195,6 +267,12 @@ fn allowed(ctx: AuthContext<'_>) -> Authorization {
         | AuthAction::Transaction { .. }
         | AuthAction::Savepoint { .. }
         | AuthAction::CreateVtable { .. }
+        // What would go on acting after the step or the run that made it.
+        | AuthAction::CreateTrigger { .. }
+        | AuthAction::CreateTempTrigger { .. }
+        | AuthAction::CreateTempTable { .. }
+        | AuthAction::CreateTempView { .. }
+        | AuthAction::CreateTempIndex { .. }
         | AuthAction::Unknown { .. } => true,
         AuthAction::Insert { table_name }
         | AuthAction::Delete { table_name }
@@ -202,8 +280,10 @@ fn allowed(ctx: AuthContext<'_>) -> Authorization {
         | AuthAction::Read { table_name, .. }
         | AuthAction::CreateTable { table_name }
         | AuthAction::DropTable { table_name }
-        | AuthAction::AlterTable { table_name, .. }
-        | AuthAction::CreateTrigger { table_name, .. } => ours(table_name),
+        | AuthAction::AlterTable { table_name, .. } => ours(table_name),
+        AuthAction::CreateView { view_name } | AuthAction::DropView { view_name } => {
+            ours(view_name)
+        }
         AuthAction::Function { function_name } => {
             matches!(
                 function_name,
@@ -435,10 +515,10 @@ fn said(e: &CaughtError<'_>) -> String {
             let at = x.stack().and_then(|s| {
                 s.lines()
                     .find(|l| l.contains("box:module") || l.contains("box:tests"))
-                    .map(|l| l.trim().to_owned())
+                    .map(|l| l.trim().trim_start_matches("at ").to_owned())
             });
             let message = x.message().unwrap_or_else(|| "bilinmeyen hata".into());
-            at.map_or(message.clone(), |at| format!("{message} ({at})"))
+            at.map_or(message.clone(), |at| format!("{message}{AT}{at}"))
         }
         other => other.to_string(),
     }

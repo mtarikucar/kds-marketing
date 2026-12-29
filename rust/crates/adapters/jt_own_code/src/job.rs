@@ -47,6 +47,8 @@ pub type Table = (String, Vec<String>, i64);
 pub struct Prepared {
     pub before: Vec<Table>,
     pub after: Vec<Table>,
+    /// The tables whose old rows are not all there as they were, and how many are not.
+    pub changed: Vec<(String, usize)>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ModulesOut } from '@/api/modules';
 import type { OwnCodeOut, OwnCodeState, OwnProposal } from '@/api/ownCode';
@@ -14,7 +14,7 @@ const alert = { module: 'teslim', watch: 'geciken', key: 'a', title: 'A işi yar
 const own: OwnCodeOut = { modules: [calendar], alerts: [], closed: [] };
 const proposal: OwnProposal = {
   id: 7, at: AT, by: 'Sahip adına ajan', module: 'kapora', closes: false, from: null, title: 'Kapora takibi eklensin', reason: 'Kaporası gelmeyenler görünmüyor.',
-  report: { ok: true, title: 'Kapora', place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: ['Yeni ekran: Kaporalar'], warnings: ['Bir kayıt boş kaldı'], reads: [], writes: [], screens: [{ name: 'liste', title: 'Kaporalar' }], does: ['Her sabah gelmeyenleri sayar'] },
+  report: { ok: true, title: 'Kapora', place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: ['Yeni ekran: Kaporalar', 'Kendiliğinden işleyeceği yeni kayıt türü: sale'], warnings: ['Bir kayıt boş kaldı'], reads: [], writes: [], screens: [{ name: 'liste', title: 'Kaporalar' }], does: ['Her sabah gelmeyenleri sayar'] },
   status: 'waiting', decided_at: null, decided_by: null, note: null,
   touches: [{ tool: 'jeeta_calls_list', module: 'calls', reach: 'read' }, { tool: 'jeeta_calls_queue_add', module: 'calls', reach: 'write' }, { tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }],
 };
@@ -51,10 +51,11 @@ describe('a proposal', () => {
     renderAt('/own-modules');
     const card = within(await screen.findByTestId('proposal-7'));
     for (const said of [proposal.reason, 'Bir kayıt boş kaldı', 'Her sabah gelmeyenleri sayar', 'Yeni ekran: Kaporalar']) expect(card.getByText(said)).toBeInTheDocument();
+    expect(card.getByText('Kendiliğinden işleyeceği yeni kayıt türü: Satış')).toBeInTheDocument();
     // Each module once, by the most the proposal may do there.
     expect(await card.findByText('Aramalar: değişiklik yapar')).toBeInTheDocument();
     expect(card.queryByText('Aramalar: okur')).toBeNull();
-    expect(card.getByText(/: müşteriye ulaşır/)).toBeInTheDocument();
+    expect(card.getByText(/: müşteriye ulaşabilir/)).toBeInTheDocument();
     expect(await within(screen.getByTestId('sidebar')).findByRole('link', waitingOwn)).toHaveTextContent('1 öneri');
     await user.click(card.getByRole('button', { name: 'Evet' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: true, why: '' }));
@@ -131,13 +132,15 @@ describe('what ran before', () => {
     const failed = { ...proposal, id: 5, title: 'İkinci deneme', status: 'failed' as const, report: { ...proposal.report, ok: false, steps: [{ step: 'Testler', ok: false, detail: 'Toplam yanlış' }] } };
     mockFetch({ ...answers, 'GET /api/code/state': {
       ...state, waiting: [], decided: [{ ...proposal, status: 'refused', note: 'Gerek yok', decided_at: AT, decided_by: 'Sahip' }, failed, { ...proposal, id: 4, status: 'live', title: 'Zaten geçmişte' }],
-      faults: [{ module: 'teslim', what: 'ekle', error: 'Gün boş', times: 3, at: AT }],
+      faults: [{ module: 'teslim', what: 'ekle', error: 'Gün boş\nat functions.ekle:3', times: 3, at: AT }],
     } });
     renderAt('/own-modules');
     expect(await screen.findByText('İstenmedi: Gerek yok')).toBeInTheDocument();
     expect(screen.getByText('Denemeden geçmedi: Toplam yanlış')).toBeInTheDocument();
     expect(screen.queryByText('Zaten geçmişte')).toBeNull();
     expect(screen.getByText('Teslim takvimi: Teslim günü yazar')).toBeInTheDocument();
+    // Where in the code is for the agent.
+    expect(screen.getByText('Gün boş')).toBeInTheDocument();
     expect(screen.getByText('3 kez')).toBeInTheDocument();
   });
 });
@@ -172,6 +175,16 @@ describe('a screen of a module', () => {
     await say(inside, { id: 2, fn: 'ekle', input: { ad: 'a' } });
     await waitFor(() => expect(heard).toEqual([{ id: 2, error: 'gun: gerekli' }]));
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ input: { ad: 'a' } });
+  });
+
+  it('is closed once its code goes to another address', async () => {
+    mockFetch(opened);
+    renderAt('/calls?gorunum=teslim.liste');
+    const frame = await frameOf('Teslim günleri');
+    fireEvent.load(frame);
+    fireEvent.load(frame);
+    expect(await screen.findByText(/Ekran kapatıldı/)).toBeInTheDocument();
+    expect(screen.queryByTitle('Teslim günleri', { selector: 'iframe' } as never)).toBeNull();
   });
 
   it('is what a module of its own opens on, reached from the menu', async () => {

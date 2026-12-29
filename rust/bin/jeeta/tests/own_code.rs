@@ -267,18 +267,7 @@ async fn by_itself_it_works_on_new_records_and_never_writes_to_a_customer() {
         .unwrap();
 
     let tick = |n: i64| jobs::run_own_code(&w.deps, FIXED_NOW + Duration::minutes(n));
-    // The first turn says since when; what came before is not its work.
-    let since = w
-        .deps
-        .own_code
-        .since(
-            w.owner.workspace_id,
-            "takip",
-            FIXED_NOW + Duration::minutes(1),
-        )
-        .await
-        .unwrap();
-    assert_eq!(since, FIXED_NOW + Duration::minutes(1));
+    // What came before the yes is not its work.
     let first = tick(1).await;
     assert_eq!((first.touched, first.failed), (0, 0));
     assert_eq!(jobs_of(&w).await, json!([]));
@@ -300,5 +289,120 @@ async fn by_itself_it_works_on_new_records_and_never_writes_to_a_customer() {
     assert_eq!(given(&w).await, 1);
     let faults = own_code::state(&w.deps, &w.agent).await.unwrap().faults;
     assert_eq!(faults.len(), 1);
-    assert!(faults[0].error.contains("müşteriye ulaşır"), "{faults:?}");
+    assert!(
+        faults[0].error.contains("Müşteriye ulaşabilen"),
+        "{faults:?}"
+    );
+}
+
+/// A module that reads the flow, tells of what it saw there and asks for something on a press.
+const WATCHES: &str = r#"export default {
+  title: "Takip", about: "Gelenleri sayar", place: null, uses: ["jeeta_flow_records", "jeeta_sales_orders_list", "jeeta_flow_emit"], gives: ["haber"],
+  migrations: [{ id: "takip-1", sql: "create table takip_is(no integer primary key, durum text not null)" }],
+  functions: {
+    liste: { about: "İşler", run: (ctx) => ctx.all("select durum from takip_is order by no") },
+    ekle: { about: "İş ekle", write: true, run(ctx) {
+      const no = ctx.insert("insert into takip_is(durum) values('bekliyor')");
+      ctx.jeeta.write("jeeta_flow_emit", { module_id: "takip", kind: "haber", title: "A", request_key: "t-" + no }, { module: "takip", fn: "oldu", with: { no } });
+    } },
+    oldu: { internal: true, write: true, run: (ctx, g) => ctx.run("update takip_is set durum=? where no=?", g.ok ? "tamam" : g.code, g.no) },
+  },
+  watch: { gelen: { run: (ctx) => ctx.jeeta.read("jeeta_flow_records", { module_id: "trend-watch", view: "produced" }).records.map((r) => ({ key: r.id, title: r.title })) } },
+};"#;
+const WATCHES_TESTS: &str = "export function bos(t) { t.equal(t.call('takip', 'liste'), []); }";
+
+async fn watching(w: &World) {
+    let input = ProposeInput {
+        module: "takip".into(),
+        code: Some(WATCHES.into()),
+        tests: WATCHES_TESTS.into(),
+        reason: "Gelenler elle sayılıyor".into(),
+        replaces: None,
+    };
+    let p = own_code::propose(&w.deps, &w.agent, input).await.unwrap();
+    let id = p.proposal.id;
+    let live = own_code::decide(&w.deps, &w.owner, id, yes())
+        .await
+        .unwrap();
+    assert_eq!(live.proposal.status, Status::Live);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_module_saw_is_told_to_those_who_may_see_it_themselves() {
+    let w = world("alerts").await;
+    trend(&w, "Bir").await;
+    watching(&w).await;
+    jobs::run_own_code(&w.deps, FIXED_NOW + Duration::minutes(1)).await;
+    let alerts = |ctx: Ctx| {
+        let deps = &w.deps;
+        async move { own_code::list(deps, &ctx).await.unwrap().alerts.len() }
+    };
+    assert_eq!(alerts(w.owner.clone()).await, 1);
+    let mut other = w.owner.clone();
+    let sales = w.deps.jeeta_tools.permissions("jeeta_sales_orders_list");
+    for p in sales.unwrap() {
+        other.permissions.remove(p);
+    }
+    assert_eq!(alerts(other).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_is_taken_is_not_taken_over() {
+    let w = world("taken").await;
+    let input = ProposeInput {
+        module: "trend-watch".into(),
+        code: Some(WATCHES.into()),
+        tests: WATCHES_TESTS.into(),
+        reason: "x".into(),
+        replaces: None,
+    };
+    let e = own_code::propose(&w.deps, &w.agent, input)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+}
+
+/// The server stops between keeping what a press wrote and doing in Jeeta what it asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_stopped_server_left_is_told_to_the_module() {
+    let mut w = world("stopped").await;
+    watching(&w).await;
+    let caller = jt_app::ports::own_code::Caller {
+        workspace_id: w.owner.workspace_id,
+        now: FIXED_NOW,
+        person: jt_app::ports::own_code::Person {
+            id: Some("x".into()),
+            name: "Sahip".into(),
+            role: None,
+            permissions: vec![],
+            agent: false,
+        },
+        ask: Arc::new(|_, _| Box::pin(async { Err("-".into()) })),
+    };
+    for begun in [false, true] {
+        let own = &w.deps.own_code;
+        let ran = own.run(&caller, None, "takip", "ekle", json!({})).await;
+        let write = ran.unwrap().writes.remove(0);
+        if begun {
+            own.began(w.owner.workspace_id, write.id).await.unwrap();
+        }
+    }
+    let tick = |deps: Deps| async move {
+        jobs::run_own_code(&deps, FIXED_NOW + Duration::minutes(1)).await;
+    };
+    tick(w.deps.clone()).await;
+    let waits = json!([{"durum": "bekliyor"}, {"durum": "bekliyor"}]);
+    assert_eq!(jobs_of(&w).await, waits, "this server still does them");
+
+    let cage = Closed {
+        program: env!("CARGO_BIN_EXE_jeeta").into(),
+        args: vec!["own-box".into()],
+    };
+    w.deps.own_code = Arc::new(FileOwnCode::new(w.dir.clone(), cage).unwrap());
+    tick(w.deps.clone()).await;
+    let told = json!([{"durum": "NOT_BEGUN"}, {"durum": "UNKNOWN_OUTCOME"}]);
+    assert_eq!(jobs_of(&w).await, told);
+    tick(w.deps.clone()).await;
+    assert_eq!(jobs_of(&w).await, told, "once");
+    assert_eq!(given(&w).await, 0, "nothing is done again by itself");
 }

@@ -9,7 +9,7 @@ const TR = {
   opensIn: '{{module}} sayfasında yeni sekme', opensAlone: 'Yan menüde yeni modül',
   offeredBy: '{{seller}} sunuyor',
   itself: 'Kendiliğinden yapar',
-  reach: { read: 'okur', write: 'değişiklik yapar', contact: 'müşteriye ulaşır' },
+  reach: { read: 'okur', write: 'değişiklik yapar', contact: 'müşteriye ulaşabilir' },
   passed: '{{n}} denemenin hepsinden geçti', changes: 'Değişenler',
   yes: 'Evet', no: 'Hayır', try: 'Önce dene', back: 'Vazgeç',
   why: 'Neden istemiyorsun?', sendNo: 'Hayır de',
@@ -19,7 +19,7 @@ const TR = {
   running: 'Kullanımda', faults: 'Yapamadıkları', times: '{{n}} kez',
   history: 'Geçmiş', others: 'Kullanılmayan öneriler', now: 'Şimdiki',
   undo: 'Geri al', undoTitle: 'Son değişiklik geri alınsın mı?', undoBody: '“{{title}}” öncesindeki hale dönülür. O arada yazılan kayıtlar silinmez.', undone: 'Geri alındı',
-  screenError: 'Ekran açılamadı', views: 'Görünümler',
+  screenError: 'Ekran açılamadı', screenLeft: 'Ekran kapatıldı: başka bir adrese gitmek istedi', views: 'Görünümler',
 };
 const EN: typeof TR = {
   title: 'Your own modules',
@@ -30,7 +30,7 @@ const EN: typeof TR = {
   opensIn: 'A new tab on the {{module}} page', opensAlone: 'A new module in the side menu',
   offeredBy: 'Offered by {{seller}}',
   itself: 'Does by itself',
-  reach: { read: 'reads', write: 'makes changes', contact: 'reaches customers' },
+  reach: { read: 'reads', write: 'makes changes', contact: 'may reach customers' },
   passed: 'Passed all {{n}} trials', changes: 'What changes',
   yes: 'Yes', no: 'No', try: 'Try it first', back: 'Cancel',
   why: 'Why not?', sendNo: 'Say no',
@@ -40,7 +40,7 @@ const EN: typeof TR = {
   running: 'In use', faults: 'What they could not do', times: '{{n}} times',
   history: 'History', others: 'Proposals not in use', now: 'Current',
   undo: 'Undo', undoTitle: 'Undo the last change?', undoBody: 'It goes back to how it was before “{{title}}”. Records written meanwhile are kept.', undone: 'Undone',
-  screenError: 'The screen could not be opened', views: 'Views',
+  screenError: 'The screen could not be opened', screenLeft: 'The screen was closed: it tried to go to another address', views: 'Views',
 };
 export function useOwnWords(): typeof TR {
   const { i18n } = useTranslation();

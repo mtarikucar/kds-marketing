@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use jt_app::ports::own_code::{Alone, Change, Code, Origin, Person, Proposal, Ran, Status};
 use jt_own_code::closed::Closed;
-use jt_own_code::room::{For, Res, Room};
+use jt_own_code::room::{For, Room};
+use jt_own_code::{Kind, Res};
 use serde_json::{Value, json};
 
 const NOW: &str = "2026-12-27T10:00:00Z";
@@ -21,7 +22,7 @@ impl Temp {
             program: env!("CARGO_BIN_EXE_own-box").into(),
             args: vec![],
         };
-        Room::open(&self.0, cage, NOW.into()).unwrap()
+        Room::open(&self.0, cage, NOW.into(), "1".into()).unwrap()
     }
 }
 impl Drop for Temp {
@@ -36,9 +37,10 @@ fn person(permissions: &[&'static str]) -> Person {
         name: "Deneme".into(),
         role: Some("owner".into()),
         permissions: permissions.to_vec(),
+        agent: false,
     }
 }
-fn orders(tool: &str, _: Value) -> Res<Value> {
+fn orders(tool: &str, _: Value) -> Result<Value, String> {
     Ok(json!({ "from": tool, "orders": [1, 2, 3] }))
 }
 fn by(person: &Person) -> For<'_> {
@@ -153,7 +155,7 @@ fn a_change_is_tried_goes_live_and_runs() {
         ("yazildi", json!({}), me.clone(), "Böyle bir iş yok"),
     ] {
         let e = run(&room, name, input, &who).unwrap_err();
-        assert!(e.contains(says), "{name}: {e}");
+        assert!(e.message.contains(says), "{name}: {e}");
     }
     run(&room, "gizli_yazan", json!({}), &me).unwrap();
     assert_eq!(
@@ -162,7 +164,8 @@ fn a_change_is_tried_goes_live_and_runs() {
         "nothing of a failed run or of one that hides its writing is kept"
     );
     let failed = json!({"ok": false, "no": 1});
-    room.follow("kalip", "yazildi", &failed, by(&me)).unwrap();
+    room.follow("kalip", "yazildi", &failed, 1, by(&me))
+        .unwrap();
     assert_eq!(totals(&room), json!([]));
 }
 
@@ -206,19 +209,6 @@ fn undoing_goes_back_step_by_step_and_keeps_the_records() {
     live(&room, &more, TESTS);
     assert_eq!(totals(&room), json!([{"kalip": "B", "adet": 9}]));
     assert!(room.closed().unwrap().is_empty());
-
-    // One that could not take its place in Jeeta never was, records included.
-    let p = propose(&room, CODE, TESTS);
-    let n = room.accept(p.id, by(&me)).unwrap().1.unwrap().n;
-    run(&room, "yaz", json!({"kalip": "C", "adet": 1}), &me).unwrap();
-    room.withdraw(n, p.id, "a", "yer yok").unwrap();
-    assert_eq!(about().unwrap(), "Toplamlar");
-    assert_eq!(totals(&room), json!([{"kalip": "B", "adet": 9}]));
-    let p = room.proposals().unwrap().remove(0);
-    assert_eq!(
-        (p.status, p.note.as_deref()),
-        (Status::Failed, Some("yer yok"))
-    );
 }
 
 #[test]
@@ -267,7 +257,7 @@ fn a_yes_holds_only_for_what_was_proposed() {
         propose(&room, CODE, TESTS);
     }
     let sixth = room.propose(change(Some(CODE), TESTS), "neden", None, by(&me));
-    assert!(sixth.unwrap_err().contains("kararını bekliyor"));
+    assert!(sixth.unwrap_err().message.contains("kararını bekliyor"));
 }
 
 #[test]
@@ -277,10 +267,10 @@ fn what_it_watches_stands_as_long_as_it_is_so() {
     let me = person(&["inbox.work"]);
     live(&room, CODE, TESTS);
     run(&room, "yaz", json!({"kalip": "B", "adet": 9}), &me).unwrap();
-    room.watch(by(&me)).unwrap();
+    room.watch("kalip", by(&me)).unwrap();
     room.now = "2026-12-28T10:00:00Z".into();
-    room.watch(by(&me)).unwrap();
-    let alerts = room.alerts().unwrap();
+    room.watch("kalip", by(&me)).unwrap();
+    let alerts = room.held().unwrap().alerts;
     assert_eq!(alerts.len(), 1);
     assert_eq!(
         (alerts[0].title.as_str(), alerts[0].at.as_str()),
@@ -291,7 +281,7 @@ fn what_it_watches_stands_as_long_as_it_is_so() {
         .propose(change(None, ""), "neden", None, by(&me))
         .unwrap();
     room.accept(close.id, by(&me)).unwrap().1.unwrap();
-    assert!(room.alerts().unwrap().is_empty());
+    assert!(room.held().unwrap().alerts.is_empty());
 }
 
 const BY_ITSELF: &str = r#"export default {
@@ -343,7 +333,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
     assert_eq!((run(), run()), (3, 0));
 
     // What it could not do stands there until it can.
-    let broken = |_: &str, _: Value| Err("Jeeta cevap vermedi".into());
+    let broken = |_: &str, _: Value| Err::<Value, String>("Jeeta cevap vermedi".into());
     let who = For {
         person: &me,
         ask: &broken,
@@ -368,7 +358,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
     // One that would write to a customer with nobody there.
     let writes = BY_ITSELF.replace("jeeta_inbox_notes_add", "jeeta_inbox_reply");
     let why = refused(&Temp::new().room(), &writes, calm);
-    assert!(why.contains("müşteriye ulaşır"), "{why}");
+    assert!(why.contains("Müşteriye ulaşabilen"), "{why}");
 }
 
 #[test]
@@ -385,7 +375,14 @@ fn a_waiting_change_is_looked_at_without_touching_anything() {
     let seen = look("ozet", json!({})).result;
     assert_eq!(seen, json!([{"kalip": "A", "adet": 2}]));
     assert_eq!(room.live().unwrap().n, 0);
-    let copy = temp.0.join(format!("try-{id}.sqlite"));
+    // An agent that tries it, too, does so on a copy of its own.
+    let agent = Person {
+        agent: true,
+        ..me.clone()
+    };
+    let seen = room.try_run(id, "kalip", "ozet", &json!({}), by(&agent));
+    assert_eq!(seen.unwrap().result, json!([]));
+    let copy = temp.0.join(format!("try-{id}--.sqlite"));
     assert!(copy.exists() && !temp.0.join("data.sqlite").exists());
     room.settle(id, Status::Refused, "a", "").unwrap();
     assert!(screen().is_err() && !copy.exists());
@@ -444,6 +441,43 @@ fn a_change_that_would_hurt_is_refused() {
             TESTS,
             "kayıt kayboluyor",
         ),
+        (
+            later("update kalip_kullanim set adet=adet+1"),
+            TESTS,
+            "1 eski kayıt değişiyor",
+        ),
+        (
+            later(
+                "create trigger s after insert on kalip_kullanim begin delete from kalip_kullanim; end",
+            ),
+            TESTS,
+            "not authorized",
+        ),
+        (
+            later("create view _gizli as select 1"),
+            TESTS,
+            "not authorized",
+        ),
+        (
+            CODE.replace(
+                "watch: {",
+                &format!(
+                    "watch: {{ {} ",
+                    "x@: { run: () => [] }, "
+                        .repeat(10)
+                        .split('@')
+                        .enumerate()
+                        .map(|(i, p)| if i == 0 {
+                            p.to_owned()
+                        } else {
+                            format!("{i}{p}")
+                        })
+                        .collect::<String>()
+                ),
+            ),
+            TESTS,
+            "watch en çok 10",
+        ),
         (step("create table baska.x(a)"), TESTS, "kalip-9"),
         (later("drop table _migrations"), TESTS, "not authorized"),
         (
@@ -491,7 +525,12 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
         room.source("kalip", None).unwrap().from,
         Some(from("o1", 1))
     );
-    assert!(bring("o2", 1).unwrap_err().contains("başka bir modül"));
+    assert!(
+        bring("o2", 1)
+            .unwrap_err()
+            .message
+            .contains("başka bir modül")
+    );
     let newer = bring("o1", 2).unwrap();
     room.accept(newer.id, by(&me)).unwrap().1.unwrap();
 
@@ -509,7 +548,12 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
     let info = room.examine(&code(CODE)).unwrap();
     assert_eq!(info.title, "Kalıp takibi");
     let broken = code(&CODE.replace("g.adet > 50", "g.adet > 500"));
-    assert!(room.examine(&broken).unwrap_err().contains("cok_fazla"));
+    assert!(
+        room.examine(&broken)
+            .unwrap_err()
+            .message
+            .contains("cok_fazla")
+    );
 }
 
 fn with(body: &str) -> String {
@@ -580,6 +624,7 @@ fn the_records_have_an_end() {
     live(&room, &fills, TESTS);
     run(&room, "yaz", json!({"kalip": "A", "adet": 1}), &me).unwrap();
     let e = run(&room, "yaz", json!({"kalip": "DOLU", "adet": 1}), &me).unwrap_err();
+    let e = e.message;
     assert!(e.contains("full") || e.contains("memory"), "{e}");
     assert_eq!(totals(&room), json!([{"kalip": "A", "adet": 1}]));
 }
@@ -601,10 +646,92 @@ fn a_box_gone_wrong_does_not_hold_the_server() {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
         };
-        let room = Room::open(&temp.0, cage, NOW.into()).unwrap();
+        let room = Room::open(&temp.0, cage, NOW.into(), "1".into()).unwrap();
         let begun = Instant::now();
         let e = refused(&room, CODE, TESTS);
         assert!(e.contains(says), "{script}: {e}");
         assert!(begun.elapsed() < Duration::from_secs(15), "{script}");
     }
+}
+
+#[test]
+fn an_error_says_what_kind_it_is() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&["inbox.work"]);
+    live(&room, CODE, TESTS);
+    let kind = |name: &str, input, who: &Person| run(&room, name, input, who).unwrap_err().kind;
+    let fits = json!({"kalip": "A", "adet": 2});
+    assert_eq!(kind("yaz", fits.clone(), &person(&[])), Kind::Forbidden);
+    assert_eq!(kind("yok", json!({}), &me), Kind::Missing);
+    assert_eq!(kind("yaz", json!({}), &me), Kind::Refused);
+    assert_eq!(room.undo(7, "a").unwrap_err().kind, Kind::Clash);
+}
+
+/// A server that stops between a run and what it asked of Jeeta forgets neither.
+#[test]
+fn what_was_asked_of_jeeta_is_kept_until_it_is_ended() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&["inbox.work"]);
+    live(&room, CODE, TESTS);
+    let press = || {
+        let ran = run(&room, "yaz", json!({"kalip": "A", "adet": 2}), &me).unwrap();
+        ran.writes[0].id
+    };
+    let (ended, begun, waits) = (press(), press(), press());
+    room.ended(ended).unwrap();
+    room.began(begun).unwrap();
+    assert!(room.left().unwrap().writes.is_empty(), "still being done");
+    assert!(room.left().unwrap().moved.is_none());
+
+    let cage = Closed {
+        program: env!("CARGO_BIN_EXE_own-box").into(),
+        args: vec![],
+    };
+    let next = Room::open(&temp.0, cage, NOW.into(), "2".into()).unwrap();
+    let left = next.left().unwrap();
+    let found: Vec<_> = left.writes.iter().map(|(w, b)| (w.id, *b)).collect();
+    assert_eq!(found, [(begun, true), (waits, false)]);
+    assert_eq!(left.writes[0].0.tool, "jeeta_inbox_notes_add");
+    let moved = left.moved.unwrap();
+    assert_eq!((moved.n, moved.after.len()), (1, 1));
+    next.moved(1).unwrap();
+    assert!(next.left().unwrap().moved.is_none());
+
+    // It may ask for no more than is left of one press; then nothing of it is kept.
+    let input = json!({"ok": true});
+    room.follow("kalip", "yazildi", &input, 0, by(&me)).unwrap();
+    let greedy = CODE.replace(
+        "return { no };",
+        "for (let i = 0; i < 20; i++) ctx.jeeta.write(\"jeeta_inbox_notes_add\", {}); return { no };",
+    );
+    live(&room, &greedy, "export function a(t) { t.ok(true); }");
+    let before = totals(&room);
+    let e = run(&room, "yaz", json!({"kalip": "A", "adet": 2}), &me).unwrap_err();
+    assert!(e.message.contains("en çok 20"), "{e}");
+    assert_eq!(totals(&room), before);
+}
+
+#[test]
+fn the_owner_reads_what_a_change_does_by_itself() {
+    let temp = Temp::new();
+    let room = temp.room();
+    live(&room, CODE, TESTS);
+    let changes = |code: &str| propose(&room, code, TESTS).report.changes;
+    let on = CODE.replace("watch: {", "on: { sale: (ctx) => {} }, watch: {");
+    assert_eq!(
+        changes(&on),
+        [
+            "Kendiliğinden işleyeceği yeni kayıt türü: sale",
+            "Bunların dışında iç işleyişi de değişiyor"
+        ]
+    );
+    let later = CODE.replace("having n>5", "having n>9");
+    assert_eq!(changes(&later), ["Haber verdiği şeyler değişiyor"]);
+    let inner = format!("const x = 1;\n{}", CODE.replace("Toplam\"", "Toplamlar\""));
+    assert_eq!(
+        changes(&inner),
+        ["Görünen bir şey değişmiyor, yalnız iç işleyişi değişiyor"]
+    );
 }

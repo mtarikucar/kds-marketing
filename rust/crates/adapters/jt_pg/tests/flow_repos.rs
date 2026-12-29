@@ -1,0 +1,14 @@
+//! The record flow's repository contract (`jt_testkit::flow_contract`) against PostgreSQL,
+//! row-level security binding.
+
+use std::sync::Arc;
+
+use jt_pg::PgUnitOfWork;
+use jt_testkit::TestDb;
+
+#[tokio::test]
+async fn what_waited_is_marked_at_once() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::flow_contract::what_waited_is_marked_at_once(uow).await;
+}

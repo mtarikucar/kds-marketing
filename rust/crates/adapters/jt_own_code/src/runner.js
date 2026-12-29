@@ -6,6 +6,9 @@ const modules = new Map(list);
 const plain = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 /** Changes when the text changes, so the owner is told which parts a proposal touches. */
 const mark = (text) => { let h = 5381; for (const c of String(text)) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); };
+/** The module's file without the parts that have a mark of their own. */
+const rest = (m, code) => [...[m.functions, m.does, m.watch].flatMap((x) => Object.values(x ?? {}).map((f) => f.run)), ...Object.values(m.on ?? {}), ...Object.values(m.screens ?? {}).map((s) => s.html)]
+  .map(String).filter(Boolean).reduce((left, part) => left.replace(part, () => ""), code);
 const strings = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]).map(String);
 
 // The engine has no locale data; Turkish is the one the businesses here write.
@@ -45,7 +48,7 @@ function run(at, module, fn, input, depth) {
 const fresh = () => ({ writes: [] });
 
 const ops = {
-  describe: () => [...modules].map(([key, m]) => ({
+  describe: ({ codes }) => [...modules].map(([key, m]) => ({
     key, title: String(m.title ?? key), about: String(m.about ?? ""), place: m.place == null ? null : String(m.place),
     uses: strings(m.uses), gives: strings(m.gives),
     migrations: (m.migrations ?? []).map((x) => ({ id: String(x.id), sql: String(x.sql) })),
@@ -55,6 +58,8 @@ const ops = {
     screens: Object.entries(m.screens ?? {}).map(([name, s]) => ({ name, title: String(s.title ?? name), needs: strings(s.needs), mark: mark(s.html) })),
     on: Object.keys(m.on ?? {}), watch: Object.keys(m.watch ?? {}),
     does: Object.entries(m.does ?? {}).map(([name, d]) => ({ name, about: String(d.about ?? ""), mark: mark(d.run) })),
+    marks: Object.fromEntries([...Object.entries(m.on ?? {}).map(([k, f]) => [`on.${k}`, mark(f)]), ...Object.entries(m.watch ?? {}).map(([k, w]) => [`watch.${k}`, mark(w.run)])]),
+    rest: mark(rest(m, codes[key])),
   })),
   screen: ({ module, name }) => { const s = moduleOf(module).screens?.[name]; if (!s) throw new Error(`Ekran yok: ${module}.${name}`); return String(s.html); },
   call: ({ module, fn, input, person, now }) => { const effects = fresh(); return { result: plain(run({ person, now, effects }, module, fn, input, 0)), ...effects }; },

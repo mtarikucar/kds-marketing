@@ -61,7 +61,9 @@ export function isPanelPath(path: string | null | undefined): path is string {
   return !!path && /^\/(?![/\\])/.test(path);
 }
 
+/** What went wrong, without the place in the code that follows it for the agent. */
+export const plainly = (error: string): string => error.split('\nat ', 1)[0];
 /** A refusal of a module's own code is already written for the person who reads it. */
 export function ownCodeError(t: TFunction, error: unknown): string {
-  return isApiError(error) && error.details.own_code === true ? error.message : errorMessage(t, error);
+  return isApiError(error) && error.details.own_code === true ? plainly(error.message) : errorMessage(t, error);
 }

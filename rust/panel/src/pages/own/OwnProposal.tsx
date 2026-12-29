@@ -7,7 +7,8 @@ import { Badge, Button, Callout, Card, Dialog, DialogContent, DialogDescription,
 import { MODULE_ICONS } from '@/layout/place';
 import { formatRelative } from '@/lib/format';
 import { useModules } from '@/lib/modules';
-import { ownCodeError } from '@/lib/ownCode';
+import { useKindWords } from '@/lib/flow';
+import { ownCodeError, plainly } from '@/lib/ownCode';
 import { fill } from '@/pages/guide/words';
 import { OwnScreen } from './OwnScreen';
 import { useOwnWords } from './words';
@@ -77,6 +78,7 @@ export function ProposalCard({ proposal, mayDecide }: { proposal: OwnProposal; m
   const { i18n } = useTranslation();
   const copy = useOwnWords();
   const nameOf = useNames();
+  const kinds = useKindWords();
   const [refusing, setRefusing] = useState(false);
   const [why, setWhy] = useState('');
   const [trying, setTrying] = useState(false);
@@ -102,8 +104,8 @@ export function ProposalCard({ proposal, mayDecide }: { proposal: OwnProposal; m
       {report.steps.length > 0 && <details className="text-sm">
         <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="underline underline-offset-4">{fill(copy.passed, { n: report.steps.length })}</span></summary>
         <div className="mt-3 flex flex-col gap-3 border-s-2 border-border ps-3">
-          <ul className="space-y-1.5">{report.steps.map((s) => <li key={s.step}><span className="font-medium">{s.step}</span> <span className="text-muted-foreground">{s.detail}</span></li>)}</ul>
-          {report.changes.length > 0 && <div><p className="text-xs font-medium text-muted-foreground">{copy.changes}</p><ul className="mt-1 space-y-1">{report.changes.map((c) => <li key={c}>{c}</li>)}</ul></div>}
+          <ul className="space-y-1.5">{report.steps.map((s) => <li key={s.step}><span className="font-medium">{s.step}</span> <span className="text-muted-foreground">{plainly(s.detail)}</span></li>)}</ul>
+          {report.changes.length > 0 && <div><p className="text-xs font-medium text-muted-foreground">{copy.changes}</p><ul className="mt-1 space-y-1">{report.changes.map((c) => <li key={c}>{c.replace(/(kayıt türü: )(\w+)$/, (_, said: string, kind: string) => said + kinds.name(kind))}</li>)}</ul></div>}
         </div>
       </details>}
       {refusing ? (

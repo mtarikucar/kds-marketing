@@ -8,31 +8,36 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
+use std::time::Instant;
 
 use jt_ledger::Actor;
 use jt_tenancy::{Permission, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
+use tracing::Instrument;
+use uuid::Uuid;
 
 use super::modules::{self, Blueprint, InstallInput};
 use super::{Deps, ledger_entry};
 use crate::catalog::{self, Risk};
 use crate::ctx::Ctx;
-use crate::error::AppError;
+use crate::error::{AppError, ErrorCode};
 use crate::ports::flow::{FlowReceiptRow, FromProducers, ReceiptOutcome};
 use crate::ports::own_code::{
-    Alert, Alone, Caller, Change, Code, Fault, ModuleInfo, Moved, OwnCode, Person, Proposal, Ran,
-    Reach, Screen, ScreenName, Source, Status, Then, Version,
+    AT, Alert, Alone, Caller, Change, Code, Fault, JeetaWrite, ModuleInfo, Moved, OwnCode, Person,
+    Proposal, Reach, Screen, ScreenName, Source, Status, Undone, Version, WRITES,
 };
 
-/// How many things one press may set off in Jeeta, follow-ups included.
-const WRITES: usize = 20;
 /// Records given to one module in one turn.
 const RECORDS: u32 = 10;
-/// How often the modules do what they do by themselves, and how often their watches look.
-const DO_EVERY: Duration = Duration::minutes(10);
-const LOOK_EVERY: Duration = Duration::minutes(10);
+/// How often the modules do what they do by themselves and look out for what they watch.
+const EVERY: Duration = Duration::minutes(10);
+/// After this long a turn begins nothing more; the rest is still due at the next one.
+const TURN: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long a module's code waits for one answer of Jeeta.
+const ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The use cases no module may ask for: they run the account, its people, its connections and
 /// other modules, or hand work to somebody who would act beyond what the owner approved.
@@ -55,47 +60,96 @@ pub const CLOSED: &[&str] = &[
     "workspace.",
 ];
 
-/// The use cases a customer hears of, or the public sees: a person must have pressed.
-pub const CONTACT: &[&str] = &[
-    "ads.",
-    "calls.",
-    "content.area_deliver",
-    "design.send",
-    "inbox.appointments.",
-    "inbox.comment_rules.",
-    "inbox.hand_to_agent",
-    "inbox.public.",
-    "inbox.quotes.",
-    "inbox.reply",
-    "inbox.send",
-    "outreach.",
-    "prospects.promote",
-    "sales.order_open",
-    "sales.order_thanks",
-    "social.",
-    "studio.adset_bind",
-    "studio.approve",
-    "studio.brake",
-    "studio.piece_submit",
-    "studio.posts_propose",
-    "studio.project_publication",
-    "studio.project_schedule",
+/// The use cases a module may ask for with nobody there: they change Jeeta's records and no
+/// customer, no public page and no rule somebody set. Every other one that writes needs a person
+/// who pressed ([`Reach::Contact`]), so a use case not thought about here is not open.
+pub const ALONE: &[&str] = &[
+    "content.area_claim",
+    "content.area_progress",
+    "content.area_release",
+    "content.edit_command",
+    "content.edit_plan",
+    "content.render_add",
+    "content.run_record",
+    "design.file_upload",
+    "design.recheck",
+    "design.version_save",
+    "events.ack",
+    "flow.ack",
+    "flow.emit",
+    "flow.give",
+    "ideas.board_put",
+    "ideas.hook_score",
+    "ideas.plan",
+    "ideas.propose",
+    "inbox.identities.add",
+    "inbox.journeys.assign_owner",
+    "inbox.journeys.open",
+    "inbox.notes.add",
+    "inbox.people.create",
+    "inbox.people.set_kind",
+    "inbox.snooze",
+    "inbox.suppressions.add",
+    "inbox.tasks.complete",
+    "inbox.tasks.create",
+    "inbox.unsnooze",
+    "prospects.create",
+    "prospects.score",
+    "prospects.update",
+    "research.tasks_claim",
+    "research.tasks_close",
+    "research.tasks_create",
+    "results.insight_write",
+    "results.review_write",
+    "sales.order_heard",
+    "sales.order_move",
+    "sales.order_pay",
+    "strategy.note_claim",
+    "strategy.note_file",
+    "strategy.note_release",
+    "strategy.proposal_create",
+    "studio.file_upload",
+    "studio.file_upload_link",
+    "studio.hypothesis_propose",
+    "studio.judgment_record",
+    "studio.material_add",
+    "studio.material_analysis_claim",
+    "studio.material_analysis_complete",
+    "studio.material_analysis_fail",
+    "studio.material_analysis_retry",
+    "studio.material_production_claim",
+    "studio.material_production_complete",
+    "studio.material_production_fail",
+    "studio.material_tag",
+    "studio.olay_create",
+    "studio.olay_update",
+    "studio.post_render",
+    "studio.project_create",
+    "studio.project_materials",
+    "studio.project_request",
+    "studio.project_request_update",
+    "studio.project_update",
+    "studio.shoot_plan",
+    "studio.shoot_request",
+    "studio.shoot_resolve",
+    "studio.trend_record",
 ];
+
+/// What a module is told when it asks by itself for what only a press may set off.
+pub const PRESSED: &str =
+    "Müşteriye ulaşabilen bir işi kendiliğinden yapamaz; ancak bir insan basınca yapılır";
 
 /// What a module may do with `tool`; `None`: nothing.
 pub fn reach(tool: &str) -> Option<Reach> {
     let case = catalog::by_mcp_tool(tool)?;
-    let one_of = |ids: &[&str]| {
-        ids.iter()
-            .any(|id| case.id == *id || (id.ends_with('.') && case.id.starts_with(id)))
-    };
-    if one_of(CLOSED) {
+    let named = |id: &&str| case.id == *id || (id.ends_with('.') && case.id.starts_with(*id));
+    if CLOSED.iter().any(|id| named(&id)) {
         return None;
     }
     match case.risk {
         Risk::Read => Some(Reach::Read),
-        Risk::Write if one_of(CONTACT) => Some(Reach::Contact),
-        Risk::Write => Some(Reach::Write),
+        Risk::Write if ALONE.contains(&case.id) => Some(Reach::Write),
+        Risk::Write => Some(Reach::Contact),
         Risk::Spend | Risk::Destructive => None,
     }
 }
@@ -243,6 +297,7 @@ async fn caller(deps: &Deps, ctx: &Ctx) -> Result<Caller, AppError> {
         },
         role: ctx.role_key.clone(),
         permissions: ctx.permissions.iter().map(Permission::key).collect(),
+        agent: matches!(ctx.actor, Actor::Agent { .. }),
     };
     let (tools, who) = (Arc::clone(&deps.jeeta_tools), ctx.clone());
     Ok(Caller {
@@ -252,8 +307,11 @@ async fn caller(deps: &Deps, ctx: &Ctx) -> Result<Caller, AppError> {
         ask: Arc::new(move |tool, args| {
             let (tools, who) = (Arc::clone(&tools), who.clone());
             Box::pin(async move {
-                let read = tools.call(&who, &tool, args).await;
-                read.map_err(|e| format!("{tool}: {}", e.message))
+                let read = tools.call(&who, &tool, args);
+                match tokio::time::timeout(ANSWER, read).await {
+                    Ok(read) => read.map_err(|e| format!("{}{AT}{tool}", e.message)),
+                    Err(_) => Err(format!("Jeeta zamanında cevap vermedi{AT}{tool}")),
+                }
             })
         }),
     })
@@ -288,11 +346,24 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ListOut, AppError> {
     let standing = standing(deps, ctx.workspace_id).await?;
     let held = deps.own_code.held(ctx.workspace_id).await?;
     let mut alerts = held.alerts;
-    alerts.retain(|a| standing.iter().any(|m| m.key == a.module));
+    alerts.retain(|a| {
+        let m = standing.iter().find(|m| m.key == a.module);
+        m.is_some_and(|m| reads_all(deps, ctx, m))
+    });
     Ok(ListOut {
         modules: standing.iter().map(|m| open_to(m, &person)).collect(),
         alerts: first_of_each(alerts),
         closed: held.closed,
+    })
+}
+
+/// Whether the caller may read all that `m` reads: what its watches say was read with nobody's
+/// permissions but its own.
+fn reads_all(deps: &Deps, ctx: &Ctx, m: &ModuleInfo) -> bool {
+    let mut reads = m.uses.iter().filter(|t| reach(t) == Some(Reach::Read));
+    reads.all(|t| {
+        let any = deps.jeeta_tools.permissions(t);
+        any.is_some_and(|any| any.iter().any(|p| ctx.permissions.contains(p)))
     })
 }
 
@@ -382,11 +453,31 @@ pub async fn run(
     input: Value,
 ) -> Result<RunOut, AppError> {
     admit(deps, ctx, proposal, module).await?;
+    let (deps, ctx) = (deps.clone(), ctx.clone());
+    let (module, name) = (module.to_owned(), name.to_owned());
+    uncut(async move { press(&deps, &ctx, proposal, &module, &name, input).await }).await
+}
+
+/// Runs `work` to its end also when whoever asked for it has gone.
+async fn uncut<T: Send + 'static>(
+    work: impl Future<Output = Result<T, AppError>> + Send + 'static,
+) -> Result<T, AppError> {
+    let work = tokio::spawn(work.instrument(tracing::Span::current()));
+    work.await
+        .map_err(|_| AppError::internal("the workspace's own modules stopped"))?
+}
+
+async fn press(
+    deps: &Deps,
+    ctx: &Ctx,
+    proposal: Option<i64>,
+    module: &str,
+    name: &str,
+    input: Value,
+) -> Result<RunOut, AppError> {
     let caller = caller(deps, ctx).await?;
-    let ran = deps
-        .own_code
-        .run(&caller, proposal, module, name, input)
-        .await?;
+    let own = &deps.own_code;
+    let ran = own.run(&caller, proposal, module, name, input).await?;
     if proposal.is_some() {
         let would = ran.writes.into_iter().map(|w| Would {
             tool: w.tool,
@@ -398,57 +489,30 @@ pub async fn run(
             would: would.collect(),
         });
     }
-    let (result, done) = carry(deps, ctx, &caller, ran).await?;
     Ok(RunOut {
-        result,
-        done,
+        done: carry(deps, ctx, &caller, ran.writes).await,
+        result: ran.result,
         would: vec![],
     })
 }
 
 /// Does what a run asked of Jeeta. Its records are kept already: a refusal here is told to the
 /// module's follow-up and to the caller, it does not take them back.
-async fn carry(
-    deps: &Deps,
-    ctx: &Ctx,
-    caller: &Caller,
-    ran: Ran,
-) -> Result<(Value, Vec<Done>), AppError> {
-    let mut queue: VecDeque<_> = ran.writes.into();
-    let mut done = Vec::new();
-    if queue.is_empty() {
-        return Ok((ran.result, done));
-    }
-    let approved = deps.own_code.held(ctx.workspace_id).await?.modules;
-    let alone = matches!(ctx.actor, Actor::System { .. });
+async fn carry(deps: &Deps, ctx: &Ctx, caller: &Caller, writes: Vec<JeetaWrite>) -> Vec<Done> {
+    let mut queue = VecDeque::from(writes);
+    let (mut done, mut asked) = (Vec::new(), queue.len());
     while let Some(w) = queue.pop_front() {
-        let named = approved
-            .iter()
-            .any(|m| m.key == w.module && m.uses.contains(&w.tool));
-        let out = match reach(&w.tool) {
-            _ if done.len() >= WRITES => Err(format!("Bir seferde en çok {WRITES} iş yapılabilir")),
-            Some(Reach::Contact) if alone => Err(format!(
-                "{} müşteriye ulaşır; bunu ancak bir insan basınca yapabilir",
-                w.tool
-            )),
-            Some(Reach::Write | Reach::Contact) if named => deps
-                .jeeta_tools
-                .call(ctx, &w.tool, w.args.clone())
-                .await
-                .map_err(|e| e.message),
-            _ => Err(format!("{} modülünün {} için izni yok", w.module, w.tool)),
-        };
+        let out = ask(deps, ctx, &w).await;
         done.push(Done {
-            tool: Some(w.tool),
+            tool: Some(w.tool.clone()),
             ok: out.is_ok(),
-            error: out.as_ref().err().cloned(),
+            error: out.as_ref().err().map(|e| e.message.clone()),
         });
-        let Some(then) = w.then else {
-            continue;
-        };
-        match follow(deps, caller, &then, out).await {
-            Ok(more) if done.len() < WRITES => queue.extend(more.writes),
-            Ok(_) => {}
+        match tell(deps, caller, &w, out, WRITES.saturating_sub(asked)).await {
+            Ok(more) => {
+                asked += more.len();
+                queue.extend(more);
+            }
             Err(e) => done.push(Done {
                 tool: None,
                 ok: false,
@@ -456,17 +520,45 @@ async fn carry(
             }),
         }
     }
-    Ok((ran.result, done))
+    done
 }
 
-async fn follow(
+/// One thing a run asked for, done in Jeeta as `ctx`. That its module may ask for the tool at all
+/// was seen when it did ([`OwnCode::run`]).
+async fn ask(deps: &Deps, ctx: &Ctx, w: &JeetaWrite) -> Result<Value, Undone> {
+    let alone = matches!(ctx.actor, Actor::System { .. });
+    match reach(&w.tool) {
+        Some(Reach::Write | Reach::Contact) if !alone => {}
+        Some(Reach::Write) => {}
+        _ => {
+            let why = format!("{PRESSED}{AT}{}", w.tool);
+            return Err(AppError::forbidden(why).into());
+        }
+    }
+    deps.own_code.began(ctx.workspace_id, w.id).await?;
+    let done = deps.jeeta_tools.call(ctx, &w.tool, w.args.clone()).await;
+    done.map_err(Undone::from)
+}
+
+/// Tells the module how something it asked for went, and forgets it. Answers what the module asks
+/// for because of it, `most` things at the most.
+async fn tell(
     deps: &Deps,
     caller: &Caller,
-    then: &Then,
-    out: Result<Value, String>,
-) -> Result<Ran, AppError> {
-    let input = then.told(out);
-    deps.own_code.follow(caller, then, input).await
+    w: &JeetaWrite,
+    out: Result<Value, Undone>,
+    most: usize,
+) -> Result<Vec<JeetaWrite>, AppError> {
+    let told = match &w.then {
+        Some(then) => {
+            let input = then.told(out);
+            let ran = deps.own_code.follow(caller, then, input, most).await;
+            ran.map(|r| r.writes)
+        }
+        None => Ok(vec![]),
+    };
+    deps.own_code.ended(caller.workspace_id, w.id).await?;
+    told
 }
 
 // ---- the agent's side ----
@@ -593,6 +685,9 @@ async fn put(
     if reason.is_empty() || reason.chars().count() > 400 {
         return Err(refuse("reason", "reason has 1 to 400 characters"));
     }
+    if change.code.is_some() {
+        free(deps, ctx, &change.key).await?;
+    }
     let caller = caller(deps, ctx).await?;
     let proposal = deps
         .own_code
@@ -603,6 +698,23 @@ async fn put(
         note(deps, ctx, "code.proposed", what).await?;
     }
     Ok(told(proposal))
+}
+
+/// Refuses a key under which something else already stands in Jeeta's list of modules.
+async fn free(deps: &Deps, ctx: &Ctx, key: &str) -> Result<(), AppError> {
+    let held = deps.own_code.held(ctx.workspace_id).await?;
+    if held.modules.iter().any(|m| m.key == key) || held.closed.iter().any(|k| k == key) {
+        return Ok(());
+    }
+    let listed = modules::list(deps, ctx).await?.modules;
+    let mut brought = listed.iter().filter(|m| !m.blueprint.builtin);
+    if brought.any(|m| m.blueprint.id == key) {
+        return Err(AppError::conflict_with(
+            "another module of this workspace has this name",
+            json!({ "module": key }),
+        ));
+    }
+    Ok(())
 }
 
 /// `code.take_back`: takes back a proposal the owner has not answered.
@@ -650,15 +762,27 @@ pub async fn decide(
     if why.chars().count() > 1_000 {
         return Err(refuse("why", "why has at most 1000 characters"));
     }
+    let (deps, ctx, why) = (deps.clone(), ctx.clone(), why.to_owned());
+    uncut(async move { answer(&deps, &ctx, id, input.yes, &why).await }).await
+}
+
+async fn answer(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: i64,
+    yes: bool,
+    why: &str,
+) -> Result<ProposalOut, AppError> {
     let caller = caller(deps, ctx).await?;
     let own = &deps.own_code;
-    let mut proposal = if input.yes {
+    let mut proposal = if yes {
+        let proposals = own.history(ctx.workspace_id).await?.proposals;
+        if let Some(p) = proposals.iter().find(|p| p.id == id && !p.closes) {
+            free(deps, ctx, &p.module).await?;
+        }
         let (proposal, moved) = own.accept(&caller, id).await?;
-        if let Some(moved) = moved
-            && let Err(e) = register(deps, ctx, &moved).await
-        {
-            own.withdraw(&caller, moved.n, id, &e.message).await?;
-            return Err(e);
+        if let Some(moved) = moved {
+            list_follows(deps, ctx, &moved).await;
         }
         proposal
     } else {
@@ -677,11 +801,27 @@ pub async fn decide(
 /// `code.undo`: the last change taken back, by the owner. Records stay.
 pub async fn undo(deps: &Deps, ctx: &Ctx, version: i64) -> Result<StateOut, AppError> {
     owner(ctx)?;
-    let caller = caller(deps, ctx).await?;
-    let moved = deps.own_code.undo(&caller, version).await?;
-    register(deps, ctx, &moved).await?;
-    note(deps, ctx, "code.undone", json!({ "version": version })).await?;
-    state(deps, ctx).await
+    let (deps, ctx) = (deps.clone(), ctx.clone());
+    uncut(async move {
+        let caller = caller(&deps, &ctx).await?;
+        let moved = deps.own_code.undo(&caller, version).await?;
+        list_follows(&deps, &ctx, &moved).await;
+        note(&deps, &ctx, "code.undone", json!({ "version": version })).await?;
+        state(&deps, &ctx).await
+    })
+    .await
+}
+
+/// Brings Jeeta's own list in line with what went live. When it cannot now, the clock does
+/// ([`turn`]): what went live stays so.
+async fn list_follows(deps: &Deps, ctx: &Ctx, moved: &Moved) {
+    let followed = match register(deps, ctx, moved).await {
+        Ok(()) => deps.own_code.moved(ctx.workspace_id, moved.n).await,
+        failed => failed,
+    };
+    if let Err(e) = followed {
+        tracing::error!(error = %e, "the list of modules did not follow a business's own yet");
+    }
 }
 
 /// Brings Jeeta's own list of modules in line: a module without a `place` stands there by itself,
@@ -728,7 +868,36 @@ async fn register(deps: &Deps, ctx: &Ctx, moved: &Moved) -> Result<(), AppError>
             modules::remove(deps, ctx, &m.key).await?;
         }
     }
-    Ok(())
+    begin(deps, ctx, moved).await
+}
+
+/// A module is given the records that come from now on: those already there when it began to act
+/// on their kind are marked as skipped.
+async fn begin(deps: &Deps, ctx: &Ctx, moved: &Moved) -> Result<(), AppError> {
+    let at = OffsetDateTime::parse(&moved.at, &Rfc3339).unwrap_or(ctx.now);
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    for m in &moved.after {
+        let old = moved.before.iter().find(|b| b.key == m.key);
+        let old = old.map(ModuleInfo::takes).unwrap_or_default();
+        let mut kinds = m.takes();
+        kinds.retain(|k| !old.contains(k));
+        if !kinds.is_empty() {
+            let mark = mark(ctx, m, Uuid::nil(), ReceiptOutcome::Skipped);
+            repos.flow().mark_waiting(&kinds, at, &mark).await?;
+        }
+    }
+    repos.commit().await
+}
+
+fn mark(ctx: &Ctx, m: &ModuleInfo, record: Uuid, outcome: ReceiptOutcome) -> FlowReceiptRow {
+    FlowReceiptRow {
+        record_id: record,
+        consumer: m.key.clone(),
+        note: String::new(),
+        acked_by: ctx.actor.clone(),
+        acked_at: ctx.now,
+        outcome,
+    }
 }
 
 // ---- by itself ----
@@ -753,60 +922,118 @@ fn itself(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime, modules: &[ModuleIn
     }
 }
 
-/// One turn of the clock for one workspace: new records go to the modules that act on them, and
-/// every few minutes the modules do what they do by themselves and look out for what they watch.
-/// Answers how many things ran; one that fails is kept with the module and stops no other.
+/// One turn of the clock for one workspace: what a stopped server left is ended, new records go to
+/// the modules that act on them, and every few minutes the modules do what they do by themselves
+/// and look out for what they watch. Answers how many things ran; one that fails is kept with the
+/// module and stops no other.
 pub async fn turn(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64, AppError> {
-    let modules = standing(deps, ws).await?;
+    let begun = Instant::now();
+    let own: &dyn OwnCode = deps.own_code.as_ref();
+    let left = own.left(ws, now).await?;
+    if let Some(moved) = left.moved {
+        let mut ctx = itself(deps, ws, now, &[]);
+        ctx.permissions = [Permission::CapabilitiesManage, Permission::WorkspaceRead]
+            .into_iter()
+            .collect();
+        list_follows(deps, &ctx, &moved).await;
+    }
+    let mut modules = standing(deps, ws).await?;
     if modules.is_empty() {
         return Ok(0);
     }
     let ctx = itself(deps, ws, now, &modules);
     let caller = caller(deps, &ctx).await?;
-    let own: &dyn OwnCode = deps.own_code.as_ref();
+    for (w, begun) in left.writes {
+        end(deps, &ctx, &caller, &w, begun).await;
+    }
+    // Every module is once the first, so that a slow one does not stand before the others for ever.
+    let first = usize::from(now.minute()) % modules.len();
+    modules.rotate_left(first);
     let mut ran = 0;
     for m in &modules {
-        ran += feed(deps, &ctx, &caller, m).await?;
+        ran += feed(deps, &ctx, &caller, m, begun).await?;
     }
-    let does = modules.iter().any(|m| !m.does.is_empty());
-    if does && own.due(ws, "did", now, DO_EVERY).await? {
-        for m in &modules {
-            for d in &m.does {
-                let what = Alone::Does(d.name.clone());
-                ran += alone(deps, &ctx, &caller, m, what).await?;
+    for m in &modules {
+        for d in &m.does {
+            let key = format!("did:{}/{}", m.key, d.name);
+            if begun.elapsed() < TURN && own.due(ws, &key, now, EVERY).await? {
+                alone(deps, &ctx, &caller, m, Alone::Does(d.name.clone())).await;
+                ran += 1;
             }
         }
-    }
-    let watches = modules.iter().any(|m| !m.watch.is_empty());
-    if watches && own.due(ws, "looked", now, LOOK_EVERY).await? {
-        own.watch(&caller).await?;
-        ran += 1;
+        let key = format!("looked:{}", m.key);
+        if !m.watch.is_empty() && begun.elapsed() < TURN && own.due(ws, &key, now, EVERY).await? {
+            own.watch(&caller, &m.key).await?;
+            ran += 1;
+        }
     }
     Ok(ran)
 }
 
-async fn alone(
+/// Ends what a server that stopped had begun, or had not come to: the module is told, and what it
+/// does not listen for is kept as a fault. It is not done again; whether to is the module's to say.
+async fn end(deps: &Deps, ctx: &Ctx, caller: &Caller, w: &JeetaWrite, begun: bool) {
+    let (code, message) = if begun {
+        let why = "Jeeta bu iş sürerken durdu; yapılıp yapılmadığı belli değil";
+        (Undone::UNKNOWN, why)
+    } else {
+        (
+            Undone::NOT_BEGUN,
+            "Jeeta bu işe başlamadan durdu; yapılmadı",
+        )
+    };
+    let out = Err(Undone {
+        code: code.into(),
+        message: message.into(),
+    });
+    let told = match tell(deps, caller, w, out, WRITES).await {
+        Ok(more) => {
+            carry(deps, ctx, caller, more).await;
+            Ok(())
+        }
+        Err(e) => Err(e),
+    };
+    if w.then.is_none() || told.is_err() {
+        let why = format!("{message}{AT}{}", w.tool);
+        fault(deps, caller, &w.module, &w.tool, &why).await;
+    }
+}
+
+async fn fault(deps: &Deps, caller: &Caller, module: &str, what: &str, error: &str) {
+    let kept = deps.own_code.fault(caller, module, what, error).await;
+    if let Err(e) = kept {
+        tracing::warn!(error = %e, "a fault of a business's own module was not kept");
+    }
+}
+
+async fn alone(deps: &Deps, ctx: &Ctx, caller: &Caller, m: &ModuleInfo, what: Alone) {
+    let name = match &what {
+        Alone::Does(name) | Alone::On(name, _) => name.clone(),
+    };
+    let error = match deps.own_code.alone(caller, &m.key, what).await {
+        Ok(ran) => {
+            let done = carry(deps, ctx, caller, ran.writes).await;
+            done.into_iter().find_map(|d| d.error)
+        }
+        // What the code itself did wrong is kept with the module already.
+        Err(e) if matches!(e.code, ErrorCode::Internal | ErrorCode::UpstreamUnavailable) => {
+            Some(e.message)
+        }
+        Err(_) => None,
+    };
+    if let Some(error) = error {
+        fault(deps, caller, &m.key, &name, &error).await;
+    }
+}
+
+/// Gives a module the records of the flow it acts on.
+async fn feed(
     deps: &Deps,
     ctx: &Ctx,
     caller: &Caller,
     m: &ModuleInfo,
-    what: Alone,
+    begun: Instant,
 ) -> Result<u64, AppError> {
-    let name = match &what {
-        Alone::Does(name) | Alone::On(name, _) => name.clone(),
-    };
-    // Its failure is kept with the module, where the agent and the owner read it.
-    if let Ok(ran) = deps.own_code.alone(caller, &m.key, what).await {
-        let done = carry(deps, ctx, caller, ran).await?.1;
-        if let Some(error) = done.into_iter().find_map(|d| d.error) {
-            deps.own_code.fault(caller, &m.key, &name, &error).await?;
-        }
-    }
-    Ok(1)
-}
-
-/// Gives a module the records of the flow it acts on, from the moment it came.
-async fn feed(deps: &Deps, ctx: &Ctx, caller: &Caller, m: &ModuleInfo) -> Result<u64, AppError> {
     let kinds = m.takes();
     if kinds.is_empty() {
         return Ok(0);
@@ -816,33 +1043,19 @@ async fn feed(deps: &Deps, ctx: &Ctx, caller: &Caller, m: &ModuleInfo) -> Result
         let from = FromProducers::Any;
         repos.flow().inbox(&m.key, &kinds, from, RECORDS).await?
     };
-    let own = &deps.own_code;
-    let since = own.since(ctx.workspace_id, &m.key, ctx.now).await?;
     let mut ran = 0;
     for record in waiting {
-        let old = record.created_at < since;
+        if begun.elapsed() >= TURN {
+            break;
+        }
         // Marked first: a record that breaks the module is not given to it for ever.
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-        repos
-            .flow()
-            .insert_receipt(&FlowReceiptRow {
-                record_id: record.id,
-                consumer: m.key.clone(),
-                note: String::new(),
-                acked_by: ctx.actor.clone(),
-                acked_at: ctx.now,
-                outcome: if old {
-                    ReceiptOutcome::Skipped
-                } else {
-                    ReceiptOutcome::Used
-                },
-            })
-            .await?;
+        let mark = mark(ctx, m, record.id, ReceiptOutcome::Used);
+        repos.flow().insert_receipt(&mark).await?;
         repos.commit().await?;
-        if !old {
-            let what = Alone::On(record.kind.clone(), json!(record));
-            ran += alone(deps, ctx, caller, m, what).await?;
-        }
+        let what = Alone::On(record.kind.clone(), json!(record));
+        alone(deps, ctx, caller, m, what).await;
+        ran += 1;
     }
     Ok(ran)
 }
@@ -851,10 +1064,10 @@ async fn feed(deps: &Deps, ctx: &Ctx, caller: &Caller, m: &ModuleInfo) -> Result
 mod tests {
     use super::*;
 
-    /// A name here that is in no catalog row guards nothing.
+    /// A name here that is in no catalog row guards or opens nothing.
     #[test]
-    fn every_closed_and_every_contact_name_is_a_use_case() {
-        for id in CLOSED.iter().chain(CONTACT) {
+    fn every_name_here_is_a_use_case() {
+        for id in CLOSED.iter().chain(ALONE) {
             let there = catalog::CATALOG
                 .iter()
                 .any(|c| c.id == *id || (id.ends_with('.') && c.id.starts_with(id)));
@@ -866,7 +1079,15 @@ mod tests {
     fn a_module_reaches_records_but_neither_money_nor_the_account() {
         assert_eq!(reach("jeeta_sales_orders_list"), Some(Reach::Read));
         assert_eq!(reach("jeeta_inbox_notes_add"), Some(Reach::Write));
-        assert_eq!(reach("jeeta_inbox_reply"), Some(Reach::Contact));
+        for pressed in [
+            "jeeta_inbox_reply",
+            "jeeta_inbox_community_set",
+            "jeeta_inbox_consent_record",
+            "jeeta_inbox_suppressions_remove",
+            "jeeta_inbox_email_settings_set",
+        ] {
+            assert_eq!(reach(pressed), Some(Reach::Contact), "{pressed}");
+        }
         for closed in [
             "jeeta_ads_plan_submit",
             "jeeta_inbox_people_erase",

@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { getOwnScreen, runOwn } from '@/api/ownCode';
 import { useSession } from '@/auth/useSession';
 import { Callout, Skeleton, toast } from '@/components/ui';
-import { OWN_CODE, isPanelPath, ownCodeError } from '@/lib/ownCode';
+import { OWN_CODE, isPanelPath, ownCodeError, plainly } from '@/lib/ownCode';
 import { fill } from '@/pages/guide/words';
 import { frameDocument } from './frame';
 import { useOwnWords } from './words';
@@ -40,6 +40,10 @@ export function OwnScreen({ module, name, preview, toolModule }: {
   // `dark` is read by frameDocument from the page itself.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const source = useMemo(() => (html === undefined ? '' : frameDocument(html, i18n.language)), [html, i18n.language, dark]);
+  // The document loads once; a second load means its code went to another address.
+  const loads = useRef(0);
+  const [left, setLeft] = useState(false);
+  useEffect(() => { loads.current = 0; }, [source]);
 
   useEffect(() => {
     const heard = async (event: MessageEvent) => {
@@ -58,7 +62,7 @@ export function OwnScreen({ module, name, preview, toolModule }: {
       try {
         const out = await runOwn(module, fn, input ?? {}, preview);
         for (const at of new Set((out.would ?? []).map((w) => toolModule?.(w.tool) || w.tool))) toast.info(fill(copy.would, { module: at }));
-        for (const d of out.done) if (!d.ok) toast.error(fill(copy.notDone, { why: d.error ?? '' }));
+        for (const d of out.done) if (!d.ok) toast.error(fill(copy.notDone, { why: plainly(d.error ?? '') }));
         // What it did in Jeeta shows on the pages behind it.
         if (out.done.length) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OWN_CODE });
         window.postMessage({ id, result: out.result }, '*');
@@ -72,5 +76,6 @@ export function OwnScreen({ module, name, preview, toolModule }: {
 
   if (query.isError) return <Callout tone="danger">{copy.screenError}: {ownCodeError(t, query.error)}</Callout>;
   if (!query.data) return <Skeleton className="h-64 w-full" />;
-  return <iframe ref={frame} title={query.data.title} sandbox="allow-scripts" srcDoc={source} style={{ height }} className="block w-full border-0" />;
+  if (left) return <Callout tone="danger">{copy.screenLeft}</Callout>;
+  return <iframe ref={frame} onLoad={() => { loads.current += 1; if (loads.current > 1) setLeft(true); }} title={query.data.title} sandbox="allow-scripts" srcDoc={source} style={{ height }} className="block w-full border-0" />;
 }

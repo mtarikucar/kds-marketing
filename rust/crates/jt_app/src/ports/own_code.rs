@@ -12,6 +12,10 @@ use time::OffsetDateTime;
 use crate::ctx::Ctx;
 use crate::error::AppError;
 
+/// What a line of an error that only the module's author needs begins with: a tool, a place in
+/// the code. The panel leaves such lines out.
+pub const AT: &str = "\nat ";
+
 /// What a module may do with one of Jeeta's tools. Those that spend money, cannot be undone or run
 /// the account itself are neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,7 +24,8 @@ pub enum Reach {
     Read,
     /// Something changes in Jeeta, also when nobody pressed anything.
     Write,
-    /// A customer hears of it, so a person must have pressed: refused to what runs by itself.
+    /// A customer may hear of it, or it decides something only a person decides: refused to what
+    /// runs by itself.
     Contact,
 }
 
@@ -94,6 +99,12 @@ pub struct ModuleInfo {
     pub on: Vec<String>,
     /// What it looks out for, for the owner to see.
     pub watch: Vec<String>,
+    /// Changes when the code of what it acts on or looks out for changes, by name.
+    #[serde(default)]
+    pub marks: std::collections::BTreeMap<String, String>,
+    /// Changes when code outside every named part changes.
+    #[serde(default)]
+    pub rest: String,
     /// The work it does by itself, every few minutes, whether or not anybody looks.
     pub does: Vec<DoesInfo>,
 }
@@ -146,6 +157,9 @@ pub struct Person {
     pub role: Option<String>,
     #[serde(skip)]
     pub permissions: Vec<&'static str>,
+    /// Whether an agent asks for them.
+    #[serde(skip)]
+    pub agent: bool,
 }
 
 impl Person {
@@ -155,9 +169,15 @@ impl Person {
     }
 }
 
+/// How many things one press may set off in Jeeta, follow-ups included.
+pub const WRITES: usize = 20;
+
 /// What a run asked of Jeeta, done once its records are kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JeetaWrite {
+    /// Its place among what is kept until it was done ([`OwnCode::began`]).
+    #[serde(default)]
+    pub id: i64,
     /// The module whose code asked.
     pub module: String,
     pub tool: String,
@@ -176,15 +196,58 @@ pub struct Then {
     pub with: Map<String, Value>,
 }
 
+/// Why something a module asked of Jeeta was not done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Undone {
+    /// An [`crate::error::ErrorCode`], or one of the names here.
+    pub code: String,
+    pub message: String,
+}
+
+impl Undone {
+    /// It was begun and nobody knows whether it was done: asking again may do it twice.
+    pub const UNKNOWN: &str = "UNKNOWN_OUTCOME";
+    /// The server stopped before it was begun: it may be asked again.
+    pub const NOT_BEGUN: &str = "NOT_BEGUN";
+}
+
+impl From<AppError> for Undone {
+    fn from(e: AppError) -> Undone {
+        let unknown = e.details["reason"] == "outcome unknown";
+        Undone {
+            code: if unknown {
+                Undone::UNKNOWN.into()
+            } else {
+                e.code.as_str().into()
+            },
+            message: e.message,
+        }
+    }
+}
+
 impl Then {
     /// What that function is told: how it went, beside what the module wanted to remember.
-    pub fn told(&self, out: Result<Value, String>) -> Value {
+    pub fn told(&self, out: Result<Value, Undone>) -> Value {
         let mut input = self.with.clone();
-        input.insert("ok".into(), json!(out.is_ok()));
-        input.insert("error".into(), json!(out.as_ref().err()));
-        input.insert("result".into(), out.unwrap_or(Value::Null));
+        let (result, undone) = match out {
+            Ok(result) => (result, None),
+            Err(undone) => (Value::Null, Some(undone)),
+        };
+        input.insert("ok".into(), json!(undone.is_none()));
+        input.insert("error".into(), json!(undone.as_ref().map(|u| &u.message)));
+        input.insert("code".into(), json!(undone.as_ref().map(|u| &u.code)));
+        input.insert("result".into(), result);
         Value::Object(input)
     }
+}
+
+/// What a server that stopped left unfinished.
+#[derive(Clone, Debug, Default)]
+pub struct Left {
+    /// What Jeeta's own list of modules has not followed yet.
+    pub moved: Option<Moved>,
+    /// What was asked of Jeeta, and whether it was begun.
+    pub writes: Vec<(JeetaWrite, bool)>,
 }
 
 /// What a run answered and what it wants done.
@@ -342,9 +405,11 @@ pub struct Screen {
 }
 
 /// What went live and what stood before it, for Jeeta's own list of modules to follow.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Moved {
     pub n: i64,
+    /// When, as RFC 3339.
+    pub at: String,
     pub before: Vec<ModuleInfo>,
     pub after: Vec<ModuleInfo>,
 }
@@ -413,14 +478,6 @@ pub trait OwnCode: Send + Sync {
     /// Without [`Moved`] it did not go live and the proposal says why.
     async fn accept(&self, caller: &Caller, id: i64)
     -> Result<(Proposal, Option<Moved>), AppError>;
-    /// Takes version `n` back as if it never was, records included, and says why on the proposal.
-    async fn withdraw(
-        &self,
-        caller: &Caller,
-        n: i64,
-        proposal: i64,
-        why: &str,
-    ) -> Result<(), AppError>;
     /// The version before `n`, live again; `n` is the one that runs now. Records stay.
     async fn undo(&self, caller: &Caller, n: i64) -> Result<Moved, AppError>;
     async fn screen(
@@ -440,8 +497,15 @@ pub trait OwnCode: Send + Sync {
         name: &str,
         input: Value,
     ) -> Result<Ran, AppError>;
-    /// Tells a module's own function how something it asked of Jeeta went.
-    async fn follow(&self, caller: &Caller, then: &Then, input: Value) -> Result<Ran, AppError>;
+    /// Tells a module's own function how something it asked of Jeeta went. It may ask for `most`
+    /// things more.
+    async fn follow(
+        &self,
+        caller: &Caller,
+        then: &Then,
+        input: Value,
+        most: usize,
+    ) -> Result<Ran, AppError>;
     /// Something a module does with nobody there. A failure is also kept as a [`Fault`].
     async fn alone(&self, caller: &Caller, module: &str, what: Alone) -> Result<Ran, AppError>;
     /// Keeps a [`Fault`]: what a module asked of Jeeta by itself and did not get.
@@ -452,8 +516,8 @@ pub trait OwnCode: Send + Sync {
         what: &str,
         error: &str,
     ) -> Result<(), AppError>;
-    /// Looks through the modules' watches and keeps what they see.
-    async fn watch(&self, caller: &Caller) -> Result<(), AppError>;
+    /// Looks through a module's watches and keeps what they see.
+    async fn watch(&self, caller: &Caller, module: &str) -> Result<(), AppError>;
     /// Whether `every` has passed since the last time this was asked for `what`; if so the time
     /// starts anew.
     async fn due(
@@ -463,13 +527,16 @@ pub trait OwnCode: Send + Sync {
         now: OffsetDateTime,
         every: time::Duration,
     ) -> Result<bool, AppError>;
-    /// Since when `module` is given records.
-    async fn since(
-        &self,
-        ws: WorkspaceId,
-        module: &str,
-        now: OffsetDateTime,
-    ) -> Result<OffsetDateTime, AppError>;
+    /// Notes that something a run asked for ([`JeetaWrite::id`]) begins now, so that a server that
+    /// stops meanwhile does not take it for something never done.
+    async fn began(&self, ws: WorkspaceId, write: i64) -> Result<(), AppError>;
+    /// Forgets it: it was done or refused, and the module knows.
+    async fn ended(&self, ws: WorkspaceId, write: i64) -> Result<(), AppError>;
+    /// What stands unfinished: a change Jeeta's list did not follow within a minute, and what an
+    /// earlier run of this server was asked for and did not end.
+    async fn left(&self, ws: WorkspaceId, now: OffsetDateTime) -> Result<Left, AppError>;
+    /// Jeeta's own list of modules followed version `n`.
+    async fn moved(&self, ws: WorkspaceId, n: i64) -> Result<(), AppError>;
     /// The workspaces that have something here.
     async fn workspaces(&self) -> Result<Vec<WorkspaceId>, AppError>;
 }
@@ -517,9 +584,6 @@ impl OwnCode for NoOwnCode {
     async fn accept(&self, _: &Caller, _: i64) -> Result<(Proposal, Option<Moved>), AppError> {
         closed()
     }
-    async fn withdraw(&self, _: &Caller, _: i64, _: i64, _: &str) -> Result<(), AppError> {
-        closed()
-    }
     async fn undo(&self, _: &Caller, _: i64) -> Result<Moved, AppError> {
         closed()
     }
@@ -542,7 +606,7 @@ impl OwnCode for NoOwnCode {
     ) -> Result<Ran, AppError> {
         closed()
     }
-    async fn follow(&self, _: &Caller, _: &Then, _: Value) -> Result<Ran, AppError> {
+    async fn follow(&self, _: &Caller, _: &Then, _: Value, _: usize) -> Result<Ran, AppError> {
         closed()
     }
     async fn alone(&self, _: &Caller, _: &str, _: Alone) -> Result<Ran, AppError> {
@@ -551,7 +615,7 @@ impl OwnCode for NoOwnCode {
     async fn fault(&self, _: &Caller, _: &str, _: &str, _: &str) -> Result<(), AppError> {
         Ok(())
     }
-    async fn watch(&self, _: &Caller) -> Result<(), AppError> {
+    async fn watch(&self, _: &Caller, _: &str) -> Result<(), AppError> {
         Ok(())
     }
     async fn due(
@@ -563,13 +627,17 @@ impl OwnCode for NoOwnCode {
     ) -> Result<bool, AppError> {
         Ok(false)
     }
-    async fn since(
-        &self,
-        _: WorkspaceId,
-        _: &str,
-        now: OffsetDateTime,
-    ) -> Result<OffsetDateTime, AppError> {
-        Ok(now)
+    async fn began(&self, _: WorkspaceId, _: i64) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn ended(&self, _: WorkspaceId, _: i64) -> Result<(), AppError> {
+        Ok(())
+    }
+    async fn left(&self, _: WorkspaceId, _: OffsetDateTime) -> Result<Left, AppError> {
+        Ok(Left::default())
+    }
+    async fn moved(&self, _: WorkspaceId, _: i64) -> Result<(), AppError> {
+        Ok(())
     }
     async fn workspaces(&self) -> Result<Vec<WorkspaceId>, AppError> {
         Ok(vec![])

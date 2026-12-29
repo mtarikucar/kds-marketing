@@ -1,7 +1,9 @@
 //! What a function's input may be: the small part of JSON Schema an agent may write. Jeeta checks
 //! it before the code runs, so the code does not have to.
 
-use regex::Regex;
+use std::collections::HashMap;
+
+use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 const KEYS: &[&str] = &[
@@ -20,9 +22,37 @@ const KEYS: &[&str] = &[
 const TYPES: &[&str] = &["string", "number", "integer", "boolean", "array", "object"];
 /// The longest text a field takes unless its rule says otherwise.
 const TEXT: u64 = 5_000;
+/// The most things a list takes, and the most patterns one module may have; how long a pattern may
+/// be and how large it may grow.
+const ITEMS: usize = 1_000;
+const PATTERNS: usize = 50;
+const PATTERN: usize = 200;
+const GROWN: usize = 1 << 18;
 
-/// Whether `rule` is one this file can check.
-pub fn valid(rule: &Value, at: &str) -> Result<(), String> {
+/// Every pattern of a rule, made once for a whole input.
+type Patterns = HashMap<String, Regex>;
+
+fn pattern(text: &str) -> Option<Regex> {
+    let made = RegexBuilder::new(text).size_limit(GROWN).build();
+    made.ok().filter(|_| text.len() <= PATTERN)
+}
+fn patterns(rule: &Value, into: &mut Patterns) {
+    let Some(rule) = rule.as_object() else {
+        return;
+    };
+    if let Some(text) = rule.get("pattern").and_then(Value::as_str)
+        && !into.contains_key(text)
+        && let Some(made) = pattern(text)
+    {
+        into.insert(text.to_owned(), made);
+    }
+    for r in fields(rule).map(|(_, r)| r).chain(rule.get("items")) {
+        patterns(r, into);
+    }
+}
+
+/// Whether `rule` is one this file can check; `seen` counts its module's patterns.
+pub fn valid(rule: &Value, at: &str, seen: &mut usize) -> Result<(), String> {
     let rule = rule
         .as_object()
         .ok_or_else(|| format!("{at}: kural nesne olmalı"))?;
@@ -38,13 +68,18 @@ pub fn valid(rule: &Value, at: &str) -> Result<(), String> {
         ));
     }
     if let Some(p) = rule.get("pattern") {
-        Regex::new(p.as_str().unwrap_or("(")).map_err(|_| format!("{at}: pattern geçersiz"))?;
+        *seen += 1;
+        if *seen > PATTERNS {
+            return Err(format!("{at}: bir modülde en çok {PATTERNS} pattern olur"));
+        }
+        let made = p.as_str().and_then(pattern);
+        made.ok_or_else(|| format!("{at}: pattern geçersiz ya da çok büyük"))?;
     }
     for (name, r) in fields(rule) {
-        valid(r, &format!("{at}.{name}"))?;
+        valid(r, &format!("{at}.{name}"), seen)?;
     }
     rule.get("items")
-        .map_or(Ok(()), |r| valid(r, &format!("{at}[]")))
+        .map_or(Ok(()), |r| valid(r, &format!("{at}[]"), seen))
 }
 
 fn fields(rule: &Map<String, Value>) -> impl Iterator<Item = (&String, &Value)> {
@@ -61,10 +96,12 @@ pub fn check_input(value: &Value, rule: &Value) -> Result<(), String> {
     }
     let mut rule = rule.as_object().cloned().unwrap_or_default();
     rule.insert("type".into(), "object".into());
-    check(value, &Value::Object(rule), "girdi")
+    let (rule, mut made) = (Value::Object(rule), Patterns::new());
+    patterns(&rule, &mut made);
+    check(value, &rule, "girdi", &made)
 }
 
-fn check(value: &Value, rule: &Value, at: &str) -> Result<(), String> {
+fn check(value: &Value, rule: &Value, at: &str, made: &Patterns) -> Result<(), String> {
     let empty = Map::new();
     let rule = rule.as_object().unwrap_or(&empty);
     let number = |key: &str| rule.get(key).and_then(Value::as_f64);
@@ -110,15 +147,18 @@ fn check(value: &Value, rule: &Value, at: &str) -> Result<(), String> {
                 return Err(format!("{at}: çok uzun"));
             }
             if let Some(p) = rule.get("pattern").and_then(Value::as_str)
-                && !Regex::new(p).is_ok_and(|p| p.is_match(s))
+                && !made.get(p).is_some_and(|p| p.is_match(s))
             {
                 return Err(format!("{at}: biçimi yanlış"));
             }
         }
+        Value::Array(items) if items.len() > ITEMS => {
+            return Err(format!("{at}: en çok {ITEMS} tane olabilir"));
+        }
         Value::Array(items) => {
             if let Some(r) = rule.get("items") {
                 for (i, v) in items.iter().enumerate() {
-                    check(v, r, &format!("{at}[{i}]"))?;
+                    check(v, r, &format!("{at}[{i}]"), made)?;
                 }
             }
         }
@@ -139,7 +179,7 @@ fn check(value: &Value, rule: &Value, at: &str) -> Result<(), String> {
                     .find(|(n, _)| *n == name)
                     .ok_or_else(|| format!("{at}.{name}: böyle bir alan yok"))?;
                 if !v.is_null() {
-                    check(v, r.1, &format!("{at}.{name}"))?;
+                    check(v, r.1, &format!("{at}.{name}"), made)?;
                 }
             }
         }
@@ -161,7 +201,7 @@ mod tests {
             "tür": {"enum": ["a", "b"]},
             "liste": {"type": "array", "items": {"type": "string", "pattern": "^x"}},
         }, "required": ["ad"]});
-        valid(&rule, "girdi").unwrap();
+        valid(&rule, "girdi", &mut 0).unwrap();
         for good in [
             json!({"ad": "x"}),
             json!({"ad": "x", "adet": 3, "tür": "b", "liste": ["x1"]}),
@@ -186,7 +226,19 @@ mod tests {
             check_input(&json!({"a": 1}), &json!({})).is_err(),
             "no rule takes no field"
         );
-        assert!(valid(&json!({"oneOf": []}), "girdi").is_err());
-        assert!(valid(&json!({"properties": {"a": {"pattern": "("}}}), "girdi").is_err());
+        for huge in ["x{1000}{1000}", &"a".repeat(PATTERN + 1)] {
+            assert!(valid(&json!({ "pattern": huge }), "girdi", &mut 0).is_err());
+        }
+        let many = json!({"ad": "x", "liste": vec!["x"; ITEMS + 1]});
+        assert!(check_input(&many, &rule).unwrap_err().contains("en çok"));
+        assert!(valid(&json!({"oneOf": []}), "girdi", &mut 0).is_err());
+        assert!(
+            valid(
+                &json!({"properties": {"a": {"pattern": "("}}}),
+                "girdi",
+                &mut 0
+            )
+            .is_err()
+        );
     }
 }

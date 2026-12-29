@@ -7,7 +7,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, ConfirmDialog, PageHeader, cn, toast } from '@/components/ui';
 import { formatRelative } from '@/lib/format';
 import { useModules } from '@/lib/modules';
-import { ownPath, useOwnCodeState } from '@/lib/ownCode';
+import { ownPath, plainly, useOwnCodeState } from '@/lib/ownCode';
 import { fill } from '@/pages/guide/words';
 import { ProposalCard, useAnswer, useNames } from './OwnProposal';
 import { useOwnWords } from './words';
@@ -51,18 +51,19 @@ function Running({ state }: { state: OwnCodeState }) {
 function Faults({ state }: { state: OwnCodeState }) {
   const { i18n } = useTranslation();
   const copy = useOwnWords();
+  const nameOf = useNames();
   // What failed is named as the module tells it, never by its name in the code.
   const said = (f: OwnCodeState['faults'][number]) => {
     const module = state.modules.find((m) => m.key === f.module);
     const part = module && [...module.functions, ...module.does].find((p) => p.name === f.what);
-    return [module?.title, part?.about].filter(Boolean).join(': ') || f.module;
+    return [module?.title, part?.about].filter(Boolean).join(': ') || nameOf(f.module);
   };
   return (
     <Section title={copy.faults}>
       <Rows of={state.faults} row={(f) => (
         <li key={`${f.module}.${f.what}.${f.error}`} className={ROW}>
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{said(f)}</span><span className="block whitespace-pre-line text-xs text-muted-foreground">{f.error}</span></span>
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{said(f)}</span><span className="block whitespace-pre-line text-xs text-muted-foreground">{plainly(f.error)}</span></span>
           <span className="shrink-0 text-end text-xs text-muted-foreground">{formatRelative(f.at, i18n.language)}{f.times > 1 && <span className="block">{fill(copy.times, { n: f.times })}</span>}</span>
         </li>
       )} />
@@ -100,7 +101,7 @@ function Others({ decided }: { decided: OwnProposal[] }) {
     <Section title={copy.others}>
       <Rows of={decided} row={(p) => {
         // A trial that failed says where; the rest say why.
-        const why = p.status === 'failed' ? p.report.steps.find((s) => !s.ok)?.detail : p.note;
+        const why = p.status === 'failed' ? plainly(p.report.steps.find((s) => !s.ok)?.detail ?? '') : p.note;
         return <li key={p.id} className={ROW}>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">{p.title}</span>

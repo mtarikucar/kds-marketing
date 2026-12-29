@@ -94,13 +94,20 @@ fn work(input: &Input) -> Result<(Value, Option<Vec<u8>>), String> {
         }
         Work::Prepare { steps } => {
             let before = records.shape()?;
+            let rows = records.rows(&before)?;
             records.within(true, |r| {
                 steps
                     .iter()
                     .try_for_each(|(key, s)| r.migrate(key, s).map(drop))
             })?;
             let after = records.shape()?;
-            (json!(Prepared { before, after }), true)
+            let changed = records.changed(&before, &after, &rows)?;
+            let told = Prepared {
+                before,
+                after,
+                changed,
+            };
+            (json!(told), true)
         }
         Work::Tests { now } => (json!(tests(&records, &job.modules, &now)?), false),
     };

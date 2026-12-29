@@ -2,6 +2,7 @@
 //! workspace ([`room`]), tried on a copy before the owner says yes, and run in a process that has
 //! closed itself in ([`inside`], started by [`closed`]). ADR 0004 says why.
 
+mod bad;
 mod cage;
 pub mod closed;
 mod engine;
@@ -18,18 +19,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::own_code::{
-    Alone, Caller, Change, Code, Held, History, ModuleInfo, Moved, OwnCode, Proposal, Ran, Screen,
-    Source, Status, Then,
+    Alone, Caller, Change, Code, Held, History, Left, ModuleInfo, Moved, OwnCode, Proposal, Ran,
+    Screen, Source, Status, Then,
 };
 use jt_tenancy::WorkspaceId;
-use serde_json::{Value, json};
+use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 
+pub use bad::{Bad, Kind, Res};
 use closed::Closed;
-use room::{For, Res, Room};
+use room::{For, Room};
 
 const GUIDE: &str = include_str!("guide.md");
 /// How many workspaces' code runs at once on this server, and how many calls of one workspace
@@ -41,19 +43,19 @@ const LINE: usize = 20;
 pub struct FileOwnCode {
     dir: PathBuf,
     closed: Closed,
-    turns: Semaphore,
-    lines: Mutex<HashMap<WorkspaceId, Arc<Line>>>,
+    /// This run of the server: what an earlier one began and did not end was cut off.
+    boot: String,
+    turns: Arc<Semaphore>,
+    lines: Mutex<HashMap<WorkspaceId, Line>>,
 }
 
 /// One thing at a time in a workspace.
+#[derive(Clone)]
 struct Line {
-    places: Semaphore,
-    turn: tokio::sync::Mutex<()>,
+    places: Arc<Semaphore>,
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
-fn refuse(message: impl Into<String>) -> AppError {
-    AppError::validation(message, json!({ "own_code": true }))
-}
 fn text(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).unwrap_or_default()
 }
@@ -68,47 +70,70 @@ impl FileOwnCode {
             modules: vec![],
             work: job::Work::Check,
         };
-        closed.run(check, &[], &mut closed::nobody)?;
+        closed
+            .run(check, &[], &mut closed::nobody)
+            .map_err(|e| e.message)?;
         Ok(FileOwnCode {
             dir,
             closed,
-            turns: Semaphore::new(AT_ONCE),
+            boot: format!(
+                "{}-{}",
+                std::process::id(),
+                OffsetDateTime::now_utc().unix_timestamp_nanos()
+            ),
+            turns: Arc::new(Semaphore::new(AT_ONCE)),
             lines: Mutex::default(),
         })
     }
 
-    /// Runs `work` in the workspace's room, alone, off the async threads.
+    /// The workspace's room, for `work` that begins at `now`.
+    fn door(
+        &self,
+        ws: WorkspaceId,
+        now: OffsetDateTime,
+    ) -> impl FnOnce() -> Res<Room> + Send + 'static {
+        let (dir, closed) = (self.dir.join(ws.to_string()), self.closed.clone());
+        let (now, boot) = (text(now), self.boot.clone());
+        move || Room::open(&dir, closed, now, boot)
+    }
+
+    /// Runs `work` in the workspace's room, alone, off the async threads. A person whose
+    /// workspace has too much waiting is told so; the clock (`patient`) waits.
     async fn room<T: Send + 'static>(
         &self,
         ws: WorkspaceId,
         now: OffsetDateTime,
+        patient: bool,
         work: impl FnOnce(&Room) -> Res<T> + Send + 'static,
     ) -> Result<T, AppError> {
         let line = {
             let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
-            let line = lines.entry(ws).or_insert_with(|| {
-                Arc::new(Line {
-                    places: Semaphore::new(LINE),
-                    turn: tokio::sync::Mutex::default(),
-                })
+            let line = lines.entry(ws).or_insert_with(|| Line {
+                places: Arc::new(Semaphore::new(LINE)),
+                turn: Arc::default(),
             });
-            Arc::clone(line)
+            line.clone()
         };
-        let _place = line.places.try_acquire().map_err(|_| {
-            let busy = "too many calls wait for this workspace's modules";
-            AppError::upstream_unavailable("own_code", busy, Some(5))
-        })?;
-        let _alone = line.turn.lock().await;
-        let _turn = self.turns.acquire().await.map_err(|_| stopped())?;
-        let (dir, closed, now) = (
-            self.dir.join(ws.to_string()),
-            self.closed.clone(),
-            text(now),
-        );
-        tokio::task::spawn_blocking(move || work(&Room::open(&dir, closed, now)?))
-            .await
-            .map_err(|_| stopped())?
-            .map_err(refuse)
+        let place = if patient {
+            None
+        } else {
+            let place = line.places.try_acquire_owned().map_err(|_| {
+                let busy = "too many calls wait for this workspace's modules";
+                AppError::upstream_unavailable("own_code", busy, Some(5))
+            })?;
+            Some(place)
+        };
+        let alone = line.turn.lock_owned().await;
+        let turn = Arc::clone(&self.turns);
+        let turn = turn.acquire_owned().await.map_err(|_| stopped())?;
+        let open = self.door(ws, now);
+        // They go with the work: a caller that leaves does not let the next one in beside it.
+        let held = (place, alone, turn);
+        off(move || {
+            let _held = held;
+            work(&open()?)
+        })
+        .await
     }
 
     /// [`FileOwnCode::room`] for what runs code on somebody's behalf.
@@ -117,12 +142,21 @@ impl FileOwnCode {
         caller: &Caller,
         work: impl FnOnce(&Room, For<'_>) -> Res<T> + Send + 'static,
     ) -> Result<T, AppError> {
+        self.on_behalf(caller, caller.person.id.is_none(), work)
+            .await
+    }
+    async fn on_behalf<T: Send + 'static>(
+        &self,
+        caller: &Caller,
+        patient: bool,
+        work: impl FnOnce(&Room, For<'_>) -> Res<T> + Send + 'static,
+    ) -> Result<T, AppError> {
         let (person, ask, handle) = (
             caller.person.clone(),
             Arc::clone(&caller.ask),
             Handle::current(),
         );
-        self.room(caller.workspace_id, caller.now, move |r| {
+        self.room(caller.workspace_id, caller.now, patient, move |r| {
             let ask = |tool: &str, args: Value| handle.block_on(ask(tool.to_owned(), args));
             work(
                 r,
@@ -135,15 +169,35 @@ impl FileOwnCode {
         .await
     }
 
-    /// Whether the workspace has anything here; looking must not make a room for it.
-    fn has(&self, ws: WorkspaceId) -> bool {
-        self.dir.join(ws.to_string()).is_dir()
+    /// For what only reads or marks a line in `state.sqlite`: it runs no code, so it waits for
+    /// none. `None` for a workspace that has nothing here; looking makes no room for it.
+    async fn look<T: Send + 'static>(
+        &self,
+        ws: WorkspaceId,
+        now: OffsetDateTime,
+        work: impl FnOnce(&Room) -> Res<T> + Send + 'static,
+    ) -> Result<Option<T>, AppError> {
+        if !self.dir.join(ws.to_string()).is_dir() {
+            return Ok(None);
+        }
+        let open = self.door(ws, now);
+        off(move || work(&open()?)).await.map(Some)
     }
+}
+
+/// Runs what blocks beside the async threads.
+async fn off<T: Send + 'static>(
+    work: impl FnOnce() -> Res<T> + Send + 'static,
+) -> Result<T, AppError> {
+    let done = tokio::task::spawn_blocking(work).await;
+    done.map_err(|_| stopped())?.map_err(AppError::from)
 }
 
 fn stopped() -> AppError {
     AppError::internal("the workspace's own modules stopped")
 }
+
+const EPOCH: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
 
 #[async_trait]
 impl OwnCode for FileOwnCode {
@@ -151,32 +205,18 @@ impl OwnCode for FileOwnCode {
         GUIDE
     }
     async fn held(&self, ws: WorkspaceId) -> Result<Held, AppError> {
-        if !self.has(ws) {
-            return Ok(Held::default());
-        }
-        self.room(ws, OffsetDateTime::UNIX_EPOCH, |r| {
-            let live = r.live()?;
-            Ok(Held {
-                version: live.n,
-                alerts: r.alerts()?,
-                closed: r.closed()?.into_iter().collect(),
-                modules: live.manifest,
-            })
-        })
-        .await
+        let held = self.look(ws, EPOCH, Room::held).await?;
+        Ok(held.unwrap_or_default())
     }
     async fn history(&self, ws: WorkspaceId) -> Result<History, AppError> {
-        if !self.has(ws) {
-            return Ok(History::default());
-        }
-        self.room(ws, OffsetDateTime::UNIX_EPOCH, |r| {
+        let history = self.look(ws, EPOCH, |r| {
             Ok(History {
                 proposals: r.proposals()?,
                 versions: r.versions()?,
                 faults: r.faults()?,
             })
-        })
-        .await
+        });
+        Ok(history.await?.unwrap_or_default())
     }
     async fn source(
         &self,
@@ -185,18 +225,19 @@ impl OwnCode for FileOwnCode {
         proposal: Option<i64>,
     ) -> Result<Source, AppError> {
         let module = module.to_owned();
-        self.room(ws, OffsetDateTime::UNIX_EPOCH, move |r| {
-            r.source(&module, proposal)
-        })
-        .await
+        let source = self.look(ws, EPOCH, move |r| r.source(&module, proposal));
+        let none = || Bad::new(Kind::Missing, "Bu işletmenin kendi modülü yok").into();
+        source.await?.ok_or_else(none)
     }
     async fn examine(&self, code: &Code) -> Result<ModuleInfo, AppError> {
-        let _turn = self.turns.acquire().await.map_err(|_| stopped())?;
+        let turn = Arc::clone(&self.turns);
+        let turn = turn.acquire_owned().await.map_err(|_| stopped())?;
         let (closed, code) = (self.closed.clone(), code.clone());
-        tokio::task::spawn_blocking(move || Room::bare(closed)?.examine(&code))
-            .await
-            .map_err(|_| stopped())?
-            .map_err(refuse)
+        off(move || {
+            let _turn = turn;
+            Room::bare(closed)?.examine(&code)
+        })
+        .await
     }
     async fn propose(
         &self,
@@ -231,19 +272,6 @@ impl OwnCode for FileOwnCode {
     ) -> Result<(Proposal, Option<Moved>), AppError> {
         self.with(caller, move |r, who| r.accept(id, who)).await
     }
-    async fn withdraw(
-        &self,
-        caller: &Caller,
-        n: i64,
-        proposal: i64,
-        why: &str,
-    ) -> Result<(), AppError> {
-        let why = why.to_owned();
-        self.with(caller, move |r, who| {
-            r.withdraw(n, proposal, &who.person.name, &why)
-        })
-        .await
-    }
     async fn undo(&self, caller: &Caller, n: i64) -> Result<Moved, AppError> {
         self.with(caller, move |r, who| r.undo(n, &who.person.name))
             .await
@@ -276,10 +304,19 @@ impl OwnCode for FileOwnCode {
         })
         .await
     }
-    async fn follow(&self, caller: &Caller, then: &Then, input: Value) -> Result<Ran, AppError> {
+    async fn follow(
+        &self,
+        caller: &Caller,
+        then: &Then,
+        input: Value,
+        most: usize,
+    ) -> Result<Ran, AppError> {
         let (module, name) = (then.module.clone(), then.function.clone());
-        self.with(caller, move |r, who| r.follow(&module, &name, &input, who))
-            .await
+        // What was done in Jeeta must reach the module, however many wait.
+        self.on_behalf(caller, true, move |r, who| {
+            r.follow(&module, &name, &input, most, who)
+        })
+        .await
     }
     async fn alone(&self, caller: &Caller, module: &str, what: Alone) -> Result<Ran, AppError> {
         let module = module.to_owned();
@@ -294,11 +331,14 @@ impl OwnCode for FileOwnCode {
         error: &str,
     ) -> Result<(), AppError> {
         let (module, what, error) = (module.to_owned(), what.to_owned(), error.to_owned());
-        self.with(caller, move |r, _| r.fault(&module, &what, error))
-            .await
+        let kept = self.look(caller.workspace_id, caller.now, move |r| {
+            r.fault(&module, &what, &error)
+        });
+        kept.await.map(drop)
     }
-    async fn watch(&self, caller: &Caller) -> Result<(), AppError> {
-        self.with(caller, |r, who| r.watch(who)).await
+    async fn watch(&self, caller: &Caller, module: &str) -> Result<(), AppError> {
+        let module = module.to_owned();
+        self.with(caller, move |r, who| r.watch(&module, who)).await
     }
     async fn due(
         &self,
@@ -308,7 +348,7 @@ impl OwnCode for FileOwnCode {
         every: Duration,
     ) -> Result<bool, AppError> {
         let what = what.to_owned();
-        self.room(ws, now, move |r| {
+        let due = self.look(ws, now, move |r| {
             let last = r.get(&what)?;
             let last = last.and_then(|l| OffsetDateTime::parse(&l, &Rfc3339).ok());
             let due = last.is_none_or(|l| now - l >= every);
@@ -316,25 +356,24 @@ impl OwnCode for FileOwnCode {
                 r.set(&what, &r.now)?;
             }
             Ok(due)
-        })
-        .await
+        });
+        Ok(due.await?.unwrap_or(false))
     }
-    async fn since(
-        &self,
-        ws: WorkspaceId,
-        module: &str,
-        now: OffsetDateTime,
-    ) -> Result<OffsetDateTime, AppError> {
-        let key = room::since(module);
-        self.room(ws, now, move |r| {
-            let kept = r.get(&key)?;
-            let kept = kept.and_then(|l| OffsetDateTime::parse(&l, &Rfc3339).ok());
-            if kept.is_none() {
-                r.set(&key, &r.now)?;
-            }
-            Ok(kept.unwrap_or(now))
-        })
-        .await
+    async fn began(&self, ws: WorkspaceId, write: i64) -> Result<(), AppError> {
+        let done = self.look(ws, EPOCH, move |r| r.began(write));
+        done.await.map(drop)
+    }
+    async fn ended(&self, ws: WorkspaceId, write: i64) -> Result<(), AppError> {
+        let done = self.look(ws, EPOCH, move |r| r.ended(write));
+        done.await.map(drop)
+    }
+    async fn left(&self, ws: WorkspaceId, now: OffsetDateTime) -> Result<Left, AppError> {
+        let left = self.look(ws, now, Room::left).await?;
+        Ok(left.unwrap_or_default())
+    }
+    async fn moved(&self, ws: WorkspaceId, n: i64) -> Result<(), AppError> {
+        let done = self.look(ws, EPOCH, move |r| r.moved(n));
+        done.await.map(drop)
     }
     async fn workspaces(&self) -> Result<Vec<WorkspaceId>, AppError> {
         let entries = std::fs::read_dir(&self.dir);
