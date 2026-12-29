@@ -1,3 +1,4 @@
+import { tabHeaders } from './tab';
 import { ApiError, isApiError, request, REQUESTED_WITH_HEADER, REQUESTED_WITH_VALUE } from './client';
 import type { Rfc3339, Uuid } from './types';
 
@@ -149,7 +150,7 @@ function listen() {
         method: 'DELETE',
         keepalive: true,
         credentials: 'same-origin',
-        headers: { [REQUESTED_WITH_HEADER]: REQUESTED_WITH_VALUE, 'X-Jeeta-Request-Key': key },
+        headers: { ...tabHeaders(), [REQUESTED_WITH_HEADER]: REQUESTED_WITH_VALUE, 'X-Jeeta-Request-Key': key },
       }).catch(() => {});
     }
     open.clear();

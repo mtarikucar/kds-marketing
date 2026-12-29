@@ -6,7 +6,7 @@
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderValue, Method, header};
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::auth::{self, Principal, SESSION_LIFETIME};
@@ -71,7 +71,32 @@ pub fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-/// The signed-in user behind the request's session cookie. A missing, unknown, revoked or
+/// The workspace the tab that sent the request is in. Every tab of a browser shares one session,
+/// so each says its own: a person who switches in one tab goes on in the old one elsewhere, and
+/// nothing is saved in another workspace than the one on the screen. A GET the browser makes by
+/// itself (a picture, a download) says it as the query's [`TAB_WORKSPACE_QUERY`].
+pub const TAB_WORKSPACE_HEADER: &str = "x-jeeta-workspace";
+/// [`TAB_WORKSPACE_HEADER`] in an address.
+pub const TAB_WORKSPACE_QUERY: &str = "tab_workspace";
+
+/// What the request says of its tab's workspace, as sent.
+fn tab_workspace(parts: &Parts) -> Option<&str> {
+    if let Some(value) = parts.headers.get(TAB_WORKSPACE_HEADER) {
+        return Some(value.to_str().unwrap_or_default());
+    }
+    if parts.method != Method::GET {
+        return None;
+    }
+    parts.uri.query()?.split('&').find_map(|pair| {
+        pair.split_once('=')
+            .filter(|(name, _)| *name == TAB_WORKSPACE_QUERY)
+            .map(|(_, value)| value)
+    })
+}
+
+/// The signed-in user behind the request's session cookie, in the workspace of the tab that asks
+/// ([`TAB_WORKSPACE_HEADER`]; the session's own when it says none, and none at all when it names
+/// one that is not theirs, so nothing is written in a workspace nobody chose). A missing, unknown, revoked or
 /// expired session is `401 UNAUTHENTICATED`. A step an agent takes ([`crate::in_process`]) has no
 /// cookie: the person behind it stands in the request already.
 #[derive(Clone, Debug)]
@@ -93,7 +118,14 @@ impl FromRequestParts<AppState> for Authed {
         }
         let token = read_cookie(&parts.headers, SESSION_COOKIE)
             .ok_or_else(|| AppError::unauthenticated("not signed in"))?;
-        let principal = auth::resolve_session(&state.deps, token).await?;
+        let mut principal = auth::resolve_session(&state.deps, token).await?;
+        if let Some(asked) = tab_workspace(parts) {
+            principal.current_workspace = principal
+                .memberships
+                .iter()
+                .map(|m| m.workspace_id)
+                .find(|ws| ws.to_string() == asked);
+        }
         parts.extensions.insert(Resolved(principal.clone()));
         Ok(Authed(principal))
     }

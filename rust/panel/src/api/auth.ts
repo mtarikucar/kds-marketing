@@ -1,5 +1,12 @@
 import { request } from './client';
+import { setTabWorkspace, tabWorkspace } from './tab';
 import type { MeOut } from './types';
+
+/** `me`, with its workspace kept as this tab's. */
+function inThisTab<T extends MeOut | undefined>(me: T): T {
+  if (me) setTabWorkspace(me.current_workspace);
+  return me;
+}
 
 export interface RegisterInput {
   email: string;
@@ -26,8 +33,9 @@ export interface VerificationSent {
  * with the user), or, where the server verifies emails, mails a link and signs nobody in (`202`
  * with {@link VerificationSent}).
  */
-export function register(input: RegisterInput & { lang?: string }): Promise<MeOut | VerificationSent> {
-  return request('POST', '/api/auth/register', { body: input, redirectOn401: false });
+export async function register(input: RegisterInput & { lang?: string }): Promise<MeOut | VerificationSent> {
+  const out = await request<MeOut | VerificationSent>('POST', '/api/auth/register', { body: input, redirectOn401: false });
+  return isVerificationSent(out) ? out : inThisTab(out);
 }
 
 export function isVerificationSent(out: MeOut | VerificationSent): out is VerificationSent {
@@ -39,8 +47,8 @@ export function isVerificationSent(out: MeOut | VerificationSent): out is Verifi
  * `undefined` when the email was verified already. An unknown or expired link is a 422 with
  * `details.field = "token"`.
  */
-export function verifyEmail(token: string): Promise<MeOut | undefined> {
-  return request('POST', '/api/auth/verify-email', { body: { token }, redirectOn401: false });
+export async function verifyEmail(token: string): Promise<MeOut | undefined> {
+  return inThisTab(await request<MeOut | undefined>('POST', '/api/auth/verify-email', { body: { token }, redirectOn401: false }));
 }
 
 /** `POST /api/auth/resend-verification`: mails a fresh link if one is waiting; answered alike. */
@@ -53,8 +61,8 @@ export function resendVerification(input: { email: string; lang?: string }): Pro
  * person signs in in two steps, a 403 with `details.reason` `two_step_required`,
  * `two_step_wrong` or `two_step_locked`.
  */
-export function login(input: LoginInput): Promise<MeOut> {
-  return request('POST', '/api/auth/login', { body: input, redirectOn401: false });
+export async function login(input: LoginInput): Promise<MeOut> {
+  return inThisTab(await request<MeOut>('POST', '/api/auth/login', { body: input, redirectOn401: false }));
 }
 
 /** `POST /api/auth/logout`. */
@@ -62,14 +70,24 @@ export function logout(): Promise<void> {
   return request('POST', '/api/auth/logout', { redirectOn401: false });
 }
 
-/** `GET /api/auth/me`. With `redirectOn401: false`, a visitor is a 401 the caller handles. */
-export function me(options: { redirectOn401?: boolean } = {}): Promise<MeOut> {
-  return request('GET', '/api/auth/me', { redirectOn401: options.redirectOn401 });
+/**
+ * `GET /api/auth/me`, in this tab's workspace. One the person is no longer in is forgotten, and the
+ * tab goes on in the session's. With `redirectOn401: false`, a visitor is a 401 the
+ * caller handles.
+ */
+export async function me(options: { redirectOn401?: boolean } = {}): Promise<MeOut> {
+  const read = () => request<MeOut>('GET', '/api/auth/me', { redirectOn401: options.redirectOn401 });
+  let out = await read();
+  if (!out.current_workspace && tabWorkspace()) {
+    setTabWorkspace(null);
+    out = await read();
+  }
+  return inThisTab(out);
 }
 
-/** `POST /api/auth/switch-workspace`. */
-export function switchWorkspace(workspaceId: string): Promise<MeOut> {
-  return request('POST', '/api/auth/switch-workspace', { body: { workspace_id: workspaceId } });
+/** `POST /api/auth/switch-workspace`: moves this tab, and where the next new tab starts. */
+export async function switchWorkspace(workspaceId: string): Promise<MeOut> {
+  return inThisTab(await request<MeOut>('POST', '/api/auth/switch-workspace', { body: { workspace_id: workspaceId } }));
 }
 
 export interface ForgotPasswordInput {
