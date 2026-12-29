@@ -284,6 +284,40 @@ fn what_it_watches_stands_as_long_as_it_is_so() {
     assert!(room.held().unwrap().alerts.is_empty());
 }
 
+#[test]
+fn what_it_will_look_out_for_is_seen_before_the_yes() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&["inbox.work"]);
+    let tests = r#"export function haber_verir(t) {
+      t.equal(t.watch("kalip", "cok"), []);
+      t.call("kalip", "yaz", { kalip: "A", adet: 9 });
+      t.equal(t.watch("kalip", "cok").map((x) => x.title), ["A yıprandı"]);
+    }"#;
+    let p = propose(&room, CODE, tests);
+    let told = |p: &Proposal| {
+        let mut steps = p.report.steps.iter();
+        let step = steps.find(|s| s.step == "Vereceği haberler");
+        step.unwrap().detail.clone()
+    };
+    assert_eq!(told(&p), "Bugün verecek haberi yok");
+    let look = |name, input| room.try_run(p.id, "kalip", name, &input, by(&me));
+    assert_eq!(look("cok", json!({})).unwrap().result, json!([]));
+    look("yaz", json!({"kalip": "B", "adet": 9})).unwrap();
+    let seen = look("cok", json!({})).unwrap().result;
+    assert_eq!(seen[0]["title"], "B yıprandı");
+    assert_eq!(look("yok", json!({})).unwrap_err().kind, Kind::Missing);
+    // It is counted as it will be: after what the module does by itself.
+    let fills = CODE.replace(
+        "watch: {",
+        "does: { yaz: { about: \"Yazar\", run: (ctx) => ctx.insert(\"insert into kalip_kullanim(kalip,adet) values('C',9)\") } }, watch: {",
+    );
+    assert_eq!(
+        told(&propose(&room, &fills, TESTS)),
+        "Bugün 1 haber verirdi"
+    );
+}
+
 const BY_ITSELF: &str = r#"export default {
   title: "Haber", about: "Geciken işi haber verir", place: null, uses: ["jeeta_sales_orders_list", "jeeta_inbox_notes_add"],
   migrations: [{ id: "kalip-1", sql: "create table haber(no integer primary key, zaman text not null)" }],
