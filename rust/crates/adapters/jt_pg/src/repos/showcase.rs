@@ -341,13 +341,14 @@ pub(crate) async fn payout(
 
 /// An order of any workspace, locked.
 pub(crate) async fn order(conn: &mut PgConnection, id: Uuid) -> Result<Option<Order>, AppError> {
-    // archtest: platform-wide
-    let found: Option<serde_json::Value> =
-        sqlx::query_scalar("select to_jsonb(b) from module_orders b where b.id=$1 for update")
-            .bind(id)
-            .fetch_optional(conn)
-            .await
-            .map_err(|e| map_sqlx(e, "lock module order"))?;
+    let found: Option<serde_json::Value> = sqlx::query_scalar(
+        // archtest: platform-wide
+        "select to_jsonb(b) from module_orders b where b.id=$1 for update",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "lock module order"))?;
     found.map(row).transpose()
 }
 

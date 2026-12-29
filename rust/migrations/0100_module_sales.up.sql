@@ -61,19 +61,25 @@ create policy module_payout_accounts_ws on module_payout_accounts
     with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
                 or current_setting('app.platform', true) = 'on');
 
-drop policy if exists module_orders_platform on module_orders;
-create policy module_orders_platform on module_orders
-    using (current_setting('app.platform', true) = 'on')
-    with check (current_setting('app.platform', true) = 'on');
-drop policy if exists module_orders_sides on module_orders;
-create policy module_orders_sides on module_orders for select
+drop policy if exists module_orders_ws on module_orders;
+create policy module_orders_ws on module_orders
     using (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
-           or (state <> 'waiting'
-               and seller_workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid));
-drop policy if exists module_orders_buyer_adds on module_orders;
-create policy module_orders_buyer_adds on module_orders for insert
+           or current_setting('app.platform', true) = 'on')
     with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
-                and state = 'waiting');
+                or current_setting('app.platform', true) = 'on');
+drop policy if exists module_orders_seller on module_orders;
+create policy module_orders_seller on module_orders for select
+    using (seller_workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid and state <> 'waiting');
+-- A buyer only opens an order; whatever moves money or the module on is the platform's to write.
+drop policy if exists module_orders_opened on module_orders;
+create policy module_orders_opened on module_orders as restrictive for insert
+    with check (state = 'waiting' or current_setting('app.platform', true) = 'on');
+drop policy if exists module_orders_moved on module_orders;
+create policy module_orders_moved on module_orders as restrictive for update
+    using (current_setting('app.platform', true) = 'on');
+drop policy if exists module_orders_kept on module_orders;
+create policy module_orders_kept on module_orders as restrictive for delete
+    using (current_setting('app.platform', true) = 'on');
 
 drop policy if exists module_offers_listed on module_offers;
 create policy module_offers_listed on module_offers for select

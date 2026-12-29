@@ -993,7 +993,9 @@ fn payment_does_not_add_credit_or_subscription_dependency() {
         })
         .collect();
     assert!(!names.is_empty());
-    for name in names {
+    // Businesses sell modules to one another through the platform's own PayTR store (tarik,
+    // 29 December 2026); it is no plan, credit or subscription of Jeeta's.
+    for name in names.into_iter().filter(|n| *n != "jt_paytr") {
         assert!(
             !name.split(['-', '_']).any(|word| excluded.contains(&word)
                 || [
