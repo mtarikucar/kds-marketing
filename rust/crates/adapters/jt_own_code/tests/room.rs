@@ -295,15 +295,27 @@ fn what_it_will_look_out_for_is_seen_before_the_yes() {
       t.equal(t.watch("kalip", "cok").map((x) => x.title), ["A yıprandı"]);
     }"#;
     let p = propose(&room, CODE, tests);
-    let step = |n: &str| p.report.steps.iter().find(|s| s.step == n).unwrap();
-    let read = &step("Gerçek verilerle okuma").detail;
-    assert!(read.ends_with("cok: bugün haber vermezdi"), "{read}");
+    let told = |p: &Proposal| {
+        let mut steps = p.report.steps.iter();
+        let step = steps.find(|s| s.step == "Vereceği haberler");
+        step.unwrap().detail.clone()
+    };
+    assert_eq!(told(&p), "Bugün verecek haberi yok");
     let look = |name, input| room.try_run(p.id, "kalip", name, &input, by(&me));
     assert_eq!(look("cok", json!({})).unwrap().result, json!([]));
     look("yaz", json!({"kalip": "B", "adet": 9})).unwrap();
     let seen = look("cok", json!({})).unwrap().result;
     assert_eq!(seen[0]["title"], "B yıprandı");
     assert_eq!(look("yok", json!({})).unwrap_err().kind, Kind::Missing);
+    // It is counted as it will be: after what the module does by itself.
+    let fills = CODE.replace(
+        "watch: {",
+        "does: { yaz: { about: \"Yazar\", run: (ctx) => ctx.insert(\"insert into kalip_kullanim(kalip,adet) values('C',9)\") } }, watch: {",
+    );
+    assert_eq!(
+        told(&propose(&room, &fills, TESTS)),
+        "Bugün 1 haber verirdi"
+    );
 }
 
 const BY_ITSELF: &str = r#"export default {

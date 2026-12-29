@@ -963,7 +963,7 @@ impl Room {
             let Some(m) = new else {
                 return Ok("Okunacak bir şey yok".into());
             };
-            let (mut n, mut news) = (0, String::new());
+            let mut n = 0;
             for f in m.functions.iter().filter(|f| {
                 !f.write && !f.internal && rules::check_input(&json!({}), &f.input).is_ok()
             }) {
@@ -972,19 +972,10 @@ impl Room {
                     .map_err(|e| format!("{}: {e}", f.name))?;
                 n += 1;
             }
-            for name in &m.watch {
-                let seen = self.look(&set, &mut trial, key, name, who);
-                // Only how many: the report stays, and a title may name a person.
-                news += &match seen.map_err(|e| format!("{name}: {e}"))?.len() {
-                    0 => format!("\n{name}: bugün haber vermezdi"),
-                    n => format!("\n{name}: bugün {n} haber verirdi"),
-                };
-                n += 1;
-            }
             Ok(if n == 0 {
                 "Kendiliğinden okunan bir şey yok".into()
             } else {
-                format!("{n} okuma çalıştı{news}")
+                format!("{n} okuma çalıştı")
             })
         });
         step("Kendiliğinden yaptıkları", &mut || {
@@ -1023,6 +1014,21 @@ impl Room {
                 "Kendiliğinden yaptığı bir iş yok".into()
             } else {
                 told_.join("\n")
+            })
+        });
+        // After what it does by itself, as once it is live.
+        step("Vereceği haberler", &mut || {
+            let watches = new.map_or(&[][..], |m| &m.watch);
+            let mut alerts = 0;
+            for name in watches {
+                let seen = self.look(&set, &mut trial, key, name, who);
+                alerts += seen.map_err(|e| format!("{name}: {e}"))?.len();
+            }
+            // Only how many: the report stays, and a title may name a person.
+            Ok(match (watches.len(), alerts.min(MAX_ALERTS)) {
+                (0, _) => "Haber verdiği bir şey yok".into(),
+                (_, 0) => "Bugün verecek haberi yok".into(),
+                (_, n) => format!("Bugün {n} haber verirdi"),
             })
         });
         if live.n > 0 {
