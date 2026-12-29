@@ -1554,6 +1554,35 @@ async fn count_active_owners_locks_the_owner_rows_until_the_transaction_ends() {
 }
 
 #[tokio::test]
+async fn tool_calls_since_counts_each_tool_and_says_when_the_last_call_came() {
+    let db = TestDb::new().await;
+    let (ws, owner) = db.seed_workspace("acme").await;
+    let uow = uow(&db);
+    let mine = AgentConnectionId::new_v7();
+    let mut t = uow.tenant(ws).await.unwrap();
+    for (tool, at) in [
+        ("jeeta_prospects_list", T0 - Duration::days(9)),
+        ("jeeta_prospects_list", T0 + Duration::hours(2)),
+        ("jeeta_prospects_list", T0 + Duration::hours(1)),
+    ] {
+        let agent = Actor::Agent {
+            connection_id: mine,
+            user_id: owner,
+        };
+        let mut e = entry(ws, agent, "mcp.tool_call", at);
+        e.payload = json!({ "tool": tool, "module": "prospects" });
+        t.ledger().append(e).await.unwrap();
+    }
+    let calls = t.ledger().tool_calls_since(T0).await.unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].connection_id, mine);
+    assert_eq!(calls[0].module.as_deref(), Some("prospects"));
+    assert_eq!(calls[0].calls, 2);
+    assert_eq!(calls[0].last_at, T0 + Duration::hours(2));
+    t.commit().await.unwrap();
+}
+
+#[tokio::test]
 async fn last_checkin_at_finds_the_connections_latest_checkin_through_its_index() {
     let db = TestDb::new().await;
     let (ws, owner) = db.seed_workspace("acme").await;

@@ -396,3 +396,89 @@ async fn a_source_takes_a_worker_place_the_same_way() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn the_map_says_when_an_agent_last_worked_in_each_module() {
+    let w = world().await;
+    modules::install(
+        &w.deps,
+        &w.owner,
+        "prospects",
+        InstallInput { blueprint: None },
+    )
+    .await
+    .unwrap();
+    let (key, ctx) = agent(&w, "claude").await;
+    for (tool, ago) in [
+        ("jeeta_prospects_list", Duration::hours(5)),
+        ("jeeta_prospects_create", Duration::hours(2)),
+        // Every agent's own: the work of no module.
+        ("jeeta_work_checkin", Duration::minutes(1)),
+        // The work of a module that is not installed.
+        ("jeeta_design_list", Duration::hours(1)),
+    ] {
+        let at = Ctx {
+            now: FIXED_NOW - ago,
+            ..ctx.clone()
+        };
+        let call = agents::ToolCall {
+            tool,
+            module: None,
+            risk: None,
+            ok: true,
+            duration_ms: 1,
+            error_code: None,
+        };
+        agents::record_tool_call(&w.deps, &at, call).await.unwrap();
+    }
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let id = format!("agent:{}", key.as_uuid());
+    let worker = g.workers.iter().find(|x| x.id == id).unwrap();
+    assert_eq!(
+        worker.worked,
+        vec![flow::Worked {
+            module: "prospects".into(),
+            at: FIXED_NOW - Duration::hours(2),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_call_that_names_its_module_is_that_modules_work() {
+    let args = |m: &str| serde_json::json!({ "module_id": m });
+    assert_eq!(
+        seats::called_for("jeeta_flow_records", None, &args("kargo")).as_deref(),
+        Some("kargo")
+    );
+    // On a module's own address every call is for it, whatever it names.
+    assert_eq!(
+        seats::called_for("jeeta_inbox_send", Some("replies"), &args("inbox")).as_deref(),
+        Some("replies")
+    );
+    // Installing or giving to a module is not working in it.
+    for tool in ["jeeta_modules_install", "jeeta_flow_give"] {
+        assert_eq!(seats::called_for(tool, None, &args("kargo")), None);
+    }
+
+    let w = world().await;
+    for id in ["prospects", "design"] {
+        modules::install(&w.deps, &w.owner, id, InstallInput { blueprint: None })
+            .await
+            .unwrap();
+    }
+    let (key, ctx) = agent(&w, "claude").await;
+    let call = agents::ToolCall {
+        tool: "jeeta_flow_emit",
+        module: Some("design"),
+        risk: None,
+        ok: true,
+        duration_ms: 1,
+        error_code: None,
+    };
+    agents::record_tool_call(&w.deps, &ctx, call).await.unwrap();
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let id = format!("agent:{}", key.as_uuid());
+    let worker = g.workers.iter().find(|x| x.id == id).unwrap();
+    assert_eq!(worker.feeds, vec!["design".to_owned()]);
+    assert_eq!(worker.worked[0].module, "design");
+}

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GraphOut } from '@/api/flow';
 import { me } from '@/test/fixtures';
 import { legacyModules } from '@/test/modules';
-import { mockFetch, renderAt } from '@/test/render';
+import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 const node = (id: string, name: string, consumes: string[], produces: string[], extra: Partial<GraphOut['nodes'][number]> = {}) => ({
   id, name, description: '', builtin: true, installed: true, required: false, consumes, produces, agents: 0, ready: true, work: 0, inputs: [], ...extra,
@@ -26,7 +26,7 @@ const graph: GraphOut = {
 const activeMe = { ...me, memberships: me.memberships.map(m => ({ ...m, workspace_status: 'active' as const })) };
 
 describe('the flow screen', () => {
-  it('draws the modules, what waits, and what nothing feeds; a module opens its side and its screen', async () => {
+  it('draws the modules, what waits, and what nothing feeds; a module opens as itself', async () => {
     mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': graph });
     renderAt('/flow');
     expect(await screen.findByRole('heading', { level: 1, name: 'Akış' })).toBeInTheDocument();
@@ -39,11 +39,11 @@ describe('the flow screen', () => {
     expect(screen.getByText('Takılanlar')).toBeInTheDocument();
     expect(screen.getByText(/^Aday bulma → Kampanyalar: .* 7 günden uzun bekliyor$/)).toBeInTheDocument();
     await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
-    // A tapped box shows its own actions on the map; the details open only when asked.
-    expect(within(map).getByRole('button', { name: 'Ekranını aç' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 2, name: 'İçerik' })).not.toBeInTheDocument();
-    await userEvent.click(within(map).getByRole('button', { name: 'Ayrıntılar' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'İçerik' })).toBeInTheDocument();
+    // The module itself takes the map's place; what it takes and makes in full stands behind its details.
+    expect(screen.queryByRole('group', { name: 'Modül haritası' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Aç' })).toHaveAttribute('href', '/content');
+    await userEvent.click(screen.getByRole('button', { name: 'Ayrıntılar' }));
+    expect(screen.getAllByRole('heading', { level: 2, name: 'İçerik' })).toHaveLength(2);
     expect(screen.getByText('Besleyen: Trend radarı')).toBeInTheDocument();
     expect(screen.getByText('Bunu üreten ekli bir modül yok.')).toBeInTheDocument();
   });
@@ -56,8 +56,8 @@ describe('the flow screen', () => {
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     // Groups, bends and line styles belong to placing the boxes by hand.
     await userEvent.click(screen.getByRole('button', { name: 'Düzenli', pressed: true }));
-    await user.click(within(map).getByRole('button', { name: /^İçerik/ }));
     await user.keyboard('{Shift>}');
+    await user.click(within(map).getByRole('button', { name: /^İçerik/ }));
     await user.click(within(map).getByRole('button', { name: /^Trend radarı(:|$)/ }));
     await user.keyboard('{/Shift}');
     expect(screen.getByRole('status', { name: '2 kutu seçili' })).toBeInTheDocument();
@@ -89,8 +89,9 @@ describe('the flow screen', () => {
     ]);
     expect(screen.getByRole('status', { name: '4 kutu seçili' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
+    await user.keyboard('{Shift>}');
     await user.click(within(map).getByRole('button', { name: /^İçerik/ }));
-    await user.keyboard('{Delete}');
+    await user.keyboard('{/Shift}{Delete}');
     expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
     await user.keyboard('{Control>}z{/Control}');
     expect(within(map).getByRole('button', { name: /^İçerik/ })).toBeInTheDocument();
@@ -305,7 +306,7 @@ describe('the sources on the map', () => {
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
-    await userEvent.click(within(map).getByRole('button', { name: 'Kampanyalar: kaynak ekle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kaynak' }));
     const offered = screen.getByRole('list', { name: 'Bağlı kaynaklar' });
     expect(within(offered).queryByText('Reklam hesabı')).not.toBeInTheDocument();
     await userEvent.click(within(offered).getByRole('button', { name: /Mağaza/ }));
@@ -337,10 +338,83 @@ describe('the sources on the map', () => {
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
-    expect(screen.getByText('content-routine')).toBeInTheDocument();
-    await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Kampanyalar koltuğundan kaldır' }));
+    await userEvent.click(screen.getByRole('button', { name: 'content-routine: yerinden kaldır' }));
     await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'agent:k1', to: 'outreach', connected: false, seat: false }));
+  });
+
+  const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+  const touched: GraphOut = {
+    ...withSources,
+    nodes: [
+      ...withSources.nodes.map(n => (n.id === 'content' ? { ...n, description: 'İçerikleri hazırlar.', waits: [{ unit: 'content', count: 3 }, { unit: 'approval', count: 1 }], produces: ['content_package'] } : n)),
+      node('social', 'Takvim', ['content_package'], ['post']),
+    ],
+    edges: [...graph.edges, { from: 'trend-radar', to: 'social', kind: 'trend', native: false, waiting: 0, moved: 1 }],
+    workers: [
+      { ...withSources.workers![0]!, worked: [{ module: 'content', at: hours(2) }] },
+      { ...withSources.workers![0]!, id: 'agent:k2', name: 'video-ajani', every_minutes: null, last_seen_at: hours(0), worked: [{ module: 'content', at: hours(0) }] },
+      { ...withSources.workers![0]!, id: 'agent:k3', name: 'aday-ajani', feeds: ['prospects'] },
+    ],
+  };
+  const produced = { id: 'r1', kind: 'content_package', producer: 'content', title: 'Kahve köşesi', summary: '', link: null, data: {}, inputs: [], created_by: null, created_at: hours(3) };
+
+  it('shows a tapped module alone: what comes in, who works it now, what waits, what goes out', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [produced] } });
+    const { router } = renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
+    expect(router.state.location.search).toBe('?module=content');
+    const card = screen.getByRole('region', { name: 'İçerik' });
+    expect(within(card).getByText('İçerikleri hazırlar.')).toBeInTheDocument();
+    const now = within(card).getByRole('list', { name: 'Şu an' });
+    expect(await within(now).findByText('Kahve köşesi')).toBeInTheDocument();
+    expect(within(now).getAllByRole('listitem').map(i => i.textContent)).toEqual(['video-ajaniçalışıyor', 'content-routine2 saat önce', 'Kahve köşesi3 saat önce', '3 içerik bekliyor1 onay bekliyor']);
+    const comes = screen.getByRole('region', { name: 'Gelen' });
+    expect(within(comes).getAllByText('Trend')[0]).toBeInTheDocument();
+    expect(within(comes).queryByText('Aday bulma')).not.toBeInTheDocument();
+    // The module next to it opens the same way, and back leads to the whole map.
+    await userEvent.click(within(comes).getAllByRole('button', { name: /^Trend radarı/ })[0]!);
+    expect(screen.getByRole('region', { name: 'Trend radarı' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Bütün akış' }));
+    expect(await screen.findByRole('group', { name: 'Modül haritası' })).toBeInTheDocument();
+  });
+
+  it('connects and cuts from the module itself', async () => {
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'POST /api/flow/wires': touched, 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } });
+    const user = userEvent.setup();
+    renderAt('/?module=content');
+    await user.click(await screen.findByRole('button', { name: 'Giden bağla' }));
+    // What takes what it makes comes first; any other module can take it into its inbox.
+    expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Takvimİçerik paketi');
+    await user.click(screen.getByRole('menuitem', { name: /^Takvim/ }));
+    await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'content', to: 'social', connected: true }));
+    await user.click(screen.getByRole('button', { name: 'Trend radarı bağlantısını sök' }));
+    await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'trend-radar', to: 'content', connected: false }));
+    await user.click(screen.getByRole('button', { name: 'Ajan oturt' }));
+    await user.click(screen.getByRole('menuitem', { name: 'aday-ajani' }));
+    await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'agent:k3', to: 'content', connected: true, seat: false }));
+  });
+
+  it('says why a connection was refused on the module itself, and closes what was open on the way back', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'POST /api/flow/wires': withStatus(409, { code: 'CONFLICT', message: 'no', details: { reason: 'format_mismatch' } }), 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } });
+    const user = userEvent.setup();
+    const { router } = renderAt('/flow');
+    await user.click(within(await screen.findByRole('group', { name: 'Modül haritası' })).getByRole('button', { name: /^İçerik/ }));
+    await user.click(screen.getByRole('button', { name: 'Giden bağla' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Takvim/ }));
+    expect(await within(screen.getByRole('region', { name: 'İçerik' })).findByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ayrıntılar' }));
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole('group', { name: 'Modül haritası' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'İçerik' })).not.toBeInTheDocument();
+  });
+
+  it('shows a member without the right the module, and nothing to change on it', async () => {
+    const member = { ...activeMe, memberships: activeMe.memberships.map(m => ({ ...m, permissions: m.permissions.filter(p => p !== 'capabilities.manage') })) };
+    mockFetch({ 'GET /api/auth/me': member, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } });
+    renderAt('/?module=content');
+    expect(await screen.findByRole('region', { name: 'İçerik' })).toBeInTheDocument();
+    for (const name of ['Gelen bağla', 'Giden bağla', 'Kaynak', 'Ajan oturt', 'Trend radarı bağlantısını sök']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
   it('opens the same picker for a module from its page link', async () => {

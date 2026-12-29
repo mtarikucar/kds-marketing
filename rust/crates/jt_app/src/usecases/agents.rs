@@ -105,6 +105,8 @@ pub struct ToolCall<'a> {
     /// The tool's own (portable) name, whichever spelling the agent sent; for a name no tool
     /// has, the name as the agent sent it (cut to [`CLIENT_FIELD_MAX`] characters).
     pub tool: &'a str,
+    /// The module it was made for, when the call itself says so (`usecases::seats::called_for`).
+    pub module: Option<&'a str>,
     /// The tool's risk; `None` when no such tool exists.
     pub risk: Option<Risk>,
     pub ok: bool,
@@ -202,8 +204,8 @@ pub async fn touch_tool_call(
 /// `mcp.tool_call`, in one transaction, at `ctx.now`.
 ///
 /// The entry's actor is the agent, its subject the connection, and its payload `tool`, `risk`
-/// (`null` for an unknown tool), `ok`, `duration_ms` and, for a failure, `error_code`. A context
-/// that is not an agent's is `INTERNAL`.
+/// (`null` for an unknown tool), `ok`, `duration_ms` and, when there is one, `module` and
+/// `error_code`. A context that is not an agent's is `INTERNAL`.
 pub async fn record_tool_call(deps: &Deps, ctx: &Ctx, call: ToolCall<'_>) -> Result<(), AppError> {
     let connection_id = ctx
         .agent_connection_id
@@ -215,6 +217,9 @@ pub async fn record_tool_call(deps: &Deps, ctx: &Ctx, call: ToolCall<'_>) -> Res
         "ok": call.ok,
         "duration_ms": call.duration_ms,
     });
+    if let Some(module) = call.module {
+        payload["module"] = json!(module.chars().take(CLIENT_FIELD_MAX).collect::<String>());
+    }
     if let Some(code) = call.error_code {
         payload["error_code"] = json!(code);
     }

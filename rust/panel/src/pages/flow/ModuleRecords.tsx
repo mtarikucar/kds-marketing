@@ -17,7 +17,7 @@ import { KindPicker } from './KindPicker';
 import { RecordForm } from './RecordForm';
 import { useFlowCopy } from './copy';
 
-const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
+export const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function RecordLink({ link, label }: { link: string; label: string }) {
@@ -81,7 +81,7 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
   const label = (v: RecordsView) => v === 'inbox' ? copy('inbox') : v === 'received' ? copy('received') : copy('producedTab');
   return <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
     <section className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{copy('tabBody')}</p><Button asChild variant="ghost" size="sm"><Link to="/flow"><Workflow className="h-4 w-4" aria-hidden="true" />{copy('viewOnMap')}</Link></Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{copy('tabBody')}</p><Button asChild variant="ghost" size="sm"><Link to={`/?module=${encodeURIComponent(id)}`}><Workflow className="h-4 w-4" aria-hidden="true" />{copy('viewOnMap')}</Link></Button></div>
       {!consumes.length && <Callout tone="info">{copy('noConsumes')}</Callout>}
       {views.length > 0 && <>
         <div role="group" aria-label={copy('tab')} className="flex gap-4 border-b border-border">{views.map(v => <button type="button" key={v} aria-pressed={view === v} onClick={() => setView(v)} className={cn('min-h-10 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', view === v ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{label(v)}</button>)}</div>

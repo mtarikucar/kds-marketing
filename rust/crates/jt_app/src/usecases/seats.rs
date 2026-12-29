@@ -351,6 +351,26 @@ pub fn canonical(tool: &str) -> Option<&'static str> {
     crate::catalog::by_mcp_tool(tool).and_then(|uc| uc.mcp_tool)
 }
 
+/// The shared tools that work one module's records and sources: they name it in `module_id`.
+const FOR_A_MODULE: &[&str] = &[
+    "jeeta_flow_module_context",
+    "jeeta_flow_records",
+    "jeeta_flow_emit",
+    "jeeta_flow_ack",
+    "jeeta_flow_source_call",
+];
+
+/// The module a call of `tool` is made for, when the call says so: the module whose own address
+/// it came to (`at`), else the one it names in `module_id`.
+pub fn called_for(tool: &str, at: Option<&str>, arguments: &serde_json::Value) -> Option<String> {
+    at.or_else(|| {
+        arguments["module_id"]
+            .as_str()
+            .filter(|m| !m.is_empty() && FOR_A_MODULE.contains(&tool))
+    })
+    .map(str::to_owned)
+}
+
 /// The modules whose own tools hold `tool`, in [`MODULE_TOOLS`] order. Empty for a shared or an
 /// admin tool, and for a name the catalog does not know.
 pub fn modules_of_tool(tool: &str) -> Vec<&'static str> {
