@@ -1,0 +1,4 @@
+{
+  "tr": { "title": "Yorumlar artık Gelen kutusu'nda", "body": "Yorum yanıtlayıcı ayrı bir modül olmaktan çıktı. Yorumlar, şikâyetler ve kriz kayıtları mesajlarla aynı listede durur ve aynı yerden yanıtlanır. Hazır cevaplar ve kurallar Gelen kutusu'nun üstündeki çark düğmesindedir." },
+  "en": { "title": "Comments now live in the Inbox", "body": "The comment answerer is no longer a separate module. Comments, complaints and crisis records stand in the same list as messages and are answered from the same place. Saved replies and rules are behind the gear button at the top of the Inbox." }
+}

@@ -124,32 +124,23 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
   }
 }
 
-/** The part of Yorum yanıtlayıcı where a public-side item is acted on. */
+/** Where in the inbox a public-side item is acted on. */
 function communityLink(item: Extract<WorkItem, { kind: 'community' }>): string {
   switch (item.task) {
-    case 'case':
-    case 'case_reply':
-    case 'reviews':
-    case 'outside_reply':
-      return '/replies?tab=cases';
-    case 'crisis':
-    case 'crisis_watch':
-    case 'crisis_review':
-      return '/replies?tab=crisis';
-    case 'hands':
-    case 'engage':
-      return '/replies?tab=hands';
     case 'statements':
     case 'prepare':
-      return '/replies?tab=answers';
+    case 'reviews':
+      return '/inbox/setup';
     case 'loyal':
-      return '/replies?tab=numbers';
-    case 'follow_up':
-      return item.conversation_id ? `/inbox/${encodeURIComponent(item.conversation_id)}` : '/inbox';
+    case 'crisis_review':
+      return '/inbox/numbers';
     case 'label':
     case 'first_hour':
     case 'comments_round':
-      return '/replies';
+      return '/inbox?platform=comments';
+    default:
+      if (item.conversation_id) return `/inbox/${encodeURIComponent(item.conversation_id)}`;
+      return item.record_id ? `/inbox?record=${encodeURIComponent(item.record_id)}` : '/inbox';
   }
 }
 

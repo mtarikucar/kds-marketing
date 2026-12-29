@@ -1,6 +1,5 @@
 import { LegacyRedirect, PostsRedirect } from '@/layout/LegacyRedirect';
 import { IdeasScreen, ResultsScreen } from '@/pages/modules/WorkScreens';
-import { RepliesPage } from '@/pages/RepliesPage';
 import { UsersPage } from '@/pages/UsersPage';
 import { OwnModulesPage } from '@/pages/own/OwnModulesPage';
 import { OwnTabs } from '@/pages/own/OwnTabs';
@@ -28,7 +27,9 @@ import { SalesPage } from '@/pages/SalesPage';
 import { ShowcasePage } from '@/pages/showcase/ShowcasePage';
 import { CapabilitiesPage } from '@/pages/CapabilitiesPage';
 import { ConnectPage } from '@/pages/ConnectPage';
-import { InboxPage } from '@/pages/InboxPage';
+import { INBOX_MODULES } from '@/pages/InboxPage';
+import { CommentsRedirect, InboxScreen } from '@/pages/InboxScreen';
+import { InboxNumbers, InboxSetup } from '@/pages/InboxSetup';
 import { ProspectsPage } from '@/pages/ProspectsPage';
 import { ResearchTasksPage } from '@/pages/ResearchTasksPage';
 import { OutreachPage } from '@/pages/OutreachPage';
@@ -125,8 +126,10 @@ export const routes: RouteObject[] = [
           { path: 'onboarding', element: <OnboardingPage /> },
           // Whoever writes to customers reads and answers what they write back (`gate::ANSWERING`),
           // so the conversations open with any of the three.
-          { path: 'inbox', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach', 'prospects']}><InboxPage /></ModuleGate> },
-          { path: 'inbox/:conversationId', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach', 'prospects']}><InboxPage /></ModuleGate> },
+          { path: 'inbox', element: <InboxScreen /> },
+          { path: 'inbox/setup', element: <ModuleGate moduleId={INBOX_MODULES} anyway><InboxSetup /></ModuleGate> },
+          { path: 'inbox/numbers', element: <ModuleGate moduleId={INBOX_MODULES} anyway><InboxNumbers /></ModuleGate> },
+          { path: 'inbox/:conversationId', element: <InboxScreen /> },
           { path: 'inbox/merges', element: <InboxMerges /> },
           // The Kişiler page is gone: people are found with the inbox's search. An old link lands there.
           { path: 'people', element: <Navigate to="/inbox" replace /> },
@@ -176,7 +179,8 @@ export const routes: RouteObject[] = [
           { path: 'results', element: <ModuleGate moduleId="results"><ResultsScreen /></ModuleGate> },
           // The daily agent is a scheduled run that feeds the ideas, a source on the map: no screen.
           { path: 'daily', element: <Navigate to="/ideas" replace /> },
-          { path: 'replies/:conversationId?', element: <ModuleGate moduleId="replies"><RepliesPage /></ModuleGate> },
+          // The comments had a module of their own until 30 Dec 2026.
+          { path: 'replies/:conversationId?', element: <CommentsRedirect /> },
           { path: 'ads', element: <ModuleGate moduleId="ads"><AdsPage /></ModuleGate> },
           { path: 'materials', element: <ModuleGate moduleId="materials" instead={['content', 'social']}><ModulePosts id="materials" scope="materials" /></ModuleGate> },
           { path: 'studio', element: <LegacyRedirect page="studio" /> },

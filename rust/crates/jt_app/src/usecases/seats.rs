@@ -122,36 +122,7 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_events_*",
             "jeeta_distribution_*",
             "jeeta_devices_*",
-        ],
-    ),
-    (
-        modules::REPLIES,
-        &[
-            "jeeta_inbox_context",
-            "jeeta_inbox_public_approve",
-            "jeeta_inbox_public_delete",
-            "jeeta_inbox_public_discard",
-            "jeeta_inbox_public_hide",
-            "jeeta_inbox_public_mark_handled",
-            "jeeta_inbox_reply",
-            "jeeta_inbox_hand_to_agent",
-            "jeeta_inbox_take_over",
-            "jeeta_inbox_close",
-            "jeeta_inbox_conversations_list",
-            "jeeta_inbox_conversations_get",
-            "jeeta_inbox_messages_list",
-            "jeeta_inbox_message_media",
-            // The rules that answer a kind of comment, and the price a customer is told: a
-            // commenter who buys is served here when there is no inbox.
-            "jeeta_inbox_comment_rules_due",
-            "jeeta_inbox_comment_rules_list",
-            "jeeta_inbox_comment_rules_set",
-            "jeeta_inbox_public_label",
-            "jeeta_inbox_community_*",
-            "jeeta_inbox_quotes_accept",
-            "jeeta_inbox_quotes_list",
-            "jeeta_inbox_quotes_send",
-            "jeeta_inbox_events_report",
+            // The posts the comments stand under, and who follows the account.
             "jeeta_social_own_posts",
             "jeeta_social_own_post_image",
             "jeeta_social_own_post",
@@ -670,17 +641,9 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         WorkKind::ApproveReply { .. }
         | WorkKind::EnableComments { .. }
         | WorkKind::ReplyDue { comment: true, .. }
-        | WorkKind::AnswerDeadline { .. } => vec!["inbox", modules::REPLIES],
-        WorkKind::Community(w) if w.task.about_comments() => vec!["inbox", modules::REPLIES],
-        WorkKind::Community(_) if has("inbox") => vec!["inbox"],
-        WorkKind::Community(_) => vec!["inbox", modules::REPLIES],
-        // Without the inbox a message is answered where the comments are.
-        WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. }
-            if !has("inbox") && has(modules::REPLIES) =>
-        {
-            vec!["inbox", modules::REPLIES]
-        }
-        // Without either, what a customer writes back answers a campaign's mail or a prospect's
+        | WorkKind::AnswerDeadline { .. }
+        | WorkKind::Community(_) => vec!["inbox"],
+        // Without the inbox, what a customer writes back answers a campaign's mail or a prospect's
         // first message.
         WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. } if !has("inbox") => {
             vec!["inbox", "outreach", "prospects"]

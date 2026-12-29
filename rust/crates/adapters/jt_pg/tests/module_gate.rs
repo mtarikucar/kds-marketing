@@ -26,7 +26,7 @@ async fn a_module_opens_once_a_capability_it_needs_is_connected_in_its_own_works
     let (b, _) = db.seed_workspace("gate-b").await;
     assert_eq!(
         gate.missing_capabilities(a, "inbox").await.unwrap(),
-        vec!["messaging".to_owned()]
+        vec!["messaging|social_account".to_owned()]
     );
     assert!(
         gate.missing_capabilities(a, "strategy")
@@ -76,6 +76,6 @@ async fn a_module_opens_once_a_capability_it_needs_is_connected_in_its_own_works
     // Never another workspace's capabilities.
     assert_eq!(
         gate.missing_capabilities(b, "inbox").await.unwrap(),
-        vec!["messaging".to_owned()]
+        vec!["messaging|social_account".to_owned()]
     );
 }

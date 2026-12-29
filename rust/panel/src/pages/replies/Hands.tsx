@@ -1,16 +1,15 @@
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Plus } from 'lucide-react';
+import { Check, Copy, ExternalLink } from 'lucide-react';
 import * as api from '@/api/community';
 import { HAND_JOBS, type CommunityRecord, type HandJob } from '@/api/community';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Badge, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, Input, Textarea } from '@/components/ui';
 import { InboxTime, selectClass, useInboxMutation } from '../InboxShared';
-import { Section, type PartProps } from './shared';
 import { useWords } from './words';
 
 const isUrl = (text: string) => /^https?:\/\/\S+$/.test(text);
 
-function NewHand({ onClose }: { onClose: () => void }) {
+export function NewHand({ onClose }: { onClose: () => void }) {
   const w = useWords();
   const [job, setJob] = useState<HandJob>('pin');
   const [title, setTitle] = useState('');
@@ -45,13 +44,14 @@ function NewHand({ onClose }: { onClose: () => void }) {
   );
 }
 
-function HandRow({ row }: { row: CommunityRecord }) {
+/** What no platform lets Jeeta do, finished with one tap on a phone. */
+export function HandCard({ row }: { row: CommunityRecord }) {
   const w = useWords();
   const [copied, setCopied] = useState(false);
   const done = useInboxMutation(() => api.updateRecord(row.id, { action: 'close' }));
   const { data } = row;
   return (
-    <li className="space-y-2 px-4 py-3 text-sm">
+    <div className="space-y-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="info">{w.hands.jobs[data.job ?? 'other']}</Badge>
         <span className="min-w-0 flex-1 basis-52 font-medium [overflow-wrap:anywhere]">{data.title}</span>
@@ -66,26 +66,9 @@ function HandRow({ row }: { row: CommunityRecord }) {
           </Button>
         )}
         {data.url && <Button size="sm" variant="outline" asChild><a href={data.url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" />{w.hands.look}</a></Button>}
-        <Button size="sm" loading={done.isPending} onClick={() => done.mutate()}>{w.hands.done}</Button>
+        {!row.closed_at && <Button size="sm" loading={done.isPending} onClick={() => done.mutate()}>{w.hands.done}</Button>}
       </div>
       <ErrorCallout error={done.error} />
-    </li>
-  );
-}
-
-/** What no platform lets Jeeta do, ready to be finished with one tap each on a phone. */
-export function Hands({ data }: PartProps) {
-  const w = useWords();
-  const [adding, setAdding] = useState(false);
-  const open = data.hands.filter((h) => !h.closed_at);
-  return (
-    <>
-      <Section title={w.tabs.hands} action={<Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden="true" />{w.hands.add}</Button>}>
-        {open.length
-          ? <ul className="divide-y divide-border">{open.map((row) => <HandRow key={row.id} row={row} />)}</ul>
-          : <p className="p-4 text-sm text-muted-foreground">{w.hands.none}</p>}
-      </Section>
-      {adding && <NewHand onClose={() => setAdding(false)} />}
-    </>
+    </div>
   );
 }

@@ -5341,17 +5341,10 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
     let cookie = sign_in(&app, user).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    let list = || {
-        panel(
-            Method::GET,
-            "/api/inbox/conversations?queue=ours",
-            Some(&cookie),
-            None,
-        )
-    };
+    let list = || panel(Method::GET, "/api/inbox/merges", Some(&cookie), None);
 
-    // The inbox alone: the campaigns, the comments and the prospects answer the same conversations.
-    for module in ["replies", "outreach", "prospects"] {
+    // The inbox alone: the campaigns and the prospects answer the same conversations.
+    for module in ["outreach", "prospects"] {
         let gone = panel(
             Method::DELETE,
             &format!("/api/workspace/modules/{module}"),
@@ -5366,16 +5359,9 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
     assert_eq!(human["code"], "CAPABILITY_REQUIRED");
     assert_eq!(
         human["details"],
-        json!({"module": "inbox", "missing": ["messaging"]})
+        json!({"module": "inbox", "missing": ["messaging|social_account"]})
     );
-    let agent = tool_result(
-        &app,
-        &key,
-        &session,
-        "jeeta_inbox_conversations_list",
-        json!({"queue": "ours"}),
-    )
-    .await;
+    let agent = tool_result(&app, &key, &session, "jeeta_inbox_merges_list", json!({})).await;
     assert_eq!(agent["isError"], json!(true));
     assert_eq!(agent["structuredContent"]["code"], human["code"]);
     assert_eq!(agent["structuredContent"]["details"], human["details"]);
@@ -5390,12 +5376,17 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
     let modules = json_body(resp).await;
     assert_eq!(
         modules["availability"]["inbox"],
-        json!({"ready": false, "missing": ["messaging"]})
+        json!({"ready": false, "missing": ["messaging|social_account"]})
     );
     assert_eq!(
         modules["availability"]["strategy"],
         json!({"ready": true, "missing": []})
     );
+
+    // A complaint heard on the phone needs no account: the public side opens without one.
+    let get = panel(Method::GET, "/api/inbox/community", Some(&cookie), None);
+    assert_eq!(send(&app, get).await.status(), StatusCode::OK);
+    call_tool(&app, &key, &session, "jeeta_inbox_community_get", json!({})).await;
 
     // A legal duty is never locked: erasing a person the workspace does not hold is a plain 404,
     // not the capability lock.
@@ -5431,14 +5422,7 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
     r.capabilities().insert(mailbox, None).await.unwrap();
     r.commit().await.unwrap();
     assert_eq!(send(&app, list()).await.status(), StatusCode::OK);
-    call_tool(
-        &app,
-        &key,
-        &session,
-        "jeeta_inbox_conversations_list",
-        json!({"queue": "ours"}),
-    )
-    .await;
+    call_tool(&app, &key, &session, "jeeta_inbox_merges_list", json!({})).await;
 }
 
 /// Design 2026-11-10-uc-modul-ve-panel-iskeleti-design.md S25: with the database's gate as

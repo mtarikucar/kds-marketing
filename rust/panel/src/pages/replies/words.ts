@@ -3,21 +3,21 @@ import type { SavedReply, Situation } from '@/api/community';
 import type { CommentLabel } from '@/api/types';
 
 const tr = {
-  tabs: { comments: 'Yorumlar', cases: 'Şikâyetler', hands: 'Telefonda', crisis: 'Kriz', answers: 'Hazır cevaplar', rules: 'Kurallar', numbers: 'Rakamlar' },
+  tabs: { crisis: 'Kriz', answers: 'Hazır cevaplar', numbers: 'Rakamlar' },
   save: 'Kaydet', saved: 'Kaydedildi', cancel: 'Vazgeç', add: 'Ekle', remove: 'Sil', close: 'Kapat', open: 'Aç', edit: 'Düzenle',
   labels: { question: 'Soru', praise: 'Övgü', complaint: 'Şikâyet', sale: 'Satın alma', spam: 'Spam', abuse: 'Hakaret', other: 'Diğer' } as Record<CommentLabel, string>,
   label: 'Etiket', noLabel: 'Etiketsiz',
   cases: {
-    none: 'Açık şikâyet yok.', add: 'Şikâyet ekle', what: 'Ne oldu?', topic: 'Konu', topicHint: 'kargo, fiyat, kalite…', note: 'Not',
+    add: 'Şikâyet ekle', what: 'Ne oldu?', topic: 'Konu', topicHint: 'kargo, fiyat, kalite…', note: 'Not',
     take: 'Üstlen', replied: 'Yanıtlandı', end: 'Şikâyeti kapat', outcome: 'Nasıl bitti?', owner: 'İlgilenen', conversation: 'Konuşma', ended: 'Biten şikâyetler',
-    waiting: 'Yanıt bekliyor', answered: 'Yanıtlandı', elsewhere: 'Başka yerlerdeki yorumlar', noElsewhere: 'Bağlı olmayan yerlerden yorum kaydedilmedi.', look: 'Aç', stars: '{{n}} yıldız',
+    waiting: 'Yanıt bekliyor', answered: 'Yanıtlandı', elsewhere: 'Başka yerlerdeki yorumlar', look: 'Aç', stars: '{{n}} yıldız',
   },
   hands: {
-    none: 'Telefonda bitirilecek iş yok.', add: 'İş ekle', job: 'İş', what: 'Ne yapılacak?', url: 'Adres', reply: 'Yazılacak metin', done: 'Bitti', copy: 'Metni kopyala', copied: 'Kopyalandı', look: 'Aç',
+    add: 'İş ekle', job: 'İş', what: 'Ne yapılacak?', url: 'Adres', reply: 'Yazılacak metin', done: 'Bitti', copy: 'Metni kopyala', copied: 'Kopyalandı', look: 'Aç',
     jobs: { pin: 'Yorumu sabitle', block: 'Hesabı engelle', engage: 'Yorum yaz', hide: 'Yorumu gizle', reply: 'Yanıtla', other: 'Diğer' },
   },
   crisis: {
-    calm: 'Sakin', level: '{{n}}. seviye', voices: 'Son 24 saatte olumsuz ses', usual: 'Önceki 14 gün', open: 'Kriz başlat', what: 'Ne oldu?', raise: '{{n}}. seviyeye çıkar', end: 'Krizi bitir',
+    level: '{{n}}. seviye', voices: 'Son 24 saatte olumsuz ses', usual: 'Önceki 14 gün', open: 'Kriz başlat', what: 'Ne oldu?', raise: '{{n}}. seviyeye çıkar', end: 'Krizi bitir',
     outcome: 'Nasıl bitti?', resume: 'Paylaşımlar yeniden başlasın', stopped: 'Paylaşımlar durduruldu', since: 'Başlangıç', review: 'Ne öğrendik?', plan: 'Kriz planı',
     from: '{{n}}. seviye kaç olumsuz sesle başlasın?', stop: 'Paylaşımlar ne zaman dursun?', never: 'Hiç', at: '{{n}}. seviyede', decides: 'Kararı veren', backup: 'Yedeği', name: 'Ad', phone: 'Telefon',
     mail: 'Şikâyet ve krizde yöneticilere e-posta gönder', past: 'Geçmiş krizler', statement: 'Hazır açıklamalar',
@@ -37,27 +37,28 @@ const tr = {
     places: 'Değerlendirme yerleri', place: 'Yer', url: 'Adres', noPlaces: 'Henüz yer eklenmedi.', pace: 'Günlük işler', engage: 'Günde kaç yorum önerisi', follow: 'Sessiz müşteriye kaç gün sonra hatırlatma', off: '0: kapalı',
   },
   numbers: { days: '{{n}} gün', comments: 'Yorumlar', messages: 'Mesajlar', inTarget: '{{h}} saat içinde yanıt', median: 'Ortadaki yanıt süresi', waiting: 'Bekleyen', labels: 'Yorumlar ne diyor', topics: 'Şikâyet konuları', cases: 'Şikâyet', opened: 'açıldı', closed: 'kapandı', regulars: 'En sık yazanlar', wrote: '{{d}} gün, {{m}} mesaj', none: 'Bu aralıkta kayıt yok.', min: '{{n}} dk', hour: '{{n}} sa' },
+  inbox: { add: 'Ekle', person: 'Kişi', complaint: 'Şikâyet', hand: 'Telefonda bitecek iş', setup: 'Yanıtlar ve kurallar', numbers: 'Rakamlar', gone: 'Bu kayıt artık yok.', kinds: { case: 'Şikâyet', crisis: 'Kriz', hand: 'Telefonda', outside: 'Başka yerde yorum' } },
   gaps: { replies: 'Hazır cevap', crisis_statements: 'Kriz açıklaması', guard_rule: 'Engelleme kuralı', approve_statements: 'Açıklama onayı', deciders: 'Krizde karar veren', recovery: 'Hesap kurtarma' },
   missing: 'Eksik',
 };
 export type Words = typeof tr;
 
 const en: Words = {
-  tabs: { comments: 'Comments', cases: 'Complaints', hands: 'On the phone', crisis: 'Crisis', answers: 'Saved replies', rules: 'Rules', numbers: 'Numbers' },
+  tabs: { crisis: 'Crisis', answers: 'Saved replies', numbers: 'Numbers' },
   save: 'Save', saved: 'Saved', cancel: 'Cancel', add: 'Add', remove: 'Remove', close: 'Close', open: 'Open', edit: 'Edit',
   labels: { question: 'Question', praise: 'Praise', complaint: 'Complaint', sale: 'Wants to buy', spam: 'Spam', abuse: 'Abuse', other: 'Other' },
   label: 'Label', noLabel: 'No label',
   cases: {
-    none: 'No open complaint.', add: 'Add a complaint', what: 'What happened?', topic: 'Topic', topicHint: 'delivery, price, quality…', note: 'Note',
+    add: 'Add a complaint', what: 'What happened?', topic: 'Topic', topicHint: 'delivery, price, quality…', note: 'Note',
     take: 'Take it', replied: 'Answered', end: 'Close the complaint', outcome: 'How did it end?', owner: 'Handled by', conversation: 'Conversation', ended: 'Closed complaints',
-    waiting: 'Waiting for an answer', answered: 'Answered', elsewhere: 'Comments elsewhere', noElsewhere: 'No comment recorded from places that are not connected.', look: 'Open', stars: '{{n}} stars',
+    waiting: 'Waiting for an answer', answered: 'Answered', elsewhere: 'Comments elsewhere', look: 'Open', stars: '{{n}} stars',
   },
   hands: {
-    none: 'Nothing to finish on the phone.', add: 'Add a job', job: 'Job', what: 'What is to be done?', url: 'Address', reply: 'Text to write', done: 'Done', copy: 'Copy the text', copied: 'Copied', look: 'Open',
+    add: 'Add a job', job: 'Job', what: 'What is to be done?', url: 'Address', reply: 'Text to write', done: 'Done', copy: 'Copy the text', copied: 'Copied', look: 'Open',
     jobs: { pin: 'Pin the comment', block: 'Block the account', engage: 'Write a comment', hide: 'Hide the comment', reply: 'Answer', other: 'Other' },
   },
   crisis: {
-    calm: 'Calm', level: 'Level {{n}}', voices: 'Negative voices in 24 hours', usual: 'The 14 days before', open: 'Start a crisis', what: 'What happened?', raise: 'Raise to level {{n}}', end: 'End the crisis',
+    level: 'Level {{n}}', voices: 'Negative voices in 24 hours', usual: 'The 14 days before', open: 'Start a crisis', what: 'What happened?', raise: 'Raise to level {{n}}', end: 'End the crisis',
     outcome: 'How did it end?', resume: 'Let the posts go out again', stopped: 'Posts are stopped', since: 'Began', review: 'What did we learn?', plan: 'Crisis plan',
     from: 'From how many negative voices does level {{n}} begin?', stop: 'When do the posts stop?', never: 'Never', at: 'At level {{n}}', decides: 'Who decides', backup: 'Their backup', name: 'Name', phone: 'Phone',
     mail: 'Email the managers about complaints and crises', past: 'Past crises', statement: 'Prepared statements',
@@ -77,6 +78,7 @@ const en: Words = {
     places: 'Review places', place: 'Place', url: 'Address', noPlaces: 'No place added yet.', pace: 'Daily work', engage: 'Comment ideas per day', follow: 'Days before reminding a quiet customer', off: '0: off',
   },
   numbers: { days: '{{n}} days', comments: 'Comments', messages: 'Messages', inTarget: 'Answered within {{h}} hours', median: 'Middle answer time', waiting: 'Waiting', labels: 'What the comments say', topics: 'Complaint topics', cases: 'Complaints', opened: 'opened', closed: 'closed', regulars: 'Who writes most', wrote: '{{d}} days, {{m}} messages', none: 'Nothing recorded in this period.', min: '{{n}} min', hour: '{{n}} h' },
+  inbox: { add: 'Add', person: 'Person', complaint: 'Complaint', hand: 'Job for the phone', setup: 'Replies and rules', numbers: 'Numbers', gone: 'This record is gone.', kinds: { case: 'Complaint', crisis: 'Crisis', hand: 'On the phone', outside: 'Comment elsewhere' } },
   gaps: { replies: 'Saved replies', crisis_statements: 'Crisis statements', guard_rule: 'Blocking rule', approve_statements: 'Statement approval', deciders: 'Who decides in a crisis', recovery: 'Account recovery' },
   missing: 'Missing',
 };

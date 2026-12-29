@@ -247,7 +247,7 @@ describe('the pinned modules', () => {
   });
 });
 
-it.each([['posts', 'content'], ['materials', 'materials'], ['content', 'content'], ['social', 'social'], ['ads', 'ads'], ['ideas', 'ideas'], ['results', 'results'], ['daily', 'ideas'], ['replies', 'replies']])('gates /%s before any business query', async (path, module) => {
+it.each([['posts', 'content'], ['materials', 'materials'], ['content', 'content'], ['social', 'social'], ['ads', 'ads'], ['ideas', 'ideas'], ['results', 'results'], ['daily', 'ideas'], ['replies', 'inbox']])('gates /%s before any business query', async (path, module) => {
   const calls = mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': coreModules });
   renderAt(`/${path}`);
   expect(await screen.findByRole('heading', { name: 'Bu modül çalışma alanına eklenmemiş' })).toBeVisible();

@@ -102,6 +102,19 @@ describe('an empty workspace’s home', () => {
     expect(await screen.findByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).toBeInTheDocument();
   });
 
+  it('leaves to the showcase what few businesses need', async () => {
+    const more = ['calls', 'design', 'ideas'].map((id) => ({ ...inbox, installed: false, blueprint: { ...inbox.blueprint, id, name: `modül ${id}` } }));
+    const known = new Set(more.map((m) => m.blueprint.id));
+    const all: ModulesOut = { ...coreModules, shelf: ['calls', 'design'], modules: [...coreModules.modules.filter((m) => !known.has(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })), ...more] };
+    mockFetch(at({ modules: [] }, { 'GET /api/workspace/modules': all }));
+    renderAt('/');
+    expect(await screen.findByRole('button', { name: 'Ne paylaşacağını bul' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Telefonla ara' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Başka bir iş' }));
+    expect(screen.queryByText('modül calls')).not.toBeInTheDocument();
+    expect(screen.queryByText('modül design')).not.toBeInTheDocument();
+  });
+
   it('sets social media up whole: every module of it, then what only the business can give', async () => {
     const parts = ['materials', 'ideas', 'content', 'social', 'results'];
     const all = (installed: boolean): ModulesOut => ({ ...coreModules, modules: [

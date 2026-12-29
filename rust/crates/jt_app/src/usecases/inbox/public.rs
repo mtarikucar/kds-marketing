@@ -1055,12 +1055,12 @@ pub(crate) async fn reply_fence(
     count_cap: bool,
     except: Option<uuid::Uuid>,
 ) -> Result<Fenced, AppError> {
-    // The answerer drafts replies to the comments that come in to it; their line taken off the
-    // map, no new reply of an agent is queued (the comments stay kept). A person's own goes.
+    // The inbox drafts replies to the comments that come in to it; their line taken off the map,
+    // no new reply of an agent is queued (the comments stay kept). A person's own goes.
     if count_cap && by_agent {
         crate::usecases::flow::refuse_if_off(
             r,
-            crate::usecases::modules::REPLIES,
+            crate::usecases::modules::INBOX,
             crate::usecases::flow::kind::ENGAGEMENT,
             Some(WRITER),
         )

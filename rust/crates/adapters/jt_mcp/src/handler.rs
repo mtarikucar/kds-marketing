@@ -90,7 +90,7 @@ impl McpHandler {
         let parts = ctx.extensions.get::<http::request::Parts>()?;
         jt_app::usecases::mcp_oauth::split_module(parts.uri.path())
             .1
-            .map(str::to_owned)
+            .map(|m| jt_app::usecases::modules::today(m.to_owned()))
     }
 
     fn known_connection(&self, key: ApiKeyId) -> Option<AgentConnectionId> {

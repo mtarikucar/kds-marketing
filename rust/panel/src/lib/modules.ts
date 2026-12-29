@@ -18,7 +18,7 @@ export function usePinned(): string[] {
 }
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
-  replies: '/replies', ideas: '/ideas', results: '/results',
+  ideas: '/ideas', results: '/results',
   prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs', sales: '/sales',
 };
 /**
