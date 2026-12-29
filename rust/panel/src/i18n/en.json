@@ -1002,7 +1002,7 @@
       "knowledge_derive": "A change in the knowledge base waits for an agent.",
       "content_step_approval": "A step of a content waits for your approval",
       "content_edit_conflict": "An edit has a change that waits for your decision",
-      "showcase_quotes": "A request for a price or a payment waits for one of your modules.",
+      "showcase_quotes": "The showcase waits for a price, an answer or a module you are to open.",
       "showcase_reviews": "A module waits for your review before the showcase."
     },
     "workspaceDetails": "Workspace details & permissions",

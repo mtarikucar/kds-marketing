@@ -44,8 +44,9 @@
 //!   scored, for an agent that may write ideas;
 //! - `IdeasOffer` (2): a campaign an agent planned that promises a discount or costs money, for a
 //!   person who manages content;
-//! - `ShowcaseQuotes` (2): prices other businesses asked for a module this one offers, or agreed to
-//!   and wait to be opened, for who may answer them (`capabilities.manage`), and `ShowcaseReviews`
+//! - `ShowcaseQuotes` (2): prices other businesses asked for a module this one offers, agreed to and
+//!   waiting to be opened, or named to this one
+//!   for who may answer them (`capabilities.manage`), and `ShowcaseReviews`
 //!   (2): module versions waiting for the showcase's reviewer, for that person (`usecases::showcase`);
 //! - `ReviewDue` (2 or 3): a review whose day came (`results::reviews`), at most two at a time, for an
 //!   agent holding `flow.work` and what the review reads;

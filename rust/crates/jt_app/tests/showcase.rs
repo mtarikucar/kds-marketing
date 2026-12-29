@@ -207,6 +207,18 @@ async fn a_new_version_waits_for_the_reviewer_and_then_updates_the_module_that_w
         (third.state, third.listed_version),
         (VersionState::Listed, Some(3))
     );
+    // New words do: a note is read by every business.
+    let worded = OfferInput {
+        note: "Başka bir söz".into(),
+        ..next(Pricing::Quote)
+    };
+    let fourth = showcase::offer(&w.deps, &w.owner_ctx, worded)
+        .await
+        .unwrap();
+    assert_eq!(
+        (fourth.state, fourth.listed_version),
+        (VersionState::Pending, Some(3))
+    );
     // Whoever took it before keeps getting its versions.
     let card = showcase::list(&w.deps, &buyer)
         .await
@@ -320,6 +332,10 @@ async fn a_quote_goes_from_the_question_to_the_opened_module() {
         ErrorCode::Conflict,
         "quote_needed",
     );
+    // The buyer may have paid: taking the offer off the showcase leaves the module to them.
+    showcase::withdraw(&w.deps, &w.owner_ctx, o.offer_id)
+        .await
+        .unwrap();
     showcase::quote_open(&w.deps, &w.owner_ctx, q.quote_id)
         .await
         .unwrap();
@@ -451,7 +467,7 @@ async fn waits(w: &World, ctx: &Ctx) -> Vec<WorkKind> {
 }
 
 #[tokio::test]
-async fn what_waits_for_the_reviewer_and_the_seller_is_in_their_pending_work() {
+async fn what_waits_for_the_reviewer_and_the_two_sides_of_a_quote_is_in_their_pending_work() {
     let (w, buyer) = market().await;
     let o = offer(&w, Pricing::Quote).await;
     assert_eq!(
@@ -463,12 +479,19 @@ async fn what_waits_for_the_reviewer_and_the_seller_is_in_their_pending_work() {
     let ask = AskInput {
         message: "Merhaba".into(),
     };
-    showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask)
+    let q = showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask)
         .await
         .unwrap();
-    assert_eq!(
-        waits(&w, &w.owner_ctx).await,
-        [WorkKind::ShowcaseQuotes { count: 1 }]
-    );
+    let one = [WorkKind::ShowcaseQuotes { count: 1 }];
+    assert_eq!(waits(&w, &w.owner_ctx).await, one);
     assert!(waits(&w, &buyer).await.is_empty());
+    let price = AnswerInput {
+        price_minor: Some(5_000),
+        answer: None,
+    };
+    showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, price)
+        .await
+        .unwrap();
+    assert!(waits(&w, &w.owner_ctx).await.is_empty());
+    assert_eq!(waits(&w, &buyer).await, one);
 }

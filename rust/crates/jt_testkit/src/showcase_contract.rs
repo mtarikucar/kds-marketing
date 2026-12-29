@@ -200,6 +200,13 @@ pub async fn a_quote_is_shared_by_its_two_sides(uow: Arc<dyn UnitOfWork>) {
 
     let mut buyer = f.uow.tenant(f.other).await.unwrap();
     assert_eq!(buyer.showcase().quotes().await.unwrap(), vec![q.clone()]);
+    // Taken off the showcase it is gone, unless the seller opened it to this buyer.
+    assert!(buyer.showcase().offer(o.id).await.unwrap().is_none());
+    q.state = QuoteState::Open;
+    buyer.showcase().save_quote(&q).await.unwrap();
+    assert!(buyer.showcase().offer(o.id).await.unwrap().is_some());
+    assert!(buyer.showcase().version(o.id, 1).await.unwrap().is_some());
+    assert_eq!(buyer.showcase().listed().await.unwrap().len(), 1);
     q.state = QuoteState::Closed;
     buyer.showcase().save_quote(&q).await.unwrap();
     assert!(

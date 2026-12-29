@@ -5,6 +5,7 @@ use jt_app::error::AppError;
 use jt_app::ports::showcase::{
     Offer, OfferVersion, Quote, QuoteState, ShowcaseRepo, Taking, VersionState,
 };
+use jt_tenancy::WorkspaceId;
 use std::cmp::Reverse;
 use uuid::Uuid;
 
@@ -26,6 +27,13 @@ impl MemShowcase {
             .iter()
             .find(|v| v.offer_id == offer && v.version == version)
             .cloned()
+    }
+
+    /// Whether `ws` may see `o` ([`ShowcaseRepo::listed`]).
+    fn seen(&self, ws: WorkspaceId, o: &Offer) -> bool {
+        let opened =
+            |q: &Quote| (q.workspace_id, q.offer_id, q.state) == (ws, o.id, QuoteState::Open);
+        o.listed_version.is_some() && (!o.withdrawn || self.quotes.iter().any(opened))
     }
 
     pub(super) fn pending(&self) -> Vec<(Offer, OfferVersion)> {
@@ -63,7 +71,7 @@ impl ShowcaseRepo for MemTenant {
         let mut out: Vec<_> = s
             .offers
             .iter()
-            .filter(|o| o.workspace_id != ws && o.is_listed())
+            .filter(|o| o.workspace_id != ws && s.seen(ws, o))
             .filter_map(|o| Some((o.clone(), s.version(o.id, o.listed_version?)?)))
             .collect();
         out.sort_by_key(|(o, _)| (Reverse(o.updated_at), o.id));
@@ -74,7 +82,7 @@ impl ShowcaseRepo for MemTenant {
         let s = &self.state().showcase;
         Ok(s.offers
             .iter()
-            .find(|o| o.id == id && (o.workspace_id == ws || o.is_listed()))
+            .find(|o| o.id == id && (o.workspace_id == ws || s.seen(ws, o)))
             .cloned())
     }
     async fn own(&mut self) -> Result<Vec<Offer>, AppError> {
@@ -119,7 +127,7 @@ impl ShowcaseRepo for MemTenant {
         let s = &self.state().showcase;
         let seen = s.offers.iter().any(|o| {
             o.id == offer
-                && (o.workspace_id == ws || (o.listed_version == Some(version) && !o.withdrawn))
+                && (o.workspace_id == ws || (o.listed_version == Some(version) && s.seen(ws, o)))
         });
         Ok(seen.then(|| s.version(offer, version)).flatten())
     }

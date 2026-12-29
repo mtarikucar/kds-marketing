@@ -93,7 +93,12 @@ create policy module_offers_ws on module_offers
 drop policy if exists module_offers_listed on module_offers;
 create policy module_offers_listed on module_offers for select
     using (nullif(current_setting('app.workspace_id', true), '') is not null
-           and listed_version is not null and not withdrawn);
+           and listed_version is not null
+           -- An offer taken off the showcase stays open to a business its seller opened it to.
+           and (not withdrawn or exists (
+               select 1 from module_quotes q
+               where q.offer_id = module_offers.id and q.state = 'open'
+                 and q.workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid)));
 
 drop policy if exists module_offer_versions_ws on module_offer_versions;
 create policy module_offer_versions_ws on module_offer_versions
@@ -105,7 +110,7 @@ drop policy if exists module_offer_versions_listed on module_offer_versions;
 create policy module_offer_versions_listed on module_offer_versions for select
     using (nullif(current_setting('app.workspace_id', true), '') is not null
            and exists (select 1 from module_offers o
-                       where o.id = offer_id and o.listed_version = version and not o.withdrawn));
+                       where o.id = offer_id and o.listed_version = version));
 
 drop policy if exists module_quotes_ws on module_quotes;
 create policy module_quotes_ws on module_quotes

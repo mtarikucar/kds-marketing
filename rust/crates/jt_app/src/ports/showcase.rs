@@ -73,12 +73,6 @@ pub struct Offer {
     pub updated_at: OffsetDateTime,
 }
 
-impl Offer {
-    pub fn is_listed(&self) -> bool {
-        self.listed_version.is_some() && !self.withdrawn
-    }
-}
-
 /// One version of an offer; its words and its package never change after it was sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferVersion {
@@ -171,7 +165,8 @@ pub struct Taking {
 
 #[async_trait]
 pub trait ShowcaseRepo: Send + Sync {
-    /// The other businesses' listed offers with their listed version, the newest first.
+    /// The other businesses' listed offers with their listed version, the newest first. One taken
+    /// off the showcase is still listed for a workspace whose quote its seller opened.
     async fn listed(&mut self) -> Result<Vec<(Offer, OfferVersion)>, AppError>;
     /// An offer this workspace may see: its own, or a listed one.
     async fn offer(&mut self, id: Uuid) -> Result<Option<Offer>, AppError>;

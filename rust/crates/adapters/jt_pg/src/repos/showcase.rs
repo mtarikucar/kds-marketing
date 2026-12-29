@@ -24,6 +24,15 @@ fn json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppError> {
     serde_json::to_value(value).map_err(|_| AppError::internal("cannot encode a showcase row"))
 }
 
+/// Whether workspace `$1` may see offer `o`: it is on the showcase, or its seller opened it to this
+/// workspace before taking it off.
+macro_rules! seen {
+    () => {
+        "o.listed_version is not null and (not o.withdrawn or exists (select 1 from module_quotes q \
+         where q.offer_id=o.id and q.workspace_id=$1 and q.state='open'))"
+    };
+}
+
 type Pair = (serde_json::Value, serde_json::Value);
 
 fn pair((offer, version): Pair) -> Result<(Offer, OfferVersion), AppError> {
@@ -33,11 +42,13 @@ fn pair((offer, version): Pair) -> Result<(Offer, OfferVersion), AppError> {
 #[async_trait]
 impl ShowcaseRepo for PgTenantRepos {
     async fn listed(&mut self) -> Result<Vec<(Offer, OfferVersion)>, AppError> {
-        let found: Vec<Pair> = sqlx::query_as(
-            "select to_jsonb(o), to_jsonb(v) from module_offers o join module_offer_versions v \
-             on v.offer_id=o.id and v.version=o.listed_version \
-             where o.workspace_id<>$1 and not o.withdrawn order by o.updated_at desc,o.id limit 500",
-        )
+        let found: Vec<Pair> = sqlx::query_as(concat!(
+            "select to_jsonb(o), to_jsonb(v) from module_offers o \
+                 join module_offer_versions v on v.offer_id=o.id and v.version=o.listed_version \
+                 where o.workspace_id<>$1 and ",
+            seen!(),
+            " order by o.updated_at desc,o.id limit 500"
+        ))
         .bind(self.workspace_id().as_uuid())
         .fetch_all(self.tx.conn())
         .await
@@ -45,10 +56,11 @@ impl ShowcaseRepo for PgTenantRepos {
         found.into_iter().map(pair).collect()
     }
     async fn offer(&mut self, id: Uuid) -> Result<Option<Offer>, AppError> {
-        let found: Option<serde_json::Value> = sqlx::query_scalar(
-            "select to_jsonb(o) from module_offers o where o.id=$2 \
-             and (o.workspace_id=$1 or (o.listed_version is not null and not o.withdrawn))",
-        )
+        let found: Option<serde_json::Value> = sqlx::query_scalar(concat!(
+            "select to_jsonb(o) from module_offers o where o.id=$2 and (o.workspace_id=$1 or (",
+            seen!(),
+            "))"
+        ))
         .bind(self.workspace_id().as_uuid())
         .bind(id)
         .fetch_optional(self.tx.conn())
@@ -131,11 +143,13 @@ impl ShowcaseRepo for PgTenantRepos {
         offer: Uuid,
         version: i32,
     ) -> Result<Option<OfferVersion>, AppError> {
-        let found: Option<serde_json::Value> = sqlx::query_scalar(
-            "select to_jsonb(v) from module_offer_versions v join module_offers o on o.id=v.offer_id \
-             where v.offer_id=$2 and v.version=$3 \
-             and (o.workspace_id=$1 or (o.listed_version=v.version and not o.withdrawn))",
-        )
+        let found: Option<serde_json::Value> = sqlx::query_scalar(concat!(
+            "select to_jsonb(v) from module_offer_versions v \
+                 join module_offers o on o.id=v.offer_id where v.offer_id=$2 and v.version=$3 \
+                 and (o.workspace_id=$1 or (o.listed_version=v.version and ",
+            seen!(),
+            "))"
+        ))
         .bind(self.workspace_id().as_uuid())
         .bind(offer)
         .bind(version)

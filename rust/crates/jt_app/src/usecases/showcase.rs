@@ -326,8 +326,8 @@ fn not_a_reviewer() -> AppError {
     }
 }
 
-/// How much on the showcase waits for whoever acts: the prices asked of the business, and the
-/// versions waiting for the reviewer.
+/// How much on the showcase waits for whoever acts: the prices asked of the business or named to
+/// it, and the versions waiting for the reviewer.
 pub(crate) async fn waiting(deps: &Deps, ctx: &Ctx) -> Result<(u32, u32), AppError> {
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let asked = repos
@@ -335,8 +335,13 @@ pub(crate) async fn waiting(deps: &Deps, ctx: &Ctx) -> Result<(u32, u32), AppErr
         .quotes()
         .await?
         .into_iter()
-        .filter(|q| q.seller_workspace_id == ctx.workspace_id)
-        .filter(|q| matches!(q.state, QuoteState::Asked | QuoteState::Accepted))
+        .filter(|q| {
+            if q.seller_workspace_id == ctx.workspace_id {
+                matches!(q.state, QuoteState::Asked | QuoteState::Accepted)
+            } else {
+                q.state == QuoteState::Answered
+            }
+        })
         .count();
     drop(repos);
     let reviews = if reviews_here(deps, ctx).await? {
@@ -406,7 +411,8 @@ async fn own_out(
     })
 }
 
-/// The listed version of another business's offer.
+/// The listed version of another business's offer. One taken off the showcase is still there for a
+/// business the seller opened it to: it may have paid.
 async fn seen(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
@@ -416,7 +422,7 @@ async fn seen(
         .showcase()
         .offer(id)
         .await?
-        .filter(|o| o.workspace_id != ctx.workspace_id && o.is_listed())
+        .filter(|o| o.workspace_id != ctx.workspace_id)
         .ok_or_else(gone)?;
     let listed = offer.listed_version.ok_or_else(gone)?;
     let version = repos
@@ -535,8 +541,11 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         Some((id, n)) => repos.showcase().version(id, n).await?,
         None => None,
     };
-    let same =
-        listed.is_some_and(|l| (&l.digest, &l.title, &l.summary) == (&digest, &title, &summary));
+    let same = listed.is_some_and(|l| {
+        (&l.digest, &l.title, &l.summary, &l.seller_name)
+            == (&digest, &title, &summary, &seller.name)
+            && (note.is_empty() || note == l.note)
+    });
     let mut offer = before.unwrap_or_else(|| Offer {
         id: deps.ids.uuid(),
         workspace_id: ctx.workspace_id,
