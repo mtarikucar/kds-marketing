@@ -28,6 +28,9 @@ export interface ShowcaseCard {
   seller: string;
   pricing: Pricing;
   version: number;
+  /** The kinds it takes in and puts out. */
+  consumes: string[];
+  produces: string[];
   /** What this workspace has of it; `newer` when the listed version is a later one, `waits` the proposal its owner answers. */
   taken: { version: number; module_id: string; newer: boolean; runs: boolean; waits: number | null; trial_until: string | null } | null;
   /** It runs its own code: the owner here says yes to it before it runs. */

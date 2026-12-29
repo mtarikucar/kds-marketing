@@ -142,6 +142,7 @@ async fn a_free_module_reaches_another_business_once_the_reviewer_lists_it() {
     assert_eq!(seen.offers.len(), 1);
     assert_eq!(seen.offers[0].seller, "Acme");
     assert!(seen.offers[0].can_take && !seen.reviewer);
+    assert_eq!(seen.offers[0].consumes, ["sale"]);
     // The seller does not see its own offer among the others'.
     let own = showcase::list(&w.deps, &w.owner_ctx).await.unwrap();
     assert!(own.offers.is_empty() && own.reviewer);

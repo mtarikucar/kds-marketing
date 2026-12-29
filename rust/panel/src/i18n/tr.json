@@ -622,7 +622,7 @@
     "knowledge": "Bilgi bankası",
     "flow": "Akış",
     "setup": "Kurulum",
-    "showcase": "Modül vitrini"
+    "showcase": "Vitrin"
   },
   "release": {
     "version": "Sürüm {{version}}",
@@ -6587,15 +6587,15 @@
       }
     },
     "showcase": {
-      "name": "Modül vitrini",
-      "purpose": "İşletmeler hazırladıkları modülleri burada birbirine sunar.",
+      "name": "Vitrin",
+      "purpose": "Akışına modül ekler, kendi modülünü yapar ve başka işletmelere sunarsın.",
       "tabs": {
         "title": "Vitrinin bölümleri",
-        "body": "Başkalarının modülleri, senin sundukların ve teklifler ayrı sekmelerde durur."
+        "body": "Keşfet’te ekleyebileceğin modüller, Benim modüllerim’de kendi yaptıkların durur."
       },
       "list": {
         "title": "Modüller",
-        "body": "Bir modülü açınca ne yaptığını görür, hesabına eklersin."
+        "body": "Bir modülü açınca ne yaptığını görür, akışına eklersin."
       }
     },
     "setup": {
@@ -6867,23 +6867,18 @@
     "back": "Başka hesapla gir"
   },
   "showcase": {
-    "title": "Modül vitrini",
+    "title": "Vitrin",
     "tabs": "Vitrinin bölümleri",
-    "market": "Modüller",
-    "own": "Sunduklarım",
+    "market": "Keşfet",
+    "own": "Benim modüllerim",
     "quotes": "Teklifler",
     "reviews": "Onay bekleyen",
-    "offerOne": "Modül sun",
-    "emptyMarket": "Vitrinde henüz modül yok",
-    "emptyOwn": "Henüz bir modül sunmadın",
+    "emptyMarket": "Henüz bir işletme modül sunmadı",
     "emptyQuotes": "Teklif isteği yok",
     "emptyReviews": "Onay bekleyen modül yok",
-    "noOwnModule": "Sunabileceğin bir modülün yok",
-    "noOwnModuleBody": "Önce kendi modülünü yap; Jeeta’nın hazır modülleri her işletmede zaten var.",
-    "makeModule": "Modül yap",
+    "noOwnModule": "Henüz kendi modülün yok",
     "free": "Ücretsiz",
     "byQuote": "Teklifle",
-    "here": "Ekli",
     "newer": "Yeni sürüm",
     "version": "Sürüm {{n}}",
     "steps": "Ne yapar",
@@ -6907,7 +6902,6 @@
     "decline": "Fiyatı istemiyorum",
     "payOutside": "Ödemeyi satıcıya doğrudan yap. Satıcı parayı alınca modülü açar.",
     "readOnly": "Modül ekleme yetkisi olan biri işlem yapabilir.",
-    "module": "Modül",
     "offerTitle": "Vitrindeki adı",
     "offerSummary": "Başka bir işletmenin ne işine yarar?",
     "pricing": "Nasıl veriyorsun?",
@@ -6962,7 +6956,6 @@
     "firstVersion": "İlk kez sunuluyor",
     "replaces": "Vitrindeki sürüm {{n}} yerine",
     "sellThis": "Vitrinde sun",
-    "others": "Başka işletmelerin modülleri",
     "clash": "“{{name}}” aynı kaydı başka biçimde tutuyor. Bu modülü eklemek için önce onu kaldır.",
     "nameHere": "Hesabında “{{name}}” adıyla görünür.",
     "neverPaid": "Ödeme gelmedi, kapat",
@@ -7056,7 +7049,7 @@
       "arrived": "Satıcının payı {{amount}} hesabına geçti."
     },
     "accountRefused": {
-      "seller": "Banka hesabın kabul edilmedi. Sunduklarım’daki hesap sahibi adını ve IBAN’ı düzelt; payın yeniden gönderilir.",
+      "seller": "Banka hesabın kabul edilmedi. Benim modüllerim’deki hesap sahibi adını ve IBAN’ı düzelt; payın yeniden gönderilir.",
       "reviewer": "Satıcının banka hesabı kabul edilmedi; düzeltince pay yeniden gönderilir."
     },
     "waitsOwner": "Sahibinin onayını bekliyor",
@@ -7066,6 +7059,40 @@
     "codeIsRead": "Alan işletme kodu okuyabilir, kabul ediyorum",
     "tests": "Denemeleri",
     "ownerBuys": "Bu modül kendi kodunu çalıştırıyor; onu yalnız işletmenin sahibi satın alabilir.",
-    "payingIsYes": "Ödeme, modülün burada çalışmasına onayındır."
+    "payingIsYes": "Ödeme, modülün burada çalışmasına onayındır.",
+    "inFlow": "Akışında",
+    "look": "İncele",
+    "search": "Modül ara",
+    "filters": "Neler gösterilsin",
+    "filter": {
+      "all": "Hepsi",
+      "fits": "Akışıma uyan",
+      "jeeta": "Jeeta",
+      "businesses": "İşletmeler",
+      "free": "Ücretsiz"
+    },
+    "nothingFound": "Uyan modül yok",
+    "startNew": "Yeni modül",
+    "byAgent": "Ajanına yaptır",
+    "byAgentHint": "Bağlantıyı ver, ne istediğini söyle",
+    "byHand": "Kendin tanımla",
+    "byHandHint": "Adı, işi, ne alır, ne verir",
+    "agentAddress": "Ajanına ekleyeceğin bağlantı",
+    "agentAsk": "Ajanına söyleyeceğin",
+    "agentAskText": "Jeeta’da bana yeni bir modül yap. Önce Jeeta’nın modül yazma rehberini oku. Ne istediğimi bana sor, hazır olunca önerini gönder.",
+    "path": "Nerede",
+    "made": "Yapıldı",
+    "open": "Aç",
+    "answerProposal": "Öneriyi yanıtla",
+    "quotesWaiting_one": "{{count}} teklif",
+    "quotesWaiting_other": "{{count}} teklif",
+    "more": "Diğer işlemler",
+    "history": "Öneriler ve sürümler",
+    "module": "Modül",
+    "step": {
+      "done": "(tamam)",
+      "waits": "(bekliyor)",
+      "ahead": "(henüz değil)"
+    }
   }
 }

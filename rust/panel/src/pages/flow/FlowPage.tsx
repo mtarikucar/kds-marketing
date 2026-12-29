@@ -929,7 +929,7 @@ export function FlowPage() {
     {manage && (making
       ? <NewModule onCreated={id => { setMaking(false); setPanel(null); setPick({ node: id }); }} />
       : <Button size="sm" variant="outline" onClick={() => setMaking(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('createModule')}</Button>)}
-    <Button asChild size="sm" variant="outline"><Link to="/showcase"><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.others')}</Link></Button>
+    <Button asChild size="sm" variant="outline"><Link to="/showcase"><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.title')}</Link></Button>
     <Input aria-label={copy('searchModules')} placeholder={copy('searchModules')} value={moduleSearch} onChange={e => setModuleSearch(e.target.value)} />
     <ErrorCallout error={install.error} />
     <QueryState query={registry}>{(() => {

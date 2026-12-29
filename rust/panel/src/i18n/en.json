@@ -622,7 +622,7 @@
     "knowledge": "Knowledge base",
     "flow": "Flow",
     "setup": "Setup",
-    "showcase": "Module showcase"
+    "showcase": "Showcase"
   },
   "release": {
     "version": "Version {{version}}",
@@ -6587,15 +6587,15 @@
       }
     },
     "showcase": {
-      "name": "Module showcase",
-      "purpose": "Businesses offer one another the modules they made here.",
+      "name": "Showcase",
+      "purpose": "Add modules to your flow, make your own and offer it to other businesses.",
       "tabs": {
         "title": "Parts of the showcase",
-        "body": "Others’ modules, the ones you offer and the quotes sit in separate tabs."
+        "body": "Discover holds the modules you can add; My modules holds the ones you made."
       },
       "list": {
         "title": "Modules",
-        "body": "Open a module to see what it does and add it to your account."
+        "body": "Open a module to see what it does and add it to your flow."
       }
     },
     "setup": {
@@ -6867,23 +6867,18 @@
     "back": "Use another account"
   },
   "showcase": {
-    "title": "Module showcase",
+    "title": "Showcase",
     "tabs": "Sections of the showcase",
-    "market": "Modules",
-    "own": "My offers",
+    "market": "Discover",
+    "own": "My modules",
     "quotes": "Quotes",
     "reviews": "To review",
-    "offerOne": "Offer a module",
-    "emptyMarket": "No modules on the showcase yet",
-    "emptyOwn": "You have not offered a module yet",
+    "emptyMarket": "No business has offered a module yet",
     "emptyQuotes": "No requests for a price",
     "emptyReviews": "No module waits for review",
-    "noOwnModule": "You have no module to offer",
-    "noOwnModuleBody": "Make a module of your own first; every business has Jeeta’s own ones already.",
-    "makeModule": "Make a module",
+    "noOwnModule": "You have no module of your own yet",
     "free": "Free",
     "byQuote": "By quote",
-    "here": "Added",
     "newer": "New version",
     "version": "Version {{n}}",
     "steps": "What it does",
@@ -6907,7 +6902,6 @@
     "decline": "Not at this price",
     "payOutside": "Pay the seller directly. The seller opens the module once the money is there.",
     "readOnly": "Someone who may add modules can do this.",
-    "module": "Module",
     "offerTitle": "Its name on the showcase",
     "offerSummary": "What does it do for another business?",
     "pricing": "How do you give it?",
@@ -6962,7 +6956,6 @@
     "firstVersion": "Offered for the first time",
     "replaces": "Replaces version {{n}} on the showcase",
     "sellThis": "Offer on the showcase",
-    "others": "Modules of other businesses",
     "clash": "“{{name}}” keeps the same record in another shape. Remove it first to add this module.",
     "nameHere": "It shows as “{{name}}” in your account.",
     "neverPaid": "No payment came, close",
@@ -7056,7 +7049,7 @@
       "arrived": "Seller’s share {{amount}} arrived in their account."
     },
     "accountRefused": {
-      "seller": "Your bank account was not accepted. Correct the account holder and IBAN under your offers; your share is then sent again.",
+      "seller": "Your bank account was not accepted. Correct the account holder and IBAN under My modules; your share is then sent again.",
       "reviewer": "The seller’s bank account was not accepted; the share is sent again once it is corrected."
     },
     "waitsOwner": "Waiting for the owner's yes",
@@ -7066,6 +7059,40 @@
     "codeIsRead": "I agree that whoever takes it can read the code",
     "tests": "Its tests",
     "ownerBuys": "This module runs its own code, so only the business's owner can buy it.",
-    "payingIsYes": "Paying is your yes to the module running here."
+    "payingIsYes": "Paying is your yes to the module running here.",
+    "inFlow": "In your flow",
+    "look": "See it",
+    "search": "Search modules",
+    "filters": "What to show",
+    "filter": {
+      "all": "All",
+      "fits": "Fits my flow",
+      "jeeta": "Jeeta",
+      "businesses": "Businesses",
+      "free": "Free"
+    },
+    "nothingFound": "No module matches",
+    "startNew": "New module",
+    "byAgent": "Have your agent make it",
+    "byAgentHint": "Give it the address, say what you want",
+    "byHand": "Define it yourself",
+    "byHandHint": "Its name, its job, what it takes and gives",
+    "agentAddress": "The address to add to your agent",
+    "agentAsk": "What to tell your agent",
+    "agentAskText": "Make me a new module in Jeeta. Read Jeeta’s guide to writing modules first. Ask me what I want, and send your proposal when it is ready.",
+    "path": "Where it is",
+    "made": "Made",
+    "open": "Open",
+    "answerProposal": "Answer the proposal",
+    "quotesWaiting_one": "{{count}} quote",
+    "quotesWaiting_other": "{{count}} quotes",
+    "more": "More actions",
+    "history": "Proposals and versions",
+    "module": "Module",
+    "step": {
+      "done": "(done)",
+      "waits": "(waiting)",
+      "ahead": "(not yet)"
+    }
   }
 }

@@ -1,0 +1,57 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { LockKeyhole, Send } from 'lucide-react';
+import { sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
+import { Button, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
+import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
+import { useDeal } from './shared';
+
+/** Sending a module to the showcase: how it reads there and how it is given. An offer whose own module is gone goes on under one of `choices`. */
+export function OfferForm({ data, choices, before, onDone }: { data: Showcase; choices: { id: string; name: string; text: string }[]; before?: OwnOffer; onDone: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [module, setModule] = useState(choices[0]);
+  const [title, setTitle] = useState(before?.title ?? module.name);
+  const [summary, setSummary] = useState(before?.summary ?? module.text.slice(0, 600));
+  const [kind, setKind] = useState<Pricing['kind']>(before?.pricing.kind ?? 'free');
+  const [price, setPrice] = useState(before?.pricing.kind === 'price' ? minorToInput(before.pricing.price_minor, minorDigits('TRY')) : '');
+  const [note, setNote] = useState('');
+  const send = useDeal((body: OfferInput) => sendOffer(body), (o) => t(o.state === 'listed' ? 'showcase.sentListed' : 'showcase.sent'), onDone);
+  const minor = parseMinor(price, minorDigits('TRY'), i18n.language);
+  const pricing: Pricing | null = kind !== 'price' ? { kind } : minor ? { kind, price_minor: minor } : null;
+  const code = data.code_modules.includes(module.id);
+  const [read, setRead] = useState(false);
+  const ready = !!title.trim() && !!summary.trim() && !!pricing && (!code || read);
+  return (
+    <form
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready && pricing) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), ...(code ? { code_is_read: true } : {}) });
+      }}
+    >
+      {module.id !== before?.module_id && before && (
+        <div className="space-y-1.5">
+          <span className="text-sm font-medium">{t('showcase.module')}</span>
+          <Select value={module.id} onValueChange={(id) => setModule(choices.find((c) => c.id === id) ?? module)}>
+            <SelectTrigger aria-label={t('showcase.module')}><SelectValue /></SelectTrigger>
+            <SelectContent>{choices.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      )}
+      <Field label={t('showcase.offerTitle')}>{({ id }) => <Input id={id} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
+      <Field label={t('showcase.offerSummary')}>{({ id }) => <Textarea id={id} rows={3} maxLength={600} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
+      <div className="space-y-1.5">
+        <span className="block text-sm font-medium">{t('showcase.pricing')}</span>
+        <SegmentedControl aria-label={t('showcase.pricing')} value={kind} onChange={setKind} options={[{ value: 'free', label: t('showcase.free') }, { value: 'quote', label: t('showcase.byQuote') }, ...(data.prices_open ? [{ value: 'price' as const, label: t('showcase.fixedPrice') }] : [])]} />
+      </div>
+      {kind === 'price' && <Field label={t('showcase.price')} hint={t('showcase.shareHint')}>{({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />}</Field>}
+      {before && <Field label={t('showcase.noteLabel')}>{({ id }) => <Input id={id} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
+      <dl className="grid gap-3 rounded-lg bg-surface-muted p-4 text-sm sm:grid-cols-2">
+        <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t(code ? 'showcase.goesOutCode' : 'showcase.goesOutList')}</dd></div>
+        <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
+      </dl>
+      {code && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={read} onCheckedChange={(v) => setRead(v === true)} /><span>{t('showcase.codeIsRead')}</span></label>}
+      <Button type="submit" className="self-start" loading={send.isPending} disabled={!ready}>{t('showcase.send')}</Button>
+    </form>
+  );
+}
