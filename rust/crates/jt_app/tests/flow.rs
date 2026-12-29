@@ -1,6 +1,7 @@
 //! The module graph (`jt_app::usecases::flow`): edges follow from what each module declares it
 //! consumes and produces; a workspace's own module plugs in by kind, puts records down and finds
 //! the records it consumes in its inbox until it marks them.
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
@@ -153,11 +154,6 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     };
     assert!(edge("social", "results").feedback);
     assert!(!edge("content", "social").feedback);
-    // Only what the code keeps to the map can be taken off it: every path of the chain does.
-    assert!(edge("content", "social").cuttable);
-    assert!(edge("materials", "content").cuttable);
-    assert!(edge("ideas", "materials").cuttable);
-    assert!(edge("strategy", "ideas").cuttable);
     // Nothing installed makes trends, and nothing installed takes the posts social puts out.
     let loose = |m: &str, k: &str, side: Side| {
         g.loose
@@ -422,12 +418,14 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         received.records[0].receipt.as_ref().unwrap().outcome,
         ReceiptOutcome::Used
     );
-    // Content has the idea waiting; the ideas module still has the trend.
+    // Content opened a production from the idea; the ideas module still has the trend.
+    assert_eq!(idea.receipts.len(), 1);
+    assert_eq!(idea.receipts[0].consumer, "content");
+    assert_eq!(idea.receipts[0].outcome, ReceiptOutcome::Used);
     let content_inbox = flow::records(&w.deps, &w.owner, inbox("content"))
         .await
         .unwrap();
-    assert_eq!(content_inbox.records.len(), 1);
-    assert_eq!(content_inbox.records[0].kind, "idea");
+    assert!(content_inbox.records.is_empty());
     // A module cannot mark a record of a kind it does not consume, nor its own.
     let e = flow::ack(
         &w.deps,
@@ -678,7 +676,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         .find(|e| e.from == "packer" && e.to == "social")
         .expect("the new link");
     assert_eq!(linked.kind, "bundle");
-    assert!(linked.cuttable && !linked.native);
+    assert!(!linked.native);
     let g = flow::wire(&w.deps, &w.owner, wire("packer", "social", false, None))
         .await
         .unwrap();
@@ -978,8 +976,8 @@ async fn a_builtin_module_reads_what_its_connections_bring_whoever_brings_it() {
             .cloned()
     };
     let calendar = edge("social", "post").expect("the calendar feeds advertising");
-    assert!(calendar.cuttable && !calendar.native, "{calendar:?}");
-    assert!(edge("reels", "post").is_some_and(|e| e.cuttable));
+    assert!(!calendar.native, "{calendar:?}");
+    assert!(edge("reels", "post").is_some());
 
     let mut post = emit_input("reels", "post", "reel-1");
     post.title = "Kısa video".into();
@@ -1020,10 +1018,9 @@ fn every_output_a_builtin_module_declares_is_really_written() {
     assert!(never.is_empty(), "declared but never written: {never:?}");
 }
 
-/// A builtin module's own paths that check their line (`flow::CUT_STOPS`) can be taken off the
-/// map; the ones whose code does not check it yet cannot.
+/// Every line between Jeeta's own modules can be taken off the map.
 #[tokio::test]
-async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
+async fn every_builtin_path_can_be_taken_off() {
     let w = world().await;
     for id in [
         "content",
@@ -1042,32 +1039,17 @@ async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
         install(&w, id, None).await;
     }
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();
-    for (from, to) in flow::CUT_STOPS {
-        let e = g
-            .edges
-            .iter()
-            .find(|e| e.from == *from && e.to == *to)
-            .unwrap_or_else(|| panic!("{from} → {to} drawn"));
-        assert!(e.cuttable, "{from} → {to}");
-    }
     // Every line between Jeeta's own modules can be taken off: the knowledge base's to each
     // module included.
-    for e in &g.edges {
-        assert!(e.cuttable, "{} → {} ({})", e.from, e.to, e.kind);
+    let lines: BTreeSet<_> = g.edges.iter().map(|e| (&e.from, &e.to)).collect();
+    assert!(lines.len() > 20, "{lines:?}");
+    for (from, to) in lines {
+        flow::wire(&w.deps, &w.owner, wire(from, to, false, None))
+            .await
+            .unwrap();
     }
-    flow::wire(&w.deps, &w.owner, wire("ideas", "content", false, None))
-        .await
-        .unwrap();
-    flow::wire(&w.deps, &w.owner, wire("strategy", "inbox", false, None))
-        .await
-        .unwrap();
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();
-    assert!(
-        !g.edges
-            .iter()
-            .any(|e| (e.from == "ideas" && e.to == "content")
-                || (e.from == "strategy" && e.to == "inbox"))
-    );
+    assert!(g.edges.is_empty(), "{:?}", g.edges);
 }
 
 /// What a module takes may come by hand (owner 2026-12-22): a person or an agent gives it the

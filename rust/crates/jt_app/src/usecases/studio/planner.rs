@@ -31,7 +31,11 @@ use crate::{
         posts::{PackageHints, PackageRequest, PackageRequestId, PackageStatus, PackageTrigger},
         studio::SlotQuery,
     },
-    usecases::{Deps, content, ledger_entry, modules},
+    usecases::{
+        Deps, content,
+        flow::{self, kind},
+        ledger_entry, modules,
+    },
 };
 use jt_capability::CapabilityId;
 use jt_ledger::Actor;
@@ -318,7 +322,7 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
     let registry = r.workspace().module_registry().await?;
     // Production areas open from the ideas while their line to the studio is on the map.
     let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?
-        && !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::CONTENT)?;
+        && flow::hears(registry.as_ref(), modules::CONTENT, kind::IDEA)?;
     let social = modules::installed_in(registry.as_ref(), modules::SOCIAL)?;
     if !control.brake_engaged_for(LaneKind::Organic) && (areas || social) {
         // The channels a floor area is being made for: none asks for a second one.
@@ -352,7 +356,7 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
             ai_standalone,
             used: BTreeSet::new(),
             debounce: true,
-            shoots: !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::MATERIALS)?,
+            shoots: flow::hears(registry.as_ref(), modules::MATERIALS, kind::IDEA)?,
             ideas,
         };
         t.run(r.as_mut(), &slots, &posts).await?;
@@ -385,10 +389,10 @@ pub(crate) async fn calendar_for(
     let registry = r.workspace().module_registry().await?;
     // Production areas open from the ideas while their line to the studio is on the map.
     let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?
-        && !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::CONTENT)?;
+        && flow::hears(registry.as_ref(), modules::CONTENT, kind::IDEA)?;
     let social = modules::installed_in(registry.as_ref(), modules::SOCIAL)?;
     // The special day's content is made of the library's files, taken along its line.
-    if !areas || modules::cut_in(registry.as_ref(), modules::MATERIALS, modules::CONTENT)? {
+    if !areas || !flow::hears(registry.as_ref(), modules::CONTENT, kind::MATERIAL)? {
         return Ok(false);
     }
     let now = ctx.now;
@@ -433,7 +437,7 @@ pub(crate) async fn calendar_for(
         ai_standalone: lib.ai_standalone,
         used,
         debounce: false,
-        shoots: !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::MATERIALS)?,
+        shoots: flow::hears(registry.as_ref(), modules::MATERIALS, kind::IDEA)?,
         ideas,
     };
     t.calendar(
@@ -539,10 +543,10 @@ async fn plan_paid(
     let mut arms = r.studio().list_arms().await?;
     // What past results learned weighs the ideas while their line is on the map; taken off,
     // every way is drawn as if nothing were learned yet.
-    if modules::cut_in(
+    if !flow::hears(
         r.workspace().module_registry().await?.as_ref(),
-        modules::RESULTS,
         modules::IDEAS,
+        kind::LEARNING,
     )? {
         for a in &mut arms {
             a.alpha = 1.0;
@@ -767,11 +771,11 @@ impl Triggers<'_> {
     /// Whether the library's line to the studio is on the map: the studio takes its materials
     /// and olays along it.
     async fn library(&self, r: &mut dyn TenantRepos) -> Result<bool, AppError> {
-        Ok(!modules::cut_in(
+        flow::hears(
             r.workspace().module_registry().await?.as_ref(),
-            modules::MATERIALS,
             modules::CONTENT,
-        )?)
+            kind::MATERIAL,
+        )
     }
 
     async fn run(

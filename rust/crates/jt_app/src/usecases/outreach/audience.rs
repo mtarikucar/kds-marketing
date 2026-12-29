@@ -38,7 +38,10 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::prospects::{CountBy, MAX_PROSPECT_PAGE, ProspectQuery};
-use crate::usecases::Deps;
+use crate::usecases::flow::{self, kind};
+use crate::usecases::{Deps, intake, prospects as pool};
+
+const MODULE: &str = "outreach";
 
 /// How many open journeys one read of the people filter takes.
 const JOURNEY_PAGE: u32 = 500;
@@ -170,6 +173,19 @@ async fn members(
             people.push(*id);
         }
     }
+    // The filters read what comes in to outreach along the map; people named one by one are the
+    // caller's own choice.
+    let people_in = flow::hears(
+        r.workspace().module_registry().await?.as_ref(),
+        MODULE,
+        kind::PERSON,
+    )?;
+    // Its line off, only those another module's records brought to outreach itself.
+    let brought = if people_in {
+        None
+    } else {
+        Some(intake::brought(r, MODULE).await?)
+    };
     if let Some(f) = &a.people {
         let mut after = None;
         'pages: loop {
@@ -178,7 +194,10 @@ async fn members(
             after = Some(last.id);
             let full = page.len() == JOURNEY_PAGE as usize;
             for j in page {
-                if seen.contains(&j.person_id) || !people_match(r, f, &j).await? {
+                if seen.contains(&j.person_id)
+                    || brought.as_ref().is_some_and(|b| !b.contains(&j.id))
+                    || !people_match(r, f, &j).await?
+                {
                     continue;
                 }
                 if people.len() >= cap {
@@ -194,7 +213,8 @@ async fn members(
         }
     }
     let mut prospects = Vec::new();
-    if let Some(f) = &a.prospects {
+    let prospects_in = flow::hears_from(r, MODULE, kind::LEAD, pool::MODULE).await?;
+    if let Some(f) = a.prospects.as_ref().filter(|_| prospects_in) {
         prospects = qualified(r, f, cap.saturating_sub(people.len()), &mut truncated).await?;
     }
     Ok((people, prospects, truncated))

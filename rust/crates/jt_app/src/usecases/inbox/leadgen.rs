@@ -159,7 +159,14 @@ pub(super) async fn intake(
     // With advertising's line to the inbox taken off the map the lead is kept, its person stored
     // where erasure reaches, but no journey or follow-up task opens: the inbox's work waits for
     // the line.
-    if crate::usecases::flow::line_off(r, crate::usecases::modules::ADS, "inbox").await? {
+    if !crate::usecases::flow::hears_from(
+        r,
+        "inbox",
+        crate::usecases::flow::kind::LEAD,
+        crate::usecases::modules::ADS,
+    )
+    .await?
+    {
         record(
             r,
             ctx,

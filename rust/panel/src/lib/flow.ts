@@ -4,23 +4,23 @@ import { getFlowGraph } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
 
 export const FLOW_KINDS = [
-  'knowledge', 'trend', 'idea', 'olay', 'material', 'content_package', 'post', 'result', 'engagement', 'lead', 'person', 'sale', 'design', 'learning', 'brief', 'order',
+  'knowledge', 'trend', 'idea', 'olay', 'material', 'content_package', 'post_draft', 'post', 'result', 'engagement', 'lead', 'person', 'sale', 'design', 'learning', 'brief', 'order',
 ] as const;
 
 const KIND_TR: Record<string, string> = {
   knowledge: 'Bilgi kartı', trend: 'Trend', idea: 'Fikir / kampanya', olay: 'Olay', material: 'Materyal',
-  content_package: 'İçerik paketi', post: 'Gönderi', result: 'Sonuç', engagement: 'Etkileşim', lead: 'Aday',
+  content_package: 'İçerik paketi', post_draft: 'Hazır paylaşım', post: 'Gönderi', result: 'Sonuç', engagement: 'Etkileşim', lead: 'Aday',
   person: 'Kişi', sale: 'Satış', design: 'Tasarım', learning: 'Öğrenilen', brief: 'Günlük not', order: 'Sipariş', raw_lead: 'Ham aday',
 };
 const KIND_EN: Record<string, string> = {
   knowledge: 'Knowledge card', trend: 'Trend', idea: 'Idea / campaign', olay: 'Event', material: 'Material',
-  content_package: 'Content package', post: 'Post', result: 'Result', engagement: 'Engagement', lead: 'Lead',
+  content_package: 'Content package', post_draft: 'Finished post', post: 'Post', result: 'Result', engagement: 'Engagement', lead: 'Lead',
   person: 'Person', sale: 'Sale', design: 'Design', learning: 'Lesson', brief: 'Daily note', order: 'Order', raw_lead: 'Raw lead',
 };
 const KIND_HINT_TR: Record<string, string> = {
   knowledge: 'İşletme hakkında bilinenler', trend: 'Yükselen konu, ses ya da biçim', idea: 'Üretilecek içerik ya da kampanya fikri',
   olay: 'İçeriğin konusu olan olay: lansman, sipariş, özel gün', material: 'Fotoğraf, video ya da dosya',
-  content_package: 'Yayına hazır içerik ve platform sürümleri', post: 'Yayınlanmış gönderi', result: 'Gönderi ya da kampanyanın ölçülen sonucu',
+  content_package: 'Yayına hazır içerik ve platform sürümleri', post_draft: 'Kendi modülünün hazırladığı, saatini bekleyen paylaşım', post: 'Yayınlanmış gönderi', result: 'Gönderi ya da kampanyanın ölçülen sonucu',
   engagement: 'Yorum, mesaj, yanıt ya da arama', lead: 'İletişime geçilecek potansiyel müşteri', person: 'Bilinen kişi ya da müşteri',
   sale: 'Kazanılan satış', design: 'Tasarlanmış parça ya da ürün', order: 'Satış sonrası sipariş: aşaması, ödemesi',
   learning: 'Geçmiş bir sonuçtan öğrenilen: hangi biçim, saat, kanal iyi gitti', brief: 'Günün notu: müşterilerin sorduğu, satılan, gündemdeki',
@@ -29,7 +29,7 @@ const KIND_HINT_TR: Record<string, string> = {
 const KIND_HINT_EN: Record<string, string> = {
   knowledge: 'What is known about the business', trend: 'A rising topic, sound or format', idea: 'A content or campaign idea to produce',
   olay: 'What content is about: a launch, an order, a special day', material: 'A photo, video or file',
-  content_package: 'A finished content with its platform versions', post: 'A published post', result: 'A measured result of a post or campaign',
+  content_package: 'A finished content with its platform versions', post_draft: 'A post your own module finished, waiting for a time', post: 'A published post', result: 'A measured result of a post or campaign',
   engagement: 'A comment, message, reply or call', lead: 'A potential customer to contact', person: 'A known contact or customer',
   sale: 'A won sale', design: 'A designed part or product', order: 'An order after a sale: its stage and payment',
   learning: 'What a past result taught: which format, time, channel did well', brief: 'The day\'s note: what customers asked, what sold, what is going on',
@@ -71,7 +71,8 @@ const FIELDS: Record<string, [string, string]> = {
   spent_minor: ['Harcama (kuruş)', 'Spend (smallest unit)'], results: ['Sonuç', 'Results'], sales: ['Satış', 'Sales'], clicks: ['Tıklama', 'Clicks'], impressions: ['Gösterim', 'Impressions'], reach: ['Erişim', 'Reach'],
   engagements: ['Etkileşim', 'Engagement'], total_interactions: ['Etkileşim', 'Engagement'], likes: ['Beğeni', 'Likes'], comments: ['Yorum', 'Comments'], shares: ['Paylaşma', 'Shares'], saved: ['Kaydetme', 'Saves'], views: ['Görüntülenme', 'Views'],
   avg_watch_ms: ['Ortalama izlenme (ms)', 'Average watch time (ms)'], skip_rate_bp: ['İlk 3 saniyede geçen (on binde)', 'Left in the first 3 seconds (per 10,000)'],
-  quantity: ['Adet', 'Quantity'], material: ['Malzeme', 'Material'], content_type: ['İçerik türü', 'Content type'], day: ['Gün', 'Day'], points: ['Maddeler', 'Points'],
+  quantity: ['Adet', 'Quantity'], material: ['Malzeme', 'Material'], content_type: ['İçerik türü', 'Content type'], shoot: ['Çekilecek', 'To film'], title: ['Başlık', 'Title'], material_ids: ['Dosyalar', 'Files'], link: ['Bağlantı', 'Link'], capability_id: ['Hesap', 'Account'], hypothesis_id: ['Strateji konusu', 'Strategy topic'],
+  day: ['Gün', 'Day'], points: ['Maddeler', 'Points'],
 };
 /** A format field's label; one a workspace named reads as itself. */
 export function fieldLabel(name: string, tr: boolean): string {

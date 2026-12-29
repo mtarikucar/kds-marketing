@@ -119,9 +119,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "flow.wire",
             description: "Take the link from module from to module to off the map (connected \
-                          false: nothing flows between them along the shared records after; a \
-                          builtin module's own path that its code takes is refused, reason \
-                          builtin_path) or put one on (connected true: a link taken off comes \
+                          false: nothing flows between them after, a builtin module's own \
+                          work included) or put one on (connected true: a link taken off comes \
                           back; between modules that share no kind, kind names what from \
                           makes and to takes from now on, whatever to is). To let a module \
                           hear whoever writes to a topic, use jeeta_flow_port_set instead. From \

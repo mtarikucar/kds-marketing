@@ -6,8 +6,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
-    FlowReceiptRow, FlowRecordRow, FlowRepo, GIVEN, Listening, MAX_FLOW_PAGE, WaitingCount,
-    receipt_row_valid, record_row_valid,
+    FlowReceiptRow, FlowRecordRow, FlowRepo, GIVEN, Listening, MAX_FLOW_PAGE, ReceiptOutcome,
+    WaitingCount, receipt_row_valid, record_row_valid,
 };
 use jt_tenancy::WorkspaceId;
 use uuid::Uuid;
@@ -51,19 +51,25 @@ impl MemTenant {
             .map(|(_, r)| r)
     }
 
+    fn flow_heard<'a>(&'a self, to: Listening<'a>) -> impl Iterator<Item = &'a FlowRecordRow> {
+        self.flow_records().filter(move |r| {
+            to.feeds.iter().any(|f| {
+                f.kind == r.kind
+                    && !f.not_from.contains(&r.producer)
+                    && f.since.is_none_or(|s| r.created_at >= s)
+            }) && r.producer != to.consumer
+                && (r.producer == to.given || !r.producer.starts_with(GIVEN))
+        })
+    }
+
     fn flow_waiting(&self, to: Listening<'_>) -> Vec<FlowRecordRow> {
+        let consumer = to.consumer;
         let mut rows: Vec<FlowRecordRow> = self
-            .flow_records()
+            .flow_heard(to)
             .filter(|r| {
-                to.feeds.iter().any(|f| {
-                    f.kind == r.kind
-                        && !f.not_from.contains(&r.producer)
-                        && f.since.is_none_or(|s| r.created_at >= s)
-                }) && r.producer != to.consumer
-                    && (r.producer == to.given || !r.producer.starts_with(GIVEN))
-                    && !self
-                        .flow_receipts()
-                        .any(|c| c.record_id == r.id && c.consumer == to.consumer)
+                !self
+                    .flow_receipts()
+                    .any(|c| c.record_id == r.id && c.consumer == consumer)
             })
             .cloned()
             .collect();
@@ -191,6 +197,17 @@ impl FlowRepo for MemTenant {
         rows.sort_by(|a, b| b.1.acked_at.cmp(&a.1.acked_at).then(a.0.id.cmp(&b.0.id)));
         rows.truncate(page(limit));
         Ok(rows)
+    }
+
+    async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError> {
+        let consumer = to.consumer;
+        let mut marks: Vec<_> = self
+            .flow_heard(to)
+            .flat_map(|r| self.flow_receipts().filter(|c| c.record_id == r.id))
+            .filter(|c| c.consumer == consumer && c.outcome == ReceiptOutcome::Used)
+            .collect();
+        marks.sort_by_key(|c| (c.acked_at, c.record_id));
+        Ok(marks.into_iter().map(|c| c.note.clone()).collect())
     }
 
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError> {

@@ -27,6 +27,7 @@ use super::posts as post_rules;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::studio::SlotQuery;
+use crate::usecases::flow::{self, kind};
 use crate::usecases::{Deps, modules};
 
 /// The weeks kept filled ahead, from the first Monday a shoot can still be made for. The days before
@@ -568,8 +569,8 @@ pub(crate) async fn read(
         .map(|m| modules::installed_in(registry.as_ref(), m))
         .collect::<Result<Vec<_>, _>>()?;
     if there.contains(&false)
-        || modules::cut_in(registry.as_ref(), modules::IDEAS, modules::CONTENT)?
-        || modules::cut_in(registry.as_ref(), modules::MATERIALS, modules::CONTENT)?
+        || !flow::hears(registry.as_ref(), modules::CONTENT, kind::IDEA)?
+        || !flow::hears(registry.as_ref(), modules::CONTENT, kind::MATERIAL)?
         || r.studio_control()
             .read_control()
             .await?

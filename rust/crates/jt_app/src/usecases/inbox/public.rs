@@ -53,6 +53,9 @@ use crate::{
     },
 };
 
+/// The module whose output a comment is on the map: it was drawn by one of its posts.
+pub(crate) const WRITER: &str = crate::usecases::modules::SOCIAL;
+
 pub use super::moderation::{
     DeleteInput, HandledOut, HideInput, MAX_HANDLED_BATCH, MarkHandledInput, ModerationOut, delete,
     hide, mark_handled,
@@ -522,7 +525,7 @@ pub(crate) async fn intake(
     crate::usecases::flow::put_builtin(
         r,
         ctx,
-        crate::usecases::modules::SOCIAL,
+        WRITER,
         crate::usecases::flow::kind::ENGAGEMENT,
         &format!("message:{message_id}"),
         &format!("Yorum: {}", person.display_name),
@@ -1052,13 +1055,14 @@ pub(crate) async fn reply_fence(
     count_cap: bool,
     except: Option<uuid::Uuid>,
 ) -> Result<Fenced, AppError> {
-    // The answerer drafts replies to the comments along the calendar's line; taken off the map,
-    // no new reply of an agent is queued (the comments stay kept). A person's own reply goes.
+    // The answerer drafts replies to the comments that come in to it; their line taken off the
+    // map, no new reply of an agent is queued (the comments stay kept). A person's own goes.
     if count_cap && by_agent {
-        crate::usecases::flow::refuse_if_cut(
+        crate::usecases::flow::refuse_if_off(
             r,
-            crate::usecases::modules::SOCIAL,
             crate::usecases::modules::REPLIES,
+            crate::usecases::flow::kind::ENGAGEMENT,
+            Some(WRITER),
         )
         .await?;
     }

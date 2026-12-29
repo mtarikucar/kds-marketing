@@ -1227,8 +1227,8 @@ async fn a_delivery_held_by_its_material_is_never_released() {
     assert_eq!(back.state(w.ctx.now), AreaState::Queued);
 }
 
-/// A claim carries what feeds the production: the recent trends and the ideas the workspace's
-/// own modules sent to content.
+/// A claim carries what feeds the production: the recent trends and the files the workspace's
+/// own modules sent to content (an idea opens a production of its own: `tests/intake.rs`).
 #[tokio::test]
 async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     use jt_app::usecases::{flow, modules, studio::trends};
@@ -1263,7 +1263,7 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
                 workflow: vec![],
                 builtin: false,
                 consumes: vec![],
-                produces: vec!["idea".into()],
+                produces: vec!["material".into()],
                 formats: vec![],
             }),
         },
@@ -1273,7 +1273,8 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     let sent = flow::emit(
         &w.d,
         &owner,
-        input(json!({"module_id":"idea-lab","kind":"idea","title":"#figur iki katına çıktı","request_key":"t1"})),
+        input(json!({"module_id":"idea-lab","kind":"material","title":"Tezgâhtan bir kare","request_key":"t1",
+            "data":{"material_id":Uuid::from_u128(4),"mime":"image/jpeg"}})),
     )
     .await
     .unwrap();
@@ -1283,7 +1284,7 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     assert_eq!(c.inputs.trends.len(), 1);
     assert_eq!(c.inputs.trends[0].summary, "Figür videoları yükselişte");
     assert_eq!(c.inputs.records.len(), 1);
-    assert_eq!(c.inputs.records[0].title, "#figur iki katına çıktı");
+    assert_eq!(c.inputs.records[0].title, "Tezgâhtan bir kare");
 }
 
 #[tokio::test]

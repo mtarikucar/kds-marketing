@@ -1,6 +1,6 @@
 //! Won sales reported back to the ad platform that brought their customer (owner 2026-12-19,
 //! money loop step 6): the inbox's won sales flow into Reklam along the drawn line (inbox → ads,
-//! [`crate::usecases::flow::CUT_STOPS`]), and each one whose customer first wrote from an ad is
+//! `crate::usecases::flow::reaching`), and each one whose customer first wrote from an ad is
 //! told to the platform once (Meta's Conversions API for business messaging,
 //! [`ConversionReporter`]), so the platform learns which ads bring buyers, not only messages.
 //!

@@ -122,16 +122,17 @@ struct ReceivedRecord {
     acked_at: OffsetDateTime,
 }
 
-/// What waits for consumer `$2`: the records of its feeds (`$4`, `Feed`s), those given to
-/// another module (a `given-` producer that is not `$3`) and its own aside, with no mark of its.
-const WAITING: &str = "from jsonb_to_recordset($4) as f(kind text, not_from jsonb, \
-                       since timestamptz) join flow_records r on r.kind = f.kind \
-                       where r.workspace_id = $1 and r.producer <> $2 \
-                       and (r.producer = $3 or not starts_with(r.producer, 'given-')) \
-                       and not (f.not_from ? r.producer) \
-                       and (f.since is null or r.created_at >= f.since) \
-                       and not exists (select 1 from flow_receipts c where c.workspace_id = \
-                       r.workspace_id and c.record_id = r.id and c.consumer = $2)";
+/// What consumer `$2` hears: the records of its feeds (`$4`, `Feed`s), those given to another
+/// module (a `given-` producer that is not `$3`) and its own aside.
+const HEARD: &str = "from jsonb_to_recordset($4) as f(kind text, not_from jsonb, \
+                     since timestamptz) join flow_records r on r.kind = f.kind \
+                     where r.workspace_id = $1 and r.producer <> $2 \
+                     and (r.producer = $3 or not starts_with(r.producer, 'given-')) \
+                     and not (f.not_from ? r.producer) \
+                     and (f.since is null or r.created_at >= f.since)";
+/// Of [`HEARD`], what waits: no mark of its on it.
+const UNMARKED: &str = "and not exists (select 1 from flow_receipts c where c.workspace_id = \
+                        r.workspace_id and c.record_id = r.id and c.consumer = $2)";
 
 #[async_trait]
 impl FlowRepo for PgTenantRepos {
@@ -202,7 +203,9 @@ impl FlowRepo for PgTenantRepos {
         if to.feeds.is_empty() {
             return Ok(Vec::new());
         }
-        let sql = format!("select {RECORD_COLUMNS} {WAITING} order by r.created_at, r.id limit $5");
+        let sql = format!(
+            "select {RECORD_COLUMNS} {HEARD} {UNMARKED} order by r.created_at, r.id limit $5"
+        );
         let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
             .bind(to.consumer)
@@ -220,7 +223,7 @@ impl FlowRepo for PgTenantRepos {
             return Ok(Vec::new());
         }
         let sql = format!(
-            "select r.producer, r.kind, count(*) as n {WAITING} \
+            "select r.producer, r.kind, count(*) as n {HEARD} {UNMARKED} \
              group by r.producer, r.kind order by r.producer, r.kind"
         );
         let rows: Vec<(String, String, i64)> = sqlx::query_as(&sql)
@@ -320,6 +323,25 @@ impl FlowRepo for PgTenantRepos {
             .collect()
     }
 
+    async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError> {
+        if to.feeds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "select u.note from (select r.workspace_id, r.id {HEARD}) h \
+             join flow_receipts u on u.workspace_id = h.workspace_id and u.record_id = h.id \
+             where u.consumer = $2 and u.outcome = 'used' order by u.acked_at, u.record_id"
+        );
+        sqlx::query_scalar(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(to.consumer)
+            .bind(to.given)
+            .bind(encode(&to.feeds, "flow feeds")?)
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow notes"))
+    }
+
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError> {
         let rows: Vec<ReceiptRecord> = sqlx::query_as(
             "select record_id, consumer, outcome, note, acked_by, acked_at from flow_receipts \
@@ -365,7 +387,7 @@ impl FlowRepo for PgTenantRepos {
         }
         let sql = format!(
             "insert into flow_receipts (workspace_id, record_id, consumer, outcome, note, \
-             acked_by, acked_at) select r.workspace_id, r.id, $2, $5, $6, $7, $8 {WAITING} \
+             acked_by, acked_at) select r.workspace_id, r.id, $2, $5, $6, $7, $8 {HEARD} {UNMARKED} \
              and r.created_at <= $9 on conflict do nothing"
         );
         sqlx::query(&sql)

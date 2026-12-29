@@ -1375,11 +1375,12 @@ async fn pending_as_seen(
             });
         }
     }
-    // The comments the calendar's posts drew wait for the answerer along its line.
-    let replies_on = !super::flow::line_off(
+    // Comments wait for the answerer along the line of whoever brought them.
+    let replies_on = super::flow::hears_from(
         repos.as_mut(),
-        super::modules::SOCIAL,
         super::modules::REPLIES,
+        super::flow::kind::ENGAGEMENT,
+        super::inbox::public::WRITER,
     )
     .await?;
     // An agent seated on modules sees their work only (`usecases::seats`).
