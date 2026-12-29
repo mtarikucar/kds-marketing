@@ -819,7 +819,7 @@ async fn answer_by_tool(deps: &Deps, ws: WorkspaceId, id: Uuid) -> Result<(), Ap
     let Some((row, provider, r)) = take(deps, ws, id).await? else {
         return Ok(());
     };
-    let (state, note, response) = match call_tool(deps, ws, &row, &provider, &r).await {
+    let (state, note, response) = match ask_tool(deps, ws, &row, &provider, &r).await {
         Ok(answer) => (CallState::Done, String::new(), Some(answer)),
         Err(End::Refused) => (CallState::Refused, "tool_refused".to_owned(), None),
         Err(End::Failed(why)) => (CallState::Failed, why, None),
@@ -861,7 +861,7 @@ impl From<&str> for End {
     }
 }
 
-async fn call_tool(
+async fn ask_tool(
     deps: &Deps,
     ws: WorkspaceId,
     row: &ServiceCallRow,

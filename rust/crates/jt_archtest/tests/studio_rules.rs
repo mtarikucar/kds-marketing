@@ -1444,11 +1444,11 @@ fn all_connector_write_sites_have_reservation_paths() {
             "call_tool".into(),
         ),
         // A service a connected tool provides: one call of the tool a person named, per call
-        // asked, never retried: the call is taken under its lock (`take`) before it is made, so
-        // a second run finds it taken.
+        // asked, never retried: `answer_by_tool` takes the call under its lock (`take`) before it
+        // is made, so a second run finds it taken.
         (
             "crates/jt_app/src/usecases/services.rs".into(),
-            "answer_by_tool".into(),
+            "ask_tool".into(),
             "call_tool".into(),
         ),
     ]);
