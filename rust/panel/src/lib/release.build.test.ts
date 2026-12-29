@@ -55,6 +55,21 @@ describe('the release read from Git', () => {
     expect(() => readRelease(panel, '')).toThrow('late.json');
   });
 
+  it('opens a new major at the step that brings the note named for it', () => {
+    writeFileSync(join(panel, 'release-base.json'), JSON.stringify({ major: 3, step: 1, then: ['own'] }));
+    commit('two: the note is not written yet');
+    expect(readRelease(panel, '')!.version).toBe('v3.0.1');
+    note('own');
+    commit('three');
+    expect(readRelease(panel, '')!.version).toBe('v4.0.0');
+    note('next');
+    commit('four');
+    commit('five');
+    const release = readRelease(panel, '')!;
+    expect(release.version).toBe('v4.1.1');
+    expect(release.notes.map((n) => n.version)).toEqual(['v4.1.0', 'v4.0.0', 'v3.0.0']);
+  });
+
   it('refuses a note without both languages', () => {
     note('half', { en: { title: 'Only a title' } });
     expect(() => readRelease(panel, '')).toThrow('half.json');

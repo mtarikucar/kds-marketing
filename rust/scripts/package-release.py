@@ -118,10 +118,21 @@ def release_version(root):
                          "--diff-filter=A", "--format=%H", "--", "panel/release-notes").split())
     if len(steps) < base["step"]:
         raise SystemExit("panel/release-base.json starts after this revision")
-    minor = patch = 0
+    # Each note in `then` opens the next major at the step that first added it.
+    opens = set()
+    for note in base.get("then", []):
+        added = run("git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+                    "--diff-filter=A", "--no-patch", "--format=%H", "--", f"panel/release-notes/{note}.json").split()
+        opens.update(added[-1:])
+    major, minor, patch = base["major"], 0, 0
     for sha in steps[base["step"]:]:
-        minor, patch = (minor + 1, 0) if sha in with_notes else (minor, patch + 1)
-    return f"v{base['major']}.{minor}.{patch}"
+        if sha in opens:
+            major, minor, patch = major + 1, 0, 0
+        elif sha in with_notes:
+            minor, patch = minor + 1, 0
+        else:
+            patch += 1
+    return f"v{major}.{minor}.{patch}"
 
 
 def build_candidate(root, release):

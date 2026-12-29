@@ -67,7 +67,8 @@ Menünün altındaki `vX.Y.Z` elle yazılmaz, derleme sırasında Git'ten okunur
 (`--first-parent`, yani birleştirilen her PR) bir sürümdür:
 
 - **X**: ürün kuşağı. `release-base.json` hangi adımda başladığını söyler: `v3.0.0`, Rust sistemine
-  geçiştir (2026-11-12, 1269. adım); eski sistemin son etiketi `v2.352.0`'dır. Yeni kuşak bu dosyayla açılır.
+  geçiştir (2026-11-12, 1269. adım); eski sistemin son etiketi `v2.352.0`'dır. Yeni kuşağı
+  açan notun adı `then` listesine yazılır: kuşak, o notu getiren PR'la başlar (`v4.0.0`).
 - **Y**: yenilik notu getiren PR bir artırır, Z sıfırlanır.
 - **Z**: notsuz PR bir artırır.
 
