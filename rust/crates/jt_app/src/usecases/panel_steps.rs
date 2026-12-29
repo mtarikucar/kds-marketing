@@ -84,12 +84,12 @@ pub static STEPS: &[Step] = &[
     person("studio.material_free", "Let a real file be used in any post (free true), or take that back.", r#"{"material_id":"<material_id>","expected_revision":1,"free":true}"#),
     person("studio.material_bind", "Move a file to an event (binding {kind: olay, olay_id}), to the general shelf ({kind: genel}) or to the unfiled ones ({kind: unfiled}).", r#"{"material_id":"<material_id>","expected_revision":1,"binding":{"kind":"genel"}}"#),
     person("studio.material_delete", "Delete a file for good; confirm must be true. It cannot be undone.", r#"{"material_id":"<material_id>","expected_revision":1,"confirm":true}"#),
-    free("studio.material_intelligence_update", "Correct a file's description or its group (group_name null takes it out of its group).", r#"{"material_id":"<material_id>","expected_revision":1,"description":"A blue mug on a wooden table"}"#),
-    free("studio.material_production_request", "Ask for a new file made from others: kind edit, crop or poster.", r#"{"request_key":"poster-1","kind":"poster","instructions":"A square poster with the mug in the middle","sources":[{"material_id":"<material_id>","expected_revision":1}]}"#),
+    person("studio.material_intelligence_update", "Correct a file's description or its group (group_name null takes it out of its group).", r#"{"material_id":"<material_id>","expected_revision":1,"description":"A blue mug on a wooden table"}"#),
+    person("studio.material_production_request", "Ask for a new file made from others: kind edit, crop or poster.", r#"{"request_key":"poster-1","kind":"poster","instructions":"A square poster with the mug in the middle","sources":[{"material_id":"<material_id>","expected_revision":1}]}"#),
     person("studio.olay_confirm", "Confirm an event an agent put down.", r#"{"olay_id":"<olay_id>","expected_revision":1}"#),
     person("studio.material_policy_set", "Set how early a special day is prepared, after how many days a file may be used again and how far a recap looks back, in days; ai_standalone: whether an AI picture may be a post by itself. The numbers replace the ones there.", r#"{"lead_days":21,"reuse_days":60,"recap_days":30,"ai_standalone":false}"#),
     person("studio.material_check_release", "Let a scheduled post go out although its files changed after it was approved: digest as the slot shows it.", r#"{"slot_id":"<slot_id>","expected_revision":1,"digest":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}"#),
-    read("studio.shoot_link_get", "The page a photographer opens to see and send what is wanted, if it is open.", "{}"),
+    person("studio.shoot_link_get", "The page a photographer opens to see and send what is wanted, if it is open.", "{}"),
     person("studio.shoot_link_open", "Open that page and get its link; renew true makes a new link and ends the old one.", r#"{"renew":false}"#),
     person("studio.shoot_link_close", "Close that page: its link stops working.", "{}"),
 
@@ -117,14 +117,14 @@ pub static STEPS: &[Step] = &[
     person("content.area_redo", "Send a piece of content back with what should change; node names one step, else the whole.", r#"{"project_id":"<project_id>","package_revision":1,"note":"Show the whole mug, nothing cut off"}"#),
     person("content.delivery_accept", "Accept a delivery that was sent back three times and now waits for a person.", r#"{"project_id":"<project_id>","expected_revision":1}"#),
     person("content.version_cancel", "Take a scheduled version off the plan.", r#"{"project_id":"<project_id>","version_id":"<version_id>","package_revision":1,"reason":"The shop is closed that day"}"#),
-    free("studio.project_production", "Ask for one more file for a piece of content: kind edit, crop or poster.", r#"{"project_id":"<project_id>","expected_revision":1,"request_key":"crop-1","kind":"crop","instructions":"The same picture, upright","material_ids":["<material_id>"]}"#),
+    person("studio.project_production", "Ask for one more file for a piece of content: kind edit, crop or poster.", r#"{"project_id":"<project_id>","expected_revision":1,"request_key":"crop-1","kind":"crop","instructions":"The same picture, upright","material_ids":["<material_id>"]}"#),
     read("content.posts", "The posts, planned and out, as the calendar lists them; filter, cursor and limit are optional.", r#"{"limit":20}"#),
     read("content.post_get", "One of those posts in full, by its row_id.", r#"{"row_id":"slot-1"}"#),
     person("content.post_request", "Ask for a post in the person's own words, with files if they gave any.", r#"{"request_key":"ask-1","text":"A post about the winter opening hours","file_ids":[]}"#),
     person("content.own_make", "Put in a finished post of the person's own: their words and their files, as they are.", r#"{"request_key":"own-1","text":"We are open on Sunday","material_ids":["<material_id>"]}"#),
     person("content.files_add", "Hand in files somebody asked for: target {shoot_request_id}, {project_id, request_id}, {key, year} of a special day, or {project_id, node_id}.", r#"{"request_key":"files-1","target":{"kind":"need","shoot_request_id":"<shoot_request_id>"},"file_ids":["<file_id>"]}"#),
     person("content.post_dismiss", "Clear a post that did not go out from the list.", r#"{"row_id":"<slot_id>","expected_revision":1}"#),
-    read("social.plan_link_get", "The page somebody outside opens to see the coming posts, if it is open.", "{}"),
+    person("social.plan_link_get", "The page somebody outside opens to see the coming posts, if it is open.", "{}"),
     person("social.plan_link_open", "Open that page and get its link; may_approve lets whoever holds the link answer the posts that wait; renew ends the old link.", r#"{"renew":false,"may_approve":false}"#),
     person("social.plan_link_close", "Close that page: its link stops working.", "{}"),
 
@@ -143,7 +143,7 @@ pub static STEPS: &[Step] = &[
     person("strategy.card_update", "Change a knowledge card.", r#"{"card_id":"<card_id>","expected_revision":1,"body":"Every day 10:00 to 20:00"}"#),
     person("strategy.card_check", "Say a card is still right (right true), who looks after it (owner, a member's user id) and how often (every_days).", r#"{"card_id":"<card_id>","right":true,"every_days":90}"#),
     person("strategy.card_archive", "Put a card away (archived true) or bring it back.", r#"{"card_id":"<card_id>","expected_revision":1,"archived":true}"#),
-    read("strategy.card_history", "How a card changed.", r#"{"card_id":"<card_id>"}"#),
+    person("strategy.card_history", "How a card changed.", r#"{"card_id":"<card_id>"}"#),
     person("strategy.rules_save", "The business's limits: what is never said or done, the ad and message budgets ({amount_minor, period}), whether posts wait for approval, the automatic replies. Everything is replaced: read jeeta_strategy_knowledge_get first and send back whatever should stay.", r#"{"expected_revision":0,"prohibitions":["Never promise a delivery date"],"post_approval":true}"#),
     person("strategy.goals_save", "The business's goals, the whole list: it replaces the one there.", r#"{"expected_revision":0,"items":["Five posts a week"]}"#),
     person("strategy.post_approval_set", "Whether one account's posts wait for a person's approval.", r#"{"capability_id":"<capability_id>","required":true,"expected_revision":0}"#),
@@ -171,7 +171,7 @@ pub static STEPS: &[Step] = &[
     // Accounts, agents, the workspace itself.
     read("connector.sign_ins", "The sign-ins waiting for somebody to choose their accounts (jeeta_connector_confirm_assets).", "{}"),
     person("connector.complete_oauth", "Finish connecting an account when the person signed in with the provider in a browser that is not signed in to Jeeta: the address the provider sent them to ends in /oauth/callback/<provider>?state=...&code=...; ask them to copy it here at once and take provider, state and code from it. Never ask for a password.", r#"{"provider":"meta","state":"s","code":"c"}"#),
-    read("agents.wakes", "How each agent is called when work comes.", "{}"),
+    person("agents.wakes", "How each agent is called when work comes.", "{}"),
     person("agents.wake_set", "Set how an agent is called: kind claude_routine (routine_id, token) or webhook (url, secret).", r#"{"api_key_id":"<api_key_id>","kind":"webhook","url":"https://agent.example.com/wake","secret":"a-long-shared-secret"}"#),
     person("agents.wake_remove", "Stop calling an agent.", r#"{"api_key_id":"<api_key_id>"}"#),
     person("agents.wake_now", "Call an agent now.", r#"{"api_key_id":"<api_key_id>"}"#),
@@ -180,8 +180,8 @@ pub static STEPS: &[Step] = &[
     person("workspace.setup_save", "The first thirty days: start them, the welcome form's link ({open, renew}), the first call ({at, notes}), an account's safety, who runs a module, access_reviewed, keep_months, handed_over. Only what is sent changes.", r#"{"access_reviewed":true}"#),
     person("workspace.request_close", "Close somebody's request about their personal data; erase true erases the person for good.", r#"{"request_id":"<request_id>","erase":false}"#),
     person("workspace.forget_idle", "Erase the people past the time they are kept for, at most fifty, for good; confirm must be true.", r#"{"confirm":true}"#),
-    read("workspace.handover", "What the handover package holds, in parts.", "{}"),
-    read("workspace.handover_file", "One part of that package (from 1), a ZIP of at most 20 MB here; the files of a larger one are read one by one (jeeta_studio_materials_list, jeeta_studio_material_preview).", r#"{"part":1}"#),
+    person("workspace.handover", "What the handover package holds, in parts.", "{}"),
+    person("workspace.handover_file", "One part of that package (from 1), a ZIP of at most 20 MB here; the files of a larger one are read one by one (jeeta_studio_materials_list, jeeta_studio_material_preview).", r#"{"part":1}"#),
 ];
 
 /// The panel's other use cases without a tool, and why an agent has none: each is somebody else's
@@ -244,9 +244,37 @@ pub const NOT_STEPS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The tools that spend a person's money and refuse an agent: like [`money`] steps, they name the
-/// amount.
-pub const MONEY_TOOLS: &[&str] = &["studio.budget_move"];
+/// The money `input` sets, in hundredths: whoever carries it out names it (`person.amount`).
+/// Any field ending in `_minor` counts, however deep.
+pub fn sets_money(input: &Value) -> bool {
+    match input {
+        Value::Object(fields) => fields.iter().any(|(name, v)| {
+            (name.ends_with("_minor") && v.as_i64().is_some_and(|n| n > 0)) || sets_money(v)
+        }),
+        Value::Array(items) => items.iter().any(sets_money),
+        _ => false,
+    }
+}
+
+/// Whether `id` with `input` spends the person's money, so their answer names the amount.
+pub fn spends(id: &str, needs: Needs, input: &Map<String, Value>) -> bool {
+    needs == Needs::PersonAndAmount
+        || (id == "studio.approve"
+            && input
+                .get("target")
+                .is_some_and(|t| t.to_string().contains("budget_move")))
+        || input
+            .iter()
+            .any(|(name, v)| sets_money(&json!({ name.as_str(): v })))
+}
+
+/// The one sum `input` sets by itself, in hundredths, if it does.
+pub fn sum_of(input: &Map<String, Value>) -> Option<i64> {
+    ["budget_minor", "daily_budget_minor", "amount_minor"]
+        .iter()
+        .find_map(|name| input.get(*name)?.as_i64())
+        .filter(|n| *n > 0)
+}
 
 /// The step of use case `id`.
 pub fn find(id: &str) -> Option<&'static Step> {
@@ -317,7 +345,7 @@ pub fn list(input: &ListInput, allowed: impl Fn(&str) -> bool) -> Result<Value, 
             let risk = catalog::find(s.id).map(|uc| uc.risk);
             json!({
                 "step": s.id, "about": s.about, "input": example, "needs": s.needs, "risk": risk,
-                "run_with": if risk == Some(Risk::Read) { "jeeta_panel_read" } else { "jeeta_panel_do" },
+                "run_with": if risk == Some(Risk::Read) && s.needs == Needs::Nothing { "jeeta_panel_read" } else { "jeeta_panel_do" },
             })
         })
         .collect();
@@ -417,11 +445,10 @@ mod tests {
         for step in STEPS {
             let risk = catalog::find(step.id).unwrap().risk;
             match risk {
-                Risk::Read => assert_eq!(step.needs, Needs::Nothing, "{}", step.id),
                 Risk::Spend | Risk::Destructive => {
                     assert_ne!(step.needs, Needs::Nothing, "{}", step.id);
                 }
-                Risk::Write => {}
+                Risk::Read | Risk::Write => {}
             }
         }
         let own: BTreeSet<&str> = STEPS
@@ -436,9 +463,6 @@ mod tests {
                 "flow.canvas_set",
                 "modules.guide_close",
                 "prospects.message_draft",
-                "studio.material_intelligence_update",
-                "studio.material_production_request",
-                "studio.project_production",
             ])
         );
     }

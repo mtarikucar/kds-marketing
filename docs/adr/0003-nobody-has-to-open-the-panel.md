@@ -6,8 +6,10 @@ budget, opening an ad, writing to a customer. The panel stays for whoever prefer
 
 **The decision stays the person's; only the place changes.** The agent asks in its own conversation and
 sends the answer with the step (`jeeta_panel_do`, `person.said`, and `person.amount` where money is
-spent). The server writes the words to the ledger under the agent's name, then runs the step as the person
-who connected it, with no permission the connection lacks. A connection needs `person.relay` for this; an
+spent; a sum the step sets must be the one quoted). The server writes the words to the ledger under the agent's name, then runs the step as the person
+who connected it, with the connection's own permissions. Two that
+the consent page never grants, the owner's side of the workspace (`team.manage`) and the keys, open for
+that one step; a key made this way carries neither, so one answer never becomes a standing right. A connection needs `person.relay` for this; an
 owner can take it away. Jeeta cannot tell a true quote from an invented one: it can only record it, so the
 spending caps, quiet hours and consent checks hold for these steps exactly as in the panel.
 

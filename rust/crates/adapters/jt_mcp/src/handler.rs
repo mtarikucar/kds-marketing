@@ -161,19 +161,34 @@ impl McpHandler {
         &self.state
     }
 
-    /// Gate, permission, arguments and use case of `tool` for the caller of `ctx`.
+    /// `tool` for the caller of `ctx`, on `module`'s own address if there is one.
     pub(crate) async fn run_tool(
         &self,
         tool: &Registered,
         ctx: &Ctx,
+        module: Option<&str>,
         arguments: Value,
     ) -> Result<Value, AppError> {
+        let Some(module) = module else {
+            return self.run(tool, ctx, arguments).await;
+        };
+        // The knowledge base reaches a module's address along its line on the map.
+        if seats::KNOWLEDGE_TOOLS.contains(&tool.spec.name)
+            && !seats::module_takes_knowledge(&self.state.deps, ctx.workspace_id, module).await?
+        {
+            return Err(line_off(module));
+        }
+        self.run_at(tool, ctx, module, arguments).await
+    }
+
+    /// Gate, permission, arguments and use case of `tool` for the caller of `ctx`.
+    async fn run(&self, tool: &Registered, ctx: &Ctx, arguments: Value) -> Result<Value, AppError> {
         self.admit(tool, ctx).await?;
         let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
         (tool.spec.run)(&self.state.deps, ctx, arguments).await
     }
 
-    /// [`McpHandler::run_tool`] on `module`'s own address: the seat is that module's and the pending
+    /// [`McpHandler::run`] on `module`'s own address: the seat is that module's and the pending
     /// work is its own, whoever the map seats where.
     async fn run_at(
         &self,
@@ -199,7 +214,7 @@ impl McpHandler {
                 let NoArgs {} = args(arguments)?;
                 work::checkin(deps, ctx).await?
             }
-            _ => return self.run_tool(tool, ctx, arguments).await,
+            _ => return self.run(tool, ctx, arguments).await,
         };
         seats::only_of(deps, ctx.workspace_id, module, &mut out).await?;
         to_json(&out)
@@ -232,27 +247,10 @@ impl McpHandler {
             Some(module) => seats::on_module(module, &name).and_then(|t| self.state.tool(t)),
             None => self.state.tool(&name),
         };
-        // The knowledge base reaches a module's address along its line on the map.
-        let knowledge_off = match (&module, tool) {
-            (Some(module), Some(t)) if seats::KNOWLEDGE_TOOLS.contains(&t.spec.name) => {
-                match seats::module_takes_knowledge(
-                    &self.state.deps,
-                    principal.workspace_id,
-                    module,
-                )
-                .await
-                {
-                    Ok(on) => (!on).then(|| line_off(module)),
-                    Err(e) => Some(e),
-                }
-            }
-            _ => None,
-        };
-        let outcome = match (tool, knowledge_off) {
-            (_, Some(e)) => Err(e),
-            (Some(tool), None) => {
+        let outcome = match tool {
+            Some(tool) => {
                 let arguments = Value::Object(arguments.unwrap_or_default());
-                let done = match (&module, tool.spec.name) {
+                match (&module, tool.spec.name) {
                     (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
                         // The step's own gate and permission stand behind these.
                         match self.admit(tool, &ctx).await {
@@ -263,12 +261,13 @@ impl McpHandler {
                             Err(e) => Err(e),
                         }
                     }
-                    (Some(module), _) => self.run_at(tool, &ctx, module, arguments).await,
-                    (None, _) => self.run_tool(tool, &ctx, arguments).await,
-                };
-                done.map_err(|e| panel::with_way_on(tool.spec.use_case, e))
+                    (at, _) => self
+                        .run_tool(tool, &ctx, at.as_deref(), arguments)
+                        .await
+                        .map_err(|e| panel::with_way_on(tool.spec.use_case, e)),
+                }
             }
-            (None, None) => Err(no_such_tool(&name)),
+            None => Err(no_such_tool(&name)),
         };
 
         // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and

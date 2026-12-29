@@ -234,6 +234,35 @@ async fn every_step_takes_the_input_its_example_shows() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A step listed as the agent's own is: nothing refuses it for want of a person.
+#[tokio::test]
+async fn a_step_that_needs_nobody_runs_without_words() {
+    let db = TestDb::new().await;
+    let (ws, user) = db.seed_workspace("alpha").await;
+    let deps = deps(&db);
+    let agent = Agent::new(&app(&db, &deps), &deps, ws, user, SystemRole::Owner, &[]).await;
+    let card = json!({ "title": "Us", "body": "We make mugs" });
+    agent
+        .on_their_word("strategy.card_create", card)
+        .await
+        .unwrap();
+    let listed = agent.call("jeeta_panel_steps", json!({})).await.unwrap();
+    for step in listed["steps"].as_array().unwrap() {
+        if step["needs"] != "nothing" {
+            continue;
+        }
+        let id = step["step"].as_str().unwrap();
+        let input = filled(&step["input"].to_string());
+        let tool = step["run_with"].as_str().unwrap();
+        let answer = agent
+            .call(tool, json!({ "step": id, "input": input }))
+            .await;
+        if let Err(e) = answer {
+            assert_eq!(e["code"], "NOT_FOUND", "{id}: {e}");
+        }
+    }
+}
+
 /// The rows of `action` in the ledger, newest first.
 async fn ledger(agent: &Agent, action: &str) -> Vec<Value> {
     let page = agent
@@ -271,6 +300,7 @@ async fn an_agent_carries_out_what_its_person_said() {
         .unwrap_err();
     assert_eq!(e["code"], "FORBIDDEN");
     assert_eq!(e["details"]["next"]["tool"], "jeeta_panel_do");
+    assert_eq!(e["details"]["next"]["step"], "strategy.proposal_accept");
     assert!(ledger(&agent, "person.said").await.is_empty());
 
     agent
@@ -357,6 +387,11 @@ async fn a_step_that_spends_names_the_amount() {
         .await
         .unwrap_err();
     assert_eq!(e["details"]["reason"], "no_general_ad_budget");
+    // Another sum than the one agreed to is asked again.
+    let mut more = filled(step.input);
+    more["budget_minor"] = json!(5_000_000);
+    let e = agent.on_their_word(step.id, more).await.unwrap_err();
+    assert_eq!(e["details"]["field"], "person.amount");
 }
 
 /// The person's words reach no further than the person and the connection do.

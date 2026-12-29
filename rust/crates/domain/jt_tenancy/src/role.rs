@@ -205,7 +205,7 @@ impl Permission {
             | Permission::AdsManage => datetime!(2026-11-11 04:03 UTC),
             Permission::DesignWork => datetime!(2026-12-08 14:01 UTC),
             Permission::FlowWork => datetime!(2026-12-11 09:08 UTC),
-            Permission::PersonRelay => datetime!(2026-12-29 09:17 UTC),
+            Permission::PersonRelay => datetime!(2026-12-29 10:20 UTC),
         }
     }
 }
