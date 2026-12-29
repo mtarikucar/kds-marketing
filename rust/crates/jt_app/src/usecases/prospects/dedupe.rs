@@ -57,6 +57,7 @@ fn identity_channel(key: &Key) -> Option<IdentityChannel> {
 
 /// Runs the checks for `keys` of a prospect that is `except` (an update) or new (`None`); the
 /// soft-key flags when nothing refuses.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn check(
     deps: &Deps,
     ctx: &Ctx,

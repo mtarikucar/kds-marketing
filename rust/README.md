@@ -1950,10 +1950,20 @@ saklanmaz; aralarındaki akış kendi yollarından geçer (bekleyen işleri `wor
 Alanın kendi modülü yerini blueprint'inde taşır ve yalnızca `consumes`/`produces` değişikliğiyle
 aynı kimlikle yeniden kurularak (`jeeta_modules_install`) yerini değiştirebilir.
 
+**Konular, türler, giriş ve çıkış ekleme (2026-12-29, `usecases::topics`, ADR-0004).** Bir kayıt türü
+bir konudur: türü (alanları) belli bir ad. Hazır türler `formats.rs`'tedir; alan kendi konusunu açar
+(`flow.topic_save`), kendi alanlarıyla ya da var olan bir türün aynısıyla. Hazır modüller dahil her modüle
+giriş ya da çıkış eklenir ve sökülür (`flow.port_set`); `waiting` şimdiye kadar yazılanları da
+getirir. Hazır modül bildiği türü kendisi işler, kimin yazdığına bakmaz (`usecases::intake`): Aday
+havuzu adayı kendi tekrar ve arama yasağı denetimiyle havuza alır, Gelen kutusu adaya kişi, yolculuk ve
+takip görevi açar, Satış satıştan sipariş açar. Reddettiğini nedeniyle `skipped` işaretler; bilmediği tür
+modülün başında oturanı bekler. İşleme, kayıt yazıldıktan hemen sonra, kalanlar `flow_run` işinde
+yapılır.
+
 **Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
 depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene
-(`flow_receipts`: `used` ya da `skipped`) kadar bekler. Hazır modüller yalnızca alanın kendi
-modülünün ürettiği kayıtları gelen kutusunda görür; ürettiklerinden bilgi bankası çerçevesi, materyal,
+(`flow_receipts`: `used` ya da `skipped`) kadar bekler. Hazır modüller alanın kendi modülünün
+ürettiği kayıtları ve kendilerine eklenen girişlere gelenleri gelen kutusunda görür; ürettiklerinden bilgi bankası çerçevesi, materyal,
 olay, satış (kazanılan yolculuk), aday (müşteriye dönen aday), içerik paketi (teslim edilen
 içerik) ve tasarım (atölyeye giden sürüm) ortak depoya da düşer (`flow::RECORDED`). Harita her
 okun üstünde üreticisinin son 7 günde bıraktığı kayıt sayısını (`moved`) gösterir; sayılmayan
@@ -1966,6 +1976,8 @@ hazır yol `null`, hiçbir şey geçmeyen ok kırık olarak çizilir. Bekleyen k
 | `flow.records` | `GET /api/flow/modules/{module_id}/records?view=inbox\|produced\|received`, `jeeta_flow_records` | Bir modülün bekleyen, ürettiği ya da işaretlediği kayıtlar |
 | `flow.emit` | `POST /api/flow/records`, `jeeta_flow_emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
 | `flow.give` | `POST /api/flow/inbox`, `jeeta_flow_give` | Bir modüle, aldığı türden bir kaydı elle verir (alanlar `flow.emit` ile aynı): yanında onu üreten bir modül olmadan da çalışır. Kayıt `given-<modül>` adına bırakılır ve modülün bekleyen işine girer |
+| `flow.topic_save` | `POST /api/flow/topics`, `jeeta_flow_topic_save` | Bir konu açar ya da alanlarına isteğe bağlı alan ekler |
+| `flow.port_set` | `POST /api/flow/ports`, `jeeta_flow_port_set` | Bir modüle bir konuda giriş ya da çıkış ekler, eklenmişi söker |
 | `flow.ack` | `POST /api/flow/receipts`, `jeeta_flow_ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
 | `flow.runner_set` | `POST /api/flow/runners`, `jeeta_flow_runner_set` | Bir `tool_mcp` bağlantısının çalıştırıcısını kurar ya da kapatır (yalnız bir kişi): hangi modülün gelen kutusu, hangi araç, hangi argümanlar, cevabın hangi tür olarak bırakılacağı |
 

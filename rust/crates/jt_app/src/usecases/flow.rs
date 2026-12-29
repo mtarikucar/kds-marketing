@@ -13,10 +13,14 @@
 //! - **Through the shared records** (`ports::flow`) whenever a workspace's own module is at either
 //!   end. A module puts down what it produced (`flow.emit`); each module that consumes that kind
 //!   finds it in its inbox (`flow.records`, view `inbox`) until it marks it used or skipped
-//!   (`flow.ack`). A builtin module puts down a record of a kind only while an installed module of
-//!   the workspace's own consumes that kind (`put_builtin`): nothing is written for nobody.
-//!   A builtin module's inbox holds the records of the workspace's own modules only: what builtin
-//!   modules give each other flows by their own paths.
+//!   (`flow.ack`). What a builtin module produces is put down too, taken or not (`put_builtin`).
+//!   A builtin module's inbox holds what the workspace's own modules wrote and what a person had
+//!   it listen to (`usecases::topics`); what builtin modules give each other by their own paths
+//!   waits there, not in the inbox.
+//!
+//! A kind is a topic: a name with a type (`usecases::topics`). Any module, builtin or not, can be
+//! given another input or output (`flow.port_set`), and a builtin module works the types it knows
+//! by itself, whoever wrote the record (`usecases::intake`).
 //!
 //! A module needs no other module to have an input (owner 2026-12-22): a person, an agent or any
 //! source puts a record straight into its inbox (`flow.give`), under the module's own giver
@@ -1534,11 +1538,6 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
     Ok(AckOut { marked, already })
 }
 
-/// A record a builtin module produced by its own path (a sale won, a lead promoted, a package
-/// delivered), put down in the bundle of the action that produced it, for the workspace's own
-/// modules that consume its kind. Nothing is written while no installed module of the
-/// workspace's own consumes the kind, or when `producer` put down `request_key` already.
-#[allow(clippy::too_many_arguments)]
 /// What waits for installed `module_id`, newest first, at most `limit`: what a use case hands
 /// the module's agent with its work (a content area's claim). Nothing when it is not installed
 /// or consumes nothing.
@@ -1689,6 +1688,10 @@ pub(crate) fn system_ctx(ws: jt_tenancy::WorkspaceId, now: OffsetDateTime, compo
     }
 }
 
+/// A record a builtin module produced by its own path (a sale won, a lead promoted, a package
+/// delivered), put down in the bundle of the action that produced it, for the workspace's own
+/// modules that take it, and once more on each topic of its type `producer` was given as an
+/// output. Nothing is written when `producer` put down `request_key` already.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn put_builtin(
     repos: &mut dyn TenantRepos,
