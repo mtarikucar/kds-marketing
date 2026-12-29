@@ -9,7 +9,6 @@ use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jt_app::ports::payments::{Charge, Payer, PaymentDesk, Transfer};
-use jt_connector::ConnectorError;
 use jt_outbound::{Egress, FIXED_HOSTS};
 use jt_paytr::{Paytr, Store};
 use url::Url;
