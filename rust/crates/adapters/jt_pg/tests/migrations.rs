@@ -71,8 +71,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0097_brand_logo` (which adds no table).
-const MIGRATIONS: i64 = 97;
+/// Migrations `0001_foundation` through `0098_person_relay` (which adds no table).
+const MIGRATIONS: i64 = 98;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -290,6 +290,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0098_person_relay",
         "0097_brand_logo",
         "0096_api_key_scopes_at",
         "0095_instagram_unified_flow",
@@ -709,6 +710,50 @@ async fn oauth_flow_migration_is_repeatable_and_its_down_drops_the_variant_flows
     assert_eq!(flows().await, 1);
     run(&up).await;
     assert!(column_exists(&db.pool, ("oauth_pending", "flow")).await);
+}
+
+/// `0098_person_relay` gives `person.relay` to every role once, the rep's and a workspace's own
+/// ones too. Its up and its down repeat.
+#[tokio::test]
+async fn passing_on_a_persons_decision_is_given_to_every_role_once() {
+    let db = TestDb::new().await; // already migrated up, 0098 included
+    let (ws, _user) = db.seed_workspace("relay").await;
+    let held = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = PlatformTx::begin(&pool).await.unwrap();
+            let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+                "select key, permissions from roles where workspace_id = $1 order by key",
+            )
+            .bind(ws.as_uuid())
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            rows.into_iter()
+                .map(|(key, p)| (key, p.iter().filter(|k| *k == "person.relay").count()))
+                .collect::<Vec<_>>()
+        }
+    };
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    sqlx::query(
+        "insert into roles (id, workspace_id, key, name, is_system, permissions) \
+         values (gen_random_uuid(), $1, 'lead', 'Lead', false, '{team.manage}')",
+    )
+    .bind(ws.as_uuid())
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for (file, times) in [("up", 1), ("down", 0), ("up", 1)] {
+        let path = migrations_dir().join(format!("0098_person_relay.{file}.sql"));
+        let sql = std::fs::read_to_string(path).unwrap();
+        for _ in 0..2 {
+            sqlx::raw_sql(&sql).execute(&db.pool).await.unwrap();
+            let expected = ["lead", "manager", "owner", "rep"].map(|key| (key.to_owned(), times));
+            assert_eq!(held().await, expected);
+        }
+    }
 }
 
 /// `0096_api_key_scopes_at` adds one nullable column to the API keys. Its up and its down repeat
@@ -1587,6 +1632,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0095_instagram_unified_flow.up.sql"),
         include_str!("../../../../migrations/0096_api_key_scopes_at.up.sql"),
         include_str!("../../../../migrations/0097_brand_logo.up.sql"),
+        include_str!("../../../../migrations/0098_person_relay.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1624,6 +1670,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0098_person_relay.down.sql"),
         include_str!("../../../../migrations/0097_brand_logo.down.sql"),
         include_str!("../../../../migrations/0095_instagram_unified_flow.down.sql"),
         include_str!("../../../../migrations/0094_ads_book.down.sql"),
@@ -3127,6 +3174,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -5236,6 +5284,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -5399,7 +5448,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 36);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 37);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5502,6 +5551,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -5658,7 +5708,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 36);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5741,6 +5791,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -5890,7 +5941,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5982,6 +6033,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -6125,7 +6177,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
     // The registered clients' table, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 36);
@@ -6197,6 +6249,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -6339,7 +6392,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 33);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 34);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -6823,6 +6876,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "a person's yes 0098", "0098_person_relay").await;
     going_back_as_documented(&db.pool, &docs, "brand logo 0097", "0097_brand_logo").await;
     going_back_as_documented(
         &db.pool,
@@ -6950,7 +7004,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 31);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 32);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 32);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
@@ -6963,10 +7017,10 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
     assert_eq!(rows().await, 0);
-    // 0069 runs again after it and gives `flow.work` too.
+    // 0069 and 0098 run again after it and give `flow.work` and `person.relay` too.
     assert_eq!(
         role_permissions(&db.pool, owner).await,
-        as_strings(&[&granted[..], &["flow.work"]].concat())
+        as_strings(&[&granted[..], &["flow.work", "person.relay"]].concat())
     );
 }
 

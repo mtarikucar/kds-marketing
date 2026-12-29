@@ -1,5 +1,5 @@
 //! A business's own modules: code its agent wrote, run in a closed box beside Jeeta
-//! (ADR 0003). `jt_own_code` keeps and runs them ([`OwnCode`]); `usecases::own_code` says who may
+//! (ADR 0004). `jt_own_code` keeps and runs them ([`OwnCode`]); `usecases::own_code` says who may
 //! do what, and does in Jeeta what a run asked for ([`JeetaTools`]).
 use std::sync::Arc;
 

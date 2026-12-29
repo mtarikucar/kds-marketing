@@ -121,6 +121,10 @@ const EXEMPT_INBOX: &[&str] = &[
 
 /// Single use cases that may be exempt outside those prefixes. Of the ledger, only reading it is.
 const EXEMPT_IDS: &[&str] = &[
+    // The panel's steps for an agent: each runs behind the gate of its own route.
+    "panel.steps",
+    "panel.read",
+    "panel.do",
     "content.posts",
     "content.post_get",
     "content.post_request",
@@ -193,6 +197,17 @@ const EXEMPT_IDS: &[&str] = &[
     "ads.test_close",
     // Modules describe the work area and its assignments; configuration precedes strategy.
     // Explicit identities keep any future executable module action gated by default.
+    // A business's own modules: the tools they use keep their own gate.
+    "code.list",
+    "code.state",
+    "code.guide",
+    "code.read",
+    "code.propose",
+    "code.take_back",
+    "code.decide",
+    "code.undo",
+    "code.screen",
+    "code.run",
     "modules.list",
     "modules.guide",
     "modules.guide_close",
@@ -353,6 +368,9 @@ fn only_auth_workspace_and_platform_run_while_suspended_and_strategy_and_work_wh
                 | "prospects.erase"
                 | "devices.pair.start"
                 | "devices.pair.status"
+                | "panel.steps"
+                | "panel.read"
+                | "panel.do"
         ) || STATUS_EXEMPT_PREFIXES.iter().any(|p| id.starts_with(p))
         {
             StatusExemption::Always

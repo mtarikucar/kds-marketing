@@ -22,7 +22,7 @@ const tr = {
   notMember: 'Bu bağlantı adresi, ajan bağlayabileceğin çalışma alanlarından birine ait değil. İsteği reddedebilirsin.',
   noWorkspace: 'Ajan bağlayabileceğin etkin bir çalışma alanın yok. Bunun için bir sahipten “API anahtarlarını yönetme” iznini istemen gerekir.',
   permissionsLegend: 'Neler yapabilecek?',
-  permissionsHelp: 'Yalnızca rolünün bu çalışma alanında taşıdığı izinler listelenir; istediğini kaldırabilirsin. Ekibi yönetmek ve anahtar çıkarmak hiçbir bağlantıya verilmez. Rolün daralırsa bağlantı da hemen daralır.',
+  permissionsHelp: 'Yalnızca rolünün bu çalışma alanında taşıdığı izinler listelenir; istediğini kaldırabilirsin. Ekibi yönetmek ve anahtar çıkarmak hiçbir bağlantıya kendi başına verilmez; ajan bunları yalnızca sen sohbette isteyince, sözlerin kayda geçerek yapar. Rolün daralırsa bağlantı da hemen daralır.',
   nothingOffered: 'Bu çalışma alanında bu bağlantıya verilebilecek bir izin yok.',
   startedHere: 'Bu bağlantı isteğini az önce sen başlattıysan devam et. Sana gönderilen bir bağlantıyla buraya geldiysen onaylama.',
   approve: 'İzin ver',
@@ -52,7 +52,7 @@ const en: typeof tr = {
   notMember: 'This connection address belongs to none of the workspaces where you may connect agents. You can refuse the request.',
   noWorkspace: 'You have no active workspace where you may connect agents. For that, ask an owner for the “Manage API keys” permission.',
   permissionsLegend: 'What will it be able to do?',
-  permissionsHelp: 'Only the permissions your role holds in this workspace are listed; remove any you like. Managing the team and issuing keys are never granted to a connection. If your role narrows, so does the connection, at once.',
+  permissionsHelp: 'Only the permissions your role holds in this workspace are listed; remove any you like. Managing the team and issuing keys are never granted to a connection by themselves; an agent does them only when you ask in the chat, with your words on record. If your role narrows, so does the connection, at once.',
   nothingOffered: 'Nothing this connection could be granted in this workspace.',
   startedHere: 'Go on only if you started this connection request yourself just now. If you came here through a link someone sent you, do not approve it.',
   approve: 'Allow',
@@ -94,6 +94,7 @@ const PERMISSION_TR: Record<Permission, string> = {
   'outreach.manage': 'E-posta kampanyalarını onaylayabilir, iptal edebilir ve gönderim ayarlarını değiştirebilir.',
   'design.work': 'Tasarımları kaydedebilir, dosyalarını yükleyebilir ve atölyeye gönderebilir.',
   'flow.work': 'Modüller arasında akan kayıtları bırakabilir ve işlendi diye işaretleyebilir.',
+  'person.relay': 'Sen ona evet deyince, normalde yalnız senin yapabildiğin adımları da yapabilir: onay, bütçe, reklam, paylaşım izni. Söylediğin söz günlüğe yazılır.',
 };
 
 const PERMISSION_EN: Record<Permission, string> = {
@@ -123,6 +124,7 @@ const PERMISSION_EN: Record<Permission, string> = {
   'outreach.manage': 'Approve and cancel email campaigns and change the sending settings.',
   'design.work': 'Record designs, upload their files and send them to the workshop.',
   'flow.work': 'Put down the records that flow between modules and mark them handled.',
+  'person.relay': 'Once you tell it yes, also take the steps only you could take: approvals, budgets, ads, permission to share. What you said is written in the ledger.',
 };
 
 export type ConsentCopyKey = keyof typeof tr;

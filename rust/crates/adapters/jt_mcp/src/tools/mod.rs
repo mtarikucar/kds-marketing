@@ -25,6 +25,7 @@ mod ledger;
 mod modules;
 mod outreach;
 mod own_code;
+pub(crate) mod panel;
 mod projects;
 mod prospects;
 mod research;
@@ -91,6 +92,7 @@ pub(crate) fn definitions() -> Vec<ToolDef> {
         events::definitions(),
         inbox::definitions(),
         work::definitions(),
+        panel::definitions(),
     ]
     .into_iter()
     .flatten()

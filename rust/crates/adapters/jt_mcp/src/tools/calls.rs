@@ -376,7 +376,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           often, or as recently, as the policy allows; a callback is exempt from \
                           these three), language_not_enabled. On a line that asks for a \
                           person's approval your call is returned with state planned and is \
-                          not dialled until a person approves it in Jeeta: read it again with \
+                          not dialled until a person approves it (jeeta_panel_do, step calls.approve): read it again with \
                           jeeta_calls_get, and listen once it is dialing. scenario names one \
                           of the workspace's scenarios (jeeta_calls_policy_get, desk): the \
                           call keeps its key, version and fields, and in mode agent you may \

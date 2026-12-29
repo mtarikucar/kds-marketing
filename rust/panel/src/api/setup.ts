@@ -1,3 +1,4 @@
+import { tabAddress } from './tab';
 import { request, seg } from './client';
 import type { Rfc3339, Uuid } from './types';
 
@@ -65,7 +66,7 @@ export const closeRequest = (id: Uuid, erase: boolean) => request<SetupOut>('POS
 export const forgetIdle = () => request<SetupOut>('POST', '/api/workspace/forget', { body: { confirm: true } });
 export const getHandover = () => request<HandoverOut>('GET', '/api/workspace/handover');
 /** Where one part of the package downloads from. */
-export const handoverHref = (part: number) => `/api/workspace/handover/${part}`;
+export const handoverHref = (part: number) => tabAddress(`/api/workspace/handover/${part}`);
 
 export interface IntakePage { business: string; questions: string[]; sent: boolean }
 export const intakePage = (token: string) => request<IntakePage>('GET', `/api/intake/${seg(token)}`, { redirectOn401: false });

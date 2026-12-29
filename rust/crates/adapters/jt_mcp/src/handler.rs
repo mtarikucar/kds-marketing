@@ -46,7 +46,7 @@ use crate::McpState;
 use crate::auth::INVALID_KEY;
 use crate::errors::{public, tool_error};
 use crate::state::Registered;
-use crate::tools::{NoArgs, args, to_json};
+use crate::tools::{NoArgs, args, panel, to_json};
 
 /// The most characters of a client-sent tool name echoed in an error or a log line.
 const NAME_ECHO_MAX: usize = agents::CLIENT_FIELD_MAX;
@@ -139,6 +139,31 @@ impl McpHandler {
         Ok(id)
     }
 
+    /// What the server shares.
+    pub(crate) fn state(&self) -> &McpState {
+        &self.state
+    }
+
+    /// `tool` for the caller of `ctx`, on `module`'s own address if there is one.
+    pub(crate) async fn run_tool(
+        &self,
+        tool: &Registered,
+        ctx: &Ctx,
+        module: Option<&str>,
+        arguments: Value,
+    ) -> Result<Value, AppError> {
+        let Some(module) = module else {
+            return self.state.run(tool, ctx, arguments).await;
+        };
+        // The knowledge base reaches a module's address along its line on the map.
+        if seats::KNOWLEDGE_TOOLS.contains(&tool.spec.name)
+            && !seats::module_takes_knowledge(&self.state.deps, ctx.workspace_id, module).await?
+        {
+            return Err(line_off(module));
+        }
+        self.run_at(tool, ctx, module, arguments).await
+    }
+
     /// [`McpState::run`] on `module`'s own address: the seat is that module's and the pending
     /// work is its own, whoever the map seats where.
     async fn run_at(
@@ -198,32 +223,27 @@ impl McpHandler {
             Some(module) => seats::on_module(module, &name).and_then(|t| self.state.tool(t)),
             None => self.state.tool(&name),
         };
-        // The knowledge base reaches a module's address along its line on the map.
-        let knowledge_off = match (&module, tool) {
-            (Some(module), Some(t)) if seats::KNOWLEDGE_TOOLS.contains(&t.spec.name) => {
-                match seats::module_takes_knowledge(
-                    &self.state.deps,
-                    principal.workspace_id,
-                    module,
-                )
-                .await
-                {
-                    Ok(on) => (!on).then(|| line_off(module)),
-                    Err(e) => Some(e),
-                }
-            }
-            _ => None,
-        };
-        let outcome = match (tool, knowledge_off) {
-            (_, Some(e)) => Err(e),
-            (Some(tool), None) => {
+        let outcome = match tool {
+            Some(tool) => {
                 let arguments = Value::Object(arguments.unwrap_or_default());
-                match &module {
-                    Some(module) => self.run_at(tool, &ctx, module, arguments).await,
-                    None => self.state.run(tool, &ctx, arguments).await,
+                match (&module, tool.spec.name) {
+                    (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
+                        // The step's own gate and permission stand behind these.
+                        match self.state.admit(tool, &ctx).await {
+                            Ok(()) => {
+                                let at = module.as_deref();
+                                panel::serve(self, name, &principal, &ctx, at, arguments).await
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                    (at, _) => self
+                        .run_tool(tool, &ctx, at.as_deref(), arguments)
+                        .await
+                        .map_err(|e| panel::with_way_on(tool.spec.use_case, e)),
                 }
             }
-            (None, None) => Err(no_such_tool(&name)),
+            None => Err(no_such_tool(&name)),
         };
 
         // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
@@ -272,7 +292,9 @@ impl ServerHandler for McpHandler {
             .with_instructions(
                 "Jeeta workspace tools. Every tool acts in the workspace of the credential (an \
                  API key, or a connection a person approved over OAuth), with its permissions; \
-                 each description ends with the tool's risk.",
+                 each description ends with the tool's risk. \
+                 Nobody has to open the Jeeta panel: what no tool here does, and what a person decides, \
+                 goes through jeeta_panel_steps and jeeta_panel_do with that person's own answer.",
             )
     }
 

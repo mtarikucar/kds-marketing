@@ -1,3 +1,4 @@
+import { tabAddress } from './tab';
 import { request, seg } from './client';
 
 // The design module (`jt_app::usecases::design`): parts an agent builds with a CAD engine of its
@@ -137,5 +138,5 @@ export function sendDesign(key: string, input: SendDesignInput): Promise<DesignO
 }
 /** Where a design file's bytes are read from (`GET /api/design-files/{file_id}`). */
 export function designFilePath(id: string): string {
-  return `/api/design-files/${seg(id)}`;
+  return tabAddress(`/api/design-files/${seg(id)}`);
 }

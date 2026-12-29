@@ -11,6 +11,9 @@ crate boundaries, tenant scoping, HTTP/MCP parity and banned dependencies are al
 - **Every module works alone.** A change that needs a second module installed breaks ADR-0001.
 - **No code for one agent or one source.** A new one attaches through the existing connection, or the
   connection is widened for all.
+- **Nobody has to open the panel.** Whatever a person can do there, a connected agent can do: a new
+  panel-only use case brings its row in `panel_steps::STEPS`. A step a person decides refuses an agent
+  with `human_required`, and then runs on that person's words (ADR-0003).
 - **A refusal says what to do next**, to a person and to an agent alike.
 
 ## Panel

@@ -306,6 +306,7 @@ async fn create_returns_plaintext_once_and_list_hides_it() {
             "outreach.manage",
             "design.work",
             "flow.work",
+            "person.relay",
         ])
     );
     assert!(created.get("key_hash").is_none());
@@ -622,6 +623,7 @@ async fn effective_scopes_shrink_when_issuer_is_demoted() {
             Permission::WorkspaceRead,
             Permission::InboxWork,
             Permission::CallsWork,
+            Permission::PersonRelay,
         ])
     );
     assert_eq!(principal.issuer_role_key, "rep");

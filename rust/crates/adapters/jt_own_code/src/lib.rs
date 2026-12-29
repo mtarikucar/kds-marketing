@@ -1,6 +1,6 @@
 //! A business's own modules ([`jt_app::ports::own_code`]): kept in files, one directory per
 //! workspace ([`room`]), tried on a copy before the owner says yes, and run in a process that has
-//! closed itself in ([`inside`], started by [`closed`]). ADR 0003 says why.
+//! closed itself in ([`inside`], started by [`closed`]). ADR 0004 says why.
 
 mod cage;
 pub mod closed;

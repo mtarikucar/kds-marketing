@@ -619,7 +619,10 @@ pub async fn take_over(
 ) -> Result<Conversation, AppError> {
     ctx.require(Permission::InboxWork)?;
     let Actor::Human { user_id } = ctx.actor else {
-        return Err(invalid("executor", "executor must be a person"));
+        return Err(AppError::forbidden_with(
+            "executor must be a person",
+            serde_json::json!({ "reason": "human_required" }),
+        ));
     };
     mutate(
         deps,

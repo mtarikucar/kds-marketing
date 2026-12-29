@@ -1,5 +1,5 @@
 //! A business's own modules: its agent writes them, Jeeta tries them on a copy of the business's
-//! records, its owner says yes, and one step takes them back (ADR 0003).
+//! records, its owner says yes, and one step takes them back (ADR 0004).
 //!
 //! The code itself runs in a closed box ([`OwnCode`]) and changes nothing outside its own records.
 //! What it wants done in Jeeta comes back from the run and is done here, as the caller, with the
@@ -855,11 +855,10 @@ mod tests {
     #[test]
     fn every_closed_and_every_contact_name_is_a_use_case() {
         for id in CLOSED.iter().chain(CONTACT) {
-            // `panel.` comes with the tool that brings a person's yes.
             let there = catalog::CATALOG
                 .iter()
                 .any(|c| c.id == *id || (id.ends_with('.') && c.id.starts_with(id)));
-            assert!(there || *id == "panel.", "{id} is no use case");
+            assert!(there, "{id} is no use case");
         }
     }
 
