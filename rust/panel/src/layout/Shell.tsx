@@ -175,8 +175,8 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     to: modulePath(m),
     label: m.blueprint.name,
     Icon: (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
-    // Aramalar leads to its own line: nothing about it is shut.
-    locked: m.blueprint.id !== 'calls' && !moduleReady(modules.data, m.blueprint.id),
+    // Aramalar leads to its own line, and the inbox opens without an account: nothing is shut.
+    locked: !['calls', 'inbox'].includes(m.blueprint.id) && !moduleReady(modules.data, m.blueprint.id),
     way: wayOf(m.blueprint.id),
     ids: [m.blueprint.id],
     alerts: alertsAt(modulePath(m)),

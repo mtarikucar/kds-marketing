@@ -28,7 +28,6 @@ describe('modular agent center', () => {
     renderAt('/outreach');
     expect(await screen.findByRole('heading', { name: 'Kampanyalar için bir hesap bağla', level: 1 })).toBeInTheDocument();
     expect(await within(screen.getByTestId('module-missing')).findByRole('button', { name: /WhatsApp/ })).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Kilitli: gerekli yetenek bağlı değil').length).toBeGreaterThan(0);
     expect(calls.some(call => call.path.startsWith('/api/outreach/'))).toBe(false);
   });
 
