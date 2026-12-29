@@ -315,6 +315,7 @@ fn every_job_has_a_lock_named_after_it() {
             "sale_report",
             "community",
             "results_watch",
+            "showcase_sales",
         ]
     );
     for job in Job::ALL {
