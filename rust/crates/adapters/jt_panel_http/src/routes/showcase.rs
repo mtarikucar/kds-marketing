@@ -1,0 +1,122 @@
+//! `/api/showcase`: modules businesses offer one another (`jt_app::usecases::showcase`). Every
+//! route answers `200` with the JSON its MCP tool answers.
+
+use axum::Json;
+use axum::extract::State;
+use jt_app::usecases::showcase::{
+    self, AnswerInput, AskInput, DecideInput, DetailOut, OfferInput, OwnOut, QuoteOut, ReviewInput,
+    ReviewsOut, ShowcaseOut, TakeInput, TakeOut,
+};
+use uuid::Uuid;
+
+use crate::error::{ApiError, ApiJson, ApiPath};
+use crate::session::WorkspaceCtx;
+use crate::state::AppState;
+
+/// `200` with the offers, the workspace's own ones and the quotes.
+pub async fn list(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<ShowcaseOut>, ApiError> {
+    Ok(Json(showcase::list(&state.deps, &ctx).await?))
+}
+
+/// `200` with one offer in full.
+pub async fn get(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<DetailOut>, ApiError> {
+    Ok(Json(showcase::get(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with the offer as sent; `409` with `details.reason` when the module cannot be offered.
+pub async fn offer(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<OfferInput>,
+) -> Result<Json<OwnOut>, ApiError> {
+    Ok(Json(showcase::offer(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the offer taken off the showcase.
+pub async fn withdraw(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<OwnOut>, ApiError> {
+    Ok(Json(showcase::withdraw(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with the module as it stands here; `409 quote_needed` or `module_id_taken`.
+pub async fn take(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<TakeInput>,
+) -> Result<Json<TakeOut>, ApiError> {
+    Ok(Json(showcase::take(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the request for a price; `409 quote_open` when one stands.
+pub async fn quote_ask(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<AskInput>,
+) -> Result<Json<QuoteOut>, ApiError> {
+    Ok(Json(
+        showcase::quote_ask(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the seller's answer; `409 quote_moved_on`.
+pub async fn quote_answer(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<AnswerInput>,
+) -> Result<Json<QuoteOut>, ApiError> {
+    Ok(Json(
+        showcase::quote_answer(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the buyer's yes or no; `409 price_changed`.
+pub async fn quote_decide(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<DecideInput>,
+) -> Result<Json<QuoteOut>, ApiError> {
+    Ok(Json(
+        showcase::quote_decide(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the module opened to the buyer.
+pub async fn quote_open(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<QuoteOut>, ApiError> {
+    Ok(Json(showcase::quote_open(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with what waits for the reviewer; `403 not_a_reviewer`.
+pub async fn reviews(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<ReviewsOut>, ApiError> {
+    Ok(Json(showcase::reviews(&state.deps, &ctx).await?))
+}
+
+/// `200` with what still waits after the reviewer's answer.
+pub async fn review(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReviewInput>,
+) -> Result<Json<ReviewsOut>, ApiError> {
+    Ok(Json(showcase::review(&state.deps, &ctx, id, body).await?))
+}

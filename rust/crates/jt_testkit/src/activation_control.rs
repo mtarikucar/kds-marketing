@@ -159,6 +159,9 @@ impl TenantRepos for Tenant {
     fn community(&mut self) -> &mut dyn jt_app::ports::community::CommunityRepo {
         self.inner.community()
     }
+    fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
+        self.inner.showcase()
+    }
     fn board(&mut self) -> &mut dyn jt_app::ports::board::BoardRepo {
         self.inner.board()
     }
@@ -384,6 +387,36 @@ impl LedgerRepo for Tenant {
 
 #[async_trait]
 impl PlatformRepos for Platform {
+    async fn showcase_pending(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        self.inner.showcase_pending().await
+    }
+    async fn showcase_lock_pending(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+    ) -> Result<
+        Option<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        self.inner.showcase_lock_pending(offer, version).await
+    }
+    async fn showcase_decide(
+        &mut self,
+        version: &jt_app::ports::showcase::OfferVersion,
+    ) -> Result<(), AppError> {
+        self.inner.showcase_decide(version).await
+    }
     async fn connector_health_counts(
         &mut self,
     ) -> Result<Vec<jt_app::ports::ops::ConnectorHealthCount>, AppError> {

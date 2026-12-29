@@ -1,0 +1,421 @@
+//! The showcase (`jt_app::usecases::showcase`): a business offers a module it built, the reviewer
+//! lists it, another business takes it free or by quote.
+
+mod support;
+
+use std::sync::Arc;
+
+use jt_app::ctx::Ctx;
+use jt_app::error::{AppError, ErrorCode};
+use jt_app::ports::showcase::{Pricing, QuoteState, VersionState};
+use jt_app::usecases::modules::{self, Blueprint, InstallInput};
+use jt_app::usecases::showcase::{
+    self, AnswerInput, AskInput, DecideInput, OfferInput, OwnOut, ReviewInput, TakeInput,
+};
+use jt_testkit::fakes::FakeAppConfig;
+use support::{World, world};
+
+fn blueprint(id: &str, steps: &[&str]) -> Blueprint {
+    Blueprint {
+        id: id.into(),
+        name: "Kargo takibi".into(),
+        description: "Kargoya verilen siparişleri izler.".into(),
+        version: "1".into(),
+        requirements: vec![],
+        workflow: steps.iter().map(|s| (*s).to_owned()).collect(),
+        builtin: false,
+        consumes: vec!["sale".into()],
+        produces: vec![],
+        formats: vec![],
+    }
+}
+
+fn offering(pricing: Pricing) -> OfferInput {
+    OfferInput {
+        module_id: "cargo".into(),
+        offer_id: None,
+        title: "Kargo takibi".into(),
+        summary: "Siparişin nerede olduğunu gösterir.".into(),
+        pricing,
+        note: String::new(),
+    }
+}
+
+/// The seller "Acme", whose owner is also the showcase's reviewer, with its module `cargo`, and
+/// the buyer "Beta".
+async fn market() -> (World, Ctx) {
+    let mut w = world().await;
+    w.deps.apps = Arc::new(FakeAppConfig {
+        showcase_reviewers: vec!["Owner@Acme.example".into()],
+        ..FakeAppConfig::default()
+    });
+    install(
+        &w,
+        &w.owner_ctx,
+        "cargo",
+        &["Kargoyu bul: takip numarasıyla"],
+    )
+    .await;
+    let (_, buyer) = w.other_workspace().await;
+    (w, buyer)
+}
+
+async fn install(w: &World, ctx: &Ctx, id: &str, steps: &[&str]) {
+    let input = InstallInput {
+        blueprint: Some(blueprint(id, steps)),
+    };
+    modules::install(&w.deps, ctx, id, input).await.unwrap();
+}
+
+async fn offer(w: &World, pricing: Pricing) -> OwnOut {
+    showcase::offer(&w.deps, &w.owner_ctx, offering(pricing))
+        .await
+        .unwrap()
+}
+
+async fn review(w: &World, o: &OwnOut, list: bool) {
+    let input = ReviewInput {
+        version: o.latest_version,
+        list,
+        reason: (!list).then(|| "Adımlar eksik".into()),
+    };
+    showcase::review(&w.deps, &w.owner_ctx, o.offer_id, input)
+        .await
+        .unwrap();
+}
+
+async fn listed(w: &World, pricing: Pricing) -> OwnOut {
+    let o = offer(w, pricing).await;
+    review(w, &o, true).await;
+    o
+}
+
+async fn steps(w: &World, ctx: &Ctx, id: &str) -> Vec<String> {
+    modules::list(&w.deps, ctx)
+        .await
+        .unwrap()
+        .modules
+        .into_iter()
+        .find(|m| m.blueprint.id == id)
+        .map(|m| m.blueprint.workflow)
+        .unwrap_or_default()
+}
+
+#[track_caller]
+fn refused<T: std::fmt::Debug>(r: Result<T, AppError>, code: ErrorCode, reason: &str) {
+    let e = r.unwrap_err();
+    assert_eq!((e.code, e.details["reason"].as_str()), (code, Some(reason)));
+}
+
+#[tokio::test]
+async fn a_free_module_reaches_another_business_once_the_reviewer_lists_it() {
+    let (w, buyer) = market().await;
+    let o = offer(&w, Pricing::Free).await;
+    assert_eq!((o.state, o.listed_version), (VersionState::Pending, None));
+    assert!(
+        showcase::list(&w.deps, &buyer)
+            .await
+            .unwrap()
+            .offers
+            .is_empty()
+    );
+    let early = showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default()).await;
+    assert_eq!(early.unwrap_err().code, ErrorCode::NotFound);
+
+    review(&w, &o, true).await;
+    let seen = showcase::list(&w.deps, &buyer).await.unwrap();
+    assert_eq!(seen.offers.len(), 1);
+    assert_eq!(seen.offers[0].seller, "Acme");
+    assert!(seen.offers[0].can_take && !seen.reviewer);
+    // The seller does not see its own offer among the others'.
+    let own = showcase::list(&w.deps, &w.owner_ctx).await.unwrap();
+    assert!(own.offers.is_empty() && own.reviewer);
+
+    let got = showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    assert_eq!((got.module_id.as_str(), got.version), ("cargo", 1));
+    assert_eq!(steps(&w, &buyer, "cargo").await.len(), 1);
+    let own = showcase::list(&w.deps, &w.owner_ctx).await.unwrap().own;
+    assert_eq!(own[0].takers, 1);
+}
+
+#[tokio::test]
+async fn a_new_version_waits_for_the_reviewer_and_then_updates_the_module_that_was_taken() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Free).await;
+    showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+
+    // The changed module has an id of its own in the seller's workspace; the offer stays one.
+    install(
+        &w,
+        &w.owner_ctx,
+        "cargo-2",
+        &["Kargoyu bul", "Müşteriye yaz"],
+    )
+    .await;
+    let next = |pricing| OfferInput {
+        module_id: "cargo-2".into(),
+        offer_id: Some(o.offer_id),
+        ..offering(pricing)
+    };
+    let second = showcase::offer(&w.deps, &w.owner_ctx, next(Pricing::Free))
+        .await
+        .unwrap();
+    assert_eq!(second.offer_id, o.offer_id);
+    assert_eq!((second.latest_version, second.listed_version), (2, Some(1)));
+    let card = showcase::list(&w.deps, &buyer)
+        .await
+        .unwrap()
+        .offers
+        .remove(0);
+    assert_eq!((card.version, card.taken.unwrap().newer), (1, false));
+
+    review(&w, &second, true).await;
+    let card = showcase::list(&w.deps, &buyer)
+        .await
+        .unwrap()
+        .offers
+        .remove(0);
+    assert!(card.taken.unwrap().newer);
+    showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    assert_eq!(steps(&w, &buyer, "cargo").await.len(), 2);
+
+    // Only the price changed: no second look is needed.
+    let third = showcase::offer(&w.deps, &w.owner_ctx, next(Pricing::Quote))
+        .await
+        .unwrap();
+    assert_eq!(
+        (third.state, third.listed_version),
+        (VersionState::Listed, Some(3))
+    );
+    // Whoever took it before keeps getting its versions.
+    let card = showcase::list(&w.deps, &buyer)
+        .await
+        .unwrap()
+        .offers
+        .remove(0);
+    assert!(card.can_take);
+}
+
+#[tokio::test]
+async fn a_refused_version_tells_the_seller_why_and_a_withdrawn_offer_is_gone_for_new_buyers() {
+    let (w, buyer) = market().await;
+    let o = offer(&w, Pricing::Free).await;
+    review(&w, &o, false).await;
+    let own = showcase::list(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap()
+        .own
+        .remove(0);
+    assert_eq!(own.state, VersionState::Refused);
+    assert_eq!(own.reason.as_deref(), Some("Adımlar eksik"));
+    let again = ReviewInput {
+        version: 1,
+        list: true,
+        reason: None,
+    };
+    refused(
+        showcase::review(&w.deps, &w.owner_ctx, o.offer_id, again).await,
+        ErrorCode::Conflict,
+        "review_moved_on",
+    );
+
+    let o = listed(&w, Pricing::Free).await;
+    showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    showcase::withdraw(&w.deps, &w.owner_ctx, o.offer_id)
+        .await
+        .unwrap();
+    assert!(
+        showcase::list(&w.deps, &buyer)
+            .await
+            .unwrap()
+            .offers
+            .is_empty()
+    );
+    assert_eq!(steps(&w, &buyer, "cargo").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_quote_goes_from_the_question_to_the_opened_module() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Quote).await;
+    let closed = showcase::get(&w.deps, &buyer, o.offer_id).await.unwrap();
+    assert_eq!(closed.steps, ["Kargoyu bul…"]);
+    refused(
+        showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default()).await,
+        ErrorCode::Conflict,
+        "quote_needed",
+    );
+    let ask = || AskInput {
+        message: "Günde 40 kargo".into(),
+    };
+    let q = showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask())
+        .await
+        .unwrap();
+    refused(
+        showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask()).await,
+        ErrorCode::Conflict,
+        "quote_open",
+    );
+    // The buyer cannot name the price, and the seller cannot say yes to it.
+    let price = |p| AnswerInput {
+        price_minor: Some(p),
+        answer: None,
+    };
+    let own = showcase::quote_answer(&w.deps, &buyer, q.quote_id, price(1)).await;
+    assert_eq!(own.unwrap_err().code, ErrorCode::NotFound);
+
+    let seen = showcase::list(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap()
+        .quotes
+        .remove(0);
+    assert!(seen.selling);
+    assert_eq!(
+        (seen.buyer.as_str(), seen.message.as_str()),
+        ("Beta", "Günde 40 kargo")
+    );
+    showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, price(150_000))
+        .await
+        .unwrap();
+    showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, price(120_000))
+        .await
+        .unwrap();
+    let yes = |p| DecideInput {
+        accept: true,
+        price_minor: Some(p),
+    };
+    refused(
+        showcase::quote_decide(&w.deps, &buyer, q.quote_id, yes(150_000)).await,
+        ErrorCode::Conflict,
+        "price_changed",
+    );
+    let q = showcase::quote_decide(&w.deps, &buyer, q.quote_id, yes(120_000))
+        .await
+        .unwrap();
+    assert_eq!(q.state, QuoteState::Accepted);
+    refused(
+        showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default()).await,
+        ErrorCode::Conflict,
+        "quote_needed",
+    );
+    showcase::quote_open(&w.deps, &w.owner_ctx, q.quote_id)
+        .await
+        .unwrap();
+    showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    assert_eq!(steps(&w, &buyer, "cargo").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_quote_of_nothing_opens_at_the_buyers_yes_and_a_no_lets_the_buyer_ask_again() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Quote).await;
+    let ask = || AskInput {
+        message: "Merhaba".into(),
+    };
+    let q = showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask())
+        .await
+        .unwrap();
+    let no = AnswerInput {
+        price_minor: None,
+        answer: Some("Şu an dolu".into()),
+    };
+    let q = showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, no)
+        .await
+        .unwrap();
+    assert_eq!(q.state, QuoteState::Closed);
+
+    let q = showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask())
+        .await
+        .unwrap();
+    let gift = AnswerInput {
+        price_minor: Some(0),
+        answer: None,
+    };
+    showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, gift)
+        .await
+        .unwrap();
+    let yes = DecideInput {
+        accept: true,
+        price_minor: Some(0),
+    };
+    let q = showcase::quote_decide(&w.deps, &buyer, q.quote_id, yes)
+        .await
+        .unwrap();
+    assert_eq!(q.state, QuoteState::Open);
+}
+
+#[tokio::test]
+async fn an_id_in_use_here_needs_another_one() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Free).await;
+    install(&w, &buyer, "cargo", &["Kendi işim"]).await;
+    let detail = showcase::get(&w.deps, &buyer, o.offer_id).await.unwrap();
+    assert_eq!(detail.id_taken_by.as_deref(), Some("Kargo takibi"));
+    refused(
+        showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default()).await,
+        ErrorCode::Conflict,
+        "module_id_taken",
+    );
+    let other = TakeInput {
+        module_id: Some("cargo-acme".into()),
+    };
+    let got = showcase::take(&w.deps, &buyer, o.offer_id, other)
+        .await
+        .unwrap();
+    assert_eq!(got.module_id, "cargo-acme");
+    assert_eq!(steps(&w, &buyer, "cargo").await, ["Kendi işim"]);
+    // The buyer cannot sell on what it took.
+    let mut resale = offering(Pricing::Free);
+    resale.module_id = "cargo-acme".into();
+    refused(
+        showcase::offer(&w.deps, &buyer, resale).await,
+        ErrorCode::Conflict,
+        "not_your_module",
+    );
+}
+
+#[tokio::test]
+async fn only_a_person_offers_and_only_the_reviewer_reviews() {
+    let (w, buyer) = market().await;
+    let mut priced = offering(Pricing::Free);
+    priced.pricing = Pricing::Price {
+        price_minor: 10_000,
+    };
+    refused(
+        showcase::offer(&w.deps, &w.owner_ctx, priced).await,
+        ErrorCode::Conflict,
+        "payments_not_open",
+    );
+    let agent = w.agent(&["workspace.read", "capabilities.manage"]).await;
+    refused(
+        showcase::offer(&w.deps, &agent, offering(Pricing::Free)).await,
+        ErrorCode::Forbidden,
+        "human_required",
+    );
+    refused(
+        showcase::reviews(&w.deps, &buyer).await,
+        ErrorCode::Forbidden,
+        "not_a_reviewer",
+    );
+    let o = listed(&w, Pricing::Free).await;
+    let input = ReviewInput {
+        version: 1,
+        list: true,
+        reason: None,
+    };
+    refused(
+        showcase::review(&w.deps, &buyer, o.offer_id, input).await,
+        ErrorCode::Forbidden,
+        "not_a_reviewer",
+    );
+}

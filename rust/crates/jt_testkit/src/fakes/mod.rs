@@ -77,6 +77,7 @@ mod designs;
 mod ideas;
 pub mod results;
 pub mod sales;
+pub mod showcase;
 pub use designs::MemDesigns;
 mod flow;
 pub use flow::MemFlow;
