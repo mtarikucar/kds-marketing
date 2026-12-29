@@ -56,6 +56,7 @@ pub const CLOSED: &[&str] = &[
     "modules.",
     "panel.",
     "roles.",
+    "showcase.",
     "team.",
     "workspace.",
 ];
