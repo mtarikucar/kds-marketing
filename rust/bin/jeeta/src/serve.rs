@@ -27,6 +27,7 @@ use axum::middleware;
 use jt_app::error::ErrorCode;
 use jt_app::gate::StrategyGate;
 use jt_app::ports::connectors::{PlatformAppConfig, Url};
+use jt_app::ports::own_code::{NoOwnCode, NoTools, OwnCode};
 use jt_app::std_impls::{Argon2Hasher, RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::capabilities::UowChannelCatalog;
 use jt_app::usecases::jobs::Job;
@@ -229,6 +230,7 @@ pub(crate) async fn boot(
     config: &Config,
 ) -> Result<(Deps, Arc<Egress>, Arc<crate::ops::RuntimeOps>)> {
     let (mut deps, egress) = ports(pool.clone(), config);
+    let gate_pool = pool.clone();
     let dir = config
         .files_dir
         .as_deref()
@@ -256,8 +258,36 @@ pub(crate) async fn boot(
     rebuild_tenant_hosts(&egress, deps.uow.as_ref())
         .await
         .context("cannot rebuild the egress tenant tier from the capability records")?;
+    deps.own_code = own_code(dir.join("own-modules")).await;
+    // The tools as a business's own code asks for them; over ports without that code, which no
+    // module may ask for.
+    let tools = Deps {
+        own_code: Arc::new(NoOwnCode),
+        ..deps.clone()
+    };
+    deps.jeeta_tools = Arc::new(McpState::new(tools, strategy_gate(gate_pool)));
     ops.booted();
     Ok((deps, egress, ops))
+}
+
+/// The businesses' own modules in `dir`, beside the uploaded files and so in the same backup. When
+/// the box does not close on this machine, no business's code runs and everything else does.
+async fn own_code(dir: std::path::PathBuf) -> Arc<dyn OwnCode> {
+    let opened = tokio::task::spawn_blocking(move || {
+        let cage = jt_own_code::closed::Closed::this_program().map_err(|e| e.to_string())?;
+        jt_own_code::FileOwnCode::new(dir, cage)
+    });
+    match opened.await {
+        Ok(Ok(own)) => Arc::new(own),
+        failed => {
+            let why = match failed {
+                Ok(Err(why)) => why,
+                _ => "the check stopped".into(),
+            };
+            tracing::error!(why, "the businesses' own code does not run on this server");
+            Arc::new(NoOwnCode)
+        }
+    }
 }
 
 /// The production ports over `pool`, sealing secrets under the configured secret key. One
@@ -320,6 +350,8 @@ pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
         job_lock,
         compositor: Arc::new(jt_render::Renderer::new(jt_render::Limits::default())),
         documents: Arc::new(jt_documents::Documents::default()),
+        own_code: Arc::new(NoOwnCode),
+        jeeta_tools: Arc::new(NoTools),
         apps,
     };
     (deps, egress)
@@ -634,6 +666,8 @@ mod tests {
             job_lock: Arc::new(FakeJobLock::new()),
             compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
             documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+            own_code: Arc::new(NoOwnCode),
+            jeeta_tools: Arc::new(NoTools),
         }
     }
 

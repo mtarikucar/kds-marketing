@@ -38,6 +38,7 @@ pub mod ledger;
 pub mod mcp_oauth;
 pub mod modules;
 pub mod outreach;
+pub mod own_code;
 pub(crate) mod page_link;
 pub mod panel_steps;
 pub mod platform;
@@ -124,6 +125,10 @@ pub struct Deps {
     pub compositor: Arc<dyn crate::ports::compose::Compositor>,
     /// Reads the documents people send (`inbox.message_media`; `jt_documents`).
     pub documents: Arc<dyn crate::ports::documents::DocumentReader>,
+    /// Keeps and runs a business's own modules ([`own_code`]; `jt_own_code`).
+    pub own_code: Arc<dyn crate::ports::own_code::OwnCode>,
+    /// Jeeta's own tools, for what those modules read and ask for (`jt_mcp`).
+    pub jeeta_tools: Arc<dyn crate::ports::own_code::JeetaTools>,
 }
 
 impl Deps {

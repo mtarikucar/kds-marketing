@@ -240,4 +240,22 @@ impl FlowRepo for MemTenant {
             Ok(())
         })
     }
+
+    async fn mark_waiting(
+        &mut self,
+        kinds: &[String],
+        until: time::OffsetDateTime,
+        mark: &FlowReceiptRow,
+    ) -> Result<(), AppError> {
+        for r in self.flow_waiting(&mark.consumer, kinds, FromProducers::Any) {
+            if r.created_at <= until {
+                let row = FlowReceiptRow {
+                    record_id: r.id,
+                    ..mark.clone()
+                };
+                self.insert_receipt(&row).await?;
+            }
+        }
+        Ok(())
+    }
 }

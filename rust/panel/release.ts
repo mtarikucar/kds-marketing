@@ -22,8 +22,9 @@ function text(file: string, language: string, value: unknown): ReleaseText {
  *
  * - The history is counted in steps on the release branch (`--first-parent`): a merged pull
  *   request is one step however many commits it holds, and each step is one release.
- * - `release-base.json` names the step a major version starts at (`v3.0.0`). After it, a step that
- *   brings a release note raises the middle number, any other step the last one. Only what a step
+ * - `release-base.json` names the step a major version starts at (`v3.0.0`), and the release notes
+ *   that open the majors after it, each at the step that added the note (`v4.0.0`). Within one, a
+ *   step that brings a release note raises the middle number, any other step the last one. Only what a step
  *   added counts, so a version once shipped never changes its name.
  * - A note in `release-notes/` belongs to the step that added its file; its author names no
  *   number. `"version"` in the file (a step) overrides that, for notes written after the fact.
@@ -66,11 +67,14 @@ function fromGit(panelDir: string): Release | null {
     }
   }
 
-  const base = JSON.parse(readFileSync(join(panelDir, 'release-base.json'), 'utf8')) as { major: number; step: number };
+  const base = JSON.parse(readFileSync(join(panelDir, 'release-base.json'), 'utf8')) as { major: number; step: number; then?: string[] };
+  const starts = [base.step, ...(base.then ?? []).flatMap((note) => addedIn.get(`${note}.json`) ?? [])];
   const versionOf = (of: number) => {
     if (of < base.step) throw new Error(`release-base.json: step ${of} is before v${base.major}.0.0`);
-    const minors = [...withNotes].filter((n) => n > base.step && n <= of);
-    return `v${base.major}.${minors.length}.${of - Math.max(base.step, ...minors)}`;
+    const begun = starts.filter((start) => start <= of);
+    const from = Math.max(...begun);
+    const minors = [...withNotes].filter((n) => n > from && n <= of);
+    return `v${base.major + begun.length - 1}.${minors.length}.${of - Math.max(from, ...minors)}`;
   };
 
   const dir = join(panelDir, 'release-notes');

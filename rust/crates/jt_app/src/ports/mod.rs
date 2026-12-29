@@ -47,6 +47,7 @@ pub mod mcp_oauth;
 pub mod message_media;
 pub mod notices;
 pub mod outreach;
+pub mod own_code;
 pub mod payments;
 pub mod posts;
 pub mod production_projects;

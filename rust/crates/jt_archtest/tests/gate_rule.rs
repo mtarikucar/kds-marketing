@@ -198,6 +198,17 @@ const EXEMPT_IDS: &[&str] = &[
     "ads.test_close",
     // Modules describe the work area and its assignments; configuration precedes strategy.
     // Explicit identities keep any future executable module action gated by default.
+    // A business's own modules: the tools they use keep their own gate.
+    "code.list",
+    "code.state",
+    "code.guide",
+    "code.read",
+    "code.propose",
+    "code.take_back",
+    "code.decide",
+    "code.undo",
+    "code.screen",
+    "code.run",
     "modules.list",
     "modules.guide",
     "modules.guide_close",

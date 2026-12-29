@@ -37,6 +37,18 @@ _Avoid_: entegrasyon, eklenti
 Bir **Modülde** işi yapanın oturduğu yer; bir **Ajan** ya da bir **Kaynak** oturur.
 _Avoid_: atama, rol
 
+**Kendi modülü** (`own module`):
+Bir işletmenin **Ajanının** yalnız o işletme için yazdığı **Modül**. Kapalı bir kutuda çalışır.
+_Avoid_: eklenti, özel kod, script
+
+**Öneri** (`proposal`):
+**Kendi modülünde** yapılacak, kopyada denenmiş ama sahibinin henüz evet demediği değişiklik.
+_Avoid_: taslak, sürüm
+
+**Uyarı** (`alert`):
+Bir **Kendi modülünün** şu an doğru olduğu sürece gösterdiği, bir kişinin bir şey yapmasını isteyen satır.
+_Avoid_: bildirim, hata
+
 **Vitrin** (`showcase`):
 İşletmelerin kendi yaptıkları **Modülleri** birbirine sunduğu yer. Oraya yalnızca **Modülün** tarifi gider,
 **Kayıtlar** gitmez; her sürüm onaycının evetiyle çıkar.

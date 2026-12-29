@@ -549,6 +549,19 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("modules.guide_close", Exempt, ("PUT", "/api/workspace/guide/{module_id}"), Write),
     twin("modules.update", Exempt, "jeeta_modules_update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
+    // A business's own modules (`usecases::own_code`, ADR 0004): its agent writes one, Jeeta tries
+    // it on a copy of the records, the owner decides and may take it back. An agent brings the
+    // owner's yes as every person's step (`jeeta_panel_do`).
+    twin("code.list", Exempt, "jeeta_code_list", ("GET", "/api/code"), Read),
+    twin("code.state", Exempt, "jeeta_code_state", ("GET", "/api/code/state"), Read),
+    twin("code.guide", Exempt, "jeeta_code_guide", ("GET", "/api/code/guide"), Read),
+    twin("code.read", Exempt, "jeeta_code_read", ("GET", "/api/code/modules/{module}"), Read),
+    twin("code.propose", Exempt, "jeeta_code_propose", ("POST", "/api/code/proposals"), Write),
+    twin("code.take_back", Exempt, "jeeta_code_take_back", ("POST", "/api/code/proposals/{id}/take-back"), Write),
+    twin("code.decide", Exempt, "jeeta_code_decide", ("POST", "/api/code/proposals/{id}/decision"), Write),
+    twin("code.undo", Exempt, "jeeta_code_undo", ("POST", "/api/code/versions/{version}/undo"), Write),
+    twin("code.screen", Exempt, "jeeta_code_screen", ("GET", "/api/code/modules/{module}/screens/{screen}"), Read),
+    twin("code.run", Exempt, "jeeta_code_run", ("POST", "/api/code/modules/{module}/functions/{function}"), Write),
     twin("workspace.info", Exempt, "jeeta_workspace_info", ("GET", "/api/workspace"), Read),
     panel_only("workspace.customers", Exempt, ("GET", "/api/workspace/customers"), Read),
     // Starting a new business and keeping its accounts in order (`usecases::setup`): agents read

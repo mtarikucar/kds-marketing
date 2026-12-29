@@ -222,6 +222,8 @@ mod tests {
             job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
             compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
             documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
+            own_code: Arc::new(jt_app::ports::own_code::NoOwnCode),
+            jeeta_tools: Arc::new(jt_app::ports::own_code::NoTools),
         }
     }
 

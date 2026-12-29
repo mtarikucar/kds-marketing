@@ -20,6 +20,7 @@ members = [
     "crates/adapters/jt_panel_http",
     "crates/adapters/jt_mcp",
     "crates/adapters/jt_outbound",
+    "crates/adapters/jt_own_code",
     "crates/adapters/jt_seal",
     "crates/adapters/jt_meta",
     "crates/adapters/jt_netgsm",
@@ -71,6 +72,7 @@ jt_pg = { path = "crates/adapters/jt_pg" }
 jt_panel_http = { path = "crates/adapters/jt_panel_http" }
 jt_mcp = { path = "crates/adapters/jt_mcp" }
 jt_outbound = { path = "crates/adapters/jt_outbound" }
+jt_own_code = { path = "crates/adapters/jt_own_code" }
 jt_seal = { path = "crates/adapters/jt_seal" }
 jt_meta = { path = "crates/adapters/jt_meta" }
 jt_netgsm = { path = "crates/adapters/jt_netgsm" }
@@ -105,6 +107,15 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # The voice bridge's WebSocket client (Asterisk's events and media, the local speech services);
 # only jeeta-voice-bridge may name it (deny.toml, archtest).
 tokio-tungstenite = "0.30"
+# A business's own modules (`jt_own_code`): their code runs in QuickJS over SQLite records, in a
+# process of its own that closes itself in (limits and a system call filter) before it reads any of
+# it. None of these is used anywhere else.
+rquickjs = { version = "0.15", features = ["loader"] }
+rusqlite = { version = "0.44", features = ["bundled", "hooks", "serialize"] }
+rustix = { version = "1.1", features = ["process"] }
+seccompiler = "0.5"
+# Input patterns of a business's own functions; linear time, so a pattern cannot stall the server.
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 # `float_roundtrip`: a number read back from JSON text is exactly the `f64` that was written (the
 # default parser may be off by one unit in the last place), so MCP outputs, which go through
@@ -211,3 +222,7 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.read-fonts]
 opt-level = 2
+
+# Never built; frees jt_own_code's SQLite from the old version sqlx's unused driver names.
+[patch.crates-io]
+sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

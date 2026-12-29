@@ -196,6 +196,19 @@ class PackageReleaseTests(unittest.TestCase):
         shutil.rmtree(self.output)
         self.package()
         self.assertEqual(version(), "v3.1.0")
+        # A note named in `then` opens the next major at the step that brought it.
+        (self.root / "panel/release-base.json").write_text('{"major": 3, "step": 1, "then": ["own"]}\n')
+        self.git("commit", "-qam", "name it")
+        (self.root / "panel/release-notes/own.json").write_text("{}")
+        self.git("add", "rust/panel/release-notes")
+        self.git("commit", "-qm", "own")
+        shutil.rmtree(self.output)
+        self.package()
+        self.assertEqual(version(), "v4.0.0")
+        self.git("commit", "--allow-empty", "-qm", "later")
+        shutil.rmtree(self.output)
+        self.package()
+        self.assertEqual(version(), "v4.0.1")
 
     def test_refuses_a_shallow_history(self):
         (self.repo / ".git/shallow").write_text(self.revision + "\n")
