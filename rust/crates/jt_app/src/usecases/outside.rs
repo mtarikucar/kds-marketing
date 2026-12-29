@@ -4,7 +4,7 @@
 //!
 //! Its name is `agent-<key id>` (an API key or an approved connection, whichever program holds
 //! it) or `src-<capability id>` (a connected tool Jeeta calls, `usecases::flow_run`). What it
-//! writes and listens to are its ports ([`Port`]), kept with the modules'; [`nodes`] puts them
+//! writes and listens to are its ports ([`Port`]), kept with the modules'; `nodes` puts them
 //! in a module's shape, so the map, the inboxes and the lines treat both alike.
 //!
 //! An agent opens its own ports: writing to a topic opens its output there. One a person took

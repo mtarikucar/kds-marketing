@@ -1173,9 +1173,13 @@ export function FlowPage() {
             .filter(({ from, to }) => from !== to && [from, to].every(id => !hidden(id) && (drawn.base[id] || id.startsWith('grp:'))))
             .map(({ s, from, to }) => {
               const l = line(from, to, false), name = s.label || s.key.replace(/_/g, ' ');
+              // Two ends side by side leave little room: the name keeps to the line, never under a box.
+              const at = (l.d.match(/-?[\d.]+/g) ?? []).map(Number), flat = Math.abs(at[1]! - at[at.length - 1]!) < 30;
+              const room = flat ? Math.max(5, Math.floor(Math.abs(at[at.length - 2]! - at[0]!) / 7.5)) : 24;
+              const tx = flat ? (at[0]! + at[at.length - 2]!) / 2 : l.mx;
               return <g key={`${s.key}:${from}>${to}`} className="pointer-events-none" aria-label={`${nameOfAny(from)} ⇄ ${nameOfAny(to)}: ${name}`} opacity={pick && !hot(from) && !hot(to) ? 0.25 : 1}>
                 <path d={l.d} fill="none" strokeWidth={1.75} strokeDasharray="7 3" className="stroke-primary" markerStart="url(#flow-arrow-hot)" markerEnd="url(#flow-arrow-hot)" />
-                <text x={l.mx} y={l.my - 8} textAnchor="middle" className="fill-primary text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{clip(name, 24)}</text>
+                <text x={tx} y={l.my - 8} textAnchor="middle" className="fill-primary text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{clip(name, Math.min(24, room))}</text>
               </g>;
             })}
           {edgesV.map(e => {

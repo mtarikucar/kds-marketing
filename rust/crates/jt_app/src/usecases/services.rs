@@ -17,7 +17,7 @@
 //! - [`jobs`] lists the calls together with the workspace's other long jobs (research tasks,
 //!   material productions) in one shape, and [`job_cancel`] calls any of them off. While the
 //!   agent that worked on one has not let go of it, its calls to connected sources and its asks
-//!   are refused ([`not_called_off`]): what they would spend is not wanted any more.
+//!   are refused (`not_called_off`): what they would spend is not wanted any more.
 
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
@@ -1444,7 +1444,7 @@ pub struct CancelInput {
 /// Calls a job off. A call nobody took is over at once; one somebody works on is `cancelling`
 /// until they say they stopped. Its asker needs `flow.work`, another agent `capabilities.manage`;
 /// a research task and a material production need what working on them does, and the agent that
-/// worked on one says it stopped by calling it off itself ([`not_called_off`]).
+/// worked on one says it stopped by calling it off itself (`not_called_off`).
 pub async fn job_cancel(deps: &Deps, ctx: &Ctx, input: CancelInput) -> Result<JobsOut, AppError> {
     match input.source.unwrap_or(JobSource::Service) {
         JobSource::Service => {}
