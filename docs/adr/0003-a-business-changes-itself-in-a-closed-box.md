@@ -31,7 +31,9 @@ version can be taken back.
   what it owes the business: first a map of how the work really goes, from its own reading, then each
   step the map says Jeeta does not carry, in the order the director itself gave them, worst first. Each
   is given once until it changes, and while three proposals wait for the owner only the worst; that
-  bounds the work without a clock.
+  bounds the work without a clock. When every step had its turn, nothing waits and some still stand open, it
+  is given all of them at once, to find what holds them back together: again after each word or no of the
+  owner and each version, and at most three times between those.
 - Whoever wrote a proposal reads it kindly. So before anything else a new one is looked at by a separate
   session of Claude that knows nothing of how it came about and can change nothing: it reads the code,
   runs it on a copy of today's records and answers only with what is wrong. The director corrects that

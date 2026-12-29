@@ -656,6 +656,7 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
 
     // Enough happened since: the map is held against the records.
     assert!(room.duty("").unwrap().unwrap()["close"].is_object());
+    assert!(room.duty("").unwrap().unwrap()["open"].is_array());
     room.pass(49).unwrap();
     assert_eq!(room.duty("").unwrap(), None);
     room.pass(1).unwrap();
@@ -695,10 +696,28 @@ fn it_owes_the_business_a_map_and_then_each_step_the_system_does_not_carry() {
     assert_eq!(close["close"]["key"], "adim-b");
     assert_eq!(
         close["before"],
-        json!([{"id": mine, "module": "takip", "title": "T", "why": "geç kaldı"}])
+        json!([{"id": mine, "step": "adim-b", "module": "takip", "title": "T", "why": "geç kaldı"}])
     );
     assert_eq!(room.read("takip", Some(mine)).unwrap()["code"], "kod");
-    assert_eq!(room.duty("dukkan").unwrap(), None);
+
+    // Every step had its turn and one is still open: it looks at what holds them back together,
+    // again when what came of it was taken back, but not for ever; a word of the owner opens it anew.
+    let whole = || {
+        let duty = room.duty("dukkan").unwrap()?;
+        Some((duty["open"].clone(), duty["before"][0]["title"].clone()))
+    };
+    let open = json!([room.map().unwrap()[1]]);
+    assert_eq!(whole(), Some((open, json!("T"))));
+    assert_eq!(whole(), None);
+    room.undone().unwrap();
+    for _ in 0..3 {
+        assert!(whole().is_some());
+        assert_eq!(whole(), None);
+        tried("taken_back");
+    }
+    assert_eq!(whole(), None);
+    room.say("Sahip", false, "Şöyle yapıyoruz", None).unwrap();
+    assert!(whole().is_some());
 }
 
 #[test]

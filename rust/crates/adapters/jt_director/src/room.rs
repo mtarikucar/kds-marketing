@@ -582,20 +582,51 @@ impl Room {
             {
                 // What closes it now is a new attempt, looked at as often as any.
                 self.set(&format!("bakis:{}", s.key), "0")?;
-                return Ok(Some(json!({ "close": s, "before": self.before(&s.key)? })));
+                let before = self.before(2, |q| q.payload["step"] == s.key.as_str())?;
+                return Ok(Some(json!({ "close": s, "before": before })));
             }
+        }
+        if waiting.is_empty() && !order.is_empty() && self.whole(&take)? {
+            for key in &order {
+                self.set(&format!("bakis:{key}"), "0")?;
+            }
+            let open: Vec<_> = map.iter().filter(|s| order.contains(&s.key)).collect();
+            return Ok(Some(
+                json!({ "open": open, "before": self.before(6, |_| true)? }),
+            ));
         }
         Ok(None)
     }
-    /// What the director itself tried for a step and took back, the last first: a new attempt goes
-    /// on from there. The owner's own no is not among them; it stands in the decisions.
-    fn before(&self, step: &str) -> Res<Vec<Value>> {
+    /// Every step had its turn and some stand open: what holds them back together is owed after
+    /// each word or no of the owner and each version, and again after what came of it was taken
+    /// back, a few times.
+    fn whole(&self, take: &impl Fn(String) -> Res<bool>) -> Res<bool> {
+        let n = |text: &str| sql(self.state.query_row(text, [], |r| r.get::<_, i64>(0)));
+        let since = format!(
+            "kok:{}:{}:{}:",
+            n("select ifnull(max(n),0) from versions")?,
+            n("select ifnull(max(id),0) from talk where mine=0")?,
+            n("select count(*) from requests where status='refused'")?,
+        );
+        let given = sql(self.state.query_row(
+            "select count(*) from told where key like ?||'%'",
+            [&since],
+            |r| r.get::<_, i64>(0),
+        ))?;
+        let back = n(&format!(
+            "select count(*) from requests where status='{TAKEN_BACK}'"
+        ))?;
+        Ok(given < i64::from(LOOKS) && take(format!("{since}{back}"))?)
+    }
+    /// What the director itself tried and took back, the last first: a new attempt goes on from
+    /// there. The owner's own no is not among them; it stands in the decisions.
+    fn before(&self, n: usize, about: impl Fn(&Request) -> bool) -> Res<Vec<Value>> {
         let tried = self.requests(&format!("status='{TAKEN_BACK}' and kind='module'"))?;
         Ok(tried
             .iter()
-            .filter(|q| q.payload["step"] == step)
-            .take(2)
-            .map(|q| json!({"id": q.id, "module": q.payload["key"], "title": q.title, "why": q.note}))
+            .filter(|q| about(q))
+            .take(n)
+            .map(|q| json!({"id": q.id, "step": q.payload["step"], "module": q.payload["key"], "title": q.title, "why": q.note}))
             .collect())
     }
     fn passed(&self) -> Res<usize> {
