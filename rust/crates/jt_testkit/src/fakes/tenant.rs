@@ -988,8 +988,10 @@ impl LedgerRepo for MemTenant {
         &mut self,
         since: OffsetDateTime,
     ) -> Result<Vec<jt_app::ports::ToolCallCount>, AppError> {
-        let mut by: std::collections::BTreeMap<(AgentConnectionId, String), (u64, OffsetDateTime)> =
-            Default::default();
+        let mut by: std::collections::BTreeMap<
+            (AgentConnectionId, String, Option<String>),
+            (u64, OffsetDateTime),
+        > = Default::default();
         for r in self.state().ledger.iter().filter(|r| {
             r.entry.workspace_id == self.ws
                 && r.entry.at >= since
@@ -999,7 +1001,11 @@ impl LedgerRepo for MemTenant {
                 (&r.entry.actor, r.entry.payload["tool"].as_str())
             {
                 let (calls, last) = by
-                    .entry((*connection_id, tool.to_owned()))
+                    .entry((
+                        *connection_id,
+                        tool.to_owned(),
+                        r.entry.payload["module"].as_str().map(str::to_owned),
+                    ))
                     .or_insert((0, r.entry.at));
                 *calls += 1;
                 *last = r.entry.at.max(*last);
@@ -1008,9 +1014,10 @@ impl LedgerRepo for MemTenant {
         Ok(by
             .into_iter()
             .map(
-                |((connection_id, tool), (calls, last_at))| jt_app::ports::ToolCallCount {
+                |((connection_id, tool, module), (calls, last_at))| jt_app::ports::ToolCallCount {
                     connection_id,
                     tool,
+                    module,
                     calls,
                     last_at,
                 },

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Armchair, Bot, Check, ChevronLeft, Clock, Info, Package, Plug, Plus, Scissors, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import { moduleSettingsPath } from '@/lib/modules';
 import { waitingWords } from '@/layout/place';
 import { KindMark } from '@/pages/connect/brands';
 import { useFlowCopy } from './copy';
+import { recordsKey } from './ModuleRecords';
 
 /** A module, an agent or a tool at the other end of the module's lines. */
 export interface HubEnd { id: string; name: string; Icon: LucideIcon; kinds: string[]; moved: number | null; waiting: number | null; cuttable: boolean; open: () => void; cut: () => void }
@@ -22,6 +23,8 @@ export interface HubSitter { id: string; name: string; leave: () => void }
 
 /** Under this long since its last call for the module, whoever works it is working now. */
 const NOW_MS = 3 * 60_000;
+/** How many of those who work in it stand on the card before the rest is asked for. */
+const FEW = 3;
 const dashed = 'border border-dashed border-border-strong text-muted-foreground hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
@@ -38,17 +41,18 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources,
   const { t, i18n } = useTranslation();
   const lang = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr') ? 'tr' : 'en';
   const workspaceId = useSession().data?.current_workspace;
-  const last = useQuery({ queryKey: ['flow-records', workspaceId, node.id, 'produced', 1], queryFn: () => getFlowRecords(node.id, 'produced', 1), enabled: !!workspaceId && node.produces.length > 0, refetchInterval: 30_000 }).data?.records[0];
+  const last = useQuery({ queryKey: [...recordsKey(workspaceId, node.id, 'produced'), 'last'], queryFn: () => getFlowRecords(node.id, 'produced', 1), enabled: !!workspaceId && node.produces.length > 0, refetchInterval: 30_000 }).data?.records[0];
   const lastIn = (w: FlowWorker) => w.worked?.find(x => x.module === node.id)?.at ?? null;
   const here = workers.filter(w => w.feeds.includes(node.id)).map(w => ({ w, at: lastIn(w) })).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
+  const [everyone, setEveryone] = useState(false);
   const waits = (node.waits ?? []).filter(w => w.count > 0).map(w => waitingWords(t, [{ ...node, waits: [w] }]));
   const caption = 'mb-1.5 text-caption text-muted-foreground';
 
   return <div className="absolute inset-x-0 bottom-0 top-16 z-[5] overflow-y-auto bg-background">
     <Button size="sm" variant="outline" className="sticky top-3 z-10 m-3 md:m-4" onClick={onBack}><ChevronLeft className="h-4 w-4" aria-hidden="true" />{copy('wholeFlow')}</Button>
-    <div className="mx-auto grid min-h-[calc(100%-5rem)] max-w-[1180px] content-center gap-5 px-3 pb-24 lg:grid-cols-[19rem_minmax(20rem,24rem)_19rem] lg:justify-center lg:gap-0 lg:px-0">
+    <div className="mx-auto grid min-h-[calc(100%-5rem)] max-w-[1180px] content-center gap-5 px-3 pb-24 xl:grid-cols-[19rem_minmax(20rem,24rem)_19rem] xl:justify-center xl:gap-0 xl:px-0">
       <Side title={copy('comesIn')} side="in" ends={ins} manage={manage} offers={from} />
-      <section data-tour="flow-side" aria-label={node.name} className="row-start-1 flex min-w-0 flex-col gap-4 self-center rounded-lg border-2 border-primary bg-surface p-5 lg:row-start-auto">
+      <section data-tour="flow-side" aria-label={node.name} className="row-start-1 flex min-w-0 flex-col gap-4 self-center rounded-lg border-2 border-primary bg-surface p-5 xl:row-start-auto">
         <div className="flex items-start gap-3">
           <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground"><Icon className="h-6 w-6" /></span>
           <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold leading-6">{node.name}</h2>{node.description && <p className="text-sm text-muted-foreground">{node.description}</p>}</div>
@@ -57,12 +61,13 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources,
         <div>
           <h3 className={caption}>{copy('rightNow')}</h3>
           <ul aria-label={copy('rightNow')} className="flex flex-col gap-1.5 text-sm">
-            {here.slice(0, 3).map(({ w, at }) => {
+            {(everyone ? here : here.slice(0, FEW)).map(({ w, at }) => {
               const W = w.kind === 'model' ? Sparkles : w.every_minutes ? Clock : Bot;
               const now = !!at && Date.now() - new Date(at).getTime() < NOW_MS;
               return <li key={w.id} className="flex items-center gap-2"><W className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{w.name}</span>
                 <span className={cn('shrink-0 text-xs', now ? 'font-medium text-primary' : 'text-muted-foreground')}>{now ? copy('working') : at ? formatRelative(at, lang) : w.kind === 'model' ? copy('ready') : copy('notYet')}</span></li>;
             })}
+            {!everyone && here.length > FEW && <li><button type="button" onClick={() => setEveryone(true)} className="text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{copy('moreWork', here.length - FEW)}</button></li>}
             {last && <li className="flex items-center gap-2"><Package className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 flex-1 truncate" title={last.title}>{last.title}</span><span className="shrink-0 text-xs text-muted-foreground">{formatRelative(last.created_at, lang)}</span></li>}
             {waits.length > 0
               ? <li className="mt-1 flex flex-wrap gap-1.5">{waits.map(w => <span key={w} className="rounded-md bg-warning-subtle px-2 py-1 text-xs font-medium text-warning">{t('place.waits', { what: w })}</span>)}</li>
@@ -109,25 +114,25 @@ function Side({ title, side, ends, manage, offers }: { title: string; side: 'in'
   const words = useKindWords();
   const out = side === 'out';
   return <section aria-label={title} className="flex min-w-0 flex-col justify-center">
-    <h3 className={cn('mb-2 text-caption text-muted-foreground', out && 'lg:pl-32')}>{title}</h3>
+    <h3 className={cn('mb-2 text-caption text-muted-foreground', out && 'xl:pl-32')}>{title}</h3>
     <ul className="flex flex-col gap-2">
       {ends.map(e => {
         const label = e.kinds.map(words.name).join(', ');
-        const wire = <span className="relative hidden h-14 w-32 shrink-0 lg:block" title={label}>
+        const wire = <span className="relative hidden h-14 w-32 shrink-0 xl:block" title={label}>
           <span aria-hidden="true" className={cn('absolute inset-x-1 top-1/2 border-t-[1.5px]', e.moved ? 'border-primary' : 'border-dashed border-border-strong')} />
           <ArrowRight aria-hidden="true" className={cn('absolute -right-0.5 top-1/2 h-4 w-4 -translate-y-1/2', e.moved ? 'text-primary' : 'text-muted-foreground')} />
           <span className="absolute inset-x-0 top-1.5 truncate px-2 text-center text-xs text-muted-foreground">{label}</span>
-          {!!e.moved && <span className="absolute inset-x-0 bottom-1.5 text-center text-xs font-semibold text-primary" title={copy('movedN', e.moved)}>{e.moved}</span>}
+          {e.moved !== null && <span className={cn('absolute inset-x-0 bottom-1.5 text-center text-xs', e.moved ? 'font-semibold text-primary' : 'text-muted-foreground')} title={copy('movedN', e.moved)}>{e.moved}</span>}
         </span>;
         const cut = manage && e.cuttable && <button type="button" aria-label={copy('unlinkFrom', e.name)} title={copy('cut')} onClick={e.cut}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:absolute lg:right-0.5 lg:top-1/2 lg:h-7 lg:w-7 lg:-translate-y-1/2 lg:bg-surface lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100"><Scissors className="h-3.5 w-3.5" aria-hidden="true" /></button>;
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:absolute xl:right-0.5 xl:top-1/2 xl:h-7 xl:w-7 xl:-translate-y-1/2 xl:bg-surface xl:opacity-0 [@media(hover:none)]:opacity-100 xl:focus-visible:opacity-100 xl:group-hover:opacity-100"><Scissors className="h-3.5 w-3.5" aria-hidden="true" /></button>;
         return <li key={e.id} className="flex items-center">
           {out && wire}
-          <div className="group relative flex min-w-0 flex-1 items-center rounded-lg border border-border-strong bg-surface hover:border-primary lg:h-12 lg:w-44 lg:flex-none">
+          <div className="group relative flex min-w-0 flex-1 items-center rounded-lg border border-border-strong bg-surface hover:border-primary xl:h-12 xl:w-44 xl:flex-none">
             <button type="button" onClick={e.open} className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <e.Icon className="h-[18px] w-[18px] shrink-0 text-primary" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{e.name}</span>
-              <span className="min-w-0 truncate text-xs font-normal text-muted-foreground lg:hidden">{label}{e.moved ? <span className="ms-1.5 font-semibold text-primary">{e.moved}</span> : null}</span>
+              <span className="min-w-0 truncate text-xs font-normal text-muted-foreground xl:hidden">{label}{e.moved !== null && <span className={cn('ms-1.5', e.moved && 'font-semibold text-primary')}>{e.moved}</span>}</span>
               {!!e.waiting && <span aria-label={copy('waitingN', e.waiting)} title={copy('waitingN', e.waiting)} className="shrink-0 rounded-full bg-warning-subtle px-1.5 text-xs font-medium text-warning">{e.waiting}</span>}
             </button>
             {cut}
@@ -136,9 +141,9 @@ function Side({ title, side, ends, manage, offers }: { title: string; side: 'in'
         </li>;
       })}
       {ends.length === 0 && !manage && <li className="text-sm text-muted-foreground">{copy('none')}</li>}
-      {manage && <li className={cn(out && 'lg:pl-32')}>
+      {manage && <li className={cn(out && 'xl:pl-32')}>
         <Offer offers={offers} empty={{ label: copy('fromShowcase'), to: '/showcase' }}>
-          <button type="button" aria-label={copy(out ? 'connectOut' : 'connectIn')} className={cn('flex h-12 w-full items-center gap-2.5 rounded-lg px-3 text-sm lg:w-44', dashed)}><Plus className="h-[18px] w-[18px]" aria-hidden="true" />{copy('linkStart')}</button>
+          <button type="button" aria-label={copy(out ? 'connectOut' : 'connectIn')} className={cn('flex h-12 w-full items-center gap-2.5 rounded-lg px-3 text-sm xl:w-44', dashed)}><Plus className="h-[18px] w-[18px]" aria-hidden="true" />{copy('linkStart')}</button>
         </Offer>
       </li>}
     </ul>

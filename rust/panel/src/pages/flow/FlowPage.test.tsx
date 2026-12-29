@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GraphOut } from '@/api/flow';
 import { me } from '@/test/fixtures';
 import { legacyModules } from '@/test/modules';
-import { mockFetch, renderAt } from '@/test/render';
+import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 const node = (id: string, name: string, consumes: string[], produces: string[], extra: Partial<GraphOut['nodes'][number]> = {}) => ({
   id, name, description: '', builtin: true, installed: true, required: false, consumes, produces, agents: 0, ready: true, work: 0, inputs: [], ...extra,
@@ -384,8 +384,8 @@ describe('the sources on the map', () => {
     const user = userEvent.setup();
     renderAt('/?module=content');
     await user.click(await screen.findByRole('button', { name: 'Giden bağla' }));
-    // What takes what it makes comes first; a workspace's own module may be asked for anything.
-    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual(['Takvimİçerik paketi', 'Trend radarı']);
+    // What takes what it makes comes first; any other module can take it into its inbox.
+    expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Takvimİçerik paketi');
     await user.click(screen.getByRole('menuitem', { name: /^Takvim/ }));
     await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'content', to: 'social', connected: true }));
     await user.click(screen.getByRole('button', { name: 'Trend radarı bağlantısını sök' }));
@@ -393,6 +393,20 @@ describe('the sources on the map', () => {
     await user.click(screen.getByRole('button', { name: 'Ajan oturt' }));
     await user.click(screen.getByRole('menuitem', { name: 'aday-ajani' }));
     await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'agent:k3', to: 'content', connected: true, seat: false }));
+  });
+
+  it('says why a connection was refused on the module itself, and closes what was open on the way back', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'POST /api/flow/wires': withStatus(409, { code: 'CONFLICT', message: 'no', details: { reason: 'format_mismatch' } }), 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } });
+    const user = userEvent.setup();
+    const { router } = renderAt('/flow');
+    await user.click(within(await screen.findByRole('group', { name: 'Modül haritası' })).getByRole('button', { name: /^İçerik/ }));
+    await user.click(screen.getByRole('button', { name: 'Giden bağla' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Takvim/ }));
+    expect(await within(screen.getByRole('region', { name: 'İçerik' })).findByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ayrıntılar' }));
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole('group', { name: 'Modül haritası' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'İçerik' })).not.toBeInTheDocument();
   });
 
   it('shows a member without the right the module, and nothing to change on it', async () => {

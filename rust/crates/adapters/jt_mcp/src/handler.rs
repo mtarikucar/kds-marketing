@@ -224,9 +224,13 @@ impl McpHandler {
             Some(module) => seats::on_module(module, &name).and_then(|t| self.state.tool(t)),
             None => self.state.tool(&name),
         };
+        // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
+        // the new spelling count as one tool; an unknown name as it was sent.
+        let called = tool.map_or(name.as_ref(), |t| t.spec.name);
+        let arguments = Value::Object(arguments.unwrap_or_default());
+        let called_for = seats::called_for(called, module.as_deref(), &arguments);
         let outcome = match tool {
             Some(tool) => {
-                let arguments = Value::Object(arguments.unwrap_or_default());
                 match (&module, tool.spec.name) {
                     (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
                         // The step's own gate and permission stand behind these.
@@ -247,11 +251,9 @@ impl McpHandler {
             None => Err(no_such_tool(&name)),
         };
 
-        // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
-        // the new spelling count as one tool; an unknown name as it was sent.
-        let called = tool.map_or(name.as_ref(), |t| t.spec.name);
         let risk = tool.map(|t| t.spec.risk);
-        ledger_call(&self.state, &ctx, called, risk, started, &outcome).await;
+        let call = (called, called_for.as_deref());
+        ledger_call(&self.state, &ctx, call, risk, started, &outcome).await;
         match outcome {
             Ok(output) => crate::tools::success(output),
             Err(err) => tool_error(err),
@@ -259,17 +261,18 @@ impl McpHandler {
     }
 }
 
-/// Ledgers the call of `tool` that began at `started` and ended in `outcome`.
+/// Ledgers the call of `tool`, made for `module` when it said so, that began at `started` and ended in `outcome`.
 pub(crate) async fn ledger_call(
     state: &McpState,
     ctx: &Ctx,
-    tool: &str,
+    (tool, module): (&str, Option<&str>),
     risk: Option<Risk>,
     started: Instant,
     outcome: &Result<Value, AppError>,
 ) {
     let call = ToolCall {
         tool,
+        module,
         risk,
         ok: outcome.is_ok(),
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),

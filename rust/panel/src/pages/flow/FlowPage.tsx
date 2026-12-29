@@ -195,12 +195,19 @@ export function FlowPage() {
   // The module whose details a person asked for; they close with it.
   const [details, setDetails] = useState<string | null>(null);
   useEffect(() => { if (!pick) setDetails(null); }, [pick]);
+  // A connection begun in a module's view goes on on the map.
+  const linkOnMap = useRef(false);
   // The module opened from the map: only it and what touches it. In the address, so back returns to the map.
   const hubId = params.get('module');
-  const setHub = (id: string | null) => {
-    clearSel(); setPanel(null); stopLink();
-    setParams(p => { const n = new URLSearchParams(p); if (id) n.set('module', id); else n.delete('module'); return n; });
-  };
+  const setHub = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('module', id); else n.delete('module'); return n; });
+  // Another view, by a button or by the browser's own back: what was open over the last one closes.
+  const viewed = useRef(hubId);
+  useEffect(() => {
+    if (viewed.current === hubId) return;
+    viewed.current = hubId;
+    if (linkOnMap.current) { linkOnMap.current = false; return; }
+    setSel([]); setPick(null); setPanel(null); setLinking(false); setAskKind(null);
+  }, [hubId]);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [tool, setTool] = useState<'select' | 'hand'>(() => (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'hand' : 'select'));
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -716,7 +723,7 @@ export function FlowPage() {
   /** A connection the picker opens (one that needs attention), or one just saved: its own panel. */
   const openSource = (capabilityId: string) => { setPanel(null); setSel([]); setPick({ source: `src:${capabilityId}` }); };
   const connected = (out: CapabilityOut) => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); openSource(out.capability.id); };
-  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
+  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); if (hub) { linkOnMap.current = true; setHub(null); } };
   /** What a box sits as in a module's worker place: `agent:<key id>` or `src:<capability id>`; null when it cannot sit. */
   const holderOf = (box: string) => (box.startsWith('wk:agent:') ? box.slice(3) : box.startsWith('src:') ? box : null);
   /** A tool sits in the module and nothing tells it what to do there yet: the runner form opens beside it. */
@@ -762,7 +769,7 @@ export function FlowPage() {
     wireStep({ from, to, connected: true }, { from, to, connected: false }, {
       onSuccess: () => stopLink(),
       onError: (e) => {
-        if (wireReason(e) !== 'kind_needed') { setLinking({ from }); return; }
+        if (wireReason(e) !== 'kind_needed') return;
         wire.reset();
         setLinking({ from });
         setAskKind({ from, to, kinds: [...new Set([...a.produces, ...(!a.builtin ? b.consumes : [])])] });
@@ -777,12 +784,12 @@ export function FlowPage() {
     return { id, name: nameOfAny(id), Icon: module ? MODULE_ICONS[id] ?? Boxes : id.startsWith('src:') ? Plug : Bot, kinds: e.kinds, moved: e.moved, waiting: e.waiting, cuttable: e.cuttable,
       open: () => (module ? setHub(id) : (setPanel(null), setPick(pickOf(id)))), cut: () => cutEdge(e) };
   }).sort((a, b) => (b.moved ?? 0) - (a.moved ?? 0));
-  /** The installed modules a line could join to it: one gives what the other takes, or either is the workspace's own. */
+  /** The installed modules a line could join to it; those that give what the other takes come first. */
   const offersOf = (n: FlowNode, side: 'in' | 'out'): HubOffer[] => installedModules.filter(x => x.id !== n.id && !drawn?.edges.some(e => (side === 'in' ? e.from === x.id && e.to === n.id : e.from === n.id && e.to === x.id))).map(x => {
     const [a, b] = side === 'in' ? [x, n] : [n, x];
     const kinds = a.produces.filter(k => b.consumes.includes(k));
-    return { x, a, b, kinds, fits: kinds.length > 0 || ((!a.builtin || !b.builtin) && a.produces.length > 0) };
-  }).filter(o => o.fits).sort((p, q) => q.kinds.length - p.kinds.length)
+    return { x, a, b, kinds, can: a.produces.length > 0 || (!a.builtin && b.consumes.length > 0) };
+  }).filter(o => o.can).sort((p, q) => q.kinds.length - p.kinds.length)
     .map(({ x, a, b, kinds }) => ({ id: x.id, name: x.name, Icon: MODULE_ICONS[x.id] ?? Boxes, note: kinds.slice(0, 2).map(words.name).join(', ') || undefined, run: () => connect(a, b) }));
 
   /** What a line carries: each kind with its format's fields. */
@@ -943,7 +950,7 @@ export function FlowPage() {
       <ul className="flex flex-wrap items-center gap-2">
         {(worker.seats ?? []).map(m => <li key={m} className="inline-flex items-center gap-1 rounded-full border border-primary bg-primary/5 px-2.5 py-0.5 text-sm">
           <Armchair className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-          <button type="button" onClick={() => selectOnly(m)} className="hover:underline">{nameOf(m)}</button>
+          <button type="button" onClick={() => setHub(m)} className="hover:underline">{nameOf(m)}</button>
           {manage && <button type="button" aria-label={copy('unseat', nameOf(m))} title={copy('unseat', nameOf(m))} className="text-muted-foreground hover:text-danger"
             onClick={() => seatStep(wkId(worker), m, false)}><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
         </li>)}
@@ -953,7 +960,7 @@ export function FlowPage() {
       {wire.error != null && <ErrorCallout error={wire.error} />}
     </section>}
     {worker.feeds.some(m => !(worker.seats ?? []).includes(m)) && <section><h3 className="mb-2 text-sm font-medium">{copy('workerFeeds')}</h3>
-      <ul className="flex flex-wrap gap-2">{worker.feeds.filter(m => !(worker.seats ?? []).includes(m)).map(m => <li key={m}><button type="button" onClick={() => selectOnly(m)} className="rounded-full border border-border px-2.5 py-0.5 text-sm hover:bg-surface-muted">{nameOf(m)}</button></li>)}</ul>
+      <ul className="flex flex-wrap gap-2">{worker.feeds.filter(m => !(worker.seats ?? []).includes(m)).map(m => <li key={m}><button type="button" onClick={() => setHub(m)} className="rounded-full border border-border px-2.5 py-0.5 text-sm hover:bg-surface-muted">{nameOf(m)}</button></li>)}</ul>
     </section>}
   </> : want ? <>
     <div className="flex items-start gap-2">
@@ -996,7 +1003,7 @@ export function FlowPage() {
     </div>}
     {stalled.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('stalledTitle')}</h3>
-      <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setPick({ node: e.from })}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
+      <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => (g?.nodes.some(n => n.id === e.from) ? setHub(e.from) : selectOnly(e.from))}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
     </div>}
     {problems === 0 && cuts.length === 0 && <p className="text-sm text-muted-foreground">{copy('allGood')}</p>}
     <p className="text-xs text-muted-foreground">{copy('legendHow')}</p>
@@ -1337,7 +1344,7 @@ export function FlowPage() {
         sitters={(hub.seat ?? []).map(h => { const id = h.startsWith('agent:') ? `wk:${h}` : h; return { id, name: nameOfAny(id), leave: () => seatStep(id, hub.id, false) }; })}
         seats={[...drawn.workers.filter(w => w.kind === 'agent').map(w => ({ id: wkId(w), name: w.name, Icon: Bot })), ...drawn.sources.filter(s => s.group === 'tool' || GENERIC_SOURCE.includes(s.kind_key)).map(s => ({ id: srcId(s), name: s.name, Icon: Plug }))]
           .filter(o => !(hub.seat ?? []).includes(holderOf(o.id) ?? '')).map(o => ({ ...o, run: () => seatStep(o.id, hub.id, true) }))}
-        openTo={screenOf(hub)} problem={linking || sideOpen ? null : wireProblem} onBack={() => setHub(null)} onSource={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
+        openTo={screenOf(hub)} problem={linking || (sideOpen && details !== hub.id) ? null : wireProblem} onBack={() => setHub(null)} onSource={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
         onAddSource={() => { setPick(null); setPanel('addSource'); setScope(hub.id); }} onDetails={() => { setPanel(null); setPick({ node: hub.id }); setDetails(hub.id); }} />}
 
       <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface pl-14 pr-3 md:px-6">

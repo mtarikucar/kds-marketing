@@ -17,7 +17,7 @@ import { KindPicker } from './KindPicker';
 import { RecordForm } from './RecordForm';
 import { useFlowCopy } from './copy';
 
-const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
+export const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function RecordLink({ link, label }: { link: string; label: string }) {

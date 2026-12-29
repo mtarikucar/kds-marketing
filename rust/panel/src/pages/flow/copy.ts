@@ -6,8 +6,7 @@ type Words = {
 
 const tr = {
   title: 'Akış',
-  lead: 'Modüller birbirini besler: her modül başka modüllerin ürettiğini alır, işler ve sonucunu bir sonrakine verir. Bir modüle tıkla, ekranını aç.',
-  wholeFlow: 'Bütün akış', comesIn: 'Gelen', goesOut: 'Giden', rightNow: 'Şu an', working: 'çalışıyor', ready: 'hazır', notYet: 'henüz çalışmadı', nothingWaits: 'Bekleyen iş yok',
+  wholeFlow: 'Bütün akış', comesIn: 'Gelen', goesOut: 'Giden', rightNow: 'Şu an', working: 'çalışıyor', ready: 'hazır', notYet: 'son 7 günde çalışmadı', moreWork: (n: number) => `${n} tane daha`, nothingWaits: 'Bekleyen iş yok',
   hubSources: 'Kaynaklar', oneSource: 'Kaynak', seatAgent: 'Ajan oturt', standUp: (n: string) => `${n}: yerinden kaldır`, connectIn: 'Gelen bağla', connectOut: 'Giden bağla',
   showOthers: 'Eklenebilecekleri de göster',
   mapLabel: 'Modül haritası', notInstalled: 'Ekli değil',
@@ -15,7 +14,7 @@ const tr = {
   needsConnection: 'Bağlantı gerekiyor', builtin: 'Hazır modül', own: 'Kendi modülün', ownShort: 'SENİN',
   legendNative: 'Hazır modüller arası akış', legendShared: 'Kendi modülünle ortak kayıtlar üzerinden akış',
   legendMaybe: 'Eklenirse bağlanır', legendUnfed: 'Beslenmeyen girdi',
-  legendHow: 'Ortada bilgi bankası var; neredeyse her şey ondan beslenir. Oklardaki sayı son 7 günde gerçekten geçen kayıtlardır, turuncu rozet bekleyenlerdir. Noktalı çizgiler kaynaklardır (bağlı hesaplar, araçlar). Kutuları istediğin yere sürükle, iki parmakla ya da tekerlekle yakınlaştır. Çift dokunuş modülün ekranını açar.',
+  legendHow: 'Ortada bilgi bankası var; neredeyse her şey ondan beslenir. Oklardaki sayı son 7 günde gerçekten geçen kayıtlardır, turuncu rozet bekleyenlerdir. Noktalı çizgiler kaynaklardır (bağlı hesaplar, araçlar). Kutuları istediğin yere sürükle, iki parmakla ya da tekerlekle yakınlaştır. Bir modüle dokununca yalnızca o ve ona bağlı olanlar kalır.',
   legendStalled: 'Son 7 günde hiçbir şey geçmedi',
   stalledTitle: 'Takılanlar', stalledLine: (from: string, to: string, kind: string) => `${from} → ${to}: ${kind} 7 günden uzun bekliyor`,
   movedN: (n: number) => n ? `7 günde ${n}` : '7 günde yok', notCounted: 'Bu yol henüz sayılmıyor',
@@ -102,8 +101,7 @@ const tr = {
 
 const en: typeof tr = {
   title: 'Flow',
-  lead: 'Modules feed each other: each takes what other modules produce, works on it and hands the result on. Click a module to open its screen.',
-  wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not worked yet', nothingWaits: 'Nothing waits',
+  wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not in the last 7 days', moreWork: (n: number) => `${n} more`, nothingWaits: 'Nothing waits',
   hubSources: 'Sources', oneSource: 'Source', seatAgent: 'Seat an agent', standUp: (n: string) => `${n}: take out of the seat`, connectIn: 'Connect an input', connectOut: 'Connect an output',
   showOthers: 'Show modules you could add',
   mapLabel: 'Module map', notInstalled: 'Not installed',
@@ -111,7 +109,7 @@ const en: typeof tr = {
   needsConnection: 'Needs a connection', builtin: 'Built-in module', own: 'Your module', ownShort: 'YOURS',
   legendNative: 'Flow between built-in modules', legendShared: 'Flow through shared records with your module',
   legendMaybe: 'Connects once added', legendUnfed: 'Input nothing feeds',
-  legendHow: 'A kind one module produces connects by itself to every module that takes it. The numbers on the arrows are the records that really went along them in the last 7 days; an orange badge is what waits. Drag modules, zoom with two fingers or the wheel. A double tap opens the module\'s screen.',
+  legendHow: 'A kind one module produces connects by itself to every module that takes it. The numbers on the arrows are the records that really went along them in the last 7 days; an orange badge is what waits. Drag modules, zoom with two fingers or the wheel. Tap a module and only it and what touches it stay.',
   legendStalled: 'Nothing went along it in the last 7 days',
   stalledTitle: 'Stuck', stalledLine: (from: string, to: string, kind: string) => `${from} → ${to}: ${kind} waiting over 7 days`,
   movedN: (n: number) => n ? `${n} in 7 days` : 'none in 7 days', notCounted: 'This path is not counted yet',

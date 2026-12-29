@@ -279,6 +279,6 @@ async fn call(
         )),
     };
     let risk = Some(registered.spec.risk);
-    ledger_call(state, &ctx, tool, risk, started, &outcome).await;
+    ledger_call(state, &ctx, (tool, None), risk, started, &outcome).await;
     outcome
 }

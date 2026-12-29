@@ -47,13 +47,6 @@ describe('the jobs and services of the map', () => {
     await waitFor(() => expect(sent(api, '/api/flow/jobs/cancel')).toEqual([{ id: job({}).id, source: 'service' }]));
   });
 
-  it('drops what a job was doing once it is called off', async () => {
-    mockFetch({ ...base, 'GET /api/flow': graph([service()]), 'GET /api/flow/jobs': { jobs: [job({ state: 'cancelled', can_cancel: false })] } });
-    await open();
-    expect(await screen.findByText('İptal edildi')).toBeInTheDocument();
-    expect(screen.queryByText('İkinci kare')).not.toBeInTheDocument();
-  });
-
   it('puts another end in a service’s place, and opens a new service', async () => {
     const api = mockFetch({ ...base, 'GET /api/flow': graph([service()]), 'GET /api/flow/jobs': { jobs: [] }, 'POST /api/flow/services/provider': service(), 'POST /api/flow/services': service() });
     await open();

@@ -1570,12 +1570,13 @@ async fn tool_calls_since_counts_each_tool_and_says_when_the_last_call_came() {
             user_id: owner,
         };
         let mut e = entry(ws, agent, "mcp.tool_call", at);
-        e.payload = json!({ "tool": tool });
+        e.payload = json!({ "tool": tool, "module": "prospects" });
         t.ledger().append(e).await.unwrap();
     }
     let calls = t.ledger().tool_calls_since(T0).await.unwrap();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].connection_id, mine);
+    assert_eq!(calls[0].module.as_deref(), Some("prospects"));
     assert_eq!(calls[0].calls, 2);
     assert_eq!(calls[0].last_at, T0 + Duration::hours(2));
     t.commit().await.unwrap();

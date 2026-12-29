@@ -2444,25 +2444,25 @@ fn workers(
             .filter(|c| c.api_key_id == key.id)
             .collect();
         let mut calls = 0u64;
-        let mut by: BTreeMap<&'static str, OffsetDateTime> = BTreeMap::new();
+        let mut by: BTreeMap<&str, OffsetDateTime> = BTreeMap::new();
         for t in tool_calls
             .iter()
             .filter(|t| mine.iter().any(|c| c.id == t.connection_id))
         {
             calls += t.calls;
-            if let Some(m) = tool_module(&t.tool) {
+            // What the call said, else the installed module whose tool it is.
+            let module = t.module.as_deref().filter(|m| on(m)).or_else(|| {
+                let theirs = super::seats::modules_of_tool(&t.tool);
+                theirs.into_iter().find(|m| on(m))
+            });
+            if let Some(m) = module {
                 let last = by.entry(m).or_insert(t.last_at);
                 *last = t.last_at.max(*last);
             }
         }
-        let mut feeds: Vec<String> = by
-            .keys()
-            .filter(|m| on(m))
-            .map(|m| (*m).to_owned())
-            .collect();
+        let mut feeds: Vec<String> = by.keys().map(|m| (*m).to_owned()).collect();
         let worked = by
             .iter()
-            .filter(|(m, _)| on(m))
             .map(|(m, at)| Worked {
                 module: (*m).to_owned(),
                 at: *at,
