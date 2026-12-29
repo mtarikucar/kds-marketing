@@ -100,6 +100,9 @@ fn mcp_only_use_cases_have_no_panel_route() {
             "flow.module_context",
             "flow.source_call",
             "work.checkin",
+            "panel.steps",
+            "panel.read",
+            "panel.do",
         ]
     );
 }
@@ -735,6 +738,9 @@ fn catalog_is_the_release_table() {
         ("platform.operators.reset_password", None, Some(("POST", "/api/platform/operators/{operator_id}/reset-password")), true, Risk::Write),
         ("ops.health", None, Some(("GET", "/api/platform/health")), true, Risk::Read),
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
+        ("panel.steps", Some("jeeta_panel_steps"), None, false, Risk::Read),
+        ("panel.read", Some("jeeta_panel_read"), None, false, Risk::Read),
+        ("panel.do", Some("jeeta_panel_do"), None, false, Risk::Destructive),
     ];
     assert_eq!(rows, expected);
     assert_eq!(CATALOG.len(), 516);
@@ -793,6 +799,9 @@ fn catalog_is_the_release_table() {
             "platform.operators.reset_password",
             "ops.health",
             "platform.workspaces.resume",
+            "panel.steps",
+            "panel.read",
+            "panel.do",
         ]
     );
     assert_eq!(

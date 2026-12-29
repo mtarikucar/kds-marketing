@@ -712,10 +712,10 @@ async fn oauth_flow_migration_is_repeatable_and_its_down_drops_the_variant_flows
     assert!(column_exists(&db.pool, ("oauth_pending", "flow")).await);
 }
 
-/// `0098_person_relay` gives `person.relay` to every system role once, the rep's too, and to no
-/// custom role. Its up repeats; its down takes the key off the system roles only, and repeats.
+/// `0098_person_relay` gives `person.relay` to every role once, the rep's and a workspace's own
+/// ones too. Its up and its down repeat.
 #[tokio::test]
-async fn passing_on_a_persons_decision_is_given_to_every_system_role_once() {
+async fn passing_on_a_persons_decision_is_given_to_every_role_once() {
     let db = TestDb::new().await; // already migrated up, 0098 included
     let (ws, _user) = db.seed_workspace("relay").await;
     let held = || {
@@ -723,8 +723,7 @@ async fn passing_on_a_persons_decision_is_given_to_every_system_role_once() {
         async move {
             let mut tx = PlatformTx::begin(&pool).await.unwrap();
             let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
-                "select key, permissions from roles where workspace_id = $1 and is_system \
-                 order by key",
+                "select key, permissions from roles where workspace_id = $1 order by key",
             )
             .bind(ws.as_uuid())
             .fetch_all(tx.conn())
@@ -736,12 +735,22 @@ async fn passing_on_a_persons_decision_is_given_to_every_system_role_once() {
                 .collect::<Vec<_>>()
         }
     };
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    sqlx::query(
+        "insert into roles (id, workspace_id, key, name, is_system, permissions) \
+         values (gen_random_uuid(), $1, 'lead', 'Lead', false, '{team.manage}')",
+    )
+    .bind(ws.as_uuid())
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     for (file, times) in [("up", 1), ("down", 0), ("up", 1)] {
         let path = migrations_dir().join(format!("0098_person_relay.{file}.sql"));
         let sql = std::fs::read_to_string(path).unwrap();
         for _ in 0..2 {
             sqlx::raw_sql(&sql).execute(&db.pool).await.unwrap();
-            let expected = ["manager", "owner", "rep"].map(|key| (key.to_owned(), times));
+            let expected = ["lead", "manager", "owner", "rep"].map(|key| (key.to_owned(), times));
             assert_eq!(held().await, expected);
         }
     }

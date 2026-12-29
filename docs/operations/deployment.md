@@ -485,9 +485,8 @@ were.
 
 ### Release note: a person's yes 0098 (going back to the release before it)
 
-`0098_person_relay` gives the owner, manager and rep system roles `person.relay`, by which an agent
-carries out a step only a person may take, with that person's own yes. No table changes. The release
-before skips the key it does not know, and refuses a database holding the migration
+`0098_person_relay` gives every role `person.relay`, by which an agent carries out a step only a
+person may take, with that person's own yes. No table changes. The release before skips the key it does not know, and refuses a database holding the migration
 (`VersionMissing`).
 
 To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this

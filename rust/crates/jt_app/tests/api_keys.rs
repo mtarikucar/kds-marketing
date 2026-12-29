@@ -623,6 +623,7 @@ async fn effective_scopes_shrink_when_issuer_is_demoted() {
             Permission::WorkspaceRead,
             Permission::InboxWork,
             Permission::CallsWork,
+            Permission::PersonRelay,
         ])
     );
     assert_eq!(principal.issuer_role_key, "rep");
