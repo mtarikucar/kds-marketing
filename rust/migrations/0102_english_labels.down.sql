@@ -29,10 +29,15 @@ do $$ declare previous text; begin
             ('post_ideas', 'Post ideas', 'Paylaşım fikirleri'),
             ('who_we_seek', 'Who we look for', 'Kimi arıyoruz'),
             ('accounts_channels', 'Accounts and channels', 'Hesaplar ve kanallar'),
-            ('references', 'References', 'Referanslar')
+            ('references', 'References', 'Referanslar'),
+            ('reply_standard', 'Standard work and price', 'Standart iş ve fiyat'),
+            ('past_conversations', 'Past conversations', 'Önceki görüşmeler'),
+            ('visual_style', 'Visual style', 'Görsel stil')
         ) as d (key, old_label, new_label)
         where c.key = d.key and c.title = d.old_label;
     update budget_items set name = 'Reklam bütçesi' where general and name = 'Ad budget';
+    update board_records set title = 'Yazım kuralları' where kind = 'writing' and title = 'Writing rules';
+    update capabilities set name = 'Kendi telefonum' where kind_key = 'own_phone' and name = 'My own phone';
     update people set display_name = 'silinmiş kişi' where display_name = 'deleted person';
     update sales_settings s set stages = named.stages
         from (

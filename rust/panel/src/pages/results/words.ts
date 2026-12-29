@@ -37,7 +37,7 @@ const WORDS = {
 export const words = (): Words => (WORDS);
 const locale = () => ('en-GB');
 
-/** The period: `Aralık 2026` for a whole month, one day by itself, else its first and last day. */
+/** The period: `December 2026` for a whole month, one day by itself, else its first and last day. */
 export function spanWords(from: string, to: string): string {
   const a = new Date(`${from}T00:00:00Z`);
   const b = new Date(`${to}T00:00:00Z`);

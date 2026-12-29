@@ -737,7 +737,11 @@ async fn jeetas_own_labels_become_english_and_a_businesss_words_stay() {
          created_at, updated_at) values \
          ($1, gen_random_uuid(), 'voice', 'Ses tonu', 'Kendi yazımız', 0, 1, now(), now()), \
          ($1, gen_random_uuid(), 'customers', 'Kimler alıyor', '', 1, 1, now(), now()), \
-         ($1, gen_random_uuid(), null, 'Referanslar', '', 2, 1, now(), now())",
+         ($1, gen_random_uuid(), null, 'Referanslar', '', 2, 1, now(), now()), \
+         ($1, gen_random_uuid(), 'reply_standard', 'Standart iş ve fiyat', '', 3, 1, now(), now())",
+        "insert into board_records (workspace_id, id, kind, state, title, data, written_by, \
+         created_at, updated_at) values \
+         ($1, gen_random_uuid(), 'writing', 'active', 'Yazım kuralları', '{}', '{}', now(), now())",
         "insert into budget_items (id, workspace_id, name, kind, unit, cap, period, general, \
          created_at) values (gen_random_uuid(), $1, 'Reklam bütçesi', 'ad_budget', \
          '{\"money\": \"TRY\"}', 0, 'monthly', true, now())",
@@ -765,6 +769,7 @@ async fn jeetas_own_labels_become_english_and_a_businesss_words_stay() {
                 "select title || '/' || body from knowledge_cards where workspace_id = $1 \
                  order by position",
                 "select name from budget_items where workspace_id = $1",
+                "select title from board_records where workspace_id = $1",
                 "select stages::text from sales_settings where workspace_id = $1",
             ] {
                 let rows: Vec<String> = sqlx::query_scalar(query)
@@ -786,7 +791,7 @@ async fn jeetas_own_labels_become_english_and_a_businesss_words_stay() {
              {{\"key\": \"paid\", \"label\": \"{paid}\"}}]"
         )
     };
-    assert_eq!(old[8], stages("Kapora", "Tahsil edildi"));
+    assert_eq!(old[10], stages("Kapora", "Tahsil edildi"));
     let new: Vec<String> = [
         "Owner",
         "Price",
@@ -795,7 +800,9 @@ async fn jeetas_own_labels_become_english_and_a_businesss_words_stay() {
         "Voice/Kendi yazımız",
         "Kimler alıyor/",
         "Referanslar/",
+        "Standard work and price/",
         "Ad budget",
+        "Writing rules",
         &stages("Deposit", "Collected"),
     ]
     .map(str::to_owned)

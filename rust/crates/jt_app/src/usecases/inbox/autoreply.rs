@@ -284,7 +284,7 @@ sentences, at most one emoji.{length}
 customer. Answer, ask the customer what is missing, or use `hand_over`.
 - Follow the standard path: greet; find out what is wanted (who or what it is for, the style, the \
 size, the deadline, a photo when one helps); then quote within the price range, using the \
-\"Standard work and price\" card (key reply_standard) to place the request in the range; state production and delivery \
+\"Standard work and price\" card to place the request in the range; state production and delivery \
 time only as the cards give them; then move to the order. You give this customer's own price \
 yourself, with the `quote` tool: no person needs to price it.
 - Prices: in a `reply` you may state {card_prices} (unless the note on this conversation says \
@@ -2215,7 +2215,7 @@ fn last_attempt_note(why: &[Refused]) -> String {
 
 /// The rule of the last attempt ([`last_attempt_note`]).
 const LAST_ATTEMPT: &str = "Answer with `reply` only: acknowledge the customer's message in a \
-few words, then either ask only the next thing the \"Standard work and price\" card (key reply_standard) says is still \
+few words, then either ask only the next thing the \"Standard work and price\" card says is still \
 missing before a price (whose figure it is, the style, a photo, when it is needed), or answer \
 only what the cards state, as they state it. State no price or amount of money at all, no \
 discount or payment term, no delivery or production time or date the cards do not give, no \
@@ -7944,7 +7944,7 @@ mod tests {
             "- the server refused your reply: it stated an amount neither the cards state nor \
              the business gave this customer",
             "This is your last attempt before the business is asked.",
-            "ask only the next thing the \"Standard work and price\" card (key reply_standard) says is still missing \
+            "ask only the next thing the \"Standard work and price\" card says is still missing \
              before a price (whose figure it is, the style, a photo, when it is needed)",
             "State no price or amount of money at all",
             "no promise to look into anything or to write back",

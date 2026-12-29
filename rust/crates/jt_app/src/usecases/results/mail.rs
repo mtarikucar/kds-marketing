@@ -402,7 +402,7 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
             text("since")
         ),
         "cards_due" => format!(
-            "Knowledge base cards past their check day ({}): {}. If they still hold, press “Still true” on the card.",
+            "Knowledge base cards past their check day ({}): {}. If they still hold, press “Still right” on the card.",
             number("cards"),
             v["items"]
                 .as_array()

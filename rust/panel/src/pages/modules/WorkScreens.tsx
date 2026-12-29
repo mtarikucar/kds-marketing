@@ -354,7 +354,7 @@ function LearningCard({ record }: { record: FlowRecord }) {
   const dir = Math.abs(move) < 0.005 ? 'same' : move > 0 ? 'up' : 'down';
   const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : Minus;
   const metrics = record.data.metrics && typeof record.data.metrics === 'object' ? Object.entries(record.data.metrics as Record<string, unknown>).filter(([k, v]) => typeof v === 'number' && k !== 'window_days').slice(0, 4) : [];
-  const pct = (v: number | null) => (v == null ? '—' : (copy === WORDS ? `${Math.round(v * 100)}%` : `%${Math.round(v * 100)}`));
+  const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`);
   return (
     <li className="flex gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', dir === 'up' ? 'bg-success-subtle text-success' : dir === 'down' ? 'bg-danger-subtle text-danger' : 'bg-surface-muted text-muted-foreground')}>

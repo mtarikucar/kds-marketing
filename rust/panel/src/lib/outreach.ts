@@ -96,14 +96,24 @@ export function linksOf(text: string): string[] {
   return out;
 }
 
-/** The footer Jeeta appends to every outreach email (`jt_outreach::Footer::render`). */
+/** The footer Jeeta appends to every outreach email (`jt_outreach::Footer::render`), in the template's language. */
 export function footerText(
+  lang: TemplateLang,
   basis: 'public_business_data' | 'consent',
   identity: { sender_company: string; sender_address: string; privacy_notice_url: string },
   unsubscribeUrl: string,
 ): string {
   const lines =
-    {
+    lang === 'tr'
+      ? {
+          source:
+            basis === 'public_business_data'
+              ? 'Bu e-postayı işletmenizin herkese açık iletişim bilgileri üzerinden gönderiyoruz.'
+              : 'Bu e-postayı bizden ileti almayı kabul ettiğiniz için alıyorsunuz.',
+          privacy: 'Kişisel verilerin işlenmesi hakkında:',
+          unsubscribe: 'Bu e-postaları almak istemiyorsanız:',
+        }
+      : {
           source:
             basis === 'public_business_data'
               ? "We are sending this email to your business's publicly listed contact details."

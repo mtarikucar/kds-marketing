@@ -893,7 +893,7 @@ fn the_owner_reads_what_a_change_does_by_itself() {
         ]
     );
     let later = CODE.replace("having n>5", "having n>9");
-    assert_eq!(changes(&later), ["What it tells you about changes"]);
+    assert_eq!(changes(&later), ["The things it tells you are changing"]);
     let inner = format!("const x = 1;\n{}", CODE.replace("Toplam\"", "Toplamlar\""));
     assert_eq!(
         changes(&inner),

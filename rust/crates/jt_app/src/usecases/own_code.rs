@@ -141,8 +141,7 @@ pub const ALONE: &[&str] = &[
 ];
 
 /// What a module is told when it asks by itself for what only a press may set off.
-pub const PRESSED: &str =
-    "It cannot do by itself what can reach a customer; that is done only when a person presses";
+pub const PRESSED: &str = "It does nothing by itself that can reach a customer: that happens only when a person presses the button";
 
 /// What a module may do with `tool`; `None`: nothing.
 pub fn reach(tool: &str) -> Option<Reach> {

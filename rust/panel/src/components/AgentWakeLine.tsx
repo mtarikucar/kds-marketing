@@ -44,8 +44,6 @@ export function RunNowButton({ run, now }: { run: RunNow; now: number }) {
 
 /** The sentence for `state` at `now`, and whether it asks a person to look. */
 function sentence(state: NeedWake, now: number, t: TFunction): { body: ReactNode; warn: boolean } | null {
-  const time = (iso: string) => wakeTime(iso);
-  const at = (iso: string) => wakeTime(iso);
   switch (state.state) {
     case 'no_agent':
       return null;
@@ -54,13 +52,13 @@ function sentence(state: NeedWake, now: number, t: TFunction): { body: ReactNode
       return { body: seconds >= 60 ? t('wake.line.workingMinutes', { n: Math.floor(seconds / 60) }) : t('wake.line.working', { n: seconds }), warn: false };
     }
     case 'calling': {
-      if (state.waiting_for === 'rate') return { body: t('wake.line.rate', { at: at(state.due_at) }), warn: false };
-      if (state.waiting_for === 'retry') return { body: t('wake.line.retry', { at: at(state.due_at) }), warn: true };
+      if (state.waiting_for === 'rate') return { body: t('wake.line.rate', { at: wakeTime(state.due_at) }), warn: false };
+      if (state.waiting_for === 'retry') return { body: t('wake.line.retry', { at: wakeTime(state.due_at) }), warn: true };
       const seconds = Math.ceil((Date.parse(state.due_at) - now) / 1000);
       return { body: seconds > 0 ? t('wake.line.settle', { n: seconds }) : t('wake.line.calling'), warn: false };
     }
     case 'called':
-      return { body: t('wake.line.called', { time: time(state.at) }), warn: false };
+      return { body: t('wake.line.called', { time: wakeTime(state.at) }), warn: false };
     case 'refused':
       return { body: <Trans i18nKey="wake.line.refused" components={{ page: agentsLink }} />, warn: true };
     case 'schedule': {
@@ -70,9 +68,9 @@ function sentence(state: NeedWake, now: number, t: TFunction): { body: ReactNode
       const visit = !next
         ? t('wake.line.neverCame')
         : late
-          ? t('wake.line.visitsLate', { phrase, at: at(next) })
-          : t('wake.line.visits', { phrase, time: time(next) });
-      const failed = state.failed_at ? t('wake.line.failed', { time: time(state.failed_at) }) : null;
+          ? t('wake.line.visitsLate', { phrase, at: wakeTime(next) })
+          : t('wake.line.visits', { phrase, time: wakeTime(next) });
+      const failed = state.failed_at ? t('wake.line.failed', { time: wakeTime(state.failed_at) }) : null;
       const parts: ReactNode[] = [];
       if (failed) parts.push(failed);
       parts.push(visit);

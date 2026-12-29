@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 // Jeeta speaks English only (owner, 29 December 2026). The server's half of the rule is
 // `rust/crates/jt_archtest/tests/english_only.rs`.
 
+// `lib/outreach.ts` shows the footer a customer gets, in the language of the template.
 const raw = (files: Record<string, unknown>) => Object.entries(files as Record<string, string>);
 const sources = [
-  ...raw(import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.*', '!/src/test/**'], { query: '?raw', import: 'default', eager: true })),
+  ...raw(import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.*', '!/src/test/**', '!/src/lib/outreach.ts'], { query: '?raw', import: 'default', eager: true })),
   ...raw(import.meta.glob('/src/i18n/*.json', { query: '?raw', import: 'default', eager: true })),
   ...raw(import.meta.glob('/release-notes/*.json', { query: '?raw', import: 'default', eager: true })),
 ];

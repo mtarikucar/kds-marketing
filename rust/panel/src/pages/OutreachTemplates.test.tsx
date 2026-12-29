@@ -34,14 +34,14 @@ describe('OutreachTemplates', () => {
     expect(body).toHaveTextContent('Sample Cafe için bir önerimiz var');
     const footer = screen.getByTestId('preview-footer');
     expect(footer).toHaveTextContent('Alfa Atölye · Örnek Mah. 1, İzmir');
-    expect(footer).toHaveTextContent("We are sending this email to your business's publicly listed contact details.");
-    expect(footer).toHaveTextContent('About the processing of personal data: https://alfa.example.invalid/kvkk');
-    expect(footer).toHaveTextContent('To stop receiving these emails:');
+    expect(footer).toHaveTextContent('Bu e-postayı işletmenizin herkese açık iletişim bilgileri üzerinden gönderiyoruz.');
+    expect(footer).toHaveTextContent('Kişisel verilerin işlenmesi hakkında: https://alfa.example.invalid/kvkk');
+    expect(footer).toHaveTextContent('Bu e-postaları almak istemiyorsanız:');
     expect(within(screen.getByRole('list', { name: en.leads.templates.links })).getByText('https://teklif.example.invalid/kafe')).toBeInTheDocument();
 
     // The source line follows the recipient's basis.
     await user.selectOptions(screen.getByRole('combobox', { name: en.leads.templates.recipient }), 'consent');
-    expect(footer).toHaveTextContent('You are receiving this email because you agreed to receive messages from us.');
+    expect(footer).toHaveTextContent('Bu e-postayı bizden ileti almayı kabul ettiğiniz için alıyorsunuz.');
 
     // A variable chip goes into the body and the preview fills it.
     await user.click(within(screen.getByRole('group', { name: en.leads.templates.vars })).getByRole('button', { name: '{{city}}' }));

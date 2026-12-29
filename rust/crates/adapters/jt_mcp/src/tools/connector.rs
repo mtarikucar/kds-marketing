@@ -8,7 +8,7 @@
 //! provider's authorize URL, which it hands to the owner: the owner signs in at the provider in
 //! their own browser, which comes back to the panel's page, and only that signed-in session
 //! completes the flow (`connector.complete_oauth` is the panel's callback route, with no tool).
-//! The answer says so in a `handoff` sentence, in Turkish and English ([`handoff`]). Once the
+//! The answer says so in a `handoff` sentence ([`handoff`]). Once the
 //! owner's browser has come back, the agent may confirm the assets the flow found.
 //!
 //! NetGSM credentials the owner gave the agent are entered with `jeeta_connector_set_credentials`;

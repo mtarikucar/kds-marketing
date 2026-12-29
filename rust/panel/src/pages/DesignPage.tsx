@@ -31,10 +31,6 @@ const WORKSHOP_WORD: Record<CheckResult, DesignCopyKey> = {
   passed: 'workshopPassed', failed: 'workshopFailed', unchecked: 'workshopUnchecked', warning: 'workshopWarning',
 };
 
-/** Text an agent wrote with decimal points, read with the language's decimal mark. */
-function localised(text: string): string {
-  return text;
-}
 function number(value: number, digits = 2): string {
   return new Intl.NumberFormat('en-GB', { maximumFractionDigits: digits }).format(value);
 }
@@ -62,7 +58,7 @@ export function measurementChips(m: Measurements, copy: DesignCopy): string[] {
   if (typeof m.mass_kg === 'number') chips.push(`${number(m.mass_kg, 3)} kg`);
   if (m.holes && typeof m.holes === 'object') {
     for (const [diameter, count] of Object.entries(m.holes)) {
-      if (typeof count === 'number') chips.push(copy('holes', { count, diameter: localised(diameter) }));
+      if (typeof count === 'number') chips.push(copy('holes', { count, diameter }));
     }
   }
   const sheet = m.sheet && typeof m.sheet === 'object' ? m.sheet : null;
@@ -74,22 +70,21 @@ export function measurementChips(m: Measurements, copy: DesignCopy): string[] {
 
 /** An open item as one line, with what was measured against what limit under it. */
 export function openItemText(item: OpenItem, copy: DesignCopy): { text: string; detail: string } {
-  const show = (s: string) => localised(s);
   const against = (value: string, limit: string) =>
-    value && limit ? copy('measuredAndLimit', { value: show(value), limit: show(limit) })
-      : value ? copy('measuredOnly', { value: show(value) })
-        : limit ? copy('limitOnly', { limit: show(limit) }) : '';
+    value && limit ? copy('measuredAndLimit', { value: value, limit: limit })
+      : value ? copy('measuredOnly', { value: value })
+        : limit ? copy('limitOnly', { limit: limit }) : '';
   switch (item.kind) {
     case 'dimension_failed':
-      return { text: copy('openDimensionFailed', { code: item.code, what: show(item.what), wanted: show(item.wanted), measured: show(item.measured || '—') }), detail: '' };
+      return { text: copy('openDimensionFailed', { code: item.code, what: item.what, wanted: item.wanted, measured: item.measured || '—' }), detail: '' };
     case 'dimension_unchecked':
-      return { text: copy(item.manual ? 'openDimensionManual' : 'openDimensionUnchecked', { code: item.code, what: show(item.what) }), detail: show(item.reason) };
+      return { text: copy(item.manual ? 'openDimensionManual' : 'openDimensionUnchecked', { code: item.code, what: item.what }), detail: item.reason };
     case 'no_dimension_table':
       return { text: copy('openNoTable'), detail: '' };
     case 'workshop_failed':
-      return { text: copy('openWorkshopFailed', { rule: show(item.rule) }), detail: against(item.value, item.limit) };
+      return { text: copy('openWorkshopFailed', { rule: item.rule }), detail: against(item.value, item.limit) };
     case 'workshop_unchecked':
-      return { text: copy('openWorkshopUnchecked', { rule: show(item.rule) }), detail: against(item.value, item.limit) };
+      return { text: copy('openWorkshopUnchecked', { rule: item.rule }), detail: against(item.value, item.limit) };
     case 'workshop_not_checked':
       return { text: copy('openWorkshopNotChecked'), detail: '' };
   }
@@ -177,7 +172,6 @@ function OpenItems({ items, copy }: { items: OpenItem[]; copy: DesignCopy }) {
 
 function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCopy }) {
   const rows = version.record.dimension_checks;
-  const show = (s: string) => localised(s);
   const overall: CheckResult = rows.length === 0 ? 'unchecked'
     : rows.some((r) => r.result === 'failed') ? 'failed'
       : rows.some((r) => r.result === 'unchecked') ? 'unchecked' : 'passed';
@@ -205,12 +199,12 @@ function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCop
                   <tr key={r.code} className="border-t border-border align-top">
                     <td className="px-4 py-1.5 font-medium text-muted-foreground">{r.code}</td>
                     <td className="px-2 py-1.5">
-                      {show(r.what)}
+                      {r.what}
                       {r.manual && <span className="ms-2 text-xs text-muted-foreground">{copy('manual')}</span>}
-                      {r.reason && <span className="block text-xs text-muted-foreground">{show(r.reason)}</span>}
+                      {r.reason && <span className="block text-xs text-muted-foreground">{r.reason}</span>}
                     </td>
-                    <td className="px-2 py-1.5 text-end tabular-nums">{show(r.wanted)}</td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-end tabular-nums">{show(r.measured || '—')}</td>
+                    <td className="px-2 py-1.5 text-end tabular-nums">{r.wanted}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-end tabular-nums">{r.measured || '—'}</td>
                     <td className="px-4 py-1.5"><Badge tone={RESULT_TONE[r.result]} size="sm">{copy(r.result)}</Badge></td>
                   </tr>
                 ))}
@@ -224,24 +218,23 @@ function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCop
 
 function Workshop({ version, copy }: { version: DesignVersion; copy: DesignCopy }) {
   const check = version.record.workshop_check;
-  const show = (s: string) => localised(s);
   const previous = check.previous.at(-1);
   return (
     <Section title={copy('workshop')} aside={<Badge tone={RESULT_TONE[check.result]} size="sm">{copy(WORKSHOP_WORD[check.result])}</Badge>}>
       {check.items.length === 0
-        ? <p className="text-muted-foreground">{show(check.summary) || copy('openWorkshopNotChecked')}</p>
+        ? <p className="text-muted-foreground">{check.summary || copy('openWorkshopNotChecked')}</p>
         : (
           <ul className="space-y-2">
             {check.items.map((item, i) => {
-              const facts = [item.value && copy('measuredOnly', { value: show(item.value) }), item.limit && copy('limitOnly', { limit: show(item.limit) }), show(item.source)].filter(Boolean);
+              const facts = [item.value && copy('measuredOnly', { value: item.value }), item.limit && copy('limitOnly', { limit: item.limit }), item.source].filter(Boolean);
               return (
                 <li key={i} className="flex flex-col gap-0.5">
                   <span className="flex items-start justify-between gap-3">
-                    <span>{show(item.rule)}</span>
+                    <span>{item.rule}</span>
                     <Badge tone={RESULT_TONE[item.result]} size="sm" className="shrink-0">{copy(item.result)}</Badge>
                   </span>
                   {facts.length > 0 && <span className="text-xs text-muted-foreground">{facts.join(' · ')}</span>}
-                  {item.advice && <span className="text-xs">{show(item.advice)}</span>}
+                  {item.advice && <span className="text-xs">{item.advice}</span>}
                 </li>
               );
             })}
@@ -365,7 +358,6 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
       {query.data && (() => {
         const { design, versions, version } = query.data;
         const latest = version.version === design.latest_version;
-        const show = (s: string) => localised(s);
         const chips = measurementChips(version.record.measurements, copy);
         return (
           <section aria-label={design.name} className="flex min-w-0 flex-col gap-4">
@@ -407,7 +399,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
                 {(version.record.changes.length > 0 || version.note) && (
                   <p className="text-sm text-muted-foreground">
                     {version.record.changes.length > 0
-                      ? `${copy('changes', { from: version.version - 1, to: version.version })}: ${version.record.changes.map(show).join(' · ')}`
+                      ? `${copy('changes', { from: version.version - 1, to: version.version })}: ${version.record.changes.join(' · ')}`
                       : version.note}
                   </p>
                 )}
@@ -423,7 +415,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
                 <Workshop version={version} copy={copy} />
                 {version.record.assumptions.length > 0 && (
                   <Section title={copy('assumptions')}>
-                    <ul className="list-disc space-y-1 ps-5">{version.record.assumptions.map((a, i) => <li key={i}>{show(a)}</li>)}</ul>
+                    <ul className="list-disc space-y-1 ps-5">{version.record.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
                   </Section>
                 )}
                 {!version.work_order && (latest

@@ -125,8 +125,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           of proposals you made with \
                           jeeta_strategy_proposal_create for this note, after it was written, \
                           for what you inferred and the owner did not say; each still waiting \
-                          for the owner). summary is one line in Turkish the owner reads under the \
-                          note. Dismiss ({dismiss: {reason}}, a reason in Turkish that \
+                          for the owner). summary is one line in English the owner reads under the \
+                          note. Dismiss ({dismiss: {reason}}, a reason in English that \
                           says where the answer is) only a note with nothing to act on. The ad \
                           budget, the message limit and the approval switch are the owner's \
                           alone: a note asking to change them is dismissed with a reason that \
@@ -159,7 +159,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           owner did not say: kind card_new (title and body), card_edit (card_id \
                           and the card's whole new body, optionally a title), rule_add (one \
                           prohibition, at most 500 characters) or goal_add (one goal, at most \
-                          300), with a one-line reason in Turkish. Nothing changes until the \
+                          300), with a one-line reason in English. Nothing changes until the \
                           owner adds it in Knowledge base; it closes by itself after 14 days. At \
                           most 20 pending, 10 a day from one connection (CONFLICT \
                           too_many_proposals, proposal_rate); the same proposal pending twice is \
@@ -412,7 +412,7 @@ fn note_file_schema() -> Schema {
             },
             "summary": {
                 "type": "string", "minLength": 1, "maxLength": 300,
-                "description": "One line in Turkish the owner reads under the note."
+                "description": "One line in English the owner reads under the note."
             },
             "cards": {
                 "type": "array",
@@ -503,7 +503,7 @@ fn proposal_create_schema() -> Schema {
             "body": { "type": "string", "minLength": 1, "maxLength": 8000 },
             "reason": {
                 "type": "string", "minLength": 1, "maxLength": 300,
-                "description": "One line in Turkish."
+                "description": "One line in English."
             }
         }
     })

@@ -220,7 +220,7 @@ pub async fn wait_until_paired(config: &Config, code_path: &Path) -> Paired {
                     }) => {
                         info!(
                             code = %code,
-                            "PAIRING CODE {code}: enter it in Jeeta (Connections → Phones → \
+                            "PAIRING CODE {code}: enter it in Jeeta (Connections → Devices → \
                              Pair a bridge); it is valid for 30 minutes"
                         );
                         if let Err(e) = std::fs::write(code_path, format!("{code}\n")) {

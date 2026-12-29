@@ -170,9 +170,9 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
     // Past results: what the measurement taught, for the ideas that the planner makes next.
     if let Some((key, before, after)) = learned {
         let lane = if key.lane == jt_strategy::LaneKind::Paid {
-            "reklam"
+            "ads"
         } else {
-            "organik"
+            "organic"
         };
         // The post's own format, when the measurement is a post's: what the planner ranks
         // formats by (`format_scores`), its mean reward before and after this measurement.

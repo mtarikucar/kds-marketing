@@ -457,16 +457,16 @@ fn summary(metrics: &Value) -> String {
         parts.push(format!("spent {} {currency}", money(s)));
     }
     if let Some(n) = get("results") {
-        parts.push(format!("{n} results"));
+        parts.push(crate::usecases::plural(n, "result"));
     }
     if let Some(c) = get("cost_per_result_minor") {
         parts.push(format!("{} {currency} per result", money(c)));
     }
     if let Some(i) = get("impressions") {
-        parts.push(format!("{i} impressions"));
+        parts.push(crate::usecases::plural(i, "impression"));
     }
     if let Some(c) = get("clicks") {
-        parts.push(format!("{c} clicks"));
+        parts.push(crate::usecases::plural(c, "click"));
     }
     parts.join(", ")
 }

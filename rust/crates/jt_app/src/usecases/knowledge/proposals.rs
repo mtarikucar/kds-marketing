@@ -3,7 +3,7 @@
 //! `team.manage`, a person in person).
 //!
 //! A proposal is a change an agent learned while working and the owner did not say: a new card,
-//! a card's whole new text, a rule or a goal, with a one-line reason in Turkish. Nothing changes
+//! a card's whole new text, a rule or a goal, with a one-line reason in English. Nothing changes
 //! until the owner adds it; it closes by itself after 14 days (60 for the system's own). A new
 //! card may name the well-known card it makes (`card_key`, one of `WELL_KNOWN_CARDS`, such as
 //! the brand scan's `visual_style`); its title is then the well-known one unless the agent gives

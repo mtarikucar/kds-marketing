@@ -1,5 +1,4 @@
-// The agents page's own words (the research and social pages' way): one table per language, the
-// parity test holds them to the same keys. The wake sentences other pages share stay in
+// The agents page's own words (the research and social pages' way). The wake sentences other pages share stay in
 // `wake.line.*` / `wake.every.*` of the catalogs.
 
 const WORDS = {

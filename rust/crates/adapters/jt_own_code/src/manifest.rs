@@ -191,7 +191,7 @@ pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String
             match (seen.is_empty(), new.watch.is_empty()) {
                 (true, _) => "New: tells you by itself what needs your attention",
                 (_, true) => "No longer tells you anything by itself",
-                _ => "What it tells you about changes",
+                _ => "The things it tells you are changing",
             }
             .into(),
         );

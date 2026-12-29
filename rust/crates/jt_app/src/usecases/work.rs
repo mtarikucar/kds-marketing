@@ -2249,7 +2249,7 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     it in between. (1) Read jeeta_strategy_knowledge_get (cards, rules, goals, open notes) and \
     jeeta_studio_project_get: `brief` is the goal in the owner's words when a person asked for \
     it; `hints` holds a platform or format a person chose (empty: you choose, among every \
-    connected account; when the brief names a platform, such as 'sadece TikTok', make versions \
+    connected account; when the brief names a platform, such as 'TikTok only', make versions \
     only for it and set their capability_id); `redo_note` on this item, when present, says what \
     the person wants changed. Never cross the rules: the prohibitions are the owner's and bind \
     every word you write. (2) Take the area with jeeta_content_area_claim at expected_revision \

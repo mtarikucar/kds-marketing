@@ -11,7 +11,7 @@
 //!   readable cross-origin (`Access-Control-Allow-Origin: *`: public documents, no credentials).
 //! - `GET /oauth/authorize`: checks the request and sends the browser to the consent page (`302`),
 //!   back to the client with an error once its redirect URI is validated (`302`), or, before that,
-//!   shows the error itself (`400`, plain text in Turkish and English; nothing is redirected).
+//!   shows the error itself (`400`, plain text; nothing is redirected).
 //! - `POST /oauth/token` (`application/x-www-form-urlencoded`): the token response, or an
 //!   RFC 6749 error (`400`; `401` for `invalid_client`), always `Cache-Control: no-store`.
 //! - `POST /oauth/register` (JSON): dynamic client registration of a public client (RFC 7591),

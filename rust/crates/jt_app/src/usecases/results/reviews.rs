@@ -529,7 +529,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "trends",
-                "How the period went",
+                "Trends",
                 "Each trend of the week that is on the board (record_id): text what was decided.",
                 (0, 6),
                 &["record_id"],
@@ -588,7 +588,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "decisions",
-                "Decisions",
+                "What it tells us",
                 "What this business does because of it, each with because and the idea it became \
                  (idea_id) when it is one.",
                 (0, 5),
@@ -859,7 +859,7 @@ pub const KINDS: &[Kind] = &[
                (jeeta_strategy_proposal_create).",
         sections: &[rows(
             "questions",
-            "Our questions for you",
+            "Questions and objections",
             "The ten most frequent (fewer when there are fewer): text the question or objection, \
              kind (question or objection), answer (or 'no answer'), times about how often.",
             (0, 10),

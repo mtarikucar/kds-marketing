@@ -46,7 +46,7 @@ function run(at, module, fn, input, depth) {
   return sync(def.run(context(at, module, depth), input));
 }
 const fresh = () => ({ writes: [] });
-const own = (module, part, name) => { const x = moduleOf(module)[part]?.[name]; if (!x) throw new Error(`Yok: ${module}.${part}.${name}`); return x; };
+const own = (module, part, name) => { const x = moduleOf(module)[part]?.[name]; if (!x) throw new Error(`Not found: ${module}.${part}.${name}`); return x; };
 const watched = (at, module, name) => (sync(own(module, "watch", name).run(context(at, module, 0))) ?? [])
   .map((f) => ({ key: String(f.key), title: String(f.title), detail: String(f.detail ?? ""), open: f.open == null ? null : String(f.open) }));
 
@@ -64,7 +64,7 @@ const ops = {
     marks: Object.fromEntries([...Object.entries(m.on ?? {}).map(([k, f]) => [`on.${k}`, mark(f)]), ...Object.entries(m.watch ?? {}).map(([k, w]) => [`watch.${k}`, mark(w.run)])]),
     rest: mark(rest(m, codes[key])),
   })),
-  screen: ({ module, name }) => { const s = moduleOf(module).screens?.[name]; if (!s) throw new Error(`Ekran yok: ${module}.${name}`); return String(s.html); },
+  screen: ({ module, name }) => { const s = moduleOf(module).screens?.[name]; if (!s) throw new Error(`No such screen: ${module}.${name}`); return String(s.html); },
   call: ({ module, fn, input, person, now }) => { const effects = fresh(); return { result: plain(run({ person, now, effects }, module, fn, input, 0)), ...effects }; },
   event: ({ module, event, data, person, now }) => { const effects = fresh(); sync(moduleOf(module).on[event](context({ person, now, effects }, module, 0), data)); return { result: null, ...effects }; },
   does: ({ module, name, person, now }) => { const effects = fresh(); sync(moduleOf(module).does[name].run(context({ person, now, effects }, module, 0))); return { result: null, ...effects }; },
@@ -84,9 +84,9 @@ const ops = {
       /** From here on it is this moment. */
       time: (iso) => { now = new Date(iso).toISOString(); },
       event: (module, event, data) => sync(moduleOf(module).on[event](context(at("system"), module, 0), plain(data))),
-      equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} beklenen ${text(b)}, gelen ${text(a)}`.trim()); },
+      equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} expected ${text(b)}, got ${text(a)}`.trim()); },
       ok: (v, note = "the condition did not hold") => { if (!v) throw new Error(note); },
-      throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`hata bekleniyordu (${part}), gelen: ${m ?? "hata yok"}`); },
+      throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`expected an error (${part}), got: ${m ?? "none"}`); },
     }));
     return true;
   },

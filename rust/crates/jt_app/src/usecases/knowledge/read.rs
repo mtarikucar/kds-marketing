@@ -673,7 +673,7 @@ impl Live {
     }
 
     /// The live cards with text as the automatic replies read them (`inbox::autoreply`), by
-    /// position, `(title, text)`: the standard card and "Ürünler ve fiyat" whole, every other cut
+    /// position, `(title, text)`: the standard card and "Products and prices" whole, every other cut
     /// at [`BRIEF_TEXT_CHARS`].
     pub(crate) fn reply_cards(&self) -> Vec<(String, String)> {
         let mut live: Vec<&Card> = self
@@ -698,7 +698,7 @@ impl Live {
             .collect()
     }
 
-    /// The live texts of the price cards (the standard card and "Ürünler ve fiyat"), one after
+    /// The live texts of the price cards (the standard card and "Products and prices"), one after
     /// the other: where the prices an automatic reply may state as the cards state them come
     /// from (`inbox::autoreply`).
     pub(crate) fn price_texts(&self) -> Vec<&str> {
