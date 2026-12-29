@@ -45,8 +45,7 @@
 //! - `IdeasOffer` (2): a campaign an agent planned that promises a discount or costs money, for a
 //!   person who manages content;
 //! - `ShowcaseQuotes` (2): prices other businesses asked for a module this one offers, agreed to and
-//!   waiting to be opened, or named to this one
-//!   for who may answer them (`capabilities.manage`), and `ShowcaseReviews`
+//!   waiting to be opened, or named to this one, for who may answer them (`capabilities.manage`), and `ShowcaseReviews`
 //!   (2): module versions waiting for the showcase's reviewer, for that person (`usecases::showcase`);
 //! - `ReviewDue` (2 or 3): a review whose day came (`results::reviews`), at most two at a time, for an
 //!   agent holding `flow.work` and what the review reads;
@@ -2690,12 +2689,13 @@ async fn showcase_items(deps: &Deps, ctx: &Ctx) -> Result<Vec<WorkItem>, AppErro
         items.push(WorkItem {
             kind: WorkKind::ShowcaseQuotes { count: quotes },
             priority: 2,
-            hint:
-                "Other businesses asked the price of a module offered here, or agreed to it. Read \
-                   the quotes with selling: true (jeeta_showcase_list): a person names the price \
+            hint: "A quote on the showcase waits for this business (jeeta_showcase_list, quotes). \
+                   With selling: true a person names the price \
                    of one in state asked (jeeta_showcase_quote_answer), and opens one in state \
-                   accepted once its money is there (jeeta_showcase_quote_open)."
-                    .into(),
+                   accepted once its money is there (jeeta_showcase_quote_open). With selling: \
+                   false and state answered they say yes or no to the price \
+                   (jeeta_showcase_quote_decide)."
+                .into(),
         });
     }
     if reviews > 0 {
