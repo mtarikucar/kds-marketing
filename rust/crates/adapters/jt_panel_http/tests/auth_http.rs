@@ -543,33 +543,39 @@ async fn a_tab_stays_in_its_own_workspace_when_another_tab_switches() {
     .unwrap();
     u.commit().await.unwrap();
 
-    // The second tab switches to beta; the first still reads and writes in alpha.
-    let switch = json!({ "workspace_id": beta });
+    // The second tab switches back to alpha; the first still reads and writes in beta.
+    let switch = json!({ "workspace_id": alpha });
     let resp = p
         .call(in_tab(
             post("/api/auth/switch-workspace", Some(&cookie), switch),
-            &alpha,
+            &beta.to_string(),
         ))
         .await;
-    assert_eq!(body_json(resp).await["current_workspace"], beta.to_string());
+    assert_eq!(body_json(resp).await["current_workspace"], alpha);
     let resp = p
-        .call(in_tab(get("/api/workspace", Some(&cookie)), &alpha))
+        .call(in_tab(
+            get("/api/workspace", Some(&cookie)),
+            &beta.to_string(),
+        ))
         .await;
-    assert_eq!(body_json(resp).await["id"], alpha);
-    let by_address = format!("/api/workspace?tab_workspace={alpha}");
+    assert_eq!(body_json(resp).await["id"], beta.to_string());
+    let by_address = format!("/api/workspace?tab_workspace={beta}");
     let resp = p.call(get(&by_address, Some(&cookie))).await;
-    assert_eq!(body_json(resp).await["id"], alpha);
+    assert_eq!(body_json(resp).await["id"], beta.to_string());
     let role = json!({ "key": "helper", "name": "Helper", "permissions": ["workspace.read"] });
     let resp = p
-        .call(in_tab(post("/api/roles", Some(&cookie), role), &alpha))
+        .call(in_tab(
+            post("/api/roles", Some(&cookie), role),
+            &beta.to_string(),
+        ))
         .await;
     assert!(resp.status().is_success(), "{}", resp.status());
     let mut t = p.uow.tenant(beta).await.unwrap();
-    assert!(t.roles().find_by_key("helper").await.unwrap().is_none());
+    assert!(t.roles().find_by_key("helper").await.unwrap().is_some());
     drop(t);
     // A tab that says none is in the session's.
     let resp = p.call(get("/api/workspace", Some(&cookie))).await;
-    assert_eq!(body_json(resp).await["id"], beta.to_string());
+    assert_eq!(body_json(resp).await["id"], alpha);
 
     // Not theirs, or no id at all.
     let (gamma, _) = p.db.seed_workspace("gamma").await;
