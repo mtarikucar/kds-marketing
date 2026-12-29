@@ -17,6 +17,9 @@ the other module. The owner asked for ROS 2's architecture as it is, so:
   `flow::arrived`). The rows Jeeta keeps in its own tables come in while a line brings their type. A test
   reads the source and fails on another module's name (`jt_archtest/tests/modules_by_topic.rs`); its short
   list of exceptions says why each stays.
+- **A record's writer is a module that is here** (`modules::speaker`). The inbox receives comments, messages and
+  form leads that count as the calendar's, the campaigns' or the ads' work; without those modules it declares
+  and writes the type itself. So does the knowledge base with a post a note asks for (`brief`).
 - **An agent or a connected tool stands on a topic by itself** (`usecases::outside`), as a ROS 2 node need not
   belong to a package: it writes and listens as `agent-<key id>` or `src-<capability id>`, has its own box and
   lines on the map, and a program without MCP does the same over plain HTTP (`/mcp/topics/{topic}`). An agent

@@ -461,7 +461,7 @@ yer almazsa test kırılır.
 | | `jeeta_strategy_knowledge_get` | Bilgi bankası: kartlar, Kurallar (yasaklar, reklam ve ücretli mesaj sınırı, onay bekleyen hesaplar), Hedefler, notlar, öneriler ve iç çerçeve; ilk okuma alanı kurar | READ |
 | | `jeeta_strategy_frame_apply` | Ajanın kartlardan türettiğini çerçeveye uygular: `posting` (kitle, amaç, konular; `content.work`), `prospecting` (ICP, puanlama; `prospects.work`), `paid_cadence` (`ads.work`, hiçbir konuyu emekliye ayırmaz); yalnız yapısal bir değişiklik sürüm yazar, `parts` tek başına "değişmedi" demektir | WRITE |
 | | `jeeta_strategy_note_claim` | Sahibin ajanlara yazdığı notu 30 dakikalığına alır | WRITE |
-| | `jeeta_strategy_note_file` | Notu istediğiyle kapatır (kartlar, kurallar, hedefler, paylaşım isteği, öneriler) ya da gerekçeyle geçer; paylaşım isteği notun metni ve görselleriyle, notu yazan kişi adına bir içerik açar (`content.post_request` gibi) | WRITE |
+| | `jeeta_strategy_note_file` | Notu istediğiyle kapatır (kartlar, kurallar, hedefler, paylaşım isteği, öneriler) ya da gerekçeyle geçer; paylaşım isteği notun metni ve görselleriyle, notu yazan kişi adına bir içerik açar (`content.post_request` gibi), içerik modülü yoksa `brief` olarak onu alana gider | WRITE |
 | | `jeeta_strategy_note_release` | Alınan notu dosyalamadan bırakır | WRITE |
 | | `jeeta_strategy_proposal_create` | Sahibe öneri: yeni kart, kartın yeni metni, kural ya da hedef; sahip ekleyene kadar hiçbir şey değişmez | WRITE |
 | | `jeeta_strategy_start_consultation` | Taslağı açar (onaylı sürümün kopyası) ya da açık olanı döndürür | WRITE |
@@ -2037,7 +2037,7 @@ bir modüle tıklamak yan paneli, çift tıklamak modülün kendi ekranını aç
 
 **Hazır modüllerin kendi kayıtları.** Yayınlanan her gönderi (`post`, `social`), tamamlanan her
 ölçüm (`result`, reklam bağlıysa `ads`, değilse `social`), gelen her mesaj ve yorum
-(`engagement`, e-posta `outreach`'ten, ötekiler `social`'dan) ve biten her arama (`engagement`,
+(`engagement`, e-posta `outreach`'ten, ötekiler `social`'dan; o modül kurulu değilse `inbox`'tan) ve biten her arama (`engagement`,
 `calls`) de ortak depoya düşer. İçerik ajanı
 bir alanı üstlenirken (`content.area_claim`) cevabında `inputs` gelir: son 14 günün trendleri
 (en çok 10) ve içeriğe gönderilip henüz işaretlenmemiş kayıtlar.

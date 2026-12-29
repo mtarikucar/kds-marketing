@@ -4330,7 +4330,8 @@ async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
     assert_eq!(*ws, w.ws);
     assert_eq!(
         (row.kind.as_str(), row.producer.as_str()),
-        ("engagement", "social")
+        ("engagement", "inbox"),
+        "with no social module here, the inbox says it itself"
     );
     assert_eq!(row.data["type"], "message");
     assert_eq!(row.data["kind_key"], "whatsapp_cloud");

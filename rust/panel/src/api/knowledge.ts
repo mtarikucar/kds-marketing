@@ -189,7 +189,7 @@ export interface NoteOutcome {
   cards?: { card_id: Uuid; revision: number }[];
   rules?: string[];
   goals?: string[];
-  post_request?: { area_id: Uuid } | null;
+  post_request?: { area_id?: Uuid } | null;
   proposals?: Uuid[];
   summary?: string | null;
   dismissed?: string | null;

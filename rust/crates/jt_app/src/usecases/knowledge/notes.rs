@@ -12,7 +12,7 @@
 //! | `rules` (1 to 10) | prohibitions appended, duplicates skipped |
 //! | `goals` (1 to 5) | goals appended, duplicates skipped |
 //! | `proposals` (1 to 5) | none: the proposals this connection made wait for the owner |
-//! | `post_request` (`{}`) | the content the note asks for, opened as the composer (`content.post_request`) opens it, on the note's person's behalf: the note's text its brief, the note's images and MP4s its files (PDFs stay knowledge), `requested_by` the note's person, the content (or, with files, the materials) agent woken on their behalf; the note records the content's id. Without the content module `CONFLICT` `module_not_installed`; a note longer than a post request takes (2000 characters) `VALIDATION` `note_too_long` |
+//! | `post_request` (`{}`) | the content the note asks for, opened as the composer (`content.post_request`) opens it, on the note's person's behalf: the note's text its brief, the note's images and MP4s its files (PDFs stay knowledge), `requested_by` the note's person, the content (or, with files, the materials) agent woken on their behalf; the note records the content's id. Without the content module the ask goes out as a `brief` for whoever takes one, and where nobody does `CONFLICT` `module_not_installed`; a note longer than a post request takes (2000 characters) `VALIDATION` `note_too_long` |
 //!
 //! or dismisses it with a reason in English. The ad budget, the message limit and the approval
 //! switch are never an outcome: a note asking to change them is dismissed, sending the owner to
@@ -46,7 +46,7 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::usecases::content::compose::{self, Prepared};
-use crate::usecases::{Deps, hash_token, ledger_entry, modules, wake};
+use crate::usecases::{Deps, flow, hash_token, ledger_entry, modules, wake};
 
 /// The request receipts' actions.
 const NOTE_ADD: &str = "strategy.note_add";
@@ -586,7 +586,7 @@ pub async fn note_file(deps: &Deps, ctx: &Ctx, input: NoteFileInput) -> Result<N
         "rules": outcome.rules.len(),
         "goals": outcome.goals.len(),
         "proposals": outcome.proposals.len(),
-        "post_request": outcome.post_request.map(|p| p.area_id),
+        "post_request": outcome.post_request.and_then(|p| p.area_id),
     });
     note.outcome = Some(outcome);
     r.knowledge().save_note(&note).await?;
@@ -763,8 +763,9 @@ impl Filing {
 
 /// The note's images and MP4s, read before the filing's transaction as the composer reads a
 /// person's files ([`compose::prepare`]); its PDFs stay knowledge, and a file deleted since the
-/// note was written is left out. Without the content module `CONFLICT` `module_not_installed`
-/// (the agent dismisses the note, saying so), before anything is written.
+/// note was written is left out. Without the content module
+/// it reads none; where nobody takes a brief either, `CONFLICT` `module_not_installed` (the agent
+/// dismisses the note, saying so), before anything is written.
 async fn post_request_files(
     deps: &Deps,
     ctx: &Ctx,
@@ -773,11 +774,16 @@ async fn post_request_files(
     let ids = {
         let mut r = deps.uow.tenant(ctx.workspace_id).await?;
         if !modules::installed(r.as_mut(), modules::CONTENT).await? {
+            // Whoever makes posts here gets the ask as a brief; the files stay on the note.
+            let registry = modules::load(r.as_mut()).await?;
+            if !flow::consumers_of(&registry, modules::STRATEGY, flow::kind::BRIEF).is_empty() {
+                return Ok(Vec::new());
+            }
             return Err(refused(
                 ErrorCode::Conflict,
                 "module_not_installed",
-                "the workspace has no content module: dismiss the note, saying a post needs the \
-                 content module",
+                "nobody here takes a post request: dismiss the note, saying a post needs the \
+                 content module or another module that takes briefs",
                 json!({ "field": "post_request", "module": modules::CONTENT }),
             ));
         }
@@ -822,9 +828,34 @@ async fn post_request_outcome(
             json!({ "field": "post_request", "reason": "note_too_long" }),
         ));
     }
+    if !modules::installed(r, modules::CONTENT).await? {
+        let title: String = text
+            .lines()
+            .next()
+            .unwrap_or(text)
+            .chars()
+            .take(160)
+            .collect();
+        flow::put_builtin(
+            r,
+            ctx,
+            modules::STRATEGY,
+            flow::kind::BRIEF,
+            &format!("note:{}", note.id),
+            &title,
+            text,
+            None,
+            json!({"day": ctx.now.date().to_string(), "points": [text],
+                   "note_id": note.id, "file_ids": note.file_ids}),
+        )
+        .await?;
+        return Ok(FiledPost { area_id: None });
+    }
     r.studio_control().lock_control().await?;
     let p = compose::open_request_in(deps, r, ctx, note.created_by, text.to_owned(), files).await?;
-    Ok(FiledPost { area_id: p.id })
+    Ok(FiledPost {
+        area_id: Some(p.id),
+    })
 }
 
 /// The note's files and links `attachments` puts onto the card at index `card`: each must be

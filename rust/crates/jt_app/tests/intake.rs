@@ -629,3 +629,67 @@ async fn a_lead_is_someone_calls_and_outreach_may_name() {
     let out = w.emit("liste", "lead", "2", json!({"name": "Adsız"})).await;
     assert!(out.receipts.is_empty(), "nobody to reach: it waits");
 }
+
+/// What another module read where Jeeta has no connection stands in the inbox's one list, once.
+#[tokio::test]
+async fn a_comment_another_module_read_stands_in_the_inbox() {
+    use jt_app::usecases::inbox::community;
+    let w = world(&["inbox"]).await;
+    w.own("video-yorumlari", &["engagement"]).await;
+    let data = json!({"type": "comment", "text": "Ne zaman gelir?", "author": "bir izleyici",
+                      "url": "https://video.example/1"});
+    let out = w.emit("video-yorumlari", "engagement", "1", data).await;
+    let (module, outcome, note) = mark(&out);
+    assert_eq!((module, outcome), ("inbox", ReceiptOutcome::Used), "{note}");
+    let said = community::get(&w.deps, &w.owner).await.unwrap().outside;
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].data.title, "Ne zaman gelir?");
+    assert_eq!(said[0].data.author.as_deref(), Some("bir izleyici"));
+    assert_eq!(
+        said[0].data.platform.as_deref(),
+        Some("Modül video-yorumlari")
+    );
+
+    // What a module made of a comment that is here comes in no second time; a conversation id of
+    // the module's own says nothing about the inbox's; a call is the seat's.
+    let mood = json!({"type": "comment", "text": "Olumlu", "conversation_id": "thread-7"});
+    let mut read = w.record("video-yorumlari", "engagement", "2", mood.clone());
+    read.inputs = vec![out.record.id];
+    let out = flow::emit(&w.deps, &w.owner, read).await.unwrap();
+    assert_eq!(mark(&out).1, ReceiptOutcome::Skipped);
+    let out = w.emit("video-yorumlari", "engagement", "4", mood).await;
+    assert_eq!(mark(&out).1, ReceiptOutcome::Used);
+    let out = w
+        .emit(
+            "video-yorumlari",
+            "engagement",
+            "3",
+            json!({"type": "call"}),
+        )
+        .await;
+    assert!(out.receipts.is_empty());
+    let said = community::get(&w.deps, &w.owner).await.unwrap().outside;
+    assert_eq!(said.len(), 2);
+}
+
+/// A person another module brings is somebody the inbox knows, with an open journey.
+#[tokio::test]
+async fn a_person_another_module_brings_is_in_the_inbox() {
+    let w = world(&["inbox"]).await;
+    w.own("fuar", &["person"]).await;
+    let person = people::create(
+        &w.deps,
+        &w.owner,
+        serde_json::from_value(json!({"display_name":"Ada Örnek","source":"form",
+            "identities":[{"channel":"phone","value":"+905000000000"}]}))
+        .unwrap(),
+    )
+    .await
+    .unwrap()
+    .person;
+    let data = json!({"name": "Ada Örnek", "person_id": person.id});
+    let out = w.emit("fuar", "person", "1", data).await;
+    let (module, outcome, note) = mark(&out);
+    assert_eq!((module, outcome), ("inbox", ReceiptOutcome::Used));
+    assert!(note.starts_with("journey:"), "{note}");
+}

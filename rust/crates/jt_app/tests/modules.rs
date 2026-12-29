@@ -965,3 +965,25 @@ async fn a_pin_needs_an_installed_module_once_and_the_right_to_manage() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
 }
+
+/// What a module receives goes on under the name of the module it counts as; with that one not
+/// here, under its own, so whoever takes the kind still gets it.
+#[tokio::test]
+async fn what_the_inbox_receives_goes_on_with_no_other_module_installed() {
+    let (_, d, a, _) = world().await;
+    let puts_out = async |id: &str| {
+        let all = modules::list(&d, &a).await.unwrap().modules;
+        let m = all.into_iter().find(|m| m.blueprint.id == id).unwrap();
+        m.blueprint.produces
+    };
+    with(&d, &a, &["inbox"]).await;
+    assert_eq!(
+        puts_out("inbox").await,
+        ["person", "sale", "engagement", "lead"]
+    );
+    assert_eq!(puts_out("strategy").await, ["knowledge", "brief"]);
+
+    with(&d, &a, &["social", "outreach", "ads", "content"]).await;
+    assert_eq!(puts_out("inbox").await, ["person", "sale"]);
+    assert_eq!(puts_out("strategy").await, ["knowledge"]);
+}

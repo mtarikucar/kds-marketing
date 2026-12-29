@@ -211,7 +211,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("measured_at", Any, o, "when"),
         ],
         kind::ENGAGEMENT => vec![
-            f("type", Text, r, "message, comment or call"),
+            f("type", Text, r, "message, comment, review or call"),
             f("person_id", Text, o, "who"),
             f("conversation_id", Text, o, "the conversation"),
             f("message_id", Text, o, "the message"),
@@ -221,6 +221,9 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("outcome", Any, o, "how a call ended"),
             f("duration_s", Number, o, "a call's length"),
             f("text", Text, o, "what was said"),
+            f("author", Text, o, "who said it, as it reads there"),
+            f("platform", Text, o, "where it was said"),
+            f("url", Text, o, "its address"),
         ],
         kind::LEAD => vec![
             f("name", Text, r, "who: a business or a person"),
@@ -332,6 +335,8 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
         kind::BRIEF => vec![
             f("day", Date, r, "the day"),
             f("points", List, r, "what is worth knowing"),
+            f("note_id", Text, o, "the note that asks for a post"),
+            f("file_ids", List, o, "the files of that note"),
         ],
         _ => return None,
     })

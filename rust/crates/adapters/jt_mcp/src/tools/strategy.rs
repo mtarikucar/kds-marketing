@@ -121,7 +121,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           owner states), post_request ({}: the owner asks for a post; it opens \
                           a content as if the owner wrote the note in Studio: the \
                           note's text its brief, the note's images and MP4 videos its files, \
-                          PDFs staying knowledge; the note records the content), proposals (ids \
+                          PDFs staying knowledge; the note records the content; with no content \
+                          module it goes out as a brief to whichever module or agent takes \
+                          briefs, with the note's id and files, and the note records no \
+                          content), proposals (ids \
                           of proposals you made with \
                           jeeta_strategy_proposal_create for this note, after it was written, \
                           for what you inferred and the owner did not say; each still waiting \
@@ -134,7 +137,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           (keep what the owner wrote), card_changed (read the card again and \
                           file again), note_withdrawn, not_claimed (claim it again), \
                           proposal_closed (the owner decided it or it expired), \
-                          module_not_installed (no content module for a post_request: dismiss \
+                          module_not_installed (nobody here takes a post_request: dismiss \
                           the note saying so); VALIDATION note_too_long (a post_request takes \
                           at most 2000 characters: file it as a card or dismiss it); NOT_FOUND \
                           no_such_proposal (not yours, or made before the note). A filing \
@@ -470,7 +473,7 @@ fn note_file_schema() -> Schema {
             "post_request": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "{} when the owner asks for a post: a content opens as if the owner wrote the note in Studio (the note's text, its images and MP4 videos)."
+                "description": "{} when the owner asks for a post: a content opens as if the owner wrote the note in Studio (the note's text, its images and MP4 videos), or, with no content module, a brief goes out to whoever takes briefs."
             },
             "proposals": {
                 "type": "array", "maxItems": 5,

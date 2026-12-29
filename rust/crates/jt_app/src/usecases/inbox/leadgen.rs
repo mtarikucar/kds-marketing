@@ -280,10 +280,13 @@ async fn lead_record(
     if let (Some(d), Some(ids)) = (data.as_object_mut(), ids.as_object()) {
         d.extend(ids.clone());
     }
+    let ads = crate::usecases::modules::ADS;
+    let speaker =
+        crate::usecases::modules::speaker(r, "inbox", crate::usecases::flow::kind::LEAD, ads).await;
     crate::usecases::flow::put_builtin(
         r,
         ctx,
-        crate::usecases::modules::ADS,
+        speaker,
         crate::usecases::flow::kind::LEAD,
         &format!("leadgen:meta:{leadgen_id}"),
         "Ad form lead",

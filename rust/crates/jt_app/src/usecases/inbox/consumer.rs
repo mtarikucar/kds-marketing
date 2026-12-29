@@ -12,6 +12,7 @@ use crate::{
         Deps,
         connector::{adapter_public, open_credential},
         jobs::JobReport,
+        modules,
     },
 };
 use jt_capability::{Capability, StoredStatus};
@@ -1612,14 +1613,21 @@ async fn message(
     // The module graph: a customer's message is an engagement for the workspace's own modules
     // that take engagements (written only when one does).
     if let Some(body) = flow_body {
-        crate::usecases::flow::put_builtin(
+        let speaker = modules::speaker(
             r,
-            ctx,
+            modules::INBOX,
+            crate::usecases::flow::kind::ENGAGEMENT,
             if channel == Channel::Email {
                 "outreach"
             } else {
-                crate::usecases::modules::SOCIAL
+                modules::SOCIAL
             },
+        )
+        .await;
+        crate::usecases::flow::put_builtin(
+            r,
+            ctx,
+            speaker,
             crate::usecases::flow::kind::ENGAGEMENT,
             &format!("message:{}", message_id),
             &format!("Mesaj: {}", person.display_name),

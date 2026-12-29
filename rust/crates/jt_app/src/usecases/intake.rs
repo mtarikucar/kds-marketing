@@ -1,6 +1,6 @@
 //! What a builtin module does by itself with a record that came to it on a topic (spec #677,
 //! tickets #679 to #682): a lead enters the prospect pool or the inbox, or is someone outreach and
-//! calls may reach; a sale opens an order; an idea opens a production or a filming request; a
+//! calls may reach; a comment and a person enter the inbox; a sale opens an order; an idea opens a production or a filming request; a
 //! finished post waits in the calendar.
 //! The handler sees the topic's type and the record's fields, never who wrote it.
 //!
@@ -31,13 +31,14 @@ use uuid::Uuid;
 
 use super::content::{self, delivery};
 use super::flow::{self, RecordOut, kind};
-use super::inbox::{consumer, people};
+use super::inbox::{community, consumer, people};
 use super::modules::{self, CONTENT, MATERIALS, Registry, SALES, SOCIAL};
 use super::studio::planner::stable_id;
 use super::studio::{library, projects};
 use super::{Deps, flow_run, ledger_entry, prospects, sales, topics};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
+use crate::ports::community::RecordKind;
 use crate::ports::flow::{GIVEN, ReceiptOutcome};
 use crate::ports::production_projects::{
     AreaHints, AreaTrigger, MAX_GOAL_CHARS, OpenedBy, ProductionProject,
@@ -100,6 +101,8 @@ enum Took {
 enum Handler {
     PoolLead,
     InboxLead,
+    /// What somebody said where Jeeta has no connection: it stands in the inbox's list.
+    Said,
     Order,
     /// Someone to write to or call: a person here, with an open journey.
     Known,
@@ -116,8 +119,11 @@ fn handler(module: &str, type_key: &str) -> Option<Handler> {
     match (module, type_key) {
         (PROSPECTS, kind::LEAD) => Some(Handler::PoolLead),
         (INBOX, kind::LEAD) => Some(Handler::InboxLead),
+        (INBOX, kind::ENGAGEMENT) => Some(Handler::Said),
         (SALES, kind::SALE) => Some(Handler::Order),
-        (OUTREACH | CALLS, kind::LEAD | kind::PERSON) => Some(Handler::Known),
+        (OUTREACH | CALLS, kind::LEAD | kind::PERSON) | (INBOX, kind::PERSON) => {
+            Some(Handler::Known)
+        }
         (CONTENT, kind::IDEA) => Some(Handler::Production),
         (MATERIALS, kind::IDEA) => Some(Handler::Shoot),
         (SOCIAL, kind::POST_DRAFT) => Some(Handler::Draft),
@@ -239,6 +245,7 @@ async fn work(
         let took = match h {
             Handler::PoolLead => pool_lead(deps, ctx, registry, &record).await,
             Handler::InboxLead => inbox_lead(deps, ctx, &record).await,
+            Handler::Said => said(deps, ctx, registry, &record).await,
             Handler::Order => order(deps, ctx, &record).await,
             Handler::Known => known(deps, ctx, &record).await,
             Handler::Production => production(deps, ctx, &record).await,
@@ -851,6 +858,75 @@ async fn inbox_lead(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, 
     repos.commit().await?;
     Ok(Took::Used(format!("journey:{}", journey.id)))
 }
+
+/// A comment, message or review another module read, into the inbox's list beside the ones that
+/// came by a connected account. One that names a conversation of the inbox, or was made from an
+/// engagement already here (a reading of its mood), is in the list already; anything else (a call)
+/// waits for whoever sits in the inbox. Whose record it is stays unsaid: a module that writes to the
+/// topic may not read the inbox's people by it.
+async fn said(
+    deps: &Deps,
+    ctx: &Ctx,
+    registry: &Registry,
+    record: &RecordOut,
+) -> Result<Took, AppError> {
+    let d = &record.data;
+    {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        let conversation = text(d, "conversation_id").and_then(|id| id.parse().ok());
+        let mut here = match conversation {
+            Some(id) => r.conversations().get(id).await?.is_some(),
+            None => false,
+        };
+        for id in &record.inputs {
+            here = here
+                || r.flow()
+                    .find_record(*id)
+                    .await?
+                    .is_some_and(|i| topics::type_of(registry, &i.kind) == kind::ENGAGEMENT);
+        }
+        if here {
+            return Ok(Took::Skipped("already_in_the_inbox".into()));
+        }
+    }
+    if !matches!(text(d, "type"), Some("comment" | "message" | "review")) {
+        return Ok(Took::Left);
+    }
+    let line = |s: &str, max: usize| s.trim().chars().take(max).collect::<String>();
+    let words = text(d, "text")
+        .or(Some(record.summary.as_str()).filter(|s| !s.trim().is_empty()))
+        .unwrap_or(&record.title);
+    let whole = words.chars().count() > SAID_LINE;
+    let input = community::OpenInput {
+        kind: RecordKind::Outside,
+        title: line(words, SAID_LINE),
+        note: whole.then(|| line(words, SAID_NOTE)),
+        topic: None,
+        conversation_id: None,
+        person_id: None,
+        job: None,
+        platform: Some(line(
+            text(d, "platform")
+                .map_or_else(|| written_by(registry, record), str::to_owned)
+                .as_str(),
+            60,
+        )),
+        author: text(d, "author").map(|a| line(a, 100)),
+        url: text(d, "url")
+            .or(record.link.as_deref())
+            .filter(|u| u.starts_with("https://") && u.chars().count() <= community::MAX_URL)
+            .map(str::to_owned),
+        rating: None,
+        label: None,
+        reply: None,
+        level: None,
+    };
+    let row = community::open_once(deps, ctx, input, Some(request_key(record.id))).await?;
+    Ok(Took::Used(format!("community:{}", row.id)))
+}
+/// How much of what was said stands in the list's line, and in the record.
+const SAID_LINE: usize = 200;
+const SAID_NOTE: usize = 1_000;
 
 /// A sale into the sales module: an order at its first stage, by the module's own path.
 async fn order(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppError> {
