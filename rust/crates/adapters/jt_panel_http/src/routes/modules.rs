@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{Json, extract::State};
 use jt_app::usecases::guide::{self, CloseInput, GuideOut};
-use jt_app::usecases::modules::{self, InstallInput, ModulesOut, UpdateInput};
+use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
 pub async fn list(
     State(s): State<AppState>,
     WorkspaceCtx(c): WorkspaceCtx,
@@ -42,6 +42,13 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdateInput>,
 ) -> Result<Json<ModulesOut>, ApiError> {
     Ok(Json(modules::update(&s.deps, &c, &id, body).await?))
+}
+pub async fn pin(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiJson(body): ApiJson<PinInput>,
+) -> Result<Json<ModulesOut>, ApiError> {
+    Ok(Json(modules::pin(&s.deps, &c, body).await?))
 }
 pub async fn remove(
     State(s): State<AppState>,

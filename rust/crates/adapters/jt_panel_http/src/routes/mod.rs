@@ -332,6 +332,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/workspace/guide"),
     ("PUT", "/api/workspace/guide/{module_id}"),
+    ("PUT", "/api/workspace/pins"),
     ("PATCH", "/api/workspace/modules/{module_id}"),
     ("DELETE", "/api/workspace/modules/{module_id}"),
     ("GET", "/api/team"),
@@ -1944,6 +1945,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "modules.guide_close",
             modules::guide_close,
         ),
+        api_route("PUT", "/workspace/pins", "modules.pin", modules::pin),
         api_route(
             "PATCH",
             "/workspace/modules/{module_id}",

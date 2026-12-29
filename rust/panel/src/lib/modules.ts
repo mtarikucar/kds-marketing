@@ -12,6 +12,10 @@ export function useModules() {
 export function useInstalled(id: string): boolean | undefined {
   return useModules().data?.modules.some((m) => m.installed && m.blueprint.id === id);
 }
+/** The modules that stand in the menu here, in order. */
+export function usePinned(): string[] {
+  return useModules().data?.pinned ?? [];
+}
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
   replies: '/replies', ideas: '/ideas', results: '/results',
@@ -78,7 +82,7 @@ export function moduleVisibleTo(module: WorkspaceModule | Blueprint, me: import(
   if (POSTS_PAGE_MODULES.includes(blueprint.id)) return POSTS_PAGE_PERMISSIONS.some((p) => !!membership?.permissions.includes(p));
   const permissions: Record<string, Permission> = {
     prospects: 'prospects.work', outreach: 'outreach.work',
-    content: 'content.work', social: 'social.work', ads: 'ads.work', materials: 'materials.work', design: 'design.work', sales: 'inbox.work',
+    content: 'content.work', social: 'social.work', ads: 'ads.work', materials: 'materials.work', design: 'design.work', sales: 'inbox.work', calls: 'calls.work',
   };
   const permission = permissions[blueprint.id];
   return !permission || !!membership?.permissions.includes(permission);

@@ -10,6 +10,8 @@ import { failureText } from './calls/callFailure';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 /** The owner, holding the call permissions. */
+/** A member who may do everything but call. */
+export const noCalls: MeOut = { ...me, memberships: me.memberships.map((m) => ({ ...m, permissions: m.permissions.filter((p) => p !== 'calls.work') })) };
 export const caller: MeOut = {
   ...me,
   memberships: [
@@ -138,7 +140,7 @@ describe('CallsPage', () => {
   });
 
   it('asks for the calls permission instead of listing', async () => {
-    mockFetch({ 'GET /api/auth/me': me });
+    mockFetch({ 'GET /api/auth/me': noCalls });
     renderAt('/calls');
     expect(await screen.findByText(tr.calls.noPermission)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: tr.calls.place.open })).toBeNull();

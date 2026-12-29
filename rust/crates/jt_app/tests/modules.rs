@@ -795,3 +795,69 @@ fn every_builtin_modules_steps_name_a_tool() {
         );
     }
 }
+
+async fn with(d: &Deps, c: &Ctx, ids: &[&str]) {
+    for id in ids {
+        modules::install(d, c, id, InstallInput { blueprint: None })
+            .await
+            .unwrap();
+    }
+}
+async fn pinned(d: &Deps, c: &Ctx) -> Vec<String> {
+    modules::list(d, c).await.unwrap().pinned
+}
+fn pins(ids: &[&str]) -> modules::PinInput {
+    modules::PinInput {
+        module_ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+    }
+}
+
+#[tokio::test]
+async fn the_daily_modules_stand_in_the_menu_until_somebody_chooses() {
+    let (_, d, a, _) = world().await;
+    assert!(pinned(&d, &a).await.is_empty());
+    with(
+        &d,
+        &a,
+        &["results", "sales", "ideas", "inbox", "calls", "ads"],
+    )
+    .await;
+    let first = pinned(&d, &a).await;
+    assert_eq!(first.len(), 5);
+    assert_eq!(first[..2], ["inbox", "sales"]);
+}
+
+#[tokio::test]
+async fn pins_keep_their_order_and_follow_what_is_installed() {
+    let (_, d, a, b) = world().await;
+    with(&d, &a, &["inbox", "sales", "calls"]).await;
+    let out = modules::pin(&d, &a, pins(&["calls", "inbox"]))
+        .await
+        .unwrap();
+    assert_eq!(out.pinned, ["calls", "inbox"]);
+    assert_eq!(pinned(&d, &a).await, ["calls", "inbox"]);
+    assert!(pinned(&d, &b).await.is_empty());
+
+    modules::remove(&d, &a, "calls").await.unwrap();
+    assert_eq!(pinned(&d, &a).await, ["inbox"]);
+
+    // Chosen empty is a choice: the daily ones do not come back.
+    modules::pin(&d, &a, pins(&[])).await.unwrap();
+    assert!(pinned(&d, &a).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_pin_needs_an_installed_module_once_and_the_right_to_manage() {
+    let (_, d, a, _) = world().await;
+    with(&d, &a, &["inbox"]).await;
+    for refused in [&["calls"][..], &["nope"], &["inbox", "inbox"]] {
+        let e = modules::pin(&d, &a, pins(refused)).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Validation);
+    }
+    let mut reader = a.clone();
+    reader.permissions.remove(&Permission::CapabilitiesManage);
+    let e = modules::pin(&d, &reader, pins(&["inbox"]))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+}

@@ -10,11 +10,13 @@ export const legacyModules: ModulesOut = {
     config: { brief: '', agent_ids: [], capability_ids: [] }, revision: 1,
   })),
   catalog: [],
+  pinned: ['inbox', 'social', 'content', 'prospects', 'ads'],
 };
 
 export const coreModules: ModulesOut = {
   ...legacyModules,
   modules: legacyModules.modules.map(m => ({ ...m, installed: m.required })),
+  pinned: [],
 };
 
 /** The legacy modules with Fikir ve kampanya installed, and its routes for `/ideas`. */

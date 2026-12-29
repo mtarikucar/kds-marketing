@@ -548,6 +548,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("modules.guide", Exempt, "jeeta_modules_guide", ("GET", "/api/workspace/guide"), Read),
     panel_only("modules.guide_close", Exempt, ("PUT", "/api/workspace/guide/{module_id}"), Write),
     twin("modules.update", Exempt, "jeeta_modules_update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
+    twin("modules.pin", Exempt, "jeeta_modules_pin", ("PUT", "/api/workspace/pins"), Write),
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
     // A business's own modules (`usecases::own_code`, ADR 0004): its agent writes one, Jeeta tries
     // it on a copy of the records, the owner decides and may take it back. An agent brings the

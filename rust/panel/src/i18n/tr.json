@@ -113,7 +113,7 @@
     "refusalTitle": "Ajanın son planı geri çevrildi ({{n}}/3)",
     "findings": {
       "not_a_usable_ad_account": "Reklam hesabı kullanılamıyor: bağlı ve doğrulanmış bir reklam hesabı gerekli.",
-      "credential_scope_missing": "Reklam hesabının bağlantısında reklam oluşturma izni yok ({{needs}}). Hesabı Yetenekler ve bağlantılar'dan yeniden bağlayın ve izin ekranında bu izni verin.",
+      "credential_scope_missing": "Reklam hesabının bağlantısında reklam oluşturma izni yok ({{needs}}). Hesabı Bağlantılar'dan yeniden bağla ve izin ekranında bu izni ver.",
       "capability_unavailable": "Reklam hesabının bağlantısı şu an kullanılamıyor: doğrulanmamış ya da yeniden bağlanması gerekiyor.",
       "access_expired": "Reklam hesabının bağlantısının süresi dolmuş; hesabı yeniden bağlayın.",
       "account_unreadable": "Reklam hesabı okunamadı; bağlantısını yenileyin.",
@@ -600,7 +600,7 @@
   "nav": {
     "collapse": "Menüyü daralt",
     "expand": "Menüyü genişlet",
-    "users": "Kullanıcılar",
+    "users": "Ekip",
     "label": "Ana menü",
     "customers": "İşletmeler",
     "home": "Ana sayfa",
@@ -608,7 +608,7 @@
     "roles": "Roller",
     "agents": "Ajanlar",
     "ledger": "Günlük",
-    "capabilities": "Yetenekler ve bağlantılar",
+    "capabilities": "Bağlantılar",
     "budget": "Bütçe",
     "inbox": "Gelen kutusu",
     "studio": "Büyüme stüdyosu",
@@ -622,7 +622,8 @@
     "knowledge": "Bilgi bankası",
     "flow": "Akış",
     "setup": "Kurulum",
-    "showcase": "Vitrin"
+    "showcase": "Vitrin",
+    "settings": "Ayarlar"
   },
   "release": {
     "version": "Sürüm {{version}}",
@@ -1038,7 +1039,8 @@
       "linkTitle": "Davet bağlantısı",
       "linkWarning": "Bu bağlantı yalnızca şimdi gösterilir. Kopyalayıp davet ettiğiniz kişiye iletin; kapatınca bir daha göremezsiniz.",
       "expiresAt": "Son geçerlilik: {{date}}"
-    }
+    },
+    "members": "Üyeler"
   },
   "roles": {
     "title": "Roller",
@@ -6571,7 +6573,7 @@
       }
     },
     "users": {
-      "name": "Kullanıcılar",
+      "name": "Ekip",
       "purpose": "Ekibini ve herkesin neler yapabileceğini buradan yönetirsin.",
       "invite": {
         "title": "Üye davet et",
@@ -6803,10 +6805,7 @@
     "trail": "Akıştaki yeri",
     "from": "Buraya gelir",
     "next": "Buradan gider",
-    "modules": "Modüller",
-    "addModule": "Modül ekle",
-    "available": "Eklenebilir",
-    "manage": "Yönetim",
+    "modules": "Modüllerin",
     "units": {
       "message_one": "{{shown}} mesaj",
       "message_other": "{{shown}} mesaj",
@@ -6842,7 +6841,13 @@
       "record_other": "{{shown}} kayıt",
       "job_one": "{{shown}} iş",
       "job_other": "{{shown}} iş"
-    }
+    },
+    "all": "Tümü ({{n}})",
+    "fewer": "Daha az",
+    "pin": "{{name}} menüye sabitle",
+    "unpin": "{{name}} menüden kaldır",
+    "locked": "Kilitli: gerekli yetenek bağlı değil",
+    "modulesFailed": "Modüller yüklenemedi. Yeniden dene"
   },
   "twoStep": {
     "title": "İki adımlı giriş",

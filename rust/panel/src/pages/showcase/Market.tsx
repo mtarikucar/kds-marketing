@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, Layers, Plus, RefreshCw, Search, Store, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Check, Layers, Plus, RefreshCw, Search, Sparkles, Store, type LucideIcon } from 'lucide-react';
 import { installModule, type ModulesOut } from '@/api/modules';
 import type { Pricing, Showcase, ShowcaseCard } from '@/api/showcase';
 import { useSession } from '@/auth/useSession';
+import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, EmptyState, Input, cn, filterChip } from '@/components/ui';
 import { MODULE_ICONS } from '@/layout/place';
 import { useKindWords } from '@/lib/flow';
 import { modulePath, moduleSettingsPath, moduleVisibleTo, useModules } from '@/lib/modules';
+import { useAddAgency } from '@/pages/guide/AgencySetup';
+import { useGuideWords } from '@/pages/guide/words';
 import { useCanDeal, useDeal, usePrice } from './shared';
 
 /** A module to add, whoever made it: Jeeta or another business. */
@@ -125,6 +128,10 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
   const flows = flowing(modules.data);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
+  // The whole social media work in one choice, also for whoever started with another module.
+  const agency = useAddAgency(modules.data?.modules ?? []);
+  const canDeal = useCanDeal();
+  const copy = useGuideWords();
   const fold = (text: string) => text.toLocaleLowerCase(i18n.language);
   const passes: Record<Filter, (item: Item) => boolean> = {
     all: () => true, fits: (m) => fits(m, flows), jeeta: (m) => !m.offer, businesses: (m) => !!m.offer, free: (m) => m.pricing.kind === 'free',
@@ -144,7 +151,9 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
         <div role="group" aria-label={t('showcase.filters')} className="flex min-w-0 gap-1.5 overflow-x-auto">
           {FILTERS.map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn(filterChip(filter === f), 'shrink-0')}>{t(`showcase.filter.${f}`)}</button>)}
         </div>
+        {agency.offered && canDeal && <Button variant="secondary" size="sm" className="sm:ms-auto" loading={agency.add.isPending} onClick={() => agency.add.mutate()}><Sparkles className="h-4 w-4" aria-hidden="true" />{copy.start.agency}</Button>}
       </div>
+      <ErrorCallout error={agency.add.error} />
       {/* What businesses offer stays when Jeeta's own list cannot be read. */}
       <QueryState query={{ ...modules, data: modules.data ?? (items.length > 0 || undefined) }} keepOnError>
         {shown.length === 0

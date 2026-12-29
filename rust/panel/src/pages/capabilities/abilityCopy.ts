@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 const tr = {
-  title: 'Yetenekler ve bağlantılar',
+  title: 'Bağlantılar',
   description: 'Modüllerin kullanacağı servisleri, cihazları ve araçları yönetin.',
   custom: 'Özel yetenek tanımla',
   catalog: 'Katalogdan tanımla',
@@ -25,7 +25,7 @@ const tr = {
 };
 
 const en: Record<keyof typeof tr, string> = {
-  title: 'Abilities & connections',
+  title: 'Connections',
   description: 'Manage the services, devices and tools your modules can use.',
   custom: 'Define a custom ability',
   catalog: 'Define from catalog',

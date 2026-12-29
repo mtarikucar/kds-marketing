@@ -91,7 +91,7 @@ describe('Stüdyoda aç on the post panel', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Yılbaşı kupası atölyesi' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: P.table.label })).not.toBeInTheDocument();
     // The header's buttons stay.
-    expect(screen.getByRole('button', { name: P.header.settings })).toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getByRole('button', { name: P.header.settings })).toBeInTheDocument();
   });
 
   it('is not offered where the server gives no way in (a viewer with only social permissions)', async () => {

@@ -48,6 +48,8 @@ export interface ModulesOut {
   catalog: Blueprint[];
   /** By module id; absent for a module the server did not judge (treated as ready). */
   availability?: Record<string, ModuleAvailability>;
+  /** The modules that stand in everybody's menu, in order. */
+  pinned?: string[];
 }
 export function getModules(): Promise<ModulesOut> {
   return request('GET', '/api/workspace/modules');
@@ -60,4 +62,8 @@ export function updateModule(id: string, config: ModuleConfig, revision: number)
 }
 export function removeModule(id: string): Promise<ModulesOut> {
   return request('DELETE', `/api/workspace/modules/${seg(id)}`);
+}
+/** Sets the whole menu, in order. */
+export function pinModules(ids: string[]): Promise<ModulesOut> {
+  return request('PUT', '/api/workspace/pins', { body: { module_ids: ids } });
 }

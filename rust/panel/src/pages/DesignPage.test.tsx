@@ -264,7 +264,7 @@ describe('DesignPage', () => {
     first.unmount();
     mockFetch(answers({ 'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' }] } }));
     renderAt('/');
-    await screen.findAllByRole('link', { name: /Modül ekle/ }, LOADED);
+    await screen.findAllByRole('button', { name: /^Tümü/ }, LOADED);
     expect(screen.queryByRole('link', { name: 'Tasarım' })).not.toBeInTheDocument();
   });
 

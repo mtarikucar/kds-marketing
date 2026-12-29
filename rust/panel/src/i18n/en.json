@@ -600,7 +600,7 @@
   "nav": {
     "collapse": "Collapse menu",
     "expand": "Expand menu",
-    "users": "Users",
+    "users": "Team",
     "label": "Main menu",
     "customers": "Businesses",
     "home": "Home",
@@ -608,7 +608,7 @@
     "roles": "Roles",
     "agents": "Agents",
     "ledger": "Ledger",
-    "capabilities": "Abilities & connections",
+    "capabilities": "Connections",
     "budget": "Budget",
     "inbox": "Inbox",
     "studio": "Growth studio",
@@ -622,7 +622,8 @@
     "knowledge": "Knowledge base",
     "flow": "Flow",
     "setup": "Setup",
-    "showcase": "Showcase"
+    "showcase": "Showcase",
+    "settings": "Settings"
   },
   "release": {
     "version": "Version {{version}}",
@@ -1038,7 +1039,8 @@
       "linkTitle": "Invite link",
       "linkWarning": "This link is shown only now. Copy it and send it to the person you invited; once closed you cannot see it again.",
       "expiresAt": "Valid until {{date}}"
-    }
+    },
+    "members": "Members"
   },
   "roles": {
     "title": "Roles",
@@ -6571,7 +6573,7 @@
       }
     },
     "users": {
-      "name": "Users",
+      "name": "Team",
       "purpose": "Manage your team and what everyone can do.",
       "invite": {
         "title": "Invite a member",
@@ -6803,10 +6805,7 @@
     "trail": "Place in the flow",
     "from": "Comes from",
     "next": "Goes on to",
-    "modules": "Modules",
-    "addModule": "Add module",
-    "available": "Available",
-    "manage": "Manage",
+    "modules": "Your modules",
     "units": {
       "message_one": "{{shown}} message",
       "message_other": "{{shown}} messages",
@@ -6842,7 +6841,13 @@
       "record_other": "{{shown}} records",
       "job_one": "{{shown}} job",
       "job_other": "{{shown}} jobs"
-    }
+    },
+    "all": "All ({{n}})",
+    "fewer": "Fewer",
+    "pin": "Pin {{name}} to the menu",
+    "unpin": "Take {{name}} off the menu",
+    "locked": "Locked: its capability is not connected",
+    "modulesFailed": "Modules unavailable. Retry"
   },
   "twoStep": {
     "title": "Two-step sign-in",
