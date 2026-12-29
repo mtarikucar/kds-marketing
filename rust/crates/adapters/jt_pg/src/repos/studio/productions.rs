@@ -2,7 +2,7 @@ use super::{PgTenantRepos, decode, encode, map_sqlx, revision};
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::material_productions::{ProductionRecord, ProductionRepo},
+    ports::material_productions::{ProductionRecord, ProductionRepo, ProductionStatus},
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -16,6 +16,24 @@ impl ProductionRepo for PgTenantRepos {
             "select data from studio_material_productions where workspace_id=$1 order by id desc",
         )
         .bind(self.workspace_id().0)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list material productions"))?;
+        rows.into_iter().map(decode).collect()
+    }
+    async fn list_productions_in(
+        &mut self,
+        statuses: &[ProductionStatus],
+        limit: u32,
+    ) -> Result<Vec<ProductionRecord>, AppError> {
+        let keys: Vec<&str> = statuses.iter().map(|s| s.key()).collect();
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from studio_material_productions where workspace_id=$1 \
+             and data->'production'->>'status' = any($2) order by id desc limit $3",
+        )
+        .bind(self.workspace_id().0)
+        .bind(keys)
+        .bind(i64::from(limit))
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list material productions"))?;

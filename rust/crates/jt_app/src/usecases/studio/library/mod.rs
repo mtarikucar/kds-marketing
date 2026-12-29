@@ -18,7 +18,7 @@ mod intelligence;
 mod items;
 mod kvkk;
 mod olays;
-mod productions;
+pub(crate) mod productions;
 mod rights;
 mod search;
 mod shoots;

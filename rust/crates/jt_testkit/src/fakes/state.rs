@@ -180,6 +180,8 @@ pub struct MemState {
     pub site_days: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::results::SiteDay)>,
     /// The module graph's shared records and their marks (`0069_flow_records`).
     pub flow: super::flow::MemFlow,
+    /// The calls of the services (`0101_service_calls`).
+    pub service_calls: super::service_calls::MemServiceCalls,
     /// The content studio's edit documents, their log, runs, models and model settings
     /// (`0058_content_studio`).
     pub studio_store: super::studio_edits::MemStudioStore,

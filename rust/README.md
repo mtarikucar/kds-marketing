@@ -1965,6 +1965,44 @@ kendi girişindeki türü sorar (`flow::hears`), bunu `jt_archtest/tests/modules
 modülün başında oturanı bekler. İşleme, kayıt yazıldıktan hemen sonra, kalanlar `flow_run` işinde
 yapılır; modülün kendi girişinde 30 günden eskisi, eklenen girişte ise istenen bütün geçmiş işlenir.
 
+**Modülsüz yazan ve dinleyen (`usecases::outside`).** Bir ajan (anahtarıyla) ya da bağlı bir araç, araya
+modül koymadan bir konuya kendi adıyla yazar ve dinler: `flow.emit`, `flow.records`, `flow.ack` ve
+`flow.port_set` araçlarında `module_id` boş bırakılınca çağıran ajanın kendisidir. İlk yazış çıkışı açar;
+Akış'ta kendi kutusu ve çizgileri görünür. Kişinin söktüğü ucu ajan kendisi geri açamaz
+(`capabilities.manage` ister). MCP konuşmayan bir program aynısını API anahtarıyla düz HTTP'den yapar:
+
+| İstek | Ne yapar |
+|---|---|
+| `POST /mcp/topics/{konu}` | Kayıt yazar: `title`, `request_key`, `data`, `summary`, `link`, `inputs` |
+| `PUT /mcp/topics/{konu}` | Bundan sonra yazılanı dinler; `DELETE` bırakır |
+| `GET /mcp/topics/{konu}?limit=` | O konuda kendisini bekleyen kayıtlar, en eskisi önce |
+| `POST /mcp/topics/{konu}/taken` | Kayıtları işaretler: `record_ids`, `outcome` (`used`, `skipped`), `note` |
+
+```bash
+curl -X POST https://<alan>/mcp/topics/raw_lead -H "Authorization: Bearer $JEETA_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Örnek Kafe","request_key":"kart-1","data":{"name":"Örnek Kafe","city":"İzmir"}}'
+```
+
+**Servisler ve işler (`usecases::services`, `0101_service_calls`).** Servis, istek ve cevap türü belli bir
+sorudur (`flow.service_save`). Soran (`flow.service_ask`) yalnız servisin adını bilir; cevaplayanı
+(`flow.service_provide`) bir modül, bir ajan ya da bir kişinin seçtiği bağlı bir araçtır ve değişince bekleyen
+sorular yenisine geçer. Cevaplayan yoksa `CONFLICT no_provider`, süre dolarsa `timed_out` döner. Uzun iş
+(`long`) `accepted`, `progress`, `done`, `refused`, `failed` diye yürür (`flow.service_answer`); her ilerleme
+süresini yeniler. `flow.jobs` servis işlerini, elle istenen araştırmaları ve materyal üretimlerini tek biçimde
+listeler, `flow.job_cancel` üçünü de durdurur: başlanmış servis işi, yapan `stopped` diyene kadar `cancelling`
+kalır. Üçünde de yapan ajan bıraktığını söyleyene ya da işteki süresi dolana kadar bağlı kaynak çağrıları ve
+yeni soruları `called_off` ile reddedilir; araştırma ve üretimde bıraktığını aynı işi `flow.job_cancel` ile
+kendisi kapatarak söyler. Bağlı aracın cevap veremediği soruda `note` nedeni söyler (`tool_unreachable` gibi,
+`services::TOOL_ENDS`). Düz HTTP'den:
+
+| İstek | Ne yapar |
+|---|---|
+| `POST /mcp/services/{servis}` | Sorar: `request`, `request_key`, `wait_s` |
+| `PUT /mcp/services/{servis}` | Bundan sonra cevaplayan olur; `DELETE` bırakır |
+| `GET /mcp/services/{servis}` | Kendisini bekleyen açık sorular |
+| `GET /mcp/calls/{id}?wait_s=` | Bir sorunun durumu; `POST` ne olduğunu söyler, `DELETE` durdurur |
+
 **Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
 depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene
 (`flow_receipts`: `used` ya da `skipped`) kadar bekler. Hazır modüller alanın kendi modülünün
@@ -1983,6 +2021,12 @@ hazır yol `null`, hiçbir şey geçmeyen ok kırık olarak çizilir. Bekleyen k
 | `flow.give` | `POST /api/flow/inbox`, `jeeta_flow_give` | Bir modüle, aldığı türden bir kaydı elle verir (alanlar `flow.emit` ile aynı): yanında onu üreten bir modül olmadan da çalışır. Kayıt `given-<modül>` adına bırakılır ve modülün bekleyen işine girer |
 | `flow.topic_save` | `POST /api/flow/topics`, `jeeta_flow_topic_save` | Bir konu açar ya da alanlarına isteğe bağlı alan ekler |
 | `flow.port_set` | `POST /api/flow/ports`, `jeeta_flow_port_set` | Bir modüle bir konuda giriş ya da çıkış ekler, eklenmişi söker |
+| `flow.service_save` | `POST /api/flow/services`, `jeeta_flow_service_save` | Bir servis açar, sözlerini değiştirir ya da kaldırır |
+| `flow.service_provide` | `POST /api/flow/services/provider`, `jeeta_flow_service_provide` | Servisi kimin cevapladığını değiştirir |
+| `flow.service_ask` | `POST /api/flow/calls`, `jeeta_flow_service_ask` | Servise sorar ve cevabı en çok 25 saniye bekler |
+| `flow.service_answer` | `POST /api/flow/calls/answer`, `jeeta_flow_service_answer` | Sorulanın ne olduğunu söyler: kabul, ilerleme, cevap, ret |
+| `flow.jobs` | `GET /api/flow/jobs`, `jeeta_flow_jobs` | Süren ve biten işler, tek biçimde |
+| `flow.job_cancel` | `POST /api/flow/jobs/cancel`, `jeeta_flow_job_cancel` | Bir işi durdurur |
 | `flow.ack` | `POST /api/flow/receipts`, `jeeta_flow_ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
 | `flow.runner_set` | `POST /api/flow/runners`, `jeeta_flow_runner_set` | Bir `tool_mcp` bağlantısının çalıştırıcısını kurar ya da kapatır (yalnız bir kişi): hangi modülün gelen kutusu, hangi araç, hangi argümanlar, cevabın hangi tür olarak bırakılacağı |
 

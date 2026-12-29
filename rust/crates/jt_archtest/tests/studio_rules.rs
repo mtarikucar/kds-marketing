@@ -224,7 +224,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 407);
+    assert_eq!(jt_mcp::registry().len(), 413);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -272,8 +272,9 @@ async fn studio_exact_catalog_and_gate_set() {
     // work ages of 0090_results_reviews, and the site counts and the knowledge cards'
     // checks of 0091_agency_numbers, and what the ideas are planned from of 0092_board, and the people's second step at sign-in and how each business
     // was started of 0093_business_setup, and what is kept about the advertising of 0094_ads_book, and the
-    // modules businesses offer one another of 0099_showcase, and who is paid for them and their orders of 0100_module_sales.
-    assert_eq!(all_tables.len(), 166);
+    // modules businesses offer one another of 0099_showcase, and who is paid for them and their orders of 0100_module_sales, and the services' calls
+    // of 0101_service_calls.
+    assert_eq!(all_tables.len(), 167);
 
     // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand
     // tokens, the content studio's and the agents' upload links.
@@ -1442,6 +1443,14 @@ fn all_connector_write_sites_have_reservation_paths() {
             "source_call".into(),
             "call_tool".into(),
         ),
+        // A service a connected tool provides: one call of the tool a person named, per call
+        // asked, never retried: `answer_by_tool` takes the call under its lock (`take`) before it
+        // is made, so a second run finds it taken.
+        (
+            "crates/jt_app/src/usecases/services.rs".into(),
+            "ask_tool".into(),
+            "call_tool".into(),
+        ),
     ]);
     assert_eq!(
         found, expected,
@@ -1469,6 +1478,8 @@ fn all_connector_write_sites_have_reservation_paths() {
         ("flow_run.rs", "run_workspace", "mark"),
         ("flow_context.rs", "source_call", "working"),
         ("flow_context.rs", "source_call", "graph"),
+        ("flow_context.rs", "source_call", "not_called_off"),
+        ("services.rs", "answer_by_tool", "take"),
     ] {
         let ast = syntax(&format!("crates/jt_app/src/usecases/{file}"));
         let funcs = functions(&ast);

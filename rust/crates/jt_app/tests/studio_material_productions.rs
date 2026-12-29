@@ -474,3 +474,61 @@ async fn an_unfiled_material_is_no_derivatives_source() {
             .contains(&output.id)
     );
 }
+
+/// Called off from the list of jobs: the agent that ran it delivers nothing more.
+#[tokio::test]
+async fn a_production_called_off_takes_the_claim_away() {
+    use jt_app::usecases::services::{self, CancelInput, JobSource, JobState, JobsInput};
+    let (w, _) = publishing_world().await;
+    let source = material(&w, "source", false).await;
+    let p = request(&w, &source).await;
+    let a = agent(&w);
+    let claim = library::material_production_claim(
+        &w.d,
+        &a,
+        input(json!({"production_id":p.id,"expected_revision":p.revision})),
+    )
+    .await
+    .unwrap();
+    let listed = services::jobs(&w.d, &w.ctx, JobsInput::default())
+        .await
+        .unwrap();
+    let job = listed.jobs.iter().find(|j| j.id == p.id).unwrap();
+    assert_eq!(
+        (job.source, job.state, job.can_cancel),
+        (JobSource::Production, JobState::Accepted, true)
+    );
+    let off = || CancelInput {
+        id: p.id,
+        source: Some(JobSource::Production),
+    };
+    let out = services::job_cancel(&w.d, &w.ctx, off()).await.unwrap();
+    assert_eq!(out.jobs[0].state, JobState::Cancelled);
+    let e = library::material_production_fail(
+        &w.d,
+        &a,
+        input(json!({"production_id":p.id,"expected_revision":p.revision + 2,"claim_token":claim.claim_token,"error_code":"late"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "production_claim_invalid");
+    let e = services::job_cancel(&w.d, &w.ctx, off()).await.unwrap_err();
+    assert_eq!(e.details["reason"], "closed");
+
+    // Until the agent says it stopped it spends nothing at a connected source.
+    let spend = || jt_app::usecases::flow_context::SourceCallInput {
+        module_id: "materials".into(),
+        capability_id: jt_capability::CapabilityId::new_v7(),
+        tool: "paid".into(),
+        arguments: None,
+    };
+    let e = jt_app::usecases::flow_context::source_call(&w.d, &a, spend())
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "called_off");
+    services::job_cancel(&w.d, &a, off()).await.unwrap();
+    let e = jt_app::usecases::flow_context::source_call(&w.d, &a, spend())
+        .await
+        .unwrap_err();
+    assert_ne!(e.details["reason"], "called_off");
+}

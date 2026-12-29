@@ -11,13 +11,13 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::put;
 use futures_util::StreamExt;
-use jt_app::error::{AppError, ErrorCode};
+use jt_app::error::AppError;
 use jt_app::ports::files::ByteSource;
 use jt_app::usecases::studio::upload_links::{UPLOAD_ROUTE, upload_link_put};
 use serde_json::json;
 
 use crate::McpState;
-use crate::errors::error_json;
+use crate::errors::{error_json, status_of};
 
 /// The upload link's route, outside the bearer check.
 pub(crate) fn router(state: McpState) -> Router {
@@ -70,22 +70,4 @@ async fn upload(
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
-}
-
-/// The HTTP status of an error code, as the panel answers it.
-fn status_of(code: ErrorCode) -> StatusCode {
-    match code {
-        ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
-        ErrorCode::Forbidden | ErrorCode::HostNotAllowed => StatusCode::FORBIDDEN,
-        ErrorCode::NotFound => StatusCode::NOT_FOUND,
-        ErrorCode::Conflict
-        | ErrorCode::BudgetCap
-        | ErrorCode::StrategyRequired
-        | ErrorCode::CapabilityRequired
-        | ErrorCode::ModuleNotInstalled => StatusCode::CONFLICT,
-        ErrorCode::Validation => StatusCode::UNPROCESSABLE_ENTITY,
-        ErrorCode::WorkspaceInactive => StatusCode::LOCKED,
-        ErrorCode::UpstreamUnavailable => StatusCode::SERVICE_UNAVAILABLE,
-        ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-    }
 }

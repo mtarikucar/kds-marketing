@@ -6,10 +6,11 @@ use std::sync::Arc;
 use jt_app::ctx::Ctx;
 use jt_app::error::ErrorCode;
 use jt_app::ports::shop::ShopError;
-use jt_app::usecases::flow::{self, EmitInput, RecordsInput, RecordsView};
+use jt_app::usecases::flow::{self, EmitInput, RecordsInput, RecordsView, Side};
 use jt_app::usecases::flow_run::{self, RunReport, RunnerInput};
 use jt_app::usecases::jobs;
 use jt_app::usecases::modules::{self, Blueprint, InstallInput};
+use jt_app::usecases::topics::{self, PortInput};
 use jt_app::usecases::{
     Deps,
     auth::{self, RegisterInput},
@@ -171,6 +172,7 @@ async fn records(w: &World, module: &str, view: RecordsView) -> Vec<flow::Record
             module_id: module.into(),
             view,
             limit: None,
+            topic: None,
         },
     )
     .await
@@ -434,4 +436,77 @@ async fn a_runner_sits_in_its_module_and_leaving_the_seat_stops_it() {
         .await
         .unwrap();
     assert_eq!(report, RunReport::default());
+}
+
+/// A connected tool on a topic by itself: no module holds it, what waits at its own input is sent
+/// to it and its answer goes to the topic it writes to, under its own name.
+#[tokio::test]
+async fn a_tool_on_a_topic_by_itself_is_sent_what_waits_and_answers_under_its_own_name() {
+    let w = world().await;
+    let own = format!("src-{}", w.tool.0);
+    for (topic, side) in [("trend", Side::Input), ("idea", Side::Output)] {
+        topics::port_set(
+            &w.deps,
+            &w.owner,
+            PortInput {
+                module_id: own.clone(),
+                side,
+                topic: topic.into(),
+                connected: true,
+                waiting: false,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    flow_run::runner_set(
+        &w.deps,
+        &w.owner,
+        RunnerInput {
+            module_id: own.clone(),
+            ..runner(&w)
+        },
+    )
+    .await
+    .unwrap();
+    let t = trend(&w, "t1").await;
+    w.shop.answer(answer("Figür yapım videosu", json!({})));
+    let report = flow_run::run_workspace(&w.deps, w.owner.workspace_id)
+        .await
+        .unwrap();
+    assert_eq!((report.sent, report.used), (1, 1));
+    let produced = records(&w, &own, RecordsView::Produced).await;
+    assert_eq!(produced.len(), 1);
+    assert_eq!(produced[0].producer, own);
+    assert_eq!(produced[0].inputs, vec![t.id]);
+
+    // Its output taken off: the tool is not called, and what it was to work waits.
+    let off = PortInput {
+        module_id: own.clone(),
+        side: Side::Output,
+        topic: "idea".into(),
+        connected: false,
+        waiting: false,
+    };
+    topics::port_set(&w.deps, &w.owner, off).await.unwrap();
+    trend(&w, "t2").await;
+    let report = flow_run::run_workspace(&w.deps, w.owner.workspace_id)
+        .await
+        .unwrap();
+    assert_eq!(report.sent, 0);
+    assert_eq!(records(&w, &own, RecordsView::Produced).await.len(), 1);
+    assert_eq!(records(&w, &own, RecordsView::Inbox).await.len(), 1);
+
+    // Another tool's place is not taken for it.
+    let other = flow_run::runner_set(
+        &w.deps,
+        &w.owner,
+        RunnerInput {
+            module_id: format!("src-{}", uuid::Uuid::from_u128(7)),
+            ..runner(&w)
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(other.code, ErrorCode::Validation);
 }

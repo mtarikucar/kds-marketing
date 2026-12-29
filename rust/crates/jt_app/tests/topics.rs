@@ -138,6 +138,7 @@ impl World {
                 module_id: module.into(),
                 view,
                 limit: None,
+                topic: None,
             },
         )
         .await

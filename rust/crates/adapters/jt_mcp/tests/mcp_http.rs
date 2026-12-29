@@ -740,6 +740,9 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_showcase_reviews",
         "jeeta_showcase_review",
         "jeeta_showcase_refund",
+        "jeeta_flow_jobs",
+        "jeeta_flow_job_cancel",
+        "jeeta_flow_service_provide",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -1654,7 +1657,7 @@ async fn stdio_transport_serves_the_same_handler_for_a_fixed_principal() {
         .expect("the client initialises over the pipe");
 
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 43, "only the workspace.read tools");
+    assert_eq!(tools.len(), 46, "only the workspace.read tools");
     let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(me["permissions"], json!(["workspace.read"]));
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();
@@ -1833,4 +1836,143 @@ async fn tools_are_listed_by_portable_names_and_called_by_their_old_dotted_ones_
         tools,
         ["jeeta.nothing.here", "jeeta_team_list", "jeeta_team_list"]
     );
+}
+
+/// A program that speaks no MCP: with its key it writes to a topic, listens to one, takes what
+/// waits and marks it, all over plain HTTP and in the ledger as the agents' tools are.
+#[tokio::test]
+async fn a_program_writes_and_listens_to_topics_over_plain_http() {
+    use jt_app::usecases::topics::{self, PortInput};
+    let w = World::new().await;
+    let writer = w.key(w.a, &["workspace.read", "flow.work"]).await.plaintext;
+    let listener = w.key(w.a, &["workspace.read", "flow.work"]).await;
+    let app = http_service(w.state());
+    let ask = async |method: Method, path: &str, key: &str, body: Option<Value>| {
+        let req = Request::builder()
+            .method(method)
+            .uri(format!("/mcp/topics/{path}"))
+            .header(header::HOST, "127.0.0.1")
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header(header::CONTENT_TYPE, "application/json");
+        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+        let resp = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice::<Value>(&bytes).unwrap_or_default(),
+        )
+    };
+    let hers = listener.plaintext.as_str();
+
+    // No key, no topic.
+    let (status, _) = ask(Method::GET, "trend", "nobody", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, on) = ask(Method::PUT, "trend", hers, None).await;
+    assert_eq!(
+        (status, on["listening"].clone()),
+        (StatusCode::OK, json!(true)),
+        "{on}"
+    );
+
+    let record = json!({"title": "Figür", "data": {"topic": "figür"}, "request_key": "t1"});
+    let (status, put) = ask(Method::POST, "trend", &writer, Some(record.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{put}");
+    let (_, again) = ask(Method::POST, "trend", &writer, Some(record)).await;
+    assert_eq!(again["created"], false, "{again}");
+
+    // Refused as the tool refuses it, with its status.
+    let bad = json!({"title": "Figür", "data": {}, "request_key": "t2"});
+    let (status, refused) = ask(Method::POST, "trend", &writer, Some(bad)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    let posing = json!({"title": "x", "request_key": "t3", "module_id": "ideas"});
+    let (status, _) = ask(Method::POST, "trend", &writer, Some(posing)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (_, waiting) = ask(Method::GET, "trend?limit=5", hers, None).await;
+    let id = waiting["records"][0]["id"].clone();
+    assert_eq!(id, put["record"]["id"], "{waiting}");
+    let marks = json!({"record_ids": [id], "outcome": "used"});
+    let (status, _) = ask(Method::POST, "idea/taken", hers, Some(marks.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, odd) = ask(Method::GET, "trend?limit=cok", hers, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(odd["code"], "VALIDATION", "{odd}");
+    let (status, marked) = ask(Method::POST, "trend/taken", hers, Some(marks)).await;
+    assert_eq!(status, StatusCode::OK, "{marked}");
+    let (_, empty) = ask(Method::GET, "trend", hers, None).await;
+    assert_eq!(empty["records"], json!([]), "{empty}");
+
+    // A person takes its line off: what is written after does not reach it, and it cannot put
+    // the line back by itself.
+    topics::port_set(
+        &w.deps,
+        &w.owner_ctx(w.a),
+        PortInput {
+            module_id: format!("agent-{}", listener.id.as_uuid()),
+            side: jt_app::usecases::flow::Side::Input,
+            topic: "trend".into(),
+            connected: false,
+            waiting: false,
+        },
+    )
+    .await
+    .unwrap();
+    let (status, _) = ask(Method::PUT, "trend", hers, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!w.entries(w.a, "mcp.tool_call").await.is_empty());
+}
+
+/// The same for a service: one program answers it, another asks, and neither names the other.
+#[tokio::test]
+async fn a_program_asks_and_answers_a_service_over_plain_http() {
+    use jt_app::usecases::services::{self, ServiceInput};
+    let w = World::new().await;
+    let asker = w.key(w.a, &["workspace.read", "flow.work"]).await.plaintext;
+    let worker = w.key(w.a, &["workspace.read", "flow.work"]).await.plaintext;
+    let input: ServiceInput = serde_json::from_value(json!({
+        "service": "judge", "request": "idea", "response": "brief",
+    }))
+    .unwrap();
+    services::service_save(&w.deps, &w.owner_ctx(w.a), input)
+        .await
+        .unwrap();
+    let app = http_service(w.state());
+    let ask = async |method: Method, path: &str, key: &str, body: Option<Value>| {
+        let req = Request::builder()
+            .method(method)
+            .uri(format!("/mcp/{path}"))
+            .header(header::HOST, "127.0.0.1")
+            .header(header::AUTHORIZATION, format!("Bearer {key}"));
+        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+        let resp = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice::<Value>(&bytes).unwrap_or_default(),
+        )
+    };
+    let question = || Some(json!({"request": {}, "request_key": "q1", "wait_s": 0}));
+    let (status, none) = ask(Method::POST, "services/judge", &asker, question()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{none}");
+    assert_eq!(none["details"]["reason"], "no_provider", "{none}");
+    let (status, on) = ask(Method::PUT, "services/judge", &worker, None).await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    let (_, call) = ask(Method::POST, "services/judge", &asker, question()).await;
+    let one = format!("calls/{}", call["id"].as_str().unwrap());
+    let (_, waits) = ask(Method::GET, "services/judge", &worker, None).await;
+    assert_eq!(waits["jobs"][0]["id"], call["id"], "{waits}");
+    let said = json!({"said": "done", "response": {"day": "2026-12-29", "points": []}});
+    let (status, told) = ask(Method::POST, &one, &worker, Some(said)).await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let (_, heard) = ask(Method::GET, &format!("{one}?wait_s=1"), &asker, None).await;
+    assert_eq!(heard["jobs"][0]["state"], "done", "{heard}");
+    let (status, _) = ask(Method::DELETE, &one, &asker, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
 }

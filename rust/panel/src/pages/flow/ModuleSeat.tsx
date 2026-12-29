@@ -7,7 +7,7 @@ import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
 import { QueryState } from '@/components/QueryState';
 import { Disclosure } from '@/components/ui';
-import { useKindWords } from '@/lib/flow';
+import { isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { useModules } from '@/lib/modules';
 import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
@@ -22,7 +22,8 @@ export function ModuleSeat({ moduleId }: { moduleId: string }) {
   const workspaceId = useSession().data?.current_workspace;
   const mcp = useMcpUrl();
   const registry = useModules();
-  const nameOf = (id: string) => registry.data?.catalog.find(b => b.id === id)?.name ?? id;
+  const graph = useFlowGraph().data;
+  const nameOf = (id: string) => registry.data?.catalog.find(b => b.id === id)?.name ?? portNode(graph, id)?.name ?? (isOutside(id) ? copy('goneOutside') : id);
   const seat = useQuery({ queryKey: ['module-seat', workspaceId, moduleId], queryFn: () => getModuleSeat(moduleId), enabled: !!workspaceId, refetchInterval: 30_000 });
   const chip = 'inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-sm';
   return <section aria-label={copy('seatLabel')} className="flex flex-col gap-3">

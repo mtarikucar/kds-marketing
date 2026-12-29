@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Servisler ve İşler",
+    "body": "Bir modül ya da ajan artık bir işi, kimin yaptığını bilmeden ister. Akış'taki İşler panelinde süren her işin ne kadar ilerlediğini görür, istersen durdurursun; bir servisi kimin cevaplayacağını oradan değiştirirsin, isteyen bunu fark etmez."
+  },
+  "en": {
+    "title": "Services and jobs",
+    "body": "A module or an agent can now ask for work without knowing who does it. The Jobs panel on the flow map shows how far each job is and lets you call it off; you change who answers a service there, and whoever asks never notices."
+  }
+}

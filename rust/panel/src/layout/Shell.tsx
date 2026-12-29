@@ -302,7 +302,7 @@ function placeOf(pathname: string, t: TFunction, g: ReturnType<typeof useFlowGra
   const here = all.find(m => { const p = modulePath(m); return pathname === p || pathname.startsWith(`${p}/`) || pathname === `/modules/${m.blueprint.id}`; });
   const id = here?.blueprint.id;
   const nodes = (g?.nodes ?? []).filter(n => (pathname === '/' ? n.installed : n.id === id));
-  const near = (ids: string[]) => [...new Set(ids)].flatMap(n => { const m = all.find(x => x.blueprint.id === n); return m ? [{ id: n, name: m.blueprint.name, to: modulePath(m) }] : []; });
+  const near = (ids: string[]) => [...new Set(ids)].flatMap(n => { const m = all.find(x => x.blueprint.id === n); const by = m ? undefined : g?.outside?.find(o => o.id === n)?.name; return m ? [{ id: n, name: m.blueprint.name, to: modulePath(m) }] : by ? [{ id: n, name: by, to: '/flow' }] : []; });
   const edges = (g?.edges ?? []);
   const loose = (side: 'input' | 'output') => (g?.loose ?? []).filter(l => l.module === id && l.side === side).map(l => l.kind);
   return {

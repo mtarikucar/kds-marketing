@@ -56,6 +56,7 @@ pub mod public;
 pub mod reply_model;
 pub mod results;
 pub mod sales;
+pub mod services;
 pub mod setup;
 pub mod shop;
 pub mod showcase;
@@ -2094,6 +2095,8 @@ pub trait TenantRepos: Send + Sync {
     /// The module graph's shared records and their consumers' marks (`ports::flow`,
     /// `0069_flow_records`).
     fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;
+    /// The calls of the workspace's services (`0101_service_calls`).
+    fn services(&mut self) -> &mut dyn crate::ports::services::ServiceRepo;
 
     fn consents(&mut self) -> &mut dyn ConsentRepo;
     fn ad_shares(&mut self) -> &mut dyn AdShareRepo;

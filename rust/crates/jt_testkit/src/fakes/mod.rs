@@ -83,6 +83,8 @@ pub mod showcase;
 pub use designs::MemDesigns;
 mod flow;
 pub use flow::MemFlow;
+mod service_calls;
+pub use service_calls::MemServiceCalls;
 mod studio_edits;
 pub use studio_edits::MemStudioStore;
 mod public;

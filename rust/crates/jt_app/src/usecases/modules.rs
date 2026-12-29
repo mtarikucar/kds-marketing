@@ -211,6 +211,9 @@ pub(crate) struct Registry {
     /// The inputs and outputs a person or an agent added to modules (`flow.port_set`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) ports: Vec<super::topics::Port>,
+    /// Its services, with who answers each (`usecases::services`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) services: Vec<super::services::ServiceDef>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.
@@ -540,6 +543,7 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
         || b.id.starts_with(crate::ports::flow::GIVEN)
+        || super::outside::who(&b.id).is_some()
     {
         return Err(invalid("blueprint.id", "invalid custom blueprint identity"));
     }
@@ -714,10 +718,11 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
     // workspace's own module declares its own, and one it no longer declares is gone.
     let modules = &r.modules;
     r.ports.retain(|p| {
-        modules
-            .iter()
-            .find(|m| m.blueprint.id == p.module)
-            .is_some_and(|m| m.blueprint.builtin || declares(&m.blueprint, p))
+        super::outside::who(&p.module).is_some()
+            || modules
+                .iter()
+                .find(|m| m.blueprint.id == p.module)
+                .is_some_and(|m| m.blueprint.builtin || declares(&m.blueprint, p))
     });
     for p in &r.ports {
         if let Some(m) = r

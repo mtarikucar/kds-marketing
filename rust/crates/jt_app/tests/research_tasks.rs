@@ -862,3 +862,76 @@ async fn an_ad_hoc_task_may_serve_an_icp_entry_and_its_prospects_take_it_as_thei
             .all(|r| r.icp_key.as_deref() == Some("kafeler"))
     );
 }
+
+/// The agent working on a task somebody called off spends nothing at a connected source until it
+/// says it stopped.
+#[tokio::test]
+async fn an_agent_lets_go_of_a_task_called_off() {
+    use jt_app::usecases::flow_context::{self, SourceCallInput};
+    use jt_app::usecases::services::{self, CancelInput, JobSource, JobState};
+    let w = active_world().await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
+    let asked = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
+        .await
+        .unwrap();
+    let me = w.agent(&["workspace.read", "prospects.work"]).await;
+    research::tasks_claim(&w.deps, &me, asked.task.id)
+        .await
+        .unwrap();
+    let spend = || SourceCallInput {
+        module_id: "prospects".into(),
+        capability_id: jt_capability::CapabilityId::new_v7(),
+        tool: "paid".into(),
+        arguments: None,
+    };
+    let off = || CancelInput {
+        id: asked.task.id.0,
+        source: Some(JobSource::Research),
+    };
+    services::job_cancel(&w.deps, &w.owner_ctx, off())
+        .await
+        .unwrap();
+    let e = flow_context::source_call(&w.deps, &me, spend())
+        .await
+        .unwrap_err();
+    assert_refused(&e, ErrorCode::Conflict, "called_off");
+    assert_eq!(e.details["source"], "research");
+    let out = services::job_cancel(&w.deps, &me, off()).await.unwrap();
+    assert_eq!(out.jobs[0].state, JobState::Cancelled);
+    let e = flow_context::source_call(&w.deps, &me, spend())
+        .await
+        .unwrap_err();
+    assert_ne!(e.details["reason"], "called_off");
+}
+
+/// A task asked for by hand stands among the workspace's jobs and is called off there; what the
+/// frame keeps open does not.
+#[tokio::test]
+async fn an_ad_hoc_task_is_a_job_that_can_be_called_off() {
+    use jt_app::usecases::services::{self, CancelInput, JobSource, JobState, JobsInput};
+    let w = world().await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
+    plan(&w, FIXED_NOW + Duration::hours(1)).await;
+    let asked = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
+        .await
+        .unwrap();
+    let listed = services::jobs(&w.deps, &w.owner_ctx, JobsInput::default())
+        .await
+        .unwrap();
+    assert_eq!(listed.jobs.len(), 1);
+    assert_eq!(listed.jobs[0].id, asked.task.id.0);
+    assert_eq!(listed.jobs[0].progress, Some(0));
+    let off = CancelInput {
+        id: asked.task.id.0,
+        source: Some(JobSource::Research),
+    };
+    let out = services::job_cancel(&w.deps, &w.owner_ctx, off)
+        .await
+        .unwrap();
+    assert_eq!(out.jobs[0].state, JobState::Cancelled);
+    let task = tasks(&w)
+        .into_iter()
+        .find(|t| t.id == asked.task.id)
+        .unwrap();
+    assert_eq!(task.status, TaskStatus::Canceled);
+}

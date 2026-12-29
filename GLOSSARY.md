@@ -37,7 +37,18 @@ _Avoid_: format, şema
 
 **Giriş, çıkış** (`port`):
 Bir **Modülün** bir **Konudaki** ucu: giriş dinler, çıkış yazar. Hazır modüllere de eklenir ve sökülür.
+Bir **Ajanın** ya da bağlı bir aracın da modülsüz, kendi adına ucu olur.
 _Avoid_: bağlantı (o, dışarıdaki bir hesaptır)
+
+**Servis** (`service`):
+Adı, istek **Türü** ve cevap **Türü** belli bir soru. Soran, kimin cevapladığını bilmez; cevaplayan (bir
+**Modül**, bir **Ajan** ya da bağlı bir araç) değişince soran değişmez.
+_Avoid_: hizmet, uç nokta
+
+**İş** (`job`):
+Süren, ilerlemesini söyleyen ve durdurulabilen tek çalışma: bir **Servise** sorulan soru, elle istenen bir
+araştırma ya da bir materyal üretimi.
+_Avoid_: görev (o, bir kişinin yapacağıdır), süreç
 
 **Ajan** (`agent`):
 Jeeta'ya dışarıdan bağlanıp **Modüllerin** işini yapan yapay zekâ (Claude, Codex, Gemini…).

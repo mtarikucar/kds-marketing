@@ -232,6 +232,25 @@ describe('the sources on the map', () => {
     expect(within(map).getByRole('button', { name: 'Otomatik yanıt · claude-haiku-5-5: Yapay zekâ modeli' })).toBeInTheDocument();
   });
 
+  it('draws an agent on a topic by itself as its own card, meets its line there and cuts it', async () => {
+    const key = '0190a0b0-0000-7000-8000-000000000001', own = `agent-${key}`;
+    const alone: GraphOut = {
+      ...withSources,
+      workers: [{ ...withSources.workers![0], id: `agent:${key}`, name: 'Araştırmacı', every_minutes: null, feeds: [] }],
+      outside: [{ id: own, name: 'Araştırmacı', inputs: [], outputs: ['lead'] }],
+      edges: [...graph.edges, { from: own, to: 'outreach', kind: 'lead', native: false, waiting: 2, moved: 3 }],
+    };
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': alone, 'POST /api/flow/wires': alone });
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: 'Araştırmacı: Ajan' }));
+    expect(screen.getByText('Gidiyor: Kampanyalar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Çıkış ekle' })).toBeInTheDocument();
+    await userEvent.click(within(map).getByRole('button', { name: /Araştırmacı.*Kampanyalar/ }));
+    await userEvent.keyboard('{Delete}');
+    await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toMatchObject({ from: own, to: 'outreach', connected: false }));
+  });
+
   it('offers a module only the sources it can use, and links one to it', async () => {
     const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
     renderAt('/flow');

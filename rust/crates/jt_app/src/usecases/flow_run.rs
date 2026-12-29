@@ -10,6 +10,10 @@
 //! inside a longer string by its text), and the kind its answer is put down as (one the module
 //! produces; none: the runner only consumes).
 //!
+//! The tool may also stand on topics by itself, with no module (`module_id` `src-<capability
+//! id>`, `usecases::outside`): what waits at its inputs is sent, and its answer goes to a topic
+//! it writes to.
+//!
 //! The job ([`run_workspace`], `flow_run`) takes, per enabled runner of a verified capability, at
 //! most [`MAX_PER_RUN`] waiting records, oldest last, and for each calls the tool once, with no
 //! transaction open:
@@ -37,6 +41,7 @@ use time::OffsetDateTime;
 use url::Url;
 
 use super::flow::{self, RecordOut};
+use super::outside::{self, Who};
 use super::{Deps, ledger_entry, modules};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -106,7 +111,7 @@ fn invalid(field: &str, message: &str) -> AppError {
     AppError::validation(message, json!({"field": field}))
 }
 
-fn tool_name_ok(tool: &str) -> bool {
+pub(crate) fn tool_name_ok(tool: &str) -> bool {
     (1..=128).contains(&tool.len())
         && tool
             .chars()
@@ -151,11 +156,13 @@ pub async fn runner_set(deps: &Deps, ctx: &Ctx, input: RunnerInput) -> Result<Ru
     }
     let previous = runner_of(&capability).map(|r| r.module_id);
     let registry = modules::resolve(repos.workspace().module_registry().await?)?;
-    let module = registry
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == input.module_id && m.installed)
-        .ok_or_else(|| AppError::module_not_installed(&input.module_id))?;
+    if outside::who(&input.module_id).is_some_and(|w| w != Who::Source(capability.id)) {
+        return Err(invalid(
+            "module_id",
+            "a tool runs for a module or for itself, not for another agent or source",
+        ));
+    }
+    let module = flow::installed(&registry, &input.module_id)?;
     if module.blueprint.consumes.is_empty() {
         return Err(invalid(
             "module_id",
@@ -375,6 +382,13 @@ pub struct RunReport {
 
 /// Runs workspace `ws`'s enabled runners once (see the module docs).
 pub async fn run_workspace(deps: &Deps, ws: WorkspaceId) -> Result<RunReport, AppError> {
+    // The services' calls are not the runners': one failing leaves the other to its work.
+    if let Err(e) = super::services::run_waiting(deps, ws).await {
+        tracing::warn!(
+            code = e.code.as_str(),
+            "the waiting service calls were not run"
+        );
+    }
     let mut report = RunReport::default();
     let Some(client) = deps.connectors.shop() else {
         return Ok(report);
@@ -394,10 +408,16 @@ pub async fn run_workspace(deps: &Deps, ws: WorkspaceId) -> Result<RunReport, Ap
             let Some(runner) = runner_of(&c).filter(|r| r.enabled) else {
                 continue;
             };
-            if !registry
-                .modules
-                .iter()
-                .any(|m| m.blueprint.id == runner.module_id && m.installed)
+            let Ok(module) = flow::installed(&registry, &runner.module_id) else {
+                continue;
+            };
+            // Its answer has nowhere to go once the output is taken off: the records wait, and
+            // the tool is not called for nothing.
+            let writes = &module.blueprint.produces;
+            if runner
+                .produces
+                .as_ref()
+                .is_some_and(|k| !writes.contains(k))
             {
                 continue;
             }

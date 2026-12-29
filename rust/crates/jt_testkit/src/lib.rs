@@ -20,6 +20,7 @@ pub mod designs_contract;
 pub mod flow_contract;
 pub mod results_contract;
 pub mod sales_contract;
+pub mod services_contract;
 pub mod showcase_contract;
 
 pub mod studio_contract;

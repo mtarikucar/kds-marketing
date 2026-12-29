@@ -74,11 +74,25 @@ export interface FlowWorker {
   /** The modules whose worker place it sits in: a person put it there on the map. */
   seats?: string[];
 }
+/** An agent (`agent-<key id>`) or a tool (`src-<capability id>`) on topics by itself, with no module; its lines are among `edges`. */
+export interface FlowOutside { id: string; name: string; inputs: FlowInput[]; outputs: string[] }
+/** A service: whoever asks it does not know who answers. `provider` is a module's id or an outside end. */
+export interface FlowService {
+  key: string; label: string; description: string; request: string; response: string; long?: boolean; timeout_s: number;
+  provider?: { node: string; tool?: string }; provider_name: string | null; askers: string[]; open: number;
+}
+export type JobState = 'asked' | 'accepted' | 'cancelling' | 'done' | 'refused' | 'failed' | 'cancelled' | 'timed_out';
+/** A long job, whatever it is, in one shape. */
+export interface FlowJob {
+  id: string; source: 'service' | 'research' | 'production'; service: string | null; title: string; state: JobState;
+  progress: number | null; note: string; asker: string | null; provider: string | null;
+  asked_at: string; updated_at: string; expires_at: string | null; can_cancel: boolean; response?: Record<string, unknown>;
+}
 /** What an installed module needs and nothing connected gives: any one of `kinds` meets it. */
 export interface FlowWant { module: string; requirement: string; kinds: string[] }
 export interface GraphOut {
   kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[];
-  sources?: FlowSource[]; wants?: FlowWant[]; workers?: FlowWorker[];
+  sources?: FlowSource[]; wants?: FlowWant[]; workers?: FlowWorker[]; outside?: FlowOutside[]; services?: FlowService[];
   /** How a person arranged the map, kept for every device; null until then. */
   canvas?: Record<string, unknown> | null;
 }
@@ -134,6 +148,25 @@ export function saveFlowTopic(input: { topic: string; type?: string; label?: str
 /** Adds an input or output to a module, or takes an added one off (`flow.port_set`). */
 export function setFlowPort(input: { module_id: string; topic: string; side: 'input' | 'output'; connected: boolean; waiting?: boolean }): Promise<GraphOut> {
   return request('POST', '/api/flow/ports', { body: input });
+}
+/** Opens a service, changes its words, or takes it away (`flow.service_save`). */
+export function saveService(input: { service: string; label?: string; description?: string; request?: string; response?: string; long?: boolean; timeout_s?: number; remove?: boolean }): Promise<FlowService | null> {
+  return request('POST', '/api/flow/services', { body: input });
+}
+/** Who answers a service from now on, or nobody (`flow.service_provide`). */
+export function setServiceProvider(input: { service: string; provider: string; tool?: string; connected: boolean }): Promise<FlowService> {
+  return request('POST', '/api/flow/services/provider', { body: input });
+}
+/** Asks a service, whoever answers it; the call comes back open and its end is read among the jobs. */
+export function askService(input: { service: string; request: Record<string, unknown>; request_key: string }): Promise<FlowJob> {
+  return request('POST', '/api/flow/calls', { body: { ...input, wait_s: 0 } });
+}
+/** The newest jobs, or only those still going on. */
+export function getFlowJobs(q: { open?: boolean; limit?: number } = {}): Promise<{ jobs: FlowJob[] }> {
+  return request('GET', '/api/flow/jobs', { query: { limit: q.limit ?? 30, ...(q.open ? { open: true } : {}) } });
+}
+export function cancelFlowJob(job: Pick<FlowJob, 'id' | 'source'>): Promise<{ jobs: FlowJob[] }> {
+  return request('POST', '/api/flow/jobs/cancel', { body: { id: job.id, source: job.source } });
 }
 export function getFlowRecords(moduleId: string, view: RecordsView, limit = 50): Promise<RecordsOut> {
   return request('GET', `/api/flow/modules/${seg(moduleId)}/records`, { query: { view, limit } });

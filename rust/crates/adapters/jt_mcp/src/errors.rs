@@ -58,6 +58,24 @@ pub fn http_error(err: AppError) -> Response {
     }
 }
 
+/// The HTTP status of an error code, as the panel answers it.
+pub(crate) fn status_of(code: ErrorCode) -> StatusCode {
+    match code {
+        ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
+        ErrorCode::Forbidden | ErrorCode::HostNotAllowed => StatusCode::FORBIDDEN,
+        ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::Conflict
+        | ErrorCode::BudgetCap
+        | ErrorCode::StrategyRequired
+        | ErrorCode::CapabilityRequired
+        | ErrorCode::ModuleNotInstalled => StatusCode::CONFLICT,
+        ErrorCode::Validation => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::WorkspaceInactive => StatusCode::LOCKED,
+        ErrorCode::UpstreamUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

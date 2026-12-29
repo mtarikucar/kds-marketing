@@ -428,6 +428,9 @@ impl TenantRepos for FailingTenant {
     fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
         self.0.flow()
     }
+    fn services(&mut self) -> &mut dyn jt_app::ports::services::ServiceRepo {
+        self.0.services()
+    }
 
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self.0.consents()

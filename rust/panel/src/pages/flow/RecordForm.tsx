@@ -40,7 +40,8 @@ export function valueOf(field: FormatField, typed: string): unknown {
   }
 }
 
-function Field({ id, field, value, onChange }: { id: string; field: FormatField; value: string; onChange: (v: string) => void }) {
+/** One field of a type, asked of a person. */
+export function Field({ id, field, value, onChange }: { id: string; field: FormatField; value: string; onChange: (v: string) => void }) {
   const copy = useFlowCopy();
   const { tr } = useKindWords();
   const label = fieldLabel(field.name, tr);

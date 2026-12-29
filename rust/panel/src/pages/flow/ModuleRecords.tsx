@@ -9,7 +9,7 @@ import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, Checkbox, Input, Textarea, cn, toast } from '@/components/ui';
-import { flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
+import { flowKey, isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { FormField } from '@/pages/modules/FormField';
@@ -73,7 +73,8 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
   const views: RecordsView[] = [...(consumes.length ? ['inbox', 'received'] as const : []), ...(produces.length ? ['produced'] as const : [])];
   const [view, setView] = useState<RecordsView>(views[0] ?? 'inbox');
   const registry = useModules();
-  const nameOf = (id: string) => isGiven(id) ? copy('byHand') : registry.data?.catalog.find(b => b.id === id)?.name ?? id;
+  const graph = useFlowGraph().data;
+  const nameOf = (id: string) => isGiven(id) ? copy('byHand') : registry.data?.catalog.find(b => b.id === id)?.name ?? portNode(graph, id)?.name ?? (isOutside(id) ? copy('goneOutside') : id);
   const id = module.blueprint.id;
   const records = useQuery({ queryKey: recordsKey(workspaceId, id, view), queryFn: () => getFlowRecords(id, view), enabled: !!workspaceId && views.length > 0, refetchInterval: 30_000 });
   const empty = view === 'inbox' ? copy('emptyInbox') : view === 'received' ? copy('emptyReceived') : copy('emptyProduced');
@@ -94,7 +95,7 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
         {consumes.length > 0 && <RecordForm mode="give" module={module} onSent={() => setView('inbox')} />}
         {produces.length > 0 && <RecordForm mode="emit" module={module} onSent={() => setView('produced')} />}
       </>}
-      {consumes.length > 0 && <ModuleRunner module={module} />}
+      {consumes.length > 0 && <ModuleRunner id={id} outputs={produces} />}
     </aside>
   </div>;
 }
@@ -136,18 +137,17 @@ export function ModulePlace({ module }: { module: WorkspaceModule }) {
 }
 
 /** The connected MCP tool Jeeta calls with this module's waiting records; a person sets it. */
-export function ModuleRunner({ module }: { module: WorkspaceModule }) {
+export function ModuleRunner({ id, outputs, own }: { id: string; outputs: string[]; own?: string }) {
   const copy = useFlowCopy();
   const words = useKindWords();
   const session = useSession();
   const workspaceId = session.data?.current_workspace;
   const canManage = currentMembership(session.data)?.workspace_status === 'active' && can(session.data, 'capabilities.manage');
-  const id = module.blueprint.id;
   const graph = useFlowGraph();
   const tools = useQuery({ queryKey: ['capabilities', workspaceId, 'tool_mcp'], queryFn: () => listCapabilities({ kind: 'tool_mcp' }), enabled: !!workspaceId && canManage });
   const current = graph.data?.runners?.find(r => r.runner.module_id === id);
   const live = (tools.data ?? []).filter(c => c.capability.status !== 'retired');
-  const [capability, setCapability] = useState(current?.capability_id ?? '');
+  const [capability, setCapability] = useState(own ?? current?.capability_id ?? '');
   const [tool, setTool] = useState(current?.runner.tool ?? '');
   const [produces, setProduces] = useState(current?.runner.produces ?? '');
   const [enabled, setEnabled] = useState(current?.runner.enabled ?? true);
@@ -170,14 +170,13 @@ export function ModuleRunner({ module }: { module: WorkspaceModule }) {
     setArgsBad(false);
     save.mutate(parsed);
   };
-  const outputs = module.blueprint.produces ?? [];
   return <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4">
     <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-medium">{copy('runner')}</h3>{current && !editing && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>{copy('edit')}</Button>}</div>
     <p className="text-xs text-muted-foreground">{copy('runnerBody')}</p>
     {current && !editing ? <p className="text-sm">{current.runner.enabled ? copy('runnerActive', current.runner.tool, current.name) : copy('runnerOff', current.runner.tool)}</p>
       : <QueryState query={tools}>{tools.data && (live.length === 0 ? <Callout tone="info">{copy('runnerNoTool')}</Callout>
         : <form onSubmit={submit} className="flex flex-col gap-3">
-          <FormField label={copy('runnerTool')} htmlFor="flow-runner-cap"><select id="flow-runner-cap" className={selectClass} value={capability || live[0]?.capability.id} onChange={event => setCapability(event.target.value)}>{live.map(c => <option key={c.capability.id} value={c.capability.id}>{c.capability.name}</option>)}</select></FormField>
+          {!own && <FormField label={copy('runnerTool')} htmlFor="flow-runner-cap"><select id="flow-runner-cap" className={selectClass} value={capability || live[0]?.capability.id} onChange={event => setCapability(event.target.value)}>{live.map(c => <option key={c.capability.id} value={c.capability.id}>{c.capability.name}</option>)}</select></FormField>}
           <FormField label={copy('runnerToolName')} htmlFor="flow-runner-tool"><Input id="flow-runner-tool" value={tool} onChange={event => setTool(event.target.value)} required maxLength={128} autoComplete="off" /></FormField>
           <FormField label={copy('runnerProduces')} htmlFor="flow-runner-produces"><select id="flow-runner-produces" className={selectClass} value={produces} onChange={event => setProduces(event.target.value)}><option value="">{copy('runnerNothing')}</option>{outputs.map(k => <option key={k} value={k}>{words.name(k)}</option>)}</select></FormField>
           <FormField label={copy('runnerArgs')} htmlFor="flow-runner-args" hint={copy('runnerArgsHint')}><Textarea id="flow-runner-args" value={args} onChange={event => setArgs(event.target.value)} rows={4} className="font-mono text-xs" /></FormField>

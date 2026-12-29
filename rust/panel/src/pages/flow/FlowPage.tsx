@@ -4,7 +4,7 @@ import {
   Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
   CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
-  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
+  Lightbulb, Link2, ListChecks, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
   Armchair, Settings2, Store, Sparkles, Spline, Undo2, Unplug, UserSearch, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,7 @@ import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { useOwnCode } from '@/lib/ownCode';
-import { flowKey, formatLine, useFlowGraph, useKindWords } from '@/lib/flow';
+import { boxOfEnd, endOfBox, flowKey, formatLine, isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
 import { modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
@@ -35,6 +35,7 @@ import { NewModule } from './NewModule';
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
+import { Jobs } from './Jobs';
 import { ModuleRunner } from './ModuleRecords';
 import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
@@ -104,7 +105,7 @@ function everyWords(minutes: number, tr: boolean) {
 }
 
 type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | { worker: string } | null;
-type Panel = 'state' | 'addSource' | 'addModule' | null;
+type Panel = 'state' | 'jobs' | 'addSource' | 'addModule' | null;
 interface View { x: number; y: number; k: number }
 /** One step a person can take back: a change of the arrangement, or a link put on or taken off. */
 type Step = { doc: CanvasDoc; after: CanvasDoc } | { wire: WireInput; back: WireInput };
@@ -312,7 +313,13 @@ export function FlowPage() {
     bump(n => n + 1);
   };
 
-  const g = graph.data;
+  // An agent or a tool on a topic by itself is the end of a line like a module: the line meets its box.
+  const g = useMemo(() => graph.data && {
+    ...graph.data,
+    edges: graph.data.edges.map(e => ({ ...e, from: boxOfEnd(e.from), to: boxOfEnd(e.to) })),
+    cuts: graph.data.cuts?.map(c => ({ from: boxOfEnd(c.from), to: boxOfEnd(c.to) })),
+  }, [graph.data]);
+  const byItself = useMemo(() => new Set((g?.outside ?? []).map(o => boxOfEnd(o.id))), [g]);
   const gone = useMemo(() => new Set(docRaw.hidden), [docRaw.hidden]);
   const modelReply = copy('modelReply'), modelDraft = copy('modelDraft');
   const drawn = useMemo(() => {
@@ -353,12 +360,12 @@ export function FlowPage() {
         const feeds = w.feeds.filter(m => shownIds.has(m));
         return { id: wkId(w), homes: w.kind === 'model' ? feeds : seats.length ? seats : feeds.length === 1 ? feeds : [] };
       }),
-    ];
+    ].filter(a => !byItself.has(a.id));
     const flowLinks = [...g.edges.map(e => ({ from: e.from, to: e.to, feedback: !!e.feedback })), ...edges.filter(e => e.maybe).map(e => ({ from: e.from, to: e.to }))];
-    const plan: FlowPlan = flowPlan(nodes.map(n => n.id), flowLinks, attachments, phone);
+    const plan: FlowPlan = flowPlan([...nodes.map(n => n.id), ...ids.filter(id => byItself.has(id))], flowLinks, attachments, phone);
     const base0 = flowMode ? plan.pos : graphLayout(ids, [...edges, ...links], CENTER, small);
     return { nodes, edges, sources, wants, workers, links, base: base0, plan };
-  }, [g, showAll, closed, flowMode, modelReply, modelDraft, phone]);
+  }, [g, byItself, showAll, closed, flowMode, modelReply, modelDraft, phone]);
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;
@@ -378,7 +385,7 @@ export function FlowPage() {
   }, [doc.groups, membersOn, plain]);
   /** Under a module in the flow layout, what serves it is drawn small, beside its fellows. */
   const docked = (id: string) => !!plan && !!plan.home[id];
-  const radius = (id: string) => (id === CENTER && !plan ? R_CENTER : id.startsWith('grp:') ? R_GROUP : docked(id) ? R_DOCKED : id.startsWith('src:') || id.startsWith('want:') || id.startsWith('wk:') ? R_SOURCE : R);
+  const radius = (id: string) => (id === CENTER && !plan ? R_CENTER : id.startsWith('grp:') ? R_GROUP : docked(id) ? R_DOCKED : byItself.has(id) ? R : id.startsWith('src:') || id.startsWith('want:') || id.startsWith('wk:') ? R_SOURCE : R);
   /** The boxes drawn now: each box on the map, or the folded group that holds it. */
   const shownIds = useMemo(() => [...new Set([...onMap].map(vis))], [onMap, vis]);
   /** The boxes a selected item moves: a group moves its members. */
@@ -471,12 +478,17 @@ export function FlowPage() {
   const toggleRoute = () => edit(d => ({ ...d, route: d.route === 'square' ? 'straight' : 'square' }));
   const restoreHidden = () => edit(d => ({ ...d, hidden: [] }));
 
+  /** Takes a drawn line off, undone in one step. */
+  const cutEdge = (e: DrawnEdge) => {
+    const ends = { from: endOfBox(e.from), to: endOfBox(e.to) };
+    wireStep({ ...ends, connected: false }, { ...ends, connected: true, ...(e.kinds.length === 1 ? { kind: e.kinds[0] } : {}) }, { onSuccess: () => setPick(null) });
+  };
   /** Del: a picked link is taken off (when it may be); picked boxes leave the map, a picked group comes apart. */
   const removeSel = () => {
     if (pick && 'edge' in pick && drawn) {
       const e = drawn.edges.find(x => edgeKey(x) === pick.edge);
       if (e && manage && e.cuttable && !e.maybe) {
-        wireStep({ from: e.from, to: e.to, connected: false }, { from: e.from, to: e.to, connected: true, ...(e.kinds.length === 1 ? { kind: e.kinds[0] } : {}) }, { onSuccess: () => setPick(null) });
+        cutEdge(e);
       }
       return;
     }
@@ -668,8 +680,8 @@ export function FlowPage() {
   const worker = drawn && pick && 'worker' in pick ? drawn.workers.find(w => wkId(w) === pick.worker) ?? null : null;
   const scoped = scope ? g?.nodes.find(n => n.id === scope) ?? null : null;
   const group = pick && 'group' in pick ? doc.groups.find(x => x.id === pick.group) ?? null : null;
-  const nameOfAny = (id: string) => (id.startsWith('src:') ? drawn?.sources.find(x => srcId(x) === id)?.name : id.startsWith('wk:') ? drawn?.workers.find(x => wkId(x) === id)?.name : id.startsWith('want:') ? copy('connectShort') : undefined) ?? g?.nodes.find(n => n.id === id)?.name ?? id;
-  const nameOf = (id: string) => g?.nodes.find(n => n.id === id)?.name ?? id;
+  const nameOfAny = (id: string) => (id.startsWith('src:') ? drawn?.sources.find(x => srcId(x) === id)?.name : id.startsWith('wk:') ? drawn?.workers.find(x => wkId(x) === id)?.name : id.startsWith('want:') ? copy('connectShort') : undefined) ?? g?.nodes.find(n => n.id === id)?.name ?? (isOutside(endOfBox(id)) ? copy('goneOutside') : id);
+  const nameOf = (id: string) => nameOfAny(boxOfEnd(id));
   const untaken = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'output').map(l => l.kind) ?? [];
   const unfed = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'input').map(l => l.kind) ?? [];
   const open = (n: FlowNode) => navigate(n.installed ? modulePath({ id: n.id, builtin: n.builtin, name: n.name, description: n.description, version: '', requirements: [], workflow: [] }) : moduleSettingsPath(n.id));
@@ -739,9 +751,22 @@ export function FlowPage() {
   };
   const stalled = g?.edges.filter(e => stuck(e)) ?? [];
   const cuts = g?.cuts ?? [];
+  const openCalls = (g?.services ?? []).reduce((n, s) => n + s.open, 0);
   const problems = stalled.length + (drawn?.wants.length ?? 0);
   const closeButton = <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => { setPick(null); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>;
 
+  /** What an agent or a tool listens to and writes to by itself, in its panel. */
+  const ownPorts = (box: string) => {
+    const id = endOfBox(box), own = portNode(graph.data, id);
+    return own && (['input', 'output'] as const).map(side => <section key={side}>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{copy(side === 'input' ? 'consumes' : 'produces')}<AddPort moduleId={id} side={side} className="h-6 w-6" /></h3>
+      <ul className="space-y-2">{(side === 'input' ? own.consumes : own.produces).map(k => {
+        const ends = g?.edges.filter(e => e.kind === k && (side === 'input' ? e.to : e.from) === box).map(e => nameOf(side === 'input' ? e.from : e.to)) ?? [];
+        return <li key={k} className="text-sm"><span className="font-medium">{words.name(k)}</span>
+          <p className="text-xs text-muted-foreground">{ends.length ? copy(side === 'input' ? 'fedBy' : 'goesTo', ends.join(', ')) : copy(side === 'input' ? 'nobodyMakes' : 'nobodyTakes')}</p></li>;
+      })}</ul>
+    </section>);
+  };
   const side = !g ? null : node && node.installed && !details ? null : group ? <>
     <div className="flex items-center gap-2">
       <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: group.color }} aria-hidden="true" />
@@ -815,7 +840,7 @@ export function FlowPage() {
         : node.agents || copy('anyAgent')}</dd></div>
     </dl>}
     {node.installed && (() => { const m = registry.data?.modules.find(x => x.blueprint.id === node.id); return m && <ModuleIdentity config={m.config} />; })()}
-    {manage && seatedTool(node) && (() => { const m = registry.data?.modules.find(x => x.blueprint.id === node.id); return m && <ModuleRunner key={node.id} module={m} />; })()}
+    {manage && seatedTool(node) && (() => { const m = registry.data?.modules.find(x => x.blueprint.id === node.id); return m && <ModuleRunner key={node.id} id={node.id} outputs={m.blueprint.produces ?? []} />; })()}
   </> : edge ? <>
     <div className="flex items-start gap-2">
       <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('linkTitle', nameOf(edge.from), nameOf(edge.to))}</h2>
@@ -825,12 +850,16 @@ export function FlowPage() {
     <p className="text-sm text-muted-foreground">{edge.moved === null ? copy('notCounted') : copy('movedN', edge.moved)}{edge.waiting ? ` · ${copy('waitingN', edge.waiting)}` : ''}</p>
     {edge.approval && <p className="text-sm text-muted-foreground">{copy('approvalNote')}</p>}
     {manage && !edge.maybe && edge.cuttable
-      && <Button size="sm" variant="outline" className="self-start" loading={wire.isPending} onClick={() => wire.mutate({ from: edge.from, to: edge.to, connected: false }, { onSuccess: () => setPick(null) })}><Scissors className="h-4 w-4" aria-hidden="true" />{copy('cut')}</Button>}
+      && <Button size="sm" variant="outline" className="self-start" loading={wire.isPending} onClick={() => cutEdge(edge)}><Scissors className="h-4 w-4" aria-hidden="true" />{copy('cut')}</Button>}
     {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
   </> : source ? <>
     <div className="flex justify-end">{closeButton}</div>
     <ConnectionDetail key={source.capability_id} capabilityId={source.capability_id} onRetired={() => setPick(null)} extra={
-      <section><h3 className="mb-2 text-sm font-medium">{copy('feedsTitle')}</h3>
+      <>{source.kind_key === 'tool_mcp' && <>{ownPorts(srcId(source))}{(() => {
+        // What it hears by itself waits until it is told which of its tools answers.
+        const own = portNode(graph.data, endOfBox(srcId(source)));
+        return !!own?.consumes?.length && <ModuleRunner key={own.id} id={own.id} outputs={own.produces ?? []} own={source.capability_id} />;
+      })()}</>}<section><h3 className="mb-2 text-sm font-medium">{copy('feedsTitle')}</h3>
         <ul className="flex flex-wrap gap-2">
           {source.feeds.map(m => {
             const mine = source.linked?.includes(m) ?? false;
@@ -844,7 +873,7 @@ export function FlowPage() {
             className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border-strong text-muted-foreground hover:text-foreground"><Plus className="h-4 w-4" aria-hidden="true" /></button></li>}
         </ul>
         {wire.error != null && <ErrorCallout error={wire.error} />}
-      </section>} />
+      </section></>} />
   </> : worker ? <>
     <div className="flex items-start gap-2">
       <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-muted">{worker.kind === 'model' ? <Sparkles className="h-5 w-5" aria-hidden="true" /> : worker.every_minutes ? <Clock className="h-5 w-5" aria-hidden="true" /> : <Bot className="h-5 w-5" aria-hidden="true" />}</span>
@@ -856,6 +885,7 @@ export function FlowPage() {
       {worker.kind === 'agent' && <div><dt className="text-xs text-muted-foreground">{copy('workerCalls')}</dt><dd className="font-semibold">{worker.calls}</dd></div>}
       {worker.last_seen_at && <div><dt className="text-xs text-muted-foreground">{copy('workerSeen')}</dt><dd className="font-semibold">{new Date(worker.last_seen_at).toLocaleString(tr ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</dd></div>}
     </dl>
+    {worker.kind === 'agent' && ownPorts(wkId(worker))}
     {worker.kind === 'agent' && <section><h3 className="mb-2 text-sm font-medium">{copy('seatsTitle')}</h3>
       <ul className="flex flex-wrap items-center gap-2">
         {(worker.seats ?? []).map(m => <li key={m} className="inline-flex items-center gap-1 rounded-full border border-primary bg-primary/5 px-2.5 py-0.5 text-sm">
@@ -914,13 +944,16 @@ export function FlowPage() {
             onClick={() => install.mutate(b.id, { onSuccess: () => { setPanel(null); setPick({ node: b.id }); } })}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
         </li>)}</ul>;
     })()}</QueryState>
+  </> : panel === 'jobs' ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('jobs')}</h2>{closeButton}</div>
+    <Jobs />
   </> : panel === 'state' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('stateButton')}</h2>{closeButton}</div>
     {cuts.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('cutsTitle')}</h3>
       <ul className="space-y-1 text-sm">{cuts.map(c => <li key={`${c.from}>${c.to}`} className="flex items-center gap-2">
         <span className="min-w-0 flex-1">{nameOf(c.from)} → {nameOf(c.to)}</span>
-        {manage && <Button size="sm" variant="ghost" onClick={() => wire.mutate({ from: c.from, to: c.to, connected: true })}><RotateCcw className="h-4 w-4" aria-hidden="true" />{copy('restore')}</Button>}
+        {manage && <Button size="sm" variant="ghost" onClick={() => wire.mutate({ from: endOfBox(c.from), to: endOfBox(c.to), connected: true })}><RotateCcw className="h-4 w-4" aria-hidden="true" />{copy('restore')}</Button>}
       </li>)}</ul>
     </div>}
     {drawn && drawn.wants.length > 0 && <div className="flex flex-col gap-2">
@@ -967,7 +1000,7 @@ export function FlowPage() {
   const linksV = drawn ? merge(drawn.links) : [];
   const keyAct = (f: () => void) => (ev: React.KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } };
   const picked = (id: string) => sel.includes(id);
-  const card = (id: string) => !!drawn?.nodes.some(n => n.id === id);
+  const card = (id: string) => byItself.has(id) || !!drawn?.nodes.some(n => n.id === id);
   /** A line starts and ends at the edge of a module's card, not under it. */
   const cut = (pts: Point[], from: string, to: string) => {
     const left = card(from) ? cutAt(pts, at(from), HW + 1, HH + 1, 'start') : pts;
@@ -993,6 +1026,20 @@ export function FlowPage() {
   };
   // A picked box: a soft halo with a thin edge, as in any drawing app; nothing goes dark.
   const ring = (cx: number, cy: number, r: number) => <circle cx={cx} cy={cy} r={r} fill="var(--primary)" fillOpacity={0.1} stroke="var(--primary)" strokeOpacity={0.7} strokeWidth={1.5} className="pointer-events-none" />;
+  /** An agent or a tool on topics by itself: a card like a module's, round-cornered, with who it is. */
+  const ownCard = (id: string, name: string, sub: string, Icon: LucideIcon) => {
+    const p = at(id), on = hot(id);
+    const waiting = (g?.outside ?? []).find(o => boxOfEnd(o.id) === id)?.inputs.reduce((n, i) => n + i.waiting, 0) ?? 0;
+    return <g key={id} role="button" tabIndex={0} aria-label={`${name}: ${sub}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
+      onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={keyAct(() => choose(id))}>
+      <title>{`${name} · ${sub}`}</title>
+      <rect x={p.x - HW} y={p.y - HH} width={HW * 2} height={HH * 2} rx={HH} strokeWidth={on ? 2 : 1} className={cn('fill-surface', on ? 'stroke-primary' : 'stroke-border-strong')} style={{ filter: 'drop-shadow(0 1px 1px rgb(20 24 31 / .06))' }} />
+      <Icon x={p.x - HW + 16} y={p.y - 10} width={20} height={20} className="pointer-events-none text-primary" aria-hidden="true" />
+      <text x={p.x - HW + 44} y={p.y - 1} className="pointer-events-none fill-foreground text-[13px] font-semibold">{clip(name, 13)}</text>
+      <text x={p.x - HW + 44} y={p.y + 14} className="pointer-events-none fill-muted-foreground text-[11px]">{waiting ? copy('waitingN', waiting) : clip(sub, 18)}</text>
+      {picked(id) && sel.length > 1 && ring(p.x, p.y, HW + 6)}
+    </g>;
+  };
   const menuTarget = menu?.target ?? null;
   const menuBox = menuTarget && 'node' in menuTarget ? menuTarget.node : null;
   const menuNode = menuBox ? g?.nodes.find(n => n.id === menuBox) ?? null : null;
@@ -1018,7 +1065,7 @@ export function FlowPage() {
     ...(!flowMode && sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []),
     { label: copy('hide'), icon: EyeOff, run: removeSel, danger: true },
   ] : menuEdgeKey ? [
-    ...(menuEdge && manage && menuEdge.cuttable && !menuEdge.maybe ? [{ label: copy('cut'), icon: Scissors, run: () => { setPick({ edge: menuEdgeKey }); wireStep({ from: menuEdge.from, to: menuEdge.to, connected: false }, { from: menuEdge.from, to: menuEdge.to, connected: true, ...(menuEdge.kinds.length === 1 ? { kind: menuEdge.kinds[0] } : {}) }, { onSuccess: () => setPick(null) }); }, danger: true }] : []),
+    ...(menuEdge && manage && menuEdge.cuttable && !menuEdge.maybe ? [{ label: copy('cut'), icon: Scissors, run: () => { setPick({ edge: menuEdgeKey }); cutEdge(menuEdge); }, danger: true }] : []),
     ...(bendsOf(menuEdgeKey).length ? [{ label: copy('removeBends'), icon: Spline, run: () => clearBends(menuEdgeKey) }] : []),
     { label: doc.route === 'square' ? copy('lineStraight') : copy('lineSquare'), icon: doc.route === 'square' ? Spline : Route, run: toggleRoute },
   ] : [
@@ -1121,6 +1168,20 @@ export function FlowPage() {
             return <path key={`${e.from}>${e.to}`} d={l.d} fill="none" strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
               className={cn('pointer-events-none', e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground')} opacity={pick && !on ? 0.3 : 0.9} />;
           })}
+          {(g?.services ?? []).flatMap(s => s.askers.map(a => ({ s, from: vis(boxOfEnd(a)), to: vis(boxOfEnd(s.provider?.node ?? '')) })))
+            // A question to a service and its answer: one double-headed line, whoever answers now.
+            .filter(({ from, to }) => from !== to && [from, to].every(id => !hidden(id) && (drawn.base[id] || id.startsWith('grp:'))))
+            .map(({ s, from, to }) => {
+              const l = line(from, to, false), name = s.label || s.key.replace(/_/g, ' ');
+              // Two ends side by side leave little room: the name keeps to the line, never under a box.
+              const at = (l.d.match(/-?[\d.]+/g) ?? []).map(Number), flat = Math.abs(at[1]! - at[at.length - 1]!) < 30;
+              const room = flat ? Math.max(5, Math.floor(Math.abs(at[at.length - 2]! - at[0]!) / 7.5)) : 24;
+              const tx = flat ? (at[0]! + at[at.length - 2]!) / 2 : l.mx;
+              return <g key={`${s.key}:${from}>${to}`} className="pointer-events-none" aria-label={`${nameOfAny(from)} ⇄ ${nameOfAny(to)}: ${name}`} opacity={pick && !hot(from) && !hot(to) ? 0.25 : 1}>
+                <path d={l.d} fill="none" strokeWidth={1.75} strokeDasharray="7 3" className="stroke-primary" markerStart="url(#flow-arrow-hot)" markerEnd="url(#flow-arrow-hot)" />
+                <text x={tx} y={l.my - 8} textAnchor="middle" className="fill-primary text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{clip(name, Math.min(24, room))}</text>
+              </g>;
+            })}
           {edgesV.map(e => {
             if (!(drawn.base[e.from] || e.from.startsWith('grp:')) || !(drawn.base[e.to] || e.to.startsWith('grp:'))) return null;
             const viaGroup = e.from.startsWith('grp:') || e.to.startsWith('grp:');
@@ -1151,6 +1212,7 @@ export function FlowPage() {
           {drawn.sources.map(s => {
             const id = srcId(s), p = at(id), on = hot(id), R_SOURCE = radius(id), small = docked(id);
             if (hidden(id)) return null;
+            if (byItself.has(id)) return ownCard(id, s.name, kindLabel(t, s.kind_key), Plug);
             const ok = s.status === 'verified';
             return <g key={id} role="button" tabIndex={0} aria-label={`${s.name}: ${kindLabel(t, s.kind_key)}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
@@ -1178,6 +1240,7 @@ export function FlowPage() {
             if (hidden(id)) return null;
             const Icon = w.kind === 'model' ? Sparkles : w.every_minutes ? Clock : Bot;
             const sub = w.kind === 'model' ? copy('workerModel') : w.every_minutes ? everyWords(w.every_minutes, tr) : copy('workerAgent');
+            if (byItself.has(id)) return ownCard(id, w.name, sub, Icon);
             return <g key={id} role="button" tabIndex={0} aria-label={`${w.name}: ${sub}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={keyAct(() => choose(id))}>
               <title>{`${w.name} · ${sub}`}</title>
@@ -1270,6 +1333,7 @@ export function FlowPage() {
           {!flowMode && <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>}
           <Button size="sm" variant="ghost" title={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} className={cn('px-2.5 text-foreground', showAll && 'bg-surface-muted text-primary')} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}{copy('showShort')}</Button>
           <Button size="sm" variant="ghost" title={copy('stateButton')} aria-pressed={panel === 'state'} className={cn('px-2.5 text-foreground', panel === 'state' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" />{copy('stateButton')}</Button>
+          <Button size="sm" variant="ghost" title={copy('jobs')} aria-pressed={panel === 'jobs'} className={cn('px-2.5 text-foreground', panel === 'jobs' && 'bg-surface-muted text-primary')} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'jobs' ? null : 'jobs')); }}><ListChecks className="h-4 w-4" aria-hidden="true" />{copy('jobs')}{openCalls > 0 && <span className="rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground">{openCalls}</span>}</Button>
         </div>
         {manage && <div data-tour="flow-add" className="ms-auto flex items-center gap-2">
           <Button size="sm" variant="outline" aria-pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">{copy('addSource')}</span></Button>
@@ -1313,6 +1377,7 @@ export function FlowPage() {
           {manage && <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', !!linking && 'bg-surface-muted text-primary')} aria-label={linking ? copy('linkingDone') : copy('linkStart')} aria-pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-4 w-4" aria-hidden="true" /></Button>}
           <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', showAll && 'bg-surface-muted text-primary')} aria-label={showAll ? copy('hideOthers') : copy('showOthers')} aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</Button>
           <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'state' && 'bg-surface-muted text-primary')} aria-label={copy('stateButton')} aria-pressed={panel === 'state'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-4 w-4" aria-hidden="true" /></Button>
+          <Button size="sm" variant="ghost" className={cn('h-8 w-8 rounded-md px-0', panel === 'jobs' && 'bg-surface-muted text-primary')} aria-label={copy('jobs')} aria-pressed={panel === 'jobs'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'jobs' ? null : 'jobs')); }}><ListChecks className="h-4 w-4" aria-hidden="true" /></Button>
           <span aria-hidden="true" className="mx-0.5 w-px self-stretch bg-border" />
         </>}
         <Button size="sm" variant="ghost" className="h-8 w-8 rounded-md px-0" aria-label={copy('undo')} title={copy('undo')} disabled={past.current.length === 0} onClick={undo}><Undo2 className="h-4 w-4" aria-hidden="true" /></Button>
