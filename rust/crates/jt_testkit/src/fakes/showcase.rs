@@ -48,6 +48,21 @@ impl MemShowcase {
         out
     }
 
+    pub(super) fn on_show(&self) -> Vec<(Offer, OfferVersion)> {
+        let mut out: Vec<_> = self
+            .offers
+            .iter()
+            .filter(|o| !o.withdrawn)
+            .filter_map(|o| Some((o.clone(), self.version(o.id, o.listed_version?)?)))
+            .collect();
+        out.sort_by_key(|(o, _)| (Reverse(o.updated_at), o.id));
+        out
+    }
+
+    pub(super) fn answerable(&self) -> Vec<(Offer, OfferVersion)> {
+        [self.pending(), self.on_show()].concat()
+    }
+
     pub(super) fn decide(&mut self, v: &OfferVersion) {
         for old in &mut self.versions {
             if old.offer_id == v.offer_id && old.version == v.version {
@@ -58,6 +73,10 @@ impl MemShowcase {
             for o in self.offers.iter_mut().filter(|o| o.id == v.offer_id) {
                 o.listed_version = Some(v.version);
                 o.updated_at = v.decided_at.unwrap_or(o.updated_at);
+            }
+        } else {
+            for o in self.offers.iter_mut().filter(|o| o.id == v.offer_id) {
+                o.listed_version = o.listed_version.filter(|n| *n != v.version);
             }
         }
     }
@@ -177,7 +196,10 @@ impl ShowcaseRepo for MemTenant {
             .filter(|q| q.workspace_id == ws || q.seller_workspace_id == ws)
             .cloned()
             .collect();
-        out.sort_by_key(|q| (Reverse(q.created_at), q.id));
+        out.sort_by_key(|q| {
+            let closed = q.state == QuoteState::Closed;
+            (closed, q.workspace_id != ws, Reverse(q.created_at), q.id)
+        });
         Ok(out)
     }
     async fn lock_quote(&mut self, id: Uuid) -> Result<Option<Quote>, AppError> {

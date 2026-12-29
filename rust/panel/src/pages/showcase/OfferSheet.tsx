@@ -2,27 +2,26 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, Check, Clock, Lock, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw } from 'lucide-react';
 import { askQuote, decideQuote, getOffer, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
-import { formatMoney } from '@/lib/format';
-import { useKindWords } from '@/lib/flow';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
-import { PriceBadge, Steps, useCanDeal, useDeal } from './shared';
+import { Kinds, PriceBadge, Steps, useCanDeal, useDeal, usePrice } from './shared';
 
 const modulePage = (id: string) => `/modules/${encodeURIComponent(id)}`;
 
 /** The price the seller named, and the buyer's yes or no to it. */
 export function PriceAnswer({ quote }: { quote: ShowcaseQuote }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const price = usePrice();
   const decide = useDeal(
     (accept: boolean) => decideQuote(quote.quote_id, accept ? { accept, price_minor: quote.price_minor } : { accept }),
     (q) => t(q.state === 'closed' ? 'showcase.closed' : 'showcase.accepted'),
   );
   return (
     <div className="space-y-3 rounded-lg border border-border p-4">
-      <p className="text-h3 font-semibold tabular-nums">{quote.price_minor === 0 ? t('showcase.free') : formatMoney(quote.price_minor ?? 0, quote.currency, i18n.language)}</p>
+      <p className="text-h3 font-semibold tabular-nums">{price(quote.price_minor ?? 0, quote.currency)}</p>
       {quote.answer && <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{quote.answer}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={decide.isPending} onClick={() => decide.mutate(true)}><Check className="h-4 w-4" aria-hidden="true" />{t('showcase.accept')}</Button>
@@ -62,6 +61,7 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
     return <Button variant="outline" onClick={() => navigate(modulePage(taken.module_id))}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
   }
   if (!deal) return <Callout tone="info">{t('showcase.readOnly')}</Callout>;
+  if (offer.clashes_with) return <Callout tone="warning">{t('showcase.clash', { name: offer.clashes_with })}</Callout>;
   if (offer.can_take) {
     return (
       <Button loading={take.isPending} onClick={() => take.mutate(undefined)}>
@@ -77,25 +77,15 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
 
 function Detail({ offer }: { offer: ShowcaseDetail }) {
   const { t, i18n } = useTranslation();
-  const words = useKindWords();
   const or = i18n.language.startsWith('tr') ? 'veya' : 'or';
-  const kinds = [[t('showcase.takes'), offer.consumes, ArrowDownToLine], [t('showcase.gives'), offer.produces, ArrowUpFromLine]] as const;
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <NextStep offer={offer} />
+      {offer.name !== offer.title && <p className="text-sm text-muted-foreground">{t('showcase.nameHere', { name: offer.name })}</p>}
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
       {offer.note && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.whatsNew')}</h3><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
       {offer.steps.length > 0 && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.steps')}</h3><Steps steps={offer.steps} /></section>}
-      {kinds.some(([, list]) => list.length > 0) && (
-        <dl className="grid gap-4 sm:grid-cols-2">
-          {kinds.filter(([, list]) => list.length > 0).map(([label, list, Icon]) => (
-            <div key={label}>
-              <dt className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{label}</dt>
-              <dd className="flex flex-wrap gap-1.5">{list.map((k) => <span key={k} className="rounded bg-surface-muted px-2 py-0.5 text-xs">{words.name(k)}</span>)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <Kinds consumes={offer.consumes} produces={offer.produces} />
       {offer.requirements.length > 0 && (
         <section>
           <h3 className="mb-2 text-sm font-medium">{t('showcase.needs')}</h3>

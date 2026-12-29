@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Tag } from 'lucide-react';
 import { answerQuote, openQuote, type ShowcaseQuote } from '@/api/showcase';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Input } from '@/components/ui';
-import { formatMoney, minorDigits, parseMinor } from '@/lib/format';
+import { minorDigits, parseMinor } from '@/lib/format';
 import { PriceAnswer } from './OfferSheet';
-import { useCanDeal, useDeal } from './shared';
+import { useCanDeal, useDeal, usePrice } from './shared';
 
 const TONES = { asked: 'warning', answered: 'info', accepted: 'warning', open: 'success', closed: 'neutral' } as const;
 
@@ -15,8 +15,9 @@ function Selling({ quote }: { quote: ShowcaseQuote }) {
   const [price, setPrice] = useState('');
   const [note, setNote] = useState(quote.answer ?? '');
   const [opening, setOpening] = useState(false);
+  const [ending, setEnding] = useState(false);
   const answer = useDeal(
-    (price_minor: number | null) => answerQuote(quote.quote_id, { price_minor, ...(note.trim() ? { answer: note.trim() } : {}) }),
+    (price_minor: number | null) => answerQuote(quote.quote_id, { ...(price_minor === null ? { turn_down: true as const } : { price_minor }), ...(note.trim() ? { answer: note.trim() } : {}) }),
     (q) => t(q.state === 'closed' ? 'showcase.closed' : 'showcase.priceSent'), () => setPrice(''),
   );
   const open = useDeal(() => openQuote(quote.quote_id), () => t('showcase.opened'), () => setOpening(false));
@@ -24,7 +25,11 @@ function Selling({ quote }: { quote: ShowcaseQuote }) {
   const ok = minor !== null && minor >= 0;
   if (quote.state === 'accepted') {
     return <>
-      <Button size="sm" onClick={() => setOpening(true)}>{t('showcase.openIt')}</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => setOpening(true)}>{t('showcase.openIt')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setEnding(true)}>{t('showcase.neverPaid')}</Button>
+      </div>
+      <ConfirmDialog open={ending} onOpenChange={setEnding} title={t('showcase.neverPaidTitle', { buyer: quote.buyer })} description={t('showcase.neverPaidBody')} confirmLabel={t('showcase.neverPaid')} loading={answer.isPending} onConfirm={() => answer.mutate(null)} />
       <ConfirmDialog open={opening} onOpenChange={setOpening} title={t('showcase.openTitle', { buyer: quote.buyer })} description={t('showcase.openBody')} confirmLabel={t('showcase.openIt')} loading={open.isPending} onConfirm={() => open.mutate(undefined)} />
     </>;
   }
@@ -42,7 +47,8 @@ function Selling({ quote }: { quote: ShowcaseQuote }) {
 }
 
 function QuoteRow({ quote, onOffer }: { quote: ShowcaseQuote; onOffer: (id: string) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const price = usePrice();
   const deal = useCanDeal();
   // An answered price to say yes to stands in its own box below.
   const answering = deal && !quote.selling && quote.state === 'answered';
@@ -52,7 +58,7 @@ function QuoteRow({ quote, onOffer }: { quote: ShowcaseQuote; onOffer: (id: stri
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 break-words font-medium">{quote.selling ? `${quote.buyer} · ${quote.title}` : quote.title}</span>
         <Badge tone={TONES[quote.state]}>{t(`showcase.quoteState.${quote.state}`)}</Badge>
-        {priced && <span className="ms-auto font-semibold tabular-nums">{quote.price_minor === 0 ? t('showcase.free') : formatMoney(quote.price_minor!, quote.currency, i18n.language)}</span>}
+        {priced && <span className="ms-auto font-semibold tabular-nums">{price(quote.price_minor!, quote.currency)}</span>}
       </div>
       <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{quote.message}</p>
       {deal && quote.selling && <Selling key={quote.state} quote={quote} />}

@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 import { getShowcase, type Pricing } from '@/api/showcase';
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { Badge, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
+import { useKindWords } from '@/lib/flow';
 import { modulesKey } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 
@@ -54,6 +56,30 @@ export function PriceBadge({ pricing }: { pricing: Pricing }) {
   if (pricing.kind === 'free') return <Badge tone="success">{t('showcase.free')}</Badge>;
   if (pricing.kind === 'quote') return <Badge tone="info">{t('showcase.byQuote')}</Badge>;
   return <Badge tone="info">{formatMoney(pricing.price_minor, 'TRY', i18n.language)}</Badge>;
+}
+
+/** An agreed price in the reader's money, or that it is free. */
+export function usePrice(): (minor: number, currency: string) => string {
+  const { t, i18n } = useTranslation();
+  return (minor, currency) => (minor === 0 ? t('showcase.free') : formatMoney(minor, currency, i18n.language));
+}
+
+/** What a module takes and gives, in the flow's own words. */
+export function Kinds({ consumes, produces }: { consumes: string[]; produces: string[] }) {
+  const { t } = useTranslation();
+  const words = useKindWords();
+  const sides = ([[t('showcase.takes'), consumes, ArrowDownToLine], [t('showcase.gives'), produces, ArrowUpFromLine]] as const).filter(([, list]) => list.length > 0);
+  if (sides.length === 0) return null;
+  return (
+    <dl className="grid gap-4 sm:grid-cols-2">
+      {sides.map(([label, list, Icon]) => (
+        <div key={label}>
+          <dt className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{label}</dt>
+          <dd className="flex flex-wrap gap-1.5">{list.map((k) => <span key={k} className="rounded bg-surface-muted px-2 py-0.5 text-xs">{words.name(k)}</span>)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /** The steps of a module's work, numbered. */

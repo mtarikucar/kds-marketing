@@ -581,6 +581,21 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
     }
     Ok(())
 }
+/// The name of an installed module (other than `except`) that `b` cannot stand beside: it gives a
+/// kind `b` brings too in another format.
+pub(crate) fn clash(r: &Registry, b: &Blueprint, except: Option<&str>) -> Option<String> {
+    r.modules
+        .iter()
+        .filter(|m| m.installed && Some(m.blueprint.id.as_str()) != except)
+        .find(|m| {
+            m.blueprint.formats.iter().any(|f| {
+                b.formats
+                    .iter()
+                    .any(|g| g.kind == f.kind && g.fields != f.fields)
+            })
+        })
+        .map(|m| m.blueprint.name.clone())
+}
 /// Two installed modules that bring the same kind must mean the same by it: one format.
 fn format_conflict(r: &Registry) -> Result<(), AppError> {
     let mut seen: Vec<(&str, &super::formats::Format)> = Vec::new();

@@ -6587,7 +6587,7 @@
       }
     },
     "showcase": {
-      "name": "Showcase",
+      "name": "Module showcase",
       "purpose": "Businesses offer one another the modules they made here.",
       "tabs": {
         "title": "Parts of the showcase",
@@ -6869,7 +6869,7 @@
   "showcase": {
     "title": "Module showcase",
     "tabs": "Sections of the showcase",
-    "market": "Showcase",
+    "market": "Modules",
     "own": "My offers",
     "quotes": "Quotes",
     "reviews": "To review",
@@ -6904,7 +6904,7 @@
     "askSees": "The seller sees your business’s name and this note.",
     "waitingPrice": "Waiting for the seller to name a price.",
     "accept": "Accept",
-    "decline": "No thanks",
+    "decline": "Not at this price",
     "payOutside": "Pay the seller directly. The seller opens the module once the money is there.",
     "readOnly": "Someone who may add modules can do this.",
     "module": "Module",
@@ -6936,7 +6936,7 @@
     "buying": "Your requests",
     "quoteState": {
       "asked": "Waiting for a price",
-      "answered": "Waiting for an answer",
+      "answered": "Price given",
       "accepted": "Waiting for payment",
       "open": "Open",
       "closed": "Closed"
@@ -6970,11 +6970,20 @@
       "offered_already": "This module is on the showcase as another offer; send its version there.",
       "quote_needed": "The seller names this module’s price; ask for it first.",
       "not_by_quote": "This module is no longer given by quote; reload the page.",
-      "quote_open": "You already have an open request for this module.",
+      "quote_open": "You already have an open request for this module; follow it under Quotes.",
       "quote_moved_on": "The request changed meanwhile; this is how it stands now.",
       "price_changed": "The seller changed the price; see the new one.",
-      "review_moved_on": "This version was answered or taken back meanwhile.",
-      "not_a_reviewer": "Only Jeeta’s reviewer answers for the showcase."
-    }
+      "review_moved_on": "This version was answered or withdrawn meanwhile; the current list is shown.",
+      "not_a_reviewer": "Only Jeeta’s reviewer answers for the showcase; an offer you send reaches them by itself."
+    },
+    "clash": "“{{name}}” keeps the same record in another shape. Remove it first to add this module.",
+    "nameHere": "It shows as “{{name}}” in your account.",
+    "neverPaid": "No payment came, close",
+    "neverPaidTitle": "Close the request of {{buyer}}?",
+    "neverPaidBody": "The module stays closed. They can ask for a price again.",
+    "takeOff": "Take off the showcase",
+    "takeOffWhy": "Why are you taking it off?",
+    "takenOff": "The module is off the showcase.",
+    "onShow": "On the showcase"
   }
 }

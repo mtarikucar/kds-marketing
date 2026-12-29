@@ -139,7 +139,18 @@ impl PlatformRepos for MemPlatform {
     > {
         Ok(self.state().showcase.pending())
     }
-    async fn showcase_lock_pending(
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        Ok(self.state().showcase.on_show())
+    }
+    async fn showcase_lock_version(
         &mut self,
         offer: uuid::Uuid,
         version: i32,
@@ -153,7 +164,7 @@ impl PlatformRepos for MemPlatform {
         Ok(self
             .state()
             .showcase
-            .pending()
+            .answerable()
             .into_iter()
             .find(|(o, v)| o.id == offer && v.version == version))
     }

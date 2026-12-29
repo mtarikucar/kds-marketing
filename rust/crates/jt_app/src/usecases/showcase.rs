@@ -76,8 +76,12 @@ pub struct AskInput {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerInput {
-    /// The price in kuruş; 0 gives it free of charge, `None` turns the request down.
+    /// The price in kuruş; 0 gives it free of charge.
+    #[serde(default)]
     pub price_minor: Option<i64>,
+    /// Says no to the request instead of naming a price.
+    #[serde(default)]
+    pub turn_down: bool,
     #[serde(default)]
     pub answer: Option<String>,
 }
@@ -165,6 +169,8 @@ pub struct QuoteOut {
 pub struct ShowcaseOut {
     pub offers: Vec<CardOut>,
     pub own: Vec<OwnOut>,
+    /// The modules here that came from another business; this one does not offer them.
+    pub taken_modules: Vec<String>,
     /// The requests for a price, asked here and asked of here.
     pub quotes: Vec<QuoteOut>,
     /// Whether whoever asks answers for what goes on the showcase (`showcase.reviews`).
@@ -176,6 +182,8 @@ pub struct ShowcaseOut {
 pub struct DetailOut {
     #[serde(flatten)]
     pub card: CardOut,
+    /// The name the module has once it is taken.
+    pub name: String,
     pub description: String,
     pub note: String,
     /// The steps of its work; only their headings until the module may be taken.
@@ -185,6 +193,9 @@ pub struct DetailOut {
     pub requirements: Vec<String>,
     /// Which of the requirements this workspace has not connected.
     pub missing: Vec<String>,
+    /// The module here it cannot stand beside: both bring the same kind of record in different
+    /// formats.
+    pub clashes_with: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -193,7 +204,7 @@ pub struct TakeOut {
     pub version: i32,
 }
 
-/// A version waiting for the reviewer, with everything in it.
+/// A version the reviewer answers for, with everything in it.
 #[derive(Clone, Debug, Serialize)]
 pub struct ReviewOut {
     pub offer_id: Uuid,
@@ -211,6 +222,8 @@ pub struct ReviewOut {
 #[derive(Clone, Debug, Serialize)]
 pub struct ReviewsOut {
     pub waiting: Vec<ReviewOut>,
+    /// What is on the showcase now; the reviewer may take it off.
+    pub listed: Vec<ReviewOut>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -236,7 +249,10 @@ fn price(raw: i64) -> Result<i64, AppError> {
     if (0..=MAX_PRICE_MINOR).contains(&raw) {
         Ok(raw)
     } else {
-        Err(invalid("price_minor", "the price is out of range"))
+        Err(invalid(
+            "price_minor",
+            &format!("price_minor: 0 to {MAX_PRICE_MINOR}, in kuruş"),
+        ))
     }
 }
 
@@ -267,10 +283,10 @@ fn quote_out(ctx: &Ctx, q: Quote) -> QuoteOut {
 
 /// Whether a workspace holding `taking` and `quotes` may take `offer` at `pricing`: it is free, it
 /// was taken before (its newer versions come with it), or the seller opened it.
-fn may_take(offer: Uuid, pricing: &Pricing, taking: Option<&Taking>, bought: &[Quote]) -> bool {
+fn may_take(offer: Uuid, pricing: &Pricing, taking: Option<&Taking>, quotes: &[Quote]) -> bool {
     *pricing == Pricing::Free
         || taking.is_some()
-        || bought
+        || quotes
             .iter()
             .any(|q| q.offer_id == offer && q.state == QuoteState::Open)
 }
@@ -321,7 +337,9 @@ async fn reviews_here(deps: &Deps, ctx: &Ctx) -> Result<bool, AppError> {
 fn not_a_reviewer() -> AppError {
     AppError {
         code: ErrorCode::Forbidden,
-        message: "only the showcase's reviewer answers for what goes on it".into(),
+        message: "only the showcase's reviewer answers for what goes on it; an offer sent \
+                  there waits for them by itself"
+            .into(),
         details: json!({ "reason": "not_a_reviewer" }),
     }
 }
@@ -378,6 +396,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     Ok(ShowcaseOut {
         offers,
         own,
+        taken_modules: takings.into_iter().map(|t| t.module_id).collect(),
         quotes: quotes.into_iter().map(|q| quote_out(ctx, q)).collect(),
         reviewer: reviews_here(deps, ctx).await?,
     })
@@ -451,7 +470,11 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
     let card = card(ctx, &offer, &version, &takings, &quotes);
     let caps = modules::capability_states(repos.as_mut()).await?;
     let b = version.package.blueprint;
+    let here = card.taken.as_ref().map(|t| t.module_id.as_str());
+    let registry = modules::load(repos.as_mut()).await?;
     Ok(DetailOut {
+        clashes_with: modules::clash(&registry, &b, here),
+        name: b.name.clone(),
         description: b.description.clone(),
         note: version.note,
         steps: if card.can_take {
@@ -558,6 +581,10 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     });
     offer.module_id.clone_from(&input.module_id);
     offer.latest_version += 1;
+    if offer.withdrawn && !same {
+        // What was taken off the showcase does not come back while the new version waits.
+        offer.listed_version = None;
+    }
     offer.withdrawn = false;
     offer.updated_at = ctx.now;
     if same {
@@ -800,7 +827,8 @@ async fn quote_in(
     Ok(quote)
 }
 
-/// The seller names the price, changes it before the buyer said yes, or says no.
+/// The seller names the price, changes it before the buyer said yes, or says no, which also ends
+/// a yes that was never paid.
 pub async fn quote_answer(
     deps: &Deps,
     ctx: &Ctx,
@@ -810,23 +838,39 @@ pub async fn quote_answer(
     speaks(ctx)?;
     let answer = text("answer", input.answer.as_deref().unwrap_or(""), 1000, false)?;
     let price = input.price_minor.map(price).transpose()?;
+    if price.is_some() == input.turn_down {
+        return Err(invalid(
+            "price_minor",
+            "name a price (price_minor), or say no (turn_down: true)",
+        ));
+    }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let open = [QuoteState::Asked, QuoteState::Answered];
-    let mut quote = quote_in(repos.as_mut(), ctx, id, true, &open).await?;
+    let states: &[QuoteState] = if input.turn_down {
+        &[
+            QuoteState::Asked,
+            QuoteState::Answered,
+            QuoteState::Accepted,
+        ]
+    } else {
+        &[QuoteState::Asked, QuoteState::Answered]
+    };
+    let mut quote = quote_in(repos.as_mut(), ctx, id, true, states).await?;
     quote.state = if price.is_some() {
         QuoteState::Answered
     } else {
         QuoteState::Closed
     };
-    quote.price_minor = price;
+    if price.is_some() {
+        quote.price_minor = price;
+    }
     quote.answer = Some(answer).filter(|a| !a.is_empty());
     quote.updated_at = ctx.now;
     repos.showcase().save_quote(&quote).await?;
     finish(repos, ctx, "showcase.quote_answered", quote).await
 }
 
-/// The buyer says yes to the price, or no (at any time before the module opened). A yes to 0
-/// opens the module at once; one to a price waits until the seller has the money.
+/// The buyer says yes to the price, or no. A yes to 0 opens the module at once; one to a price
+/// waits until the seller has the money, and only the seller ends it: it may be paid already.
 pub async fn quote_decide(
     deps: &Deps,
     ctx: &Ctx,
@@ -838,11 +882,7 @@ pub async fn quote_decide(
     let states: &[QuoteState] = if input.accept {
         &[QuoteState::Answered]
     } else {
-        &[
-            QuoteState::Asked,
-            QuoteState::Answered,
-            QuoteState::Accepted,
-        ]
+        &[QuoteState::Asked, QuoteState::Answered]
     };
     let mut quote = quote_in(repos.as_mut(), ctx, id, false, states).await?;
     quote.state = if !input.accept {
@@ -877,19 +917,19 @@ pub async fn quote_open(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<QuoteOut, Ap
 // Reviewing
 // ---------------------------------------------------------------------------------------------
 
-/// What waits for the reviewer, with everything in it.
+/// What waits for the reviewer and what is on the showcase, with everything in it.
 pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     if !reviews_here(deps, ctx).await? {
         return Err(not_a_reviewer());
     }
     let mut platform = deps.uow.platform().await?;
-    let waiting = platform.showcase_pending().await?;
+    let out = |found: Vec<(Offer, OfferVersion)>| {
+        found.into_iter().map(|(o, v)| review_out(&o, v)).collect()
+    };
     Ok(ReviewsOut {
-        waiting: waiting
-            .into_iter()
-            .map(|(o, v)| review_out(&o, v))
-            .collect(),
+        waiting: out(platform.showcase_pending().await?),
+        listed: out(platform.showcase_listed().await?),
     })
 }
 
@@ -907,7 +947,8 @@ fn review_out(o: &Offer, v: OfferVersion) -> ReviewOut {
     }
 }
 
-/// The reviewer lists the version, or refuses it with a reason the seller reads.
+/// The reviewer lists the version, or refuses it with a reason the seller reads. Refusing the
+/// listed one takes it off the showcase; whoever took it keeps it.
 pub async fn review(
     deps: &Deps,
     ctx: &Ctx,
@@ -926,8 +967,9 @@ pub async fn review(
     )?;
     let mut platform = deps.uow.platform().await?;
     let (_, mut version) = platform
-        .showcase_lock_pending(id, input.version)
+        .showcase_lock_version(id, input.version)
         .await?
+        .filter(|(_, v)| v.state == VersionState::Pending || !input.list)
         .ok_or_else(|| {
             conflict(
                 "review_moved_on",

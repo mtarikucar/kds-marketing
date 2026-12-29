@@ -6587,7 +6587,7 @@
       }
     },
     "showcase": {
-      "name": "Vitrin",
+      "name": "Modül vitrini",
       "purpose": "İşletmeler hazırladıkları modülleri burada birbirine sunar.",
       "tabs": {
         "title": "Vitrinin bölümleri",
@@ -6869,7 +6869,7 @@
   "showcase": {
     "title": "Modül vitrini",
     "tabs": "Vitrinin bölümleri",
-    "market": "Vitrin",
+    "market": "Modüller",
     "own": "Sunduklarım",
     "quotes": "Teklifler",
     "reviews": "Onay bekleyen",
@@ -6904,7 +6904,7 @@
     "askSees": "Satıcı işletmenin adını ve bu notu görür.",
     "waitingPrice": "Satıcının fiyat vermesi bekleniyor.",
     "accept": "Kabul et",
-    "decline": "Vazgeç",
+    "decline": "Fiyatı istemiyorum",
     "payOutside": "Ödemeyi satıcıya doğrudan yap. Satıcı parayı alınca modülü açar.",
     "readOnly": "Modül ekleme yetkisi olan biri işlem yapabilir.",
     "module": "Modül",
@@ -6936,7 +6936,7 @@
     "buying": "Senin isteklerin",
     "quoteState": {
       "asked": "Fiyat bekliyor",
-      "answered": "Yanıt bekliyor",
+      "answered": "Fiyat geldi",
       "accepted": "Ödeme bekliyor",
       "open": "Açık",
       "closed": "Kapandı"
@@ -6970,11 +6970,20 @@
       "offered_already": "Bu modül başka bir kayıtla vitrinde; yeni sürümü oradan gönder.",
       "quote_needed": "Bu modülün fiyatını satıcı veriyor; önce teklif iste.",
       "not_by_quote": "Bu modül artık teklifle verilmiyor; sayfayı yenile.",
-      "quote_open": "Bu modül için açık bir isteğin var.",
+      "quote_open": "Bu modül için açık bir isteğin var; Teklifler’den izle.",
       "quote_moved_on": "İstek bu arada değişti; son hâli gösteriliyor.",
       "price_changed": "Satıcı fiyatı değiştirdi; yeni fiyata bak.",
-      "review_moved_on": "Bu sürüm bu arada yanıtlandı ya da geri çekildi.",
-      "not_a_reviewer": "Vitrin onayını yalnız Jeeta’nın onaycısı verebilir."
-    }
+      "review_moved_on": "Bu sürüm bu arada yanıtlandı ya da geri çekildi; güncel liste gösteriliyor.",
+      "not_a_reviewer": "Vitrin onayını yalnız Jeeta’nın onaycısı verebilir; gönderilen modül ona kendiliğinden düşer."
+    },
+    "clash": "“{{name}}” aynı kaydı başka biçimde tutuyor. Bu modülü eklemek için önce onu kaldır.",
+    "nameHere": "Hesabında “{{name}}” adıyla görünür.",
+    "neverPaid": "Ödeme gelmedi, kapat",
+    "neverPaidTitle": "{{buyer}} isteği kapansın mı?",
+    "neverPaidBody": "Modül açılmaz. İsterse yeniden teklif isteyebilir.",
+    "takeOff": "Vitrinden kaldır",
+    "takeOffWhy": "Neden kaldırıyorsun?",
+    "takenOff": "Modül vitrinden kaldırıldı.",
+    "onShow": "Vitrindekiler"
   }
 }

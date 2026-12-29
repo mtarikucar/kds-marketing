@@ -25,7 +25,7 @@ const card = (over: Partial<ShowcaseCard> = {}): ShowcaseCard => ({
   version: 1, taken: null, can_take: true, quote: null, ...over,
 });
 const detail = (over: Partial<ShowcaseDetail> = {}): ShowcaseDetail => ({
-  ...card(), description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], consumes: [], produces: [], requirements: [], missing: [], ...over,
+  ...card(), name: 'Randevu hatırlatma', clashes_with: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], consumes: [], produces: [], requirements: [], missing: [], ...over,
 });
 const quote = (over: Partial<ShowcaseQuote> = {}): ShowcaseQuote => ({
   quote_id: 'q1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: false, buyer: 'Kuaför', message: 'Üç şube için', state: 'asked',
@@ -38,7 +38,7 @@ const own = (over: Partial<OwnOffer> = {}): OwnOffer => ({
 const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': managing,
   'GET /api/workspace/modules': modules,
-  'GET /api/showcase': { offers: [], own: [], quotes: [], reviewer: false, ...over },
+  'GET /api/showcase': { offers: [], own: [], quotes: [], taken_modules: [], reviewer: false, ...over },
   ...more,
 });
 const sent = (calls: FetchCall[], path: string) => calls.find((c) => c.method === 'POST' && c.path === path);

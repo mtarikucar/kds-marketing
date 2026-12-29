@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { LockKeyhole, Plus, Send, Store } from 'lucide-react';
 import { sendOffer, withdrawOffer, type OfferInput, type OwnOffer, type Showcase } from '@/api/showcase';
+import { QueryState } from '@/components/QueryState';
 import {
   Badge, Button, ConfirmDialog, EmptyState, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea,
@@ -91,9 +92,8 @@ export function OwnOffers({ data, module, onModuleDone }: { data: Showcase; modu
   const deal = useCanDeal();
   const modules = useModules();
   const [form, setForm] = useState<{ first: string; before?: OwnOffer } | null>(null);
-  const taken = new Set(data.offers.flatMap((o) => (o.taken ? [o.taken.module_id] : [])));
   const choices = (modules.data?.modules ?? [])
-    .filter((m) => m.installed && !m.blueprint.builtin && !taken.has(m.blueprint.id))
+    .filter((m) => m.installed && !m.blueprint.builtin && !data.taken_modules.includes(m.blueprint.id))
     .map((m) => ({ id: m.blueprint.id, name: m.blueprint.name, description: m.blueprint.description }));
   const asked = module && deal && choices.some((c) => c.id === module) ? { first: module, before: data.own.find((o) => o.module_id === module) } : null;
   const open = form ?? asked;
@@ -106,9 +106,9 @@ export function OwnOffers({ data, module, onModuleDone }: { data: Showcase; modu
       {data.own.length > 0 ? <>
         {start}
         <ul className="space-y-3">{data.own.map((o) => <OwnRow key={o.offer_id} offer={o} onNext={() => setForm({ first: o.module_id, before: o })} />)}</ul>
-      </> : modules.data && (choices.length === 0
+      </> : <QueryState query={modules}>{choices.length === 0
         ? <EmptyState icon={<Store className="h-8 w-8" />} title={t('showcase.noOwnModule')} description={t('showcase.noOwnModuleBody')} action={deal && <Button asChild variant="outline"><Link to="/?add=module">{t('showcase.makeModule')}</Link></Button>} />
-        : <EmptyState icon={<Store className="h-8 w-8" />} title={t('showcase.emptyOwn')} action={start} />)}
+        : <EmptyState icon={<Store className="h-8 w-8" />} title={t('showcase.emptyOwn')} action={start} />}</QueryState>}
       <Sheet open={!!open} onOpenChange={(on) => { if (!on) close(); }}>
         <SheetContent side="right" className="w-full sm:max-w-lg">
           <SheetHeader>

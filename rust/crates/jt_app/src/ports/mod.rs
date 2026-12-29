@@ -2231,13 +2231,19 @@ pub trait PlatformRepos: Send + Sync {
     async fn showcase_pending(
         &mut self,
     ) -> Result<Vec<(showcase::Offer, showcase::OfferVersion)>, AppError>;
-    /// One of them, locked; `None` once it was answered, withdrawn or followed by a newer one.
-    async fn showcase_lock_pending(
+    /// The offers on the showcase with their listed version, the newest first.
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<Vec<(showcase::Offer, showcase::OfferVersion)>, AppError>;
+    /// A version that waits for the reviewer or is listed, locked; `None` once it was refused,
+    /// withdrawn or followed by a newer one.
+    async fn showcase_lock_version(
         &mut self,
         offer: Uuid,
         version: i32,
     ) -> Result<Option<(showcase::Offer, showcase::OfferVersion)>, AppError>;
-    /// Writes the reviewer's answer; a listed version becomes the one other businesses see.
+    /// Writes the reviewer's answer: a listed version becomes the one other businesses see, a
+    /// refused one that was listed is taken off the showcase.
     async fn showcase_decide(&mut self, version: &showcase::OfferVersion) -> Result<(), AppError>;
     async fn connector_health_counts(&mut self)
     -> Result<Vec<ops::ConnectorHealthCount>, AppError>;

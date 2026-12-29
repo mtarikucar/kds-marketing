@@ -398,7 +398,18 @@ impl PlatformRepos for Platform {
     > {
         self.inner.showcase_pending().await
     }
-    async fn showcase_lock_pending(
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        self.inner.showcase_listed().await
+    }
+    async fn showcase_lock_version(
         &mut self,
         offer: uuid::Uuid,
         version: i32,
@@ -409,7 +420,7 @@ impl PlatformRepos for Platform {
         )>,
         AppError,
     > {
-        self.inner.showcase_lock_pending(offer, version).await
+        self.inner.showcase_lock_version(offer, version).await
     }
     async fn showcase_decide(
         &mut self,

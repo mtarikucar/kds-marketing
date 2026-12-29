@@ -21,3 +21,11 @@ async fn a_quote_is_shared_by_its_two_sides() {
 async fn the_seller_counts_what_was_taken() {
     showcase_contract::the_seller_counts_what_was_taken(Arc::new(InMemoryUow::new())).await;
 }
+
+#[tokio::test]
+async fn a_listed_version_that_is_refused_is_off_the_showcase() {
+    showcase_contract::a_listed_version_that_is_refused_is_off_the_showcase(Arc::new(
+        InMemoryUow::new(),
+    ))
+    .await;
+}

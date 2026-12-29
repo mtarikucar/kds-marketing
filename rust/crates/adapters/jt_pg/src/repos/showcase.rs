@@ -204,7 +204,7 @@ impl ShowcaseRepo for PgTenantRepos {
             sqlx::query_scalar(
                 "select to_jsonb(q) from module_quotes q \
                  where q.workspace_id=$1 or q.seller_workspace_id=$1 \
-                 order by q.created_at desc,q.id limit 500",
+                 order by q.state='closed',q.workspace_id<>$1,q.created_at desc,q.id limit 500",
             )
             .bind(self.workspace_id().as_uuid())
             .fetch_all(self.tx.conn())
@@ -281,23 +281,35 @@ pub(crate) async fn pending(
     found.into_iter().map(pair).collect()
 }
 
-/// One of them, locked.
-pub(crate) async fn lock_pending(
+/// The offers on the showcase, the newest first.
+pub(crate) async fn on_show(
+    tx: &mut PlatformTx<'_>,
+) -> Result<Vec<(Offer, OfferVersion)>, AppError> {
+    // archtest: platform-wide
+    let found: Vec<Pair> = sqlx::query_as("select to_jsonb(o), to_jsonb(v) from module_offers o join module_offer_versions v on v.offer_id=o.id and v.version=o.listed_version where not o.withdrawn order by o.updated_at desc,o.id limit 500")
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "listed offers"))?;
+    found.into_iter().map(pair).collect()
+}
+
+/// A version that waits for the reviewer or is listed, locked.
+pub(crate) async fn lock_version(
     conn: &mut PgConnection,
     offer: Uuid,
     version: i32,
 ) -> Result<Option<(Offer, OfferVersion)>, AppError> {
     // archtest: platform-wide
-    let found: Option<Pair> = sqlx::query_as("select to_jsonb(o), to_jsonb(v) from module_offers o join module_offer_versions v on v.offer_id=o.id and v.version=o.latest_version where o.id=$1 and v.version=$2 and v.state='pending' and not o.withdrawn for update")
+    let found: Option<Pair> = sqlx::query_as("select to_jsonb(o), to_jsonb(v) from module_offers o join module_offer_versions v on v.offer_id=o.id where o.id=$1 and v.version=$2 and ((v.version=o.latest_version and v.state='pending') or v.version=o.listed_version) and not o.withdrawn for update")
         .bind(offer)
         .bind(version)
         .fetch_optional(conn)
         .await
-        .map_err(|e| map_sqlx(e, "lock pending offer"))?;
+        .map_err(|e| map_sqlx(e, "lock offer version"))?;
     found.map(pair).transpose()
 }
 
-/// Writes the reviewer's answer; a listed version becomes the one other businesses see.
+/// Writes the reviewer's answer ([`jt_app::ports::PlatformRepos::showcase_decide`]).
 pub(crate) async fn decide(conn: &mut PgConnection, v: &OfferVersion) -> Result<(), AppError> {
     let ws = v.workspace_id.as_uuid();
     sqlx::query(
@@ -326,6 +338,17 @@ pub(crate) async fn decide(conn: &mut PgConnection, v: &OfferVersion) -> Result<
         .execute(&mut *conn)
         .await
         .map_err(|e| map_sqlx(e, "list offer"))?;
+    } else {
+        sqlx::query(
+            "update module_offers set listed_version=null \
+             where workspace_id=$1 and id=$2 and listed_version=$3",
+        )
+        .bind(ws)
+        .bind(v.offer_id)
+        .bind(v.version)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| map_sqlx(e, "take offer off"))?;
     }
     Ok(())
 }

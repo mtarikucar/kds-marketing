@@ -48,11 +48,15 @@ export interface OwnOffer {
 export interface Showcase {
   offers: ShowcaseCard[];
   own: OwnOffer[];
+  /** The modules here that came from another business. */
+  taken_modules: string[];
   quotes: ShowcaseQuote[];
   /** Whether the person answers for what goes on the showcase. */
   reviewer: boolean;
 }
 export interface ShowcaseDetail extends ShowcaseCard {
+  /** The module's name once it is taken. */
+  name: string;
   description: string;
   note: string;
   /** Headings only until the module may be taken. */
@@ -61,6 +65,8 @@ export interface ShowcaseDetail extends ShowcaseCard {
   produces: string[];
   requirements: string[];
   missing: string[];
+  /** The module here it cannot stand beside. */
+  clashes_with: string | null;
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -104,8 +110,8 @@ export function takeOffer(id: string): Promise<{ module_id: string; version: num
 export function askQuote(id: string, message: string): Promise<ShowcaseQuote> {
   return request('POST', `${offer(id)}/quotes`, { body: { message } });
 }
-/** `price_minor: null` turns the request down. */
-export function answerQuote(id: string, body: { price_minor: number | null; answer?: string }): Promise<ShowcaseQuote> {
+export type QuoteAnswer = ({ price_minor: number } | { turn_down: true }) & { answer?: string };
+export function answerQuote(id: string, body: QuoteAnswer): Promise<ShowcaseQuote> {
   return request('POST', `${quote(id)}/answer`, { body });
 }
 export function decideQuote(id: string, body: { accept: boolean; price_minor?: number | null }): Promise<ShowcaseQuote> {
@@ -114,9 +120,14 @@ export function decideQuote(id: string, body: { accept: boolean; price_minor?: n
 export function openQuote(id: string): Promise<ShowcaseQuote> {
   return request('POST', `${quote(id)}/open`);
 }
-export function getReviews(): Promise<{ waiting: ShowcaseReview[] }> {
+export interface ShowcaseReviews {
+  waiting: ShowcaseReview[];
+  /** On the showcase now. */
+  listed: ShowcaseReview[];
+}
+export function getReviews(): Promise<ShowcaseReviews> {
   return request('GET', '/api/showcase/reviews');
 }
-export function reviewOffer(id: string, body: { version: number; list: boolean; reason?: string }): Promise<{ waiting: ShowcaseReview[] }> {
+export function reviewOffer(id: string, body: { version: number; list: boolean; reason?: string }): Promise<ShowcaseReviews> {
   return request('POST', `${offer(id)}/review`, { body });
 }

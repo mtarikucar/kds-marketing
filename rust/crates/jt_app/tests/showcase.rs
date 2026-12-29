@@ -293,6 +293,7 @@ async fn a_quote_goes_from_the_question_to_the_opened_module() {
     // The buyer cannot name the price, and the seller cannot say yes to it.
     let price = |p| AnswerInput {
         price_minor: Some(p),
+        turn_down: false,
         answer: None,
     };
     let own = showcase::quote_answer(&w.deps, &buyer, q.quote_id, price(1)).await;
@@ -357,6 +358,7 @@ async fn a_quote_of_nothing_opens_at_the_buyers_yes_and_a_no_lets_the_buyer_ask_
         .unwrap();
     let no = AnswerInput {
         price_minor: None,
+        turn_down: true,
         answer: Some("Şu an dolu".into()),
     };
     let q = showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, no)
@@ -369,6 +371,7 @@ async fn a_quote_of_nothing_opens_at_the_buyers_yes_and_a_no_lets_the_buyer_ask_
         .unwrap();
     let gift = AnswerInput {
         price_minor: Some(0),
+        turn_down: false,
         answer: None,
     };
     showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, gift)
@@ -487,6 +490,7 @@ async fn what_waits_for_the_reviewer_and_the_two_sides_of_a_quote_is_in_their_pe
     assert!(waits(&w, &buyer).await.is_empty());
     let price = AnswerInput {
         price_minor: Some(5_000),
+        turn_down: false,
         answer: None,
     };
     showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, price)
@@ -494,4 +498,119 @@ async fn what_waits_for_the_reviewer_and_the_two_sides_of_a_quote_is_in_their_pe
         .unwrap();
     assert!(waits(&w, &w.owner_ctx).await.is_empty());
     assert_eq!(waits(&w, &buyer).await, one);
+}
+
+#[tokio::test]
+async fn a_withdrawn_version_stays_hidden_while_the_corrected_one_waits() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Free).await;
+    showcase::withdraw(&w.deps, &w.owner_ctx, o.offer_id)
+        .await
+        .unwrap();
+    let corrected = OfferInput {
+        summary: "Düzeltilmiş hâli".into(),
+        ..offering(Pricing::Free)
+    };
+    let next = showcase::offer(&w.deps, &w.owner_ctx, corrected)
+        .await
+        .unwrap();
+    assert_eq!(
+        (next.state, next.listed_version, next.withdrawn),
+        (VersionState::Pending, None, false)
+    );
+    let seen = showcase::list(&w.deps, &buyer).await.unwrap();
+    assert!(seen.offers.is_empty());
+}
+
+#[tokio::test]
+async fn the_reviewer_takes_a_listed_module_off_the_showcase() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Free).await;
+    showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    let shown = showcase::reviews(&w.deps, &w.owner_ctx).await.unwrap();
+    assert_eq!((shown.waiting.len(), shown.listed.len()), (0, 1));
+    review(&w, &o, false).await;
+
+    let seen = showcase::list(&w.deps, &buyer).await.unwrap();
+    assert!(seen.offers.is_empty());
+    assert_eq!(seen.taken_modules, ["cargo"]);
+    assert_eq!(steps(&w, &buyer, "cargo").await.len(), 1);
+    let own = showcase::list(&w.deps, &w.owner_ctx).await.unwrap().own;
+    assert_eq!(own[0].state, VersionState::Refused);
+    assert_eq!(own[0].reason.as_deref(), Some("Adımlar eksik"));
+}
+
+#[tokio::test]
+async fn a_yes_to_a_price_is_ended_by_the_seller_alone() {
+    let (w, buyer) = market().await;
+    let o = listed(&w, Pricing::Quote).await;
+    let ask = AskInput {
+        message: "Merhaba".into(),
+    };
+    let q = showcase::quote_ask(&w.deps, &buyer, o.offer_id, ask)
+        .await
+        .unwrap();
+    let answer = |price_minor, turn_down| AnswerInput {
+        price_minor,
+        turn_down,
+        answer: None,
+    };
+    for unclear in [answer(None, false), answer(Some(1), true)] {
+        let e = showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, unclear).await;
+        assert_eq!(e.unwrap_err().code, ErrorCode::Validation);
+    }
+    showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, answer(Some(900), false))
+        .await
+        .unwrap();
+    let decide = |accept| DecideInput {
+        accept,
+        price_minor: Some(900),
+    };
+    showcase::quote_decide(&w.deps, &buyer, q.quote_id, decide(true))
+        .await
+        .unwrap();
+    // It may be paid by now: the buyer's side cannot close it any more.
+    refused(
+        showcase::quote_decide(&w.deps, &buyer, q.quote_id, decide(false)).await,
+        ErrorCode::Conflict,
+        "quote_moved_on",
+    );
+    let q = showcase::quote_answer(&w.deps, &w.owner_ctx, q.quote_id, answer(None, true))
+        .await
+        .unwrap();
+    assert_eq!(q.state, QuoteState::Closed);
+    assert!(waits(&w, &w.owner_ctx).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_module_that_cannot_stand_beside_one_here_says_so_before_it_is_taken() {
+    let (w, buyer) = market().await;
+    let kind = |name: &str| {
+        let mut b = blueprint(name, &["Oku"]);
+        let field = if name == "sayac" { "adet" } else { "miktar" };
+        b.name = format!("Modül {name}");
+        b.produces = vec!["reading".into()];
+        b.formats = serde_json::from_value(serde_json::json!([
+            { "kind": "reading", "fields": [{ "name": field, "type": "number", "required": true, "about": "okunan" }] }
+        ]))
+        .unwrap();
+        InstallInput { blueprint: Some(b) }
+    };
+    modules::install(&w.deps, &w.owner_ctx, "sayac", kind("sayac"))
+        .await
+        .unwrap();
+    modules::install(&w.deps, &buyer, "olcum", kind("olcum"))
+        .await
+        .unwrap();
+    let input = OfferInput {
+        module_id: "sayac".into(),
+        ..offering(Pricing::Free)
+    };
+    let o = showcase::offer(&w.deps, &w.owner_ctx, input).await.unwrap();
+    review(&w, &o, true).await;
+    let got = showcase::get(&w.deps, &buyer, o.offer_id).await.unwrap();
+    assert_eq!(got.clashes_with.as_deref(), Some("Modül olcum"));
+    assert_eq!(got.name, "Modül sayac");
 }

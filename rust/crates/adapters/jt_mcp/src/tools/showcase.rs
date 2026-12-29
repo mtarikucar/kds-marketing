@@ -96,9 +96,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.quote_answer",
             description: "Answer a request for a price asked of this workspace (state asked, or \
                           answered to change it before the buyer said yes): price_minor in \
-                          kurus (0 gives it free of charge), or leave it out to turn the request \
-                          down. answer: a word beside it, at most 1000 characters. A person \
-                          decides it. [risk: WRITE]",
+                          kurus (0 gives it free of charge), or turn_down: true to say no, which \
+                          also ends an accepted one that was never paid. answer: a word beside \
+                          it, at most 1000 characters. A person decides it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<AnswerArgs>,
             run: quote_answer,
@@ -109,8 +109,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           price_minor the person said yes to, as the quote shows it \
                           (price_changed otherwise). A yes to 0 opens the module at once; a yes \
                           to a price waits until the seller has the money, which is paid to the \
-                          seller outside Jeeta. accept: false closes the request. A person \
-                          decides it. [risk: WRITE]",
+                          seller outside Jeeta; from then on only the seller ends it. accept: \
+                          false closes the request. A person decides it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<DecideArgs>,
             run: quote_decide,
@@ -126,8 +126,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "showcase.reviews",
-            description: "Read the module versions waiting for the showcase's reviewer, each with \
-                          its whole blueprint. Only for the reviewer (reviewer: true in \
+            description: "Read the module versions waiting for the showcase's reviewer (waiting) \
+                          and the ones on it (listed), each with its whole blueprint. Only for the reviewer (reviewer: true in \
                           jeeta_showcase_list). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -137,7 +137,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.review",
             description: "The showcase's reviewer lists a waiting version (list: true: every \
                           business sees it) or refuses it (list: false with a reason the seller \
-                          reads). Answers what still waits. A person decides it. [risk: WRITE]",
+                          reads); list: false on a listed version takes it off the showcase. \
+                          Answers what still waits. A person decides it. [risk: WRITE]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<ReviewArgs>,
             run: review,
@@ -212,6 +213,9 @@ struct AnswerArgs {
     quote_id: Uuid,
     #[serde(default)]
     price_minor: Option<i64>,
+    /// Says no instead of naming a price.
+    #[serde(default)]
+    turn_down: bool,
     #[serde(default)]
     answer: Option<String>,
 }
@@ -299,6 +303,7 @@ fn quote_answer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
         let a: AnswerArgs = args(v)?;
         let input = AnswerInput {
             price_minor: a.price_minor,
+            turn_down: a.turn_down,
             answer: a.answer,
         };
         to_json(&showcase::quote_answer(d, c, a.quote_id, input).await?)

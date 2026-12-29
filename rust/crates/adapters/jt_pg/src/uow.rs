@@ -525,7 +525,18 @@ impl PlatformRepos for PgPlatformRepos {
     > {
         crate::repos::showcase::pending(&mut self.tx).await
     }
-    async fn showcase_lock_pending(
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<
+        Vec<(
+            jt_app::ports::showcase::Offer,
+            jt_app::ports::showcase::OfferVersion,
+        )>,
+        AppError,
+    > {
+        crate::repos::showcase::on_show(&mut self.tx).await
+    }
+    async fn showcase_lock_version(
         &mut self,
         offer: uuid::Uuid,
         version: i32,
@@ -536,7 +547,7 @@ impl PlatformRepos for PgPlatformRepos {
         )>,
         AppError,
     > {
-        crate::repos::showcase::lock_pending(self.tx.conn(), offer, version).await
+        crate::repos::showcase::lock_version(self.tx.conn(), offer, version).await
     }
     async fn showcase_decide(
         &mut self,

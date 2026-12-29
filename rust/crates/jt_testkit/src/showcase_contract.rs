@@ -112,10 +112,16 @@ pub async fn another_business_sees_the_listed_version_alone(uow: Arc<dyn UnitOfW
     let mut p = f.uow.platform().await.unwrap();
     let waiting = p.showcase_pending().await.unwrap();
     assert!(waiting.contains(&(o.clone(), v.clone())));
-    assert!(p.showcase_lock_pending(o.id, 2).await.unwrap().is_none());
-    assert!(p.showcase_lock_pending(o.id, 1).await.unwrap().is_some());
+    assert!(p.showcase_lock_version(o.id, 2).await.unwrap().is_none());
+    assert!(p.showcase_lock_version(o.id, 1).await.unwrap().is_some());
     drop(p);
     let v = decide(&f, &v, VersionState::Listed).await;
+    let mut p = f.uow.platform().await.unwrap();
+    let shown = p.showcase_listed().await.unwrap();
+    assert!(shown.iter().any(|(x, y)| (x.id, y) == (o.id, &v)));
+    // A listed version can still be answered: the reviewer may take it off.
+    assert!(p.showcase_lock_version(o.id, 1).await.unwrap().is_some());
+    drop(p);
     o.listed_version = Some(1);
 
     o.latest_version = 2;
@@ -224,6 +230,20 @@ pub async fn a_quote_is_shared_by_its_two_sides(uow: Arc<dyn UnitOfWork>) {
     assert!(r.showcase().quotes().await.unwrap().is_empty());
     assert!(r.showcase().lock_quote(q.id).await.unwrap().is_none());
     assert!(r.showcase().save_quote(&q).await.is_err());
+}
+
+/// Refusing the listed version leaves the offer without one.
+pub async fn a_listed_version_that_is_refused_is_off_the_showcase(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let (o, v) = sent(&f).await;
+    let v = decide(&f, &v, VersionState::Listed).await;
+    decide(&f, &v, VersionState::Refused).await;
+    let mut seller = f.uow.tenant(f.ws).await.unwrap();
+    let own = seller.showcase().lock_own(o.id).await.unwrap().unwrap();
+    assert_eq!(own.listed_version, None);
+    drop(seller);
+    let mut buyer = f.uow.tenant(f.other).await.unwrap();
+    assert!(buyer.showcase().offer(o.id).await.unwrap().is_none());
 }
 
 /// What a business took is its own to read; the seller counts it.

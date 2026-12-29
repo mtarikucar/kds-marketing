@@ -32,3 +32,12 @@ async fn the_seller_counts_what_was_taken() {
     )))
     .await;
 }
+
+#[tokio::test]
+async fn a_listed_version_that_is_refused_is_off_the_showcase() {
+    let db = TestDb::new().await;
+    showcase_contract::a_listed_version_that_is_refused_is_off_the_showcase(Arc::new(
+        PgUnitOfWork::new(db.pool.clone()),
+    ))
+    .await;
+}
