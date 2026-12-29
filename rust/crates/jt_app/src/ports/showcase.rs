@@ -1,5 +1,5 @@
 //! The showcase: modules a business built and offers to other businesses (`usecases::showcase`,
-//! migration `0100_showcase`).
+//! migration `0099_showcase`).
 //!
 //! Contracts every adapter keeps:
 //! - An offer belongs to its seller. Another workspace sees it, and only its listed version,

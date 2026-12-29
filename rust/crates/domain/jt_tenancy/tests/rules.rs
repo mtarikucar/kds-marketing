@@ -32,7 +32,8 @@ fn owner_and_manager_have_all_permissions_rep_reads_works_inbox_and_calls() {
         [
             Permission::WorkspaceRead,
             Permission::InboxWork,
-            Permission::CallsWork
+            Permission::CallsWork,
+            Permission::PersonRelay,
         ]
         .into_iter()
         .collect()
@@ -91,6 +92,7 @@ fn capabilities_and_budget_permissions_belong_to_owner_and_manager_only() {
             "outreach.manage",
             "design.work",
             "flow.work",
+            "person.relay",
         ]
     );
 }
@@ -166,6 +168,19 @@ fn the_flow_permission_is_owner_and_manager_only() {
     assert!(SystemRole::Owner.permissions().contains(&p));
     assert!(SystemRole::Manager.permissions().contains(&p));
     assert!(!SystemRole::Rep.permissions().contains(&p));
+}
+
+#[test]
+fn every_system_role_may_pass_on_its_own_decisions() {
+    // Whoever may decide a thing in the panel may have an agent of theirs carry it out: the
+    // permission widens no role, so a rep holds it too.
+    let (p, key) = (Permission::PersonRelay, "person.relay");
+    assert_eq!(p.key(), key);
+    assert_eq!(Permission::parse(key), Some(p));
+    assert_eq!(serde_json::to_value(p).unwrap(), key);
+    for role in [SystemRole::Owner, SystemRole::Manager, SystemRole::Rep] {
+        assert!(role.permissions().contains(&p), "{}", role.key());
+    }
 }
 
 #[test]
@@ -341,6 +356,7 @@ fn a_member_whose_authority_exceeds_the_actors_is_not_the_actors_to_change() {
             Permission::OutreachManage,
             Permission::DesignWork,
             Permission::FlowWork,
+            Permission::PersonRelay,
         ]),
     });
     // A custom lead may neither demote nor remove a manager.
@@ -352,10 +368,14 @@ fn a_member_whose_authority_exceeds_the_actors_is_not_the_actors_to_change() {
         can_remove_member(&lead(), false, &SystemRole::Manager.permissions()),
         exceeds
     );
-    // Rep now holds InboxWork and CallsWork too: a lead without them cannot change or remove that
+    // Rep holds InboxWork, CallsWork and PersonRelay too: a lead without them cannot change or remove that
     // member.
     let missing_work = Err(TenancyError::ExceedsOwnAuthority {
-        missing: BTreeSet::from([Permission::InboxWork, Permission::CallsWork]),
+        missing: BTreeSet::from([
+            Permission::InboxWork,
+            Permission::CallsWork,
+            Permission::PersonRelay,
+        ]),
     });
     assert_eq!(
         can_grant_role(&lead(), &change(SystemRole::Rep, SystemRole::Rep)),
@@ -368,6 +388,7 @@ fn a_member_whose_authority_exceeds_the_actors_is_not_the_actors_to_change() {
     let mut inbox_lead = lead();
     inbox_lead.permissions.insert(Permission::InboxWork);
     inbox_lead.permissions.insert(Permission::CallsWork);
+    inbox_lead.permissions.insert(Permission::PersonRelay);
     assert_eq!(
         can_grant_role(&inbox_lead, &change(SystemRole::Rep, SystemRole::Rep)),
         Ok(())
@@ -429,6 +450,7 @@ fn a_member_whose_authority_exceeds_the_actors_is_not_the_actors_to_change() {
                 Permission::WorkspaceRead,
                 Permission::InboxWork,
                 Permission::CallsWork,
+                Permission::PersonRelay,
             ]),
         })
     );
@@ -490,6 +512,7 @@ fn a_role_granted_or_defined_never_exceeds_the_actors_own_permissions() {
             Permission::OutreachManage,
             Permission::DesignWork,
             Permission::FlowWork,
+            Permission::PersonRelay,
         ]),
     });
     assert_eq!(
@@ -503,7 +526,11 @@ fn a_role_granted_or_defined_never_exceeds_the_actors_own_permissions() {
     assert_eq!(
         can_grant_role(&lead, &grant(SystemRole::Rep, false)),
         Err(TenancyError::ExceedsOwnAuthority {
-            missing: BTreeSet::from([Permission::InboxWork, Permission::CallsWork])
+            missing: BTreeSet::from([
+                Permission::InboxWork,
+                Permission::CallsWork,
+                Permission::PersonRelay,
+            ])
         })
     );
     assert_eq!(

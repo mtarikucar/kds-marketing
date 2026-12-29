@@ -40,7 +40,8 @@ export type Permission =
   | 'outreach.work'
   | 'outreach.manage'
   | 'design.work'
-  | 'flow.work';
+  | 'flow.work'
+  | 'person.relay';
 export const PERMISSIONS: readonly Permission[] = [
   'workspace.read',
   'team.manage',
@@ -68,6 +69,7 @@ export const PERMISSIONS: readonly Permission[] = [
   'outreach.manage',
   'design.work',
   'flow.work',
+  'person.relay',
 ];
 
 /** Keys of the seeded system roles (`jt_tenancy::SystemRole`). */

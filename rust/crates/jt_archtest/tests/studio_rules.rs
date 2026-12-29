@@ -224,7 +224,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 388);
+    assert_eq!(jt_mcp::registry().len(), 391);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -272,7 +272,7 @@ async fn studio_exact_catalog_and_gate_set() {
     // work ages of 0090_results_reviews, and the site counts and the knowledge cards'
     // checks of 0091_agency_numbers, and what the ideas are planned from of 0092_board, and the people's second step at sign-in and how each business
     // was started of 0093_business_setup, and what is kept about the advertising of 0094_ads_book, and the
-    // modules businesses offer one another of 0100_showcase.
+    // modules businesses offer one another of 0099_showcase.
     assert_eq!(all_tables.len(), 164);
 
     // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand

@@ -2087,7 +2087,7 @@ pub trait TenantRepos: Send + Sync {
     fn results(&mut self) -> &mut dyn crate::ports::results::ResultsRepo;
     fn community(&mut self) -> &mut dyn crate::ports::community::CommunityRepo;
     fn board(&mut self) -> &mut dyn crate::ports::board::BoardRepo;
-    /// The modules businesses offer to one another (`0100_showcase`).
+    /// The modules businesses offer to one another (`0099_showcase`).
     fn showcase(&mut self) -> &mut dyn crate::ports::showcase::ShowcaseRepo;
     /// The module graph's shared records and their consumers' marks (`ports::flow`,
     /// `0069_flow_records`).

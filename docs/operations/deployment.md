@@ -483,6 +483,44 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: showcase 0099 (going back to the release before it)
+
+`0099_showcase` adds the four tables of the modules businesses offer one another: the offers, their
+versions, the quotes and who took what. The release before does not read them, but it refuses a
+database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0099_showcase.down.sql
+delete from _sqlx_migrations where version = 99;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 98 applied. The
+offers and the quotes are lost; a module a business took stays installed there, as its own.
+
+### Release note: a person's yes 0098 (going back to the release before it)
+
+`0098_person_relay` gives every role `person.relay`, by which an agent carries out a step only a
+person may take, with that person's own yes. No table changes. The release before skips the key it does not know, and refuses a database holding the migration
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0098_person_relay.down.sql
+delete from _sqlx_migrations where version = 98;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 97 applied. Nothing
+is lost: what was decided through an agent stays decided, and stays in the ledger.
+
 ### Release note: brand logo 0097 (going back to the release before it)
 
 `0097_brand_logo` lets the business's own logo be stored as a real genel material that no person

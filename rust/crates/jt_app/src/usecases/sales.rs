@@ -294,8 +294,9 @@ fn check_stages(stages: &[StageRow]) -> Result<(), AppError> {
 /// Turns asking customers on or off. It writes to customers, so an agent never turns it on.
 async fn ask(repos: &mut dyn TenantRepos, ctx: &Ctx, on: bool) -> Result<(), AppError> {
     if on && !matches!(ctx.actor, jt_ledger::Actor::Human { .. }) {
-        return Err(AppError::forbidden(
+        return Err(AppError::forbidden_with(
             "a person decides whether customers are written to",
+            json!({ "reason": "human_required" }),
         ));
     }
     repos.sales().set_asks_customers(on, ctx.now).await?;

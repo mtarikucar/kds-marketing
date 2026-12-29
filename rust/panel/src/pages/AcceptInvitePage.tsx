@@ -4,6 +4,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { switchWorkspace } from '@/api/auth';
+import { setTabWorkspace } from '@/api/tab';
 import { isApiError } from '@/api/client';
 import { acceptInvite } from '@/api/team';
 import type { AcceptOut, MeOut } from '@/api/types';
@@ -33,7 +34,10 @@ export function AcceptInvitePage() {
   const accept = useMutation({
     mutationFn: async (input: Parameters<typeof acceptInvite>[0]): Promise<AcceptOut & { session?: MeOut }> => {
       const out = await acceptInvite(input);
-      if (out.me) return { ...out, session: out.me };
+      if (out.me) {
+        setTabWorkspace(out.me.current_workspace);
+        return { ...out, session: out.me };
+      }
       // Signed in: the session goes on in its current workspace (or none), so it moves to the
       // one just joined before the user goes home. The membership stands even if this fails.
       const session = await switchWorkspace(out.workspace_id).catch(() => undefined);

@@ -154,7 +154,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           jeeta_approvals_answer. Before you spend money given for production \
                           or tools: subject_kind expense, subject_id the budget item's id, \
                           version the amount in its unit, question what it buys; a person \
-                          answers it in the panel. Everything else needs inbox.work. Answers \
+                          answers it (jeeta_panel_do). Everything else needs inbox.work. Answers \
                           the approval {id, ...}. [risk: WRITE]",
             permissions: &[Permission::WorkspaceRead],
             schema: approval_ask_schema,

@@ -1,5 +1,5 @@
 //! The showcase: a business offers a module it built to other businesses, free or by quote
-//! (migration `0100_showcase`).
+//! (migration `0099_showcase`).
 //!
 //! 1. The seller sends a version ([`offer`]); it waits for the showcase's reviewer ([`review`]).
 //! 2. Once listed, every other business sees it ([`list`], [`get`]) and what it would do in its

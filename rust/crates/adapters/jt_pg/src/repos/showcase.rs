@@ -1,4 +1,4 @@
-//! The showcase (`ports::showcase`, migration `0100_showcase`). Another workspace's rows are read
+//! The showcase (`ports::showcase`, migration `0099_showcase`). Another workspace's rows are read
 //! here on purpose: a listed offer by everybody, a quote by its two sides. Row-level security says
 //! the same.
 use async_trait::async_trait;

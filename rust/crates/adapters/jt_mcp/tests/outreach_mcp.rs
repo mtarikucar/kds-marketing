@@ -107,7 +107,7 @@ fn descriptions_name_the_lock_the_approval_and_the_basis() {
         "legal_ack",
         "counsel_confirmed",
         "owner_required",
-        "an agent never can",
+        "on their word, jeeta_panel_do",
         "JEETA_OUTREACH_ENABLED",
     ] {
         assert!(settings.contains(word), "{word}");

@@ -153,6 +153,7 @@ fn mcp_registry_matches_catalog() {
 /// reports (`jeeta_results_reviews`, `review_get`, `review_open`, `review_write`, `results` +4),
 /// and what the ideas are planned from (`jeeta_ideas_board` and its `_put` and `_decide`, +3).
 /// The modules businesses offer one another (`showcase` +11) came after them.
+/// The panel's own steps for an agent (`jeeta_panel_steps`, `_read` and `_do`, `panel` +3).
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
@@ -189,14 +190,15 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("content", 12),
     ("social", 10),
     ("ads", 21),
+    ("panel", 3),
 ];
 
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 388);
+    assert_eq!(specs.len(), 391);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 388);
+    assert_eq!(total, 391);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -205,7 +207,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 388);
+    assert_eq!(catalog, 391);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -279,6 +281,10 @@ fn agent_workflows_are_mcp_only() {
             "content.render_add",
             "content.run_record",
             "content.models_declare",
+            // The panel's own steps, for an agent (docs/adr/0003).
+            "panel.steps",
+            "panel.read",
+            "panel.do",
         ])
     );
 }
@@ -395,7 +401,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 524);
+    assert_eq!(CATALOG.len(), 527);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

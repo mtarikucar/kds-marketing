@@ -100,6 +100,9 @@ fn mcp_only_use_cases_have_no_panel_route() {
             "flow.module_context",
             "flow.source_call",
             "work.checkin",
+            "panel.steps",
+            "panel.read",
+            "panel.do",
         ]
     );
 }
@@ -746,9 +749,12 @@ fn catalog_is_the_release_table() {
         ("platform.operators.reset_password", None, Some(("POST", "/api/platform/operators/{operator_id}/reset-password")), true, Risk::Write),
         ("ops.health", None, Some(("GET", "/api/platform/health")), true, Risk::Read),
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
+        ("panel.steps", Some("jeeta_panel_steps"), None, false, Risk::Read),
+        ("panel.read", Some("jeeta_panel_read"), None, false, Risk::Read),
+        ("panel.do", Some("jeeta_panel_do"), None, false, Risk::Destructive),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 524);
+    assert_eq!(CATALOG.len(), 527);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }
@@ -804,6 +810,9 @@ fn catalog_is_the_release_table() {
             "platform.operators.reset_password",
             "ops.health",
             "platform.workspaces.resume",
+            "panel.steps",
+            "panel.read",
+            "panel.do",
         ]
     );
     assert_eq!(

@@ -231,6 +231,7 @@ async fn create_refuses_bad_input_with_structured_errors() {
             "outreach.manage",
             "design.work",
             "flow.work",
+            "person.relay",
         ])
     );
 }

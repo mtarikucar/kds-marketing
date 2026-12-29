@@ -17,7 +17,7 @@ use jt_testkit::panel::{
 };
 use serde_json::{Value, json};
 
-const ALL_PERMISSIONS: [&str; 26] = [
+const ALL_PERMISSIONS: [&str; 27] = [
     "workspace.read",
     "team.manage",
     "api_keys.manage",
@@ -44,6 +44,7 @@ const ALL_PERMISSIONS: [&str; 26] = [
     "outreach.manage",
     "design.work",
     "flow.work",
+    "person.relay",
 ];
 
 fn register_body(email: &str, workspace_name: &str) -> Value {
@@ -484,7 +485,7 @@ async fn switch_workspace_moves_the_session_and_workspace_info_follows() {
     assert_eq!(info["my_role"], "rep");
     assert_eq!(
         info["my_permissions"],
-        json!(["workspace.read", "inbox.work", "calls.work"])
+        json!(["workspace.read", "inbox.work", "calls.work", "person.relay"])
     );
     let resp = p.call(get("/api/auth/me", Some(&cookie))).await;
     assert_eq!(body_json(resp).await["current_workspace"], json!(ws_b));
@@ -507,6 +508,87 @@ async fn switch_workspace_moves_the_session_and_workspace_info_follows() {
         ))
         .await;
     expect_error(resp, StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION").await;
+}
+
+/// Two tabs of one browser share the session: each says its own workspace, so switching in one
+/// neither moves the other nor what it saves, and a workspace that is not the person's opens
+/// nothing rather than the session's.
+#[tokio::test]
+async fn a_tab_stays_in_its_own_workspace_when_another_tab_switches() {
+    let in_tab = |mut req: Request<Body>, workspace: &str| {
+        req.headers_mut()
+            .insert("x-jeeta-workspace", workspace.parse().unwrap());
+        req
+    };
+    let p = Panel::new().await;
+    let (cookie, me) = p
+        .register_pending("owner@alpha.example", "Alpha Ajans")
+        .await;
+    let alpha = me["current_workspace"].as_str().unwrap().to_owned();
+    let user_id: UserId = serde_json::from_value(me["user_id"].clone()).unwrap();
+    let (beta, _) = p.db.seed_workspace("beta").await;
+    let owner = {
+        let mut t = p.uow.tenant(beta).await.unwrap();
+        t.roles().find_by_key("owner").await.unwrap().unwrap()
+    };
+    let mut u = p.uow.user().await.unwrap();
+    u.memberships_insert_active(
+        MembershipId::new_v7(),
+        beta,
+        user_id,
+        owner.id,
+        SystemClock.now(),
+    )
+    .await
+    .unwrap();
+    u.commit().await.unwrap();
+
+    // The second tab switches back to alpha; the first still reads and writes in beta.
+    let switch = json!({ "workspace_id": alpha });
+    let resp = p
+        .call(in_tab(
+            post("/api/auth/switch-workspace", Some(&cookie), switch),
+            &beta.to_string(),
+        ))
+        .await;
+    assert_eq!(body_json(resp).await["current_workspace"], alpha);
+    let resp = p
+        .call(in_tab(
+            get("/api/workspace", Some(&cookie)),
+            &beta.to_string(),
+        ))
+        .await;
+    assert_eq!(body_json(resp).await["id"], beta.to_string());
+    let by_address = format!("/api/workspace?tab_workspace={beta}");
+    let resp = p.call(get(&by_address, Some(&cookie))).await;
+    assert_eq!(body_json(resp).await["id"], beta.to_string());
+    let role = json!({ "key": "helper", "name": "Helper", "permissions": ["workspace.read"] });
+    let resp = p
+        .call(in_tab(
+            post("/api/roles", Some(&cookie), role),
+            &beta.to_string(),
+        ))
+        .await;
+    assert!(resp.status().is_success(), "{}", resp.status());
+    let mut t = p.uow.tenant(beta).await.unwrap();
+    assert!(t.roles().find_by_key("helper").await.unwrap().is_some());
+    drop(t);
+    // A tab that says none is in the session's.
+    let resp = p.call(get("/api/workspace", Some(&cookie))).await;
+    assert_eq!(body_json(resp).await["id"], alpha);
+
+    // Not theirs, or no id at all.
+    let (gamma, _) = p.db.seed_workspace("gamma").await;
+    for other in [gamma.to_string(), "nonsense".into(), String::new()] {
+        let resp = p
+            .call(in_tab(get("/api/workspace", Some(&cookie)), &other))
+            .await;
+        expect_error(resp, StatusCode::CONFLICT, "CONFLICT").await;
+        let resp = p
+            .call(in_tab(get("/api/auth/me", Some(&cookie)), &other))
+            .await;
+        assert_eq!(body_json(resp).await["current_workspace"], Value::Null);
+    }
 }
 
 #[tokio::test]

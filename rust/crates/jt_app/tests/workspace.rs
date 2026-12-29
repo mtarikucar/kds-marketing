@@ -84,6 +84,7 @@ async fn info_shows_the_workspace_with_the_callers_role_and_permissions() {
             Permission::WorkspaceRead,
             Permission::InboxWork,
             Permission::CallsWork,
+            Permission::PersonRelay,
         ])
     );
 
@@ -94,7 +95,7 @@ async fn info_shows_the_workspace_with_the_callers_role_and_permissions() {
     assert_eq!(json["my_role"], "rep");
     assert_eq!(
         json["my_permissions"],
-        serde_json::json!(["workspace.read", "inbox.work", "calls.work"])
+        serde_json::json!(["workspace.read", "inbox.work", "calls.work", "person.relay"])
     );
 }
 

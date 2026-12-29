@@ -1,3 +1,4 @@
+import { tabHeaders } from './tab';
 import type { ErrorBody } from './types';
 
 // The one place the panel talks HTTP. Every request is same-origin JSON with the session cookie
@@ -104,7 +105,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
 
 /** Sends one request to the server and returns its JSON body (`undefined` for an empty one). */
 export async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...tabHeaders() };
   if (MUTATING.has(method)) headers[REQUESTED_WITH_HEADER] = REQUESTED_WITH_VALUE;
   const init: RequestInit = { method, headers, credentials: 'same-origin', signal: options.signal };
   if (options.raw) {
@@ -141,7 +142,7 @@ export async function request<T>(method: Method, path: string, options: RequestO
 export async function requestBlob(path: string, options: { signal?: AbortSignal } = {}): Promise<Blob> {
   let res: Response;
   try {
-    res = await fetch(path, { method: 'GET', credentials: 'same-origin', signal: options.signal });
+    res = await fetch(path, { method: 'GET', headers: tabHeaders(), credentials: 'same-origin', signal: options.signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new ApiError('NETWORK', err instanceof Error ? err.message : 'network error', {}, 0);

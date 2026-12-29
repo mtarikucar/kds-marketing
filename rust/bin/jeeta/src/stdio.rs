@@ -17,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use jt_app::error::ErrorCode;
 use jt_app::usecases::api_keys;
 use jt_mcp::McpState;
+use jt_panel_http::{AppState, InProcess};
 
 use crate::config::{self, Config};
 use crate::serve;
@@ -53,7 +54,14 @@ pub async fn run(config: Config) -> Result<()> {
         "serving MCP over stdio"
     );
 
-    let state = McpState::new(deps, serve::strategy_gate(pool.clone()));
+    let gate = serve::strategy_gate(pool.clone());
+    let panel = InProcess::new(AppState {
+        deps: deps.clone(),
+        gate: gate.clone(),
+        cookie_secure: config.cookie_secure,
+        panel_dir: None,
+    });
+    let state = McpState::new(deps, gate).with_panel(std::sync::Arc::new(panel));
     jt_mcp::run_stdio(state, principal)
         .await
         .context("the MCP stdio stream failed")?;

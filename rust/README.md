@@ -336,7 +336,7 @@ curl -i -c jar.txt -X POST localhost:8080/api/auth/register \
    curl -si -X POST localhost:8080/mcp -H "Authorization: Bearer $KEY" \
      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
-   # 200, Mcp-Session-Id: …; ardından aynı başlıkla notifications/initialized ve tools/list (125 araç)
+   # 200, Mcp-Session-Id: …; ardından aynı başlıkla notifications/initialized ve tools/list (391 araç)
    ```
 
    Geçersiz bir anahtar `401 {"code":"UNAUTHENTICATED","message":"invalid api key","details":{}}` alır.
@@ -408,7 +408,7 @@ Ayrıntı ve sorun giderme: [`docs/marketing/mcp-oauth-connector.md`](../docs/ma
 
 ## MCP araçları
 
-Sunucu 125 araç tanımlar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
+Sunucu 391 araç tanımlar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
 gösterir (ör. `team.manage` taşımayan bir anahtar ekibi değiştiren araçları görmez). Her açıklama
 risk etiketiyle biter (`[risk: READ]`, `WRITE`, `SPEND`, `DESTRUCTIVE`); geri dönüşü olmayan üç araç,
 `jeeta_strategy_archive` (strateji kapısını kapatır), `jeeta_capability_retire` (kabiliyeti kesin olarak
@@ -423,10 +423,18 @@ edilen anahtarın yerine yenisi çıkarılır; bir grup ancak strateji ona başv
 rolünü ve izinlerini kapsamı içinde taşır (onay ve arşiv için sahip ya da yönetici + `team.manage`, bkz.
 [Strateji](#strateji)). Hatalar yapısaldır: `{"code": …, "message": …, "details": …}` hem
 `structuredContent` hem metin olarak döner. Panelde her aracın ikiz bir rotası vardır, yalnızca
-ajanın yoklaması (`jeeta_work_checkin`) hariç; panelin ise bir OAuth akışını tamamlayan geri dönüş
-rotasının (`connector.complete_oauth`) aracı yoktur: ajan sahibin tarayıcı oturumunu hiç tutmaz (bkz.
-[Bağlayıcılar](#bağlayıcılar)). Ajanın giriş noktası `jeeta_work_pending`'dir
+ajanın yoklaması (`jeeta_work_checkin`) hariç. Kendi aracı olmayan panel adımlarını ajan aşağıdaki üç
+araçla yapar. Ajanın giriş noktası `jeeta_work_pending`'dir
 (bkz. [Sırada ne var](#sırada-ne-var)).
+
+**Panele girmeden (ADR 0003).** Bir insanın panelde yapabildiği her şeyi bağlı ajan da yapar.
+`jeeta_panel_steps` kendi aracı olmayan panel adımlarını örnek girdileriyle sayar, `jeeta_panel_read`
+okuyanları, `jeeta_panel_do` yazanları çalıştırır. Kararı insanın olan bir adımda (onay, bütçe, bir
+fotoğrafın paylaşım izni) ajan insana kendi sohbetinde sorar ve cevabını `person.said` ile, para harcayan
+adımda tutarı `person.amount` ile gönderir; adım o insanın adına çalışır, sözleri kayda `person.said` olarak
+geçer. Bir insan kararı yüzünden ajanı reddeden araçlar da (`human_required`) aynı yoldan, kendi adlarıyla
+çalışır. İzin: `person.relay`. Adım listesi `usecases::panel_steps`'tedir; yeni bir `panel_only` satırı orada
+yer almazsa test kırılır.
 
 | Alan | Araç | Ne yapar | Risk |
 |---|---|---|---|
@@ -950,6 +958,7 @@ Sistem rollerinin izinleri:
 | `prospects.manage` (aday havuzunu yönetme: yeniden açma, iletişim yasağını kaldırma, silme, saklama süreleri) | ✓ | ✓ | — |
 | `outreach.work` (e-posta kampanyalarında çalışma) | ✓ | ✓ | — |
 | `outreach.manage` (kampanyaları onaylama, iptal etme, ayarlar; işletme alıcısı dayanağını yalnızca sahip, avukat onayıyla, kanal kanal açar) | ✓ | ✓ | — |
+| `person.relay` (insanın sohbette verdiği kararı onun adına uygulama; bkz. ADR 0003) | ✓ | ✓ | ✓ |
 | `design.work` (tasarım modülünde çalışma: parça kaydetme, yeniden kontrol, atölyeye gönderme) | ✓ | ✓ | — |
 
 `calls.bridge` ve `devices.bridge` bir köprünün API anahtarının izinleridir; sahip ve yönetici onları o anahtarı

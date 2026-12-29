@@ -163,7 +163,7 @@ pub struct MemState {
     pub designs: super::designs::MemDesigns,
     /// The sales module's stages, orders and approvals (`0078_sales`).
     pub sales: super::sales::MemSales,
-    /// What businesses offer one another (`0100_showcase`).
+    /// What businesses offer one another (`0099_showcase`).
     pub showcase: super::showcase::MemShowcase,
     /// What the ideas are planned from (`0092_board`).
     pub board: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::board::BoardRecord)>,

@@ -1,5 +1,5 @@
 //! The showcase's repository contract (`jt_testkit::showcase_contract`) against PostgreSQL
-//! (migration `0100_showcase`), row-level security binding.
+//! (migration `0099_showcase`), row-level security binding.
 
 use std::sync::Arc;
 

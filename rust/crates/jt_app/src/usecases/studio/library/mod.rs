@@ -102,7 +102,7 @@ pub(crate) fn refused(field: &str, reason: &str, message: &str) -> AppError {
 pub(crate) fn person_required(field: &str) -> AppError {
     AppError {
         code: ErrorCode::Forbidden,
-        message: "a person must decide this in the panel".into(),
+        message: "a person must decide this".into(),
         details: json!({ "reason": "human_required", "field": field }),
     }
 }

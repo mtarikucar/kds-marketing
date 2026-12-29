@@ -737,6 +737,9 @@
     },
     "flow": {
       "work": "Move records between modules: put them down and mark them handled"
+    },
+    "person": {
+      "relay": "Carry out what the person decided in the chat, in their name"
     }
   },
   "roleNames": {

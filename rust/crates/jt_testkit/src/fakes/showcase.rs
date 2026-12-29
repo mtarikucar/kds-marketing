@@ -1,4 +1,4 @@
-//! The in-memory showcase (`ports::showcase`, migration `0100_showcase`).
+//! The in-memory showcase (`ports::showcase`, migration `0099_showcase`).
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
