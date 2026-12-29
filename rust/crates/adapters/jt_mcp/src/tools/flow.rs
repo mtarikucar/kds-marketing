@@ -5,7 +5,7 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
-use jt_app::usecases::flow;
+use jt_app::usecases::{flow, topics};
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
 use serde_json::Value;
@@ -28,7 +28,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           their own path), waiting (records waiting on it; null when only the \
                           input's total is known)}, the loose ends {module, kind, side: input \
                           (nothing installed feeds it) or output (nothing installed takes it)} \
-                          the record kinds {key, description} and the runners (connected MCP \
+                          the record kinds, which are the topics modules write to and listen \
+                          to {key, type, label, description, fields} and the runners (connected MCP \
                           tools Jeeta calls with a module's inbox: {capability_id, name, \
                           runner}). An edge exists wherever an \
                           installed module produces a kind another consumes; nobody draws one. \
@@ -121,9 +122,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           false: nothing flows between them along the shared records after; a \
                           builtin module's own path that its code takes is refused, reason \
                           builtin_path) or put one on (connected true: a link taken off comes \
-                          back; between modules that share no kind, kind names what it carries \
-                          and is added to the declaration of the workspace's own module at one \
-                          end; two builtin modules are refused, reason builtin_kinds). From \
+                          back; between modules that share no kind, kind names what from \
+                          makes and to takes from now on, whatever to is). To let a module \
+                          hear whoever writes to a topic, use jeeta_flow_port_set instead. From \
                           src:<capability id> attaches a source to the module (or, with seat \
                           true, puts it in the module's worker place); from agent:<key id> \
                           seats an agent there, so the module's work is its. Answers the map as \
@@ -131,6 +132,43 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: wire_schema,
             run: wire,
+        },
+        ToolDef {
+            use_case: "flow.port_set",
+            description: "Add an input or an output to any installed module, builtin or the \
+                          workspace's own, or take one off (connected false). Modules do not \
+                          know each other: a module writes to a topic (side output) or listens \
+                          to one (side input), and whoever writes to a topic reaches whoever \
+                          listens to it. topic is one of the kinds jeeta_flow_graph lists; \
+                          open a new one first with jeeta_flow_topic_save. A new input takes \
+                          what is written from now on; waiting true takes what waits on the \
+                          topic already too. A record of a type a builtin module knows becomes \
+                          its own work with its own checks; any other waits for whoever sits \
+                          in the module. What a builtin module's own work reads or writes is \
+                          not taken off here (builtin_port): take one line off with \
+                          jeeta_flow_wire. Answers the map as flow.graph does (a node's \
+                          added_inputs and added_outputs are what can be taken off). [risk: \
+                          WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: port_schema,
+            run: port_set,
+        },
+        ToolDef {
+            use_case: "flow.topic_save",
+            description: "Open a topic modules may write to and listen to, or define what is \
+                          written to it. Every type has a default topic of its own name; to \
+                          keep records of one type apart (raw leads, checked leads) open \
+                          another topic with type naming a type there is. For a new type leave \
+                          type out and give fields: [{name, type: text, number, boolean, date, \
+                          list, object or any, required, about}]. A type changes only by \
+                          addition: give all its fields with the new ones added, optional \
+                          (breaks_type says what is wrong). label is what people read. Jeeta's \
+                          own types and topics are not changed. Then connect modules with \
+                          jeeta_flow_port_set. Answers the map as flow.graph does; its kinds \
+                          list every topic with its type and fields. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: topic_schema,
+            run: topic_save,
         },
         ToolDef {
             use_case: "flow.module_context",
@@ -297,6 +335,61 @@ fn wire_schema() -> Schema {
         "required": ["from", "to", "connected"],
         "additionalProperties": false,
     })
+}
+
+fn topic_name(about: &str) -> Value {
+    serde_json::json!({ "type": "string", "pattern": "^[a-z][a-z_]{1,31}$", "description": about })
+}
+
+fn port_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "module_id": module_id(),
+            "topic": topic_name("a kind jeeta_flow_graph lists"),
+            "side": { "type": "string", "enum": ["input", "output"] },
+            "connected": { "type": "boolean" },
+            "waiting": { "type": "boolean", "description": "for a new input: take what waits on the topic already too" },
+        },
+        "required": ["module_id", "topic", "side", "connected"],
+        "additionalProperties": false,
+    })
+}
+
+fn topic_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "topic": topic_name("the topic's name"),
+            "type": topic_name("the type it carries; left out: the type of the topic's own name"),
+            "label": { "type": "string", "maxLength": 60 },
+            "description": { "type": "string", "maxLength": 500 },
+            "fields": {
+                "type": "array", "minItems": 1, "maxItems": 40,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+                        "type": { "type": "string", "enum": ["text", "number", "boolean", "date", "list", "object", "any"] },
+                        "required": { "type": "boolean" },
+                        "about": { "type": "string", "maxLength": 200 },
+                    },
+                    "required": ["name", "type"],
+                    "additionalProperties": false,
+                },
+            },
+        },
+        "required": ["topic"],
+        "additionalProperties": false,
+    })
+}
+
+fn port_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&topics::port_set(d, c, args(v)?).await?) })
+}
+
+fn topic_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&topics::topic_save(d, c, args(v)?).await?) })
 }
 
 fn wire<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

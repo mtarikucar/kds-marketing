@@ -327,7 +327,7 @@ fn result_source(r: &RecordOut) -> Option<(String, &'static str, String)> {
         .or_else(|| txt(d, "channel").map(|c| (format!("channel:{c}"), "channel", c.to_owned())))
         .or_else(|| {
             r.producer
-                .starts_with(flow::GIVEN)
+                .starts_with(crate::ports::flow::GIVEN)
                 .then(|| (format!("given:{label}"), "given", label))
         })
 }

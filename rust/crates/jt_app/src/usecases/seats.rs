@@ -99,6 +99,8 @@ pub const ADMIN_TOOLS: &[&str] = &[
     "jeeta_code_*",
     "jeeta_showcase_*",
     "jeeta_flow_wire",
+    "jeeta_flow_port_set",
+    "jeeta_flow_topic_save",
     "jeeta_flow_runner_set",
     "jeeta_devices_pair_approve",
 ];

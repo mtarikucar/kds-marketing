@@ -4,16 +4,99 @@
 use std::sync::Arc;
 
 use jt_app::ports::UnitOfWork;
-use jt_app::ports::flow::{FlowReceiptRow, FlowRecordRow, FromProducers, ReceiptOutcome};
+use jt_app::ports::flow::{Feed, FlowReceiptRow, FlowRecordRow, Listening, ReceiptOutcome};
 use jt_ledger::Actor;
 use serde_json::json;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::fakes::FIXED_NOW;
 use crate::inbox_contract::Fixture;
 
+/// Each topic brings what others wrote to it, except the writers left out, from its
+/// own moment on, the oldest first; what is given to another module stays there.
+pub async fn an_inbox_is_what_its_topics_bring(uow: Arc<dyn UnitOfWork>) {
+    let ws = Fixture::new(uow.clone()).await.ws;
+    let at = time::macros::datetime!(2026-12-01 09:00 UTC);
+    let mut r = uow.tenant(ws).await.unwrap();
+    let rows = [
+        (1, "raw_lead", "fair", 3),
+        (2, "raw_lead", "fair", 1),
+        (3, "raw_lead", "ads", 2),
+        (4, "raw_lead", "prospects", 2),
+        (5, "raw_lead", "given-prospects", 4),
+        (6, "raw_lead", "given-inbox", 4),
+        (7, "visitor", "fair", 1),
+        (8, "visitor", "fair", 5),
+        (9, "sale", "fair", 5),
+    ];
+    for (id, kind, producer, hour) in rows {
+        r.flow()
+            .insert_record(&FlowRecordRow {
+                id: Uuid::from_u128(id),
+                kind: kind.into(),
+                producer: producer.into(),
+                title: id.to_string(),
+                summary: String::new(),
+                link: None,
+                data: json!({}),
+                inputs: vec![],
+                request_key: id.to_string(),
+                created_by: Actor::System {
+                    component: "test".into(),
+                },
+                created_at: at + Duration::hours(hour),
+            })
+            .await
+            .unwrap();
+    }
+    let feed = |kind: &str, not_from: &[&str], since: Option<OffsetDateTime>| Feed {
+        kind: kind.into(),
+        not_from: not_from.iter().map(|p| (*p).to_owned()).collect(),
+        since,
+    };
+    let feeds = [
+        feed("raw_lead", &["ads"], None),
+        feed("visitor", &[], Some(at + Duration::hours(2))),
+    ];
+    let to = || Listening {
+        consumer: "prospects",
+        given: "given-prospects",
+        feeds: &feeds,
+    };
+    let got = r.flow().inbox(to(), 10).await.unwrap();
+    let titles: Vec<_> = got.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(titles, ["2", "1", "5", "8"]);
+    let first = r.flow().inbox(to(), 1).await.unwrap();
+    assert_eq!(first[0].title, "2");
+    let counts: Vec<_> = r
+        .flow()
+        .waiting_counts(to())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.producer, c.kind, c.count))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("fair".to_owned(), "raw_lead".to_owned(), 2),
+            ("fair".to_owned(), "visitor".to_owned(), 1),
+            ("given-prospects".to_owned(), "raw_lead".to_owned(), 1),
+        ]
+    );
+}
+
 const CONSUMER: &str = "teslim";
+
+/// What `CONSUMER` hears when it hears everyone on these feeds.
+fn heard(feeds: &[Feed]) -> Listening<'_> {
+    Listening {
+        consumer: CONSUMER,
+        given: "given-teslim",
+        feeds,
+    }
+}
 
 fn actor() -> Actor {
     Actor::System {
@@ -75,20 +158,20 @@ pub async fn what_waited_is_marked_at_once(uow: Arc<dyn UnitOfWork>) {
     t.flow().insert_record(&elsewhere).await.unwrap();
     t.commit().await.unwrap();
 
-    let kinds = ["sale".to_owned()];
+    let sales = Feed::everyone(&["sale".to_owned()]);
     let skipped = mark(Uuid::nil(), ReceiptOutcome::Skipped, "önceden vardı");
     let mut t = f.uow.tenant(f.ws).await.unwrap();
     for _again in 0..2 {
         t.flow()
-            .mark_waiting(&kinds, FIXED_NOW + Duration::minutes(5), &skipped)
+            .mark_waiting(heard(&sales), FIXED_NOW + Duration::minutes(5), &skipped)
             .await
             .unwrap();
     }
     t.commit().await.unwrap();
 
-    let both = ["sale".to_owned(), "idea".to_owned()];
+    let both = Feed::everyone(&["sale".to_owned(), "idea".to_owned()]);
     let mut t = f.uow.tenant(f.ws).await.unwrap();
-    let waiting = t.flow().inbox(CONSUMER, &both, FromProducers::Any, 10);
+    let waiting = t.flow().inbox(heard(&both), 10);
     let waiting: Vec<Uuid> = waiting.await.unwrap().iter().map(|r| r.id).collect();
     assert_eq!(waiting, [other_kind.id, later.id]);
     for row in [&old, &on_time] {
@@ -107,6 +190,6 @@ pub async fn what_waited_is_marked_at_once(uow: Arc<dyn UnitOfWork>) {
     drop(t);
 
     let mut t = f.uow.tenant(f.other).await.unwrap();
-    let waiting = t.flow().inbox(CONSUMER, &kinds, FromProducers::Any, 10);
+    let waiting = t.flow().inbox(heard(&sales), 10);
     assert_eq!(waiting.await.unwrap().len(), 1);
 }

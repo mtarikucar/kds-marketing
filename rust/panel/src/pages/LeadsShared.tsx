@@ -93,6 +93,7 @@ export function SourceView({ source }: { source: SourceRef }) {
     );
   }
   if (source.kind === 'manual') return <span>{t('leads.source.manual', { note: source.note })}</span>;
+  if (source.kind === 'record') return <span>{source.note}</span>;
   return <span>{t('leads.source.import', { system: source.system })}</span>;
 }
 

@@ -99,13 +99,44 @@ pub struct WaitingCount {
     pub count: u64,
 }
 
-/// Which producers a consumer's inbox takes records from.
-#[derive(Clone, Copy, Debug)]
-pub enum FromProducers<'a> {
-    /// Every producer but the consumer itself.
-    Any,
-    /// Only these (the consumer itself never).
-    Only(&'a [String]),
+/// One topic a consumer listens to: whoever writes to it is heard, known or not, except those
+/// named. The consumer itself never is, and a record given straight to a module
+/// ([`GIVEN`]) only by that module.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Feed {
+    /// The topic's name, a record's `kind`.
+    pub kind: String,
+    /// The producers not heard.
+    pub not_from: Vec<String>,
+    /// Only what was written at or after this moment.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub since: Option<OffsetDateTime>,
+}
+
+impl Feed {
+    /// Whatever anyone writes to `kinds`, whenever it was.
+    pub fn everyone(kinds: &[String]) -> Vec<Self> {
+        kinds
+            .iter()
+            .map(|kind| Self {
+                kind: kind.clone(),
+                not_from: Vec::new(),
+                since: None,
+            })
+            .collect()
+    }
+}
+
+/// The start of the producer of a record given straight to a module; no module's id has it.
+pub const GIVEN: &str = "given-";
+
+/// What a consumer listens to.
+#[derive(Clone, Debug)]
+pub struct Listening<'a> {
+    pub consumer: &'a str,
+    /// The producer of what is given straight to it.
+    pub given: &'a str,
+    pub feeds: &'a [Feed],
 }
 
 /// A module id as the registry keeps it: `^[a-z][a-z0-9_-]{1,63}$`.
@@ -157,22 +188,15 @@ pub trait FlowRepo: Send + Sync {
         producer: &str,
         request_key: &str,
     ) -> Result<Option<FlowRecordRow>, AppError>;
-    /// At most `limit` (capped at [`MAX_FLOW_PAGE`]) records of `kinds` from `from` that wait
-    /// for `consumer`, the oldest first.
+    /// At most `limit` (capped at [`MAX_FLOW_PAGE`]) records of what `to` listens to that wait
+    /// for it, the oldest first.
     async fn inbox(
         &mut self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
+        to: Listening<'_>,
         limit: u32,
     ) -> Result<Vec<FlowRecordRow>, AppError>;
-    /// How many records of `kinds` from `from` wait for `consumer`, by producer and kind.
-    async fn waiting_counts(
-        &mut self,
-        consumer: &str,
-        kinds: &[String],
-        from: FromProducers<'_>,
-    ) -> Result<Vec<WaitingCount>, AppError>;
+    /// How many records of what `to` listens to wait for it, by producer and kind.
+    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError>;
     /// How many records were put down at or after `since`, by producer and kind.
     async fn produced_counts(
         &mut self,
@@ -194,11 +218,11 @@ pub trait FlowRepo: Send + Sync {
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError>;
     /// Stores a consumer's mark. `CONFLICT` when that consumer marked the record already.
     async fn insert_receipt(&mut self, row: &FlowReceiptRow) -> Result<(), AppError>;
-    /// Marks, as `mark` says of any one record, every record of `kinds` put down by `until` that
-    /// waits for its consumer.
+    /// Marks, as `mark` says of any one record, every record put down by `until` that waits for
+    /// `to`, the mark's consumer.
     async fn mark_waiting(
         &mut self,
-        kinds: &[String],
+        to: Listening<'_>,
         until: time::OffsetDateTime,
         mark: &FlowReceiptRow,
     ) -> Result<(), AppError>;

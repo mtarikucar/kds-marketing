@@ -47,6 +47,7 @@ function RecordRow({ record, view, moduleId, canWork, nameOf }: { record: FlowRe
       {view !== 'produced' && <span>{copy('from', nameOf(record.producer))}</span>}
       <time dateTime={record.created_at}>{when}</time>
       {record.receipt && <Badge tone={record.receipt.outcome === 'used' ? 'success' : 'neutral'} size="sm">{record.receipt.outcome === 'used' ? copy('used') : copy('skipped')}</Badge>}
+      {record.receipt?.outcome === 'skipped' && copy('why', record.receipt.note) && <span className="text-foreground">{copy('why', record.receipt.note)}</span>}
     </div>
     <p className="break-words text-sm font-medium [overflow-wrap:anywhere]">{record.title}</p>
     {record.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{record.summary}</p>}

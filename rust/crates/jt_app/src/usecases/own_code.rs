@@ -20,11 +20,11 @@ use tracing::Instrument;
 use uuid::Uuid;
 
 use super::modules::{self, Blueprint, InstallInput};
-use super::{Deps, ledger_entry};
+use super::{Deps, flow, ledger_entry};
 use crate::catalog::{self, Risk};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
-use crate::ports::flow::{FlowReceiptRow, FromProducers, ReceiptOutcome};
+use crate::ports::flow::{Feed, FlowReceiptRow, Listening, ReceiptOutcome};
 use crate::ports::own_code::{
     AT, Alert, Alone, Caller, Change, Code, Fault, JeetaWrite, ModuleInfo, Moved, OwnCode, Person,
     Proposal, Reach, Screen, ScreenName, Source, Status, Undone, Version, WRITES,
@@ -607,7 +607,7 @@ fn told(proposal: Proposal) -> ProposalOut {
     let tools = proposal.report.reads.iter().chain(&proposal.report.writes);
     let touches = tools.map(|tool| Touch {
         tool: tool.clone(),
-        module: super::flow::tool_module(tool),
+        module: flow::tool_module(tool),
         reach: reach(tool),
     });
     ProposalOut {
@@ -908,7 +908,12 @@ async fn begin(deps: &Deps, ctx: &Ctx, moved: &Moved) -> Result<(), AppError> {
         kinds.retain(|k| !old.contains(k));
         if !kinds.is_empty() {
             let mark = mark(ctx, m, Uuid::nil(), ReceiptOutcome::Skipped);
-            repos.flow().mark_waiting(&kinds, at, &mark).await?;
+            let to = Listening {
+                consumer: &m.key,
+                given: &flow::given_to(&m.key),
+                feeds: &Feed::everyone(&kinds),
+            };
+            repos.flow().mark_waiting(to, at, &mark).await?;
         }
     }
     repos.commit().await
@@ -1051,7 +1056,8 @@ async fn alone(deps: &Deps, ctx: &Ctx, caller: &Caller, m: &ModuleInfo, what: Al
     }
 }
 
-/// Gives a module the records of the flow it acts on.
+/// Gives a module the records of the flow it acts on: whoever wrote them, along the lines the map
+/// has. A topic a person gave the module as an input is acted on as its type.
 async fn feed(
     deps: &Deps,
     ctx: &Ctx,
@@ -1065,11 +1071,10 @@ async fn feed(
     }
     let waiting = {
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-        let from = FromProducers::Any;
-        repos.flow().inbox(&m.key, &kinds, from, RECORDS).await?
+        flow::waiting_of(repos.as_mut(), &m.key, &kinds, RECORDS).await?
     };
     let mut ran = 0;
-    for record in waiting {
+    for (type_key, record) in waiting {
         if begun.elapsed() >= TURN {
             break;
         }
@@ -1078,7 +1083,7 @@ async fn feed(
         let mark = mark(ctx, m, record.id, ReceiptOutcome::Used);
         repos.flow().insert_receipt(&mark).await?;
         repos.commit().await?;
-        let what = Alone::On(record.kind.clone(), json!(record));
+        let what = Alone::On(type_key, json!(record));
         alone(deps, ctx, caller, m, what).await;
         ran += 1;
     }
