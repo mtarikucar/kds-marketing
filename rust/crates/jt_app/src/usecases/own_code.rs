@@ -143,7 +143,7 @@ pub const PRESSED: &str =
 pub fn reach(tool: &str) -> Option<Reach> {
     let case = catalog::by_mcp_tool(tool)?;
     let named = |id: &&str| case.id == *id || (id.ends_with('.') && case.id.starts_with(*id));
-    if CLOSED.iter().any(|id| named(&id)) {
+    if CLOSED.iter().any(named) {
         return None;
     }
     match case.risk {
