@@ -81,6 +81,10 @@ sunduğu kendi modülleri. Sunulan **Modülün** tarifi ve varsa kodu gider, **K
 evetiyle çıkar.
 _Avoid_: mağaza, pazar yeri
 
+**Sabitlenen modül** (`pinned module`):
+Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
+_Avoid_: favori, kısayol
+
 **Teklif** (`quote`):
 Bir işletmenin **Vitrindeki** bir **Modül** için istediği, satıcının verdiği fiyat ve alıcının ona cevabı.
 _Avoid_: sipariş, pazarlık

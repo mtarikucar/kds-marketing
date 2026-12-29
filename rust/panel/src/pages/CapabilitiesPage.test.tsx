@@ -77,7 +77,7 @@ describe('CapabilitiesPage', () => {
   it('lists every connection as one row with where it stands', async () => {
     mockFetch(withConnectors);
     renderAt('/capabilities');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Yetenekler ve bağlantılar' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bağlantılar' })).toBeInTheDocument();
     await waitFor(() => expect(row('Atölye Instagram')).toBeInTheDocument());
     expect(row('Kampanya hattı')).toHaveTextContent(tr.connections.standing.ok);
     expect(row('Atölye Instagram')).toHaveTextContent(tr.connections.standing.pending);

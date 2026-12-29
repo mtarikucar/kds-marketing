@@ -159,6 +159,8 @@ pub struct WorkspaceModule {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct ModulesOut {
+    /// The modules in the menu, in order (`modules.pin`).
+    pub pinned: Vec<String>,
     pub modules: Vec<WorkspaceModule>,
     pub catalog: Vec<Blueprint>,
     /// Per module id: whether the workspace's connected capabilities meet its requirements
@@ -214,6 +216,10 @@ pub(crate) struct Registry {
     /// Its services, with who answers each (`usecases::services`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) services: Vec<super::services::ServiceDef>,
+    /// The modules that stand in everybody's menu here, in order ([`pin`]). `None` until somebody
+    /// chose: the daily ones stand there ([`Registry::pinned`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinned: Option<Vec<String>>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.
@@ -231,7 +237,36 @@ pub struct Cut {
     pub to: String,
 }
 
+/// The modules worked in every day, first in the menu while nobody chose.
+const DAILY: [&str; 5] = ["inbox", "social", "content", "prospects", "sales"];
+
 impl Registry {
+    /// The modules in the menu, in order: the ones chosen, without those no longer installed, or
+    /// at most five while nobody chose.
+    fn pinned(&self) -> Vec<String> {
+        let installed = |id: &str| {
+            self.modules
+                .iter()
+                .any(|m| m.installed && m.blueprint.id == id)
+        };
+        if let Some(chosen) = &self.pinned {
+            return chosen.iter().filter(|id| installed(id)).cloned().collect();
+        }
+        let rest = self
+            .modules
+            .iter()
+            .filter(|m| !m.required)
+            .map(|m| m.blueprint.id.as_str())
+            .filter(|id| !DAILY.contains(id));
+        DAILY
+            .into_iter()
+            .chain(rest)
+            .filter(|id| installed(id))
+            .take(DAILY.len())
+            .map(str::to_owned)
+            .collect()
+    }
+
     pub(crate) fn is_cut(&self, from: &str, to: &str) -> bool {
         self.cuts.iter().any(|c| c.from == from && c.to == to)
     }
@@ -831,6 +866,7 @@ pub async fn missing_for(repos: &mut dyn TenantRepos, id: &str) -> Result<Vec<St
 }
 fn out(r: Registry, caps: &[(String, StoredStatus)]) -> ModulesOut {
     ModulesOut {
+        pinned: r.pinned(),
         catalog: r.modules.iter().map(|m| m.blueprint.clone()).collect(),
         availability: r
             .modules
@@ -1226,6 +1262,41 @@ pub async fn update_keeping(
     m.config = config;
     m.revision += 1;
     save(repos.as_mut(), ctx, &r, "modules.configured", id).await?;
+    repos.commit().await?;
+    Ok(out(r, &caps))
+}
+/// The whole menu, in order.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinInput {
+    pub module_ids: Vec<String>,
+}
+/// Sets which modules stand in everybody's menu, in order; the others stay under "Tümü".
+pub async fn pin(deps: &Deps, ctx: &Ctx, input: PinInput) -> Result<ModulesOut, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let mut r = load(repos.as_mut()).await?;
+    let caps = capability_states(repos.as_mut()).await?;
+    let mut seen = BTreeSet::new();
+    for id in &input.module_ids {
+        if !r
+            .modules
+            .iter()
+            .any(|m| m.installed && m.blueprint.id == *id)
+        {
+            return Err(invalid("module_ids", "a pinned module is installed here"));
+        }
+        if !seen.insert(id) {
+            return Err(invalid("module_ids", "a module is pinned twice"));
+        }
+    }
+    if r.pinned.as_ref() == Some(&input.module_ids) {
+        return Ok(out(r, &caps));
+    }
+    let named = input.module_ids.join(",");
+    r.pinned = Some(input.module_ids);
+    save(repos.as_mut(), ctx, &r, "modules.pinned", &named).await?;
     repos.commit().await?;
     Ok(out(r, &caps))
 }

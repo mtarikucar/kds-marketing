@@ -2,22 +2,22 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
-  Blocks,
   MoreHorizontal,
   BookOpen,
   Building2,
   Bot,
   ClipboardCheck,
-  Plus,
   Layers,
+  LayoutGrid,
   Lock,
-  ChevronDown,
   LogOut,
+  Pin,
+  PinOff,
+  Settings,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
-  Sparkles,
   Store,
   Users,
   Wallet,
@@ -32,6 +32,7 @@ import type { MeOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { useSwitchWorkspace } from '@/auth/useSwitchWorkspace';
 import { WorkspaceStatusBadge } from '@/components/StatusBadges';
+import { errorMessage } from '@/lib/errors';
 import { QueryState } from '@/components/QueryState';
 import {
   Button,
@@ -52,6 +53,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   cn,
+  toast,
   PageFrameContext,
 } from '@/components/ui';
 import { currentMembership } from '@/lib/roles';
@@ -61,13 +63,11 @@ import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
 import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
-import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo } from '@/lib/modules';
+import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo, usePinned } from '@/lib/modules';
 import { useFlowGraph } from '@/lib/flow';
-import { installModule, type WorkspaceModule } from '@/api/modules';
+import { pinModules } from '@/api/modules';
 import { guideOf, onTheWay, useGuide } from '@/lib/guide';
-import { useAddAgency } from '@/pages/guide/AgencySetup';
 import { fill, useGuideWords } from '@/pages/guide/words';
-import { moduleGroups } from '@/pages/flow/flowLayout';
 
 const SIDEBAR_KEY = 'jeeta.sidebar';
 function readSidebarCollapsed(): boolean {
@@ -81,11 +81,13 @@ const PAGE_OWNERS: [string, string][] = [
   ['/team/distribution', '/users'],
   ['/connect', '/capabilities'],
   ['/settings/email', '/capabilities'],
+  ['/own-modules', '/showcase'],
 ];
 
 /**
  * Whether the menu entry `to` (holding modules `ids`) is where `pathname` belongs although it is
  * not under it: lead distribution is the team's, the connecting and email pages the connections',
+ * the modules the business had made the showcase's,
  * a module's settings (`/modules/<id>`) the module's own entry.
  */
 export function ownsPage(to: string, ids: string[] | undefined, pathname: string): boolean {
@@ -99,87 +101,71 @@ function decoded(part: string): string {
   try { return decodeURIComponent(part); } catch { return part; }
 }
 
+/** The pages where the workspace itself is set up, under one entry at the bottom of the menu. */
+const SETTINGS = [
+  ['/capabilities', 'nav.capabilities', Plug],
+  ['/agents', 'nav.agents', Bot],
+  ['/users', 'nav.users', Users],
+  ['/budget', 'nav.budget', Wallet],
+  ['/setup', 'nav.setup', ClipboardCheck],
+] as const;
+
 /** The menu's entries; `collapsed` draws icons only (the label stays for screen readers and as a tooltip). */
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
-  const { t, i18n } = useTranslation();
-  const tr = i18n.language.startsWith('tr');
-  const me = useSession().data;
+  const { t } = useTranslation();
+  const session = useSession();
+  const me = session.data;
   const modules = useModules();
   const graph = useFlowGraph();
   const client = useQueryClient();
   const guide = useGuide();
   const copy = useGuideWords();
-  const navigate = useNavigate();
-  const add = useMutation({
-    mutationFn: (m: WorkspaceModule) => installModule(m.blueprint.id),
-    // What was added opens: its first steps wait there.
-    onSuccess: (out, m) => {
-      client.setQueryData(modulesKey(me?.current_workspace), out);
-      navigate(modulePath(m));
-      onNavigate?.();
-      void client.invalidateQueries();
-    },
+  const { pathname } = useLocation();
+  const own = useOwnCode().data;
+  const ownState = useOwnCodeState().data;
+  const ownWords = useOwnWords();
+  const pinned = usePinned();
+  const canPin = !!currentMembership(me)?.permissions.includes('capabilities.manage');
+  // Opened by hand on this page; the next page opens it only when it is listed in there.
+  const [opened, setOpened] = useState<{ at: string; open: boolean } | null>(null);
+  const pin = useMutation({
+    mutationFn: pinModules,
+    onSuccess: (out) => client.setQueryData(modulesKey(me?.current_workspace), out),
+    onError: (e) => toast.error(errorMessage(t, e)),
   });
-  // The whole social media work in one choice, also for whoever started with another module.
-  const agency = useAddAgency(modules.data?.modules ?? [], () => {
-    navigate('/');
-    onNavigate?.();
-  });
-  const adding = add.isPending || agency.add.isPending;
-  const location = useLocation();
   /** How far the person is on the module's first steps; nothing once they are over. */
   const wayOf = (id: string): NavItem['way'] => {
     const g = guideOf(guide.data, id);
     return onTheWay(g) ? { done: g.steps.filter((s) => s.done).length, of: g.steps.length } : undefined;
   };
-  const own = useOwnCode().data;
-  const ownState = useOwnCodeState().data;
-  const ownWords = useOwnWords();
   const alertsAt = (path: string) => ownAt(own, modules.data, path).alerts.length;
-  // Whoever manages the modules finds here what the business had made for itself, once there is any.
-  const ownModules: NavItem | null = ownState && (ownState.version || ownState.waiting.length || ownState.decided.length)
-    ? { to: '/own-modules', label: ownWords.title, Icon: Blocks, waiting: ownState.waiting.length ? fill(ownWords.proposals, { n: ownState.waiting.length }) : '' }
-    : null;
-  const core: NavItem[] = [
-    // Whoever runs several businesses sees them all on one page.
-    ...((me?.memberships.length ?? 0) > 1 ? [{ to: '/customers', label: t('nav.customers'), Icon: Building2 }] : []),
-    { to: '/', label: t('nav.flow'), Icon: Workflow },
-    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, way: wayOf('strategy'), alerts: alertsAt('/knowledge') },
-  ];
-  const management: NavItem[] = [
-    { to: '/budget', label: t('nav.budget'), Icon: Wallet },
-    { to: '/users', label: t('nav.users'), Icon: Users },
-    { to: '/showcase', label: t('nav.showcase'), Icon: Store },
-    { to: '/setup', label: t('nav.setup'), Icon: ClipboardCheck },
-    { to: '/capabilities', label: t('nav.capabilities'), Icon: Plug },
-    { to: '/agents', label: t('nav.agents'), Icon: Bot },
-  ];
-  const lockedLabel = tr ? 'Kilitli: gerekli yetenek bağlı değil' : 'Locked: its capability is not connected';
+  const waitsIn = (ids: string[]) => waitingWords(t, (graph.data?.nodes ?? []).filter((n) => ids.includes(n.id)));
   const linkClass = (isActive: boolean) => cn(
-    'relative flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors md:min-h-8',
+    'relative flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm font-medium transition-colors md:min-h-8',
     collapsed && 'justify-center px-0',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     isActive
       ? 'bg-primary text-primary-foreground [&_span]:text-primary-foreground'
       : 'text-foreground hover:bg-surface-muted [&_svg]:text-muted-foreground',
   );
-  const link = ({ to, label, Icon, locked, ids, waiting, way, alerts }: NavItem) => {
-    const body = <>
-      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
-      {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
-      {locked && !way && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
-      {way && !collapsed && <span role="img" aria-label={fill(copy.left, { n: way.of - way.done })} title={fill(copy.left, { n: way.of - way.done })} className="ms-auto shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{way.done}/{way.of}</span>}
-      {!!alerts && !collapsed && <span role="img" aria-label={fill(ownWords.alertCount, { n: alerts })} title={fill(ownWords.alertCount, { n: alerts })} className={cn('inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums text-warning', !(waiting && !locked) && !locked && !way && 'ms-auto')}><BellRing className="h-3.5 w-3.5 !text-current" aria-hidden="true" />{alerts}</span>}
-    </>;
+  const rowBody = ({ label, Icon, locked, waiting, way, alerts }: Omit<NavItem, 'to'>) => <>
+    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+    <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
+    {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
+    {locked && !way && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t('place.locked')} />}
+    {way && !collapsed && <span role="img" aria-label={fill(copy.left, { n: way.of - way.done })} title={fill(copy.left, { n: way.of - way.done })} className="ms-auto shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{way.done}/{way.of}</span>}
+    {!!alerts && !collapsed && <span role="img" aria-label={fill(ownWords.alertCount, { n: alerts })} title={fill(ownWords.alertCount, { n: alerts })} className={cn('inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums text-warning', !(waiting && !locked) && !locked && !way && 'ms-auto')}><BellRing className="h-3.5 w-3.5 !text-current" aria-hidden="true" />{alerts}</span>}
+  </>;
+  const link = (item: NavItem) => {
+    const { to, label, ids } = item;
     // A page with no entry of its own lights the entry it belongs to.
-    if (ownsPage(to, ids, location.pathname)) {
-      return <Link key={to} to={to} onClick={onNavigate} title={collapsed ? label : undefined} aria-current="page" className={linkClass(true)}>{body}</Link>;
+    if (ownsPage(to, ids, pathname)) {
+      return <Link key={to} to={to} onClick={onNavigate} title={collapsed ? label : undefined} aria-current="page" className={linkClass(true)}>{rowBody(item)}</Link>;
     }
     return (
       <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? label : undefined}
         className={({ isActive }) => linkClass(isActive)}>
-        {body}
+        {rowBody(item)}
       </NavLink>
     );
   };
@@ -192,57 +178,87 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     way: wayOf(m.blueprint.id),
     ids: [m.blueprint.id],
     alerts: alertsAt(modulePath(m)),
-    waiting: waitingWords(t, (graph.data?.nodes ?? []).filter(n => n.id === m.blueprint.id)),
+    waiting: waitsIn([m.blueprint.id]),
   // Two modules on one screen are one entry: listed once, locked only when none opens.
-  })).reduce<NavItem[]>((acc, item) => {
+  })).reduce<(NavItem & { ids: string[] })[]>((acc, item) => {
     const same = acc.find(i => i.to === item.to);
-    if (same) { same.locked = same.locked && item.locked; same.ids = [...(same.ids ?? []), ...(item.ids ?? [])]; const ids = same.ids; same.waiting = waitingWords(t, (graph.data?.nodes ?? []).filter(n => ids.includes(n.id))); }
+    if (same) { same.locked = same.locked && item.locked; same.ids = [...same.ids, ...item.ids]; same.waiting = waitsIn(same.ids); }
     else acc.push(item);
     return acc;
   }, []);
-  // Modules that hand records to each other stand together, in step order, as on the map.
-  const groups = (() => {
-    const g = graph.data;
-    if (!g) return [{ island: null as number | null, items }];
-    const order = moduleGroups(g.nodes.filter(n => n.installed).map(n => n.id), g.edges.map(e => ({ from: e.from, to: e.to, feedback: !!e.feedback })));
-    const placed = new Set<NavItem>();
-    const out = order.map(grp => ({ island: grp.island, items: grp.members.flatMap(id => items.filter(it => !placed.has(it) && it.ids?.includes(id) && placed.add(it))) }));
-    const rest = items.filter(it => !placed.has(it));
-    if (rest.length) out.push({ island: null, items: rest });
-    return out.filter(grp => grp.items.length > 0);
-  })();
-  // What can still be added: each with its + to add it here.
-  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required && !own?.closed.includes(m.blueprint.id));
+  const knowledge = { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen, ids: ['strategy'], way: wayOf('strategy'), alerts: alertsAt('/knowledge'), waiting: waitsIn(['strategy']) };
+  const all = [knowledge, ...items];
+  const shown = [...new Set(pinned.flatMap((id) => all.find((i) => i.ids.includes(id)) ?? []))];
+  const rest = all.filter((i) => !shown.includes(i));
+  const inRest = rest.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`) || ownsPage(i.to, i.ids, pathname));
+  const open = opened?.at === pathname ? opened.open : inRest;
+  /** Moves an entry between the pinned ones and the rest, leaving in place the pins this person cannot see. */
+  const move = (item: { ids: string[] }, on: boolean) => pin.mutate([...pinned.filter((id) => !item.ids.includes(id)), ...(on ? item.ids.slice(0, 1) : [])]);
+  const moduleRow = (item: NavItem & { ids: string[] }) => {
+    if (!open || collapsed || !canPin) return link(item);
+    const on = shown.includes(item);
+    const words = t(on ? 'place.unpin' : 'place.pin', { name: item.label });
+    return (
+      <div key={item.to} className="flex min-w-0 items-center gap-0.5">
+        <div className="min-w-0 flex-1">{link(item)}</div>
+        <button type="button" aria-label={words} title={words} disabled={pin.isPending} onClick={() => move(item, !on)}
+          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:h-8 md:w-8">
+          {on ? <PinOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Pin className="h-3.5 w-3.5" aria-hidden="true" />}
+        </button>
+      </div>
+    );
+  };
+  const proposals = ownState?.waiting.length ?? 0;
+  const inSettings = SETTINGS.some(([to]) => pathname === to || pathname.startsWith(`${to}/`) || ownsPage(to, undefined, pathname));
   return <>
-    <div className="space-y-0.5">{core.map(link)}</div>
     <div className="space-y-0.5">
-      {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <div className="flex items-center justify-between pb-1 pl-2.5 pr-1"><p className="text-xs font-medium text-muted-foreground">{t('place.modules')}</p><Link to="/?add=module" onClick={onNavigate} aria-label={t('place.addModule')} title={t('place.addModule')} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground"><Plus className="h-4 w-4" aria-hidden="true" /></Link></div>}
-      {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
-      {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{tr ? 'Modüller yüklenemedi. Yeniden dene' : 'Modules unavailable. Retry'}</button>}
-      {groups.map((g, gi) => <div key={gi} className={cn('space-y-0.5', gi > 0 && '!mt-2 border-t border-border pt-2')}>{g.items.map(link)}</div>)}
-      {ownModules && <div className="!mt-2 border-t border-border pt-2">{link(ownModules)}</div>}
+      {link({ to: '/', label: t('nav.flow'), Icon: Workflow })}
+      {link({ to: '/showcase', label: t('nav.showcase'), Icon: Store, waiting: proposals ? fill(ownWords.proposals, { n: proposals }) : '' })}
     </div>
-    {!collapsed && addable.length > 0 && <div className="space-y-0.5">
-      <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.available')}</p>
-      {agency.offered && items.length > 0 && <button type="button" disabled={adding} onClick={() => agency.add.mutate()}
-        className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm font-medium text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-8">
-        <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-        <span className="min-w-0 break-words">{copy.start.agency}</span>
-      </button>}
-      {addable.map(m => <button key={m.blueprint.id} type="button" disabled={adding} onClick={() => add.mutate(m)}
-        title={m.blueprint.description}
-        className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-8">
-        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 break-words">{m.blueprint.name}</span>
-      </button>)}
-    </div>}
-    {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname.startsWith(item.to) || ownsPage(item.to, item.ids, location.pathname))}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-2.5 text-xs font-medium text-muted-foreground md:min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        {t('place.manage')}<ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="space-y-1">{management.map(link)}</div>
-    </details>}
+    <div className="space-y-0.5">
+      {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.modules')}</p>}
+      {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
+      {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{t('place.modulesFailed')}</button>}
+      {shown.map(moduleRow)}
+      {items.length > 0 && (
+        <button type="button" aria-expanded={open} title={collapsed ? t('place.all', { n: all.length }) : undefined} className={linkClass(false)} onClick={() => setOpened({ at: pathname, open: !open })}>
+          {rowBody({
+            label: open ? t('place.fewer') : t('place.all', { n: all.length }), Icon: LayoutGrid,
+            // What waits in the modules out of sight stays in sight.
+            waiting: open ? '' : waitsIn(rest.flatMap((i) => i.ids)), alerts: open ? 0 : rest.reduce((n, i) => n + (i.alerts ?? 0), 0),
+          })}
+        </button>
+      )}
+      {(open || items.length === 0) && rest.map(moduleRow)}
+    </div>
+    <div className="mt-auto border-t border-border pt-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><button type="button" title={collapsed ? t('nav.settings') : undefined} className={linkClass(inSettings)}>{rowBody({ label: t('nav.settings'), Icon: Settings })}</button></DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="min-w-[13rem]">
+          {SETTINGS.map(([to, label, Icon]) => (
+            <DropdownMenuItem key={to} asChild>
+              <Link to={to} onClick={onNavigate} aria-current={pathname === to ? 'page' : undefined}><Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t(label)}</Link>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   </>;
+}
+
+/** Whoever runs several businesses changes between them here, and sees them all on one page. */
+function Businesses({ me, onNavigate, collapsed = false }: { me: MeOut; onNavigate?: () => void; collapsed?: boolean }) {
+  const { t } = useTranslation();
+  if (me.memberships.length < 2) return null;
+  return (
+    <div className={cn('flex items-center gap-1', collapsed && 'justify-center')}>
+      {!collapsed && <div className="min-w-0 flex-1"><WorkspaceSwitcher me={me} /></div>}
+      <NavLink to="/customers" onClick={onNavigate} aria-label={t('nav.customers')} title={t('nav.customers')}
+        className={({ isActive }) => cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground')}>
+        <Building2 className="h-4 w-4" aria-hidden="true" />
+      </NavLink>
+    </div>
+  );
 }
 
 function WorkspaceSwitcher({ me }: { me: MeOut }) {
@@ -354,6 +370,7 @@ export function Shell() {
       <div className="flex min-h-screen bg-background">
         <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
           <Brand className={collapsed ? 'h-14 justify-center px-0 [&>span]:sr-only' : 'h-14 px-5'} />
+          <div className={collapsed ? 'px-2' : 'px-2.5'}><Businesses me={me} collapsed={collapsed} /></div>
           <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 pt-2', collapsed ? 'px-2' : 'px-2.5')}>
             <NavItems collapsed={collapsed} />
           </nav>
@@ -361,14 +378,14 @@ export function Shell() {
             <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-semibold">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
             <div className={collapsed ? 'sr-only' : 'min-w-0 flex-1'}>
               <p className="truncate text-sm font-medium leading-5">{me.display_name}</p>
-              <p className="truncate text-xs text-muted-foreground" title={me.email}>{current?.workspace_name ?? me.email}</p>
+              <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.memberships.length > 1 ? me.email : current?.workspace_name ?? me.email}</p>
             </div>
             <TourButton className="h-8 w-8 min-h-0 min-w-0" />
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 w-8 px-0" aria-label={t('shell.account')}><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" className="min-w-[14rem]">
                 {current && <div className="flex items-center justify-between px-2 py-1.5"><span className="text-sm">{t('shell.workspace')}</span><WorkspaceStatusBadge status={current.workspace_status} /></div>}
-                {me.memberships.length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}
+                {collapsed && me.memberships.length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}
                 <div className="flex items-center justify-between px-1 py-1"><ThemeToggle /><LanguageSwitcher /></div>
                 <DropdownMenuItem onSelect={toggleSidebar}>{collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}{t(collapsed ? 'nav.expand' : 'nav.collapse')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => signOut.mutate()}><LogOut className="h-4 w-4" aria-hidden="true" />{t('shell.logout')}</DropdownMenuItem>
@@ -387,8 +404,8 @@ export function Shell() {
               </SheetTrigger>
               <SheetContent side="left" className="max-w-[288px] bg-surface" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
+                <Businesses me={me} onNavigate={() => setMenuOpen(false)} />
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
-                {me.memberships.length > 1 && <WorkspaceSwitcher me={me} />}
                 <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><LanguageSwitcher /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
                 <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>
               </SheetContent>

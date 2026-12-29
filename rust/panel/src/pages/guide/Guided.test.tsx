@@ -126,7 +126,7 @@ describe('an empty workspace’s home', () => {
     expect(screen.getByRole('link', { name: 'Claude hesabını çalıştır' })).toHaveAttribute('href', '/agents');
   });
 
-  it('offers the whole social media work in the menu to whoever started with another module', async () => {
+  it('offers the whole social media work on the showcase to whoever started with another module', async () => {
     const parts = ['materials', 'ideas', 'content', 'social', 'results'];
     const some: ModulesOut = { ...coreModules, modules: [
       ...coreModules.modules.filter((m) => !parts.includes(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })),
@@ -135,9 +135,10 @@ describe('an empty workspace’s home', () => {
     ] };
     const calls = mockFetch(at({ modules: [] }, {
       'GET /api/workspace/modules': some,
+      'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], reviewer: false },
       ...Object.fromEntries(parts.map((id) => [`PUT /api/workspace/modules/${id}`, some])),
     }));
-    renderAt('/');
+    renderAt('/showcase');
     await userEvent.click(await screen.findByRole('button', { name: 'Sosyal medyamı yürüt' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path.split('/').at(-1))).toEqual(parts.slice(1)));
   });

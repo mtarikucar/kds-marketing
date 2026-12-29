@@ -12,6 +12,10 @@ export function useModules() {
 export function useInstalled(id: string): boolean | undefined {
   return useModules().data?.modules.some((m) => m.installed && m.blueprint.id === id);
 }
+/** The modules that stand in the menu here, in order. */
+export function usePinned(): string[] {
+  return useModules().data?.pinned ?? [];
+}
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
   replies: '/replies', ideas: '/ideas', results: '/results',

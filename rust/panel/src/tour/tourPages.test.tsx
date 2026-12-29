@@ -1,6 +1,7 @@
 import { setup } from '@/test/setupPage';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
 import type { ModulesOut } from '@/api/modules';
 import { PERMISSIONS, type MeOut, type Permission } from '@/api/types';
@@ -71,10 +72,14 @@ describe('the tours of the panel’s pages', () => {
   it('give every entry of the menu a tour its page draws', async () => {
     mockFetch(answers());
     const menu = renderAt('/onboarding');
+    await userEvent.click(await screen.findByRole('button', { name: /^Tümü/ }));
     await screen.findByRole('link', { name: 'Kargo takibi' });
-    const hrefs = Array.from(document.querySelectorAll('aside nav a[href]')).map((a) => a.getAttribute('href') ?? '');
+    const inMenu = () => Array.from(document.querySelectorAll('aside nav a[href], [role="menu"] a[href]')).map((a) => a.getAttribute('href') ?? '');
+    const modules = inMenu();
+    await userEvent.click(screen.getByRole('button', { name: tr.nav.settings }));
+    const hrefs = [...new Set([...modules, ...inMenu()])];
     menu.unmount();
-    // Home, the knowledge base, every installed module, "Modül ekle" and the four of Yönetim.
+    // Home, the showcase, the knowledge base, every installed module and the five of Ayarlar.
     expect(hrefs.length, hrefs.join(' ')).toBeGreaterThanOrEqual(13);
     const without: string[] = [];
     for (const href of hrefs) {

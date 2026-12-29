@@ -23,7 +23,7 @@ const state: OwnCodeState = {
   versions: [{ n: 3, at: AT, by: 'Sahip', title: 'Teslim takvimi', reason: '' }, { n: 2, at: AT, by: 'Sahip', title: 'İlk ekran', reason: '' }], faults: [],
 };
 const answers = { 'GET /api/auth/me': me, 'GET /api/code': own, 'GET /api/code/state': state };
-const waitingOwn = { name: /Kendi modüllerin/ };
+const waitingOwn = { name: /öneri/ };
 
 /** The registry with `key` standing in it as a module written for the business. */
 function withOwn(key: string, name: string): ModulesOut {
@@ -56,7 +56,7 @@ describe('a proposal', () => {
     expect(await card.findByText('Aramalar: değişiklik yapar')).toBeInTheDocument();
     expect(card.queryByText('Aramalar: okur')).toBeNull();
     expect(card.getByText(/: müşteriye ulaşabilir/)).toBeInTheDocument();
-    expect(await within(screen.getByTestId('sidebar')).findByRole('link', waitingOwn)).toHaveTextContent('1 öneri');
+    expect(await within(screen.getByTestId('sidebar')).findByRole('link', { name: /^Vitrin/ })).toHaveTextContent('1 öneri');
     await user.click(card.getByRole('button', { name: 'Evet' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: true, why: '' }));
     expect(await screen.findAllByText('Kullanımda')).not.toHaveLength(0);
@@ -201,7 +201,9 @@ describe('a screen of a module', () => {
     const user = userEvent.setup();
     mockFetch({ ...answers, 'GET /api/code': { ...own, modules: [deposits] }, 'GET /api/workspace/modules': withOwn('kapora', 'Kapora'), 'GET /api/code/modules/kapora/screens/ozet': { title: 'Kapora özeti', html: '<p>özet</p>' } });
     renderAt('/budget');
-    await user.click(await within(await screen.findByTestId('sidebar')).findByRole('link', { name: /^Kapora/ }));
+    const sidebar = within(await screen.findByTestId('sidebar'));
+    await user.click(await sidebar.findByRole('button', { name: /^Tümü/ }));
+    await user.click(sidebar.getByRole('link', { name: /^Kapora/ }));
     expect(await frameOf('Kapora özeti')).toBeInTheDocument();
   });
 });
@@ -218,14 +220,4 @@ describe('what the modules call for', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: /A işi yarın/ })).toBeNull());
     expect(screen.getByText(/A işi yarın/)).toBeInTheDocument();
   });
-});
-
-it('does not offer a closed module again', async () => {
-  const registry = withOwn('kapora', 'Kapora');
-  const closed = { ...registry, modules: [...registry.modules.map((m) => (m.blueprint.id === 'kapora' ? { ...m, installed: false } : m)), { ...registry.modules.at(-1)!, installed: false, blueprint: { ...registry.modules.at(-1)!.blueprint, id: 'stok', name: 'Stok' } }] };
-  mockFetch({ ...answers, 'GET /api/code': { ...own, closed: ['kapora'] }, 'GET /api/workspace/modules': closed });
-  renderAt('/budget');
-  const sidebar = within(await screen.findByTestId('sidebar'));
-  expect(await sidebar.findByRole('button', { name: 'Stok' })).toBeInTheDocument();
-  await waitFor(() => expect(sidebar.queryByRole('button', { name: 'Kapora' })).toBeNull());
 });

@@ -8,6 +8,7 @@ import { PERMISSIONS, type MeOut } from '@/api/types';
 import { WS_ID, me, workspace } from '@/test/fixtures';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { coreModules, legacyModules } from '@/test/modules';
+import type { FlowNode } from '@/api/flow';
 import { ownsPage } from './Shell';
 
 const NO_SESSION = withStatus(401, { code: 'UNAUTHENTICATED', message: 'no session', details: {} });
@@ -32,16 +33,19 @@ describe('Shell', () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
     renderAt('/');
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
-    await userEvent.click(within(nav).getByText('Yönetim'));
+    await userEvent.click(await within(nav).findByRole('button', { name: /^Tümü/ }));
+    for (const label of [tr.nav.flow, tr.nav.showcase, tr.nav.knowledge]) {
+      expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+    }
+    await userEvent.click(within(nav).getByRole('button', { name: tr.nav.settings }));
     for (const label of [
-      tr.nav.flow,
-      tr.nav.knowledge,
       tr.nav.capabilities,
       tr.nav.budget,
       tr.nav.users,
       tr.nav.agents,
+      tr.nav.setup,
     ]) {
-      expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+      expect(await screen.findByRole('menuitem', { name: label })).toHaveAttribute('href');
     }
     expect(screen.getAllByText('Alfa Atölye').length).toBeGreaterThan(0);
     expect(document.documentElement.lang).toBe('tr');
@@ -54,6 +58,7 @@ describe('Shell', () => {
     await user.click(await screen.findByRole('button', { name: tr.nav.label }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByRole('link', { name: tr.nav.inbox })).toHaveAttribute('href', '/inbox');
+    await user.click(within(drawer).getByRole('button', { name: /^Tümü/ }));
     await user.click(await within(drawer).findByRole('link', { name: tr.nav.knowledge }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/knowledge'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -101,6 +106,7 @@ describe('Shell', () => {
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
     expect(await within(nav).findByRole('link', { name: tr.nav.prospects })).toHaveAttribute('href', '/prospects');
     // The campaigns are a module of their own, with their own screen (owner 2026-12-11).
+    await userEvent.click(within(nav).getByRole('button', { name: /^Tümü/ }));
     expect(within(nav).getByRole('link', { name: /Kampanyalar/ })).toHaveAttribute('href', '/outreach');
     first.unmount();
 
@@ -121,13 +127,14 @@ describe('Shell', () => {
     expect(within(plain).queryByRole('link', { name: tr.nav.outreach })).not.toBeInTheDocument();
   });
 
-  it('keeps core modules and the add action while hiding optional modules in a new workspace', async () => {
+  it('shows the knowledge base and the showcase alone in a new workspace', async () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': coreModules });
     renderAt('/');
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
     expect(within(nav).queryByRole('link', { name: tr.nav.inbox })).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: tr.nav.knowledge })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: 'Modül ekle' })).toHaveAttribute('href', '/?add=module');
+    expect(within(nav).getByRole('link', { name: tr.nav.showcase })).toHaveAttribute('href', '/showcase');
+    expect(within(nav).queryByRole('button', { name: /^Tümü/ })).not.toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: tr.nav.studio })).not.toBeInTheDocument();
   });
 
@@ -138,6 +145,7 @@ describe('Shell', () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': { ...coreModules, modules: [...coreModules.modules, custom] } });
     renderAt('/');
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
+    await userEvent.click(await within(nav).findByRole('button', { name: /^Tümü/ }));
     expect(await within(nav).findByRole('link', { name: 'Kalite kontrol' })).toHaveAttribute('href', '/modules/quality-control');
   });
 
@@ -182,19 +190,56 @@ describe('Shell', () => {
   });
 });
 
-it('orders core, installed modules including inbox, then management without removed pages', async () => {
-  mockFetch({ 'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], permissions: [...PERMISSIONS] }] } });
-  renderAt('/');
-  const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
-  // Each module is its own entry, opening its own screen (owner 2026-12-11).
-  await within(nav).findByRole('link', { name: tr.nav.inbox });
-  await userEvent.click(within(nav).getByText('Yönetim'));
-  expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/knowledge', '/?add=module', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls',
-    '/budget', '/users', '/showcase', '/setup', '/capabilities', '/agents',
-  ]);
-  expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();
-  expect(within(nav).queryByText('Günlük')).not.toBeInTheDocument();
+describe('the pinned modules', () => {
+  const everything: MeOut = { ...me, memberships: [{ ...me.memberships[0], permissions: [...PERMISSIONS] }] };
+  const menu = async () => within((await screen.findAllByRole('navigation', { name: tr.nav.label }))[0]);
+  const hrefs = (nav: Awaited<ReturnType<typeof menu>>) => nav.getAllByRole('link').map((a) => a.getAttribute('href'));
+  const PINS = ['/', '/showcase', '/inbox', '/social', '/content', '/prospects', '/ads'];
+
+  it('stand in the menu in their order, the rest under Tümü', async () => {
+    mockFetch({ 'GET /api/auth/me': everything });
+    renderAt('/');
+    const nav = await menu();
+    await nav.findByRole('link', { name: tr.nav.inbox });
+    expect(hrefs(nav)).toEqual(PINS);
+    // Gelen kutusu and Kişiler open one screen: one entry.
+    await userEvent.click(nav.getByRole('button', { name: 'Tümü (9)' }));
+    expect(hrefs(nav)).toEqual([...PINS, '/knowledge', '/materials', '/outreach', '/calls']);
+    await userEvent.click(nav.getByRole('button', { name: 'Daha az' }));
+    expect(hrefs(nav)).toEqual(PINS);
+  });
+
+  it('are put there and taken off in the menu', async () => {
+    const calls = mockFetch({ 'GET /api/auth/me': everything, 'PUT /api/workspace/pins': { ...legacyModules, pinned: ['calls'] } });
+    renderAt('/');
+    const nav = await menu();
+    await userEvent.click(await nav.findByRole('button', { name: /^Tümü/ }));
+    await userEvent.click(nav.getByRole('button', { name: 'Aramalar menüye sabitle' }));
+    const sent = () => calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+    await waitFor(() => expect(sent()).toEqual([{ module_ids: ['inbox', 'social', 'content', 'prospects', 'ads', 'calls'] }]));
+    await userEvent.click(await nav.findByRole('button', { name: 'Aramalar menüden kaldır' }));
+    await waitFor(() => expect(sent()[1]).toEqual({ module_ids: [] }));
+  });
+
+  it('are not changed by a member who may not manage modules', async () => {
+    mockFetch({ 'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], permissions: PERMISSIONS.filter((p) => p !== 'capabilities.manage') }] } });
+    renderAt('/');
+    const nav = await menu();
+    await userEvent.click(await nav.findByRole('button', { name: /^Tümü/ }));
+    expect(nav.queryByRole('button', { name: /sabitle|kaldır/ })).not.toBeInTheDocument();
+  });
+
+  it('keep in sight what waits in the others, and open on a page of theirs', async () => {
+    const node = { id: 'calls', name: 'Aramalar', installed: true, waits: [{ unit: 'approval', count: 3 }], inputs: [], outputs: [], work: 0 } as unknown as FlowNode;
+    mockFetch({ 'GET /api/auth/me': everything, 'GET /api/flow': { kinds: [], nodes: [node], edges: [], loose: [], sources: [] } });
+    const first = renderAt('/budget');
+    expect(await (await menu()).findByRole('button', { name: /^Tümü \(9\)\s*3 onay/ })).toBeInTheDocument();
+    first.unmount();
+    renderAt('/calls');
+    const nav = await menu();
+    expect(await nav.findByRole('link', { name: /^Aramalar/ })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('button', { name: 'Daha az' })).toHaveAttribute('aria-expanded', 'true');
+  });
 });
 
 it.each([['posts', 'content'], ['materials', 'materials'], ['content', 'content'], ['social', 'social'], ['ads', 'ads'], ['ideas', 'ideas'], ['results', 'results'], ['daily', 'ideas'], ['replies', 'replies']])('gates /%s before any business query', async (path, module) => {

@@ -176,7 +176,8 @@ describe('a module whose neighbour is not installed', () => {
     setViewport('desk');
     mockFetch({ ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })), 'GET /api/workspace/modules': only('content') });
     const { router } = renderAt('/content');
-    await userEvent.click(await screen.findByRole('button', { name: tr.postsPage.header.settings }, LOADED));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: tr.postsPage.header.settings })).toHaveLength(2), LOADED);
+    await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: tr.postsPage.header.settings }));
     await waitFor(() => expect(router.state.location.search).toBe('?settings=1&section=models'));
     expect(router.state.location.pathname).toBe('/content');
   });

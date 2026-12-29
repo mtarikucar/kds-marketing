@@ -15,7 +15,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "modules.list",
-            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). Assignments do not grant permissions. [risk: READ]",
+            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). pinned: the modules in the panel's menu, in order (jeeta_modules_pin). Assignments do not grant permissions. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: list,
@@ -42,6 +42,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: update,
         },
         ToolDef {
+            use_case: "modules.pin",
+            description: "Set which installed modules stand in the panel's menu for everybody in the workspace, as the whole list in order (jeeta_modules_list: pinned). The others stay one tap away; an empty list leaves none in it. Pinning changes nothing about what a module does. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<PinArgs>,
+            run: pin,
+        },
+        ToolDef {
             use_case: "modules.remove",
             description: "Remove an optional module from navigation, preserving its data and ongoing jobs. Inbox and the knowledge base cannot be removed. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -54,6 +61,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
 #[serde(deny_unknown_fields)]
 struct IdArgs {
     module_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PinArgs {
+    /// Ids of installed modules, each once, in the order they stand in the menu.
+    module_ids: Vec<String>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -307,6 +320,13 @@ fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
             )
             .await?,
         )
+    })
+}
+fn pin<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let PinArgs { module_ids } = args(v)?;
+        let out = modules::pin(d, c, modules::PinInput { module_ids }).await?;
+        to_json(&serde_json::json!({ "pinned": out.pinned }))
     })
 }
 fn remove<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
