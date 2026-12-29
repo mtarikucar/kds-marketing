@@ -1021,6 +1021,22 @@ pub(crate) async fn place(
     format_conflict(&r)?;
     save(repos, ctx, &r, "modules.installed", &id).await
 }
+/// Takes a module that came from the showcase out of the locked workspace of `repos`, definition
+/// and configuration: installing it again needs the showcase. Nothing when it is not there.
+pub(crate) async fn take_out(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    id: &str,
+) -> Result<(), AppError> {
+    let mut r = load(repos).await?;
+    let before = r.modules.len();
+    r.modules
+        .retain(|m| m.blueprint.builtin || m.blueprint.id != id);
+    if r.modules.len() == before {
+        return Ok(());
+    }
+    save(repos, ctx, &r, "modules.removed", id).await
+}
 /// After `ads` was installed or removed: the bound ad sets and the campaigns Jeeta built follow
 /// at their provider, as they do after a brake. Best effort; the scheduler's reconciliation and
 /// the campaign watch retry what this could not do.

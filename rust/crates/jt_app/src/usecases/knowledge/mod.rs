@@ -96,7 +96,7 @@ pub(crate) fn person(ctx: &Ctx) -> Result<UserId, AppError> {
         _ => Err(refused(
             ErrorCode::Forbidden,
             "human_required",
-            "only a person in person changes the knowledge base this way",
+            "only a person takes this step: ask them for it first",
             json!({}),
         )),
     }

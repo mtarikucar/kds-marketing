@@ -8,6 +8,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, OfferInput, ReviewInput, TakeInput,
 };
+use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
 use jt_tenancy::Permission;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -22,14 +23,26 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.list",
             description: "Read the showcase: modules other businesses built and offer. offers: \
-                          each with offer_id, title, summary, seller, pricing ({kind: free} or \
-                          {kind: quote}), version, taken (the version this workspace has, its \
-                          module_id here, newer: true when a newer one is listed), can_take, and \
+                          each with offer_id, title, summary, seller, pricing ({kind: free}, \
+                          {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, taken (the version this workspace got, also after it \
+                          was removed here: jeeta_modules_list says what is installed; its \
+                          module_id here, newer: true when a newer one is listed, trial_until \
+                          while it is only tried, runs: false until the owner said yes to its \
+                          own code, waits: the proposal that asks them), can_take, can_try, and \
                           quote (this workspace's open request for a price). own: this \
                           workspace's offers with the state of the latest version (pending: \
                           waits for the showcase's reviewer; listed; refused with its reason), \
-                          listed_version and takers (how many took it). quotes: every request \
+                          listed_version, withdrawn (true: off the showcase, whatever its state; who \
+                          took it or has an open quote still sees it) and takers (how many took it). quotes: every request \
                           for a price, selling: true when it was asked of this workspace. \
+                          orders: every module bought here or sold from here (selling: true) \
+                          with state (waiting, paid, refunding, refunded), pay_url while it can \
+                          be paid, the seller and the payer (who the invoice goes to), and \
+                          where the seller's share stands (transfer, transfer_from; \
+                          transfer_refused: the bank account was not accepted, correct it with \
+                          jeeta_showcase_payout_set). payout: who \
+                          is paid for what this workspace sells. prices_open: whether a fixed \
+                          price can be charged. \
                           reviewer: whether you may answer jeeta_showcase_reviews. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -40,7 +53,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Read one offer of another business before taking it: its description, \
                           the steps of its work (headings only while can_take is false), the \
                           record kinds it takes and gives, its requirements and missing (the \
-                          requirements this workspace has not connected). [risk: READ]",
+                          requirements this workspace has not connected); code, for one that \
+                          runs its own: the Jeeta tools it may ask for, what it does by itself and \
+                          its screens. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<OfferIdArgs>,
             run: get,
@@ -50,11 +65,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Offer a module this workspace built to other businesses, as it stands \
                           now, or send its next version (the same module_id again; or, for a \
                           module changed under a new id, that id with the offer_id it follows). pricing: \
-                          {kind: free} or {kind: quote} (each business asks and you name a \
-                          price). What goes out is the module's definition: its description, \
+                          {kind: free}, {kind: quote} (each business asks and you name a \
+                          price) or {kind: price, price_minor} (kurus, VAT included; paid on \
+                          Jeeta, which keeps 20 percent; needs prices_open and \
+                          jeeta_showcase_payout_set). What goes out is the module's definition: its description, \
                           steps and record kinds; no record, brief, member or connection of this \
-                          workspace. The showcase's reviewer looks at every version first; the \
-                          version listed before stays until then. A person decides it. \
+                          workspace. A module that runs its own code (code_modules in \
+                          jeeta_showcase_list) goes out with that code, and whoever takes it can \
+                          read it: tell the person, and send code_is_read: true when they agree. \
+                          The showcase's reviewer looks at every version first, and the \
+                          version listed before stays until then; one that changes only its \
+                          pricing is listed at once. A person decides it. \
                           [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<OfferArgs>,
@@ -72,15 +93,66 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.take",
             description: "Put another business's module into this workspace, or move the one \
-                          taken before to the listed version. Works for a free offer and for one \
-                          whose quote is open (can_take). The seller sees no record of this \
+                          taken before to the listed version. Works for a free offer, for a paid \
+                          one and for one whose quote is open (can_take). The seller sees no record of this \
                           workspace. module_id names it here; left out, it keeps its own id, or a \
-                          free one like it when that is in use. What was set on the module here (brief, goal, \
+                          free one like it when that is in use. One with runs_code is first tried on a copy \
+                          of this workspace's records and then waits for its owner's yes: the answer \
+                          has proposal, the id jeeta_code_state shows and the owner answers (jeeta_code_decide); \
+                          nothing of it runs before. It keeps its own module_id and records. What was set on the module here (brief, goal, \
                           owner, seat) stays through an update. Answers {module_id, version}; \
                           jeeta_modules_remove takes it out again. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<TakeArgs>,
             run: take,
+        },
+        ToolDef {
+            use_case: "showcase.try",
+            description: "Try a module that costs money in this workspace for 7 days, once per \
+                          offer (can_try). It is taken out again when the time is over, unless \
+                          it was bought by then; what was set on it stays when it is bought. \
+                          One with runs_code waits for the owner's yes, as with \
+                          jeeta_showcase_take, and the 7 days count from now. \
+                          Answers {module_id, version, trial_until, proposal}. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<TakeArgs>,
+            run: try_module,
+        },
+        ToolDef {
+            use_case: "showcase.buy",
+            description: "Order a module with a fixed price. Nothing is charged yet: give the \
+                          person pay_url from the answer, the page where they read the seller's \
+                          details and pay by card within 3 days. The module is put into this \
+                          workspace by itself once it is paid; one with runs_code is bought by \
+                          the workspace's owner, whose yes to its code this is: show them what \
+                          code in jeeta_showcase_get says it may do. price_minor is the price the \
+                          person said yes to; name, email, phone and address are the payer's, \
+                          for the seller's invoice. A person decides it. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<BuyArgs>,
+            run: buy,
+        },
+        ToolDef {
+            use_case: "showcase.refund",
+            description: "Give a buyer the whole price back, to the card it came from, and take \
+                          the module out of their workspace. For the seller (orders, selling: \
+                          true) and the showcase's reviewer, while can_refund is true. An order that stays in refunding is settled by \
+                          Jeeta itself within minutes. Cannot be \
+                          undone. A person decides it. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<RefundArgs>,
+            run: refund,
+        },
+        ToolDef {
+            use_case: "showcase.payout_set",
+            description: "Say who is paid for the modules this workspace sells: name (the legal \
+                          name the bank account is in), iban (TR), address and contact (an \
+                          e-mail or telephone). A buyer reads name, address and contact before \
+                          paying, never the IBAN. The seller's 80 percent is sent there 22 days \
+                          after each payment. A person decides it. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<PayoutArgs>,
+            run: payout_set,
         },
         ToolDef {
             use_case: "showcase.quote_ask",
@@ -127,7 +199,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.reviews",
             description: "Read the module versions waiting for the showcase's reviewer (waiting) \
-                          and the ones on it (listed), each with its whole blueprint. Only for the reviewer (reviewer: true in \
+                          and the ones on it (listed), each with its whole blueprint, and every paid sale (sales). Only for the reviewer (reviewer: true in \
                           jeeta_showcase_list). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -164,6 +236,7 @@ struct QuoteIdArgs {
 enum PricingKind {
     Free,
     Quote,
+    Price,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -171,6 +244,9 @@ enum PricingKind {
 #[schemars(inline)]
 struct PricingArgs {
     kind: PricingKind,
+    /// For kind price: the price in kurus, VAT included.
+    #[serde(default)]
+    price_minor: Option<i64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -189,6 +265,9 @@ struct OfferArgs {
     /// What is new in this version, at most 500 characters.
     #[serde(default)]
     note: String,
+    /// For a module that runs its own code: the person agreed that whoever takes it can read it.
+    #[serde(default)]
+    code_is_read: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -198,6 +277,37 @@ struct TakeArgs {
     /// Its id in this workspace; may be left out.
     #[serde(default)]
     module_id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BuyArgs {
+    offer_id: Uuid,
+    /// The price in kurus, as the offer shows it.
+    price_minor: i64,
+    /// The payer's full name or company name, at most 60 characters.
+    name: String,
+    email: String,
+    phone: String,
+    /// The invoice address.
+    address: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RefundArgs {
+    order_id: Uuid,
+    /// The order's whole price in kurus, as its amount_minor says.
+    amount_minor: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PayoutArgs {
+    name: String,
+    iban: String,
+    address: String,
+    contact: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -266,8 +376,13 @@ fn offer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
             pricing: match a.pricing.kind {
                 PricingKind::Free => Pricing::Free,
                 PricingKind::Quote => Pricing::Quote,
+                PricingKind::Price => Pricing::Price {
+                    // Left out, it is refused as too low a price.
+                    price_minor: a.pricing.price_minor.unwrap_or(0),
+                },
             },
             note: a.note,
+            code_is_read: a.code_is_read,
         };
         to_json(&showcase::offer(d, c, input).await?)
     })
@@ -287,6 +402,53 @@ fn take<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
             module_id: a.module_id,
         };
         to_json(&showcase::take(d, c, a.offer_id, input).await?)
+    })
+}
+
+fn try_module<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: TakeArgs = args(v)?;
+        let input = TakeInput {
+            module_id: a.module_id,
+        };
+        to_json(&showcase::try_module(d, c, a.offer_id, input).await?)
+    })
+}
+
+fn buy<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: BuyArgs = args(v)?;
+        let input = BuyInput {
+            price_minor: a.price_minor,
+            name: a.name,
+            email: a.email,
+            phone: a.phone,
+            address: a.address,
+        };
+        to_json(&showcase_sales::buy(d, c, a.offer_id, input).await?)
+    })
+}
+
+fn refund<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: RefundArgs = args(v)?;
+        let input = RefundInput {
+            amount_minor: a.amount_minor,
+        };
+        to_json(&showcase_sales::refund(d, c, a.order_id, input).await?)
+    })
+}
+
+fn payout_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: PayoutArgs = args(v)?;
+        let input = PayoutInput {
+            name: a.name,
+            iban: a.iban,
+            address: a.address,
+            contact: a.contact,
+        };
+        to_json(&showcase_sales::payout_set(d, c, input).await?)
     })
 }
 

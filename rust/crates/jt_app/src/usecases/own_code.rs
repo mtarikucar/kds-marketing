@@ -6,7 +6,7 @@
 //! tools the owner approved (`carry`). What it does with nobody there ([`turn`]) is done with
 //! the permissions of those tools and no other, and never reaches a customer.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -19,6 +19,7 @@ use time::{Duration, OffsetDateTime};
 use tracing::Instrument;
 use uuid::Uuid;
 
+use super::knowledge::conflict;
 use super::modules::{self, Blueprint, InstallInput};
 use super::{Deps, flow, ledger_entry};
 use crate::catalog::{self, Risk};
@@ -29,6 +30,7 @@ use crate::ports::own_code::{
     AT, Alert, Alone, Caller, Change, Code, Fault, JeetaWrite, ModuleInfo, Moved, OwnCode, Person,
     Proposal, Reach, Screen, ScreenName, Source, Status, Undone, Version, WRITES,
 };
+use crate::ports::showcase::PackedCode;
 
 /// Records given to one module in one turn.
 const RECORDS: u32 = 10;
@@ -259,7 +261,7 @@ fn refuse(field: &str, message: impl Into<String>) -> AppError {
 
 /// Only the workspace's owner, in person: an agent brings their yes through
 /// `jeeta_panel_do`, never its own.
-fn owner(ctx: &Ctx) -> Result<(), AppError> {
+pub(super) fn owner(ctx: &Ctx) -> Result<(), AppError> {
     if !matches!(ctx.actor, Actor::Human { .. }) {
         return Err(AppError::forbidden_with(
             "only a person decides what runs in their business",
@@ -605,15 +607,19 @@ pub async fn state(deps: &Deps, ctx: &Ctx) -> Result<StateOut, AppError> {
 
 fn told(proposal: Proposal) -> ProposalOut {
     let tools = proposal.report.reads.iter().chain(&proposal.report.writes);
-    let touches = tools.map(|tool| Touch {
+    ProposalOut {
+        touches: touches(tools),
+        proposal,
+    }
+}
+
+pub(super) fn touches<'a>(tools: impl IntoIterator<Item = &'a String>) -> Vec<Touch> {
+    let touch = |tool: &String| Touch {
         tool: tool.clone(),
         module: flow::tool_module(tool),
         reach: reach(tool),
-    });
-    ProposalOut {
-        touches: touches.collect(),
-        proposal,
-    }
+    };
+    tools.into_iter().map(touch).collect()
 }
 
 /// `code.read`: a module's code and tests; with `proposal`, those it would bring.
@@ -673,6 +679,161 @@ pub async fn bring(
         from: code.from,
     };
     put(deps, ctx, change, reason, None).await
+}
+
+/// Module `key` as this workspace may offer it: `None` when no code of its own runs under that
+/// name. It is opened alone, as it will be at whoever takes it.
+pub(super) async fn offered(
+    deps: &Deps,
+    ctx: &Ctx,
+    key: &str,
+) -> Result<Option<PackedCode>, AppError> {
+    let own = &deps.own_code;
+    let held = own.held(ctx.workspace_id).await?;
+    if held.modules.iter().all(|m| m.key != key) {
+        return Ok(None);
+    }
+    let source = own.source(ctx.workspace_id, key, None).await?;
+    if source.apart.is_some() {
+        return Err(conflict(
+            "not_your_module",
+            "this module came from another business: only who built it offers it",
+        ));
+    }
+    let code = Code {
+        key: key.to_owned(),
+        code: source.code.unwrap_or_default(),
+        tests: source.tests,
+        from: None,
+        apart: None,
+    };
+    let info = own.examine(&code).await?;
+    if info.place.is_some() {
+        return Err(conflict(
+            "stands_in_a_page",
+            "a module that opens inside one of Jeeta's own pages is not offered: give it a page \
+             of its own (place: null)",
+        ));
+    }
+    Ok(Some(PackedCode {
+        code: code.code,
+        tests: code.tests,
+        uses: info.uses,
+        does: info.does.into_iter().map(|d| d.about).collect(),
+        screens: info.screens.into_iter().map(|s| s.title).collect(),
+    }))
+}
+
+/// Whether the module `offer` brought here runs, also after a change made here.
+pub(super) async fn runs(
+    deps: &Deps,
+    ws: WorkspaceId,
+    offer: Uuid,
+    key: &str,
+) -> Result<bool, AppError> {
+    let held = deps.own_code.held(ws).await?;
+    if held.modules.iter().all(|m| m.key != key) {
+        return Ok(false);
+    }
+    let source = deps.own_code.source(ws, key, None).await?;
+    Ok(source.apart == Some(offer.to_string()))
+}
+
+/// The last proposal that brings `version` of `offer`.
+pub(super) async fn brought(
+    deps: &Deps,
+    ws: WorkspaceId,
+    offer: Uuid,
+    version: i64,
+) -> Result<Option<Proposal>, AppError> {
+    let from = |p: &Proposal| {
+        let o = p.from.as_ref();
+        o.is_some_and(|o| o.offer == offer.to_string() && o.version == version)
+    };
+    let all = deps.own_code.history(ws).await?.proposals;
+    Ok(all.into_iter().filter(from).max_by_key(|p| p.id))
+}
+
+/// Jeeta carrying out what the owner already agreed to: it may manage the modules here, and do what
+/// the tools `uses` need, so that a module is tried with what it will read.
+pub(super) fn agreed(deps: &Deps, ctx: &Ctx, uses: &[String]) -> Ctx {
+    let needed = uses.iter().filter_map(|t| deps.jeeta_tools.permissions(t));
+    let mut ctx = ctx.clone();
+    ctx.permissions.extend(needed.flatten().copied());
+    ctx.permissions
+        .extend([Permission::CapabilitiesManage, Permission::WorkspaceRead]);
+    ctx
+}
+
+/// Puts a waiting proposal live without its being asked again: the owner's yes was given when
+/// they bought it ([`super::showcase_sales::buy`]).
+pub(super) async fn put_live(deps: &Deps, ctx: &Ctx, id: i64) -> Result<ProposalOut, AppError> {
+    let (deps, ctx) = (deps.clone(), ctx.clone());
+    uncut(async move { answer(&deps, &ctx, id, true, "").await }).await
+}
+
+/// Takes out for good what `offer` brought here, and what of it waits for the owner. Its records
+/// stay for the same offer.
+pub(super) async fn close(deps: &Deps, ctx: &Ctx, offer: Uuid) -> Result<(), AppError> {
+    let ctx = &agreed(deps, ctx, &[]);
+    let caller = caller(deps, ctx).await?;
+    let why = "Vitrinden gelen modülün süresi doldu ya da parası geri verildi";
+    let own = &deps.own_code;
+    if let Some(moved) = own.withdraw(&caller, &offer.to_string(), why).await? {
+        list_follows(deps, ctx, &moved).await;
+        let what = json!({"offer": offer, "version": moved.n});
+        note(deps, ctx, "code.withdrawn", what).await?;
+    }
+    Ok(())
+}
+
+/// What of an offer's code stands in a workspace.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Standing {
+    pub(super) runs: bool,
+    /// The version that runs; `None` when it was changed here since.
+    pub(super) version: Option<i64>,
+    /// The proposal of it that waits for the owner.
+    pub(super) waits: Option<i64>,
+}
+
+/// What the offers of the showcase brought to `ws`, by offer.
+pub(super) async fn from_offers(
+    deps: &Deps,
+    ws: WorkspaceId,
+) -> Result<BTreeMap<String, Standing>, AppError> {
+    let own = &deps.own_code;
+    let mut all = BTreeMap::<String, Standing>::new();
+    for m in own.held(ws).await?.modules {
+        let source = own.source(ws, &m.key, None).await?;
+        if let Some(offer) = source.apart {
+            let one = all.entry(offer).or_default();
+            one.runs = true;
+            one.version = source.from.map(|o| o.version);
+        }
+    }
+    for p in own.history(ws).await?.proposals {
+        if let Some(from) = p.from.filter(|_| p.status == Status::Waiting) {
+            let one = all.entry(from.offer).or_default();
+            one.waits = one.waits.max(Some(p.id));
+        }
+    }
+    Ok(all)
+}
+
+/// The module here that has the name `key` already, so that `offer` cannot bring one.
+pub(super) async fn in_the_way(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: Uuid,
+    key: &str,
+) -> Result<Option<String>, AppError> {
+    let held = deps.own_code.held(ctx.workspace_id).await?;
+    if let Some(m) = held.modules.iter().find(|m| m.key == key) {
+        let ours = runs(deps, ctx.workspace_id, offer, key).await?;
+        return Ok((!ours).then(|| m.title.clone()));
+    }
+    Ok(free(deps, ctx, key).await.is_err().then(|| key.to_owned()))
 }
 
 async fn put(
@@ -800,6 +961,9 @@ async fn answer(
         let proposals = own.history(ctx.workspace_id).await?.proposals;
         if let Some(p) = proposals.iter().find(|p| p.id == id && !p.closes) {
             free(deps, ctx, &p.module).await?;
+            if let Some(from) = &p.from {
+                super::showcase::still_ours(deps, ctx, &from.offer).await?;
+            }
             if let Some(why) = closed_place(deps, ctx, p).await? {
                 let details = json!({"own_code": true, "module": p.report.place});
                 return Err(AppError::conflict_with(why, details));
@@ -961,10 +1125,7 @@ pub async fn turn(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u
     let own: &dyn OwnCode = deps.own_code.as_ref();
     let left = own.left(ws, now).await?;
     if let Some(moved) = left.moved {
-        let mut ctx = itself(deps, ws, now, &[]);
-        ctx.permissions = [Permission::CapabilitiesManage, Permission::WorkspaceRead]
-            .into_iter()
-            .collect();
+        let ctx = agreed(deps, &itself(deps, ws, now, &[]), &[]);
         list_follows(deps, &ctx, &moved).await;
     }
     let mut modules = standing(deps, ws).await?;

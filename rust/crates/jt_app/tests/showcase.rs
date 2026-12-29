@@ -42,6 +42,7 @@ fn offering(pricing: Pricing) -> OfferInput {
         summary: "Siparişin nerede olduğunu gösterir.".into(),
         pricing,
         note: String::new(),
+        code_is_read: false,
     }
 }
 
@@ -445,7 +446,15 @@ async fn only_a_person_offers_and_only_the_reviewer_reviews() {
         reason: None,
     };
     refused(
-        showcase::review(&w.deps, &buyer, o.offer_id, input).await,
+        showcase::review(&w.deps, &buyer, o.offer_id, input.clone()).await,
+        ErrorCode::Forbidden,
+        "not_a_reviewer",
+    );
+    // An agent hears it before it asks a person for a yes that would not count.
+    let mut elsewhere = w.deps.clone();
+    elsewhere.apps = Arc::new(FakeAppConfig::default());
+    refused(
+        showcase::review(&elsewhere, &agent, o.offer_id, input).await,
         ErrorCode::Forbidden,
         "not_a_reviewer",
     );

@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw, Zap } from 'lucide-react';
 import { askQuote, decideQuote, getOffer, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
+import { formatWhen } from '@/lib/format';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
-import { Kinds, PriceBadge, Steps, useCanDeal, useDeal, usePrice } from './shared';
-
-const modulePage = (id: string) => `/modules/${encodeURIComponent(id)}`;
+import { Touches } from '@/pages/own/OwnProposal';
+import { useOwnWords } from '@/pages/own/words';
+import { Buy, Try } from './Buy';
+import { Kinds, PriceBadge, modulePage, putPage, Steps, useCanDeal, useDeal, usePrice } from './shared';
 
 /** The price the seller named, and the buyer's yes or no to it. */
 export function PriceAnswer({ quote }: { quote: ShowcaseQuote }) {
@@ -46,37 +48,64 @@ function Ask({ offer }: { offer: ShowcaseDetail }) {
   );
 }
 
-/** The one step this business can take on the offer now. */
-function NextStep({ offer }: { offer: ShowcaseDetail }) {
+/** What brings the module here for good: adding it, buying it, or a price asked and agreed. */
+function Terms({ offer }: { offer: ShowcaseDetail }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const deal = useCanDeal();
+  const { taken, quote } = offer;
+  const update = !!taken && taken.runs && !taken.trial_until;
   const take = useDeal(
     () => takeOffer(offer.offer_id),
-    () => t(offer.taken ? 'showcase.updated' : 'showcase.added'),
-    (r) => navigate(modulePage(r.module_id)),
+    (r) => t(r.proposal ? 'showcase.waitsOwner' : update ? 'showcase.updated' : 'showcase.added'),
+    (r) => navigate(putPage(r)),
   );
-  const { taken, quote } = offer;
-  if (taken && !taken.newer) {
-    return <Button variant="outline" onClick={() => navigate(modulePage(taken.module_id))}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
-  }
-  if (!deal) return <Callout tone="info">{t('showcase.readOnly')}</Callout>;
-  if (offer.clashes_with) return <Callout tone="warning">{t('showcase.clash', { name: offer.clashes_with })}</Callout>;
   if (offer.can_take) {
     return (
       <Button loading={take.isPending} onClick={() => take.mutate(undefined)}>
-        {taken ? <RefreshCw className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-        {t(taken ? 'showcase.update' : 'showcase.add')}
+        {update ? <RefreshCw className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
+        {t(update ? 'showcase.update' : 'showcase.add')}
       </Button>
     );
   }
-  if (!quote) return <Ask offer={offer} />;
-  if (quote.state === 'answered') return <PriceAnswer quote={quote} />;
-  return <Callout tone="info"><span className="inline-flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t(quote.state === 'accepted' ? 'showcase.payOutside' : 'showcase.waitingPrice')}</span></Callout>;
+  if (offer.pricing.kind === 'price') return <Buy offer={offer} />;
+  return (
+    <div className="space-y-4">
+      {!quote ? <Ask offer={offer} />
+        : quote.state === 'answered' ? <PriceAnswer quote={quote} />
+          : <Callout tone="info"><span className="inline-flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t(quote.state === 'accepted' ? 'showcase.payOutside' : 'showcase.waitingPrice')}</span></Callout>}
+      <Try offer={offer} />
+    </div>
+  );
+}
+
+/** What this business can do about the offer now. */
+function NextStep({ offer }: { offer: ShowcaseDetail }) {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const deal = useCanDeal();
+  const { taken } = offer;
+  // With its own code it stands here only once the owner said yes; until then, or after a no, it can be asked for again.
+  const waits = !!taken?.waits;
+  const here = !!taken && (taken.runs || waits);
+  if (taken && (taken.trial_until || waits || (here && !taken.newer))) {
+    const go = here && <Button variant="outline" onClick={() => navigate(waits ? '/own-modules' : modulePage(taken.module_id))}>{t(waits ? 'showcase.waitsOwner' : 'showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
+    if (!taken.trial_until) return go;
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">{t('showcase.trialUntil', { when: formatWhen(taken.trial_until, i18n.language) })}</p>
+        {deal && <Terms offer={offer} />}
+        {go}
+      </div>
+    );
+  }
+  if (!deal) return <Callout tone="info">{t('showcase.readOnly')}</Callout>;
+  if (offer.clashes_with) return <Callout tone="warning">{t('showcase.clash', { name: offer.clashes_with })}</Callout>;
+  return <Terms offer={offer} />;
 }
 
 function Detail({ offer }: { offer: ShowcaseDetail }) {
   const { t, i18n } = useTranslation();
+  const own = useOwnWords();
   const or = i18n.language.startsWith('tr') ? 'veya' : 'or';
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -85,6 +114,8 @@ function Detail({ offer }: { offer: ShowcaseDetail }) {
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
       {offer.note && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.whatsNew')}</h3><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
       {offer.steps.length > 0 && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.steps')}</h3><Steps steps={offer.steps} /></section>}
+      {offer.code && offer.code.touches.length > 0 && <section><h3 className="mb-2 text-sm font-medium">{t('showcase.mayDo')}</h3><Touches touches={offer.code.touches} /></section>}
+      {offer.code && offer.code.does.length > 0 && <section><h3 className="mb-1 flex items-center gap-1.5 text-sm font-medium"><Zap className="h-4 w-4 text-primary" aria-hidden="true" />{own.itself}</h3><ul className="text-sm leading-6">{offer.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul></section>}
       <Kinds consumes={offer.consumes} produces={offer.produces} />
       {offer.requirements.length > 0 && (
         <section>

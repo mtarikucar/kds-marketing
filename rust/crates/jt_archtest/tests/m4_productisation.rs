@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 290] = [
+const POST_M4_ADDED: [(&str, &str); 294] = [
     ("panel.steps", "jeeta_panel_steps"),
     ("panel.read", "jeeta_panel_read"),
     ("panel.do", "jeeta_panel_do"),
@@ -138,6 +138,10 @@ const POST_M4_ADDED: [(&str, &str); 290] = [
     ("showcase.offer", "jeeta_showcase_offer"),
     ("showcase.withdraw", "jeeta_showcase_withdraw"),
     ("showcase.take", "jeeta_showcase_take"),
+    ("showcase.try", "jeeta_showcase_try"),
+    ("showcase.buy", "jeeta_showcase_buy"),
+    ("showcase.refund", "jeeta_showcase_refund"),
+    ("showcase.payout_set", "jeeta_showcase_payout_set"),
     ("showcase.quote_ask", "jeeta_showcase_quote_ask"),
     ("showcase.quote_answer", "jeeta_showcase_quote_answer"),
     ("showcase.quote_decide", "jeeta_showcase_quote_decide"),
@@ -1001,7 +1005,9 @@ fn payment_does_not_add_credit_or_subscription_dependency() {
         })
         .collect();
     assert!(!names.is_empty());
-    for name in names {
+    // Businesses sell modules to one another through the platform's own PayTR store (tarik,
+    // 29 December 2026); it is no plan, credit or subscription of Jeeta's.
+    for name in names.into_iter().filter(|n| *n != "jt_paytr") {
         assert!(
             !name.split(['-', '_']).any(|word| excluded.contains(&word)
                 || [

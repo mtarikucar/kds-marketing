@@ -6,6 +6,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, EmptyState, PageHeader, lineTab } from '@/components/ui';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 import { OfferSheet } from './OfferSheet';
+import { Orders } from './Orders';
 import { OwnOffers } from './OwnOffers';
 import { Quotes } from './Quotes';
 import { Reviews } from './Reviews';
@@ -34,7 +35,7 @@ function OfferCard({ offer, onOpen }: { offer: ShowcaseCard; onOpen: () => void 
   );
 }
 
-const TABS = ['market', 'own', 'quotes', 'reviews'] as const;
+const TABS = ['market', 'own', 'quotes', 'orders', 'reviews'] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -46,7 +47,7 @@ export function ShowcasePage() {
   const [params, setParams] = useSearchParams();
   const showcase = useShowcase();
   const data = showcase.data;
-  const tabs = TABS.filter((x) => x !== 'reviews' || data?.reviewer);
+  const tabs = TABS.filter((x) => (x === 'reviews' ? data?.reviewer : x === 'orders' ? data?.prices_open || !!data?.orders.length : true));
   const tab: Tab = tabs.find((x) => x === params.get('tab')) ?? 'market';
   const go = (next: Record<string, string>) => setParams(next);
   const drop = (key: string) => setParams((p) => { const n = new URLSearchParams(p); n.delete(key); return n; }, { replace: true });
@@ -71,6 +72,7 @@ export function ShowcasePage() {
               : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{data.offers.map((o) => <OfferCard key={o.offer_id} offer={o} onOpen={() => go({ tab, offer: o.offer_id })} />)}</ul>)
             : tab === 'own' ? <OwnOffers data={data} module={params.get('module')} onModuleDone={() => drop('module')} />
             : tab === 'quotes' ? <Quotes quotes={data.quotes} onOffer={(id) => go({ tab: 'market', offer: id })} />
+            : tab === 'orders' ? <Orders orders={data.orders} />
             : <Reviews />)}
         </QueryState>
       </div>

@@ -847,6 +847,11 @@ jobs:
           JEETA_GOOGLE_CLIENT_SECRET: ${{ secrets.JEETA_GOOGLE_CLIENT_SECRET }}
           JEETA_MICROSOFT_CLIENT_ID: ${{ secrets.JEETA_MICROSOFT_CLIENT_ID }}
           JEETA_MICROSOFT_CLIENT_SECRET: ${{ secrets.JEETA_MICROSOFT_CLIENT_SECRET }}
+          # The PayTR store that collects the price of the showcase's paid modules.
+          JEETA_PAYTR_MERCHANT_ID: ${{ secrets.JEETA_PAYTR_MERCHANT_ID }}
+          JEETA_PAYTR_MERCHANT_KEY: ${{ secrets.JEETA_PAYTR_MERCHANT_KEY }}
+          JEETA_PAYTR_MERCHANT_SALT: ${{ secrets.JEETA_PAYTR_MERCHANT_SALT }}
+          JEETA_PAYTR_TEST: ${{ secrets.JEETA_PAYTR_TEST }}
           # Instagram Login also asks for the comment permission: on Jeeta's Instagram app since
           # 2026-12 at Standard access (accounts with a role on the app), so comments reach the inbox.
           JEETA_INSTAGRAM_COMMENT_SCOPES: "1"
@@ -856,7 +861,7 @@ jobs:
         run: |
           set -euo pipefail
           lines=""
-          for name in JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET JEETA_INSTAGRAM_COMMENT_SCOPES JEETA_SENTRY_DSN; do
+          for name in JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET JEETA_INSTAGRAM_COMMENT_SCOPES JEETA_SENTRY_DSN JEETA_PAYTR_MERCHANT_ID JEETA_PAYTR_MERCHANT_KEY JEETA_PAYTR_MERCHANT_SALT JEETA_PAYTR_TEST; do
             value=${!name}
             [ -z "$value" ] || lines+="$name=$value"$'\n'
           done

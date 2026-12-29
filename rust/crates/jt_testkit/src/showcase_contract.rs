@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Package, Pricing, Quote, QuoteState, Taking, VersionState,
+    Offer, OfferVersion, Order, OrderState, Package, PayoutAccount, Pricing, Quote, QuoteState,
+    Taking, TransferState, VersionState,
 };
 use jt_app::usecases::modules::Blueprint;
 use jt_tenancy::WorkspaceId;
@@ -50,6 +51,7 @@ fn version(o: &Offer, n: i32) -> OfferVersion {
                 produces: vec![],
                 formats: vec![],
             },
+            code: None,
         },
         digest: "a".repeat(64),
         state: VersionState::Pending,
@@ -257,12 +259,34 @@ pub async fn the_seller_counts_what_was_taken(uow: Arc<dyn UnitOfWork>) {
         seller_workspace_id: f.ws,
         version: 1,
         module_id: "cargo".into(),
+        trial_until: Some(FIXED_NOW),
+        ended: false,
         taken_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     };
     let mut buyer = f.uow.tenant(f.other).await.unwrap();
     buyer.showcase().save_taking(&t).await.unwrap();
+    buyer.commit().await.unwrap();
+    // One that only tries it does not count, and is found when its time is over.
+    let mut seller = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(seller.showcase().takers(o.id).await.unwrap(), 0);
+    drop(seller);
+    let mut p = f.uow.platform().await.unwrap();
+    let before = p
+        .showcase_trials_over(FIXED_NOW - time::Duration::SECOND)
+        .await
+        .unwrap();
+    assert!(!before.contains(&t));
+    assert!(
+        p.showcase_trials_over(FIXED_NOW)
+            .await
+            .unwrap()
+            .contains(&t)
+    );
+    drop(p);
     t.version = 2;
+    t.trial_until = None;
+    let mut buyer = f.uow.tenant(f.other).await.unwrap();
     buyer.showcase().save_taking(&t).await.unwrap();
     assert_eq!(buyer.showcase().takings().await.unwrap(), vec![t]);
     assert_eq!(buyer.showcase().takers(o.id).await.unwrap(), 0);
@@ -270,4 +294,94 @@ pub async fn the_seller_counts_what_was_taken(uow: Arc<dyn UnitOfWork>) {
     let mut seller = f.uow.tenant(f.ws).await.unwrap();
     assert_eq!(seller.showcase().takers(o.id).await.unwrap(), 1);
     assert!(seller.showcase().takings().await.unwrap().is_empty());
+}
+
+/// An order is its two sides' to read and the platform's to move on; once paid, the offer stays
+/// open to its buyer after it was withdrawn.
+pub async fn an_order_is_moved_on_by_the_platform_alone(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let (mut o, v) = sent(&f).await;
+    decide(&f, &v, VersionState::Listed).await;
+    o.listed_version = Some(1);
+    o.withdrawn = true;
+    let mut account = PayoutAccount {
+        workspace_id: f.ws,
+        name: "Contract Ltd".into(),
+        iban: "TR330006100519786457841326".into(),
+        address: "Konya".into(),
+        contact: "a@example.com".into(),
+        updated_at: FIXED_NOW,
+    };
+    let mut seller = f.uow.tenant(f.ws).await.unwrap();
+    assert!(seller.showcase().payout().await.unwrap().is_none());
+    seller.showcase().save_payout(&account).await.unwrap();
+    account.address = "Ankara".into();
+    seller.showcase().save_payout(&account).await.unwrap();
+    seller.showcase().save_offer(&o).await.unwrap();
+    seller.commit().await.unwrap();
+
+    let mut order = Order {
+        id: Uuid::now_v7(),
+        workspace_id: f.other,
+        seller_workspace_id: f.ws,
+        offer_id: o.id,
+        title: "Kargo".into(),
+        seller_name: account.name.clone(),
+        seller_address: account.address.clone(),
+        seller_contact: account.contact.clone(),
+        amount_minor: 100_000,
+        seller_minor: 80_000,
+        payer_name: "Ada".into(),
+        payer_email: "b@example.com".into(),
+        payer_phone: "5550000000".into(),
+        payer_address: "Ankara".into(),
+        state: OrderState::Waiting,
+        attempts: 0,
+        paid_no: None,
+        paid_at: None,
+        installed_at: None,
+        transfer: TransferState::None,
+        transfer_reason: None,
+        created_at: FIXED_NOW,
+        updated_at: FIXED_NOW,
+    };
+    let mut buyer = f.uow.tenant(f.other).await.unwrap();
+    assert!(buyer.showcase().payout().await.unwrap().is_none());
+    buyer.showcase().add_order(&order).await.unwrap();
+    assert!(buyer.showcase().offer(o.id).await.unwrap().is_none());
+    assert_eq!(buyer.showcase().orders().await.unwrap().len(), 1);
+    buyer.commit().await.unwrap();
+    // Who only filled in the form is not the seller's to see.
+    let mut seller = f.uow.tenant(f.ws).await.unwrap();
+    assert!(seller.showcase().orders().await.unwrap().is_empty());
+    drop(seller);
+
+    let mut p = f.uow.platform().await.unwrap();
+    assert!(p.showcase_payout(f.ws).await.unwrap() == Some(account));
+    assert!(p.showcase_order(order.id).await.unwrap().as_ref() == Some(&order));
+    let paid = p.showcase_paid_orders().await.unwrap();
+    assert!(paid.iter().all(|x| x.id != order.id));
+    order.state = OrderState::Paid;
+    order.attempts = 1;
+    order.paid_no = Some("1".into());
+    order.paid_at = Some(FIXED_NOW);
+    order.installed_at = Some(FIXED_NOW);
+    order.transfer = TransferState::Sending;
+    order.transfer_reason = Some("IBAN".into());
+    p.showcase_save_order(&order).await.unwrap();
+    assert!(p.showcase_paid_orders().await.unwrap().contains(&order));
+    p.commit().await.unwrap();
+
+    for ws in [f.ws, f.other] {
+        let mut side = f.uow.tenant(ws).await.unwrap();
+        assert!(side.showcase().orders().await.unwrap() == vec![order.clone()]);
+        assert!(side.showcase().offer(o.id).await.unwrap().is_some());
+    }
+    let mut buyer = f.uow.tenant(f.other).await.unwrap();
+    assert_eq!(buyer.showcase().listed().await.unwrap().len(), 1);
+    drop(buyer);
+    let stranger = Fixture::new(f.uow.clone()).await;
+    let mut r = f.uow.tenant(stranger.ws).await.unwrap();
+    assert!(r.showcase().orders().await.unwrap().is_empty());
+    assert!(r.showcase().offer(o.id).await.unwrap().is_none());
 }

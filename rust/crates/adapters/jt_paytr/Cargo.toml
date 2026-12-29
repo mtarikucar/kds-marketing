@@ -1,0 +1,31 @@
+[package]
+name = "jt_paytr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The PayTR adapter: the platform's own marketplace store, behind the use cases' `PaymentDesk`
+# port. It opens a payment form (iFrame API), checks PayTR's notices, sends a seller's share to
+# its IBAN (Platform Transfer) and gives money back. It holds no HTTP client: every call goes
+# through `jt_outbound::Egress` under the `paytr` connector scope.
+[dependencies]
+jt_app.workspace = true
+jt_connector.workspace = true
+jt_outbound.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+# Plain http to the in-process mock on 127.0.0.1, for the tests only (see jt_outbound's docs).
+jt_outbound = { workspace = true, features = ["test-loopback"] }
+axum.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }
+
+[lints]
+workspace = true

@@ -48,6 +48,7 @@ pub mod message_media;
 pub mod notices;
 pub mod outreach;
 pub mod own_code;
+pub mod payments;
 pub mod posts;
 pub mod production_projects;
 pub mod prospects;
@@ -2246,6 +2247,23 @@ pub trait PlatformRepos: Send + Sync {
     /// Writes the reviewer's answer: a listed version becomes the one other businesses see, a
     /// refused one that was listed is taken off the showcase.
     async fn showcase_decide(&mut self, version: &showcase::OfferVersion) -> Result<(), AppError>;
+    /// Who is paid for what `ws` sells.
+    async fn showcase_payout(
+        &mut self,
+        ws: WorkspaceId,
+    ) -> Result<Option<showcase::PayoutAccount>, AppError>;
+    /// An order of any workspace, locked.
+    async fn showcase_order(&mut self, id: Uuid) -> Result<Option<showcase::Order>, AppError>;
+    /// Writes what may change of an order: its state, its attempts, its payment, its installation
+    /// and its transfer.
+    async fn showcase_save_order(&mut self, order: &showcase::Order) -> Result<(), AppError>;
+    /// Every order that was ever paid, the newest payment first.
+    async fn showcase_paid_orders(&mut self) -> Result<Vec<showcase::Order>, AppError>;
+    /// The trials that ended by `now` and whose module was not taken out yet.
+    async fn showcase_trials_over(
+        &mut self,
+        now: OffsetDateTime,
+    ) -> Result<Vec<showcase::Taking>, AppError>;
     async fn connector_health_counts(&mut self)
     -> Result<Vec<ops::ConnectorHealthCount>, AppError>;
     async fn workspace_lock(&mut self, ws: WorkspaceId) -> Result<WorkspaceRow, AppError>;

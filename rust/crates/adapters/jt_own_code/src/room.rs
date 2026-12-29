@@ -106,6 +106,20 @@ impl Set {
             manifest: manifest.cloned().collect(),
         }
     }
+    /// This version without what `offer` brought.
+    fn without(&self, offer: &str) -> Set {
+        let ours = |key: &str| {
+            self.code(key)
+                .is_some_and(|m| m.apart.as_deref() == Some(offer))
+        };
+        let modules = self.modules.iter().filter(|m| !ours(&m.key));
+        let manifest = self.manifest.iter().filter(|m| !ours(&m.key));
+        Set {
+            n: self.n,
+            modules: modules.cloned().collect(),
+            manifest: manifest.cloned().collect(),
+        }
+    }
     /// What runs when `key` does: the modules in its box, and the file of their records.
     fn around(&self, key: &str) -> Res<(Set, String)> {
         self.info(key)?;
@@ -589,6 +603,7 @@ impl Room {
                 module: change.key,
                 code: change.code,
                 tests: change.tests,
+                apart: change.from.as_ref().map(|o| o.offer.clone()),
                 from: change.from,
                 version: None,
                 proposal,
@@ -602,6 +617,7 @@ impl Room {
             code: Some(m.code.clone()),
             tests: m.tests.clone(),
             from: m.from.clone(),
+            apart: m.apart.clone(),
             version: Some(live.n),
             proposal: None,
         })
@@ -1095,6 +1111,63 @@ impl Room {
             to.ok_or_else(|| clash("Daha eskisi saklanmıyor, geri alınamaz"))?
         };
         self.switch(&live, &to, back, by, &title, "Geri alındı", Ok)
+    }
+
+    /// Takes out what `offer` brought, out of every version kept too, so that no step back brings
+    /// it here again, and takes back what of it waits. Runs nothing of it: neither its tests nor
+    /// its code can stop this. Its records stay.
+    pub fn withdraw(&self, offer: &str, by: &str, why: &str) -> Res<Option<Moved>> {
+        let found = self.version(None)?;
+        let forget = || {
+            for q in self.found("status='waiting'")? {
+                let from = q.from.as_ref().is_some_and(|o| o.offer == offer);
+                let on = found.as_ref().and_then(|(live, _)| live.code(&q.module));
+                if from || on.is_some_and(|m| m.apart.as_deref() == Some(offer)) {
+                    self.mark(q.id, Status::TakenBack, by, why, None)?;
+                }
+            }
+            for v in self.versions()? {
+                let Some((set, _)) = self.version(Some(v.n))? else {
+                    continue;
+                };
+                let left = set.without(offer);
+                if left.modules.len() != set.modules.len() {
+                    sql(self.state.execute(
+                        "update versions set modules=?, manifest=? where n=?",
+                        params![
+                            json!(left.modules).to_string(),
+                            json!(left.manifest).to_string(),
+                            v.n
+                        ],
+                    ))?;
+                }
+            }
+            Ok(())
+        };
+        let gone = found.as_ref().and_then(|(live, back)| {
+            let to = live.without(offer);
+            (to.modules.len() != live.modules.len()).then_some((live, to, *back))
+        });
+        let Some((live, to, mut back)) = gone else {
+            return self.whole(forget).map(|()| None);
+        };
+        // A step back leads to the last version that differs from this one.
+        while let Some((set, before)) = self.version(Some(back))?.filter(|_| back > 0) {
+            if set.without(offer).modules != to.modules {
+                break;
+            }
+            back = before;
+        }
+        let title = live
+            .modules
+            .iter()
+            .find(|m| m.apart.as_deref() == Some(offer));
+        let title = title.and_then(|m| live.info(&m.key).ok());
+        let title = title.map_or_else(String::new, |m| m.title.clone());
+        self.switch(live, &to, back, by, &title, why, |moved| {
+            forget()?;
+            Ok(Some(moved))
+        })
     }
 
     /// Puts `to` live: keeps a copy of the records, prepares them, remembers the version, all of

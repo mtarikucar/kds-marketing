@@ -6,6 +6,8 @@ import { getReviews, reviewOffer, type ShowcaseReview } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Disclosure, EmptyState, Field, Input } from '@/components/ui';
 import { requirementLabel } from '@/lib/requirements';
+import { Touches } from '@/pages/own/OwnProposal';
+import { AllSales } from './Orders';
 import { Kinds, PriceBadge, Steps, useDeal } from './shared';
 
 /** A version in full, and the reviewer's yes or no to it; `shown`: it is on the showcase already. */
@@ -35,6 +37,13 @@ function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean
         <div className="pt-3"><Kinds consumes={b.consumes ?? []} produces={b.produces ?? []} /></div>
         {(b.formats ?? []).map((f) => <p key={f.kind} className="pt-2 text-caption text-muted-foreground">{f.fields.map((x) => x.about || x.name).join(', ')}</p>)}
       </Disclosure>
+      <Touches touches={review.touches} />
+      {review.code && review.code.does.length > 0 && <ul className="text-sm leading-6">{review.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul>}
+      {review.code && ([['code', review.code.code], ['tests', review.code.tests]] as const).map(([part, text]) => (
+        <Disclosure key={part} title={t(`showcase.${part}`)}>
+          <pre className="max-h-96 overflow-auto rounded-md bg-surface-muted p-3 font-mono text-xs leading-5">{text}</pre>
+        </Disclosure>
+      ))}
       {refusing ? (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) answer.mutate(false); }}>
           <Field label={t(shown ? 'showcase.takeOffWhy' : 'showcase.refuseWhy')}>{({ id }) => <Input id={id} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
@@ -70,6 +79,7 @@ export function Reviews() {
               <ul className="space-y-3">{reviews.data.listed.map((r) => <ReviewCard key={r.offer_id} review={r} shown />)}</ul>
             </section>
           )}
+          <AllSales orders={reviews.data.sales} />
         </div>
       )}
     </QueryState>

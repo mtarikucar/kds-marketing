@@ -555,6 +555,35 @@ impl PlatformRepos for PgPlatformRepos {
     ) -> Result<(), AppError> {
         crate::repos::showcase::decide(self.tx.conn(), version).await
     }
+    async fn showcase_payout(
+        &mut self,
+        ws: WorkspaceId,
+    ) -> Result<Option<jt_app::ports::showcase::PayoutAccount>, AppError> {
+        crate::repos::showcase::payout(self.tx.conn(), ws).await
+    }
+    async fn showcase_order(
+        &mut self,
+        id: uuid::Uuid,
+    ) -> Result<Option<jt_app::ports::showcase::Order>, AppError> {
+        crate::repos::showcase::order(self.tx.conn(), id).await
+    }
+    async fn showcase_save_order(
+        &mut self,
+        order: &jt_app::ports::showcase::Order,
+    ) -> Result<(), AppError> {
+        crate::repos::showcase::save_order(self.tx.conn(), order).await
+    }
+    async fn showcase_paid_orders(
+        &mut self,
+    ) -> Result<Vec<jt_app::ports::showcase::Order>, AppError> {
+        crate::repos::showcase::paid_orders(&mut self.tx).await
+    }
+    async fn showcase_trials_over(
+        &mut self,
+        now: time::OffsetDateTime,
+    ) -> Result<Vec<jt_app::ports::showcase::Taking>, AppError> {
+        crate::repos::showcase::trials_over(&mut self.tx, now).await
+    }
     async fn connector_health_counts(
         &mut self,
     ) -> Result<Vec<jt_app::ports::ops::ConnectorHealthCount>, AppError> {

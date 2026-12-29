@@ -1,4 +1,5 @@
-//! The showcase: a business offers a module it built to other businesses, free or by quote
+//! The showcase: a business offers a module it built to other businesses, free, for a price
+//! or by quote
 //! (migration `0099_showcase`).
 //!
 //! 1. The seller sends a version ([`offer`]); it waits for the showcase's reviewer ([`review`]).
@@ -7,6 +8,11 @@
 //! 3. A free one is taken at once ([`take`]). For one by quote the buyer asks ([`quote_ask`]),
 //!    the seller names a price ([`quote_answer`]), the buyer says yes ([`quote_decide`]) and the
 //!    seller opens it when the money is there ([`quote_open`]).
+//!    One with a fixed price is bought in Jeeta ([`super::showcase_sales`]). Before that the
+//!    buyer may try it for [`TRIAL`] ([`try_module`]).
+//!    A module that runs its own code never runs on this alone: it is tried on a copy of the
+//!    buyer's records and waits for their owner's yes ([`super::own_code::bring`]), with a box
+//!    and a records file of its own. Whoever takes it can read its code.
 //! 4. A newer version reaches the businesses that took the module when each of them takes it.
 //!
 //! What crosses from one business to another is the module's definition and the words of an offer
@@ -16,8 +22,11 @@
 //! Offering, asking, answering and reviewing speak for a business to another, so a person does
 //! them (`human_required` for an agent, which then carries out the person's own answer).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use jt_ledger::{Actor, LedgerEntry, Subject};
@@ -25,18 +34,26 @@ use jt_tenancy::Permission;
 
 use super::knowledge::{conflict, person};
 use super::modules::{self, Blueprint};
+use super::own_code::{self, Touch};
+use super::showcase_sales::{self, OrderOut, PayoutOut};
 use super::{Deps, action, hash_token, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
+use crate::ports::own_code::{Code, Origin, Status};
 use crate::ports::showcase::{
-    Offer, OfferVersion, Package, Pricing, Quote, QuoteState, Taking, VersionState,
+    Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing, Quote, QuoteState,
+    Taking, VersionState,
 };
 
 /// The currency of every price on the showcase.
 pub const CURRENCY: &str = "TRY";
 /// The highest price, in kuruş.
 pub const MAX_PRICE_MINOR: i64 = 100_000_000;
+/// The lowest fixed price, in kuruş.
+pub const MIN_PRICE_MINOR: i64 = 1_000;
+/// How long a business tries a module it would pay for.
+pub const TRIAL: Duration = Duration::days(7);
 /// The most characters of a step shown to a business that may not take the module yet.
 const STEP_PREVIEW: usize = 80;
 
@@ -57,6 +74,10 @@ pub struct OfferInput {
     pub pricing: Pricing,
     #[serde(default)]
     pub note: String,
+    /// The seller knows that whoever takes the module can read its code; needed for one that runs
+    /// its own.
+    #[serde(default)]
+    pub code_is_read: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -119,8 +140,12 @@ pub struct CardOut {
     pub version: i32,
     /// The version this workspace has, and the module it is here.
     pub taken: Option<TakenOut>,
+    /// Whether it runs its own code: then this workspace's owner says yes to it before it runs.
+    pub runs_code: bool,
     /// Whether this workspace may take the listed version now.
     pub can_take: bool,
+    /// Whether it may try the module first, for [`TRIAL`]; once per offer.
+    pub can_try: bool,
     /// This workspace's own open request for a price.
     pub quote: Option<QuoteOut>,
 }
@@ -131,6 +156,13 @@ pub struct TakenOut {
     pub module_id: String,
     /// Whether the listed version is newer.
     pub newer: bool,
+    /// Whether it runs; one with its own code does so once the owner said yes to it.
+    pub runs: bool,
+    /// The proposal that waits for this workspace's owner (`code.decide`).
+    pub waits: Option<i64>,
+    /// While it is only tried: when the trial ends and the module is taken out again.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trial_until: Option<OffsetDateTime>,
 }
 
 /// One of the workspace's own offers.
@@ -171,8 +203,16 @@ pub struct ShowcaseOut {
     pub own: Vec<OwnOut>,
     /// The modules here that came from another business; this one does not offer them.
     pub taken_modules: Vec<String>,
+    /// The modules here that run their own code: whoever takes one can read it.
+    pub code_modules: Vec<String>,
     /// The requests for a price, asked here and asked of here.
     pub quotes: Vec<QuoteOut>,
+    /// The paid modules bought here and sold from here.
+    pub orders: Vec<OrderOut>,
+    /// Who is paid for what this workspace sells; only for who may change it.
+    pub payout: Option<PayoutOut>,
+    /// Whether Jeeta can charge a fixed price.
+    pub prices_open: bool,
     /// Whether whoever asks answers for what goes on the showcase (`showcase.reviews`).
     pub reviewer: bool,
 }
@@ -196,12 +236,29 @@ pub struct DetailOut {
     /// The module here it cannot stand beside: both bring the same kind of record in different
     /// formats.
     pub clashes_with: Option<String>,
+    /// For a module that runs its own code: what it may do here.
+    pub code: Option<CodeOut>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CodeOut {
+    /// The Jeeta tools it may ask for, each as whoever uses the module.
+    pub touches: Vec<Touch>,
+    /// What it does with nobody there.
+    pub does: Vec<String>,
+    pub screens: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct TakeOut {
     pub module_id: String,
     pub version: i32,
+    /// Set for a trial: when it ends.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trial_until: Option<OffsetDateTime>,
+    /// For a module that runs its own code: the proposal that waits for this workspace's owner
+    /// (`code.decide`). Nothing of it runs before their yes.
+    pub proposal: Option<i64>,
 }
 
 /// A version the reviewer answers for, with everything in it.
@@ -217,6 +274,10 @@ pub struct ReviewOut {
     /// The version other businesses have now.
     pub listed_version: Option<i32>,
     pub blueprint: Blueprint,
+    /// Its own code and tests, while it waits for the answer.
+    pub code: Option<PackedCode>,
+    /// What that code may do where it is taken.
+    pub touches: Vec<Touch>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -224,13 +285,15 @@ pub struct ReviewsOut {
     pub waiting: Vec<ReviewOut>,
     /// What is on the showcase now; the reviewer may take it off.
     pub listed: Vec<ReviewOut>,
+    /// Every sale that was paid, the newest first; the reviewer may give the money back.
+    pub sales: Vec<OrderOut>,
 }
 
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
 // ---------------------------------------------------------------------------------------------
 
-fn text(field: &str, raw: &str, most: usize, needed: bool) -> Result<String, AppError> {
+pub(super) fn text(field: &str, raw: &str, most: usize, needed: bool) -> Result<String, AppError> {
     let v = raw.trim();
     if (needed && v.is_empty())
         || v.chars().count() > most
@@ -256,12 +319,12 @@ fn price(raw: i64) -> Result<i64, AppError> {
     }
 }
 
-fn gone() -> AppError {
+pub(super) fn gone() -> AppError {
     AppError::not_found("no such offer on the showcase")
 }
 
 /// Whoever speaks for the business to another one: `capabilities.manage`, in person.
-fn speaks(ctx: &Ctx) -> Result<jt_tenancy::UserId, AppError> {
+pub(super) fn speaks(ctx: &Ctx) -> Result<jt_tenancy::UserId, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     person(ctx)
 }
@@ -281,23 +344,96 @@ fn quote_out(ctx: &Ctx, q: Quote) -> QuoteOut {
     }
 }
 
-/// Whether a workspace holding `taking` and `quotes` may take `offer` at `pricing`: it is free, it
-/// was taken before (its newer versions come with it), or the seller opened it.
-fn may_take(offer: Uuid, pricing: &Pricing, taking: Option<&Taking>, quotes: &[Quote]) -> bool {
-    *pricing == Pricing::Free
-        || taking.is_some()
-        || quotes
-            .iter()
-            .any(|q| q.offer_id == offer && q.state == QuoteState::Open)
+/// What a workspace has of the showcase: what it took, asked for and paid for.
+pub(super) struct Had {
+    takings: Vec<Taking>,
+    quotes: Vec<Quote>,
+    orders: Vec<Order>,
+    /// What of the offers' own code stands here, where it was asked for ([`own_code::from_offers`]).
+    code: BTreeMap<String, own_code::Standing>,
 }
 
-fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, takings: &[Taking], quotes: &[Quote]) -> CardOut {
-    let bought: Vec<Quote> = quotes
-        .iter()
-        .filter(|q| q.workspace_id == ctx.workspace_id && q.offer_id == o.id)
-        .cloned()
-        .collect();
-    let taking = takings.iter().find(|t| t.offer_id == o.id);
+pub(super) async fn had(repos: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Had, AppError> {
+    let mine = ctx.workspace_id;
+    let mut had = Had {
+        takings: repos.showcase().takings().await?,
+        quotes: repos.showcase().quotes().await?,
+        orders: repos.showcase().orders().await?,
+        code: BTreeMap::new(),
+    };
+    had.quotes.retain(|q| q.workspace_id == mine);
+    had.orders.retain(|o| o.workspace_id == mine);
+    Ok(had)
+}
+
+impl Had {
+    pub(super) fn taking(&self, offer: Uuid) -> Option<&Taking> {
+        self.takings.iter().find(|t| t.offer_id == offer)
+    }
+
+    fn standing(&self, offer: Uuid) -> own_code::Standing {
+        self.code
+            .get(&offer.to_string())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Whether the module of `offer` belongs here: taken or tried and not over, or paid.
+    fn ours(&self, offer: &str) -> bool {
+        self.takings
+            .iter()
+            .any(|t| t.offer_id.to_string() == offer && !t.ended)
+            || self
+                .orders
+                .iter()
+                .any(|o| o.offer_id.to_string() == offer && o.state == OrderState::Paid)
+    }
+
+    /// The running trial of an offer whose code neither runs nor waits: it may be asked for again.
+    fn idle_trial(&self, offer: Uuid, now: OffsetDateTime) -> Option<&Taking> {
+        let code = self.standing(offer);
+        self.taking(offer).filter(|t| {
+            !t.ended
+                && t.trial_until.is_some_and(|until| until > now)
+                && !code.runs
+                && code.waits.is_none()
+        })
+    }
+
+    pub(super) fn paid(&self, order: Uuid) -> bool {
+        self.orders
+            .iter()
+            .any(|o| o.id == order && o.state == OrderState::Paid)
+    }
+
+    /// Whether the module of `offer`, at `pricing`, may be taken for good: it is free, it was
+    /// taken before (its newer versions come with it), the seller opened it, or it is paid.
+    pub(super) fn may_take(&self, offer: Uuid, pricing: &Pricing) -> bool {
+        *pricing == Pricing::Free
+            || self
+                .taking(offer)
+                .is_some_and(|t| t.trial_until.is_none() && !t.ended)
+            || self
+                .quotes
+                .iter()
+                .any(|q| q.offer_id == offer && q.state == QuoteState::Open)
+            || self
+                .orders
+                .iter()
+                .any(|o| o.offer_id == offer && o.state == OrderState::Paid)
+    }
+}
+
+fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, had: &Had) -> CardOut {
+    let taking = had.taking(o.id);
+    let can_take = had.may_take(o.id, &v.pricing);
+    let runs_code = v.package.code.is_some();
+    let code = had.standing(o.id);
+    // With code, what runs says which version is here: a newer one may wait or have been refused.
+    let here = |t: &Taking| match code.version.and_then(|n| i32::try_from(n).ok()) {
+        Some(n) if runs_code => n,
+        _ => t.version,
+    };
     CardOut {
         offer_id: o.id,
         title: v.title.clone(),
@@ -305,22 +441,29 @@ fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, takings: &[Taking], quotes: &[Qu
         seller: v.seller_name.clone(),
         pricing: v.pricing.clone(),
         version: v.version,
-        taken: taking.map(|t| TakenOut {
-            version: t.version,
+        runs_code,
+        taken: taking.filter(|t| !t.ended).map(|t| TakenOut {
+            version: here(t),
             module_id: t.module_id.clone(),
-            newer: v.version > t.version,
+            newer: v.version > here(t),
+            runs: !runs_code || code.runs,
+            waits: code.waits,
+            trial_until: t.trial_until,
         }),
-        can_take: may_take(o.id, &v.pricing, taking, &bought),
-        quote: bought
-            .into_iter()
-            .find(|q| q.state != QuoteState::Closed)
-            .map(|q| quote_out(ctx, q)),
+        can_take,
+        can_try: !can_take
+            && (taking.is_none() || (runs_code && had.idle_trial(o.id, ctx.now).is_some())),
+        quote: had
+            .quotes
+            .iter()
+            .find(|q| q.offer_id == o.id && q.state != QuoteState::Closed)
+            .map(|q| quote_out(ctx, q.clone())),
     }
 }
 
 /// Whether whoever acts answers for the showcase: their account is one of
 /// `JEETA_SHOWCASE_REVIEWERS`.
-async fn reviews_here(deps: &Deps, ctx: &Ctx) -> Result<bool, AppError> {
+pub(super) async fn reviews_here(deps: &Deps, ctx: &Ctx) -> Result<bool, AppError> {
     let reviewers = deps.apps.showcase_reviewers();
     let Some(user) = super::acting_user(&ctx.actor).filter(|_| !reviewers.is_empty()) else {
         return Ok(false);
@@ -377,16 +520,29 @@ pub(crate) async fn waiting(deps: &Deps, ctx: &Ctx) -> Result<(u32, u32), AppErr
 
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
+    let code = own_code::from_offers(deps, ctx.workspace_id).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let takings = repos.showcase().takings().await?;
+    let had = Had {
+        code,
+        ..had(repos.as_mut(), ctx).await?
+    };
     let quotes = repos.showcase().quotes().await?;
+    // Who pays and who is paid is for who speaks for the business.
+    let deals = ctx.require(Permission::CapabilitiesManage).is_ok();
+    let orders = if deals {
+        repos.showcase().orders().await?
+    } else {
+        Vec::new()
+    };
+    let payout = repos.showcase().payout().await?;
     let offers = repos
         .showcase()
         .listed()
         .await?
         .iter()
-        .map(|(o, v)| card(ctx, o, v, &takings, &quotes))
+        .map(|(o, v)| card(ctx, o, v, &had))
         .collect();
+    let held = deps.own_code.held(ctx.workspace_id).await?.modules;
     let mut own = Vec::new();
     for o in repos.showcase().own().await? {
         let v = latest(repos.as_mut(), &o).await?;
@@ -396,8 +552,20 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     Ok(ShowcaseOut {
         offers,
         own,
-        taken_modules: takings.into_iter().map(|t| t.module_id).collect(),
+        taken_modules: had
+            .takings
+            .into_iter()
+            .filter(|t| !t.ended)
+            .map(|t| t.module_id)
+            .collect(),
+        code_modules: held.into_iter().map(|m| m.key).collect(),
         quotes: quotes.into_iter().map(|q| quote_out(ctx, q)).collect(),
+        orders: orders
+            .into_iter()
+            .map(|o| showcase_sales::order_out(deps, ctx, o))
+            .collect(),
+        payout: payout.filter(|_| deals).map(showcase_sales::payout_out),
+        prices_open: deps.connectors.payments().is_some(),
         reviewer: reviews_here(deps, ctx).await?,
     })
 }
@@ -432,7 +600,7 @@ async fn own_out(
 
 /// The listed version of another business's offer. One taken off the showcase is still there for a
 /// business the seller opened it to: it may have paid.
-async fn seen(
+pub(super) async fn seen(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
     id: Uuid,
@@ -463,17 +631,30 @@ fn step_heading(step: &str) -> String {
 
 pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
+    let code = own_code::from_offers(deps, ctx.workspace_id).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let (offer, version) = seen(repos.as_mut(), ctx, id).await?;
-    let takings = repos.showcase().takings().await?;
-    let quotes = repos.showcase().quotes().await?;
-    let card = card(ctx, &offer, &version, &takings, &quotes);
+    let had = Had {
+        code,
+        ..had(repos.as_mut(), ctx).await?
+    };
+    let card = card(ctx, &offer, &version, &had);
     let caps = modules::capability_states(repos.as_mut()).await?;
     let b = version.package.blueprint;
+    let code = version.package.code.map(|c| CodeOut {
+        touches: own_code::touches(&c.uses),
+        does: c.does,
+        screens: c.screens,
+    });
     let here = card.taken.as_ref().map(|t| t.module_id.as_str());
     let registry = modules::load(repos.as_mut()).await?;
+    drop(repos);
+    let mut clash = modules::clash(&registry, &b, here);
+    if clash.is_none() && code.is_some() {
+        clash = own_code::in_the_way(deps, ctx, id, &b.id).await?;
+    }
     Ok(DetailOut {
-        clashes_with: modules::clash(&registry, &b, here),
+        clashes_with: clash,
         name: b.name.clone(),
         description: b.description.clone(),
         note: version.note,
@@ -486,6 +667,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
         consumes: b.consumes,
         produces: b.produces,
         requirements: b.requirements,
+        code,
         card,
     })
 }
@@ -503,14 +685,36 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     let summary = text("summary", &input.summary, 600, true)?;
     let note = text("note", &input.note, 500, false)?;
     if let Pricing::Price { price_minor } = input.pricing {
-        price(price_minor)?;
+        if price(price_minor)? < MIN_PRICE_MINOR {
+            return Err(invalid(
+                "price_minor",
+                &format!("price_minor: at least {MIN_PRICE_MINOR}, in kuruş, or offer it free"),
+            ));
+        }
+        if deps.connectors.payments().is_none() {
+            return Err(conflict(
+                "payments_not_open",
+                "a fixed price cannot be charged on Jeeta yet: offer it free or by quote",
+            ));
+        }
+    }
+    let code = own_code::offered(deps, ctx, &input.module_id).await?;
+    if code.is_some() && !input.code_is_read {
         return Err(conflict(
-            "payments_not_open",
-            "a fixed price cannot be charged on Jeeta yet: offer it free or by quote",
+            "code_is_read",
+            "this module runs its own code, and whoever takes it can read that code: say so to \
+             the person and send code_is_read when they agree",
         ));
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let seller = repos.workspace().lock().await?;
+    if matches!(input.pricing, Pricing::Price { .. }) && repos.showcase().payout().await?.is_none()
+    {
+        return Err(conflict(
+            "payout_needed",
+            "say first who is paid for what this business sells: the name and the IBAN",
+        ));
+    }
     let registry = modules::load(repos.as_mut()).await?;
     let module = registry
         .modules
@@ -528,7 +732,7 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         .takings()
         .await?
         .iter()
-        .any(|t| t.module_id == input.module_id)
+        .any(|t| !t.ended && t.module_id == input.module_id)
     {
         return Err(conflict(
             "not_your_module",
@@ -537,6 +741,7 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     }
     let package = Package {
         blueprint: module.blueprint.clone(),
+        code,
     };
     let digest = hash_token(
         &serde_json::to_string(&package).map_err(|_| AppError::internal("encode a package"))?,
@@ -564,6 +769,18 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         Some((id, n)) => repos.showcase().version(id, n).await?,
         None => None,
     };
+    if let Some(o) = &before {
+        let last = latest(repos.as_mut(), o).await?.package;
+        // Whoever took it has its code, and its records, under the first name.
+        let moved = o.module_id != input.module_id || last.code.is_some() != package.code.is_some();
+        if moved && (last.code.is_some() || package.code.is_some()) {
+            return Err(conflict(
+                "another_module",
+                "a module that runs its own code is followed only by versions of itself: withdraw \
+                 this offer and send the other module as an offer of its own",
+            ));
+        }
+    }
     let same = listed.is_some_and(|l| {
         (&l.digest, &l.title, &l.summary, &l.seller_name)
             == (&digest, &title, &summary, &seller.name)
@@ -681,67 +898,312 @@ pub async fn take(deps: &Deps, ctx: &Ctx, id: Uuid, input: TakeInput) -> Result<
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
     let (offer, version) = seen(repos.as_mut(), ctx, id).await?;
-    let taking = repos
-        .showcase()
-        .takings()
-        .await?
-        .into_iter()
-        .find(|t| t.offer_id == id);
-    let bought: Vec<Quote> = repos
-        .showcase()
-        .quotes()
-        .await?
-        .into_iter()
-        .filter(|q| q.workspace_id == ctx.workspace_id)
-        .collect();
-    if !may_take(id, &version.pricing, taking.as_ref(), &bought) {
+    let had = had(repos.as_mut(), ctx).await?;
+    if !had.may_take(id, &version.pricing) {
+        return Err(if version.pricing == Pricing::Quote {
+            conflict(
+                "quote_needed",
+                "the seller names a price for this module: ask for a quote first",
+            )
+        } else {
+            conflict("not_paid", "this module has a price: buy it first")
+        });
+    }
+    let taking = had.taking(id).cloned();
+    if version.package.code.is_some() {
+        drop(repos);
+        return bring(deps, ctx, &offer, &version, taking, input.module_id, None).await;
+    }
+    let out = put(
+        repos.as_mut(),
+        ctx,
+        &offer,
+        version,
+        taking,
+        input.module_id,
+        None,
+    )
+    .await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+/// Puts a module that must be paid for into this workspace for [`TRIAL`], once. It is taken out
+/// again at the end unless it was bought by then.
+pub async fn try_module(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: TakeInput,
+) -> Result<TakeOut, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    super::knowledge::settle::ready(deps, ctx).await?;
+    let code = own_code::from_offers(deps, ctx.workspace_id).await?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let (offer, version) = seen(repos.as_mut(), ctx, id).await?;
+    let had = Had {
+        code,
+        ..had(repos.as_mut(), ctx).await?
+    };
+    if had.may_take(id, &version.pricing) {
         return Err(conflict(
-            "quote_needed",
-            "the seller names a price for this module: ask for a quote first",
+            "no_trial_needed",
+            "this module is open to you: take it",
         ));
     }
+    // Asked again while its days run: the owner said no at first, or took it off.
+    let again = had.idle_trial(id, ctx.now).cloned();
+    let again = again.filter(|_| version.package.code.is_some());
+    if had.taking(id).is_some() && again.is_none() {
+        return Err(conflict(
+            "tried_already",
+            "this module was tried here already; a module is tried once",
+        ));
+    }
+    let until = again.as_ref().and_then(|t| t.trial_until);
+    let until = until.or(Some(ctx.now + TRIAL));
+    if version.package.code.is_some() {
+        drop(repos);
+        return bring(deps, ctx, &offer, &version, again, input.module_id, until).await;
+    }
+    let out = put(
+        repos.as_mut(),
+        ctx,
+        &offer,
+        version,
+        None,
+        input.module_id,
+        until,
+    )
+    .await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+/// Puts `version` into the locked workspace of `repos`, in place of what `taking` left there.
+pub(super) async fn put(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    offer: &Offer,
+    version: OfferVersion,
+    taking: Option<Taking>,
+    named: Option<String>,
+    trial_until: Option<OffsetDateTime>,
+) -> Result<TakeOut, AppError> {
     let mut blueprint = version.package.blueprint;
-    let named = input
-        .module_id
-        .map(|m| m.trim().to_owned())
-        .filter(|m| !m.is_empty());
-    blueprint.id = match (&taking, named) {
+    let named = named.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty());
+    let standing = taking.as_ref().filter(|t| !t.ended);
+    blueprint.id = match (standing, named) {
         (Some(t), _) => t.module_id.clone(),
         (None, Some(id)) => id,
         (None, None) => {
-            let registry = modules::load(repos.as_mut()).await?;
+            let registry = modules::load(repos).await?;
             free_id(&blueprint.id, |id| {
                 registry.modules.iter().any(|m| m.blueprint.id == id)
             })
         }
     };
     let module_id = blueprint.id.clone();
-    modules::place(repos.as_mut(), ctx, blueprint, taking.is_some()).await?;
+    modules::place(repos, ctx, blueprint, standing.is_some()).await?;
+    had_it(
+        repos,
+        ctx,
+        offer,
+        version.version,
+        module_id,
+        taking,
+        trial_until,
+    )
+    .await
+}
+
+/// Notes that this workspace has `version` of the offer, as its module `module_id`.
+pub(super) async fn had_it(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    offer: &Offer,
+    version: i32,
+    module_id: String,
+    taking: Option<Taking>,
+    trial_until: Option<OffsetDateTime>,
+) -> Result<TakeOut, AppError> {
     let taking = Taking {
         workspace_id: ctx.workspace_id,
-        offer_id: id,
+        offer_id: offer.id,
         seller_workspace_id: offer.workspace_id,
-        version: version.version,
+        version,
         module_id: module_id.clone(),
+        trial_until,
+        ended: false,
         taken_at: taking.map_or(ctx.now, |t| t.taken_at),
         updated_at: ctx.now,
     };
     repos.showcase().save_taking(&taking).await?;
+    let action = if trial_until.is_some() {
+        "showcase.tried"
+    } else {
+        "showcase.taken"
+    };
+    let payload = json!({ "module_id": module_id, "version": version });
     repos
         .ledger()
-        .append(ledger_entry(
-            ctx,
-            "showcase.taken",
-            "offer",
-            id,
-            json!({ "module_id": module_id, "version": version.version }),
-        )?)
+        .append(ledger_entry(ctx, action, "offer", offer.id, payload)?)
         .await?;
-    repos.commit().await?;
     Ok(TakeOut {
         module_id,
-        version: version.version,
+        version,
+        trial_until,
+        proposal: None,
     })
+}
+
+/// Refuses what `offer` brought once it does not belong here any more: its trial is over, or its
+/// money went back.
+pub(super) async fn still_ours(deps: &Deps, ctx: &Ctx, offer: &str) -> Result<(), AppError> {
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    if had(repos.as_mut(), ctx).await?.ours(offer) {
+        return Ok(());
+    }
+    Err(conflict(
+        "not_taken",
+        "this module of the showcase is not yours to run now: take it, try it or buy it there first",
+    ))
+}
+
+/// The code of `version`, before this workspace's owner: tried on a copy of the records here and
+/// waiting for their yes. The number of the proposal that waits; `None` when it runs already.
+pub(super) async fn before_owner(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: &Offer,
+    version: &OfferVersion,
+) -> Result<Option<i64>, AppError> {
+    let Some(code) = version.package.code.clone() else {
+        return Ok(None);
+    };
+    let n = i64::from(version.version);
+    if let Some(p) = own_code::brought(deps, ctx.workspace_id, offer.id, n).await? {
+        let key = &version.package.blueprint.id;
+        match p.status {
+            Status::Waiting => return Ok(Some(p.id)),
+            Status::Live if own_code::runs(deps, ctx.workspace_id, offer.id, key).await? => {
+                return Ok(None);
+            }
+            _ => {}
+        }
+    }
+    let key = &version.package.blueprint.id;
+    if let Some(name) = own_code::in_the_way(deps, ctx, offer.id, key).await? {
+        return Err(taken_name(&name));
+    }
+    let code = Code {
+        key: version.package.blueprint.id.clone(),
+        code: code.code,
+        tests: code.tests,
+        from: Some(Origin {
+            offer: offer.id.to_string(),
+            version: n,
+            seller: version.seller_name.clone(),
+        }),
+        apart: None,
+    };
+    let reason = format!("Vitrinden: {}", version.title);
+    let proposal = own_code::bring(deps, ctx, code, &reason).await?.proposal;
+    if proposal.status != Status::Waiting {
+        let failed = proposal.report.steps.into_iter().filter(|s| !s.ok);
+        let failed: Vec<String> = failed
+            .map(|s| format!("{}: {}", s.step, s.detail))
+            .collect();
+        let mut e = conflict(
+            "does_not_hold",
+            "the module did not hold on a copy of this workspace's records; nothing changed here",
+        );
+        e.details["failed"] = json!(failed);
+        return Err(e);
+    }
+    Ok(Some(proposal.id))
+}
+
+/// A module with code keeps its own name, and `name` has it here already.
+pub(super) fn taken_name(name: &str) -> AppError {
+    conflict(
+        "clashes",
+        &format!("the module {name} here has the same name: take it out first"),
+    )
+}
+
+/// Takes a module that runs its own code.
+async fn bring(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: &Offer,
+    version: &OfferVersion,
+    taking: Option<Taking>,
+    named: Option<String>,
+    trial_until: Option<OffsetDateTime>,
+) -> Result<TakeOut, AppError> {
+    let key = version.package.blueprint.id.clone();
+    if named.is_some_and(|n| !n.trim().is_empty() && n.trim() != key) {
+        return Err(conflict(
+            "name_is_fixed",
+            "a module that runs its own code keeps its own module_id: leave module_id out",
+        ));
+    }
+    let proposal = before_owner(deps, ctx, offer, version).await?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let n = version.version;
+    let out = had_it(repos.as_mut(), ctx, offer, n, key, taking, trial_until).await?;
+    repos.commit().await?;
+    Ok(TakeOut { proposal, ..out })
+}
+
+/// What of `offer` stands in the workspace of `repos`; `trial`: only when its trial is over.
+async fn standing(
+    repos: &mut dyn TenantRepos,
+    offer: Uuid,
+    trial: bool,
+    now: OffsetDateTime,
+) -> Result<Option<Taking>, AppError> {
+    let takings = repos.showcase().takings().await?.into_iter();
+    Ok(takings
+        .filter(|t| t.offer_id == offer && !t.ended)
+        .find(|t| !trial || t.trial_until.is_some_and(|until| until <= now)))
+}
+
+/// Takes out of `ctx`'s workspace the module of `offer`: its trial is over (`trial`: only while it
+/// is still tried), or its money went back.
+pub(super) async fn take_out(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: Uuid,
+    trial: bool,
+) -> Result<bool, AppError> {
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let Some(taking) = standing(repos.as_mut(), offer, trial, ctx.now).await? else {
+        drop(repos);
+        if !trial {
+            // What was paid for may have come here without having been noted yet.
+            own_code::close(deps, ctx, offer).await?;
+        }
+        return Ok(false);
+    };
+    // Off the list first: from here on it does not run, whatever becomes of the rest.
+    modules::take_out(repos.as_mut(), ctx, &taking.module_id).await?;
+    repos.commit().await?;
+    own_code::close(deps, ctx, offer).await?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let Some(mut taking) = standing(repos.as_mut(), offer, trial, ctx.now).await? else {
+        return Ok(false);
+    };
+    taking.ended = true;
+    taking.updated_at = ctx.now;
+    repos.showcase().save_taking(&taking).await?;
+    repos.commit().await?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -930,6 +1392,12 @@ pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
     Ok(ReviewsOut {
         waiting: out(platform.showcase_pending().await?),
         listed: out(platform.showcase_listed().await?),
+        sales: platform
+            .showcase_paid_orders()
+            .await?
+            .into_iter()
+            .map(|o| showcase_sales::order_out(deps, ctx, o))
+            .collect(),
     })
 }
 
@@ -944,6 +1412,13 @@ fn review_out(o: &Offer, v: OfferVersion) -> ReviewOut {
         note: v.note,
         listed_version: o.listed_version,
         blueprint: v.package.blueprint,
+        touches: own_code::touches(
+            v.package
+                .code
+                .as_ref()
+                .map_or(&[][..], |c| c.uses.as_slice()),
+        ),
+        code: v.package.code.filter(|_| v.state == VersionState::Pending),
     }
 }
 
@@ -955,10 +1430,11 @@ pub async fn review(
     id: Uuid,
     input: ReviewInput,
 ) -> Result<ReviewsOut, AppError> {
-    let user = person(ctx)?;
+    // First, so that nobody is asked for a yes that would not count.
     if !reviews_here(deps, ctx).await? {
         return Err(not_a_reviewer());
     }
+    let user = person(ctx)?;
     let reason = text(
         "reason",
         input.reason.as_deref().unwrap_or(""),

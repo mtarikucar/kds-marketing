@@ -25,6 +25,7 @@ http-body-util.workspace = true
 # `form_urlencoded`: the query of Meta's verification request.
 url.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 jt_capability.workspace = true
@@ -46,7 +47,6 @@ jt_inbox.workspace = true
 jt_outreach.workspace = true
 jt_strategy.workspace = true
 serde.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true
