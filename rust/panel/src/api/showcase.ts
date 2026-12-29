@@ -65,7 +65,8 @@ export interface ShowcaseOrder {
   /** Where the seller's share stands, sent from `transfer_from` on. */
   transfer: 'none' | 'sending' | 'sent' | 'arrived';
   transfer_from: string | null;
-  transfer_reason: string | null;
+  /** The seller's bank account was not accepted; a buyer is not told. */
+  transfer_refused: boolean;
   can_refund: boolean;
 }
 export interface Payer {
@@ -153,8 +154,9 @@ export function tryOffer(id: string): Promise<{ module_id: string; version: numb
 export function buyOffer(id: string, body: Payer & { price_minor: number }): Promise<ShowcaseOrder> {
   return request('POST', `${offer(id)}/buy`, { body });
 }
-export function refundOrder(id: string): Promise<ShowcaseOrder> {
-  return request('POST', `/api/showcase/orders/${seg(id)}/refund`);
+/** Gives the whole price back; `amountMinor` is the one the person saw. */
+export function refundOrder(id: string, amountMinor: number): Promise<ShowcaseOrder> {
+  return request('POST', `/api/showcase/orders/${seg(id)}/refund`, { body: { amount_minor: amountMinor } });
 }
 export function setPayout(body: Payout): Promise<Payout> {
   return request('PUT', '/api/showcase/payout', { body });

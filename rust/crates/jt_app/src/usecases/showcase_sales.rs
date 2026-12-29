@@ -8,11 +8,11 @@
 //!    into the buyer's workspace at once. One that cannot be put there within
 //!    [`DELIVER_WITHIN`] is paid back.
 //! 4. The seller's share, all but [`JEETA_PERCENT`] of the price, waits for [`HOLD`], the time a
-//!    buyer may complain in, and is then sent to the seller's account ([`tick`]). Until then the
+//!    buyer may complain in and the seller has to put it right, and is then sent to the seller's account ([`tick`]). Until then the
 //!    seller, or the showcase's reviewer, may give the money back ([`refund`]).
 //!
 //! Every step that moves money is written down before it is asked for, and one whose answer never
-//! came is never asked for again by itself.
+//! came is asked for again only once the company said that the money did not move ([`tick`]).
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -27,17 +27,21 @@ use super::connector::public_url;
 use super::flow::system_ctx;
 use super::knowledge::conflict;
 use super::showcase::{self, CURRENCY, gone, speaks, text};
-use super::{Deps, invalid, ledger_entry};
+use super::{Deps, invalid, ledger_entry, modules};
 use crate::ctx::Ctx;
-use crate::error::{AppError, ErrorCode};
+use crate::error::AppError;
+use crate::ports::PlatformRepos;
 use crate::ports::payments::{Charge, Payer, PaymentDesk, Transfer};
 use crate::ports::showcase::{Order, OrderState, PayoutAccount, Pricing, TransferState};
 
 /// What Jeeta keeps of a paid module, in percent of its price (tarik, 29 December 2026). The
 /// payment company's commission comes out of it.
 pub const JEETA_PERCENT: i64 = 20;
-/// How long the seller's share waits after the payment: the buyer's 14 days to complain, and one.
-pub const HOLD: Duration = Duration::days(15);
+/// How long the seller's share waits after the payment: the buyer's 14 days to complain, the
+/// seller's 7 to put it right (the published terms), and one.
+pub const HOLD: Duration = Duration::days(22);
+/// A money step without an answer for this long is settled by asking the payment company.
+pub const ANSWER_WITHIN: Duration = Duration::minutes(5);
 /// A paid module that could not be put into the buyer's workspace by then is paid back.
 pub const DELIVER_WITHIN: Duration = Duration::hours(24);
 /// How long an order may be paid.
@@ -62,6 +66,13 @@ pub struct PayoutInput {
     pub iban: String,
     pub address: String,
     pub contact: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefundInput {
+    /// The whole price of the order, as whoever gives it back says it.
+    pub amount_minor: i64,
 }
 
 #[derive(Clone, Deserialize)]
@@ -109,8 +120,8 @@ pub struct OrderOut {
     /// When the seller's share is sent; the money can be given back until then.
     #[serde(with = "time::serde::rfc3339::option")]
     pub transfer_from: Option<OffsetDateTime>,
-    /// Why the payment company refused to send it.
-    pub transfer_reason: Option<String>,
+    /// The payment company refused the seller's account; only the seller and the reviewer read it.
+    pub transfer_refused: bool,
     pub can_refund: bool,
 }
 
@@ -186,6 +197,7 @@ pub(super) fn order_out(deps: &Deps, ctx: &Ctx, o: Order) -> OrderOut {
             .paid_at
             .filter(|_| o.state == OrderState::Paid)
             .map(|at| at + HOLD),
+        transfer_refused: o.transfer_reason.is_some() && o.workspace_id != ctx.workspace_id,
         can_refund: refundable(&o),
         seller: seller_of(&o),
         title: o.title,
@@ -195,7 +207,6 @@ pub(super) fn order_out(deps: &Deps, ctx: &Ctx, o: Order) -> OrderOut {
             phone: o.payer_phone,
             address: o.payer_address,
         },
-        transfer_reason: o.transfer_reason,
     }
 }
 
@@ -310,6 +321,15 @@ pub async fn buy(deps: &Deps, ctx: &Ctx, id: Uuid, input: BuyInput) -> Result<Or
             "the price is not the one you said yes to; read the offer again",
         ));
     }
+    let registry = modules::load(repos.as_mut()).await?;
+    let here = had.taking(id).filter(|t| !t.ended);
+    let here = here.map(|t| t.module_id.as_str());
+    if let Some(name) = modules::clash(&registry, &version.package.blueprint, here) {
+        return Err(conflict(
+            "clashes",
+            &format!("take out the module {name} first: it keeps the same records otherwise"),
+        ));
+    }
     let seller = deps
         .uow
         .platform()
@@ -373,7 +393,14 @@ pub async fn pay_page(deps: &Deps, id: Uuid) -> Result<Option<PayPage>, AppError
                     .showcase_listed()
                     .await?
                     .iter()
-                    .any(|(o, _)| o.id == order.offer_id);
+                    // At the price it was ordered for.
+                    .any(|(o, v)| {
+                        o.id == order.offer_id
+                            && v.pricing
+                                == Pricing::Price {
+                                    price_minor: order.amount_minor,
+                                }
+                    });
             if on_show {
                 PayState::Open
             } else {
@@ -406,6 +433,11 @@ pub async fn pay_open(deps: &Deps, id: Uuid, ip: String) -> Result<Option<Url>, 
         return Ok(None);
     }
     let page = page_url(deps, id)?;
+    let back = |how: &str| {
+        let mut to = page.clone();
+        to.set_query(Some(how));
+        to
+    };
     let now = deps.clock.now();
     let mut platform = deps.uow.platform().await?;
     let Some(mut order) = platform
@@ -430,8 +462,8 @@ pub async fn pay_open(deps: &Deps, id: Uuid, ip: String) -> Result<Option<Url>, 
             address: order.payer_address,
             ip,
         },
-        paid_url: page.clone(),
-        failed_url: page,
+        paid_url: back("paid"),
+        failed_url: back("failed"),
     };
     desk.open(&charge).await.map(Some).map_err(|e| {
         tracing::error!(kind = e.kind(), error = %e, "a payment form could not be opened");
@@ -487,17 +519,7 @@ pub async fn payment_notice(deps: &Deps, body: &[u8]) -> Result<bool, AppError> 
         order.updated_at = now;
         platform.showcase_save_order(&order).await?;
         for ws in [order.workspace_id, order.seller_workspace_id] {
-            let payload = json!({ "offer_id": order.offer_id, "amount_minor": order.amount_minor });
-            let ctx = acting(ws, now);
-            platform
-                .ledger_append(ledger_entry(
-                    &ctx,
-                    "showcase.paid",
-                    "order",
-                    order.id,
-                    payload,
-                )?)
-                .await?;
+            note(platform.as_mut(), &acting(ws, now), "showcase.paid", &order).await?;
         }
         platform.commit().await?;
     } else {
@@ -513,23 +535,26 @@ pub async fn payment_notice(deps: &Deps, body: &[u8]) -> Result<bool, AppError> 
 }
 
 /// Gives back a payment no order needs: a second one for the same module, or one that is short.
+/// Until it is back the notice counts as not taken in, so that the company sends it again: no row
+/// here holds such a payment.
 async fn pay_back_extra(
     desk: &dyn PaymentDesk,
     order_no: &str,
     amount_minor: i64,
 ) -> Result<bool, AppError> {
-    match desk.refund(order_no, amount_minor).await {
-        Ok(()) => {}
-        Err(e) if e.is_retriable() => {
-            return Err(AppError::internal(
-                "an extra payment could not be given back",
-            ));
-        }
-        Err(e) => {
-            tracing::error!(kind = e.kind(), error = %e, order_no, "an extra payment needs a person at the payment company");
-        }
-    }
-    Ok(true)
+    let back = match desk.look(order_no).await {
+        Ok(moved) if moved.back => Ok(()),
+        Ok(_) => desk.refund(order_no, amount_minor).await,
+        Err(e) => Err(e),
+    };
+    back.map(|()| true).map_err(|e| {
+        tracing::error!(
+            kind = e.kind(),
+            order_no,
+            "an extra payment is not given back yet"
+        );
+        AppError::internal("an extra payment could not be given back")
+    })
 }
 
 /// Takes in the notice that sellers' shares arrived. `false` when it is not the company's.
@@ -538,15 +563,11 @@ pub async fn transfer_notice(deps: &Deps, body: &[u8]) -> Result<bool, AppError>
         return Ok(false);
     };
     for id in arrived.iter().filter_map(|no| order_of(no)) {
-        let mut platform = deps.uow.platform().await?;
-        let Some(mut order) = platform.showcase_order(id).await? else {
-            continue;
-        };
-        order.transfer = TransferState::Arrived;
-        order.transfer_reason = None;
-        order.updated_at = deps.clock.now();
-        platform.showcase_save_order(&order).await?;
-        platform.commit().await?;
+        change(deps, id, deps.clock.now(), |o| {
+            o.transfer = TransferState::Arrived;
+            o.transfer_reason = None;
+        })
+        .await?;
     }
     Ok(true)
 }
@@ -561,11 +582,13 @@ async fn deliver(deps: &Deps, order: &Order, now: OffsetDateTime) -> Result<(), 
     super::knowledge::settle::ready(deps, &ctx).await?;
     let mut repos = deps.uow.tenant(order.workspace_id).await?;
     repos.workspace().lock().await?;
+    let had = showcase::had(repos.as_mut(), &ctx).await?;
+    // Given back meanwhile.
+    if !had.paid(order.id) {
+        return Ok(());
+    }
     let (offer, version) = showcase::seen(repos.as_mut(), &ctx, order.offer_id).await?;
-    let taking = showcase::had(repos.as_mut(), &ctx)
-        .await?
-        .taking(order.offer_id)
-        .cloned();
+    let taking = had.taking(order.offer_id).cloned();
     // One the buyer already took for good is there.
     if taking
         .as_ref()
@@ -576,13 +599,7 @@ async fn deliver(deps: &Deps, order: &Order, now: OffsetDateTime) -> Result<(), 
     } else {
         drop(repos);
     }
-    let mut platform = deps.uow.platform().await?;
-    if let Some(mut order) = platform.showcase_order(order.id).await? {
-        order.installed_at = Some(now);
-        order.updated_at = now;
-        platform.showcase_save_order(&order).await?;
-        platform.commit().await?;
-    }
+    change(deps, order.id, now, |o| o.installed_at = Some(now)).await?;
     Ok(())
 }
 
@@ -592,7 +609,12 @@ async fn deliver(deps: &Deps, order: &Order, now: OffsetDateTime) -> Result<(), 
 
 /// Gives the whole price back to the card it came from and takes the module out of the buyer's
 /// workspace. Its seller or the showcase's reviewer does it, until the seller's share is sent.
-pub async fn refund(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<OrderOut, AppError> {
+pub async fn refund(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    RefundInput { amount_minor }: RefundInput,
+) -> Result<OrderOut, AppError> {
     super::knowledge::person(ctx)?;
     let reviewer = showcase::reviews_here(deps, ctx).await?;
     let order = {
@@ -604,24 +626,19 @@ pub async fn refund(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<OrderOut, AppErr
     if !reviewer {
         ctx.require(Permission::CapabilitiesManage)?;
     }
-    let order = pay_back(deps, order.id, ctx.now).await?;
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let payload = json!({ "offer_id": order.offer_id, "amount_minor": order.amount_minor });
-    repos
-        .ledger()
-        .append(ledger_entry(
-            ctx,
-            "showcase.refunded",
-            "order",
-            id,
-            payload,
-        )?)
-        .await?;
-    repos.commit().await?;
+    if amount_minor != order.amount_minor {
+        return Err(conflict(
+            "price_changed",
+            "the amount is not the one of this order; read it again",
+        ));
+    }
+    let order = pay_back(deps, order.id, ctx).await?;
     Ok(order_out(deps, ctx, order))
 }
 
-async fn pay_back(deps: &Deps, id: Uuid, now: OffsetDateTime) -> Result<Order, AppError> {
+/// Gives the money of order `id` back for whoever acts in `by`. An earlier try whose answer never
+/// came is settled first: the company says whether the money moved.
+async fn pay_back(deps: &Deps, id: Uuid, by: &Ctx) -> Result<Order, AppError> {
     let desk = desk(deps)?;
     let mut platform = deps.uow.platform().await?;
     let mut order = platform
@@ -630,56 +647,105 @@ async fn pay_back(deps: &Deps, id: Uuid, now: OffsetDateTime) -> Result<Order, A
         .filter(refundable)
         .ok_or_else(|| {
             conflict(
-                "too_late_to_refund",
+                "nothing_to_refund",
                 "there is nothing to give back here: it is not paid, was given back already, or \
-                 the seller's share is on its way",
+                 the seller's share is on its way; read the order again",
             )
         })?;
-    let first = order.state == OrderState::Paid;
+    let tried = order.state == OrderState::Refunding;
+    if tried && !unanswered(&order, by.now) {
+        return Err(conflict(
+            "refund_running",
+            "the money is being given back; read the order again in a few minutes",
+        ));
+    }
     order.state = OrderState::Refunding;
-    order.updated_at = now;
+    order.updated_at = by.now;
     platform.showcase_save_order(&order).await?;
+    if !tried {
+        note(platform.as_mut(), by, "showcase.refund_asked", &order).await?;
+    }
     platform.commit().await?;
     let no = order.paid_no.clone().unwrap_or_default();
-    match desk.refund(&no, order.amount_minor).await {
-        Ok(()) => order.state = OrderState::Refunded,
-        // Surely not done; an earlier try whose answer never came may still have been.
-        Err(e) if e.kind() != "unknown" && first => {
-            order.state = OrderState::Paid;
-            save(deps, &order).await?;
-            return Err(refused("refund_refused", &e));
+    let back = if tried {
+        desk.look(&no).await.map_err(|e| unsure(&e))?.back
+    } else {
+        false
+    };
+    if !back && let Err(e) = desk.refund(&no, order.amount_minor).await {
+        if e.kind() == "unknown" {
+            return Err(unsure(&e));
         }
-        Err(e) => return Err(refused("refund_unsure", &e)),
+        change(deps, id, by.now, |o| {
+            if o.state == OrderState::Refunding {
+                o.state = OrderState::Paid;
+            }
+        })
+        .await?;
+        tracing::warn!(order = %id, kind = e.kind(), "the payment company refused a refund");
+        return Err(conflict(
+            "refund_refused",
+            "the payment company did not give the money back and the order stays as it was; ask \
+             again later, and write to Jeeta when it goes on",
+        ));
     }
-    save(deps, &order).await?;
-    showcase::take_out(
-        deps,
-        &acting(order.workspace_id, now),
-        order.offer_id,
-        false,
-    )
-    .await?;
+    // The module leaves first: a stop in between leaves the order to be settled again.
+    let buyer = acting(order.workspace_id, by.now);
+    showcase::take_out(deps, &buyer, order.offer_id, false).await?;
+    let mut platform = deps.uow.platform().await?;
+    order.state = OrderState::Refunded;
+    order.updated_at = by.now;
+    platform.showcase_save_order(&order).await?;
+    for ws in [order.workspace_id, order.seller_workspace_id] {
+        let ctx = acting(ws, by.now);
+        note(platform.as_mut(), &ctx, "showcase.refunded", &order).await?;
+    }
+    platform.commit().await?;
     Ok(order)
 }
 
-fn refused(reason: &str, e: &ConnectorError) -> AppError {
-    let message = if reason == "refund_unsure" {
-        "the payment company did not say whether the money went back: look at the payment there \
-         before you ask again"
-    } else {
-        "the payment company did not give the money back; the order stays as it was"
-    };
-    AppError {
-        code: ErrorCode::Conflict,
-        message: message.into(),
-        details: json!({ "reason": reason, "provider": e.to_string() }),
-    }
+fn unsure(e: &ConnectorError) -> AppError {
+    tracing::warn!(kind = e.kind(), "the outcome of a refund is not known yet");
+    conflict(
+        "refund_running",
+        "the payment company did not say yet whether the money went back; Jeeta asks it again by \
+         itself, read the order again in a few minutes",
+    )
 }
 
-async fn save(deps: &Deps, order: &Order) -> Result<(), AppError> {
+/// Whether a money step written down before `now` should have had its answer by then.
+fn unanswered(o: &Order, now: OffsetDateTime) -> bool {
+    o.updated_at + ANSWER_WITHIN <= now
+}
+
+async fn note(
+    platform: &mut dyn PlatformRepos,
+    ctx: &Ctx,
+    what: &'static str,
+    order: &Order,
+) -> Result<(), AppError> {
+    let payload = json!({ "offer_id": order.offer_id, "amount_minor": order.amount_minor });
+    platform
+        .ledger_append(ledger_entry(ctx, what, "order", order.id, payload)?)
+        .await?;
+    Ok(())
+}
+
+/// Changes order `id` as it stands now, under its lock.
+async fn change(
+    deps: &Deps,
+    id: Uuid,
+    now: OffsetDateTime,
+    with: impl FnOnce(&mut Order) + Send,
+) -> Result<(), AppError> {
     let mut platform = deps.uow.platform().await?;
-    platform.showcase_save_order(order).await?;
-    platform.commit().await
+    if let Some(mut order) = platform.showcase_order(id).await? {
+        with(&mut order);
+        order.updated_at = now;
+        platform.showcase_save_order(&order).await?;
+        platform.commit().await?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -711,20 +777,31 @@ pub async fn tick(deps: &Deps, now: OffsetDateTime) -> Result<Ticked, AppError> 
         count("trial", t.offer_id, r);
     }
     let paid = deps.uow.platform().await?.showcase_paid_orders().await?;
-    for order in paid.iter().filter(|o| o.state == OrderState::Paid) {
-        let Some(paid_at) = order.paid_at else {
+    for order in &paid {
+        let (id, Some(paid_at)) = (order.id, order.paid_at) else {
             continue;
         };
-        if order.installed_at.is_none() {
-            let r = match deliver(deps, order, now).await {
-                Err(_) if paid_at + DELIVER_WITHIN <= now => {
-                    pay_back(deps, order.id, now).await.map(|_| true)
-                }
-                r => r.map(|()| true),
-            };
-            count("delivery", order.id, r);
-        } else if order.transfer == TransferState::None && paid_at + HOLD <= now {
-            count("transfer", order.id, send_share(deps, order.id, now).await);
+        let buyer = acting(order.workspace_id, now);
+        match (order.state, order.transfer) {
+            (OrderState::Refunding, _) if unanswered(order, now) => {
+                count("refund", id, pay_back(deps, id, &buyer).await.map(|_| true));
+            }
+            (OrderState::Paid, _) if order.installed_at.is_none() => {
+                let r = match deliver(deps, order, now).await {
+                    Err(_) if paid_at + DELIVER_WITHIN <= now => {
+                        pay_back(deps, id, &buyer).await.map(|_| true)
+                    }
+                    r => r.map(|()| true),
+                };
+                count("delivery", id, r);
+            }
+            (OrderState::Paid, TransferState::None) if paid_at + HOLD <= now => {
+                count("transfer", id, send_share(deps, id, now).await);
+            }
+            (OrderState::Paid, TransferState::Sending) if unanswered(order, now) => {
+                count("transfer", id, settle_share(deps, order, now).await);
+            }
+            _ => {}
         }
     }
     Ok(done)
@@ -758,21 +835,45 @@ async fn send_share(deps: &Deps, id: Uuid, now: OffsetDateTime) -> Result<bool, 
         iban: account.iban,
     };
     let sent = desk.transfer(&transfer).await;
-    match &sent {
-        Ok(()) => {
-            order.transfer = TransferState::Sent;
-            order.transfer_reason = None;
+    let refused = sent.as_ref().err().filter(|e| e.kind() != "unknown");
+    change(deps, id, now, |o| match (o.transfer, &sent, refused) {
+        // The company's notice may have come before its answer.
+        (TransferState::Sending, Ok(()), _) => {
+            o.transfer = TransferState::Sent;
+            o.transfer_reason = None;
         }
-        // It may have been done: it stays `Sending` until the company's notice, or a person.
-        Err(e) if e.kind() == "unknown" => {}
-        Err(e) => {
-            order.transfer = TransferState::None;
-            order.transfer_reason = Some(e.to_string().chars().take(300).collect());
+        (TransferState::Sending, _, Some(e)) => {
+            o.transfer = TransferState::None;
+            // Only an account the company will not take is the seller's to correct.
+            o.transfer_reason = (e.kind() == "permanent").then(|| e.kind().to_owned());
         }
-    }
-    save(deps, &order).await?;
-    match sent {
-        Ok(()) => Ok(true),
-        Err(e) => Err(AppError::internal(format!("the share was not sent: {e}"))),
-    }
+        // It may have been done: [`settle_share`] asks.
+        _ => {}
+    })
+    .await?;
+    sent.map(|()| true)
+        .map_err(|e| AppError::internal(format!("the share was not sent ({})", e.kind())))
+}
+
+/// Asks the company whether a share whose answer never came was sent; if not, the next run asks
+/// for it again. A second one could not go out by mistake: the company sends no more than is left of
+/// the payment, and [`JEETA_PERCENT`] of it is less than a share.
+async fn settle_share(deps: &Deps, order: &Order, now: OffsetDateTime) -> Result<bool, AppError> {
+    let no = order.paid_no.as_deref().unwrap_or_default();
+    let shared = desk(deps)?
+        .look(no)
+        .await
+        .map_err(|e| AppError::internal(format!("a share is not settled ({})", e.kind())))?
+        .shared;
+    change(deps, order.id, now, |o| {
+        if o.transfer == TransferState::Sending {
+            o.transfer = if shared {
+                TransferState::Sent
+            } else {
+                TransferState::None
+            };
+        }
+    })
+    .await?;
+    Ok(true)
 }

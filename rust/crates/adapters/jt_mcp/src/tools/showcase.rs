@@ -8,7 +8,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, OfferInput, ReviewInput, TakeInput,
 };
-use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput};
+use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
 use jt_tenancy::Permission;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -35,7 +35,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           orders: every module bought here or sold from here (selling: true) \
                           with state (waiting, paid, refunding, refunded), pay_url while it can \
                           be paid, the seller and the payer (who the invoice goes to), and \
-                          where the seller's share stands (transfer, transfer_from). payout: who \
+                          where the seller's share stands (transfer, transfer_from; \
+                          transfer_refused: the bank account was not accepted, correct it with \
+                          jeeta_showcase_payout_set). payout: who \
                           is paid for what this workspace sells. prices_open: whether a fixed \
                           price can be charged. \
                           reviewer: whether you may answer jeeta_showcase_reviews. [risk: READ]",
@@ -118,10 +120,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.refund",
             description: "Give a buyer the whole price back, to the card it came from, and take \
                           the module out of their workspace. For the seller (orders, selling: \
-                          true) and the showcase's reviewer, while can_refund is true. Cannot be \
+                          true) and the showcase's reviewer, while can_refund is true. An order that stays in refunding is settled by \
+                          Jeeta itself within minutes. Cannot be \
                           undone. A person decides it. [risk: WRITE]",
             permissions: &[Permission::WorkspaceRead],
-            schema: schema_for::<OrderIdArgs>,
+            schema: schema_for::<RefundArgs>,
             run: refund,
         },
         ToolDef {
@@ -129,7 +132,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Say who is paid for the modules this workspace sells: name (the legal \
                           name the bank account is in), iban (TR), address and contact (an \
                           e-mail or telephone). A buyer reads name, address and contact before \
-                          paying, never the IBAN. The seller's 80 percent is sent there 15 days \
+                          paying, never the IBAN. The seller's 80 percent is sent there 22 days \
                           after each payment. A person decides it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<PayoutArgs>,
@@ -273,8 +276,10 @@ struct BuyArgs {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct OrderIdArgs {
+struct RefundArgs {
     order_id: Uuid,
+    /// The order's whole price in kurus, as its amount_minor says.
+    amount_minor: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -406,8 +411,11 @@ fn buy<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 
 fn refund<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
-        let a: OrderIdArgs = args(v)?;
-        to_json(&showcase_sales::refund(d, c, a.order_id).await?)
+        let a: RefundArgs = args(v)?;
+        let input = RefundInput {
+            amount_minor: a.amount_minor,
+        };
+        to_json(&showcase_sales::refund(d, c, a.order_id, input).await?)
     })
 }
 

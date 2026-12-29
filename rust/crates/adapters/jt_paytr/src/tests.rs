@@ -87,6 +87,10 @@ async fn a_payment_opens_paytrs_form() {
     assert_eq!(get("payment_amount"), "12005");
     assert_eq!(get("test_mode"), "1");
     assert_eq!(
+        get("paytr_token"),
+        "zzb/RK8KoTn5ykDKNfx9IQc/95LwLlcD4slbu6XGiFA="
+    );
+    assert_eq!(
         STANDARD.decode(get("user_basket")).unwrap(),
         br#"[["Randevu","120.05",1]]"#
     );
@@ -130,6 +134,31 @@ async fn a_refusal_is_said_and_a_lost_answer_that_moves_money_is_unknown() {
     assert_eq!(e.kind(), "unknown");
     let e = desk.open(&charge()).await.unwrap_err();
     assert_eq!(e.kind(), "transient");
+}
+
+#[tokio::test]
+async fn what_became_of_a_payment_is_read_from_its_lists() {
+    for (body, moved) in [
+        (r#"{"status":"success","returns":[]}"#, (false, false)),
+        (
+            r#"{"status":"success","returns":"","submerchant_payments":[{"trans_id":"T1"}]}"#,
+            (false, true),
+        ),
+        (
+            r#"{"status":"success","returns":[{"return_amount":"120.00"}]}"#,
+            (true, false),
+        ),
+    ] {
+        let (desk, heard) = paytr(StatusCode::OK, body).await;
+        let got = desk.look("A1").await.unwrap();
+        assert_eq!((got.back, got.shared), moved, "{body}");
+        let (path, sent) = heard.lock().unwrap().remove(0);
+        assert_eq!(path, "/odeme/durum-sorgu");
+        assert_eq!(
+            field(&sent, "paytr_token").unwrap(),
+            "HbI4Fd9+WQCedwlAy+sYTYYza2ufFDvzhMOmvGeVT7Y="
+        );
+    }
 }
 
 #[test]

@@ -8,7 +8,8 @@
 //! - A notice counts only when its signature holds ([`PaymentDesk::payment_notice`],
 //!   [`PaymentDesk::transfer_notice`] answer `None` otherwise).
 //! - [`PaymentDesk::transfer`] and [`PaymentDesk::refund`] move money: a call whose answer never
-//!   came is `Unknown` and is never repeated blindly.
+//!   came is `Unknown` and is never repeated blindly: [`PaymentDesk::look`] says first whether
+//!   the money moved.
 
 use async_trait::async_trait;
 use jt_connector::ConnectorError;
@@ -46,8 +47,15 @@ pub struct PaymentNotice {
     pub paid: bool,
     /// What was collected, in kuruş.
     pub collected_minor: i64,
-    /// Why it failed, in the company's words.
-    pub reason: Option<String>,
+}
+
+/// What became of a payment that was collected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moved {
+    /// Money of it went back to the card.
+    pub back: bool,
+    /// The seller's share of it was sent.
+    pub shared: bool,
 }
 
 /// A seller's share to send.
@@ -77,4 +85,6 @@ pub trait PaymentDesk: Send + Sync {
     fn transfer_notice(&self, body: &[u8]) -> Option<Vec<String>>;
     /// Gives `amount_minor` of an order back to the card it came from.
     async fn refund(&self, order_no: &str, amount_minor: i64) -> Result<(), ConnectorError>;
+    /// Asks what became of the money of a collected payment.
+    async fn look(&self, order_no: &str) -> Result<Moved, ConnectorError>;
 }

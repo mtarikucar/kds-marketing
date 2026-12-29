@@ -8,7 +8,7 @@ import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
 import { formatWhen } from '@/lib/format';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
-import { Buy } from './Buy';
+import { Buy, Try } from './Buy';
 import { Kinds, PriceBadge, modulePage, Steps, useCanDeal, useDeal, usePrice } from './shared';
 
 /** The price the seller named, and the buyer's yes or no to it. */
@@ -46,42 +46,56 @@ function Ask({ offer }: { offer: ShowcaseDetail }) {
   );
 }
 
-/** The one step this business can take on the offer now. */
+/** What brings the module here for good: adding it, buying it, or a price asked and agreed. */
+function Terms({ offer }: { offer: ShowcaseDetail }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { taken, quote } = offer;
+  const update = !!taken && !taken.trial_until;
+  const take = useDeal(
+    () => takeOffer(offer.offer_id),
+    () => t(update ? 'showcase.updated' : 'showcase.added'),
+    (r) => navigate(modulePage(r.module_id)),
+  );
+  if (offer.can_take) {
+    return (
+      <Button loading={take.isPending} onClick={() => take.mutate(undefined)}>
+        {update ? <RefreshCw className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
+        {t(update ? 'showcase.update' : 'showcase.add')}
+      </Button>
+    );
+  }
+  if (offer.pricing.kind === 'price') return <Buy offer={offer} />;
+  return (
+    <div className="space-y-4">
+      {!quote ? <Ask offer={offer} />
+        : quote.state === 'answered' ? <PriceAnswer quote={quote} />
+          : <Callout tone="info"><span className="inline-flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t(quote.state === 'accepted' ? 'showcase.payOutside' : 'showcase.waitingPrice')}</span></Callout>}
+      <Try offer={offer} />
+    </div>
+  );
+}
+
+/** What this business can do about the offer now. */
 function NextStep({ offer }: { offer: ShowcaseDetail }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
-  const take = useDeal(
-    () => takeOffer(offer.offer_id),
-    () => t(offer.taken ? 'showcase.updated' : 'showcase.added'),
-    (r) => navigate(modulePage(r.module_id)),
-  );
-  const { taken, quote } = offer;
-  if (taken && !taken.newer) {
+  const { taken } = offer;
+  if (taken && (taken.trial_until || !taken.newer)) {
     const go = <Button variant="outline" onClick={() => navigate(modulePage(taken.module_id))}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
     if (!taken.trial_until) return go;
     return (
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">{t('showcase.trialUntil', { when: formatWhen(taken.trial_until, i18n.language) })}</p>
-        {deal && <Buy offer={offer} />}
+        {deal && <Terms offer={offer} />}
         {go}
       </div>
     );
   }
   if (!deal) return <Callout tone="info">{t('showcase.readOnly')}</Callout>;
   if (offer.clashes_with) return <Callout tone="warning">{t('showcase.clash', { name: offer.clashes_with })}</Callout>;
-  if (offer.can_take) {
-    return (
-      <Button loading={take.isPending} onClick={() => take.mutate(undefined)}>
-        {taken ? <RefreshCw className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-        {t(taken ? 'showcase.update' : 'showcase.add')}
-      </Button>
-    );
-  }
-  if (offer.pricing.kind === 'price') return <Buy offer={offer} />;
-  if (!quote) return <Ask offer={offer} />;
-  if (quote.state === 'answered') return <PriceAnswer quote={quote} />;
-  return <Callout tone="info"><span className="inline-flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t(quote.state === 'accepted' ? 'showcase.payOutside' : 'showcase.waitingPrice')}</span></Callout>;
+  return <Terms offer={offer} />;
 }
 
 function Detail({ offer }: { offer: ShowcaseDetail }) {

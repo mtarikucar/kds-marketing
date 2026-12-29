@@ -6972,13 +6972,13 @@
     "takeOffWhy": "Neden kaldırıyorsun?",
     "takenOff": "Modül vitrinden kaldırıldı.",
     "onShow": "Vitrindekiler",
-    "orders": "Satışlar",
+    "orders": "Siparişler",
     "fixedPrice": "Fiyatla",
     "shareHint": "KDV dahil. Paranın %80’i sana gelir, %20’si Jeeta’nın payıdır.",
     "buy": "{{price}} ile satın al",
     "try": "7 gün dene",
     "trying": "Modül denemen için eklendi.",
-    "trialUntil": "Deneme süresi: {{when}}. Satın almazsan modül kendiliğinden kaldırılır.",
+    "trialUntil": "Deneme süresi: {{when}}. Almazsan modül kendiliğinden kaldırılır.",
     "invoiceTo": "Fatura bilgilerin",
     "payer": {
       "name": "Ad soyad ya da şirket adı",
@@ -6989,7 +6989,7 @@
     "toPayment": "Ödemeye geç",
     "ordered": "Sipariş açıldı.",
     "goPay": "Ödemeye git",
-    "emptyOrders": "Henüz ücretli satış yok",
+    "emptyOrders": "Henüz sipariş yok",
     "sold": "Sattıkların",
     "bought": "Satın aldıkların",
     "allSales": "Bütün satışlar",
@@ -7035,9 +7035,24 @@
       "no_trial_needed": "Bu modülü denemeden doğrudan ekleyebilirsin.",
       "tried_already": "Bu modülün deneme süresini kullandın.",
       "payout_needed": "Fiyat koymak için önce paranın geleceği hesabı kaydet.",
-      "too_late_to_refund": "Satıcının payı gönderildiği için buradan iade edilemez.",
       "nothing_to_pay": "Bu modül için ödenecek bir şey yok.",
-      "not_for_a_price": "Bu modül fiyatla satılmıyor; sayfayı yenile."
+      "not_for_a_price": "Bu modül fiyatla satılmıyor; sayfayı yenile.",
+      "nothing_to_refund": "Bu siparişte iade edilecek para kalmadı; güncel durumu gösteriliyor.",
+      "refund_running": "İade sürüyor. Jeeta sonucu kendisi izliyor; birkaç dakika sonra yeniden bak.",
+      "refund_refused": "Ödeme şirketi iadeyi yapmadı, sipariş olduğu gibi duruyor. Biraz sonra yeniden dene; sürerse Jeeta’ya yaz.",
+      "clashes": "Bu modül, hesabındaki bir modülle aynı kaydı tutuyor; önce onu kaldır."
+    },
+    "fixPayer": "Bilgilerimi düzelt",
+    "payerSeen": "Satıcı, faturanı kesmek için bunları ödemeden sonra görür.",
+    "sellerTransfer": {
+      "none": "Satıcının payı {{amount}}, gönderileceği tarih: {{when}}",
+      "sending": "Satıcının payı {{amount}} gönderiliyor.",
+      "sent": "Satıcının payı {{amount}} gönderildi, bankaya geçmesi bekleniyor.",
+      "arrived": "Satıcının payı {{amount}} hesabına geçti."
+    },
+    "accountRefused": {
+      "seller": "Banka hesabın kabul edilmedi. Sunduklarım’daki hesap sahibi adını ve IBAN’ı düzelt; payın yeniden gönderilir.",
+      "reviewer": "Satıcının banka hesabı kabul edilmedi; düzeltince pay yeniden gönderilir."
     }
   }
 }

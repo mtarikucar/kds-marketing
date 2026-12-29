@@ -16,7 +16,7 @@ use std::net::IpAddr;
 use axum::Extension;
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::header::{CONTENT_SECURITY_POLICY, LOCATION};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -52,25 +52,36 @@ fn liras(minor: i64) -> String {
     format!("{grouped},{:02} TL", minor % 100)
 }
 
-fn order_page(p: &PayPage) -> Response {
+/// `back`: how the payment company sent the browser back, if it did.
+fn order_page(p: &PayPage, back: Option<&str>) -> Response {
     let end = match p.state {
+        // The browser may be faster than the company's notice: no second payment meanwhile.
+        PayState::Open if back == Some("paid") => {
+            "<meta http-equiv=\"refresh\" content=\"5\"><p><strong>Ödemen işleniyor.</strong> \
+             Yeniden ödeme yapma; bu sayfa birazdan kendini yeniler.</p>"
+        }
         PayState::Open => {
-            "<p>Ödemeden sonra modül işletmenize kendiliğinden kurulur. \
+            "<p>Ödemeden sonra modül işletmene kendiliğinden kurulur. \
              <a href=\"/terms#tr-modul-satisi\">Satış ve iade koşulları</a></p>\
              <form method=\"post\"><button type=\"submit\">Kartla öde</button></form>"
         }
         PayState::Paid => {
-            "<p><strong>Ödeme alındı.</strong> Modül işletmenize kuruluyor; bu sayfayı \
-             kapatabilirsiniz.</p>"
+            "<p><strong>Ödeme alındı.</strong> Modül işletmene kuruluyor; bu sayfayı \
+             kapatabilirsin.</p>"
         }
         PayState::PaidBack => "<p><strong>Ödeme iade edildi.</strong></p>",
         PayState::Over => {
             "<p><strong>Bu sipariş artık ödenemez.</strong> Modülü vitrinden yeniden sipariş \
-             edebilirsiniz.</p>"
+             edebilirsin.</p>"
         }
     };
+    let failed = if p.state == PayState::Open && back == Some("failed") {
+        "<p><strong>Ödeme tamamlanmadı.</strong> Yeniden deneyebilirsin.</p>"
+    } else {
+        ""
+    };
     let body = format!(
-        "<p>Fiyat: <strong>{}</strong> (KDV dahil)</p>\
+        "{failed}<p>Fiyat: <strong>{}</strong> (KDV dahil)</p>\
          <p>Satıcı: {}<br>{}<br>{}</p>{end}",
         liras(p.amount_minor),
         escape(&p.seller.name),
@@ -89,12 +100,13 @@ fn order_page(p: &PayPage) -> Response {
 pub(crate) async fn show(
     State(state): State<WebhookState>,
     path: Result<Path<Uuid>, PathRejection>,
+    RawQuery(back): RawQuery,
 ) -> Response {
     let Ok(Path(id)) = path else {
         return not_found();
     };
     match showcase_sales::pay_page(state.deps.as_ref(), id).await {
-        Ok(Some(p)) => order_page(&p),
+        Ok(Some(p)) => order_page(&p, back.as_deref()),
         Ok(None) => not_found(),
         Err(e) => unavailable("pay_page", &e),
     }

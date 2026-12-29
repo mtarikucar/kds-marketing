@@ -38,7 +38,7 @@ const own = (over: Partial<OwnOffer> = {}): OwnOffer => ({
 const order = (over: Partial<ShowcaseOrder> = {}): ShowcaseOrder => ({
   order_id: 's1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: true, state: 'paid', amount_minor: 100_000, seller_minor: 80_000, currency: 'TRY',
   seller: { name: 'Berber Ltd', address: 'Konya', contact: 'berber@example.test' }, payer: { name: 'Ada', email: 'ada@example.test', phone: '0555', address: 'Ankara' },
-  pay_url: null, paid_at: '2026-12-29T10:00:00Z', installed: true, transfer: 'none', transfer_from: '2027-01-13T10:00:00Z', transfer_reason: null, can_refund: true, ...over,
+  pay_url: null, paid_at: '2026-12-29T10:00:00Z', installed: true, transfer: 'none', transfer_from: '2027-01-20T10:00:00Z', transfer_refused: false, can_refund: true, ...over,
 });
 const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': managing,
@@ -137,12 +137,39 @@ describe('ShowcasePage', () => {
     await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/buy')?.body).toEqual({ name: 'Ada', email: 'ada@example.test', phone: '0555', address: 'Ankara', price_minor: 100_000 }));
   });
 
+  it('pays_a_waiting_order_only_at_todays_price', async () => {
+    const priced = { pricing: { kind: 'price' as const, price_minor: 100_000 }, can_take: false };
+    const waiting = { selling: false, state: 'waiting' as const, pay_url: 'https://jeeta.test/pay/s1' };
+    mockFetch(answers({ prices_open: true, offers: [card(priced)], orders: [order({ ...waiting, amount_minor: 90_000 }), order({ ...waiting, order_id: 's2', pay_url: 'https://jeeta.test/pay/s2' })] }, { 'GET /api/showcase/offers/o1': detail(priced) }));
+    renderAt('/showcase?offer=o1');
+    const sheet = await screen.findByRole('dialog', {}, LOADED);
+    expect(await within(sheet).findByRole('link', { name: 'Ödemeye git' })).toHaveAttribute('href', 'https://jeeta.test/pay/s2');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Bilgilerimi düzelt' }));
+    expect(within(sheet).getByLabelText('Telefon')).toHaveValue('0555');
+  });
+
+  it('tries_a_by_quote_module_before_asking_for_a_price', async () => {
+    const byQuote = { pricing: { kind: 'quote' as const }, can_take: false, can_try: true };
+    const calls = mockFetch(answers({ offers: [card(byQuote)] }, { 'GET /api/showcase/offers/o1': detail(byQuote), 'POST /api/showcase/offers/o1/try': { module_id: 'randevu', version: 1 } }));
+    renderAt('/showcase?offer=o1');
+    const sheet = await screen.findByRole('dialog', {}, LOADED);
+    await userEvent.click(await within(sheet).findByRole('button', { name: '7 gün dene' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/try')).toBeTruthy());
+  });
+
+  it('asks_the_seller_alone_to_correct_a_refused_account', async () => {
+    mockFetch(answers({ orders: [order({ transfer_refused: true }), order({ order_id: 's2', selling: false, title: 'Kargo' })] }));
+    renderAt('/showcase?tab=orders');
+    expect(await screen.findAllByText(/Banka hesabın kabul edilmedi/, {}, LOADED)).toHaveLength(1);
+    expect(screen.getAllByText(/Payın/)).toHaveLength(1);
+  });
+
   it('gives_the_money_back_only_from_the_side_that_sold', async () => {
     const calls = mockFetch(answers({ orders: [order(), order({ order_id: 's2', selling: false, title: 'Kargo' })] }, { 'POST /api/showcase/orders/s1/refund': order({ state: 'refunded' }) }));
     renderAt('/showcase?tab=orders');
     const refund = await screen.findByRole('button', { name: 'Parayı iade et' }, LOADED);
     await userEvent.click(refund);
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Parayı iade et' }));
-    await waitFor(() => expect(sent(calls, '/api/showcase/orders/s1/refund')).toBeTruthy());
+    await waitFor(() => expect(sent(calls, '/api/showcase/orders/s1/refund')?.body).toEqual({ amount_minor: 100_000 }));
   });
 });

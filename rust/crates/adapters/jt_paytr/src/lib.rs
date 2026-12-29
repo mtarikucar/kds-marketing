@@ -23,7 +23,7 @@ use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hmac::{Hmac, KeyInit, Mac};
-use jt_app::ports::payments::{Charge, PaymentDesk, PaymentNotice, Transfer};
+use jt_app::ports::payments::{Charge, Moved, PaymentDesk, PaymentNotice, Transfer};
 use jt_connector::ConnectorError;
 use jt_outbound::{Egress, EgressError, EgressScope, Method};
 use serde_json::{Value, json};
@@ -182,6 +182,16 @@ fn lira(minor: i64) -> String {
     format!("{}.{:02}", minor / 100, minor % 100)
 }
 
+/// Whether PayTR lists anything in `v`: its documents call the same field an array and a string.
+fn listed(v: &Value) -> bool {
+    match v {
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(items) => !items.is_empty(),
+        Value::String(s) => !matches!(s.trim(), "" | "[]" | "{}" | "null"),
+        _ => false,
+    }
+}
+
 fn field(form: &[(String, String)], name: &str) -> Option<String> {
     form.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
 }
@@ -259,7 +269,6 @@ impl PaymentDesk for Paytr {
             order_no,
             paid: status == "success",
             collected_minor: total.parse().ok()?,
-            reason: field(&form, "failed_reason_msg").filter(|r| !r.is_empty()),
         })
     }
 
@@ -319,6 +328,26 @@ impl PaymentDesk for Paytr {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn look(&self, order_no: &str) -> Result<Moved, ConnectorError> {
+        let id = self.store.merchant_id.as_str();
+        let token = self.sign(&[id, order_no]);
+        let answer = self
+            .post(
+                "/odeme/durum-sorgu",
+                &[
+                    ("merchant_id", id),
+                    ("merchant_oid", order_no),
+                    ("paytr_token", &token),
+                ],
+                false,
+            )
+            .await?;
+        Ok(Moved {
+            back: listed(&answer["returns"]),
+            shared: listed(&answer["submerchant_payments"]),
+        })
     }
 }
 

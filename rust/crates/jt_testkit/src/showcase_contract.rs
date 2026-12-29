@@ -348,7 +348,12 @@ pub async fn an_order_is_moved_on_by_the_platform_alone(uow: Arc<dyn UnitOfWork>
     assert!(buyer.showcase().payout().await.unwrap().is_none());
     buyer.showcase().add_order(&order).await.unwrap();
     assert!(buyer.showcase().offer(o.id).await.unwrap().is_none());
+    assert_eq!(buyer.showcase().orders().await.unwrap().len(), 1);
     buyer.commit().await.unwrap();
+    // Who only filled in the form is not the seller's to see.
+    let mut seller = f.uow.tenant(f.ws).await.unwrap();
+    assert!(seller.showcase().orders().await.unwrap().is_empty());
+    drop(seller);
 
     let mut p = f.uow.platform().await.unwrap();
     assert!(p.showcase_payout(f.ws).await.unwrap() == Some(account));

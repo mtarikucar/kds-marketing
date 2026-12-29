@@ -291,7 +291,10 @@ impl ShowcaseRepo for MemTenant {
             .showcase
             .orders
             .iter()
-            .filter(|b| b.workspace_id == ws || b.seller_workspace_id == ws)
+            .filter(|b| {
+                b.workspace_id == ws
+                    || (b.seller_workspace_id == ws && b.state != OrderState::Waiting)
+            })
             .cloned()
             .collect();
         out.sort_by_key(|b| (Reverse(b.created_at), b.id));

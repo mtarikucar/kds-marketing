@@ -9,7 +9,7 @@ use jt_app::ports::UnitOfWork;
 use jt_app::ports::showcase::Pricing;
 use jt_app::usecases::modules::{self, Blueprint, InstallInput};
 use jt_app::usecases::showcase::{self, OfferInput, ReviewInput};
-use jt_app::usecases::showcase_sales::{self, BuyInput, OrderOut, PayoutInput};
+use jt_app::usecases::showcase_sales::{self, BuyInput, OrderOut, PayoutInput, RefundInput};
 use jt_ledger::Actor;
 use jt_tenancy::WorkspaceStatus;
 use jt_testkit::fakes::{FakeAppConfig, ScriptedDesk, ScriptedRegistry};
@@ -186,6 +186,14 @@ impl Market {
 
     pub fn after(&self, d: Duration) -> OffsetDateTime {
         self.w.owner_ctx.now + d
+    }
+
+    /// `by` gives the whole price of `order` back.
+    pub async fn refund(&self, by: &Ctx, order: Uuid) -> Result<OrderOut, AppError> {
+        let whole = RefundInput {
+            amount_minor: PRICE,
+        };
+        showcase_sales::refund(&self.w.deps, by, order, whole).await
     }
 
     pub fn refunds(&self) -> Vec<(String, i64)> {

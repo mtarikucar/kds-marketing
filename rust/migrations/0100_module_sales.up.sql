@@ -1,7 +1,7 @@
 -- Paid modules on the showcase (`jt_app::usecases::showcase_sales`):
 -- - `module_payout_accounts`: who is paid for what a business sells.
--- - `module_orders`: a module being bought. Its buyer adds it, its buyer and its seller read it,
---   and the platform alone moves it on: a payment company's notice does, not a workspace.
+-- - `module_orders`: a module being bought. Its buyer adds it, its buyer and, once it is paid, its
+--   seller read it, and the platform alone moves it on: a payment company's notice does, not a workspace.
 -- - `module_takings` learns of trials: a module on trial, and one taken out again.
 -- A paid order opens its offer to its buyer as an opened quote does. Repeatable.
 
@@ -67,8 +67,9 @@ create policy module_orders_platform on module_orders
     with check (current_setting('app.platform', true) = 'on');
 drop policy if exists module_orders_sides on module_orders;
 create policy module_orders_sides on module_orders for select
-    using (nullif(current_setting('app.workspace_id', true), '')::uuid
-           in (workspace_id, seller_workspace_id));
+    using (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
+           or (state <> 'waiting'
+               and seller_workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid));
 drop policy if exists module_orders_buyer_adds on module_orders;
 create policy module_orders_buyer_adds on module_orders for insert
     with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid

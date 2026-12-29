@@ -313,7 +313,7 @@ impl ShowcaseRepo for PgTenantRepos {
         rows(
             sqlx::query_scalar(
                 "select to_jsonb(b) from module_orders b \
-                 where b.workspace_id=$1 or b.seller_workspace_id=$1 \
+                 where b.workspace_id=$1 or (b.seller_workspace_id=$1 and b.state<>'waiting') \
                  order by b.created_at desc,b.id limit 500",
             )
             .bind(self.workspace_id().as_uuid())

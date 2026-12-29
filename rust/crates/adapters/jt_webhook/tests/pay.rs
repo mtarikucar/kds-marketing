@@ -63,6 +63,11 @@ async fn an_order_is_paid_from_its_page_to_the_companys_notice() {
         assert!(!page.contains(hidden), "{hidden}");
     }
 
+    let back = show(&app, &format!("{path}?paid")).await;
+    assert!(back.contains("Ödemen işleniyor") && !back.contains("<form"));
+    let back = show(&app, &format!("{path}?failed")).await;
+    assert!(back.contains("Ödeme tamamlanmadı") && back.contains("<form"));
+
     let mut press = Request::post(path).body(Body::empty()).unwrap();
     press
         .extensions_mut()

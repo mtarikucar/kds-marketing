@@ -331,6 +331,12 @@ impl Had {
         self.takings.iter().find(|t| t.offer_id == offer)
     }
 
+    pub(super) fn paid(&self, order: Uuid) -> bool {
+        self.orders
+            .iter()
+            .any(|o| o.id == order && o.state == OrderState::Paid)
+    }
+
     /// Whether the module of `offer`, at `pricing`, may be taken for good: it is free, it was
     /// taken before (its newer versions come with it), the seller opened it, or it is paid.
     pub(super) fn may_take(&self, offer: Uuid, pricing: &Pricing) -> bool {
@@ -437,7 +443,13 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let had = had(repos.as_mut(), ctx).await?;
     let quotes = repos.showcase().quotes().await?;
-    let orders = repos.showcase().orders().await?;
+    // Who pays and who is paid is for who speaks for the business.
+    let deals = ctx.require(Permission::CapabilitiesManage).is_ok();
+    let orders = if deals {
+        repos.showcase().orders().await?
+    } else {
+        Vec::new()
+    };
     let payout = repos.showcase().payout().await?;
     let offers = repos
         .showcase()
@@ -466,9 +478,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
             .into_iter()
             .map(|o| showcase_sales::order_out(deps, ctx, o))
             .collect(),
-        payout: payout
-            .filter(|_| ctx.require(Permission::CapabilitiesManage).is_ok())
-            .map(showcase_sales::payout_out),
+        payout: payout.filter(|_| deals).map(showcase_sales::payout_out),
         prices_open: deps.connectors.payments().is_some(),
         reviewer: reviews_here(deps, ctx).await?,
     })

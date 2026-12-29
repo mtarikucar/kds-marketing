@@ -7,7 +7,9 @@ use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, DetailOut, OfferInput, OwnOut, QuoteOut, ReviewInput,
     ReviewsOut, ShowcaseOut, TakeInput, TakeOut,
 };
-use jt_app::usecases::showcase_sales::{self, BuyInput, OrderOut, PayoutInput, PayoutOut};
+use jt_app::usecases::showcase_sales::{
+    self, BuyInput, OrderOut, PayoutInput, PayoutOut, RefundInput,
+};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiJson, ApiPath};
@@ -73,13 +75,17 @@ pub async fn buy(
     ))
 }
 
-/// `200` with the order, its money given back; `409 too_late_to_refund`.
+/// `200` with the order, its money given back; `409 nothing_to_refund`, `refund_running` or
+/// `refund_refused`.
 pub async fn refund(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
     ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RefundInput>,
 ) -> Result<Json<OrderOut>, ApiError> {
-    Ok(Json(showcase_sales::refund(&state.deps, &ctx, id).await?))
+    Ok(Json(
+        showcase_sales::refund(&state.deps, &ctx, id, body).await?,
+    ))
 }
 
 /// `200` with who is paid for what this workspace sells.
