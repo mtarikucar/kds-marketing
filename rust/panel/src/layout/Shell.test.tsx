@@ -296,3 +296,28 @@ it('narrows the side menu to its icons and keeps the choice', async () => {
   expect(screen.getByTestId('sidebar')).toHaveAttribute('data-collapsed', 'false');
   window.localStorage.removeItem('jeeta.sidebar');
 });
+
+describe('the place of the businesses', () => {
+  const OTHER = '0190a000-0000-7000-8000-0000000000aa';
+  const two: MeOut = { ...me, memberships: [...me.memberships, { ...me.memberships[0], membership_id: OTHER, workspace_id: OTHER, workspace_name: 'Kahveci' }] };
+
+  it('only switches between them, and their old page leads to the flow', async () => {
+    mockFetch({ 'GET /api/auth/me': two, 'GET /api/workspace': workspace });
+    const { router } = renderAt('/customers');
+    const sidebar = await screen.findByTestId('sidebar');
+    expect(within(sidebar).getByRole('combobox', { name: tr.shell.switchWorkspace })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(within(sidebar).queryByRole('link', { name: 'İşletmeler' })).not.toBeInTheDocument();
+  });
+
+  it('switches from the narrow menu too', async () => {
+    window.localStorage.setItem('jeeta.sidebar', 'collapsed');
+    const calls = mockFetch({ 'GET /api/auth/me': two, 'GET /api/workspace': workspace, 'POST /api/auth/switch-workspace': { ...two, current_workspace: OTHER } });
+    renderAt('/');
+    const user = userEvent.setup();
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: tr.shell.switchWorkspace }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Kahveci' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/auth/switch-workspace')?.body).toEqual({ workspace_id: OTHER }));
+    window.localStorage.removeItem('jeeta.sidebar');
+  });
+});

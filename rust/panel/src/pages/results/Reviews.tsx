@@ -88,7 +88,7 @@ const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge
 };
 
 /** A notice in one sentence; `null` for a kind this panel does not know yet. */
-export function noticeWords(notice: Notice, language: string): string | null {
+function noticeWords(notice: Notice, language: string): string | null {
   const v = notice.data;
   return (language.startsWith('en') ? EN : TR).notice[notice.kind]?.({
     s: (k) => String(v[k] ?? ''),

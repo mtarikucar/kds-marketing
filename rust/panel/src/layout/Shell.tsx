@@ -253,18 +253,19 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   </>;
 }
 
-/** Whoever runs several businesses changes between them here, and sees them all on one page. */
-function Businesses({ me, onNavigate, collapsed = false }: { me: MeOut; onNavigate?: () => void; collapsed?: boolean }) {
+/** Whoever runs several businesses changes between them here, and nothing else (owner request 2026-12-29). */
+function Businesses({ me, collapsed = false }: { me: MeOut; collapsed?: boolean }) {
   const { t } = useTranslation();
+  const switching = useSwitchWorkspace();
   if (me.memberships.length < 2) return null;
+  if (!collapsed) return <WorkspaceSwitcher me={me} />;
   return (
-    <div className={cn('flex items-center gap-1', collapsed && 'justify-center')}>
-      {!collapsed && <div className="min-w-0 flex-1"><WorkspaceSwitcher me={me} /></div>}
-      <NavLink to="/customers" onClick={onNavigate} aria-label={t('nav.customers')} title={t('nav.customers')}
-        className={({ isActive }) => cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground')}>
-        <Building2 className="h-4 w-4" aria-hidden="true" />
-      </NavLink>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" disabled={switching.isPending} className="mx-auto flex h-9 w-9 px-0" aria-label={t('shell.switchWorkspace')} title={currentMembership(me)?.workspace_name ?? t('shell.switchWorkspace')}><Building2 className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="start" className="min-w-[13rem]">
+        {me.memberships.map((m) => <DropdownMenuItem key={m.workspace_id} aria-current={m.workspace_id === me.current_workspace || undefined} className={cn(m.workspace_id === me.current_workspace && 'font-semibold')} onSelect={() => m.workspace_id !== me.current_workspace && switching.mutate(m.workspace_id)}>{m.workspace_name}</DropdownMenuItem>)}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -411,7 +412,7 @@ export function Shell() {
               </SheetTrigger>
               <SheetContent side="left" className="max-w-[288px] bg-surface" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
-                <Businesses me={me} onNavigate={() => setMenuOpen(false)} />
+                <Businesses me={me} />
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
                 <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><LanguageSwitcher /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
                 <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>
