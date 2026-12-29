@@ -895,6 +895,9 @@ async fn what_the_comment_answerer_had_stands_in_the_inbox() {
         "Answer within the hour.\n\nThank every praise."
     );
     assert_eq!(m.config.agent_ids, [agent(1), agent(2)]);
+    // What an agent was given for the answerer still leads to the work.
+    assert_eq!(modules::today("replies".into()), "inbox");
+    assert_eq!(modules::today("social".into()), "social");
     assert_eq!(m.config.links[0].title, "Tone");
     let all = lines().await;
     for line in ["social engagement", "strategy knowledge", "prospects lead"] {

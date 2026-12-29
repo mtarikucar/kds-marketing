@@ -40,11 +40,13 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('leaves the records out of one platform\'s list', async () => {
+  it('keeps a crisis over one platform\'s list, and the rest out of it', async () => {
     mockFetch(answers());
-    renderAt('/inbox?platform=whatsapp');
+    renderAt('/inbox?platform=whats_app');
     await screen.findByTestId('platform-filter');
-    expect(screen.queryByTestId('record-row')).not.toBeInTheDocument();
+    const rows = await screen.findAllByTestId('record-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Ürün şikâyetleri');
   });
 
   it('leads an old address of the comments\' screen to its place in the inbox', async () => {
@@ -54,17 +56,26 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
     expect(router.state.location.pathname).toBe('/inbox/setup');
   });
 
-  it('opens without an account while a complaint waits, and offers to connect one', async () => {
+  it('opens without an account', async () => {
     mockFetch({ ...answers(), 'GET /api/workspace/modules': unconnected });
     renderAt('/inbox');
     expect(await screen.findAllByTestId('record-row')).toHaveLength(3);
     expect(screen.queryByTestId('module-missing')).not.toBeInTheDocument();
   });
 
-  it('asks for an account first when nothing waits', async () => {
-    mockFetch({ ...answers({ cases: [], crises: [], hands: [] }), 'GET /api/workspace/modules': unconnected });
+  it('takes the first complaint before any account is connected, and offers to connect one', async () => {
+    mockFetch({ ...answers({ cases: [], crises: [], hands: [] }), 'GET /api/workspace/modules': unconnected,
+      'GET /api/inbox/platforms': { items: [], keys: [] }, 'GET /api/inbox/conversations': { items: [], next_cursor: null } });
     renderAt('/inbox');
-    expect(await screen.findByTestId('module-missing')).toBeInTheDocument();
+    expect(within(await screen.findByTestId('list-empty')).getByRole('link')).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
+    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }));
+    expect(await screen.findByRole('menuitem', { name: 'Şikâyet' })).toBeInTheDocument();
+  });
+
+  it('keeps an answered comment of another site under the numbers', async () => {
+    mockFetch(answers({ outside: [row('outside', 'o1', { title: 'Harika', platform: 'Google' }, { closed_at: '2026-12-27T10:00:00Z' })] }));
+    renderAt('/inbox/numbers');
+    expect(await screen.findByText('Harika')).toBeInTheDocument();
   });
 
   it('adds a complaint from the one Add button', async () => {

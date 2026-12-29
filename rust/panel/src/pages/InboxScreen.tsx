@@ -1,20 +1,16 @@
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ModuleGate } from '@/layout/ModuleGate';
-import { moduleMissing, useModules } from '@/lib/modules';
+import { useModules } from '@/lib/modules';
 import { InboxPage, INBOX_MODULES } from './InboxPage';
-import { openRecords } from './inbox/Records';
-import { useCommunity } from './replies/shared';
 
 /**
- * The inbox behind its gate. Without an account the first thing is to connect one, unless a
- * complaint, a crisis or a job for the phone waits: those need none.
+ * The inbox behind its gate. It opens without an account: a complaint heard on the phone, a crisis
+ * and the saved replies need none, and its empty list offers to connect one.
  */
 export function InboxScreen() {
   const modules = useModules().data;
-  const [params] = useSearchParams();
-  const unconnected = !!modules?.modules.some((m) => m.blueprint.id === 'inbox' && m.installed) && moduleMissing(modules, 'inbox').length > 0;
-  const community = useCommunity(unconnected);
-  return <ModuleGate moduleId={INBOX_MODULES} anyway={params.has('record') || openRecords(community.data).length > 0}><InboxPage /></ModuleGate>;
+  const installed = !!modules?.modules.some((m) => m.blueprint.id === 'inbox' && m.installed);
+  return <ModuleGate moduleId={INBOX_MODULES} anyway={installed}><InboxPage /></ModuleGate>;
 }
 
 const OLD_TABS: Record<string, string> = { answers: '/inbox/setup', rules: '/inbox/setup', numbers: '/inbox/numbers' };

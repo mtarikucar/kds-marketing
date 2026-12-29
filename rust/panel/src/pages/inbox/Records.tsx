@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Flame, MessageSquareWarning, MessagesSquare, Plus, Smartphone, UserPlus } from 'lucide-react';
 import type { CommunityOut, CommunityRecord, RecordKind } from '@/api/community';
 import type { InboxConversationRow } from '@/api/types';
+import { QueryState } from '@/components/QueryState';
 import { Badge, Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui';
 import { conversationClass, Deadline, InboxTime } from '../InboxShared';
 import { CaseCard, NewCase, OutsideCard } from '../replies/Cases';
@@ -69,19 +70,21 @@ export function RecordLink({ row, to, selected }: { row: CommunityRecord; to: st
 }
 
 /** A record without a conversation, open where a conversation would be. */
-export function RecordPane({ id, data }: { id: string; data: CommunityOut | undefined }) {
+export function RecordPane({ id, community }: { id: string; community: ReturnType<typeof useCommunity> }) {
   const w = useWords();
+  const data = community.data;
   const params = new URLSearchParams(useLocation().search);
   params.delete('record');
   const row = findRecord(data, id);
   const back = params.toString();
   return (
-    <section className={conversationClass} aria-label={row ? w.inbox.kinds[row.kind] : w.inbox.gone}>
+    <section className={conversationClass} aria-label={row ? w.inbox.kinds[row.kind] : data && w.inbox.gone}>
       <header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border px-4 py-2 sm:px-6 max-lg:pl-2">
         <Link to={`/inbox${back && `?${back}`}`} aria-label={w.close} className="relative z-30 flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-surface lg:hidden"><ArrowLeft className="h-5 w-5" aria-hidden="true" /></Link>
         <h2 className="min-w-0 flex-1 truncate text-base font-semibold leading-6">{row && w.inbox.kinds[row.kind]}</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto sm:px-2">
+        <QueryState query={community} />
         {!row ? data && <p className="p-4 text-sm text-muted-foreground">{w.inbox.gone}</p>
           : row.kind === 'crisis' ? <CrisisCard row={row} data={data!} />
           : row.kind === 'case' ? <CaseCard row={row} />

@@ -79,6 +79,14 @@ export const inboxAnswers: Record<string, unknown> = {
     items: [{ platform: 'whats_app', channels: ['whats_app'], connected: true, conversations: 1 }],
     keys: platformKeys,
   },
+  'GET /api/inbox/community': {
+    settings: {
+      guard: { words: [], links: false, hide_labelled: false, people: [], rule: '' }, replies: [],
+      crisis: { thresholds: [3, 8, 20], stop_posts_from: 0, decides: null, backup: null },
+      away: { on: false, text: '' }, review_places: [], recovery: [], engage_per_day: 0, follow_up_days: 0, mail: false,
+    },
+    gaps: [], cases: [], crises: [], hands: [], outside: [], checks: {}, unlabelled: 0, signals: { now: 0, before: 0, level: 0 }, hours_set: true,
+  },
   'GET /api/inbox/pending': { ours: [], reopen_questions: [], merges: [], tasks_due: [], public_due: [], approvals: [] },
   'GET /api/inbox/conversations/conv-1': conversation,
   'GET /api/inbox/conversations/conv-1/context': context,

@@ -192,7 +192,7 @@ export function Voices({ signals }: { signals: CommunityOut['signals'] }) {
   const w = useWords();
   return (
     <dl className="grid gap-4 p-4 text-sm sm:grid-cols-2">
-      <div><dt className="text-xs text-muted-foreground">{w.crisis.voices}</dt><dd className="text-lg font-semibold tabular-nums">{signals.now}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">{w.crisis.voices}</dt><dd className="text-lg font-semibold tabular-nums">{signals.now}{signals.level > 0 && <Badge className="ms-2" tone="danger">{fill(w.crisis.level, { n: signals.level })}</Badge>}</dd></div>
       <div><dt className="text-xs text-muted-foreground">{w.crisis.usual}</dt><dd className="text-lg font-semibold tabular-nums">{signals.before}</dd></div>
     </dl>
   );

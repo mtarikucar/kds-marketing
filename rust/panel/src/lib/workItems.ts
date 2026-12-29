@@ -129,6 +129,7 @@ function communityLink(item: Extract<WorkItem, { kind: 'community' }>): string {
   switch (item.task) {
     case 'statements':
     case 'prepare':
+    case 'reviews':
       return '/inbox/setup';
     case 'loyal':
     case 'crisis_review':

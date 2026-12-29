@@ -685,7 +685,7 @@ Bir modül, gerektirdiği yetenek bağlanmadan açılmaz (sahip kararı; tasarı
 satırı, `|` ile birleşen yetenek türü ya da grup anahtarlarıdır (`messaging`,
 `mailbox|sms_line|whatsapp_cloud`); hepsi karşılanmalıdır, satır içindeki herhangi biri yeter. Ayrıştırılamayan
 satır kilitlemeyen bir nottur. Bir satırı yalnız `verified` ya da `unreachable` durumdaki yetenek karşılar
-(`declared` ve `retired` sayılmaz). Yerleşik gereksinimler: Gelen kutusu `messaging`, Sosyal medya yönetimi
+(`declared` ve `retired` sayılmaz). Yerleşik gereksinimler: Gelen kutusu `messaging|social_account` (şikâyet, kriz, hazır cevap ve eski konuşmalar hesapsız da açılır: `gate::NEEDS_NO_ACCOUNT`), Sosyal medya yönetimi
 `social_account`, Reklam yönetimi `ads`, Kampanyalar `mailbox|sms_line|whatsapp_cloud`, Aramalar `telephony`;
 Strateji, İçerik oluşturma, Materyal kütüphanesi, Kişiler ve Aday havuzu hiçbir şey beklemez.
 

@@ -69,7 +69,8 @@ pub const SETUP: &[&str] = &[
 ];
 
 /// The inbox's work that needs no connected account: a complaint heard on the phone, a crisis, the
-/// saved replies and the rules are written and read whatever is connected.
+/// saved replies and the rules are written and read whatever is connected, and the conversations
+/// and comments of an account since taken off stay open to be read and finished.
 pub const NEEDS_NO_ACCOUNT: &[&str] = &[
     "inbox.community.get",
     "inbox.community.set",
@@ -80,6 +81,30 @@ pub const NEEDS_NO_ACCOUNT: &[&str] = &[
     "inbox.comment_rules.list",
     "inbox.comment_rules.set",
     "inbox.comment_rules.due",
+    "inbox.pending",
+    "inbox.platforms",
+    "inbox.people.search",
+    "inbox.people.get",
+    "inbox.tasks.list",
+    "inbox.context",
+    "inbox.conversations.list",
+    "inbox.conversations.get",
+    "inbox.messages.list",
+    "inbox.message_media",
+    "inbox.reply",
+    "inbox.close",
+    "inbox.take_over",
+    "inbox.hand_to_agent",
+    "inbox.public.label",
+    "inbox.public.mark_handled",
+    "inbox.public.hide",
+    "inbox.public.delete",
+    "inbox.public.approve",
+    "inbox.public.discard",
+    "inbox.quotes.list",
+    "inbox.quotes.send",
+    "inbox.quotes.accept",
+    "inbox.events.report",
 ];
 
 /// The module of a `studio.*` use case, since the Growth Studio became four modules (design

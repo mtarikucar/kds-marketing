@@ -13,6 +13,7 @@ import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
 import { moduleMissing, useModules } from '@/lib/modules';
 import { connectForModule } from '@/lib/requirements';
+import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, cn, Dialog, DialogContent, DialogTitle, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
 import { InboxCompliance } from './InboxCompliance';
@@ -258,9 +259,6 @@ export function InboxPage() {
   const { conversationId } = useParams();
   const [params, setParams] = useSearchParams();
   const w = useWords();
-  // The complaints, crises and jobs for the phone need no account; conversations come with one.
-  const modules = useModules();
-  const connected = INBOX_MODULES.some((id) => modules.data?.modules.some((m) => m.blueprint.id === id && m.installed) && !moduleMissing(modules.data, id).length);
   const community = useCommunity(allowed);
   const complaints = complaintsByConversation(community.data);
   const recordId = params.get('record');
@@ -301,7 +299,7 @@ export function InboxPage() {
   const platforms = useQuery({
     queryKey: [...key, 'platforms'],
     queryFn: api.listPlatforms,
-    enabled: allowed && connected,
+    enabled: allowed,
     refetchInterval: SIDE_REFRESH_MS,
   });
   // A platform the server does not take (an old link, a typo) is "Tümü" once the server's keys are
@@ -317,7 +315,7 @@ export function InboxPage() {
   const queryClient = useQueryClient();
   const listQuery = { queue: waiting ? 'ours' : 'all', platform: platform === ALL_PLATFORMS ? undefined : platform, order: 'latest' } as const;
   const listKey = [...key, 'conversations', 'latest', platform, listQuery.queue];
-  const listEnabled = allowed && connected && !approvalsOpen && platformSettled;
+  const listEnabled = allowed && !approvalsOpen && platformSettled;
   // The pages read so far, newest first. They are not read again on a timer or on focus: each
   // page costs the server several reads, and only the head of the list changes.
   const rows = useInfiniteQuery({
@@ -362,7 +360,7 @@ export function InboxPage() {
   const pending = useQuery({
     queryKey: [...key, 'pending'],
     queryFn: api.getInboxPending,
-    enabled: allowed && connected,
+    enabled: allowed,
     refetchInterval: SIDE_REFRESH_MS,
   });
   // A search finds people, those with no conversation yet included; there is no separate people
@@ -405,8 +403,10 @@ export function InboxPage() {
   const task = tasks.data?.find((row) => row.id === taskId);
   const journeyId = task?.journey_id ?? selectedPerson.data?.open_journey?.id;
   const hasSelection = !!conversationId || !!personId || !!taskId || !!recordId;
-  // A platform's own list holds its conversations only; what has none stands in the whole list.
-  const list = oneList(listed, activityAt, platform === ALL_PLATFORMS ? openRecords(community.data) : []);
+  // A platform's own list holds its conversations, the comments' list the comments of other sites
+  // too; a crisis stands over every list, and the rest in the whole one.
+  const list = oneList(listed, activityAt, openRecords(community.data).filter((r) =>
+    platform === ALL_PLATFORMS || r.kind === 'crisis' || (platform === 'comments' && r.kind === 'outside')));
   const recordLink = (id: string) => {
     const next = new URLSearchParams(listSearch(params));
     next.set('record', id);
@@ -528,12 +528,12 @@ export function InboxPage() {
               )}
             </QueryState>
           ) : (
-            <QueryState query={connected ? rows : community}>
+            <QueryState query={rows}>
+              <ErrorCallout error={community.error} />
               {list.map((entry) => 'record' in entry
                 ? <RecordLink key={entry.record.id} row={entry.record} selected={recordId === entry.record.id || (!!conversationId && conversationId === entry.record.conversation_id)}
                     to={entry.record.kind === 'case' && entry.record.conversation_id ? `/inbox/${encodeURIComponent(entry.record.conversation_id)}${listSearch(params)}` : recordLink(entry.record.id)} />
                 : <ConversationLink key={entry.conversation.id} row={entry.conversation} showPlatform={platform === ALL_PLATFORMS} complaint={complaints.has(entry.conversation.id)} />)}
-              {!connected && connect && <Button asChild size="sm" variant="outline" className="m-3"><Link to={connectForModule('inbox')}>{t('inbox.connectPlatform')}</Link></Button>}
               {rows.data && list.length === 0 && (
                 <div data-testid="list-empty" className="space-y-2 px-3 py-4 text-sm text-muted-foreground">
                   {waiting ? (
@@ -578,7 +578,7 @@ export function InboxPage() {
             key={`${session.data?.current_workspace}:${conversationId}`}
             id={conversationId}
           />
-        ) : recordId ? <RecordPane key={recordId} id={recordId} data={community.data} /> : (
+        ) : recordId ? <RecordPane key={recordId} id={recordId} community={community} /> : (
           <>
             <section className={cn(conversationClass, !hasSelection && 'hidden lg:flex')} aria-label={t('inbox.thread')}>
               <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-6">

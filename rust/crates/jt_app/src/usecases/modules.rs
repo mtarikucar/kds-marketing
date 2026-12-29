@@ -126,12 +126,9 @@ impl ModuleConfig {
         } else if !other.brief.trim().is_empty() {
             self.brief = format!("{}\n\n{}", self.brief.trim_end(), other.brief);
         }
-        // An empty place is open to every agent: only two filled ones become one.
-        let open = |c: &Vec<AgentConnectionId>, s: &Vec<String>| c.is_empty() && s.is_empty();
-        if open(&self.agent_ids, &self.seat) || open(&other.agent_ids, &other.seat) {
-            self.agent_ids.clear();
-            self.seat.clear();
-        } else {
+        // An empty place is open to every agent, so it stays open; whoever a person seated here
+        // keeps the seat, and shares it with those seated there.
+        if !self.agent_ids.is_empty() || !self.seat.is_empty() {
             add(&mut self.agent_ids, other.agent_ids);
             add(&mut self.seat, other.seat);
         }
@@ -799,6 +796,13 @@ fn into_inbox(r: &mut Registry) {
         }
         *pinned = kept;
     }
+}
+/// The id a module stored or addressed as `id` goes by today: what was kept or handed out for the
+/// comment answerer (an agent's address, a tool's runner, a screen of the business's own) is the
+/// inbox's.
+pub fn today(mut id: String) -> String {
+    rename(&mut id);
+    id
 }
 fn rename(id: &mut String) {
     if id == ANSWERER {
