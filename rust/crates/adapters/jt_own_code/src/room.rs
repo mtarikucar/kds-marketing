@@ -1,6 +1,6 @@
 //! One workspace's own modules on disk: what they are and were (`state.sqlite`), what they keep
-//! (`data.sqlite`), that from before the last changes (`kept/`), and a copy for each change that
-//! waits (`try-*.sqlite`).
+//! (`data.sqlite`; `from-<offer>.sqlite` for one that came from another business), that from
+//! before the last changes (`kept/`), and a copy for each change that waits (`try-*.sqlite`).
 //!
 //! `state.sqlite` is ours and never leaves this process. The others are written by a business's
 //! code, so they are only moved here, as bytes; opening one is the closed box's work
@@ -33,6 +33,7 @@ create table if not exists proposals(id integer primary key autoincrement, at te
 create table if not exists faults(module text not null, what text not null, error text not null, times integer not null, at text not null, primary key(module, what));
 create table if not exists writes(id integer primary key autoincrement, boot text not null, begun integer not null default 0, what text not null);
 create table if not exists kv(key text primary key, value text not null);";
+/// The records the business's own modules share.
 const DATA: &str = "data.sqlite";
 /// Where a change stands until Jeeta's own list of modules has followed it.
 const MOVING: &str = "moving";
@@ -94,6 +95,29 @@ impl Set {
     fn code(&self, key: &str) -> Option<&Code> {
         self.modules.iter().find(|m| m.key == key)
     }
+    /// The modules that share a box and their records with those of `apart` ([`Code::apart`]).
+    fn beside(&self, apart: Option<&str>) -> Set {
+        let here = |key: &str| self.code(key).is_some_and(|m| m.apart.as_deref() == apart);
+        let modules = self.modules.iter().filter(|m| here(&m.key));
+        let manifest = self.manifest.iter().filter(|m| here(&m.key));
+        Set {
+            n: self.n,
+            modules: modules.cloned().collect(),
+            manifest: manifest.cloned().collect(),
+        }
+    }
+    /// What runs when `key` does: the modules in its box, and the file of their records.
+    fn around(&self, key: &str) -> Res<(Set, String)> {
+        self.info(key)?;
+        let apart = self.code(key).and_then(|m| m.apart.as_deref());
+        Ok((self.beside(apart), records(apart)))
+    }
+}
+
+/// The file of what the modules of `apart` keep. It stays when the module closes, for the same
+/// offer only: another one under the same name finds nothing.
+fn records(apart: Option<&str>) -> String {
+    apart.map_or_else(|| DATA.into(), |offer| format!("from-{offer}.sqlite"))
 }
 
 /// What a proposal brings, as it is kept.
@@ -277,10 +301,10 @@ impl Room {
 
     // ---- what was asked of Jeeta and is not done yet ----
 
-    /// Keeps `data` and what the run that wrote it asks for, together.
-    fn keep(&self, data: Option<&[u8]>, writes: &mut [JeetaWrite]) -> Res<()> {
+    /// Keeps `data` in `file` and what the run that wrote it asks for, together.
+    fn keep(&self, file: &str, data: Option<&[u8]>, writes: &mut [JeetaWrite]) -> Res<()> {
         if writes.is_empty() {
-            return data.map_or(Ok(()), |d| self.save(DATA, d));
+            return data.map_or(Ok(()), |d| self.save(file, d));
         }
         self.whole(|| {
             for w in writes {
@@ -288,7 +312,7 @@ impl Room {
                 sql(self.state.execute(put, [&self.boot, &json!(w).to_string()]))?;
                 w.id = self.state.last_insert_rowid();
             }
-            data.map_or(Ok(()), |d| self.save(DATA, d))
+            data.map_or(Ok(()), |d| self.save(file, d))
         })
     }
     pub fn began(&self, id: i64) -> Res<()> {
@@ -500,6 +524,9 @@ impl Room {
         who: For<'_>,
     ) -> Res<Proposal> {
         manifest::key_ok(&change.key)?;
+        if let Some(from) = &change.from {
+            manifest::offer_ok(&from.offer)?;
+        }
         let waiting = self.found("status='waiting'")?;
         if let Some(id) = replaces {
             self.waiting(id)?;
@@ -615,20 +642,23 @@ impl Room {
         Ok(out)
     }
 
-    /// An operation over the live records, kept with `keep`, that may ask for `most` things.
+    /// An operation of `module` over the live records, kept with `keep`, that may ask for `most`
+    /// things.
     fn live_run(
         &self,
-        set: &Set,
+        live: &Set,
+        module: &str,
         op: (&str, Value),
         keep: bool,
         most: usize,
         who: For<'_>,
     ) -> Res<Ran> {
-        let mut data = self.load(DATA)?;
+        let (set, file) = live.around(module)?;
+        let mut data = self.load(&file)?;
         let before = data.clone();
-        let mut ran: Ran = told(self.operate(set, &mut data, op, keep, who.ask)?)?;
-        asked(set, &ran, most)?;
-        self.keep((data != before).then_some(&data), &mut ran.writes)?;
+        let mut ran: Ran = told(self.operate(&set, &mut data, op, keep, who.ask)?)?;
+        asked(&set, &ran, most)?;
+        self.keep(&file, (data != before).then_some(&data), &mut ran.writes)?;
         Ok(ran)
     }
 
@@ -643,7 +673,7 @@ impl Room {
         let live = self.live()?;
         let f = admit(&live, module, name, input, who.person)?;
         let op = self.call(module, name, input, who.person);
-        let out = self.live_run(&live, op, f.write, WRITES, who);
+        let out = self.live_run(&live, module, op, f.write, WRITES, who);
         self.went(module, name, out)
     }
 
@@ -663,7 +693,7 @@ impl Room {
         };
         let out = there().and_then(|f| {
             let op = self.call(module, name, input, who.person);
-            self.live_run(&live, op, f.write, most, who)
+            self.live_run(&live, module, op, f.write, most, who)
         });
         self.went(module, name, out)
     }
@@ -689,7 +719,7 @@ impl Room {
                 ),
             ),
         };
-        let out = self.live_run(&live, op, true, WRITES, who);
+        let out = self.live_run(&live, module, op, true, WRITES, who);
         self.went(module, name, out)
     }
     fn does(&self, module: &str, name: &str, person: &Person) -> (&'static str, Value) {
@@ -705,14 +735,14 @@ impl Room {
         person: &Person,
     ) -> Res<Screen> {
         let set = match proposal {
-            Some(id) => self.proposed(id)?,
+            Some(id) => self.proposed(id)?.0,
             None => self.live()?,
         };
         let s = set.info(module)?.screens.iter().find(|s| s.name == name);
         let s = s.ok_or_else(|| missing("Bu ekran yok"))?;
         holds(&s.needs, person)?;
         let op = ("screen", json!({"module": module, "name": name}));
-        let html = self.operate(&set, &mut Vec::new(), op, false, &nothing)?;
+        let html = self.operate(&set.around(module)?.0, &mut Vec::new(), op, false, &nothing)?;
         Ok(Screen {
             title: s.title.clone(),
             html: told(html)?,
@@ -723,14 +753,15 @@ impl Room {
 
     pub fn watch(&self, module: &str, who: For<'_>) -> Res<()> {
         let live = self.live()?;
-        let mut data = self.load(DATA)?;
+        let (set, file) = live.around(module)?;
+        let mut data = self.load(&file)?;
         let (mut others, before): (Vec<Alert>, Vec<Alert>) = self
             .alerts(&live.manifest)?
             .into_iter()
             .partition(|a| a.module != module);
         let mut mine = Vec::new();
-        for name in &live.info(module)?.watch {
-            let seen = self.look(&live, &mut data, module, name, who);
+        for name in &set.info(module)?.watch {
+            let seen = self.look(&set, &mut data, module, name, who);
             match self.went(module, name, seen) {
                 // Since when it is so, however often it is seen.
                 Ok(found) => mine.extend(found.into_iter().map(|mut a| {
@@ -859,16 +890,20 @@ impl Room {
         Ok(info)
     }
 
-    /// Tries `change` on a copy of everything; nothing of the workspace's own is touched.
-    fn attempt(&self, live: &Set, change: &Change, who: For<'_>) -> Res<Tried> {
+    /// Tries `change` on a copy of everything it could touch; nothing of the workspace's own is
+    /// touched.
+    fn attempt(&self, all: &Set, change: &Change, who: For<'_>) -> Res<Tried> {
         let key = change.key.as_str();
         fits(change.code.as_deref().unwrap_or_default(), &change.tests)?;
-        let mut modules = live.modules.clone();
+        let mut modules = all.modules.clone();
+        let offer = change.from.as_ref().map(|o| o.offer.as_str());
+        let apart = offer.or_else(|| all.code(key)?.apart.as_deref());
         let new = change.code.clone().map(|code| Code {
             key: key.into(),
             code,
             tests: change.tests.clone(),
             from: change.from.clone(),
+            apart: apart.map(str::to_owned),
         });
         match (new, modules.iter_mut().find(|m| m.key == key)) {
             (Some(new), Some(m)) => *m = new,
@@ -888,11 +923,13 @@ impl Room {
             return Err("Bütün modüllerin kodu birlikte çok büyük".into());
         }
 
-        let mut set = Set {
+        let mut whole = Set {
             modules,
             ..Set::default()
         };
-        let (mut blank, mut trial) = (Vec::new(), self.load(DATA)?);
+        let live = &all.beside(apart);
+        let mut set = whole.beside(apart);
+        let (mut blank, mut trial) = (Vec::new(), self.load(&records(apart))?);
         let mut report = Report::default();
         let old = live.info(key).ok();
         let mut step = |name: &str, run: &mut dyn FnMut() -> Res<String>| {
@@ -995,7 +1032,9 @@ impl Room {
             });
         }
         describe_for_owner(&mut report, key, change.code.is_none(), old, new);
-        Ok(Tried { report, set })
+        let here = |m: &Code| set.info(&m.key).or_else(|_| all.info(&m.key)).ok();
+        whole.manifest = whole.modules.iter().filter_map(here).cloned().collect();
+        Ok(Tried { report, set: whole })
     }
 
     /// Tries a waiting proposal on today's records and puts it live. Without [`Moved`] it did not
@@ -1062,9 +1101,17 @@ impl Room {
         also: impl FnOnce(Moved) -> Res<T>,
     ) -> Res<T> {
         let n = live.n + 1;
-        let old = self.load(DATA)?;
+        // One change is one module, so one file of records.
+        let changed = |a: &Set, b: &Set| {
+            let mut all = a.modules.iter();
+            all.find(|m| b.code(&m.key) != Some(m)).cloned()
+        };
+        let apart = changed(to, live).or_else(|| changed(live, to));
+        let apart = apart.and_then(|m| m.apart);
+        let file = records(apart.as_deref());
+        let old = self.load(&file)?;
         let mut data = old.clone();
-        self.prepare(&to.manifest, &mut data)?;
+        self.prepare(&to.beside(apart.as_deref()).manifest, &mut data)?;
         self.save(&kept(n), &old)?;
         let moved = Moved {
             n,
@@ -1109,7 +1156,7 @@ impl Room {
             self.set(MOVING, &json!(moving).to_string())?;
             let out = also(moved)?;
             if data != old {
-                self.save(DATA, &data)?;
+                self.save(&file, &data)?;
             }
             Ok(out)
         });
@@ -1127,24 +1174,31 @@ impl Room {
 
     // ---- looking before saying yes ----
 
-    /// The workspace's modules as a waiting proposal would leave them.
-    fn proposed(&self, id: i64) -> Res<Set> {
+    /// The box of the module a waiting proposal changes, as the proposal would leave it, and the
+    /// file of its records.
+    fn proposed(&self, id: i64) -> Res<(Set, String)> {
         self.waiting(id)?;
         let payload = self.payload(id)?;
+        let key = payload.change.key;
         let mut set = self.live()?;
+        let apart = match &payload.change.from {
+            Some(o) => Some(o.offer.clone()),
+            None => payload.old.and_then(|m| m.apart),
+        };
         let (Some(code), Some(info)) = (payload.change.code, payload.info) else {
             return Err("Kapanan bir modülün önizlemesi yok".into());
         };
-        set.modules.retain(|m| m.key != payload.change.key);
-        set.manifest.retain(|m| m.key != payload.change.key);
+        set.modules.retain(|m| m.key != key);
+        set.manifest.retain(|m| m.key != key);
         set.modules.push(Code {
-            key: payload.change.key,
+            key: key.clone(),
             code,
             tests: String::new(),
             from: payload.change.from,
+            apart,
         });
         set.manifest.push(info);
-        Ok(set)
+        set.around(&key)
     }
 
     /// Runs a function of a waiting change over its own copy of the records, on which it has done
@@ -1158,12 +1212,12 @@ impl Room {
         input: &Value,
         who: For<'_>,
     ) -> Res<Ran> {
-        let set = self.proposed(id)?;
+        let (set, file) = self.proposed(id)?;
         let info = set.info(module)?;
         let copy = copy(id, who.person);
         let mut data = self.load(&copy)?;
         if data.is_empty() {
-            data = self.load(DATA)?;
+            data = self.load(&file)?;
             self.prepare(&set.manifest, &mut data)?;
             for d in &info.does {
                 let op = self.does(module, &d.name, who.person);
@@ -1172,7 +1226,7 @@ impl Room {
             self.save(&copy, &data)?;
         }
         if info.function(name).is_none() && info.does.iter().any(|d| d.name == name) {
-            let mut fresh = self.load(DATA)?;
+            let mut fresh = self.load(&file)?;
             self.prepare(&set.manifest, &mut fresh)?;
             let op = self.does(module, name, who.person);
             return told(self.operate(&set, &mut fresh, op, false, who.ask)?);
@@ -1219,6 +1273,10 @@ fn asked(set: &Set, ran: &Ran, most: usize) -> Res<()> {
     }
     for w in &ran.writes {
         names(set, &w.module, &w.tool)?;
+        // Who is told the outcome shares the box as well.
+        w.then
+            .iter()
+            .try_for_each(|t| set.info(&t.module).map(drop))?;
     }
     Ok(())
 }

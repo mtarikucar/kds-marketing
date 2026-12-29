@@ -70,6 +70,10 @@ pub struct Code {
     /// `None`: the business's own; also once its agent changed one that came from another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Origin>,
+    /// The offer whose code this is or was: it runs and keeps its records apart from every other
+    /// module, also after a change here. `None`: together with the business's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<String>,
 }
 
 /// One change to a module's tables. A step that ran never runs again and never changes.

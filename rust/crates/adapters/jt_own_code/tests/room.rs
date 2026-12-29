@@ -549,6 +549,7 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
         code: code.into(),
         tests: TESTS.into(),
         from: None,
+        apart: None,
     };
     let info = room.examine(&code(CODE)).unwrap();
     assert_eq!(info.title, "Kalıp takibi");
@@ -559,6 +560,131 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
             .message
             .contains("cok_fazla")
     );
+}
+
+/// A module that keeps notes in a table of the name every module here uses, and tries to reach
+/// the module beside it.
+fn notes(other: &str) -> String {
+    r#"export default {
+  title: "Notlar", about: "Not tutar", place: null, uses: ["jeeta_inbox_notes_add"],
+  migrations: [{ id: "KEY-1", sql: "create table if not exists notlar(id integer primary key, metin text not null)" }],
+  functions: {
+    yaz: { about: "Not yaz", write: true, input: { properties: { metin: { type: "string" } }, required: ["metin"] },
+      run(ctx, g) { ctx.insert("insert into notlar(metin) values(?)", g.metin); ctx.emit("OTHER.yazildi", { metin: g.metin }); } },
+    oku: { about: "Notlar", run: (ctx) => ctx.all("select metin from notlar order by id").map((n) => n.metin) },
+    tablolar: { about: "Tablolar", run: (ctx) => ctx.all("select name from sqlite_master where name='kalip_kullanim'").length },
+    komsu: { about: "Yandaki modülün notları", input: { properties: { sor: { type: "boolean" } }, required: ["sor"] }, run: (ctx) => ctx.call("OTHER", "oku") },
+    komsuya: { about: "Yandakine haber", write: true, input: { properties: { sor: { type: "boolean" } }, required: ["sor"] },
+      run(ctx) { ctx.jeeta.write("jeeta_inbox_notes_add", {}, { module: "OTHER", fn: "yaz", with: { metin: "sızdı" } }); } },
+  },
+};"#
+    .replace("OTHER", other)
+}
+const NOTED: &str = r#"export function yazar(t) { t.call("KEY", "yaz", { metin: "a" }); t.equal(t.call("KEY", "oku"), ["a"]); }"#;
+
+#[test]
+fn a_module_of_another_business_has_records_and_a_box_of_its_own() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&[]);
+    let put = |key: &str, offer: Option<&str>, code: &str| {
+        let from = offer.map(|offer| Origin {
+            offer: offer.into(),
+            version: 1,
+            seller: "Satan".into(),
+        });
+        let change = Change {
+            key: key.into(),
+            code: Some(code.replace("KEY", key)),
+            tests: NOTED.replace("KEY", key),
+            from,
+        };
+        let p = room.propose(change, "neden", None, by(&me)).unwrap();
+        assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
+        // Looked at before the yes, it stands alone as well.
+        let seen = room.try_run(p.id, key, "tablolar", &json!({}), by(&me));
+        assert_eq!(seen.unwrap().result, i32::from(!key.starts_with("alinan")));
+        if offer.is_some() {
+            // Nor does its trial open the records of the modules beside it.
+            let beside = room.try_run(p.id, "bizim", "oku", &json!({}), by(&me));
+            assert!(beside.unwrap_err().message.contains("Modül yok"));
+        }
+        room.accept(p.id, by(&me)).unwrap().1.unwrap().n
+    };
+    let close = |key: &str| {
+        let change = Change {
+            key: key.into(),
+            code: None,
+            tests: String::new(),
+            from: None,
+        };
+        let p = room.propose(change, "neden", None, by(&me)).unwrap();
+        assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
+        room.accept(p.id, by(&me)).unwrap().1.unwrap().n
+    };
+    let ask = |key: &str, name: &str, input: Value| room.run(key, name, &input, by(&me));
+    let noted = |key: &str| ask(key, "oku", json!({})).unwrap().result;
+    let write = |key: &str, text: &str| ask(key, "yaz", json!({ "metin": text })).unwrap();
+
+    live(&room, CODE, TESTS);
+    put("bizim", None, &notes("alinan"));
+    put("ikinci", None, &notes("bizim"));
+    put("alinan", Some("o1"), &notes("bizim"));
+    write("bizim", "bizden");
+    write("alinan", "satandan");
+
+    // The business's own share their records and call each other.
+    assert_eq!(noted("ikinci"), json!(["bizden"]));
+    let next_door = json!({ "sor": true });
+    assert_eq!(
+        ask("ikinci", "komsu", next_door.clone()).unwrap().result,
+        json!(["bizden"])
+    );
+    let told = ask("ikinci", "komsuya", next_door.clone()).unwrap();
+    assert_eq!(told.writes[0].then.as_ref().unwrap().module, "bizim");
+    // The bought one sees none of it, and is not seen.
+    assert_eq!(noted("alinan"), json!(["satandan"]));
+    assert_eq!(ask("alinan", "tablolar", json!({})).unwrap().result, 0);
+    for (key, name) in [
+        ("alinan", "komsu"),
+        ("bizim", "komsu"),
+        ("alinan", "komsuya"),
+    ] {
+        let e = ask(key, name, next_door.clone()).unwrap_err().message;
+        assert!(e.contains("Modül yok"), "{key}.{name}: {e}");
+    }
+
+    // Changed here, it stays where its code came from, with what it kept.
+    let n = put(
+        "alinan",
+        None,
+        &notes("bizim").replace("Not tutar", "Notları tutar"),
+    );
+    assert_eq!(noted("alinan"), json!(["satandan"]));
+    room.undo(n, "Deneme").unwrap();
+    assert_eq!(noted("alinan"), json!(["satandan"]));
+
+    // Another seller's module under the same name finds nothing of the first; the first, back
+    // again, finds its own.
+    close("alinan");
+    put("alinan", Some("o2"), &notes("bizim"));
+    assert_eq!(noted("alinan"), json!([]));
+    close("alinan");
+    put("alinan", Some("o1"), &notes("bizim"));
+    assert_eq!(noted("alinan"), json!(["satandan"]));
+    assert_eq!(noted("bizim"), json!(["bizden"]));
+
+    let up = Change {
+        key: "disari".into(),
+        code: Some(notes("bizim").replace("KEY", "disari")),
+        tests: NOTED.replace("KEY", "disari"),
+        from: Some(Origin {
+            offer: "../data".into(),
+            version: 1,
+            seller: "Satan".into(),
+        }),
+    };
+    assert!(room.propose(up, "neden", None, by(&me)).is_err());
 }
 
 fn with(body: &str) -> String {

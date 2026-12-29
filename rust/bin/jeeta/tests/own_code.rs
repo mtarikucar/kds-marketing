@@ -365,7 +365,9 @@ async fn a_name_that_is_taken_is_not_taken_over() {
 #[tokio::test(flavor = "multi_thread")]
 async fn it_does_not_go_live_on_the_page_of_a_module_that_is_not_open() {
     let w = world("closed-place").await;
-    let code = CODE.replace("place: null", "place: \"calls\"");
+    let joined = CODE.replace("place: null", "place: \"calls\"");
+    // On another's page it gives nothing of its own.
+    let code = joined.replace(r#" gives: ["haber"],"#, "");
     let proposal = propose(&w, Some(&code)).await.proposal;
     assert_eq!(proposal.status, Status::Waiting);
     let warned = proposal.report.warnings.last().unwrap();

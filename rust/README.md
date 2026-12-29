@@ -4693,6 +4693,7 @@ Bir işletmenin ajanının o işletme için yazdığı kod (`docs/adr/0004-a-bus
   kutunun gerçekten kapandığı denenir; kapanmıyorsa günlüğe `the businesses' own code does not run on this
   server` yazılır, işletme kodu çalışmaz ve Jeeta'nın kalanı etkilenmez.
 - **Kayıtlar:** `JEETA_FILES_DIR/own-modules/<çalışma alanı>/`. `state.sqlite` sürümler, öneriler ve sıradaki
-  işler; `data.sqlite` modüllerin kendi kayıtları; `kept/` geri almanın döneceği kopyalar; `try-*` denemeler.
+  işler; `data.sqlite` işletmenin kendi modüllerinin kayıtları; `from-<teklif>.sqlite` başka
+  işletmeden alınan modülün kayıtları (ayrı kutuda çalışır, ötekileri göremez); `kept/` geri almanın döneceği kopyalar; `try-*` denemeler.
   Gece yedeği bu klasörü ötekilerle birlikte alır. Veritabanından ayrı oldukları için WAL ile bir ana
   dönülürse son yedekteki halleriyle gelirler.

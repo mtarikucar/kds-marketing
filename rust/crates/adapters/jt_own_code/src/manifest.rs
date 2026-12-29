@@ -37,6 +37,16 @@ pub fn key_ok(key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The id of an offer names a file.
+pub fn offer_ok(offer: &str) -> Result<(), String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    if (1..=64).contains(&offer.len()) && offer.chars().all(plain) {
+        Ok(())
+    } else {
+        Err("Teklifin kimliği geçersiz".into())
+    }
+}
+
 /// Refuses a module that names what it may not have.
 pub fn check(m: &ModuleInfo) -> Result<(), String> {
     let here = |e: String| format!("{}: {e}", m.key);
