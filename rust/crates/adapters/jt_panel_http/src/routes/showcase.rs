@@ -7,6 +7,9 @@ use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, DetailOut, OfferInput, OwnOut, QuoteOut, ReviewInput,
     ReviewsOut, ShowcaseOut, TakeInput, TakeOut,
 };
+use jt_app::usecases::showcase_sales::{
+    self, BuyInput, OrderOut, PayoutInput, PayoutOut, RefundInput,
+};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiJson, ApiPath};
@@ -48,7 +51,55 @@ pub async fn withdraw(
     Ok(Json(showcase::withdraw(&state.deps, &ctx, id).await?))
 }
 
-/// `200` with the module as it stands here; `409 quote_needed` or `module_id_taken`.
+/// `200` with the module on trial; `409 tried_already` or `no_trial_needed`.
+pub async fn try_module(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<TakeInput>,
+) -> Result<Json<TakeOut>, ApiError> {
+    Ok(Json(
+        showcase::try_module(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the order and the page it is paid on; `409 price_changed`.
+pub async fn buy(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<BuyInput>,
+) -> Result<Json<OrderOut>, ApiError> {
+    Ok(Json(
+        showcase_sales::buy(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the order, its money given back; `409 nothing_to_refund`, `refund_running` or
+/// `refund_refused`.
+pub async fn refund(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RefundInput>,
+) -> Result<Json<OrderOut>, ApiError> {
+    Ok(Json(
+        showcase_sales::refund(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with who is paid for what this workspace sells.
+pub async fn payout_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<PayoutInput>,
+) -> Result<Json<PayoutOut>, ApiError> {
+    Ok(Json(
+        showcase_sales::payout_set(&state.deps, &ctx, body).await?,
+    ))
+}
+
+/// `200` with the module as it stands here; `409 quote_needed`, `not_paid` or `module_id_taken`.
 pub async fn take(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

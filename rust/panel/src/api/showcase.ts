@@ -1,8 +1,9 @@
 import { request, seg } from './client';
 import type { Blueprint } from './modules';
+import type { Reach } from './ownCode';
 
-// The showcase (`jt_app::usecases::showcase`): modules businesses offer one another, free or by
-// quote. Only a module's definition crosses; no business sees another's records.
+// The showcase (`jt_app::usecases::showcase`): modules businesses offer one another, free, for a
+// price or by quote. Only a module's definition crosses; no business sees another's records.
 
 export type Pricing = { kind: 'free' } | { kind: 'quote' } | { kind: 'price'; price_minor: number };
 export type QuoteState = 'asked' | 'answered' | 'accepted' | 'open' | 'closed';
@@ -19,6 +20,7 @@ export interface ShowcaseQuote {
   currency: string;
   answer: string | null;
 }
+export interface CodeTouch { tool: string; module: string | null; reach: Reach | null }
 export interface ShowcaseCard {
   offer_id: string;
   title: string;
@@ -26,9 +28,13 @@ export interface ShowcaseCard {
   seller: string;
   pricing: Pricing;
   version: number;
-  /** What this workspace has of it; `newer` when the listed version is a later one. */
-  taken: { version: number; module_id: string; newer: boolean } | null;
+  /** What this workspace has of it; `newer` when the listed version is a later one, `waits` the proposal its owner answers. */
+  taken: { version: number; module_id: string; newer: boolean; runs: boolean; waits: number | null; trial_until: string | null } | null;
+  /** It runs its own code: the owner here says yes to it before it runs. */
+  runs_code: boolean;
   can_take: boolean;
+  /** It costs money and was not tried here yet. */
+  can_try: boolean;
   /** This workspace's own request for a price, while it is not closed. */
   quote: ShowcaseQuote | null;
 }
@@ -45,12 +51,53 @@ export interface OwnOffer {
   withdrawn: boolean;
   takers: number;
 }
+/** A paid module: `selling` when this workspace is the one that sells. */
+export interface ShowcaseOrder {
+  order_id: string;
+  offer_id: string;
+  title: string;
+  selling: boolean;
+  state: 'waiting' | 'paid' | 'refunding' | 'refunded';
+  amount_minor: number;
+  seller_minor: number;
+  currency: string;
+  seller: { name: string; address: string; contact: string };
+  payer: Payer;
+  pay_url: string | null;
+  paid_at: string | null;
+  installed: boolean;
+  /** Where the seller's share stands, sent from `transfer_from` on. */
+  transfer: 'none' | 'sending' | 'sent' | 'arrived';
+  transfer_from: string | null;
+  /** The seller's bank account was not accepted; a buyer is not told. */
+  transfer_refused: boolean;
+  can_refund: boolean;
+}
+export interface Payer {
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+}
+/** Who is paid for what this workspace sells; a buyer never reads the IBAN. */
+export interface Payout {
+  name: string;
+  iban: string;
+  address: string;
+  contact: string;
+}
 export interface Showcase {
   offers: ShowcaseCard[];
   own: OwnOffer[];
   /** The modules here that came from another business. */
   taken_modules: string[];
+  /** The modules here that run their own code; whoever takes one can read it. */
+  code_modules: string[];
   quotes: ShowcaseQuote[];
+  orders: ShowcaseOrder[];
+  payout: Payout | null;
+  /** Whether Jeeta can charge a fixed price. */
+  prices_open: boolean;
   /** Whether the person answers for what goes on the showcase. */
   reviewer: boolean;
 }
@@ -67,6 +114,8 @@ export interface ShowcaseDetail extends ShowcaseCard {
   missing: string[];
   /** The module here it cannot stand beside. */
   clashes_with: string | null;
+  /** What a module that runs its own code may do here. */
+  code: { touches: CodeTouch[]; does: string[]; screens: string[] } | null;
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -78,6 +127,10 @@ export interface ShowcaseReview {
   note: string;
   listed_version: number | null;
   blueprint: Blueprint;
+  /** Its own code, while it waits for the answer. */
+  code: { code: string; tests: string; uses: string[]; does: string[] } | null;
+  /** What that code may do where it is taken. */
+  touches: CodeTouch[];
 }
 export interface OfferInput {
   module_id: string;
@@ -87,7 +140,10 @@ export interface OfferInput {
   summary: string;
   pricing: Pricing;
   note: string;
+  code_is_read?: boolean;
 }
+/** A module put here; `proposal` when its code waits for the owner's yes. */
+export interface Put { module_id: string; version: number; proposal: number | null }
 
 const offer = (id: string) => `/api/showcase/offers/${seg(id)}`;
 const quote = (id: string) => `/api/showcase/quotes/${seg(id)}`;
@@ -104,8 +160,21 @@ export function sendOffer(body: OfferInput): Promise<OwnOffer> {
 export function withdrawOffer(id: string): Promise<OwnOffer> {
   return request('POST', `${offer(id)}/withdraw`);
 }
-export function takeOffer(id: string): Promise<{ module_id: string; version: number }> {
+export function takeOffer(id: string): Promise<Put> {
   return request('POST', `${offer(id)}/take`, { body: {} });
+}
+export function tryOffer(id: string): Promise<Put> {
+  return request('POST', `${offer(id)}/try`, { body: {} });
+}
+export function buyOffer(id: string, body: Payer & { price_minor: number }): Promise<ShowcaseOrder> {
+  return request('POST', `${offer(id)}/buy`, { body });
+}
+/** Gives the whole price back; `amountMinor` is the one the person saw. */
+export function refundOrder(id: string, amountMinor: number): Promise<ShowcaseOrder> {
+  return request('POST', `/api/showcase/orders/${seg(id)}/refund`, { body: { amount_minor: amountMinor } });
+}
+export function setPayout(body: Payout): Promise<Payout> {
+  return request('PUT', '/api/showcase/payout', { body });
 }
 export function askQuote(id: string, message: string): Promise<ShowcaseQuote> {
   return request('POST', `${offer(id)}/quotes`, { body: { message } });
@@ -124,6 +193,8 @@ export interface ShowcaseReviews {
   waiting: ShowcaseReview[];
   /** On the showcase now. */
   listed: ShowcaseReview[];
+  /** Every paid module. */
+  sales: ShowcaseOrder[];
 }
 export function getReviews(): Promise<ShowcaseReviews> {
   return request('GET', '/api/showcase/reviews');

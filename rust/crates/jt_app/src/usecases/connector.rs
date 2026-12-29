@@ -2278,7 +2278,7 @@ fn callback_url(apps: &dyn PlatformAppConfig, callback: OAuthCallback) -> Result
 /// starts with `/`; no query, no fragment. `CONFLICT` "public base url not configured"
 /// (`details.reason = "public_base_url_not_configured"`) while there is none: no redirect URI or
 /// webhook URL can be given then.
-fn public_url(apps: &dyn PlatformAppConfig, path: &str) -> Result<Url, AppError> {
+pub(super) fn public_url(apps: &dyn PlatformAppConfig, path: &str) -> Result<Url, AppError> {
     let mut url = apps.public_base_url().ok_or_else(|| AppError {
         code: ErrorCode::Conflict,
         message: PUBLIC_URL_NOT_CONFIGURED.into(),

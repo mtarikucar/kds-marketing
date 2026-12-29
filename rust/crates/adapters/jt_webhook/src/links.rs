@@ -65,14 +65,14 @@ pub fn escape(text: &str) -> String {
 }
 
 /// Sets the headers every answer of these routes carries.
-fn private(headers: &mut HeaderMap) {
+pub(crate) fn private(headers: &mut HeaderMap) {
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
 }
 
 /// An HTML page: `status`, `lang`'s `<html lang>`, a title and the (already escaped) body.
-fn page(status: StatusCode, lang: &str, title: &str, body: &str) -> Response {
+pub(crate) fn page(status: StatusCode, lang: &str, title: &str, body: &str) -> Response {
     let html = format!(
         "<!doctype html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
@@ -98,7 +98,7 @@ fn page(status: StatusCode, lang: &str, title: &str, body: &str) -> Response {
 }
 
 /// The one answer to every link that does not hold (both languages: nothing says which).
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     page(
         StatusCode::NOT_FOUND,
         "tr",
@@ -108,7 +108,7 @@ fn not_found() -> Response {
 }
 
 /// A failure of the database: `503`, the request may be repeated; the log names only the code.
-fn unavailable(route: &'static str, e: &AppError) -> Response {
+pub(crate) fn unavailable(route: &'static str, e: &AppError) -> Response {
     tracing::error!(
         route,
         code = e.code.as_str(),

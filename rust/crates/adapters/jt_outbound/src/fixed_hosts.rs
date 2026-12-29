@@ -45,6 +45,7 @@ const fn host(connector: &'static str, host: &'static str) -> AllowedHost {
 /// - `mail`: the token endpoints a mailbox signed in with Google or Microsoft renews its access
 ///   token at (`oauth2.googleapis.com`, `login.microsoftonline.com`); its IMAP and SMTP hosts are
 ///   the workspace's own, from its credential;
+/// - `paytr`: the platform's payment store, for modules sold on the showcase (`www.paytr.com`);
 /// - `telegram`: the Bot API and the download of a file a person sent to a bot
 ///   (`api.telegram.org`, both under it);
 /// - `verimor`: the cloud PBX's API (`api.bulutsantralim.com`);
@@ -79,6 +80,7 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("mail", "login.microsoftonline.com"),
     host("telegram", "api.telegram.org"),
     host("verimor", "api.bulutsantralim.com"),
+    host("paytr", "www.paytr.com"),
     host("anthropic", "api.anthropic.com"),
     // The server's own error reports (`JEETA_SENTRY_DSN`), to Sentry's ingest hosts.
     host("sentry", "*.ingest.sentry.io"),
@@ -148,6 +150,7 @@ mod tests {
                 ("mail", "login.microsoftonline.com"),
                 ("telegram", "api.telegram.org"),
                 ("verimor", "api.bulutsantralim.com"),
+                ("paytr", "www.paytr.com"),
                 ("anthropic", "api.anthropic.com"),
                 ("sentry", "*.ingest.sentry.io"),
                 ("sentry", "*.ingest.de.sentry.io"),

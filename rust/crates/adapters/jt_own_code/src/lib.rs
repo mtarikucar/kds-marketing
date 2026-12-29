@@ -272,6 +272,21 @@ impl OwnCode for FileOwnCode {
     ) -> Result<(Proposal, Option<Moved>), AppError> {
         self.with(caller, move |r, who| r.accept(id, who)).await
     }
+    async fn withdraw(
+        &self,
+        caller: &Caller,
+        offer: &str,
+        why: &str,
+    ) -> Result<Option<Moved>, AppError> {
+        if !self.dir.join(caller.workspace_id.to_string()).is_dir() {
+            return Ok(None);
+        }
+        let (offer, why) = (offer.to_owned(), why.to_owned());
+        self.on_behalf(caller, true, move |r, who| {
+            r.withdraw(&offer, &who.person.name, &why)
+        })
+        .await
+    }
     async fn undo(&self, caller: &Caller, n: i64) -> Result<Moved, AppError> {
         self.with(caller, move |r, who| r.undo(n, &who.person.name))
             .await

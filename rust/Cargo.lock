@@ -1824,6 +1824,7 @@ dependencies = [
  "jt_outbound",
  "jt_own_code",
  "jt_panel_http",
+ "jt_paytr",
  "jt_pg",
  "jt_render",
  "jt_seal",
@@ -1847,6 +1848,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -2388,6 +2390,24 @@ dependencies = [
  "tower-http",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "jt_paytr"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "hmac 0.13.0",
+ "jt_app",
+ "jt_connector",
+ "jt_outbound",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "url",
 ]
 
 [[package]]

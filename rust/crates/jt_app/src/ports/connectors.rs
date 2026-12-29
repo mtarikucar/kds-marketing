@@ -3672,6 +3672,11 @@ pub trait ConnectorRegistry: Send + Sync {
     fn reply_model(&self) -> Option<Arc<dyn super::reply_model::ReplyModel>> {
         None
     }
+    /// The desk that takes the money of sold modules (`usecases::showcase_sales`); `None`, the
+    /// default, while the platform has no store at a payment company: no price can be charged.
+    fn payments(&self) -> Option<Arc<dyn super::payments::PaymentDesk>> {
+        None
+    }
     /// The client of the workspaces' own shops over MCP (`Provider::Mcp`), through which the
     /// automatic replies create an order draft; `None`, the default, where there is none: the
     /// order tool is then never offered.

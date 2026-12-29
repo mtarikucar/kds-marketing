@@ -182,6 +182,15 @@ pub const TIKTOK_VIDEO_PULL: &str = "JEETA_TIKTOK_VIDEO_PULL";
 /// `jt_claude`). Optional: unset, the automatic replies are off in every workspace and the panel
 /// says so. A secret: never logged, wiped from memory when dropped.
 pub const ANTHROPIC_API_KEY: &str = "JEETA_ANTHROPIC_API_KEY";
+/// The platform's PayTR store, by which the showcase's modules are paid for: its number. Set with
+/// [`PAYTR_MERCHANT_KEY`] and [`PAYTR_MERCHANT_SALT`], or no module can be offered for a price.
+pub const PAYTR_MERCHANT_ID: &str = "JEETA_PAYTR_MERCHANT_ID";
+/// The PayTR store's key.
+pub const PAYTR_MERCHANT_KEY: &str = "JEETA_PAYTR_MERCHANT_KEY";
+/// The PayTR store's salt.
+pub const PAYTR_MERCHANT_SALT: &str = "JEETA_PAYTR_MERCHANT_SALT";
+/// Whether payments are PayTR's test payments (`1` or `true`), in which no money moves.
+pub const PAYTR_TEST: &str = "JEETA_PAYTR_TEST";
 /// The model the automatic replies ask; [`jt_claude::DEFAULT_MODEL`] when unset. Only a model
 /// `jt_claude` has prices for is taken (the cost is recorded and capped per workspace).
 pub const AUTOREPLY_MODEL: &str = "JEETA_AUTOREPLY_MODEL";
@@ -263,6 +272,10 @@ const VARS: &[&str] = &[
     TIKTOK_VIDEO_PULL,
     SHOWCASE_REVIEWERS,
     ANTHROPIC_API_KEY,
+    PAYTR_MERCHANT_ID,
+    PAYTR_MERCHANT_KEY,
+    PAYTR_MERCHANT_SALT,
+    PAYTR_TEST,
     AUTOREPLY_MODEL,
     ACCOUNT_MAIL_HOST,
     ACCOUNT_MAIL_PORT,
@@ -523,6 +536,8 @@ pub struct Config {
     pub apps: EnvPlatformApps,
     /// The inbox's automatic replies' model; none without [`ANTHROPIC_API_KEY`].
     pub auto_reply: Option<AutoReplyModel>,
+    /// The platform's PayTR store; none without [`PAYTR_MERCHANT_ID`].
+    pub paytr: Option<jt_paytr::Store>,
 }
 
 /// The model of the inbox's automatic replies: the platform's key and the model's id. `Debug`
@@ -556,6 +571,7 @@ impl fmt::Debug for Config {
                 "auto_reply",
                 &self.auto_reply.as_ref().map(|a| a.model.as_str()),
             )
+            .field("paytr", &self.paytr)
             .finish()
     }
 }
@@ -649,6 +665,17 @@ impl Config {
             key: jt_claude::ApiKey::new(key.trim().to_owned()),
             model: model.to_owned(),
         });
+
+        let paytr = parse_paytr(&get)?;
+        if paytr.is_some() && get(PUBLIC_BASE_URL).is_none() {
+            return Err(ConfigError::new(
+                PUBLIC_BASE_URL,
+                format!(
+                    "must be set to the server's public address (https://host[:port]) because \
+                     {PAYTR_MERCHANT_ID} is: the page a module is paid on is built from it"
+                ),
+            ));
+        }
 
         let allowed_hosts = parse_allowed_hosts(get(ALLOWED_HOSTS))?;
         if !bind.ip().is_loopback() && allowed_hosts.is_empty() {
@@ -787,6 +814,7 @@ impl Config {
             jobs_enabled,
             apps,
             auto_reply,
+            paytr,
         })
     }
 }
@@ -1080,6 +1108,33 @@ fn is_linkedin_version(version: &str) -> bool {
     version.len() == 6
         && version.bytes().all(|b| b.is_ascii_digit())
         && matches!(version[4..].parse::<u8>(), Ok(1..=12))
+}
+
+/// The PayTR store: its number, key and salt together, or none of them and no [`PAYTR_TEST`].
+fn parse_paytr<'a>(
+    get: &impl Fn(&str) -> Option<&'a str>,
+) -> Result<Option<jt_paytr::Store>, ConfigError> {
+    let names = [PAYTR_MERCHANT_ID, PAYTR_MERCHANT_KEY, PAYTR_MERCHANT_SALT];
+    if names.iter().chain(&[PAYTR_TEST]).all(|n| get(n).is_none()) {
+        return Ok(None);
+    }
+    let part = |name: &'static str| {
+        get(name).map(|v| v.trim().to_owned()).ok_or_else(|| {
+            ConfigError::new(
+                name,
+                format!(
+                    "must be set: the PayTR store is configured as a whole ({}) or not at all",
+                    names.join(", ")
+                ),
+            )
+        })
+    };
+    Ok(Some(jt_paytr::Store {
+        merchant_id: part(PAYTR_MERCHANT_ID)?,
+        merchant_key: part(PAYTR_MERCHANT_KEY)?,
+        merchant_salt: part(PAYTR_MERCHANT_SALT)?,
+        test: parse_flag(PAYTR_TEST, get(PAYTR_TEST))?,
+    }))
 }
 
 /// An app's id and secret: both or neither. One without the other is an error naming the one
@@ -1970,10 +2025,46 @@ mod tests {
             (LINKEDIN_API_VERSION, ""),
             (GOOGLE_CLIENT_ID, ""),
             (GOOGLE_CLIENT_SECRET, ""),
+            (PAYTR_MERCHANT_ID, ""),
+            (PAYTR_TEST, ""),
             (PUBLIC_BASE_URL, ""),
         ]))
         .unwrap();
         assert_eq!(blank.apps, EnvPlatformApps::default());
+    }
+
+    #[test]
+    fn the_paytr_store_is_configured_as_a_whole_and_needs_the_public_address() {
+        assert!(Config::from_map(&with(&[])).unwrap().paytr.is_none());
+        let whole = [
+            (PAYTR_MERCHANT_ID, " 123456 "),
+            (PAYTR_MERCHANT_KEY, "KEY-SENTINEL"),
+            (PAYTR_MERCHANT_SALT, "SALT-SENTINEL"),
+            (PUBLIC_BASE_URL, "https://jeeta.example"),
+        ];
+        let config = Config::from_map(&with(&whole)).unwrap();
+        let store = config.paytr.as_ref().unwrap();
+        assert_eq!((store.merchant_id.as_str(), store.test), ("123456", false));
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("SENTINEL"), "{shown}");
+
+        let mut test = with(&whole);
+        test.insert(PAYTR_TEST.to_owned(), "1".to_owned());
+        assert!(Config::from_map(&test).unwrap().paytr.unwrap().test);
+
+        for (left_out, named) in [
+            (0, PAYTR_MERCHANT_ID),
+            (1, PAYTR_MERCHANT_KEY),
+            (2, PAYTR_MERCHANT_SALT),
+            (3, PUBLIC_BASE_URL),
+        ] {
+            let mut some = whole.to_vec();
+            some.remove(left_out);
+            let err = error(&with(&some));
+            assert_eq!(err.var, named);
+            assert!(!err.to_string().contains("SENTINEL"), "{err}");
+        }
+        assert_eq!(error(&with(&[(PAYTR_TEST, "1")])).var, PAYTR_MERCHANT_ID);
     }
 
     #[test]

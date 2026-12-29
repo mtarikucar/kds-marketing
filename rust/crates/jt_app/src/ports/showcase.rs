@@ -8,6 +8,8 @@
 //!   how many took an offer, never who.
 //! - The repositories never read a clock: every time comes from the caller.
 
+use std::fmt;
+
 use async_trait::async_trait;
 use jt_tenancy::{UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -53,6 +55,22 @@ impl VersionState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Package {
     pub blueprint: Blueprint,
+    /// For a module that runs its own code: the code, and what it said of itself when it was
+    /// offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<PackedCode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackedCode {
+    pub code: String,
+    pub tests: String,
+    /// The Jeeta tools it may ask for.
+    pub uses: Vec<String>,
+    /// What it does with nobody there, in the seller's words.
+    pub does: Vec<String>,
+    /// The titles of its screens.
+    pub screens: Vec<String>,
 }
 
 /// A module on offer.
@@ -157,16 +175,121 @@ pub struct Taking {
     pub seller_workspace_id: WorkspaceId,
     pub version: i32,
     pub module_id: String,
+    /// Set while the business tries the module before it buys it: when the trial ends.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trial_until: Option<OffsetDateTime>,
+    /// The module was taken out again: the trial was over, or the money went back. The row stays,
+    /// so that an offer is tried once.
+    pub ended: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
 
+/// Who is paid for a business's sold modules, and what a buyer reads of the seller before paying.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayoutAccount {
+    pub workspace_id: WorkspaceId,
+    /// The seller's legal name, which is also the bank account's holder.
+    pub name: String,
+    pub iban: String,
+    pub address: String,
+    /// The e-mail or telephone a buyer reaches the seller on.
+    pub contact: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// Where the buyer's money stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderState {
+    /// The payer has not paid yet.
+    Waiting,
+    Paid,
+    /// A refund was asked for and its answer never came: it may have been done.
+    Refunding,
+    Refunded,
+}
+
+/// Where the seller's share stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransferState {
+    /// Not asked for yet, or refused by the payment company (`transfer_reason`).
+    None,
+    /// Asked for; no answer yet, so it may have been done.
+    Sending,
+    Sent,
+    /// The payment company says it is in the seller's account.
+    Arrived,
+}
+
+/// A paid module being bought, once its money goes through the payment company
+/// (`ports::payments`).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Order {
+    pub id: Uuid,
+    /// The buyer.
+    pub workspace_id: WorkspaceId,
+    pub seller_workspace_id: WorkspaceId,
+    pub offer_id: Uuid,
+    pub title: String,
+    /// The seller as [`PayoutAccount`] had it when the order was made.
+    pub seller_name: String,
+    pub seller_address: String,
+    pub seller_contact: String,
+    pub amount_minor: i64,
+    /// What of `amount_minor` goes to the seller.
+    pub seller_minor: i64,
+    /// Who pays; the seller makes out the invoice to them.
+    pub payer_name: String,
+    pub payer_email: String,
+    pub payer_phone: String,
+    pub payer_address: String,
+    pub state: OrderState,
+    /// How many times the payment page was opened: each has its own number at the company.
+    pub attempts: i32,
+    /// The number the payment came in under.
+    pub paid_no: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub paid_at: Option<OffsetDateTime>,
+    /// When the module was put into the buyer's workspace.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub installed_at: Option<OffsetDateTime>,
+    pub transfer: TransferState,
+    pub transfer_reason: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// Who is paid and who pays stay out of logs.
+impl fmt::Debug for PayoutAccount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PayoutAccount")
+            .field("workspace_id", &self.workspace_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for Order {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Order")
+            .field("id", &self.id)
+            .field("state", &self.state)
+            .field("transfer", &self.transfer)
+            .finish_non_exhaustive()
+    }
+}
+
 #[async_trait]
 pub trait ShowcaseRepo: Send + Sync {
     /// The other businesses' listed offers with their listed version, the newest first. One taken
-    /// off the showcase is still listed for a workspace whose quote its seller opened.
+    /// off the showcase is still listed for a workspace whose quote its seller opened, or that
+    /// paid for it.
     async fn listed(&mut self) -> Result<Vec<(Offer, OfferVersion)>, AppError>;
     /// An offer this workspace may see: its own, or a listed one.
     async fn offer(&mut self, id: Uuid) -> Result<Option<Offer>, AppError>;
@@ -184,7 +307,7 @@ pub trait ShowcaseRepo: Send + Sync {
         offer: Uuid,
         version: i32,
     ) -> Result<Option<OfferVersion>, AppError>;
-    /// How many businesses took the workspace's own offer.
+    /// How many businesses have the workspace's own offer; one that only tries it does not count.
     async fn takers(&mut self, offer: Uuid) -> Result<i64, AppError>;
     /// What this workspace took.
     async fn takings(&mut self) -> Result<Vec<Taking>, AppError>;
@@ -198,4 +321,11 @@ pub trait ShowcaseRepo: Send + Sync {
     async fn add_quote(&mut self, quote: &Quote) -> Result<bool, AppError>;
     /// Writes a quote's state, price and answer.
     async fn save_quote(&mut self, quote: &Quote) -> Result<(), AppError>;
+    /// Who is paid for what this workspace sells.
+    async fn payout(&mut self) -> Result<Option<PayoutAccount>, AppError>;
+    async fn save_payout(&mut self, account: &PayoutAccount) -> Result<(), AppError>;
+    /// Adds an order of this workspace; the platform alone changes it afterwards.
+    async fn add_order(&mut self, order: &Order) -> Result<(), AppError>;
+    /// The orders this workspace gave or got, the newest first.
+    async fn orders(&mut self) -> Result<Vec<Order>, AppError>;
 }

@@ -3,8 +3,10 @@
 
 use std::sync::Arc;
 
-use jt_pg::PgUnitOfWork;
+use jt_pg::{PgUnitOfWork, PlatformTx, TenantTx};
+use jt_tenancy::WorkspaceId;
 use jt_testkit::{TestDb, showcase_contract};
+use uuid::Uuid;
 
 #[tokio::test]
 async fn another_business_sees_the_listed_version_alone() {
@@ -40,4 +42,34 @@ async fn a_listed_version_that_is_refused_is_off_the_showcase() {
         PgUnitOfWork::new(db.pool.clone()),
     ))
     .await;
+}
+
+#[tokio::test]
+async fn an_order_is_moved_on_by_the_platform_alone() {
+    let db = TestDb::new().await;
+    showcase_contract::an_order_is_moved_on_by_the_platform_alone(Arc::new(PgUnitOfWork::new(
+        db.pool.clone(),
+    )))
+    .await;
+
+    // Not even the row's own workspaces may write to it.
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    let (buyer, seller): (Uuid, Uuid) =
+        sqlx::query_as("select workspace_id,seller_workspace_id from module_orders")
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    drop(tx);
+    for ws in [buyer, seller] {
+        for sql in [
+            "update module_orders set state='refunded'",
+            "delete from module_orders",
+        ] {
+            let mut tx = TenantTx::begin(&db.pool, WorkspaceId::from(ws))
+                .await
+                .unwrap();
+            let done = sqlx::query(sql).execute(tx.conn()).await.unwrap();
+            assert_eq!(done.rows_affected(), 0, "{sql}");
+        }
+    }
 }

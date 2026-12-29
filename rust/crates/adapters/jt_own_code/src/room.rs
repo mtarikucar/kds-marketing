@@ -106,6 +106,20 @@ impl Set {
             manifest: manifest.cloned().collect(),
         }
     }
+    /// This version without what `offer` brought.
+    fn without(&self, offer: &str) -> Set {
+        let ours = |key: &str| {
+            self.code(key)
+                .is_some_and(|m| m.apart.as_deref() == Some(offer))
+        };
+        let modules = self.modules.iter().filter(|m| !ours(&m.key));
+        let manifest = self.manifest.iter().filter(|m| !ours(&m.key));
+        Set {
+            n: self.n,
+            modules: modules.cloned().collect(),
+            manifest: manifest.cloned().collect(),
+        }
+    }
     /// What runs when `key` does: the modules in its box, and the file of their records.
     fn around(&self, key: &str) -> Res<(Set, String)> {
         self.info(key)?;
@@ -589,6 +603,7 @@ impl Room {
                 module: change.key,
                 code: change.code,
                 tests: change.tests,
+                apart: change.from.as_ref().map(|o| o.offer.clone()),
                 from: change.from,
                 version: None,
                 proposal,
@@ -602,6 +617,7 @@ impl Room {
             code: Some(m.code.clone()),
             tests: m.tests.clone(),
             from: m.from.clone(),
+            apart: m.apart.clone(),
             version: Some(live.n),
             proposal: None,
         })
@@ -972,11 +988,6 @@ impl Room {
                     .map_err(|e| format!("{}: {e}", f.name))?;
                 n += 1;
             }
-            for name in &m.watch {
-                self.look(&set, &mut trial, key, name, who)
-                    .map_err(|e| format!("{name}: {e}"))?;
-                n += 1;
-            }
             Ok(if n == 0 {
                 "Kendiliğinden okunan bir şey yok".into()
             } else {
@@ -1019,6 +1030,21 @@ impl Room {
                 "Kendiliğinden yaptığı bir iş yok".into()
             } else {
                 told_.join("\n")
+            })
+        });
+        // After what it does by itself, as once it is live.
+        step("Vereceği haberler", &mut || {
+            let watches = new.map_or(&[][..], |m| &m.watch);
+            let mut alerts = 0;
+            for name in watches {
+                let seen = self.look(&set, &mut trial, key, name, who);
+                alerts += seen.map_err(|e| format!("{name}: {e}"))?.len();
+            }
+            // Only how many: the report stays, and a title may name a person.
+            Ok(match (watches.len(), alerts.min(MAX_ALERTS)) {
+                (0, _) => "Haber verdiği bir şey yok".into(),
+                (_, 0) => "Bugün verecek haberi yok".into(),
+                (_, n) => format!("Bugün {n} haber verirdi"),
             })
         });
         if live.n > 0 {
@@ -1085,6 +1111,63 @@ impl Room {
             to.ok_or_else(|| clash("Daha eskisi saklanmıyor, geri alınamaz"))?
         };
         self.switch(&live, &to, back, by, &title, "Geri alındı", Ok)
+    }
+
+    /// Takes out what `offer` brought, out of every version kept too, so that no step back brings
+    /// it here again, and takes back what of it waits. Runs nothing of it: neither its tests nor
+    /// its code can stop this. Its records stay.
+    pub fn withdraw(&self, offer: &str, by: &str, why: &str) -> Res<Option<Moved>> {
+        let found = self.version(None)?;
+        let forget = || {
+            for q in self.found("status='waiting'")? {
+                let from = q.from.as_ref().is_some_and(|o| o.offer == offer);
+                let on = found.as_ref().and_then(|(live, _)| live.code(&q.module));
+                if from || on.is_some_and(|m| m.apart.as_deref() == Some(offer)) {
+                    self.mark(q.id, Status::TakenBack, by, why, None)?;
+                }
+            }
+            for v in self.versions()? {
+                let Some((set, _)) = self.version(Some(v.n))? else {
+                    continue;
+                };
+                let left = set.without(offer);
+                if left.modules.len() != set.modules.len() {
+                    sql(self.state.execute(
+                        "update versions set modules=?, manifest=? where n=?",
+                        params![
+                            json!(left.modules).to_string(),
+                            json!(left.manifest).to_string(),
+                            v.n
+                        ],
+                    ))?;
+                }
+            }
+            Ok(())
+        };
+        let gone = found.as_ref().and_then(|(live, back)| {
+            let to = live.without(offer);
+            (to.modules.len() != live.modules.len()).then_some((live, to, *back))
+        });
+        let Some((live, to, mut back)) = gone else {
+            return self.whole(forget).map(|()| None);
+        };
+        // A step back leads to the last version that differs from this one.
+        while let Some((set, before)) = self.version(Some(back))?.filter(|_| back > 0) {
+            if set.without(offer).modules != to.modules {
+                break;
+            }
+            back = before;
+        }
+        let title = live
+            .modules
+            .iter()
+            .find(|m| m.apart.as_deref() == Some(offer));
+        let title = title.and_then(|m| live.info(&m.key).ok());
+        let title = title.map_or_else(String::new, |m| m.title.clone());
+        self.switch(live, &to, back, by, &title, why, |moved| {
+            forget()?;
+            Ok(Some(moved))
+        })
     }
 
     /// Puts `to` live: keeps a copy of the records, prepares them, remembers the version, all of
@@ -1202,8 +1285,8 @@ impl Room {
     }
 
     /// Runs a function of a waiting change over its own copy of the records, on which it has done
-    /// what it does by itself; or tells what one of its `does` would ask for now. What it asks of
-    /// Jeeta is only told, never done.
+    /// what it does by itself; or tells what one of its `does` would ask for now, or what one of its
+    /// `watch` sees on that copy. What it asks of Jeeta is only told, never done.
     pub fn try_run(
         &self,
         id: i64,
@@ -1230,6 +1313,13 @@ impl Room {
             self.prepare(&set.manifest, &mut fresh)?;
             let op = self.does(module, name, who.person);
             return told(self.operate(&set, &mut fresh, op, false, who.ask)?);
+        }
+        if info.function(name).is_none() && info.watch.iter().any(|w| w == name) {
+            let seen = self.look(&set, &mut data, module, name, who)?;
+            return Ok(Ran {
+                result: json!(seen),
+                ..Ran::default()
+            });
         }
         let f = admit(&set, module, name, input, who.person)?;
         let op = self.call(module, name, input, who.person);

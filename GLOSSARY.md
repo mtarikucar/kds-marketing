@@ -65,13 +65,21 @@ Bir **Kendi modülünün** şu an doğru olduğu sürece gösterdiği, bir kişi
 _Avoid_: bildirim, hata
 
 **Vitrin** (`showcase`):
-İşletmelerin kendi yaptıkları **Modülleri** birbirine sunduğu yer. Oraya yalnızca **Modülün** tarifi gider,
+İşletmelerin kendi yaptıkları **Modülleri** birbirine sunduğu yer. Oraya **Modülün** tarifi ve varsa kodu gider,
 **Kayıtlar** gitmez; her sürüm onaycının evetiyle çıkar.
 _Avoid_: mağaza, pazar yeri
 
 **Teklif** (`quote`):
 Bir işletmenin **Vitrindeki** bir **Modül** için istediği, satıcının verdiği fiyat ve alıcının ona cevabı.
 _Avoid_: sipariş, pazarlık
+
+**Modül siparişi** (`module order`):
+Fiyatı belli bir **Vitrin** **Modülünün** satın alınması: ödemesi, kurulumu, satıcının payı ve iadesi.
+_Avoid_: teklif, abonelik
+
+**Deneme süresi** (`trial`):
+Ücretli bir **Modülün** satın alınmadan önce bir kez, 7 gün için eklenmesi.
+_Avoid_: demo
 
 ### Modüller
 

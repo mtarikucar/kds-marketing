@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Teklifle sunulan modülü önce dene",
+    "body": "Vitrinde fiyatı teklifle verilen bir modülü, karar vermeden önce 7 gün kendi hesabında deneyebilirsin. Almazsan modül süre bitince kendiliğinden kaldırılır; kayıtlarını satıcı görmez."
+  },
+  "en": {
+    "title": "Try a by-quote module first",
+    "body": "A showcase module whose price is given by quote can be tried in your own account for 7 days before you decide. Unless you get it, it is taken out by itself when the time is up; the seller never sees your records."
+  }
+}
