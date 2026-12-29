@@ -936,6 +936,8 @@ export type WorkKind =
   | { kind: 'ads_campaign_proposal'; campaign_id: Uuid }
   | { kind: 'ads_campaign_held'; campaign_id: Uuid }
   | { kind: 'ideas_offer'; record_id: Uuid }
+  | { kind: 'showcase_quotes'; count: number }
+  | { kind: 'showcase_reviews'; count: number }
   | { kind: 'studio_slot'; slot_id: Uuid; overdue: boolean }
   | { kind: 'studio_approval'; target: { slot: Uuid } | { budget_move: Uuid } }
   | { kind: 'studio_budget_move'; budget_move_id: Uuid }

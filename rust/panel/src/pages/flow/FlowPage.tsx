@@ -5,7 +5,7 @@ import {
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
   CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
   Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
-  Armchair, Settings2, Sparkles, Spline, Undo2, Unplug, UserSearch, Workflow, X, type LucideIcon,
+  Armchair, Settings2, Store, Sparkles, Spline, Undo2, Unplug, UserSearch, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -903,6 +903,7 @@ export function FlowPage() {
     {manage && (making
       ? <NewModule onCreated={id => { setMaking(false); setPanel(null); setPick({ node: id }); }} />
       : <Button size="sm" variant="outline" onClick={() => setMaking(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('createModule')}</Button>)}
+    <Button asChild size="sm" variant="outline"><Link to="/showcase"><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.others')}</Link></Button>
     <Input aria-label={copy('searchModules')} placeholder={copy('searchModules')} value={moduleSearch} onChange={e => setModuleSearch(e.target.value)} />
     <ErrorCallout error={install.error} />
     <QueryState query={registry}>{(() => {

@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 269] = [
+const POST_M4_ADDED: [(&str, &str); 280] = [
     ("panel.steps", "jeeta_panel_steps"),
     ("panel.read", "jeeta_panel_read"),
     ("panel.do", "jeeta_panel_do"),
@@ -123,6 +123,17 @@ const POST_M4_ADDED: [(&str, &str); 269] = [
     ("design.recheck", "jeeta_design_recheck"),
     ("design.file_upload", "jeeta_design_file_upload"),
     ("design.send", "jeeta_design_send"),
+    ("showcase.list", "jeeta_showcase_list"),
+    ("showcase.get", "jeeta_showcase_get"),
+    ("showcase.offer", "jeeta_showcase_offer"),
+    ("showcase.withdraw", "jeeta_showcase_withdraw"),
+    ("showcase.take", "jeeta_showcase_take"),
+    ("showcase.quote_ask", "jeeta_showcase_quote_ask"),
+    ("showcase.quote_answer", "jeeta_showcase_quote_answer"),
+    ("showcase.quote_decide", "jeeta_showcase_quote_decide"),
+    ("showcase.quote_open", "jeeta_showcase_quote_open"),
+    ("showcase.reviews", "jeeta_showcase_reviews"),
+    ("showcase.review", "jeeta_showcase_review"),
     ("sales.stages_get", "jeeta_sales_stages_get"),
     ("sales.stages_set", "jeeta_sales_stages_set"),
     ("sales.orders_list", "jeeta_sales_orders_list"),

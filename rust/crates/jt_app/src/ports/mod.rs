@@ -56,6 +56,7 @@ pub mod results;
 pub mod sales;
 pub mod setup;
 pub mod shop;
+pub mod showcase;
 pub mod studio;
 pub mod studio_edits;
 pub mod studio_models;
@@ -2086,6 +2087,8 @@ pub trait TenantRepos: Send + Sync {
     fn results(&mut self) -> &mut dyn crate::ports::results::ResultsRepo;
     fn community(&mut self) -> &mut dyn crate::ports::community::CommunityRepo;
     fn board(&mut self) -> &mut dyn crate::ports::board::BoardRepo;
+    /// The modules businesses offer to one another (`0099_showcase`).
+    fn showcase(&mut self) -> &mut dyn crate::ports::showcase::ShowcaseRepo;
     /// The module graph's shared records and their consumers' marks (`ports::flow`,
     /// `0069_flow_records`).
     fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;
@@ -2224,6 +2227,24 @@ pub trait UserRepos: Send + Sync {
 /// the module docs).
 #[async_trait]
 pub trait PlatformRepos: Send + Sync {
+    /// The offered versions that wait for the showcase's reviewer, the oldest first.
+    async fn showcase_pending(
+        &mut self,
+    ) -> Result<Vec<(showcase::Offer, showcase::OfferVersion)>, AppError>;
+    /// The offers on the showcase with their listed version, the newest first.
+    async fn showcase_listed(
+        &mut self,
+    ) -> Result<Vec<(showcase::Offer, showcase::OfferVersion)>, AppError>;
+    /// A version that waits for the reviewer or is listed, locked; `None` once it was refused,
+    /// withdrawn or followed by a newer one.
+    async fn showcase_lock_version(
+        &mut self,
+        offer: Uuid,
+        version: i32,
+    ) -> Result<Option<(showcase::Offer, showcase::OfferVersion)>, AppError>;
+    /// Writes the reviewer's answer: a listed version becomes the one other businesses see, a
+    /// refused one that was listed is taken off the showcase.
+    async fn showcase_decide(&mut self, version: &showcase::OfferVersion) -> Result<(), AppError>;
     async fn connector_health_counts(&mut self)
     -> Result<Vec<ops::ConnectorHealthCount>, AppError>;
     async fn workspace_lock(&mut self, ws: WorkspaceId) -> Result<WorkspaceRow, AppError>;

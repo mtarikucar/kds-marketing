@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bot, Check, Download, FileText, Lock, Plug, Plus, SlidersHorizontal, Target, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowRight, Bot, Check, Download, FileText, Lock, Plug, Plus, SlidersHorizontal, Store, Target, Trash2, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { listAgents } from '@/api/agents';
@@ -166,7 +166,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   return <>
     {/* A module the workspace added for itself: its page is its whole work area. */}
     {!module.blueprint.builtin && <TourHere module={module} />}
-    <PageHeader tour="module-head" up={{ name: copy('map'), to: '/' }} title={module.blueprint.name} description={module.blueprint.description} actions={native && <Button asChild><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>} />
+    <PageHeader tour="module-head" up={{ name: copy('map'), to: '/' }} title={module.blueprint.name} description={module.blueprint.description} actions={native ? <Button asChild><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : !module.blueprint.builtin && canManage && <Button asChild variant="outline"><Link to={`/showcase?tab=own&module=${encodeURIComponent(module.blueprint.id)}`}><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.sellThis')}</Link></Button>} />
     {!workspaceActive && <ActivationNotice />}
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>
     <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>

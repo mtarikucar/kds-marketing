@@ -75,6 +75,8 @@ pub struct FakeAppConfig {
     pub public_base_url: Option<Url>,
     /// The platform switch `JEETA_OUTREACH_ENABLED`; off by default, as on a real platform.
     pub outreach_enabled: bool,
+    /// `JEETA_SHOWCASE_REVIEWERS`; empty by default.
+    pub showcase_reviewers: Vec<String>,
     /// The platform switch `JEETA_TIKTOK_VIDEO_PULL`; off by default, as on a real platform.
     pub tiktok_video_pull: bool,
     /// The platform's account mailbox; none by default.
@@ -95,6 +97,7 @@ impl Default for FakeAppConfig {
             microsoft: None,
             public_base_url: Some(Url::parse(TEST_PUBLIC_BASE_URL).expect("a valid test URL")),
             outreach_enabled: false,
+            showcase_reviewers: Vec::new(),
             tiktok_video_pull: false,
             account_mailbox: None,
         }
@@ -204,6 +207,9 @@ impl PlatformAppConfig for FakeAppConfig {
         self.public_base_url.clone()
     }
 
+    fn showcase_reviewers(&self) -> Vec<String> {
+        self.showcase_reviewers.clone()
+    }
     fn outreach_enabled(&self) -> bool {
         self.outreach_enabled
     }

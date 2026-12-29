@@ -483,6 +483,25 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: showcase 0099 (going back to the release before it)
+
+`0099_showcase` adds the four tables of the modules businesses offer one another: the offers, their
+versions, the quotes and who took what. The release before does not read them, but it refuses a
+database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0099_showcase.down.sql
+delete from _sqlx_migrations where version = 99;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 98 applied. The
+offers and the quotes are lost; a module a business took stays installed there, as its own.
+
 ### Release note: a person's yes 0098 (going back to the release before it)
 
 `0098_person_relay` gives every role `person.relay`, by which an agent carries out a step only a
