@@ -22,16 +22,16 @@ const scored = (points: [number, number]): ScoreRow => ({
 
 describe('purpose words', () => {
   it('reads_a_workspace_key_as_words', () => {
-    expect(keyWords('toplu_etkinlik', 'tr')).toBe('Toplu etkinlik');
-    expect(keyWords('izmir__merkez', 'tr')).toBe('İzmir merkez');
-    expect(keyWords('okul', 'en')).toBe('Okul');
-    expect(keyWords('_', 'tr')).toBe('_');
+    expect(keyWords('toplu_etkinlik')).toBe('Toplu etkinlik');
+    expect(keyWords('izmir__merkez')).toBe('Izmir merkez');
+    expect(keyWords('okul')).toBe('Okul');
+    expect(keyWords('_')).toBe('_');
   });
 
   it('prefers the first name the knowledge base gives a key', () => {
     const now = [{ key: 'satis_ortagi', name: 'Satış ortağı' }];
-    expect(nameOf('satis_ortagi', 'tr', [{ key: 'satis_ortagi' }], now)).toBe('Satış ortağı');
-    expect(nameOf('okul_isbirligi', 'tr', undefined, now)).toBe('Okul isbirligi');
+    expect(nameOf('satis_ortagi', [{ key: 'satis_ortagi' }], now)).toBe('Satış ortağı');
+    expect(nameOf('okul_isbirligi', undefined, now)).toBe('Okul isbirligi');
   });
 
   it('offers_the_workspaces_values_then_what_the_pool_holds_with_counts', () => {

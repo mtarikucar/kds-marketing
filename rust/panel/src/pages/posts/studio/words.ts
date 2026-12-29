@@ -22,7 +22,7 @@ import {
 import { uploadRefusal } from '@/api/fileStream';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
-import { wakeTime, wakeTimeIn } from '@/lib/wake';
+import { wakeTime } from '@/lib/wake';
 import { channelAndTime } from '../words';
 
 // The studio's words (design 2026-11-29 §1.4, §3.2, §3.5, §8.2): every sentence the canvas and the
@@ -181,7 +181,7 @@ export const isPostWait = (code: string): code is WaitCode => POST_WAITS.include
  * A waiting, blocked, person's-turn or stale node's sentence (§3.5), with its time; `null` when
  * the node has none or the code is one this panel does not know (said by the pill alone).
  */
-export function whySentence(t: TFunction, why: Why | null | undefined, kind: GraphKind, language: string, postWait: (code: WaitCode, why: Why) => string): string | null {
+export function whySentence(t: TFunction, why: Why | null | undefined, kind: GraphKind, postWait: (code: WaitCode, why: Why) => string): string | null {
   if (!why) return null;
   const f = why.facts ?? {};
   const node = nodeNameById(t, f.node, kind);
@@ -194,13 +194,13 @@ export function whySentence(t: TFunction, why: Why | null | undefined, kind: Gra
     case 'upstream_changed':
       return node ? t('postsStudio.why.upstream_changed', { node }) : null;
     case 'starts_at':
-      return at ? t('postsStudio.why.starts_at', { at: wakeTimeIn(at, language, 'loc') }) : null;
+      return at ? t('postsStudio.why.starts_at', { at: wakeTime(at) }) : null;
     case 'agent_settle':
-      return at ? t('postsStudio.why.agent_settle', { at: wakeTimeIn(at, language, 'loc') }) : t('postsStudio.why.agent_now');
+      return at ? t('postsStudio.why.agent_settle', { at: wakeTime(at) }) : t('postsStudio.why.agent_now');
     case 'agent_next':
-      return at ? t('postsStudio.why.agent_next', { at: wakeTime(at, language) }) : t('postsStudio.why.agent_nextUnknown');
+      return at ? t('postsStudio.why.agent_next', { at: wakeTime(at) }) : t('postsStudio.why.agent_nextUnknown');
     case 'agent_late':
-      return at ? t('postsStudio.why.agent_late', { at: wakeTime(at, language) }) : null;
+      return at ? t('postsStudio.why.agent_late', { at: wakeTime(at) }) : null;
     case 'no_account_for_aspect':
       return t('postsStudio.why.no_account_for_aspect', { aspect: f.aspect ? aspectName(t, f.aspect) : '' });
     case 'files_analysing':
@@ -249,17 +249,17 @@ export function clock(ms: number): string {
  * Declared costs (§8.3): one amount per currency, joined, never converted; `yaklaşık` before a sum
  * that holds an estimated cost. Empty for none.
  */
-export function moneyWords(t: TFunction, costs: readonly Money[] | null | undefined, language: string): string {
+export function moneyWords(t: TFunction, costs: readonly Money[] | null | undefined): string {
   const list = (costs ?? []).filter((c) => Number.isFinite(c.amount_minor));
   if (!list.length) return '';
-  const amount = list.map((c) => formatMoney(c.amount_minor, c.currency, language)).join(' + ');
+  const amount = list.map((c) => formatMoney(c.amount_minor, c.currency)).join(' + ');
   return list.some((c) => c.estimated) ? t('postsStudio.approx', { amount }) : amount;
 }
 
 /** A declared model's price per unit (`₺0,40 / saniye`). */
-export function priceWords(t: TFunction, price: { amount_minor: number; currency: string; unit: PriceUnit } | null, language: string): string {
+export function priceWords(t: TFunction, price: { amount_minor: number; currency: string; unit: PriceUnit } | null): string {
   if (!price) return '';
-  return t('postsStudio.models.price', { amount: formatMoney(price.amount_minor, price.currency, language), unit: t(`postsStudio.models.unit.${price.unit}`) });
+  return t('postsStudio.models.price', { amount: formatMoney(price.amount_minor, price.currency), unit: t(`postsStudio.models.unit.${price.unit}`) });
 }
 
 /** A step's own name (`Ana mesaj`). */
@@ -275,7 +275,7 @@ export function whoWord(t: TFunction, item: HistoryItem): string {
 }
 
 /** What a history item says (§8.2), from its code and facts; the maker's own words where it has them. */
-export function historyText(t: TFunction, item: HistoryItem, mine: boolean, language: string): string {
+export function historyText(t: TFunction, item: HistoryItem, mine: boolean): string {
   const f = item.facts ?? {};
   const them = mine ? undefined : 'them';
   switch (item.code) {
@@ -335,7 +335,6 @@ export function historyText(t: TFunction, item: HistoryItem, mine: boolean, lang
       return t(`postsStudio.history.conflict.${state}`, { label: f.label ?? '' });
     }
     default:
-      void language;
       return t('postsStudio.history.other');
   }
 }
@@ -410,13 +409,13 @@ export function uploadErrorText(t: TFunction, err: unknown): string | null {
  * What a request or a hand change takes back on a delivered production (§7.7): the consequence
  * line of "Düzenleme iste" (design 2026-11-19 §2.7.1), from the package's unsent posts.
  */
-export function consequenceLines(t: TFunction, consequence: Consequence | null | undefined, language: string): string[] {
+export function consequenceLines(t: TFunction, consequence: Consequence | null | undefined): string[] {
   if (!consequence) return [];
   const lines: string[] = [];
   if (consequence.unsent.length) {
     lines.push(t('postsPage.redo.siblings', {
       count: consequence.unsent.length,
-      list: consequence.unsent.map((s) => channelAndTime(t, s.channel, s.publish_at, language)).join(', '),
+      list: consequence.unsent.map((s) => channelAndTime(t, s.channel, s.publish_at)).join(', '),
     }));
   }
   if (consequence.published > 0) lines.push(t('postsPage.redo.published'));
@@ -435,7 +434,7 @@ export function liveModels(models: ModelsOut | undefined, kind: JobKind): Declar
 }
 
 /** `label · provider · price` (§11.6). */
-export function modelOption(t: TFunction, m: DeclaredModel, language: string): string {
-  const price = priceWords(t, m.price, language);
+export function modelOption(t: TFunction, m: DeclaredModel): string {
+  const price = priceWords(t, m.price);
   return price ? t('postsStudio.models.optionPrice', { label: m.label, provider: m.provider, price }) : t('postsStudio.models.option', { label: m.label, provider: m.provider });
 }

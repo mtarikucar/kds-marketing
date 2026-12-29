@@ -14,7 +14,7 @@ export const RESEND_COOLDOWN_SECONDS = 120;
  * the server's cooldown.
  */
 export function CheckInbox({ email, sentNow = true }: { email: string; sentNow?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [wait, setWait] = useState(sentNow ? RESEND_COOLDOWN_SECONDS : 0);
 
   useEffect(() => {
@@ -40,7 +40,7 @@ export function CheckInbox({ email, sentNow = true }: { email: string; sentNow?:
         variant="outline"
         loading={resend.isPending}
         disabled={wait > 0}
-        onClick={() => resend.mutate({ email, lang: i18n.language })}
+        onClick={() => resend.mutate({ email })}
       >
         {wait > 0 ? t('verifyEmail.resendIn', { seconds: wait }) : t('verifyEmail.resend')}
       </Button>

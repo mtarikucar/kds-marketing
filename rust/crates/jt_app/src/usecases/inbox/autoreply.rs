@@ -284,7 +284,7 @@ sentences, at most one emoji.{length}
 customer. Answer, ask the customer what is missing, or use `hand_over`.
 - Follow the standard path: greet; find out what is wanted (who or what it is for, the style, the \
 size, the deadline, a photo when one helps); then quote within the price range, using the \
-\"Standart iş ve fiyat\" card to place the request in the range; state production and delivery \
+\"Standard work and price\" card (key reply_standard) to place the request in the range; state production and delivery \
 time only as the cards give them; then move to the order. You give this customer's own price \
 yourself, with the `quote` tool: no person needs to price it.
 - Prices: in a `reply` you may state {card_prices} (unless the note on this conversation says \
@@ -2021,11 +2021,11 @@ impl Drafted {
     /// What it is called in the owner's consult note.
     fn words(self) -> &'static str {
         match self {
-            Drafted::Reply => "yanıt",
-            Drafted::Quote => "teklif",
-            Drafted::Line => "müşteriye satır",
-            Drafted::Order => "sipariş satırı",
-            Drafted::Discount => "indirim satırı",
+            Drafted::Reply => "reply",
+            Drafted::Quote => "quote",
+            Drafted::Line => "line to the customer",
+            Drafted::Order => "order line",
+            Drafted::Discount => "discount line",
         }
     }
 
@@ -2072,38 +2072,40 @@ impl Refused {
         match &self.by {
             RefusedBy::Check { category, .. } => match category {
                 Some(CheckCategory::Price) => {
-                    "teklif dışında bir fiyat, tutar ya da ödeme koşulu söyledi"
+                    "stated a price, an amount or a payment term outside a quote"
                 }
                 Some(CheckCategory::Commitment) => {
-                    "kartlarda olmayan bir teslim ya da üretim süresi taahhüt etti"
+                    "promised a delivery or production time the cards do not give"
                 }
                 Some(CheckCategory::WriteBack) => {
-                    "bakıp dönüş sözü verdi ya da ne zaman yazılacağını söyledi"
+                    "promised to look and write back, or said when someone would write"
                 }
-                Some(CheckCategory::PassedOn) => "konunun birine iletildiğini söyledi",
+                Some(CheckCategory::PassedOn) => "said that the matter was passed on to someone",
                 Some(CheckCategory::OrderFact) => {
-                    "sipariş, ödeme ya da kargo hakkında göremediği bir şeyi kesin söyledi"
+                    "stated as certain something about an order, a payment or a shipment that it cannot see"
                 }
-                Some(CheckCategory::Other) | None => "kartların dayanmadığı bir şey söyledi",
+                Some(CheckCategory::Other) | None => "said something the cards do not support",
             },
             RefusedBy::Rule { code, money } => match code.as_str() {
-                "passed_on" => "konunun birine iletildiğini söyledi",
-                "text_too_long" => "tek mesaja sığmayacak kadar uzun yazdı",
-                "link_in_reply" => "kartlarda olmayan bir bağlantı verdi",
-                "quote_out_of_range" => "fiyat aralığının dışında bir teklif verdi",
+                "passed_on" => "said that the matter was passed on to someone",
+                "text_too_long" => "wrote more than fits in one message",
+                "link_in_reply" => "gave a link that is not in the cards",
+                "quote_out_of_range" => "gave a quote outside the price range",
                 "quote_text_mismatch" => {
-                    "teklif metninde tutarı tam bir kez yazmadı ya da başka bir tutar yazdı"
+                    "did not write the amount exactly once in the quote, or wrote another amount"
                 }
-                "requote" => "ikinci bir teklif vermeye çalıştı",
-                "quote_limit" => "üç tekliften sonra yeni bir teklif vermeye çalıştı",
-                "requote_lower" => "aynı istek için öncekinden düşük bir teklif vermeye çalıştı",
-                "human_quoted" => "ekipten birinin fiyat konuştuğu sohbette teklif vermeye çalıştı",
+                "requote" => "tried to give a second quote",
+                "quote_limit" => "tried to give a new quote after three",
+                "requote_lower" => "tried to give a lower quote than before for the same request",
+                "human_quoted" => {
+                    "tried to quote in a conversation where someone on the team had talked about the price"
+                }
                 "price_without_quote" if *money => {
-                    "kartlarda olmayan bir tutarı teklif dışında yazdı"
+                    "wrote an amount that is not in the cards outside a quote"
                 }
-                "price_without_quote" => "izin verilmeyen biçimde bir sayı yazdı",
-                "empty_text" => "boş bir metin yazdı",
-                _ => "sunucunun kurallarına uymayan bir şey yazdı",
+                "price_without_quote" => "wrote a number in a form that is not allowed",
+                "empty_text" => "wrote an empty text",
+                _ => "wrote something that breaks the server's rules",
             },
         }
     }
@@ -2215,7 +2217,7 @@ fn last_attempt_note(why: &[Refused]) -> String {
 
 /// The rule of the last attempt ([`last_attempt_note`]).
 const LAST_ATTEMPT: &str = "Answer with `reply` only: acknowledge the customer's message in a \
-few words, then either ask only the next thing the \"Standart iş ve fiyat\" card says is still \
+few words, then either ask only the next thing the \"Standard work and price\" card (key reply_standard) says is still \
 missing before a price (whose figure it is, the style, a photo, when it is needed), or answer \
 only what the cards state, as they state it. State no price or amount of money at all, no \
 discount or payment term, no delivery or production time or date the cards do not give, no \
@@ -2235,7 +2237,7 @@ fn consult_note(reason: &str, summary: Option<&str>, why: &[Refused]) -> Option<
     };
     let mut out = format!("{KEEP_TITLE}: {head}");
     if !why.is_empty() {
-        out.push_str("\nGeri çevrilen taslaklar:");
+        out.push_str("\nDrafts refused:");
         let mut why = why.to_vec();
         why.sort_by_key(|r| r.draft);
         let mut drafts: Vec<u32> = why.iter().map(|r| r.draft).collect();
@@ -2243,7 +2245,7 @@ fn consult_note(reason: &str, summary: Option<&str>, why: &[Refused]) -> Option<
         for r in &why {
             let n = drafts.iter().position(|d| *d == r.draft).unwrap_or(0) + 1;
             out.push_str(&format!(
-                "\n- {n}. taslak ({}): {}.",
+                "\n- Draft {n} ({}): {}.",
                 r.what.words(),
                 r.tried()
             ));
@@ -2251,11 +2253,11 @@ fn consult_note(reason: &str, summary: Option<&str>, why: &[Refused]) -> Option<
                 RefusedBy::Check {
                     objection: Some(objection),
                     ..
-                } => out.push_str(&format!(" Denetimin itirazı: “{objection}”")),
+                } => out.push_str(&format!(" The check's objection: “{objection}”")),
                 RefusedBy::Check {
                     objection: None, ..
-                } => out.push_str(" Denetim bir gerekçe yazmadı."),
-                RefusedBy::Rule { .. } => out.push_str(" Sunucunun kuralı geri çevirdi."),
+                } => out.push_str(" The check gave no reason."),
+                RefusedBy::Rule { .. } => out.push_str(" A server rule refused it."),
             }
         }
     }
@@ -6075,7 +6077,7 @@ async fn hand_over(
 // ---------------------------------------------------------------------------------------------
 
 /// What a keep's task and note start with: the automatic replies ask the owner.
-const KEEP_TITLE: &str = "Otomatik yanıt danışıyor";
+const KEEP_TITLE: &str = "The automatic replies ask you";
 /// The longest part of the model's summary a keep's task title shows, in characters (the note
 /// keeps it whole, up to [`MAX_SUMMARY_CHARS`]).
 const MAX_TITLE_SUMMARY_CHARS: usize = 160;
@@ -7944,7 +7946,7 @@ mod tests {
             "- the server refused your reply: it stated an amount neither the cards state nor \
              the business gave this customer",
             "This is your last attempt before the business is asked.",
-            "ask only the next thing the \"Standart iş ve fiyat\" card says is still missing \
+            "ask only the next thing the \"Standard work and price\" card (key reply_standard) says is still missing \
              before a price (whose figure it is, the style, a photo, when it is needed)",
             "State no price or amount of money at all",
             "no promise to look into anything or to write back",
@@ -7980,14 +7982,14 @@ mod tests {
         let note = consult_note("judge_refused", None, &why).unwrap();
         assert_eq!(
             note,
-            "Otomatik yanıt danışıyor: Hazırlanan yanıt denetimden geçmedi.\nGeri çevrilen \
-             taslaklar:\n- 1. taslak (yanıt): teklif dışında bir fiyat, tutar ya da ödeme koşulu \
-             söyledi. Denetimin itirazı: “states this customer's price”\n- 2. taslak (yanıt): \
-             kartlarda olmayan bir bağlantı verdi. Sunucunun kuralı geri çevirdi."
+            "The automatic replies ask you: The reply did not pass the check.\nDrafts \
+             refused:\n- Draft 1 (reply): stated a price, an amount or a payment term outside a \
+             quote. The check's objection: “states this customer's price”\n- Draft 2 (reply): \
+             gave a link that is not in the cards. A server rule refused it."
         );
         assert_eq!(
             consult_note("not_covered", Some("Ölçü soruyor."), &[]).as_deref(),
-            Some("Otomatik yanıt danışıyor: Ölçü soruyor.")
+            Some("The automatic replies ask you: Ölçü soruyor.")
         );
         assert_eq!(consult_note("judge_refused", None, &[]), None);
         assert_eq!(

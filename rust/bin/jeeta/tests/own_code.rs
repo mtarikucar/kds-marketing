@@ -299,7 +299,7 @@ async fn by_itself_it_works_on_new_records_and_never_writes_to_a_customer() {
     let faults = own_code::state(&w.deps, &w.agent).await.unwrap().faults;
     assert_eq!(faults.len(), 1);
     assert!(
-        faults[0].error.contains("Müşteriye ulaşabilen"),
+        faults[0].error.contains("what can reach a customer"),
         "{faults:?}"
     );
 }

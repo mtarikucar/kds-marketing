@@ -1,9 +1,8 @@
-// Writes index.html (Turkish) and en/index.html (English) from one template, so that both pages
-// always have the same sections. No dependencies: node site/landing/build.mjs
+// Writes index.html and en/index.html, the same page: /en/ is an address already shared and found,
+// and its canonical link points at /. No dependencies: node site/landing/build.mjs
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import tr from './content.tr.mjs';
-import en from './content.en.mjs';
+import content from './content.mjs';
 
 const here = new URL('.', import.meta.url);
 const SITE = 'https://jeetagrowth.com';
@@ -20,13 +19,10 @@ const ICONS = {
 };
 const icon = k => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 const shots = { studio: [2238, 1600, 780, 1268], inbox: [1998, 1520, 780, 1400], sales: [2478, 836, 780, 1040] };
-const shot = (k, alt, lang) => {
+const shot = (k, alt) => {
   const [w, h, pw, ph] = shots[k];
-  return `<picture><source media="(max-width: 640px)" srcset="${A}${k}-${lang}-phone.webp" width="${pw}" height="${ph}"><img src="${A}${k}-${lang}.webp" width="${w}" height="${h}" loading="lazy" decoding="async" alt="${alt}"></picture>`;
+  return `<picture><source media="(max-width: 640px)" srcset="${A}${k}-en-phone.webp" width="${pw}" height="${ph}"><img src="${A}${k}-en.webp" width="${w}" height="${h}" loading="lazy" decoding="async" alt="${alt}"></picture>`;
 };
-
-// A hyphenated word stays on one line in headings and table cells.
-const nb = s => s.replace(/e-posta\S*/g, w => `<span class="nb">${w}</span>`);
 
 const agentName = c => `<b class="agent-name" data-agent style="--dot:${c.agents[0].color}">${c.agents[0].name}</b>`;
 const picker = (c, name, legend) => `<fieldset class="pick"><legend>${legend}</legend>${c.agents.map((a, i) => `<label><input type="radio" name="${name}" value="${i}"${i ? '' : ' checked'}><i style="background:${a.color}"></i><span>${a.name}</span></label>`).join('')}</fieldset>`;
@@ -40,36 +36,33 @@ const cards = {
 };
 
 const page = c => {
-  const url = SITE + c.path;
+  const url = `${SITE}/`;
   const data = {
     '@context': 'https://schema.org',
     '@graph': [
       { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'Jeeta', alternateName: 'Jeeta Growth', url: `${SITE}/`, logo: `${SITE}${A}mark-180.png` },
-      { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: 'Jeeta', inLanguage: ['tr', 'en'], publisher: { '@id': `${SITE}/#organization` } },
-      { '@type': 'WebPage', '@id': `${url}#page`, url, name: c.title, description: c.description, inLanguage: c.lang, dateModified: c.updatedISO, isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': `${SITE}/#app` }, primaryImageOfPage: `${SITE}${A}share-${c.lang}.png` },
-      { '@type': 'SoftwareApplication', '@id': `${SITE}/#app`, name: 'Jeeta', url: `${SITE}/`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web', inLanguage: ['tr', 'en'], description: c.lead, featureList: c.modules.flatMap(([, names]) => names), screenshot: ['inbox', 'studio', 'sales'].map(k => `${SITE}${A}${k}-${c.lang}.webp`), publisher: { '@id': `${SITE}/#organization` } },
+      { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: 'Jeeta', inLanguage: 'en', publisher: { '@id': `${SITE}/#organization` } },
+      { '@type': 'WebPage', '@id': `${url}#page`, url, name: c.title, description: c.description, inLanguage: 'en', dateModified: c.updatedISO, isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': `${SITE}/#app` }, primaryImageOfPage: `${SITE}${A}share-en.png` },
+      { '@type': 'SoftwareApplication', '@id': `${SITE}/#app`, name: 'Jeeta', url: `${SITE}/`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web', inLanguage: 'en', description: c.lead, featureList: c.modules.flatMap(([, names]) => names), screenshot: ['inbox', 'studio', 'sales'].map(k => `${SITE}${A}${k}-en.webp`), publisher: { '@id': `${SITE}/#organization` } },
     ],
   };
   return `<!doctype html>
-<html lang="${c.lang}">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${c.title}</title>
   <meta name="description" content="${c.description}">
   <link rel="canonical" href="${url}">
-  <link rel="alternate" hreflang="tr" href="${SITE}/">
-  <link rel="alternate" hreflang="en" href="${SITE}/en/">
-  <link rel="alternate" hreflang="x-default" href="${SITE}/">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Jeeta">
-  <meta property="og:locale" content="${c.locale}">
+  <meta property="og:locale" content="en_US">
   <meta property="og:url" content="${url}">
   <meta property="og:title" content="${c.title}">
   <meta property="og:description" content="${c.description}">
-  <meta property="og:image" content="${SITE}${A}share-${c.lang}.png">
+  <meta property="og:image" content="${SITE}${A}share-en.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${c.shareAlt}">
@@ -84,9 +77,9 @@ const page = c => {
 <body>
 <a class="skip" href="#main">${c.skip}</a>
 <header class="top wrap">
-  <a class="brand" href="${c.path}"><img src="${A}mark-96.png" width="32" height="32" alt="">Jeeta</a>
+  <a class="brand" href="/"><img src="${A}mark-96.png" width="32" height="32" alt="">Jeeta</a>
   <nav class="sections" aria-label="${c.navLabel}">${c.nav.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</nav>
-  <nav class="account" aria-label="${c.accountLabel}"><a href="${c.other.path}" lang="${c.other.lang}" hreflang="${c.other.lang}">${c.other.label}</a><a href="/login">${c.login}</a><a class="button light small" href="/register">${c.register}</a></nav>
+  <nav class="account" aria-label="${c.accountLabel}"><a href="/login">${c.login}</a><a class="button light small" href="/register">${c.register}</a></nav>
 </header>
 <main id="main">
   <div class="story" data-agents='${JSON.stringify(c.agents)}' data-words='${JSON.stringify(c.words)}'>
@@ -100,7 +93,7 @@ const page = c => {
       ${picker(c, 'agent-1', c.pick)}
     </div></section>
 ${c.story.map(s => `    <section class="chapter${['flow', 'gate', 'far'].includes(s.kind) ? ' wide' : ''}" id="${s.id}"><div class="pin wrap">
-      <div class="say"><h2>${nb(s.title)}</h2><p>${s.text}</p></div>
+      <div class="say"><h2>${s.title}</h2><p>${s.text}</p></div>
       <div class="card c-${s.kind}">${s.card.icon ? `<p class="module">${icon(s.card.icon)}${s.card.name}</p>` : ''}${cards[s.kind](s.card, c)}</div>
     </div></section>`).join('\n')}
     <p class="sample wrap">${c.sample}</p>
@@ -109,7 +102,7 @@ ${c.story.map(s => `    <section class="chapter${['flow', 'gate', 'far'].include
   <section class="screens">
     <div class="wrap head"><div><h2>${c.screensTitle}</h2><p>${c.screensText}</p></div><p class="turn"><button type="button" aria-label="${c.prev}">←</button><button type="button" aria-label="${c.next}">→</button></p></div>
     <div class="reel" tabindex="0" role="group" aria-label="${c.screensTitle}">
-${c.screens.map(([k, name, alt]) => `      <figure>${shot(k, alt, c.lang)}<figcaption><h3>${icon(k)}${name}</h3></figcaption></figure>`).join('\n')}
+${c.screens.map(([k, name, alt]) => `      <figure>${shot(k, alt)}<figcaption><h3>${icon(k)}${name}</h3></figcaption></figure>`).join('\n')}
     </div>
   </section>
 
@@ -118,7 +111,7 @@ ${c.screens.map(([k, name, alt]) => `      <figure>${shot(k, alt, c.lang)}<figca
     <div class="groups">
 ${c.modules.map(([name, names]) => `      <div><h3>${name}</h3><ul>${names.map(n => `<li>${n}</li>`).join('')}</ul></div>`).join('\n')}
     </div>
-    <p class="connect"><strong>${c.connect[0]}</strong> ${nb(c.connect[1])}</p>
+    <p class="connect"><strong>${c.connect[0]}</strong> ${c.connect[1]}</p>
   </section>
 
   <section class="faq wrap" id="${c.nav[2][0]}">
@@ -139,7 +132,7 @@ ${c.faq.map(([q, a], i) => `      <details${i ? '' : ' open'}><summary><h3>${q}<
 </main>
 <footer class="wrap">
   <p><strong>Jeeta</strong> ${c.footer}</p>
-  <nav aria-label="${c.legalLabel}"><a href="/privacy">${c.legal[0]}</a><a href="/terms">${c.legal[1]}</a><a href="/data-deletion">${c.legal[2]}</a><a href="/terms#${c.lang === 'tr' ? 'tr-modul-satisi' : 'en-module-sales'}">${c.legal[3]}</a><a href="/terms#${c.lang === 'tr' ? 'tr-hakkimizda' : 'en-about'}">${c.legal[4]}</a></nav>
+  <nav aria-label="${c.legalLabel}"><a href="/privacy">${c.legal[0]}</a><a href="/terms">${c.legal[1]}</a><a href="/data-deletion">${c.legal[2]}</a><a href="/terms#en-module-sales">${c.legal[3]}</a><a href="/terms#en-about">${c.legal[4]}</a></nav>
   <p>${c.updated}</p>
 </footer>
 </body>
@@ -148,5 +141,6 @@ ${c.faq.map(([q, a], i) => `      <details${i ? '' : ' open'}><summary><h3>${q}<
 };
 
 mkdirSync(new URL('en/', here), { recursive: true });
-writeFileSync(new URL('index.html', here), page(tr));
-writeFileSync(new URL('en/index.html', here), page(en));
+const html = page(content);
+writeFileSync(new URL('index.html', here), html);
+writeFileSync(new URL('en/index.html', here), html);

@@ -1,30 +1,5 @@
-import { useTranslation } from 'react-i18next';
 
-const tr = {
-  title: 'Bağlantılar',
-  description: 'Modüllerin kullanacağı servisleri, cihazları ve araçları yönetin.',
-  custom: 'Özel yetenek tanımla',
-  catalog: 'Katalogdan tanımla',
-  catalogBody: 'Hazır türlerden bir araç seçin ve kullanım bilgilerini kaydedin.',
-  customDescription: 'Yeteneğin ne yaptığını ve ona nasıl erişileceğini tarif edin. Çalıştırma, bu yeteneği kullanabilen bağlı ajan veya adaptör üzerinden yapılır.',
-  customIdentifier: 'Yetenek kimliği',
-  customIdentifierHint: '2–40 küçük harf, rakam, tire veya alt çizgi. Örneğin: atolye-cad veya depo-sensor.',
-  customName: 'Görünen ad',
-  customInstructions: 'Ne yapabilir, nasıl kullanılır?',
-  advanced: 'Erişim bilgileri ve ek ayarlar',
-  customLabel: 'Özel yetenek',
-  customGoal: 'Özel yetenekler',
-  moduleFilter: 'Kullanan modül',
-  allModules: 'Tüm modüller',
-  unassigned: 'Modüle bağlanmamış',
-  inventory: 'Yetenek envanteri',
-  allAbilities: 'Tüm yetenekler',
-  countSuffix: 'yetenek gösteriliyor',
-  emptyTitle: 'İlk yeteneğinizi ekleyin',
-  emptyBody: 'Bir servis bağlayın, cihaz eşleştirin veya size özel bir yetenek tanımlayın. Modüller bu ortak envanteri kullanır.',
-};
-
-const en: Record<keyof typeof tr, string> = {
+const WORDS = {
   title: 'Connections',
   description: 'Manage the services, devices and tools your modules can use.',
   custom: 'Define a custom ability',
@@ -49,7 +24,6 @@ const en: Record<keyof typeof tr, string> = {
 };
 
 export function useAbilityCopy() {
-  const { i18n } = useTranslation();
-  const copy = i18n.language.startsWith('tr') ? tr : en;
-  return (key: keyof typeof tr) => copy[key];
+  const copy = WORDS;
+  return (key: keyof typeof WORDS) => copy[key];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { mockFetch, renderAt } from '@/test/render';
 
 describe('RegisterPage', () => {
@@ -8,8 +8,8 @@ describe('RegisterPage', () => {
     mockFetch({});
     renderAt('/register');
     expect(
-      await screen.findByRole('heading', { level: 1, name: tr.register.title }),
+      await screen.findByRole('heading', { level: 1, name: en.register.title }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(tr.fields.workspace_name, { exact: false })).toBeInTheDocument();
+    expect(screen.getByLabelText(en.fields.workspace_name, { exact: false })).toBeInTheDocument();
   });
 });

@@ -35,26 +35,26 @@ const LIST_PARAMS = ['platform', 'waiting'] as const;
 /** People listed per read of a search (the server pages with limit/offset). */
 const PEOPLE_PAGE = 50;
 
-function locale(language: string): string {
-  return language.startsWith('tr') ? 'tr-TR' : 'en-GB';
+function locale(): string {
+  return 'en-GB';
 }
 
 /** A short timestamp like a mail list: the time today, the weekday this week, else the date. */
-function shortTime(iso: string | null | undefined, language: string): string {
+function shortTime(iso: string | null | undefined): string {
   if (!iso) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
-  if (date.toDateString() === now.toDateString()) return new Intl.DateTimeFormat(locale(language), { hour: '2-digit', minute: '2-digit' }).format(date);
-  if (now.getTime() - date.getTime() < 6 * 86_400_000 && date < now) return new Intl.DateTimeFormat(locale(language), { weekday: 'short' }).format(date);
-  return new Intl.DateTimeFormat(locale(language), { day: 'numeric', month: 'short' }).format(date);
+  if (date.toDateString() === now.toDateString()) return new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }).format(date);
+  if (now.getTime() - date.getTime() < 6 * 86_400_000 && date < now) return new Intl.DateTimeFormat(locale(), { weekday: 'short' }).format(date);
+  return new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' }).format(date);
 }
 
 /** A day and time, for when a snooze ends. */
-function shortDateTime(iso: string, language: string): string {
+function shortDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(locale(language), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
+  return new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
 }
 
 function initials(name: string): string {
@@ -99,7 +99,7 @@ function Mark({ tone = 'muted', children, testId }: { tone?: 'muted' | 'strong' 
 
 /** The state marks that apply to a row, in a fixed order; none when nothing asks for attention. */
 function RowMarks({ row }: { row: InboxConversationRow }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const marks: ReactNode[] = [];
   if (row.owner_items) marks.push(<Badge key="you" size="sm" tone="warning" data-testid="needs-you">{t('inbox.needsYou')}</Badge>);
   if (row.state === 'ours') marks.push(<Mark key="ours" tone="strong" testId="mark-ours">{t('inbox.mark.ours')}</Mark>);
@@ -107,7 +107,7 @@ function RowMarks({ row }: { row: InboxConversationRow }) {
     marks.push(<Mark key="unassigned" testId="mark-unassigned">{t('inbox.mark.unassigned')}</Mark>);
   }
   if (typeof row.state === 'object') {
-    marks.push(<Mark key="snoozed" testId="mark-snoozed">{t('inbox.mark.snoozedUntil', { time: shortDateTime(row.state.snoozed.until, i18n.language) })}</Mark>);
+    marks.push(<Mark key="snoozed" testId="mark-snoozed">{t('inbox.mark.snoozedUntil', { time: shortDateTime(row.state.snoozed.until) })}</Mark>);
   }
   if (row.state === 'closed') marks.push(<Mark key="closed" testId="mark-closed">{t('inbox.mark.closed')}</Mark>);
   if (row.held_replies) marks.push(<Mark key="held" tone="info" testId="mark-held">{t('inbox.public.heldCount', { count: row.held_replies })}</Mark>);
@@ -123,7 +123,7 @@ function RowMarks({ row }: { row: InboxConversationRow }) {
  * last moved, its latest message on one line, and the state marks that apply.
  */
 function ConversationLink({ row, showPlatform = false }: { row: InboxConversationRow; showPlatform?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useInboxKey();
   const [params] = useSearchParams();
   const person = useQuery({
@@ -163,7 +163,7 @@ function ConversationLink({ row, showPlatform = false }: { row: InboxConversatio
         <span className={cn('truncate', unread ? 'font-semibold text-foreground' : 'font-medium')}>{name}</span>
         {showPlatform && platform && <span className="sr-only">{`· ${platformName(t, platform)}`}</span>}
       </span>
-      <time dateTime={when} className={cn('text-xs tabular-nums', unread ? 'font-medium text-foreground' : 'text-muted-foreground')}>{shortTime(when, i18n.language)}</time>
+      <time dateTime={when} className={cn('text-xs tabular-nums', unread ? 'font-medium text-foreground' : 'text-muted-foreground')}>{shortTime(when)}</time>
       <span data-testid="preview" className={cn('col-start-2 col-end-4 flex min-w-0 items-center gap-1 text-caption', unread ? 'text-foreground' : 'text-muted-foreground')}>
         {preview?.direction === 'outbound' && (
           <CornerUpLeft className="h-3 w-3 shrink-0" aria-label={t('inbox.previewOwn')} />

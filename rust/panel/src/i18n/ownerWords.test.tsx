@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { flatten } from '@/i18n/flatten';
 import type { KnowledgeOut } from '@/api/knowledge';
 import type { NeedWake } from '@/api/types';
@@ -36,16 +36,12 @@ import {
 } from '@/test/postsStudio';
 
 // The owner reads no internal word (design 2026-11-19 §1.2 G6, §8.5): the pages are mounted over
-// fixtures that hold every kind of thing they can show, and their visible text (Turkish) is
+// fixtures that hold every kind of thing they can show, and their visible text is
 // checked, so reused keys and the server's codes are covered too, not only one namespace.
 // Paylaşımlar joins this test with its own page (§7.4, PR 5).
 
-/** Internal words, at the start of a word ("kolay" is not "olay"). */
-const INTERNAL = /(?<!\p{L})(olay|paket|sürüm|durak|hipotez|strateji|icp|kadans|materyal|taslak)/u;
-/** TikTok's own word for its drafts is the one "taslak" the owner reads. */
-const TIKTOK_DRAFTS = /tiktok'ta taslak|tiktok'taki taslaklarına/gu;
-/** The pages speak to the owner as "sen": no "siz" form. */
-const SIZ = /onayınız|(?<!\p{L})(seçin|ekleyin)(?!\p{L})/u;
+/** Internal words, at the start of a word. */
+const INTERNAL = /(?<!\p{L})(olay|hypothes[ei]s|icp|cadence|payload|enum)(?!\p{L})/u;
 
 /** Everything the owner can read now: the page, open dialogs and menus, placeholders and labels. */
 function visibleText(): string {
@@ -59,26 +55,12 @@ function visibleText(): string {
       ['placeholder', 'aria-label', 'title'].map((a) => el.getAttribute(a) ?? ''),
     ),
   ]);
-  return texts.join('\n').toLocaleLowerCase('tr');
+  return texts.join('\n').toLocaleLowerCase('en');
 }
 
-/**
- * The internal words and "siz" forms in `text` (lowercased as Turkish reads it), each with a little
- * of what surrounds it. An ASCII capital I lowercases to a dotless ı in Turkish ("ICP" → "ıcp",
- * "STRATEJI" → "stratejı"), so the internal words are also looked for with every ı read as i (no
- * Turkish word turns into one of them that way; the same length keeps the positions).
- */
-/** A module's name is the workspace's own (the owner named the library "Materyal" on the map). */
-const MODULE_NAMES = /materyal kütüphanesi/gu;
+/** The internal words in `text`, each with a little of what surrounds it. */
 function offences(text: string): string[] {
-  const cleaned = text.replace(TIKTOK_DRAFTS, '').replace(MODULE_NAMES, '');
-  const dotted = cleaned.replace(/ı/gu, 'i');
-  const found: string[] = [];
-  for (const [pattern, within] of [[INTERNAL, dotted], [SIZ, cleaned]] as const) {
-    const global = new RegExp(pattern.source, 'gu');
-    for (const m of within.matchAll(global)) found.push(within.slice(Math.max(0, m.index - 30), m.index + 30));
-  }
-  return found;
+  return [...text.toLowerCase().matchAll(new RegExp(INTERNAL.source, 'gu'))].map((m) => text.slice(Math.max(0, m.index - 30), m.index + 30));
 }
 
 const none: NeedWake = { state: 'no_agent' };
@@ -112,7 +94,7 @@ function answers(data: KnowledgeOut): FetchRoutes {
 }
 
 describe('the owner’s words on Bilgi bankası', () => {
-  it('holds no internal word or "siz" form, with every note outcome, proposal kind, rule line, dialog and agent stop', async () => {
+  it('holds no internal word, with every note outcome, proposal kind, rule line, dialog and agent stop', async () => {
     const user = userEvent.setup();
     const stops: KnowledgeOut['notes_agent'][] = [
       { state: 'none', next_at: null },
@@ -123,32 +105,32 @@ describe('the owner’s words on Bilgi bankası', () => {
     for (const notes_agent of stops) {
       mockFetch(answers({ ...knowledge, notes_agent, frame: { number: 2, derive_due: ['posting'] } }));
       const { unmount } = renderAt(`/knowledge?card=${CARD_PRODUCTS}`);
-      await screen.findByRole('heading', { level: 1, name: tr.knowledge.title });
+      await screen.findByRole('heading', { level: 1, name: en.knowledge.title });
       seen.push(visibleText());
       unmount();
     }
 
     mockFetch(answers(knowledge));
     renderAt(`/knowledge?card=${CARD_PRODUCTS}&history=${CARD_PRODUCTS}`);
-    const history = await screen.findByRole('dialog', { name: tr.knowledge.history.title });
-    await within(history).findAllByRole('button', { name: tr.knowledge.history.restore });
+    const history = await screen.findByRole('dialog', { name: en.knowledge.history.title });
+    await within(history).findAllByRole('button', { name: en.knowledge.history.restore });
     seen.push(visibleText());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: tr.knowledge.rules.editLabel }));
-    await screen.findByRole('dialog', { name: tr.knowledge.rules.title });
+    await user.click(screen.getByRole('button', { name: en.knowledge.rules.editLabel }));
+    await screen.findByRole('dialog', { name: en.knowledge.rules.title });
     seen.push(visibleText());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: tr.knowledge.goals.editLabel }));
-    await screen.findByRole('dialog', { name: tr.knowledge.goals.title });
+    await user.click(screen.getByRole('button', { name: en.knowledge.goals.editLabel }));
+    await screen.findByRole('dialog', { name: en.knowledge.goals.title });
     seen.push(visibleText());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await user.click(within(screen.getByRole('region', { name: tr.knowledge.composer.label })).getByRole('button', { name: tr.knowledge.composer.attach }));
+    await user.click(within(screen.getByRole('region', { name: en.knowledge.composer.label })).getByRole('button', { name: en.knowledge.composer.attach }));
     await screen.findByRole('menu');
     seen.push(visibleText());
 
@@ -164,18 +146,16 @@ describe('the owner’s words on Bilgi bankası', () => {
     ]) {
       mockFetch(answers(data));
       const { unmount } = renderAt('/knowledge');
-      await screen.findByRole('region', { name: tr.knowledge.rules.title });
+      await screen.findByRole('region', { name: en.knowledge.rules.title });
       seen.push(visibleText());
       unmount();
     }
     expect(seen.flatMap(offences)).toEqual([]);
   });
 
-  it('catches an internal word, a "siz" form, and lets TikTok’s drafts and "kolay" through', () => {
-    expect(offences("bu olay için · onayınızı bekliyor")).toHaveLength(2);
-    // Written in capitals with an ASCII I, as the page lowercases them.
-    expect(offences('Hedef ICP · STRATEJI · HİPOTEZ'.toLocaleLowerCase('tr'))).toHaveLength(3);
-    expect(offences("tiktok'ta taslak · kolay · tiktok'taki taslaklarına gönderildi")).toEqual([]);
+  it('catches an internal word, and not one inside another word', () => {
+    expect(offences('Goal ICP · Hypothesis · posting cadence')).toHaveLength(3);
+    expect(offences('typical · holaying')).toEqual([]);
   });
 });
 
@@ -246,7 +226,7 @@ const day = (state: 'none' | 'analysing' | 'needs_permission' | 'unchecked' | 'q
 });
 
 describe('the owner’s words on Paylaşımlar', () => {
-  it('holds no internal word or "siz" form, with every row, wait, finding, stop, special day and drawer', async () => {
+  it('holds no internal word, with every row, wait, finding, stop, special day and drawer', async () => {
     const user = userEvent.setup();
     setViewport('desk');
     const list = everyRow();
@@ -262,27 +242,27 @@ describe('the owner’s words on Paylaşımlar', () => {
     const material = { id: 'm1', workspace_id: 'w', file_id: 'f1', mime: 'image/jpeg', title: 'Raf', origin: { kind: 'real' }, binding: { kind: 'genel' }, freed: null, share: null, tags: { labels: [], product_groups: [], doors: [], content_types: [], quality: 'publishable', depicts: [] }, tags_reviewed_by: null, people: [], captured_at: null, created_by: { kind: 'human', user_id: 'u' }, revision: 1, created_at: '2026-11-19T09:00:00Z', erased_at: null };
     const intelligence = { status: 'failed', description: '', group_name: null, date_source: 'unknown', attempts: 1, analyzed_revision: null, last_error_code: null, analyzed_at: null, updated_at: '2026-11-19T09:00:00Z', manual_fields: [] };
     mockFetch(postsAnswers(data, {
-      'GET /api/content/tree': { olays: [{ olay: { id: 'o1', title: 'Pazar', status: 'proposed', kind: 'workshop', starts_on: '2026-12-01', ends_on: '2026-12-02', revision: 1 }, files: 0, areas: 0, published: 0, waits: [] }], genel: { files: 0, areas: 0, published: 0, waits: [] }, upcoming: [], analysis_queue: 2, areas: 0, waiting: { olay_confirmations: 1, shoot_requests: 0, content_approvals: 0, content_times: 0, problem_contents: 0 } },
+      'GET /api/content/tree': { olays: [{ olay: { id: 'o1', title: 'Sunday', status: 'proposed', kind: 'workshop', starts_on: '2026-12-01', ends_on: '2026-12-02', revision: 1 }, files: 0, areas: 0, published: 0, waits: [] }], genel: { files: 0, areas: 0, published: 0, waits: [] }, upcoming: [], analysis_queue: 2, areas: 0, waiting: { olay_confirmations: 1, shoot_requests: 0, content_approvals: 0, content_times: 0, problem_contents: 0 } },
       'GET /api/content/analysis-queue': { items: (['waiting', 'analysing', 'needs_filing', 'failed'] as const).map((stage, i) => ({ material: { ...material, id: `q${i}`, binding: { kind: 'unfiled' } }, intelligence, unfiled: true, stage })) },
       'GET /api/studio/materials': [material],
       'GET /api/studio/materials/m1': { material, used_in: [] },
       'GET /api/social/accounts': [{ capability_id: 'cap-ig', name: 'alfa.atolye', kind: 'instagram', status: 'unreachable', paused: true, requires_human_approval: true, stops: [{ code: 'reconnect', blocking: true, action: 'reconnect' }, { code: 'paused', blocking: true, action: 'resume' }, { code: 'braked', blocking: true }, { code: 'knowledge_empty', blocking: true, action: 'open_knowledge' }, { code: 'approval', blocking: false }, { code: 'lead', blocking: false, format: 'reel', hours: 48 }], latest: null, next: null }, { capability_id: 'cap-tt', name: 'alfaatolye', kind: 'tiktok', status: 'verified', paused: false, requires_human_approval: true, stops: [{ code: 'posting_screen', blocking: false }, { code: 'only_format', blocking: false }], latest: null, next: null }],
       'GET /api/studio/posts': { posts: [], settings: { tz: 'Europe/Istanbul', revision: 2, paused_capability_ids: ['cap-ig'], provider_scheduling: false, policy: { lead_minutes: { story: 120, feed_post: 1440, carousel: 1440, reel: 2880, tiktok_video: 2880 }, grace_minutes: { story: 60, feed_post: 360, carousel: 360, reel: 360, tiktok_video: 360 }, feed_cap: { per_day: 2, spacing_minutes: 180 }, story_cap: { per_day: 25, spacing_minutes: 10 }, tiktok_video_cap: { per_day: 3, spacing_minutes: 0 }, quiet_start_hour: 0, quiet_end_hour: 8, floor_days: 4, debounce_minutes: 30, horizon_days: 30 } } },
       'GET /api/studio/calendar': { year: 2026, entries: [{ key: 'ogretmenler_gunu', year: 2026, name: 'Öğretmenler Günü', kind: 'special_day', window_start: null, window_end: null, lead_days: null, enabled: true }], rows: [], policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: false } },
-      'GET /api/workspace/modules': { ...legacyModules, modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'ideas', name: 'Fikir ve kampanya' } }] },
+      'GET /api/workspace/modules': { ...legacyModules, modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'ideas', name: 'Ideas and campaigns' } }] },
       'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] },
     }));
     // "Ne paylaşalım?" and the special days on Fikir ve kampanya; then Stüdyo's board, and each
     // row's panel by its address (Takvim's or Stüdyo's).
     const { router } = renderAt('/ideas');
-    const input = await screen.findByLabelText(tr.postsPage.composer.label);
+    const input = await screen.findByLabelText(en.postsPage.composer.label);
     await user.click(input);
     await user.type(input, 'sadece TikTok ve LinkedIn');
     seen.push(visibleText());
     await router.navigate('/content');
-    await screen.findByRole('list', { name: 'Üretim panosu' });
+    await screen.findByRole('list', { name: 'Production board' });
     seen.push(visibleText());
-    const panelOf = () => screen.findByRole('complementary', { name: tr.postsPage.panel.label });
+    const panelOf = () => screen.findByRole('complementary', { name: en.postsPage.panel.label });
     for (const row of list) {
       await router.navigate(placeHref(withRow({}, row.id)));
       await within(await panelOf()).findByRole('heading', { name: row.title });
@@ -293,22 +273,22 @@ describe('the owner’s words on Paylaşımlar', () => {
     await router.navigate(placeHref(withRow({}, kardesli.id)));
     const p = await panelOf();
     await within(p).findByRole('heading', { name: 'Kardeşli' });
-    await user.click(await within(p).findByRole('button', { name: tr.postsPage.actions.redo }));
-    await screen.findByRole('dialog', { name: tr.postsPage.redo.title });
+    await user.click(await within(p).findByRole('button', { name: en.postsPage.actions.redo }));
+    await screen.findByRole('dialog', { name: en.postsPage.redo.title });
     seen.push(visibleText());
     await user.keyboard('{Escape}');
-    await user.click(within(p).getByRole('button', { name: tr.postsPage.actions.cancel }));
-    await screen.findByRole('dialog', { name: tr.postsPage.cancel.title });
+    await user.click(within(p).getByRole('button', { name: en.postsPage.actions.cancel }));
+    await screen.findByRole('dialog', { name: en.postsPage.cancel.title });
     seen.push(visibleText());
     await user.keyboard('{Escape}');
     // The three drawers.
     // Each drawer once what it reads has come: a text only its answer draws.
     const drawers: [string, string, string][] = [
-      ['?files=1', tr.postsPage.files.title, 'Raf'],
-      ['?files=1&queue=1', tr.postsPage.files.title, tr.postsPage.files.state.needs_filing],
-      ['?accounts=1&account=cap-ig', tr.postsPage.accounts.title, tr.postsPage.accounts.numbers],
-      ['?settings=1', tr.postsPage.settings.title, 'Öğretmenler Günü'],
-      ['?settings=1&section=files', tr.postsPage.settings.title, tr.materials.policy.title],
+      ['?files=1', en.postsPage.files.title, 'Raf'],
+      ['?files=1&queue=1', en.postsPage.files.title, en.postsPage.files.state.needs_filing],
+      ['?accounts=1&account=cap-ig', en.postsPage.accounts.title, en.postsPage.accounts.numbers],
+      ['?settings=1', en.postsPage.settings.title, 'Öğretmenler Günü'],
+      ['?settings=1&section=files', en.postsPage.settings.title, en.materials.policy.title],
     ];
     for (const [place, name, probe] of drawers) {
       await router.navigate(`/posts${place}`);
@@ -322,8 +302,8 @@ describe('the owner’s words on Paylaşımlar', () => {
     }
     // What was read holds the panel's waits, the findings and each drawer.
     const all = seen.join('\n');
-    for (const text of [tr.postsPage.waits.approval.sentence, tr.materials.finding.names_other_olay.slice(1), tr.postsPage.files.addCategory, tr.postsPage.accounts.numbers, tr.materials.policy.title, tr.postsPage.composer.stops.braked]) {
-      expect(all).toContain(text.toLocaleLowerCase('tr'));
+    for (const text of [en.postsPage.waits.approval.sentence, en.materials.finding.names_other_olay.slice(1), en.postsPage.files.addCategory, en.postsPage.accounts.numbers, en.materials.policy.title, en.postsPage.composer.stops.braked]) {
+      expect(all).toContain(text.toLocaleLowerCase('en'));
     }
     expect(seen.flatMap(offences)).toEqual([]);
   }, 120_000);
@@ -352,12 +332,12 @@ describe('the owner’s words in the studio', () => {
       }
       mockFetch(studioAnswers(graph, nodes));
       const { router, unmount } = renderAt(`/content?studio=${graph.project_id}`);
-      const canvas = await screen.findByRole('region', { name: tr.postsStudio.canvas.label }, { timeout: 10_000 });
+      const canvas = await screen.findByRole('region', { name: en.postsStudio.canvas.label }, { timeout: 10_000 });
       await within(canvas).findAllByRole('button');
       seen.push(visibleText());
       for (const node of graph.nodes) {
         await router.navigate(`/content?studio=${graph.project_id}&node=${encodeURIComponent(node.id)}`);
-        const panel = await screen.findByRole('complementary', { name: tr.postsStudio.panel.label }, { timeout: 10_000 });
+        const panel = await screen.findByRole('complementary', { name: en.postsStudio.panel.label }, { timeout: 10_000 });
         if (node.row_id) {
           await within(panel).findByRole('heading', { name: 'Çarkta bir kupanın doğuşu' }, { timeout: 10_000 });
         } else {
@@ -367,21 +347,21 @@ describe('the owner’s words in the studio', () => {
             if (!el) throw new Error(`no panel for ${node.id}`);
             return el;
           }, { timeout: 10_000 });
-          if (node.key === 'model') await within(own).findByText(tr.postsStudio.models.agentSide, {}, { timeout: 10_000 });
-          else if (node.key !== 'publish') await within(own).findByRole('heading', { name: tr.postsStudio.history.title }, { timeout: 10_000 });
+          if (node.key === 'model') await within(own).findByText(en.postsStudio.models.agentSide, {}, { timeout: 10_000 });
+          else if (node.key !== 'publish') await within(own).findByRole('heading', { name: en.postsStudio.history.title }, { timeout: 10_000 });
         }
         seen.push(visibleText());
       }
       // The kind and formats popover.
-      await user.click(screen.getByRole('button', { name: tr.postsStudio.aspects.change }));
-      await screen.findByRole('group', { name: tr.postsStudio.aspects.label });
-      seen.push([visibleText(), document.body.textContent ?? ''].join('\n').toLocaleLowerCase('tr'));
+      await user.click(screen.getByRole('button', { name: en.postsStudio.aspects.change }));
+      await screen.findByRole('group', { name: en.postsStudio.aspects.label });
+      seen.push([visibleText(), document.body.textContent ?? ''].join('\n').toLocaleLowerCase('en'));
       await user.keyboard('{Escape}');
       unmount();
     }
     const all = seen.join('\n');
-    for (const text of [tr.postsStudio.history.title, tr.postsStudio.ask.label, tr.postsStudio.proposal.lead, tr.postsStudio.conflict.lead, tr.postsStudio.models.agentSide]) {
-      expect(all).toContain(text.toLocaleLowerCase('tr'));
+    for (const text of [en.postsStudio.history.title, en.postsStudio.ask.label, en.postsStudio.proposal.lead, en.postsStudio.conflict.lead, en.postsStudio.models.agentSide]) {
+      expect(all).toContain(text.toLocaleLowerCase('en'));
     }
     expect(seen.flatMap(offences)).toEqual([]);
   }, 120_000);
@@ -396,10 +376,10 @@ describe('the owner’s words in the studio', () => {
     }
     for (const code of [...WAITING_CODES, ...BLOCKED_CODES, ...PERSON_CODES, ...STALE_CODES]) {
       const why = { code, facts: { node: 'edit', aspect: '16x9' as const, request: 'Kupanın altını göster', account: 'alfa.atolye', kind: 'instagram', reason: 'auth' as const, found: ['face' as const] }, until: new Date(Date.now() + 3600_000).toISOString() };
-      words.push(whySentence(t, why, 'video', 'tr', (c, w) => waitSentence(t, { code: c, since: '', facts: w.facts }, null, null, 'tr')) ?? '');
+      words.push(whySentence(t, why, 'video', (c, w) => waitSentence(t, { code: c, since: '', facts: w.facts }, null, null)) ?? '');
     }
-    for (const item of everyHistory()) words.push(historyText(t, item, true, 'tr'), historyText(t, item, false, 'tr'));
-    for (const op of EDIT_OPS) words.push(historyText(t, { at: '', who: { kind: 'person', name: 'Ada', you: true }, code: 'edit', facts: { op, index: 2, aspect: '9x16' }, model: null, cost: null }, true, 'tr'));
+    for (const item of everyHistory()) words.push(historyText(t, item, true), historyText(t, item, false));
+    for (const op of EDIT_OPS) words.push(historyText(t, { at: '', who: { kind: 'person', name: 'Ada', you: true }, code: 'edit', facts: { op, index: 2, aspect: '9x16' }, model: null, cost: null }, true));
     for (const reason of ['edit_changed', 'studio_changed', 'step_changed', 'node_changed', 'node_not_complete', 'edit_missing', 'area_archived', 'field_locked', 'edit_conflict_open']) {
       words.push(refusalText(t, new ApiError('CONFLICT', 'x', { reason }, 409)));
     }
@@ -407,8 +387,8 @@ describe('the owner’s words in the studio', () => {
     for (const kind of MODELS.kinds) words.push(t(`postsStudio.models.kind.${kind}`));
     for (let step = 1; step <= 14; step += 1) words.push(stepName(t, step));
     for (const id of ['source', 'idea', 'script', 'material', 'edit', 'voice', 'cover', 'image', 'text', 'versions:9x16', 'versions:reel', 'model:edit:text', 'undecided']) words.push(nodeNameById(t, id));
-    words.push(...Object.values(tr.postsStudio.preview), ...Object.values(tr.postsStudio.candidates));
-    const text = words.join('\n').toLocaleLowerCase('tr');
+    words.push(...Object.values(en.postsStudio.preview), ...Object.values(en.postsStudio.candidates));
+    const text = words.join('\n').toLocaleLowerCase('en');
     expect(text).not.toContain('sürüm');
     expect(offences(text)).toEqual([]);
   });
@@ -418,7 +398,7 @@ describe('the owner’s words in the studio', () => {
 
 describe('the owner’s words in the module tours', () => {
   it('holds no internal word, "siz" form or dash in any step', () => {
-    const text = Object.values(flatten(tr.tour)).join('\n').toLocaleLowerCase('tr');
+    const text = Object.values(flatten(en.tour)).join('\n').toLocaleLowerCase('en');
     expect(offences(text)).toEqual([]);
     expect(text).not.toMatch(/[—–]/u);
   });

@@ -3,7 +3,7 @@
 //! A hypothesis limits what an agent may post by itself. A content a person asked for in person,
 //! naming the account it is for, is the owner's decision: it goes out on that account even when no
 //! hypothesis of the strategy posts there. Its planned post is attributed to one built-in
-//! hypothesis, "Sahibin isteği", so that the chain stays whole (every slot, arm and measurement
+//! hypothesis, "The owner's request", so that the chain stays whole (every slot, arm and measurement
 //! names a hypothesis of the strategy it was born under) and what such posts earn is measured on
 //! its own arms, never mixed into a hypothesis the strategy wrote.
 //!
@@ -63,7 +63,7 @@ pub fn hypothesis(ws: WorkspaceId, state: HypothesisState) -> Hypothesis {
     );
     Hypothesis {
         id: id(ws),
-        title: "Sahibin isteği".into(),
+        title: "The owner's request".into(),
         segment_key: "owner_request".into(),
         angle: "A post the owner asked for in person, naming the account.".into(),
         channel: "any".into(),

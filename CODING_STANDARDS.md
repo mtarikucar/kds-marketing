@@ -19,7 +19,10 @@ crate boundaries, tenant scoping, HTTP/MCP parity and banned dependencies are al
 ## Panel
 
 - **Screens explain themselves by layout and state, not by paragraphs.** Detail opens on demand.
-- **Say it in the customer's words**: `GLOSSARY.md` terms, plain Turkish, "sen". No code names on screen.
+- **Say it in the customer's words**: `GLOSSARY.md` terms, plain English. No code names on screen.
+- **Jeeta speaks English only**: every text it shows, sends to a member or tells an agent. What a business
+  sends to its own customers stays in the customer's language. Two tests hold it: `english.test.ts` in the
+  panel, `english_only.rs` in `jt_archtest`.
 - **A screen handles loading, empty, error and phone width** before it is finished.
 
 ## Data

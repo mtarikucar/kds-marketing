@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -22,55 +21,30 @@ export const BOARD_COLUMNS: { key: string; stages: readonly StageKey[] }[] = [
 const MAKING: readonly StageKey[] = BOARD_COLUMNS.flatMap((c) => c.stages);
 
 const COPY = {
-  tr: {
-    columns: { idea: 'Fikir', text: 'Metin', visual: 'Görsel', adapt: 'Uyarlama', ready: 'Takvime hazır' },
-    hints: {
-      idea: 'Üretime alınan fikirler',
-      text: 'Yazısı hazırlanıyor',
-      visual: 'Görseli ya da videosu yapılıyor',
-      adapt: 'Her platforma göre uyarlanıyor',
-      ready: 'Bitti, onayla Takvim\'e geçer',
-    },
-    readyAlone: { title: 'Hazır', hint: 'Bitti, onayını bekliyor' },
-    empty: 'Burada içerik yok.',
-    board: 'Üretim panosu',
-    waits: 'Seni bekliyor',
-    needs: { approval: 'Onayını bekliyor', need_photo: 'Fotoğraf bekliyor' } as Record<string, string>,
-    making: 'Ajan hazırlıyor',
-    open: 'Üretimi aç',
-    versions: '{{n}} platform',
-    incoming: 'Fikir ve kampanyadan gelenler',
-    incomingHint: 'Son fikirler. Planlanan her fikir Fikir sütununa düşer ve ajan üretmeye başlar.',
-    noIncoming: 'Henüz fikir yok.',
-    allIdeas: 'Tüm fikirler',
+  columns: { idea: 'Idea', text: 'Text', visual: 'Visual', adapt: 'Adapting', ready: 'Ready for the calendar' },
+  hints: {
+    idea: 'Ideas taken into production',
+    text: 'Its text is being written',
+    visual: 'Its image or video is being made',
+    adapt: 'Adapted to each platform',
+    ready: 'Done; approved, it moves to the calendar',
   },
-  en: {
-    columns: { idea: 'Idea', text: 'Text', visual: 'Visual', adapt: 'Adapting', ready: 'Ready for the calendar' },
-    hints: {
-      idea: 'Ideas taken into production',
-      text: 'Its text is being written',
-      visual: 'Its image or video is being made',
-      adapt: 'Adapted to each platform',
-      ready: 'Done; approved, it moves to the calendar',
-    },
-    readyAlone: { title: 'Ready', hint: 'Done, waiting for your approval' },
-    empty: 'Nothing here.',
-    board: 'Production board',
-    waits: 'Waiting for you',
-    needs: { approval: 'Waiting for your approval', need_photo: 'Waiting for a photo' } as Record<string, string>,
-    making: 'Agent is preparing it',
-    open: 'Open production',
-    versions: 'Platforms: {{n}}',
-    incoming: 'From Ideas and campaigns',
-    incomingHint: 'Latest ideas. Each planned idea lands in the Idea column and the agent starts making it.',
-    noIncoming: 'No idea yet.',
-    allIdeas: 'All ideas',
-  },
+  readyAlone: { title: 'Ready', hint: 'Done, waiting for your approval' },
+  empty: 'Nothing here.',
+  board: 'Production board',
+  waits: 'Waiting for you',
+  needs: { approval: 'Waiting for your approval', need_photo: 'Waiting for a photo' } as Record<string, string>,
+  making: 'Agent is preparing it',
+  open: 'Open production',
+  versions: 'Platforms: {{n}}',
+  incoming: 'From Ideas and campaigns',
+  incomingHint: 'Latest ideas. Each planned idea lands in the Idea column and the agent starts making it.',
+  noIncoming: 'No idea yet.',
+  allIdeas: 'All ideas',
 };
-type Copy = (typeof COPY)['tr'];
+type Copy = typeof COPY;
 export function useBoardCopy(): Copy {
-  const { i18n } = useTranslation();
-  return i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  return COPY;
 }
 
 /** The least-made stage among a content's rows: where the content as a whole stands. */

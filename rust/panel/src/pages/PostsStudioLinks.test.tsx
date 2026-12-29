@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { TFunction } from 'i18next';
 import i18n from '@/i18n/config';
 import type { WorkItem } from '@/api/types';
@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // Paylaşımlar' ways into the studio (design 2026-11-29 §10.5, §10.6, §11.1, §14.5): the post
 // panel's `Stüdyoda aç`, the two new row waits that point at it, and the home items' links.
 
-const P = tr.postsPage;
+const P = en.postsPage;
 const panel = () => screen.findByRole('complementary', { name: P.panel.label }, { timeout: 5000 });
 
 const rows = [
@@ -59,7 +59,7 @@ describe('the two waits of the studio', () => {
   it('a guided step: its pill, the step it names and Stüdyoda aç at that node', async () => {
     open('/content?content=area-g');
     const p = await panel();
-    expect(await within(p).findByText('Senaryo adımı onayını bekliyor.')).toBeInTheDocument();
+    expect(await within(p).findByText('Script is waiting for your approval.')).toBeInTheDocument();
     expect(within(p).getAllByText(P.waits.step_approval.status).length).toBeGreaterThan(0);
     const links = within(p).getAllByRole('link', { name: P.actions.studio });
     expect(links.map((l) => l.getAttribute('href'))).toContain('/content?studio=area-g&node=script');
@@ -68,7 +68,7 @@ describe('the two waits of the studio', () => {
   it('offers no way into the studio where the server gives none, a wait naming it or not', async () => {
     open('/content?content=area-n');
     const p = await panel();
-    expect(await within(p).findByText('Senaryo adımı onayını bekliyor.')).toBeInTheDocument();
+    expect(await within(p).findByText('Script is waiting for your approval.')).toBeInTheDocument();
     expect(within(p).queryByRole('link', { name: P.actions.studio })).not.toBeInTheDocument();
   });
 
@@ -109,7 +109,7 @@ describe('the home items', () => {
     expect(workItemLink(step)).toBe('/content?studio=area-g&node=versions%3A9x16');
     expect(workItemLink(conflict)).toBe('/content?studio=area-c');
     const t = i18n.t.bind(i18n) as TFunction;
-    expect(workItemText(t, step)).toBe(tr.home.pending.content_step_approval);
-    expect(workItemText(t, conflict)).toBe(tr.home.pending.content_edit_conflict);
+    expect(workItemText(t, step)).toBe(en.home.pending.content_step_approval);
+    expect(workItemText(t, conflict)).toBe(en.home.pending.content_edit_conflict);
   });
 });

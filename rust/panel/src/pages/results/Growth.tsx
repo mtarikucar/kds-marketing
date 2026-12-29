@@ -6,25 +6,20 @@ import { formatName, platformName } from '@/pages/posts/words';
 import { sparkBand } from '@/pages/social/AccountHeader';
 import { countWords, percentWords, words as wordsIn } from './words';
 
-const TR = {
-  accounts: 'Hesaplar hafta hafta', week: 'Hafta', yearly: 'yıllık hız', usual: 'bu boyuttaki hesaplarda', formats: 'Biçimlere göre ortanca paylaşım',
-  posts: 'Paylaşım', engagement: 'Etkileşim oranı', saves: 'Kaydetme oranı', shares: 'Gönderme oranı', first: 'İlk hafta ölçüldü. Çizgi gelecek hafta başlar.',
-};
-const EN: typeof TR = {
+const WORDS = {
   accounts: 'Accounts week by week', week: 'Week', yearly: 'yearly pace', usual: 'usual for this size', formats: 'The middle post of each format',
   posts: 'Posts', engagement: 'Engagement rate', saves: 'Save rate', shares: 'Share rate', first: 'The first week is measured. The line starts next week.',
 };
-const useCopy = () => (useTranslation().i18n.language?.startsWith('en') ? EN : TR);
+const useCopy = () => (WORDS);
 
 const W = 520;
 const H = 120;
 const PAD = 10;
-const day = (iso: string, language: string) => new Intl.DateTimeFormat(language.startsWith('en') ? 'en-GB' : 'tr-TR', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
 /** Followers at the end of each week as one line; the week under the pointer tells its number. */
 function FollowerLine({ weeks }: { weeks: Week[] }) {
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const w = wordsIn();
   const [at, setAt] = useState<number | null>(null);
   const known = weeks.filter((x): x is Week & { followers: number } => x.followers != null);
   const band = sparkBand(known.map((x) => x.followers));
@@ -40,7 +35,7 @@ function FollowerLine({ weeks }: { weeks: Week[] }) {
   return (
     <figure className="min-w-0">
       <figcaption className="text-xs text-muted-foreground">
-        <span className="tabular-nums text-foreground">{countWords(shown.followers, i18n.language)}</span> {w.sums.followers.toLocaleLowerCase(i18n.language)} · {day(shown.from, i18n.language)}
+        <span className="tabular-nums text-foreground">{countWords(shown.followers)}</span> {w.sums.followers.toLowerCase()} · {day(shown.from)}
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${w.sums.followers}: ${known[0].followers} → ${known.at(-1)!.followers}`} className="mt-1 h-auto w-full text-primary"
         onPointerLeave={() => setAt(null)}
@@ -60,9 +55,8 @@ function FollowerLine({ weeks }: { weeks: Week[] }) {
 
 function Account({ account }: { account: Growth }) {
   const copy = useCopy();
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
-  const n = (v: number | null) => (v == null ? '—' : countWords(v, i18n.language));
+  const w = wordsIn();
+  const n = (v: number | null) => (v == null ? '—' : countWords(v));
   const latest = [...account.weeks].reverse().slice(0, 4);
   const pace = account.yearly_percent;
   return (
@@ -71,8 +65,8 @@ function Account({ account }: { account: Growth }) {
         <h3 className="font-medium">{platformName(account.channel)}{account.name && <span className="text-muted-foreground"> · {account.name}</span>}</h3>
         {pace != null && (
           <span className="text-xs text-muted-foreground">
-            {copy.yearly} <span className={cn('font-medium', pace > 0 ? 'text-success' : pace < 0 ? 'text-danger' : '')}>{percentWords(pace, i18n.language)}</span>
-            {account.usual_yearly_percent != null && ` · ${copy.usual} ${percentWords(account.usual_yearly_percent, i18n.language)}`}
+            {copy.yearly} <span className={cn('font-medium', pace > 0 ? 'text-success' : pace < 0 ? 'text-danger' : '')}>{percentWords(pace)}</span>
+            {account.usual_yearly_percent != null && ` · ${copy.usual} ${percentWords(account.usual_yearly_percent)}`}
           </span>
         )}
       </div>
@@ -88,7 +82,7 @@ function Account({ account }: { account: Growth }) {
           <tbody>
             {latest.map((x) => (
               <tr key={x.from} className="border-t border-border tabular-nums">
-                <td className="whitespace-nowrap py-1.5">{day(x.from, i18n.language)}</td>
+                <td className="whitespace-nowrap py-1.5">{day(x.from)}</td>
                 <td className="whitespace-nowrap py-1.5 pl-3 text-right">{n(x.followers)}{!!x.gained && <span className={cn('ms-1 text-xs', x.gained > 0 ? 'text-success' : 'text-danger')}>{x.gained > 0 ? '+' : ''}{n(x.gained)}</span>}</td>
                 <td className="py-1.5 pl-3 text-right">{n(x.reach)}</td>
                 <td className="py-1.5 pl-3 text-right">{n(x.profile_visits)}</td>
@@ -116,11 +110,11 @@ export function Accounts({ accounts }: { accounts: Growth[] }) {
 /** Each format's middle post on each account, the furthest reaching first. */
 export function Formats({ rows }: { rows: FormatRow[] }) {
   const copy = useCopy();
-  const { t, i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const { t } = useTranslation();
+  const w = wordsIn();
   if (rows.length === 0) return null;
   const many = new Set(rows.map((r) => r.capability_id)).size > 1;
-  const pct = (v?: number) => (v == null ? '—' : percentWords(v, i18n.language));
+  const pct = (v?: number) => (v == null ? '—' : percentWords(v));
   return (
     <section aria-labelledby="results-formats" className="min-w-0 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <h2 id="results-formats" className="mb-3 text-sm font-semibold">{copy.formats}</h2>
@@ -137,7 +131,7 @@ export function Formats({ rows }: { rows: FormatRow[] }) {
               <tr key={`${r.capability_id}:${r.format}`} className="border-t border-border tabular-nums">
                 <td className="py-1.5">{formatName(t, r.format)}{many && <span className="text-muted-foreground"> · {platformName(r.channel)}</span>}</td>
                 <td className="py-1.5 pl-3 text-right">{r.posts}</td>
-                <td className="py-1.5 pl-3 text-right font-medium">{r.median_reach == null ? '—' : countWords(r.median_reach, i18n.language)}</td>
+                <td className="py-1.5 pl-3 text-right font-medium">{r.median_reach == null ? '—' : countWords(r.median_reach)}</td>
                 <td className="py-1.5 pl-3 text-right">{pct(r.median_engagement_rate)}</td>
                 <td className="py-1.5 pl-3 text-right">{pct(r.median_save_rate)}</td>
                 <td className="py-1.5 pl-3 text-right">{pct(r.median_share_rate)}</td>

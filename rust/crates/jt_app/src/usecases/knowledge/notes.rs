@@ -818,7 +818,7 @@ async fn post_request_outcome(
     if text.chars().count() > crate::ports::production_projects::MAX_GOAL_CHARS {
         return Err(AppError::validation(
             "the note is longer than a post request takes (2000 characters): file it as a card, \
-             or dismiss it asking the owner for a shorter request on Paylasimlar",
+             or dismiss it asking the owner for a shorter request in Studio",
             json!({ "field": "post_request", "reason": "note_too_long" }),
         ));
     }

@@ -112,7 +112,7 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
   /** What the caller adds under the header (the canvas: the modules it feeds). */
   extra?: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const session = useSession();
   const workspaceId = session.data?.current_workspace;
@@ -165,7 +165,7 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
         <Identity out={out} manage={manage} />
       </div>
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1" title={c.last_verified_at ? t('connections.verifiedAt', { at: formatDateTime(c.last_verified_at, i18n.language) }) : undefined}>
+        <span className="min-w-0 flex-1" title={c.last_verified_at ? t('connections.verifiedAt', { at: formatDateTime(c.last_verified_at) }) : undefined}>
           <StandingMark standing={standing} />
         </span>
         <span className="flex shrink-0 gap-1">
@@ -199,7 +199,7 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
       <Disclosure title={t('connections.more')}>
         <div className="flex flex-col gap-4 text-sm">
           <Section title={t('capabilities.policy.label')}>
-            <ul className="flex flex-col gap-0.5">{policySummary(t, i18n.language, c.policy, byHeartbeat).map((line) => <li key={line}>{line}</li>)}</ul>
+            <ul className="flex flex-col gap-0.5">{policySummary(t, c.policy, byHeartbeat).map((line) => <li key={line}>{line}</li>)}</ul>
             {mutable && <Button size="sm" variant="outline" className="self-start" onClick={() => setDialog('policy')}>{t('capabilities.actions.policy')}</Button>}
           </Section>
           <Section title={t('capabilities.budgetLinks')}>

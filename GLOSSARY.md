@@ -3,6 +3,9 @@
 Bir işletmenin müşteri yolculuğunu, aday bulmaktan satış sonrası desteğe kadar, ajanların ve kişilerin
 birlikte çalıştığı modüllerle yürüten platform. Parantez içi, kavramın koddaki adıdır.
 
+Ekranlar yalnızca İngilizcedir; bir kavramın ekrandaki adı `rust/panel/src/i18n/en.json`'dadır. Buradaki
+Türkçe adlar tarik ile yazışırken ve konu başlıklarında kullanılır.
+
 ## Language
 
 ### Yapı

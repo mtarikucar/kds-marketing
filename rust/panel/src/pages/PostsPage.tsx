@@ -348,7 +348,6 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
 
 /** A module's own screen on the posts page's data, titled as the module is on the map. */
 export function ModulePosts({ id, scope }: { id: string; scope: PostsScope }) {
-  const { t } = useTranslation();
   const { search, hash } = useLocation();
   if (isLegacyQuery(scope, search, hash)) return <Navigate replace to={legacyTarget(scope, search, hash)} />;
   return <ModuleScreen id={id} scope={scope} />;

@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Aylık rapor, hesap denetimi ve aynı gün haber",
-    "body": "Geçmiş sonuçlar artık her ay biten ayın raporunu, üç ayda bir ve yıl sonunda değerlendirmeyi tutuyor: ne çıktı, ne getirdi, neden, sırada ne var. Raporu ajanın yazar, sayıları Jeeta koyar, e-postana gelir. Yanıtlayabilir, bağlantıyla paylaşabilir, PDF olarak kaydedebilirsin. Her paylaşımın kendi ortancana göre nerede durduğunu ve hesaplarının hafta hafta büyümesini de görürsün. Sayılar gelmeyince ya da ani bir düşüş olunca aynı gün haberin olur."
-  },
-  "en": {
-    "title": "Monthly report, account audit and same-day alerts",
-    "body": "Past results now keeps a report of each month once it is over, and a review each quarter and year: what went out, what it brought, why, and what comes next. Your agent writes it, Jeeta puts in the numbers, and it comes to your email. You can answer it, share it with a link and save it as a PDF. You also see where each post stands against your own middle post and how your accounts grow week by week. When numbers stop coming or drop suddenly, you hear about it the same day."
-  }
+  "title": "Monthly report, account audit and same-day alerts",
+  "body": "Past results now keeps a report of each month once it is over, and a review each quarter and year: what went out, what it brought, why, and what comes next. Your agent writes it, Jeeta puts in the numbers, and it comes to your email. You can answer it, share it with a link and save it as a PDF. You also see where each post stands against your own middle post and how your accounts grow week by week. When numbers stop coming or drop suddenly, you hear about it the same day."
 }

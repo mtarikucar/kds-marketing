@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Paylaşımın yolda kaybolmasın",
-    "body": "Platform bir an yanıt vermezse paylaşım bir saat içinde kendiliğinden yeniden denenir, aynı gönderi iki kez çıkmaz. Ajanın çıkan Instagram gönderisine bir kez de yayındayken bakar; bir sorun görürse sana e-posta gelir. Görseller artık göremeyenler için yazılı açıklamasıyla, yapay zekâ görselleri de etiketiyle gider."
-  },
-  "en": {
-    "title": "Your posts no longer get lost on the way",
-    "body": "When a platform does not answer for a moment, the post is tried again by itself within the hour, and never goes out twice. Your agent also looks at an Instagram post once it is live and you get an email if something is wrong. Pictures now go out with a written description for people who cannot see them, and AI pictures with their label."
-  }
+  "title": "Your posts no longer get lost on the way",
+  "body": "When a platform does not answer for a moment, the post is tried again by itself within the hour, and never goes out twice. Your agent also looks at an Instagram post once it is live and you get an email if something is wrong. Pictures now go out with a written description for people who cannot see them, and AI pictures with their label."
 }

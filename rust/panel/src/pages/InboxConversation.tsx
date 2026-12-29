@@ -128,7 +128,6 @@ export function InboxConversation({ id }: { id: string }) {
     () => api.snooze(id, new Date(until).toISOString()),
     () => setUntil(''),
   );
-  const { i18n } = useTranslation();
   const { search } = useLocation();
   const row = conversation.data;
   const everyone = othersOn(messages.data?.pages[0]?.items.find((m) => m.direction === 'inbound')?.mail);
@@ -269,7 +268,7 @@ export function InboxConversation({ id }: { id: string }) {
                           const last = !after || new Date(after.at).toDateString() !== day || after.direction !== message.direction || JSON.stringify(after.author) !== who;
                           return (
                             <li key={message.id} className={cn('flex flex-col', own ? 'items-end' : 'items-start', first ? 'mt-4 first:mt-0' : 'mt-1')}>
-                              {newDay && <p className="mb-4 self-center text-xs font-medium text-muted-foreground">{new Date(message.at).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' })}</p>}
+                              {newDay && <p className="mb-4 self-center text-xs font-medium text-muted-foreground">{new Date(message.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', weekday: 'long' })}</p>}
                               {own && first && JSON.stringify(all.slice(0, index).reverse().find((m) => m.direction === 'outbound')?.author) !== who && <span className="mb-1 flex items-center gap-1.5 px-1">
                                 <InboxActorLabel actor={message.author} channel={row.kind_key} />
                                 {message.automatic && <span className="text-xs text-muted-foreground">· {t('inbox.automatic')}</span>}
@@ -281,7 +280,7 @@ export function InboxConversation({ id }: { id: string }) {
                                 {message.held && <HeldActions outboxId={message.held} />}
                               </div>
                               {(last || message.failure_reason) && !message.held && <p className={cn('mt-1 flex items-center gap-1.5 px-1 text-xs', message.failure_reason ? 'text-danger' : 'text-muted-foreground')}>
-                                <time dateTime={message.at}>{new Date(message.at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>
+                                <time dateTime={message.at}>{new Date(message.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
                                 {(own || message.failure_reason) && <span>· {deliveryText(t, message)}</span>}
                               </p>}
                             </li>

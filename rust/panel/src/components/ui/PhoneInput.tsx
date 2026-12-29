@@ -99,7 +99,7 @@ export const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(function
   return (
     <div className={cn('flex w-full', className)}>
       <select
-        aria-label="Ülke kodu"
+        aria-label="Country code"
         value={dial}
         disabled={disabled}
         onChange={(e) => update(e.target.value, national)}

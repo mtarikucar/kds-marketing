@@ -1,5 +1,4 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, MessageCircle, MessagesSquare, Settings } from 'lucide-react';
 import * as api from '@/api/inbox';
@@ -52,16 +51,9 @@ function Gaps({ data, go }: { data: CommunityOut; go: (tab: Tab) => void }) {
 }
 
 const COPY = {
-  tr: {
-    title: 'Yorum yanıtlayıcı', subtitle: 'Paylaşımlarına gelen yorumlar ve yanıtları.',
-    owed: '{{n}} yanıt bekliyor', held: '{{n}} yanıt onayını bekliyor', answered: 'Yanıtlandı', none: 'Henüz yorum yok.', pick: 'Soldan bir yoruma dokun.',
-    forbidden: 'Yorumları görme iznin yok.', back: 'Yorumlar', settings: 'Ayarlar', more: 'Daha fazla', messages: 'Mesajlar', connect: 'Hesap bağla', noAccount: 'Yorumların geldiği hesap bağlı değil.',
-  },
-  en: {
-    title: 'Comment replies', subtitle: 'Comments on your posts and the replies.',
-    owed: '{{n}} need a reply', held: '{{n}} replies wait for your approval', answered: 'Answered', none: 'No comments yet.', pick: 'Tap a comment on the left.',
-    forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More', messages: 'Messages', connect: 'Connect an account', noAccount: 'No account whose comments arrive is connected.',
-  },
+  title: 'Comment replies', subtitle: 'Comments on your posts and the replies.',
+  owed: '{{n}} need a reply', held: '{{n}} replies wait for your approval', answered: 'Answered', none: 'No comments yet.', pick: 'Tap a comment on the left.',
+  forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More', messages: 'Messages', connect: 'Connect an account', noAccount: 'No account whose comments arrive is connected.',
 };
 
 /**
@@ -69,8 +61,7 @@ const COPY = {
  * owing a reply first; a thread opens beside the list with its post, its replies and the box.
  */
 export function RepliesPage() {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const session = useSession();
   const modules = useModules();
   const allowed = can(session.data, 'inbox.work');

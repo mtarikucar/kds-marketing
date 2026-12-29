@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
 import { BUDGET_MOVE_STATES, instant } from './studio';
 
@@ -15,7 +14,7 @@ describe('studio api', () => {
 
   it('every budget move state the server knows has a label', () => {
     for (const state of BUDGET_MOVE_STATES) {
-      expect(tr.studio.budgetState[state]).toBeTruthy();
+      expect(en.studio.budgetState[state]).toBeTruthy();
       expect(en.studio.budgetState[state]).toBeTruthy();
     }
   });

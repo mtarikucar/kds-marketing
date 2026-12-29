@@ -236,10 +236,10 @@ export function MaterialsReadStatus({
 }
 
 /** `YYYY-MM-DD` as the reader's date (the day itself, whatever the browser's zone). */
-export function formatDay(day: string, lang: string, withYear = true): string {
+export function formatDay(day: string, withYear = true): string {
   const at = new Date(`${day}T12:00:00Z`);
   if (Number.isNaN(at.getTime())) return day;
-  return at.toLocaleDateString(lang, {
+  return at.toLocaleDateString('en-GB', {
     timeZone: 'UTC',
     day: 'numeric',
     month: 'short',
@@ -248,17 +248,17 @@ export function formatDay(day: string, lang: string, withYear = true): string {
 }
 
 /** An olay's or a window's days: one day, or "start – end". */
-export function formatRange(start: string, end: string, lang: string): string {
-  if (start === end) return formatDay(start, lang);
+export function formatRange(start: string, end: string): string {
+  if (start === end) return formatDay(start);
   const sameYear = start.slice(0, 4) === end.slice(0, 4);
-  return `${formatDay(start, lang, !sameYear)} – ${formatDay(end, lang)}`;
+  return `${formatDay(start, !sameYear)} – ${formatDay(end)}`;
 }
 
 /** An instant as Istanbul date and time. */
-export function formatInstant(at: string, lang: string): string {
+export function formatInstant(at: string): string {
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return at;
-  return d.toLocaleString(lang, {
+  return d.toLocaleString('en-GB', {
     timeZone: 'Europe/Istanbul',
     day: 'numeric',
     month: 'short',
@@ -799,10 +799,10 @@ export function OlayFields({
 
 /** The olay's type, days and place, on one line. */
 export function OlayLine({ olay }: { olay: m.Olay }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <span className="text-sm text-muted-foreground">
-      {t(`materials.kind.${olay.kind}`)} · {formatRange(olay.starts_on, olay.ends_on, i18n.language)}
+      {t(`materials.kind.${olay.kind}`)} · {formatRange(olay.starts_on, olay.ends_on)}
       {olay.place ? ` · ${olay.place}` : ''}
     </span>
   );

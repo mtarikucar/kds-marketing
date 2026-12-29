@@ -16,7 +16,7 @@ const active = {
 };
 const goal: GoalOut = { goal: 'sales', min_sample: 3, window_days: 30, set: true, goals: ['revenue', 'sales', 'leads', 'conversations'] };
 const source = (id: string, spent: number, sales: number, enough: boolean) => ({
-  source: `ad:${id}`, kind: 'ad' as const, label: `Reklam ${id}`, measured_by: ['ads'], spent_minor: spent, results: 10,
+  source: `ad:${id}`, kind: 'ad' as const, label: `Ad ${id}`, measured_by: ['ads'], spent_minor: spent, results: 10,
   sales, revenue_minor: sales * 300_000, currency: 'TRY', sample: sales, enough, value: sales, value_per_100_spent: (sales * 100) / spent,
 });
 const compare: CompareOut = {
@@ -37,11 +37,11 @@ describe('Results sources', () => {
       'PUT /api/results/goal': { ...goal, goal: 'revenue' },
     });
     renderAt('/results');
-    const region = await screen.findByRole('region', { name: 'Kaynaklar' }, LOADED);
+    const region = await screen.findByRole('region', { name: 'Sources' }, LOADED);
     const rows = await within(region).findAllByRole('row');
-    expect(within(rows[1]).getByLabelText('Önde')).toBeTruthy();
+    expect(within(rows[1]).getByLabelText('Ahead')).toBeTruthy();
     expect(within(rows[3]).getByText('1/3')).toBeTruthy();
-    await userEvent.click(within(region).getByRole('radio', { name: 'Ciro' }));
+    await userEvent.click(within(region).getByRole('radio', { name: 'Revenue' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/results/goal')).toBe(true));
   });
 
@@ -57,11 +57,11 @@ describe('Results sources', () => {
       'GET /api/results/compare': { ...compare, leader: null, sources: [post('a', 'O figür kimin olsun?', 150), post('b', 'Yeni gelenler', 57)] },
     });
     renderAt('/results');
-    const region = await screen.findByRole('region', { name: 'Kaynaklar' }, LOADED);
+    const region = await screen.findByRole('region', { name: 'Sources' }, LOADED);
     const link = await within(region).findByRole('link', { name: 'O figür kimin olsun?' });
     expect(link.getAttribute('href')).toBe('https://example.com/a');
     expect(within(region).getByText('150')).toBeTruthy();
-    expect(within(region).getByRole('columnheader', { name: 'Erişim' })).toBeTruthy();
-    expect(within(region).queryByRole('columnheader', { name: 'Harcama' })).toBeNull();
+    expect(within(region).getByRole('columnheader', { name: 'Reach' })).toBeTruthy();
+    expect(within(region).queryByRole('columnheader', { name: 'Spend' })).toBeNull();
   });
 });

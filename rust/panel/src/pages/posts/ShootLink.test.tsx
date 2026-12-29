@@ -18,11 +18,11 @@ it('opens the link, ready to copy or send on WhatsApp, and closes it', async () 
     'DELETE /api/studio/shoot-link': { path: null, opened_at: null },
   });
   draw();
-  await user.click(await screen.findByRole('button', { name: 'Çekecek kişiye gönder' }));
+  await user.click(await screen.findByRole('button', { name: 'Send to whoever films' }));
   const url = `${window.location.origin}/cek/abc`;
   expect(await screen.findByDisplayValue(url)).toBeInTheDocument();
-  expect(decodeURIComponent(screen.getByRole('link', { name: 'WhatsApp ile gönder' }).getAttribute('href')!)).toContain(url);
-  await user.click(screen.getByRole('button', { name: 'Bağlantıyı kapat' }));
-  expect(await screen.findByText('Bağlantı kapalı')).toBeInTheDocument();
+  expect(decodeURIComponent(screen.getByRole('link', { name: 'Send on WhatsApp' }).getAttribute('href')!)).toContain(url);
+  await user.click(screen.getByRole('button', { name: 'Close the link' }));
+  expect(await screen.findByText('The link is closed')).toBeInTheDocument();
   expect(calls.filter((c) => c.path === '/api/studio/shoot-link').map((c) => c.method)).toEqual(['POST', 'DELETE']);
 });

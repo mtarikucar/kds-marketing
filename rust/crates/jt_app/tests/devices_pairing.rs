@@ -158,7 +158,7 @@ async fn an_approved_code_makes_the_bridge_key_a_workspace_bridge_key() {
     let out = pairing::approve(&t.deps, &t.owner_ctx, approve_in(&typed))
         .await
         .unwrap();
-    assert_eq!(out.name, "Telefon köprüsü · tarik-pc");
+    assert_eq!(out.name, "Phone bridge · tarik-pc");
     assert_eq!(out.bridge_id, "tarik-pc");
     assert_eq!(out.prefix, &KEY[..12]);
 

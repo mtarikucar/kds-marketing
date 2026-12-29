@@ -194,7 +194,7 @@ function TemplateEditor({ current, onSaved }: { current: TemplateOut | null; onS
             {parsedBody.ok ? renderSegments(parsedBody.segments, samples) : body}
           </pre>
           <pre className="mt-3 whitespace-pre-wrap font-sans text-muted-foreground" data-testid="preview-footer">
-            {footerText(language, basis, identity, t('leads.templates.unsubscribeSample'))}
+            {footerText(basis, identity, t('leads.templates.unsubscribeSample'))}
           </pre>
         </div>
         <p className="text-caption text-muted-foreground">{t('leads.templates.footerFixed')}</p>

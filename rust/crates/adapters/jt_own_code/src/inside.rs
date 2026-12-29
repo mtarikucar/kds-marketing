@@ -20,11 +20,14 @@ pub fn main() -> ExitCode {
     let input: Input = Rc::new(RefCell::new(BufReader::new(io::stdin())));
     let done = match closed {
         Ok(()) => work(&input),
-        Err(e) => Err(format!("Kapalı kutu kurulamadı: {e}")),
+        Err(e) => Err(format!("The closed box could not be set up: {e}")),
     };
     let (out, data) = match done {
         Ok((out, data)) if out.to_string().len() < MAX_LINE => (Ok(out), data),
-        Ok(_) => (Err("Cevap çok büyük, parçalara böl".into()), None),
+        Ok(_) => (
+            Err("The answer is too large, split it into parts".into()),
+            None,
+        ),
         Err(e) => (Err(e), None),
     };
     let told = say(&Say::Done {
@@ -132,7 +135,7 @@ fn tests(
         out.of.push(name("module"));
         let args = json!({"index": index, "now": now});
         let held = if begun.elapsed() > JOB / 2 {
-            Err("testler çok uzun sürüyor".into())
+            Err("the tests take too long".into())
         } else {
             records.within(false, |r| {
                 operate(r, modules, true, "test", &args, &no_reader())

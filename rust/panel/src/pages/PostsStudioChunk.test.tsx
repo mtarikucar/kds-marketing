@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { mockFetch, renderAt } from '@/test/render';
 import { setViewport } from '@/test/postsPage';
 import { AREA, graphOf, studioAnswers } from '@/test/postsStudio';
@@ -23,8 +23,8 @@ describe('the studio’s chunk gone after a deploy', () => {
     setViewport('desk');
     mockFetch(studioAnswers(graphOf()));
     renderAt(`/content?studio=${AREA}`);
-    expect(await screen.findByText(tr.postsStudio.reload.line, {}, { timeout: 5000 })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: tr.postsStudio.reload.button }));
+    expect(await screen.findByText(en.postsStudio.reload.line, {}, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: en.postsStudio.reload.button }));
     expect(reload).toHaveBeenCalled();
   });
 });

@@ -31,7 +31,7 @@ pub const ASK_WITHIN: Duration = Duration::days(30);
 /// The orders looked at for one work list, the one changed last first.
 const LOOK_AT: u32 = MAX_ORDER_PAGE;
 /// What a permission covers when the customer says yes to the message.
-pub const SCOPE: &str = "Sosyal medya, web sitesi ve reklam";
+pub const SCOPE: &str = "Social media, website and ads";
 /// How long it holds unless the customer said otherwise.
 pub const TERM_MONTHS: u8 = 12;
 /// The longest review or answer kept.
@@ -258,7 +258,7 @@ async fn customer(r: &mut dyn TenantRepos, order: &OrderRow) -> Result<String, A
     };
     let name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
     Ok(name
-        .unwrap_or_else(|| format!("Müşteri ({})", order.product))
+        .unwrap_or_else(|| format!("Customer ({})", order.product))
         .chars()
         .take(jt_studio::MAX_RIGHTS_CHARS)
         .collect())

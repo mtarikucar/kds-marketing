@@ -506,7 +506,7 @@ async fn own_phone(deps: &Deps, ctx: &Ctx, r: &mut dyn TenantRepos) -> Result<()
         ctx.workspace_id,
         NewCapability {
             kind_key: OWN_PHONE.to_owned(),
-            name: "Kendi telefonum".to_owned(),
+            name: "My own phone".to_owned(),
             // Nothing to ask again: the phone is in the person's hand.
             policy: Policy {
                 verify_max_age_days: 0,

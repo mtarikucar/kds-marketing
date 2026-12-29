@@ -717,7 +717,7 @@ async fn the_owner_is_asked_for_a_first_card_and_for_each_proposal() {
 // Journeys (§8.2)
 // ---------------------------------------------------------------------------------------------
 
-/// Three `Paylaşım fikirleri` edits in a burst wake the posting agent once, for the latest
+/// Three `Post ideas` edits in a burst wake the posting agent once, for the latest
 /// revision; its derivation keeps every id; a second apply with `parts` alone answers `applied:
 /// false`; a `Ses tonu` edit makes no item.
 #[tokio::test]
@@ -832,7 +832,7 @@ async fn a_note_is_filed_and_derived() {
             note_id: n.id,
             claim_token: claim.claim_token,
             request_key: Some("file-1".into()),
-            summary: Some("Ürünler ve fiyat kartına soğuk demleme eklendi.".into()),
+            summary: Some("Products and prices kartına soğuk demleme eklendi.".into()),
             cards: vec![FiledCardInput::Existing(ExistingCardInput {
                 card_id: products.id,
                 expected_revision: products.revision,

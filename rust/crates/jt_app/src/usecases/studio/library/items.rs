@@ -925,7 +925,7 @@ pub async fn material_add(
         crate::usecases::flow::kind::MATERIAL,
         &format!("material:{}", material.id),
         if material.title.trim().is_empty() {
-            "Yeni materyal"
+            "New material"
         } else {
             &material.title
         },

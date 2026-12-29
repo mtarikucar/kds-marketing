@@ -80,7 +80,7 @@ export function periodRange(days: number): { from: string; until: string } {
  * while shown (`social.account_get`): never one read per account when the page opens.
  */
 export function AccountNumbers({ account, days: period, onDays }: { account: api.SocialAccount; days: 7 | 30 | 90; onDays: (days: 7 | 30 | 90) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const workspace = useSession().data?.current_workspace;
   const { from, until } = periodRange(period);
   const detail = useQuery({
@@ -91,7 +91,7 @@ export function AccountNumbers({ account, days: period, onDays }: { account: api
   const data = detail.data;
   const days = [...(data?.days ?? [])].sort((a, b) => a.day.localeCompare(b.day));
   const latest = days.at(-1) ?? data?.account.latest ?? account.latest;
-  const number = (n: number | null | undefined) => (n == null ? '—' : formatNumber(n, i18n.language));
+  const number = (n: number | null | undefined) => (n == null ? '—' : formatNumber(n));
   const strays = data?.at_platform?.filter((p) => !p.known) ?? [];
   return (
     <div className="min-w-0 space-y-4">
@@ -140,7 +140,7 @@ export function AccountNumbers({ account, days: period, onDays }: { account: api
               <ul className="list-disc space-y-1 ps-5">
                 {strays.map((p) => (
                   <li key={p.external_id} className="break-words">
-                    <time dateTime={p.publish_at}>{formatDateTime(p.publish_at, i18n.language)}</time>
+                    <time dateTime={p.publish_at}>{formatDateTime(p.publish_at)}</time>
                     {p.title ? ` · ${p.title}` : ''}
                   </li>
                 ))}

@@ -198,7 +198,7 @@ fn found(location: &str) -> Response {
     }
 }
 
-/// The error shown to the person when nothing can be redirected: plain text, both languages,
+/// The error shown to the person when nothing can be redirected: plain text,
 /// the RFC 6749 code and a description that holds nothing of the request's secrets.
 fn error_page(error: &str, description: &str) -> Response {
     let status = if error == "server_error" {
@@ -207,8 +207,7 @@ fn error_page(error: &str, description: &str) -> Response {
         StatusCode::BAD_REQUEST
     };
     let body = format!(
-        "Bu bağlantı isteği geçersiz; bağlanmak istediğin uygulamaya dönüp yeniden dene.\n\
-         This connection request is not valid; go back to the application and try again.\n\n\
+        "This connection request is not valid; go back to the application and try again.\n\n\
          {error}: {description}\n"
     );
     (

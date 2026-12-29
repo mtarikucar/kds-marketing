@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Her şeyi ajanınla konuşarak yap",
-    "body": "Bağlı ajanın artık panelde yapabildiğin her şeyi senin yerine yapabilir: fotoğrafa paylaşım izni vermek, hedefi ya da reklam bütçesini onaylamak, kampanya başlatmak. Kararı yine sen verirsin; ajan sana sohbette sorar, cevabın kayda senin sözlerinle geçer. Bunu istemediğin bir ajan için Ajanlar sayfasından kapatabilirsin."
-  },
-  "en": {
-    "title": "Do everything by talking to your agent",
-    "body": "Your connected agent can now do whatever you can do in the panel: allow a photo to be shared, approve a goal or an ad budget, start a campaign. The decision stays yours: the agent asks you in the chat, and your answer is recorded in your own words. You can turn this off for an agent on the Agents page."
-  }
+  "title": "Do everything by talking to your agent",
+  "body": "Your connected agent can now do whatever you can do in the panel: allow a photo to be shared, approve a goal or an ad budget, start a campaign. The decision stays yours: the agent asks you in the chat, and your answer is recorded in your own words. You can turn this off for an agent on the Agents page."
 }

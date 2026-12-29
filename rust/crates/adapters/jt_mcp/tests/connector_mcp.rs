@@ -267,26 +267,11 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
     assert!(url.contains("redirect_uri=https%3A%2F%2Fpanel.test%2Foauth%2Fcallback%2Fmeta"));
     assert!(started["pending_id"].is_string());
     assert!(started["expires_at"].is_string());
-    let handoff = &started["handoff"];
-    assert!(
-        handoff["en"].as_str().unwrap().contains("owner"),
-        "{handoff}"
-    );
-    assert!(
-        handoff["tr"].as_str().unwrap().contains("sahib"),
-        "{handoff}"
-    );
-    // The link and the connection are named apart, in both languages.
-    let tr = handoff["tr"].as_str().unwrap();
-    assert!(
-        tr.contains("bağlantı adresini") && tr.contains("hesap bağlantısını"),
-        "{tr}"
-    );
-    let en = handoff["en"].as_str().unwrap();
-    assert!(
-        en.contains("sign-in link") && en.contains("account connection"),
-        "{en}"
-    );
+    // The link and the connection are named apart.
+    let handoff = started["handoff"].as_str().unwrap();
+    for said in ["owner", "sign-in link", "account connection"] {
+        assert!(handoff.contains(said), "{handoff}");
+    }
     let state = jt_app::ports::connectors::Url::parse(url)
         .unwrap()
         .query_pairs()

@@ -26,9 +26,9 @@ describe('modular agent center', () => {
     const locked = { ...registry(), modules: registry().modules.map(m => m.blueprint.id === 'inbox' ? { ...m, installed: true } : m), availability: { inbox: { ready: false, missing: ['messaging'] }, strategy: { ready: true, missing: [] } } };
     const calls = mockFetch(answers({ 'GET /api/workspace/modules': locked }));
     renderAt('/inbox');
-    expect(await screen.findByRole('heading', { name: 'Gelen kutusu için bir hesap bağla', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connect an account for Inbox', level: 1 })).toBeInTheDocument();
     expect(await within(screen.getByTestId('module-missing')).findByRole('button', { name: /WhatsApp/ })).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Kilitli: gerekli yetenek bağlı değil').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Locked: its capability is not connected').length).toBeGreaterThan(0);
     expect(calls.some(call => call.path.startsWith('/api/inbox/'))).toBe(false);
   });
 
@@ -42,13 +42,13 @@ describe('modular agent center', () => {
     };
     mockFetch(answers({ 'GET /api/flow/modules/field-research/seat': seat }));
     renderAt('/modules/field-research');
-    const box = await screen.findByRole('region', { name: 'Koltukta' });
+    const box = await screen.findByRole('region', { name: 'In the seat' });
     expect(await within(box).findByText('codex')).toBeInTheDocument();
-    expect(within(box).getByText('1 iş bekliyor')).toBeInTheDocument();
-    expect(within(within(box).getByRole('list', { name: 'Aldığı türler' })).getByText('Gönderi')).toBeInTheDocument();
-    expect(within(within(box).getByRole('list', { name: 'Ürettiği türler' })).getByText('duygu analizi')).toBeInTheDocument();
+    expect(within(box).getByText('1 jobs waiting')).toBeInTheDocument();
+    expect(within(within(box).getByRole('list', { name: 'Kinds it takes' })).getByText('Post')).toBeInTheDocument();
+    expect(within(within(box).getByRole('list', { name: 'Kinds it produces' })).getByText('duygu analizi')).toBeInTheDocument();
     expect(within(box).getByText('Analiz MCP')).toBeInTheDocument();
-    await userEvent.click(within(box).getByRole('button', { name: /1 araç/ }));
+    await userEvent.click(within(box).getByRole('button', { name: /1 tools/ }));
     expect(within(box).getByText('jeeta_flow_records')).toBeInTheDocument();
   });
 
@@ -57,8 +57,8 @@ describe('modular agent center', () => {
     const data = { ...legacyModules, modules: legacyModules.modules.map(m => m.blueprint.id === 'outreach' ? outreach : m), availability: { outreach: { ready: false, missing: ['mailbox|sms_line|whatsapp_cloud'] } } };
     mockFetch(answers({ 'GET /api/workspace/modules': data }));
     renderAt('/modules/outreach');
-    const label = await screen.findByText('E-posta kutusu, SMS hattı veya WhatsApp Business');
-    expect(label.closest('li')?.querySelector('[aria-label="Bağlı değil"]')).not.toBeNull();
+    const label = await screen.findByText('Mailbox, SMS line or WhatsApp Business');
+    expect(label.closest('li')?.querySelector('[aria-label="Not connected"]')).not.toBeNull();
     expect(screen.getByText('Serbest not').closest('li')?.querySelector('[aria-label]')).toBeNull();
   });
 
@@ -68,11 +68,11 @@ describe('modular agent center', () => {
     const next = { ...linked, revision: 5, config: { brief: 'Yeni talimat', agent_ids: [agents[0].id], capability_ids: [capabilities[0].capability.id] } };
     const calls = mockFetch(answers({ 'GET /api/workspace/modules': registry([linked]), 'PATCH /api/workspace/modules/field-research': registry([next]) }));
     renderAt('/modules/field-research');
-    await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
-    const brief = screen.getByLabelText('Çalışma talimatı');
+    await user.click(await screen.findByRole('button', { name: 'Agents and capabilities' }));
+    const brief = screen.getByLabelText('Working instructions');
     await user.clear(brief); await user.type(brief, 'Yeni talimat');
     await user.click(await screen.findByRole('checkbox', { name: /ornek-istemci/ }));
-    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.find(call => call.method === 'PATCH')?.body).toEqual({ config: next.config, revision: 4 }));
     expect(calls.filter(call => call.method !== 'GET')).toHaveLength(1);
   });
@@ -80,17 +80,17 @@ describe('modular agent center', () => {
   it('lists the sources the map links to the module and links more through the map', async () => {
     const user = userEvent.setup();
     const source = (id: string, name: string, linked: boolean) => ({ capability_id: id, name, kind_key: 'tool_mcp', group: 'tool', status: 'verified', feeds: ['field-research'], linked: linked ? ['field-research'] : [] });
-    const graph = { kinds: [], nodes: [], edges: [], loose: [], sources: [source('c1', 'Firecrawl', true), source('c2', 'Telefon', false), { ...source('c3', 'Başka', false), feeds: ['inbox'] }] };
+    const graph = { kinds: [], nodes: [], edges: [], loose: [], sources: [source('c1', 'Firecrawl', true), source('c2', 'Phone', false), { ...source('c3', 'Other', false), feeds: ['inbox'] }] };
     const calls = mockFetch(answers({ 'GET /api/flow': graph, 'POST /api/flow/wires': { ...graph, sources: graph.sources.slice(1) } }));
     renderAt('/modules/field-research');
-    await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
-    const list = await screen.findByRole('region', { name: 'Bağlı kaynaklar' });
+    await user.click(await screen.findByRole('button', { name: 'Agents and capabilities' }));
+    const list = await screen.findByRole('region', { name: 'Connected sources' });
     expect(within(list).getByRole('link', { name: 'Firecrawl' })).toHaveAttribute('href', '/capabilities?open=c1');
-    expect(within(list).queryByText('Başka')).not.toBeInTheDocument();
+    expect(within(list).queryByText('Other')).not.toBeInTheDocument();
     // Only a link a person made comes off; one a requirement makes stays.
-    expect(within(list).queryByRole('button', { name: /Telefon/ })).not.toBeInTheDocument();
-    expect(within(list).getByRole('link', { name: 'Kaynak ekle' })).toHaveAttribute('href', '/?add=source&to=field-research');
-    await user.click(within(list).getByRole('button', { name: 'Firecrawl bağlantısını sök' }));
+    expect(within(list).queryByRole('button', { name: /Phone/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: 'Add a source' })).toHaveAttribute('href', '/?add=source&to=field-research');
+    await user.click(within(list).getByRole('button', { name: 'Take the link to Firecrawl off' }));
     await waitFor(() => expect(calls.find(call => call.method === 'POST')?.body).toEqual({ from: 'src:c1', to: 'field-research', connected: false }));
   });
 
@@ -98,23 +98,23 @@ describe('modular agent center', () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers({ 'PATCH /api/workspace/modules/field-research': withStatus(409, { code: 'CONFLICT', message: 'revision changed', details: {} }) }));
     renderAt('/modules/field-research');
-    await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
-    await user.type(screen.getByLabelText('Çalışma talimatı'), ' Taslak korunacak.');
-    await user.click(await screen.findByRole('button', { name: 'Kaydet' }));
+    await user.click(await screen.findByRole('button', { name: 'Agents and capabilities' }));
+    await user.type(screen.getByLabelText('Working instructions'), ' Taslak korunacak.');
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.some(call => call.method === 'PATCH')).toBe(true));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByLabelText('Çalışma talimatı')).toHaveValue('Saha verilerini incele. Taslak korunacak.');
+    expect(screen.getByLabelText('Working instructions')).toHaveValue('Saha verilerini incele. Taslak korunacak.');
   });
 
   it('requires confirmation to remove an optional module and never deletes its capabilities', async () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers({ 'DELETE /api/workspace/modules/field-research': registry([{ ...module, installed: false }]) }));
     const { router } = renderAt('/modules/field-research');
-    await user.click(await screen.findByRole('button', { name: 'Modülü kaldır' }));
+    await user.click(await screen.findByRole('button', { name: 'Remove module' }));
     expect(calls.filter(call => call.method === 'DELETE')).toHaveLength(0);
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('silinmez');
-    await user.click(within(dialog).getByRole('button', { name: 'Modülü kaldır' }));
+    expect(dialog).toHaveTextContent('are retained');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove module' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(calls.filter(call => call.method === 'DELETE').map(call => call.path)).toEqual(['/api/workspace/modules/field-research']);
   });
@@ -122,8 +122,8 @@ describe('modular agent center', () => {
   it('does not offer removal for required modules', async () => {
     mockFetch(answers());
     renderAt('/modules/inbox');
-    expect(await screen.findByRole('heading', { name: 'Gelen kutusu', level: 1 })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Modülü kaldır' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Inbox', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove module' })).not.toBeInTheDocument();
   });
 
   it('does not offer mutation controls without capability management permission', async () => {
@@ -131,8 +131,8 @@ describe('modular agent center', () => {
     const { router } = renderAt('/modules');
     // The catalog lives in the showcase now; without management it offers nothing to add.
     await waitFor(() => expect(router.state.location.pathname).toBe('/showcase'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Vitrin' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Ekle/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Showcase' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument();
   });
 });
 
@@ -148,17 +148,17 @@ describe('portable blueprint boundary', () => {
 });
 
 describe('what a module is for, who answers for it and its documents', () => {
-  const team = [{ membership_id: 'm1', user_id: 'u-ayse', email: 'ayse@example.test', display_name: 'Ayşe Kaya', role_key: 'owner', role_name: 'Sahip', status: 'active', created_at: '2026-01-01T00:00:00Z' }];
+  const team = [{ membership_id: 'm1', user_id: 'u-ayse', email: 'ayse@example.test', display_name: 'Ayşe Kaya', role_key: 'owner', role_name: 'Owner', status: 'active', created_at: '2026-01-01T00:00:00Z' }];
   const seat = { module: { id: 'field-research', name: 'Saha araştırması', description: '', brief: '' }, sources: [], inputs: [], outputs: [], holders: [], tools: [], work: [] };
-  const filled: WorkspaceModule = { ...module, config: { ...module.config, goal: { text: 'Müşteriye hızlı dön', measure: 'İlk yanıt süresi', target: '15 dk' }, owner: 'u-ayse', links: [{ title: 'Yanıt kılavuzu', url: 'https://example.test/kilavuz' }] } };
+  const filled: WorkspaceModule = { ...module, config: { ...module.config, goal: { text: 'Müşteriye hızlı dön', measure: 'First reply time', target: '15 min' }, owner: 'u-ayse', links: [{ title: 'Yanıt kılavuzu', url: 'https://example.test/kilavuz' }] } };
 
   it('shows the goal, the responsible person and the documents on the module screen', async () => {
     mockFetch(answers({ 'GET /api/workspace/modules': registry([filled]), 'GET /api/team': team, 'GET /api/flow/modules/field-research/seat': seat }));
     renderAt('/modules/field-research');
-    const identity = await screen.findByRole('region', { name: 'Hedef, sorumlu ve belgeler' });
+    const identity = await screen.findByRole('region', { name: 'Goal, owner and documents' });
     expect(within(identity).getByText('Müşteriye hızlı dön')).toBeInTheDocument();
-    expect(within(identity).getByText('İlk yanıt süresi')).toBeInTheDocument();
-    expect(within(identity).getByText('15 dk')).toBeInTheDocument();
+    expect(within(identity).getByText('First reply time')).toBeInTheDocument();
+    expect(within(identity).getByText('15 min')).toBeInTheDocument();
     expect(await within(identity).findByText('Ayşe Kaya')).toBeInTheDocument();
     expect(within(identity).getByRole('link', { name: 'Yanıt kılavuzu' })).toHaveAttribute('href', 'https://example.test/kilavuz');
   });
@@ -167,22 +167,22 @@ describe('what a module is for, who answers for it and its documents', () => {
     const calls = mockFetch(answers({ 'GET /api/team': team, 'GET /api/flow/modules/field-research/seat': seat, 'PATCH /api/workspace/modules/field-research': registry([filled]) }));
     renderAt('/modules/field-research');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
-    await user.type(screen.getByLabelText('Bu modül neyi başarmalı?'), 'Müşteriye hızlı dön');
-    await user.type(screen.getByLabelText('Ölçü'), 'İlk yanıt süresi');
-    await user.type(screen.getByLabelText('Hedef değer'), '15 dk');
+    await user.click(await screen.findByRole('button', { name: 'Agents and capabilities' }));
+    await user.type(screen.getByLabelText('What must this module achieve?'), 'Müşteriye hızlı dön');
+    await user.type(screen.getByLabelText('Measure'), 'First reply time');
+    await user.type(screen.getByLabelText('Target'), '15 min');
     await waitFor(() => expect(screen.getByRole('option', { name: 'Ayşe Kaya' })).toBeInTheDocument());
-    await user.selectOptions(screen.getByLabelText('Sorumlu'), 'u-ayse');
-    await user.click(screen.getByRole('button', { name: 'Belge ekle' }));
-    await user.type(screen.getByLabelText('Belge adı'), 'Yanıt kılavuzu');
+    await user.selectOptions(screen.getByLabelText('Responsible'), 'u-ayse');
+    await user.click(screen.getByRole('button', { name: 'Add a document' }));
+    await user.type(screen.getByLabelText('Document name'), 'Yanıt kılavuzu');
     // A document without a web address is not sent.
     expect(screen.getByRole('alert')).toHaveTextContent('http');
-    expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
-    await user.type(screen.getByLabelText('Bağlantı'), 'https://example.test/kilavuz');
-    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Link'), 'https://example.test/kilavuz');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.some(c => c.method === 'PATCH')).toBe(true));
     const sent = calls.find(c => c.method === 'PATCH')!.body as { config: WorkspaceModule['config']; revision: number };
     expect(sent.revision).toBe(4);
-    expect(sent.config).toMatchObject({ brief: 'Saha verilerini incele.', goal: { text: 'Müşteriye hızlı dön', measure: 'İlk yanıt süresi', target: '15 dk' }, owner: 'u-ayse', links: [{ title: 'Yanıt kılavuzu', url: 'https://example.test/kilavuz' }] });
+    expect(sent.config).toMatchObject({ brief: 'Saha verilerini incele.', goal: { text: 'Müşteriye hızlı dön', measure: 'First reply time', target: '15 min' }, owner: 'u-ayse', links: [{ title: 'Yanıt kılavuzu', url: 'https://example.test/kilavuz' }] });
   });
 });

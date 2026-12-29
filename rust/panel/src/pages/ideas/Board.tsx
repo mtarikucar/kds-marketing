@@ -39,20 +39,18 @@ function Address({ to }: { to: string }) {
 }
 
 function Value({ v, list }: { v: unknown; list?: boolean }) {
-  const { i18n } = useTranslation();
   if (list && Array.isArray(v)) return <ul className="flex list-disc flex-col gap-1 ps-4">{v.map((x) => <li key={String(x)}>{String(x)}</li>)}</ul>;
   if (Array.isArray(v)) {
     return <span className="flex flex-wrap gap-1.5">{v.map((x) => (isAddress(String(x)) ? <Address key={String(x)} to={String(x)} /> : <span key={String(x)} className="rounded bg-surface-muted px-1.5 py-0.5">{String(x)}</span>))}</span>;
   }
-  if (typeof v === 'number') return <>{countWords(v, i18n.language)}</>;
+  if (typeof v === 'number') return <>{countWords(v)}</>;
   const s = String(v);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return <>{spanWords(s, s, i18n.language)}</>;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return <>{spanWords(s, s)}</>;
   return isAddress(s) ? <Address to={s} /> : <>{s}</>;
 }
 
 function Fields({ record, skip }: { record: BoardItem; skip: string[] }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const rows = Object.entries(w.fields[record.kind]).filter(([k]) => record.data[k] != null && !skip.includes(k));
   if (rows.length === 0) return null;
   return (
@@ -69,12 +67,11 @@ function Fields({ record, skip }: { record: BoardItem; skip: string[] }) {
 
 /** What came of a campaign or a series, with the parts of a launch no idea is planned for. */
 function Progress({ record }: { record: BoardItem }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const p = record.progress;
   if (!p) return null;
   const phases: Phase[] = record.kind !== 'campaign' ? [] : ['launch', 'contest', 'event'].includes(String(record.data.type)) ? ['before', 'during', 'after'] : ['during'];
-  const n = (v: number) => countWords(v, i18n.language);
+  const n = (v: number) => countWords(v);
   const numbers = [
     [p.ideas, w.ideas], [p.published, w.published], [p.measured.reach ?? 0, w.reach], [p.orders, w.orders],
   ].filter(([v], i) => (i < 2 && record.kind !== 'partner') || (v as number) > 0) as [number, string][];
@@ -95,7 +92,7 @@ function Progress({ record }: { record: BoardItem }) {
       )}
       <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
         {numbers.map(([v, label]) => <span key={label}><strong className="text-sm tabular-nums text-foreground">{n(v)}</strong> {label}</span>)}
-        {Object.entries(p.sold).map(([currency, minor]) => <strong key={currency} className="text-sm tabular-nums text-foreground">{moneyWords(minor, currency, i18n.language)}</strong>)}
+        {Object.entries(p.sold).map(([currency, minor]) => <strong key={currency} className="text-sm tabular-nums text-foreground">{moneyWords(minor, currency)}</strong>)}
       </p>
     </div>
   );
@@ -112,8 +109,7 @@ function useDecide(record: BoardItem) {
 
 /** A file of the library, opened to be saved and posted by hand. */
 function FileLink({ id, n }: { id: string; n: number }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const workspaceId = useSession().data?.current_workspace;
   const file = useQuery({ queryKey: ['board-file', workspaceId, id], queryFn: () => materialPreview(id), enabled: !!workspaceId, staleTime: 60_000, refetchInterval: 4 * 60_000, retry: false });
   if (!file.data) return null;
@@ -122,8 +118,8 @@ function FileLink({ id, n }: { id: string; n: number }) {
 
 /** The ready text and its post, for the business's own group; each person shares it from there. */
 function TeamShare({ record }: { record: BoardItem }) {
-  const { t, i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const { t } = useTranslation();
+  const w = boardWords();
   const text = `${String(record.data.text)}\n${String(record.data.link)}`;
   const copy = async () => {
     if (await copyText(text)) toast.success(t('common.copied'));
@@ -148,8 +144,8 @@ const STEP_DATA: Record<string, () => Record<string, unknown>> = {
 
 /** Where a collaboration or a contest stands: what comes next, by whom, with the button that says it is done. */
 function StepRow({ record, canWork, onEdit }: { record: BoardItem; canWork: boolean; onEdit: () => void }) {
-  const { t, i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const { t } = useTranslation();
+  const w = boardWords();
   const client = useQueryClient();
   const workspaceId = useSession().data?.current_workspace;
   const done = useMutation({
@@ -171,7 +167,7 @@ function StepRow({ record, canWork, onEdit }: { record: BoardItem; canWork: bool
       <div className="flex min-h-8 flex-wrap items-center gap-1">
         <span className={cn('me-auto text-xs font-medium', mine ? 'text-warning' : 'text-muted-foreground')}>
           {w.steps[step.step] ?? step.step}
-          {step.until && <span className={cn('ms-2 font-normal', late && 'font-medium text-danger')}>{spanWords(step.until, step.until, i18n.language)}</span>}
+          {step.until && <span className={cn('ms-2 font-normal', late && 'font-medium text-danger')}>{spanWords(step.until, step.until)}</span>}
         </span>
         {mine && words != null && <Button size="sm" variant="ghost" onClick={() => void copy()}><Copy aria-hidden="true" className="h-4 w-4" />{t('common.copy')}</Button>}
         {mine && canWork && <Button size="sm" variant="outline" loading={done.isPending} onClick={() => (data ? done.mutate(data()) : onEdit())}>{w.stepDone[step.step] ?? w.edit}</Button>}
@@ -182,8 +178,7 @@ function StepRow({ record, canWork, onEdit }: { record: BoardItem; canWork: bool
 }
 
 function RecordCard({ record, canWork, onEdit }: { record: BoardItem; canWork: boolean; onEdit: () => void }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const decide = useDecide(record);
   const [asking, setAsking] = useState(false);
   const { data, kind } = record;
@@ -201,8 +196,8 @@ function RecordCard({ record, canWork, onEdit }: { record: BoardItem; canWork: b
             {kind !== 'writing' && <p className="font-medium [overflow-wrap:anywhere]">{record.title}</p>}
             {kind === 'writing' && <Fields record={record} skip={[]} />}
             {kind === 'partner' && data.real != null && <Badge className="mt-1 whitespace-nowrap" tone={TONE[String(data.real)]}>{w.choices[String(data.real)]}</Badge>}
-            {kind === 'hand_post' && <p className="text-xs text-muted-foreground">{spanWords(String(data.day), String(data.day), i18n.language)}</p>}
-            {kind === 'campaign' && <p className="text-xs text-muted-foreground">{spanWords(String(data.from), String(data.to), i18n.language)}</p>}
+            {kind === 'hand_post' && <p className="text-xs text-muted-foreground">{spanWords(String(data.day), String(data.day))}</p>}
+            {kind === 'campaign' && <p className="text-xs text-muted-foreground">{spanWords(String(data.from), String(data.to))}</p>}
           </div>
           {badge != null && <Badge tone={badge === 'undecided' ? 'warning' : TONE[String(badge)] ?? 'neutral'}>{badge === 'undecided' ? w.undecided : w.choices[String(badge)] ?? String(badge)}</Badge>}
           {kind === 'proof' && <Badge tone={TONE[String(data.permission)]}>{w.choices[String(data.permission)]}</Badge>}
@@ -234,8 +229,8 @@ function RecordCard({ record, canWork, onEdit }: { record: BoardItem; canWork: b
 }
 
 function Part({ record, name, part, canWork }: { record: BoardItem; name: string; part: ProfilePart; canWork: boolean }) {
-  const { t, i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const { t } = useTranslation();
+  const w = boardWords();
   const client = useQueryClient();
   const workspaceId = useSession().data?.current_workspace;
   const due = record.due?.find((d) => d.part === name)?.state;
@@ -269,8 +264,7 @@ function Part({ record, name, part, canWork }: { record: BoardItem; name: string
 }
 
 function Profile({ record, canWork }: { record: BoardItem; canWork: boolean }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const parts = partsOf(record);
   const names = Object.keys(w.parts).filter((k) => parts[k]);
   return (
@@ -282,8 +276,7 @@ function Profile({ record, canWork }: { record: BoardItem; canWork: boolean }) {
 }
 
 function Kind({ kind, records, canWork, onOpen }: { kind: BoardKind; records: BoardItem[]; canWork: boolean; onOpen: (record?: BoardItem) => void }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const add: ReactNode = canWork && !(kind === 'writing' && records.length > 0) && <Button size="sm" variant="outline" onClick={() => onOpen()}><Plus aria-hidden="true" className="h-4 w-4" />{w.add[kind]}</Button>;
   return (
     <section aria-label={w.kinds[kind]} className="flex flex-col gap-3">
@@ -302,8 +295,7 @@ function Kind({ kind, records, canWork, onOpen }: { kind: BoardKind; records: Bo
 }
 
 export function BoardSection({ tab, canWork }: { tab: BoardTab; canWork: boolean }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const board = useBoard();
   const [open, setOpen] = useState<{ kind: BoardKind; record?: BoardItem } | null>(null);
   const all = board.data?.records ?? [];

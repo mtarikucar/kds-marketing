@@ -7,7 +7,7 @@
 //! so nothing is sent twice.
 use std::fmt::Write as _;
 
-use jt_studio::turkish_day;
+use jt_studio::day_words;
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
 use time::{Date, Duration, OffsetDateTime};
@@ -31,16 +31,16 @@ const NOTICES_EVERY: Duration = Duration::hours(20);
 /// The notices that do not wait for it.
 const URGENT: &[&str] = &["account_reconnect", "data_request_due"];
 
-/// `from` to `to` as a person reads it: "1 Aralık - 31 Aralık 2026".
+/// `from` to `to` as a person reads it: "1 December - 31 December 2026".
 pub(crate) fn span(from: Date, to: Date) -> String {
     if from.year() == to.year() {
-        format!("{} - {} {}", turkish_day(from), turkish_day(to), to.year())
+        format!("{} - {} {}", day_words(from), day_words(to), to.year())
     } else {
         format!(
             "{} {} - {} {}",
-            turkish_day(from),
+            day_words(from),
             from.year(),
-            turkish_day(to),
+            day_words(to),
             to.year()
         )
     }
@@ -141,20 +141,20 @@ async fn save(d: &Deps, ws: WorkspaceId, row: &ReviewRow) -> Result<(), AppError
     r.commit().await
 }
 
-/// 1250 as "1.250".
+/// 1250 as "1,250".
 fn count(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push('.');
+            out.push(',');
         }
         out.push(c);
     }
     if n < 0 { format!("-{out}") } else { out }
 }
 
-/// Minor units as "1.250 TRY".
+/// Minor units as "1,250 TRY".
 fn money(minor: i64, currency: Option<&str>) -> String {
     format!("{} {}", count(minor / 100), currency.unwrap_or("TRY"))
 }
@@ -165,16 +165,16 @@ fn ad_sums(now: &AdSums, before: &AdSums, currency: &str) -> String {
     let mut t = String::new();
     let mut line = |name: &str, of: fn(&AdSums, &str) -> Option<String>| {
         if let Some(is) = of(now, currency) {
-            let was = of(before, currency).unwrap_or_else(|| "yok".to_owned());
-            let _ = writeln!(t, "{name}: {is} (önceki dönem: {was})");
+            let was = of(before, currency).unwrap_or_else(|| "none".to_owned());
+            let _ = writeln!(t, "{name}: {is} (previous period: {was})");
         }
     };
-    line("Harcama", |s, c| Some(money(s.spent_minor, Some(c))));
-    line("Vergiyle", |s, c| s.paid_minor.map(|n| money(n, Some(c))));
-    line("Gösterim", |s, _| s.impressions.map(count));
-    line("Tıklama", |s, _| s.clicks.map(count));
-    line("Sonuç", |s, _| s.results.map(count));
-    line("Sonuç başına", |s, c| {
+    line("Spent", |s, c| Some(money(s.spent_minor, Some(c))));
+    line("With tax", |s, c| s.paid_minor.map(|n| money(n, Some(c))));
+    line("Impressions", |s, _| s.impressions.map(count));
+    line("Clicks", |s, _| s.clicks.map(count));
+    line("Results", |s, _| s.results.map(count));
+    line("Cost per result", |s, c| {
         s.cost_per_result_minor.map(|n| money(n, Some(c)))
     });
     t
@@ -184,40 +184,40 @@ fn sums(now: &Sums, before: &Sums) -> String {
     let mut t = String::new();
     let mut line = |name: &str, is: Option<String>, was: Option<String>| {
         if let Some(is) = is {
-            let was = was.unwrap_or_else(|| "bilinmiyor".to_owned());
-            let _ = writeln!(t, "{name}: {is} (önceki dönem: {was})");
+            let was = was.unwrap_or_else(|| "unknown".to_owned());
+            let _ = writeln!(t, "{name}: {is} (previous period: {was})");
         }
     };
     line(
-        "Paylaşım",
+        "Posts",
         Some(now.posts.to_string()),
         Some(before.posts.to_string()),
     );
     if now.stories + before.stories > 0 {
         line(
-            "Hikâye",
+            "Stories",
             Some(now.stories.to_string()),
             Some(before.stories.to_string()),
         );
     }
-    line("Erişim", now.reach.map(count), before.reach.map(count));
+    line("Reach", now.reach.map(count), before.reach.map(count));
     line(
-        "Etkileşim",
+        "Engagement",
         now.engagements.map(count),
         before.engagements.map(count),
     );
     line(
-        "Takipçi",
+        "Followers",
         now.followers.map(count),
         before.followers.map(count),
     );
     line(
-        "Profil ziyareti",
+        "Profile visits",
         now.profile_visits.map(count),
         before.profile_visits.map(count),
     );
     line(
-        "Bağlantıya tıklama",
+        "Link clicks",
         now.link_clicks.map(count),
         before.link_clicks.map(count),
     );
@@ -225,7 +225,7 @@ fn sums(now: &Sums, before: &Sums) -> String {
         let of = |s: &Sums| {
             let visits = s.site.values().map(|c| c.visits).sum();
             let carts = s.site.values().map(|c| c.carts).sum();
-            format!("{} ziyaret, {} sepet", count(visits), count(carts))
+            format!("{} visits, {} carts", count(visits), count(carts))
         };
         line("Site", Some(of(now)), Some(of(before)));
     }
@@ -237,11 +237,11 @@ fn sums(now: &Sums, before: &Sums) -> String {
                 money(s.revenue_minor, s.currency.as_deref())
             )
         };
-        line("Satış", Some(of(now)), Some(of(before)));
+        line("Sales", Some(of(now)), Some(of(before)));
     }
     if now.spent_minor + before.spent_minor > 0 {
         let of = |s: &Sums| money(s.spent_minor, s.currency.as_deref());
-        line("Reklam harcaması", Some(of(now)), Some(of(before)));
+        line("Ad spend", Some(of(now)), Some(of(before)));
     }
     t
 }
@@ -255,7 +255,7 @@ fn report_words(
     base: Option<&str>,
 ) -> (String, String) {
     let kind = reviews::kind(&row.kind);
-    let name = kind.map_or("Rapor", |k| k.tr);
+    let name = kind.map_or("Report", |k| k.name);
     let subject = format!(
         "{business}: {}, {}",
         name.to_lowercase(),
@@ -271,15 +271,15 @@ fn report_words(
         let currency = row.facts["currency"].as_str().unwrap_or("TRY");
         let _ = write!(
             t,
-            "\nSAYILAR\n{}",
+            "\nNUMBERS\n{}",
             ad_sums(&of("now"), &of("before"), currency)
         );
     } else if let Ok(facts) = serde_json::from_value::<Facts>(row.facts.clone()) {
-        let _ = write!(t, "\nSAYILAR\n{}", sums(&facts.now, &facts.before));
+        let _ = write!(t, "\nNUMBERS\n{}", sums(&facts.now, &facts.before));
     }
     let heading = |key: &str| {
         kind.and_then(|k| k.sections.iter().find(|s| s.key == key))
-            .map(|s| s.tr.replace('i', "İ").to_uppercase())
+            .map(|s| s.title.to_uppercase())
     };
     for (key, beside) in [
         ("goals", "now"),
@@ -300,10 +300,10 @@ fn report_words(
         }
     }
     if let Some(page) = page {
-        let _ = write!(t, "\nRaporun tamamı: {page}\n");
+        let _ = write!(t, "\nThe whole report: {page}\n");
     }
     if let Some(base) = base {
-        let _ = writeln!(t, "Yanıtlamak için: {base}/results?rapor={}", row.id);
+        let _ = writeln!(t, "To answer it: {base}/results?rapor={}", row.id);
     }
     (subject, t.trim_end().to_owned())
 }
@@ -313,7 +313,7 @@ fn notice_words(notices: &[NoticeRow], business: &str, base: Option<&str>) -> (S
     let lines: Vec<String> = notices.iter().filter_map(notice_line).collect();
     let subject = match lines.as_slice() {
         [one] => format!("{business}: {}", one.split(". ").next().unwrap_or(one)),
-        more => format!("{business}: bilmeniz gereken {} konu", more.len()),
+        more => format!("{business}: {} things to know", more.len()),
     };
     let mut t = lines.join("\n\n");
     if let Some(base) = base {
@@ -329,7 +329,7 @@ fn notice_words(notices: &[NoticeRow], business: &str, base: Option<&str>) -> (S
         } else {
             "results"
         };
-        let _ = write!(t, "\n\nAyrıntılar: {base}/{page}");
+        let _ = write!(t, "\n\nDetails: {base}/{page}");
     }
     (subject.trim_end_matches('.').to_owned(), t)
 }
@@ -343,33 +343,33 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
             &text(k),
             time::macros::format_description!("[year]-[month]-[day]"),
         )
-        .map_or_else(|_| text(k), turkish_day)
+        .map_or_else(|_| text(k), day_words)
     };
     let post = |v: &Value| {
         let title = v["title"].as_str().unwrap_or_default();
         let url = v["url"].as_str().map_or(String::new(), |u| format!(" {u}"));
         if title.is_empty() {
-            format!("Bir paylaşım{url}")
+            format!("A post{url}")
         } else {
             format!("“{title}”{url}")
         }
     };
     Some(match n.kind.as_str() {
         "account_reconnect" => format!(
-            "{} hesabına yeniden giriş yapmanız gerekiyor. O zamana kadar bu hesaptan mesaj ve sayı gelmez, paylaşım çıkmaz.",
+            "You need to sign in to {} again. Until then no messages or numbers come from this account and nothing is posted to it.",
             text("account")
         ),
         "account_unread" => format!(
-            "{} hesabının sayıları {} gününden beri gelmiyor.",
+            "The numbers of {} have not come in since {}.",
             text("account"),
             day("since")
         ),
         "reach_missing" => format!(
-            "{} hesabının erişimi iki gündür gelmiyor, takipçi sayısı geliyor. Hesaba yeniden giriş yapmak çoğu zaman düzeltir.",
+            "The reach of {} has not come in for two days, though its follower count has. Signing in to the account again usually fixes it.",
             text("account")
         ),
         "measure_late" => format!(
-            "{} paylaşımın ilk gün sayıları gelmedi: {}",
+            "Posts whose first-day numbers have not come in ({}): {}",
             number("posts"),
             v["items"]
                 .as_array()
@@ -377,32 +377,32 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
                 .unwrap_or_default()
         ),
         "reach_jump" => format!(
-            "{} hesabı {} günü {} kişiye ulaştı. Son iki haftanın ortancası {}.",
+            "{} reached {} people on {}. The median of the last two weeks is {}.",
             text("account"),
-            day("day"),
             number("value"),
+            day("day"),
             number("usual")
         ),
         "followers_jump" => format!(
-            "{} hesabının takipçisi bir günde {} iken {} oldu.",
+            "The followers of {} went from {} to {} in one day.",
             text("account"),
             number("usual"),
             number("value")
         ),
         "post_jump" => format!(
-            "{} {} kişiye ulaştı. Hesabın son paylaşımlarının ortancası {}.",
+            "{} reached {} people. The median of the account’s recent posts is {}.",
             post(v),
             number("value"),
             number("usual")
         ),
-        "work_old" => format!("{} iş bir haftadan uzun süredir bekliyor.", number("jobs")),
+        "work_old" => format!("Jobs waiting for more than a week: {}.", number("jobs")),
         "agent_absent" => format!(
-            "{} adlı ajan {} gününden beri gelmedi. Onun yaptığı işler bekliyor olabilir.",
+            "The agent {} has not come since {}. The work it does may be waiting.",
             text("agent"),
             text("since")
         ),
         "cards_due" => format!(
-            "Bilgi bankasında {} kartın kontrol günü geçti: {}. Hâlâ doğruysa kartta “Hâlâ doğru” demeniz yeter.",
+            "Knowledge base cards past their check day ({}): {}. If they still hold, press “Still true” on the card.",
             number("cards"),
             v["items"]
                 .as_array()
@@ -423,39 +423,39 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
                 .filter_map(|s| step_words(s.as_str()?))
                 .collect();
             format!(
-                "Başlangıç planında günü geçen adımlar var: {}.",
+                "Some steps of the start plan are overdue: {}.",
                 steps.join(", ")
             )
         }
-        "one_manager" => "Hesabı yönetebilen tek kişi var. O kişi giremezse kimse giremez: ikinci bir yönetici ekleyin.".to_owned(),
+        "one_manager" => "Only one person can manage the account. If they cannot sign in, nobody can: add a second manager.".to_owned(),
         "access_review" => match v["idle"].as_i64().unwrap_or(0) {
-            0 => "Kimin nereye erişebildiğini gözden geçirme zamanı geldi.".to_owned(),
-            n => format!("Kimin nereye erişebildiğini gözden geçirme zamanı geldi. {n} ajan bağlantısı bir aydır kullanılmıyor."),
+            0 => "It is time to review who can reach what.".to_owned(),
+            n => format!("It is time to review who can reach what. Agent connections unused for a month: {n}."),
         },
         "data_request_due" => format!(
-            "{} kişisel veri isteği yanıt bekliyor. İlkinin son günü {}.",
+            "Personal data requests waiting for an answer: {}. The first is due on {}.",
             number("requests"),
             day("due")
         ),
         "keep_past" => format!(
-            "Saklama süresi dolan {} kişi var. Silmek için Kurulum ekranını açın.",
+            "People whose data is past the time it may be kept: {}. Open the Setup screen to erase them.",
             number("people")
         ),
         "ad_stopped_by_rule" => format!(
-            "“{}” reklamı kendi durdurma kuralıyla durdu: {} harcadı, sonuç çok pahalıya geldi. Devam edip etmeyeceğine siz karar verirsiniz.",
+            "The ad “{}” was stopped by its own stop rule: it spent {} and results cost too much. Whether it goes on is your decision.",
             text("campaign"),
             money(v["spent_minor"].as_i64().unwrap_or_default(), v["currency"].as_str())
         ),
         "ad_rejected" => format!(
-            "“{}” reklamının bir görselini ya da metnini reklam platformu reddetti. Ajan yenisini hazırlıyor.",
+            "The ad platform rejected an image or a text of the ad “{}”. The agent is preparing a new one.",
             text("campaign")
         ),
         "ad_page_broken" => format!(
-            "“{}” reklamının götürdüğü sayfa açılmıyor. Düzelene kadar reklamı durdurun.",
+            "The page the ad “{}” leads to does not open. Stop the ad until it is fixed.",
             text("campaign")
         ),
         "expense_waiting" => format!(
-            "{} harcama onayınızı bekliyor. Onaylamadan yapılmaz.",
+            "Expenses waiting for your approval: {}. Nothing is spent without it.",
             number("expenses")
         ),
         _ => return None,
@@ -465,18 +465,18 @@ fn notice_line(n: &NoticeRow) -> Option<String> {
 /// A step of the first thirty days, as an email names it (`usecases::setup`).
 fn step_words(key: &str) -> Option<&'static str> {
     Some(match key {
-        "intake" => "tanışma formu",
-        "call" => "başlangıç görüşmesi",
-        "accounts" => "hesapları bağlamak",
-        "managers" => "ikinci yönetici",
-        "agent" => "ajanı bağlamak",
-        "cards" => "bilgi bankasının ilk kartları",
-        "owners" => "işlerin sorumluları",
-        "two_step" => "iki adımlı giriş",
-        "materials" => "ilk fotoğraf ve videolar",
-        "plan" => "ilk paylaşım planı",
-        "first_post" => "ilk paylaşım",
-        "review" => "30. gün görüşmesi",
+        "intake" => "the welcome form",
+        "call" => "the first call",
+        "accounts" => "connecting the accounts",
+        "managers" => "a second manager",
+        "agent" => "connecting the agent",
+        "cards" => "the first cards of the knowledge base",
+        "owners" => "who answers for what",
+        "two_step" => "two-step sign-in",
+        "materials" => "the first photos and videos",
+        "plan" => "the first post plan",
+        "first_post" => "the first post",
+        "review" => "the day 30 call",
         _ => return None,
     })
 }
@@ -512,13 +512,13 @@ mod tests {
         );
         assert_eq!(
             subject,
-            "Dükkân: Instagram (Dükkân) hesabı 1 Ocak günü 1.250 kişiye ulaştı"
+            "Dükkân: Instagram (Dükkân) reached 1,250 people on 1 January"
         );
-        assert!(text.ends_with("ortancası 90.\n\nAyrıntılar: https://jeeta.example/results"));
+        assert!(text.ends_with("two weeks is 90.\n\nDetails: https://jeeta.example/results"));
         let old = notice("work_old", json!({ "jobs": 3 }));
         let (subject, text) = notice_words(&[jump, old], "Dükkân", None);
-        assert_eq!(subject, "Dükkân: bilmeniz gereken 2 konu");
-        assert!(text.ends_with("3 iş bir haftadan uzun süredir bekliyor."));
+        assert_eq!(subject, "Dükkân: 2 things to know");
+        assert!(text.ends_with("Jobs waiting for more than a week: 3."));
     }
 
     #[test]
@@ -558,26 +558,29 @@ mod tests {
             answer: None,
         };
         let (subject, text) = report_words(&row, "Dükkân", Some("https://j.example/rapor/x"), None);
-        assert_eq!(subject, "Dükkân: aylık rapor, 1 Aralık - 31 Aralık 2026");
+        assert_eq!(
+            subject,
+            "Dükkân: monthly report, 1 December - 31 December 2026"
+        );
         assert_eq!(
             text,
             "12 paylaşım çıktı.\n\
              \n\
-             SAYILAR\n\
-             Paylaşım: 12 (önceki dönem: 9)\n\
-             Erişim: 1.250 (önceki dönem: bilinmiyor)\n\
-             Takipçi: 80 (önceki dönem: 68)\n\
+             NUMBERS\n\
+             Posts: 12 (previous period: 9)\n\
+             Reach: 1,250 (previous period: unknown)\n\
+             Followers: 80 (previous period: 68)\n\
              \n\
-             HEDEFLER\n\
+             GOALS\n\
              1. Ayda 20 sipariş: 3\n\
              \n\
-             KARARLAR\n\
+             DECISIONS\n\
              1. Haftada bir video: videolar iki kat ulaştı\n\
              \n\
-             SANA SORULARIMIZ\n\
+             OUR QUESTIONS FOR YOU\n\
              1. Şubatta kampanya var mı?\n\
              \n\
-             Raporun tamamı: https://j.example/rapor/x"
+             The whole report: https://j.example/rapor/x"
         );
     }
 }

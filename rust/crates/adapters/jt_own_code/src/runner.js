@@ -17,8 +17,8 @@ String.prototype.toLocaleLowerCase = function (l) { return lower.call(String(l).
 String.prototype.toLocaleUpperCase = function (l) { return upper.call(String(l).startsWith("tr") ? this.replaceAll("i", "İ").replaceAll("ı", "I") : this); };
 
 const sql = (mode, text, args) => JSON.parse(__sql(mode, String(text), JSON.stringify(args.map((a) => (a === undefined ? null : a)))));
-const moduleOf = (key) => { const m = modules.get(key); if (!m) throw new Error(`Modül yok: ${key}`); return m; };
-const sync = (out) => { if (out && typeof out.then === "function") throw new Error("Kod eşzamanlı olmalı, async olamaz"); return out; };
+const moduleOf = (key) => { const m = modules.get(key); if (!m) throw new Error(`No such module: ${key}`); return m; };
+const sync = (out) => { if (out && typeof out.then === "function") throw new Error("The code must be synchronous, it cannot be async"); return out; };
 
 function context(at, module, depth) {
   return {
@@ -29,7 +29,7 @@ function context(at, module, depth) {
     insert: (text, ...a) => sql("insert", text, a),
     call: (other, fn, input = {}) => run(at, other, fn, input, depth + 1),
     emit: (event, data) => {
-      if (depth > 8) throw new Error("Olaylar birbirini sonsuza kadar doğuruyor");
+      if (depth > 8) throw new Error("Events keep causing each other without end");
       for (const [key, m] of modules) if (m.on?.[event]) sync(m.on[event](context(at, key, depth + 1), plain(data)));
     },
     jeeta: {
@@ -40,9 +40,9 @@ function context(at, module, depth) {
 }
 
 function run(at, module, fn, input, depth) {
-  if (depth > 8) throw new Error("İşlevler birbirini sonsuza kadar çağırıyor");
+  if (depth > 8) throw new Error("Functions keep calling each other without end");
   const def = moduleOf(module).functions?.[fn];
-  if (!def) throw new Error(`İşlev yok: ${module}.${fn}`);
+  if (!def) throw new Error(`No such function: ${module}.${fn}`);
   return sync(def.run(context(at, module, depth), input));
 }
 const fresh = () => ({ writes: [] });
@@ -85,7 +85,7 @@ const ops = {
       time: (iso) => { now = new Date(iso).toISOString(); },
       event: (module, event, data) => sync(moduleOf(module).on[event](context(at("system"), module, 0), plain(data))),
       equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} beklenen ${text(b)}, gelen ${text(a)}`.trim()); },
-      ok: (v, note = "koşul tutmadı") => { if (!v) throw new Error(note); },
+      ok: (v, note = "the condition did not hold") => { if (!v) throw new Error(note); },
       throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`hata bekleniyordu (${part}), gelen: ${m ?? "hata yok"}`); },
     }));
     return true;

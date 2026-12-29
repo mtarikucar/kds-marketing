@@ -226,7 +226,7 @@ impl OwnCode for FileOwnCode {
     ) -> Result<Source, AppError> {
         let module = module.to_owned();
         let source = self.look(ws, EPOCH, move |r| r.source(&module, proposal));
-        let none = || Bad::new(Kind::Missing, "Bu işletmenin kendi modülü yok").into();
+        let none = || Bad::new(Kind::Missing, "This business has no module of its own").into();
         source.await?.ok_or_else(none)
     }
     async fn examine(&self, code: &Code) -> Result<ModuleInfo, AppError> {

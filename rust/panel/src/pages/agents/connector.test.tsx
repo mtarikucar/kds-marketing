@@ -15,7 +15,7 @@ afterAll(() => {
   vi.useRealTimers();
 });
 
-const c = AGENT_COPY.tr;
+const c = AGENT_COPY;
 const fill = (template: string, vars: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '');
 
 const connector = key({
@@ -55,11 +55,11 @@ describe('a Claude connector on the agents page', () => {
     // It is reached by its own client: no wake address to set, nothing to run now.
     expect(within(row).queryByRole('button', { name: c.wakeNone })).not.toBeInTheDocument();
     // The key-based agent beside it has none of that.
-    expect(within(await screen.findByRole('article', { name: 'CI' })).queryByText(/bağlayıcısı/)).not.toBeInTheDocument();
+    expect(within(await screen.findByRole('article', { name: 'CI' })).queryByText(/connector/)).not.toBeInTheDocument();
 
     await user.click(within(row).getByRole('button', { name: fill(c.open, { name: 'Claude' }) }));
     expect(within(row).getByText(c.connectorTitle)).toBeInTheDocument();
-    expect(within(row).getByText(/^Ada Sahip .* onayladı\.$/)).toBeInTheDocument();
+    expect(within(row).getByText(/^Approved by Ada Sahip .*\.$/)).toBeInTheDocument();
     expect(within(row).getByText(fill(c.connectorAddress, { url: 'https://panel.test/mcp' }))).toBeInTheDocument();
     expect(within(row).queryByText(/oauth…/)).not.toBeInTheDocument();
 

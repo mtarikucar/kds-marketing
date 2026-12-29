@@ -134,7 +134,7 @@ function RuleEditor({
         </div>
       </div>
       <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
-        <summary className="cursor-pointer py-1 text-sm font-medium">{t('leads.distribution.workbench.ruleDetails', { defaultValue: 'Eşleşme ve yönlendirme' })}</summary>
+        <summary className="cursor-pointer py-1 text-sm font-medium">{t('leads.distribution.workbench.ruleDetails')}</summary>
         <div className="mt-3 space-y-3">
       <fieldset className="flex flex-wrap gap-2 text-sm">
         <legend className="mb-1 font-medium">{t('leads.distribution.rules.sources')}</legend>
@@ -262,18 +262,18 @@ function RulesCard({ data }: { data: DistributionOut }) {
     const name = r.name.trim() || t('leads.distribution.rules.unnamed', { n: i + 1 });
     const issues: string[] = [];
     if (r.to.kind === 'members' && r.to.user_ids.length === 0) {
-      issues.push(t('leads.distribution.workbench.invalidMembers', { name, defaultValue: '{{name}}: En az bir üye seçin.' }));
+      issues.push(t('leads.distribution.workbench.invalidMembers', { name }));
     }
     if (r.when.min_score !== null && (!Number.isInteger(r.when.min_score) || r.when.min_score < 0 || r.when.min_score > 100)) {
-      issues.push(t('leads.distribution.workbench.invalidScore', { name, defaultValue: '{{name}}: En düşük puan 0 ile 100 arasında bir tam sayı olmalı.' }));
+      issues.push(t('leads.distribution.workbench.invalidScore', { name }));
     }
     if (r.sla_minutes != null && (!Number.isInteger(r.sla_minutes) || r.sla_minutes < 5 || r.sla_minutes > 10080)) {
-      issues.push(t('leads.distribution.workbench.invalidSla', { name, defaultValue: '{{name}}: İlk temas süresi 5 ile 10080 dakika arasında bir tam sayı olmalı.' }));
+      issues.push(t('leads.distribution.workbench.invalidSla', { name }));
     }
     return issues;
   });
   if (!/^\d+$/.test(maxReassign) || Number(maxReassign) > 10) {
-    invalidNumbers.push(t('leads.distribution.workbench.invalidReassign', { defaultValue: 'Yeniden atama sınırı 0 ile 10 arasında bir tam sayı olmalı.' }));
+    invalidNumbers.push(t('leads.distribution.workbench.invalidReassign'));
   }
   const valid =
     invalidNumbers.length === 0 &&
@@ -368,9 +368,9 @@ function RulesCard({ data }: { data: DistributionOut }) {
 }
 
 /** How a member's working hours read. */
-function hoursText(t: TFunction, language: string, h: Hours | null): string {
+function hoursText(t: TFunction, h: Hours | null): string {
   if (!h) return t('leads.distribution.reps.anyTime');
-  return `${h.days.map((d) => weekdayName(d, language)).join(' ')} ${formatHour(h.from)}–${formatHour(h.to)} (${h.tz})`;
+  return `${h.days.map((d) => weekdayName(d)).join(' ')} ${formatHour(h.from)}–${formatHour(h.to)} (${h.tz})`;
 }
 
 /**
@@ -462,7 +462,7 @@ function RepEditor({ rep, onClose }: { rep: RepOut; onClose: () => void }) {
 
 /** The members' availability; one's own row is editable, every row with `inbox.manage`. */
 function RepsCard({ data }: { data: DistributionOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useSession();
   const manage = can(session.data, 'inbox.manage');
   const [editing, setEditing] = useState<string | null>(null);
@@ -506,7 +506,7 @@ function RepsCard({ data }: { data: DistributionOut }) {
                     {!r.profile.accepting && <span className="block text-caption">{t('leads.distribution.reps.paused')}</span>}
                     {r.profile.away_until && new Date(r.profile.away_until).getTime() > Date.now() && (
                       <span className="block text-caption">
-                        {t('leads.distribution.reps.awayTill', { at: formatDateTime(r.profile.away_until, i18n.language) })}
+                        {t('leads.distribution.reps.awayTill', { at: formatDateTime(r.profile.away_until) })}
                       </span>
                     )}
                   </td>
@@ -518,7 +518,7 @@ function RepsCard({ data }: { data: DistributionOut }) {
                   <td className="py-2 pe-3">
                     {[...r.profile.languages, ...r.profile.cities, ...r.profile.sectors].join(', ') || '—'}
                   </td>
-                  <td className="py-2 pe-3">{hoursText(t, i18n.language, r.profile.hours)}</td>
+                  <td className="py-2 pe-3">{hoursText(t, r.profile.hours)}</td>
                   <td className="py-2 text-end">
                     {editable(r) && (
                       <Button size="sm" variant="ghost" onClick={() => setEditing(r.user_id)}>
@@ -576,7 +576,7 @@ function CountsCard({ data }: { data: DistributionOut }) {
 
 /** The assignment log, newest first, by member, a page at a time. */
 function AssignmentLog({ data }: { data: DistributionOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useLeadsKey();
   const [member, setMember] = useState('');
   const [cursors, setCursors] = useState<AssignmentCursor[]>([]);
@@ -616,18 +616,18 @@ function AssignmentLog({ data }: { data: DistributionOut }) {
             <ol className="flex flex-col divide-y divide-border text-sm" aria-label={t('leads.distribution.log.title')}>
               {items.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-baseline gap-2 py-2" data-testid="assignment">
-                  <span className="text-muted-foreground">{formatDateTime(a.assigned_at, i18n.language)}</span>
+                  <span className="text-muted-foreground">{formatDateTime(a.assigned_at)}</span>
                   <span className="font-medium">{name(a.user_id)}</span>
                   <Badge tone={a.cause === 'no_eligible' ? 'warning' : 'neutral'}>{t(`leads.causes.${a.cause}`)}</Badge>
                   {ruleName(a.rule_id) && <span>{ruleName(a.rule_id)}</span>}
                   {a.sla_due_at && !a.acted_at && !a.superseded_at && (
                     <span className="text-caption">
-                      {t('leads.distribution.log.slaDue', { at: formatDateTime(a.sla_due_at, i18n.language) })}
+                      {t('leads.distribution.log.slaDue', { at: formatDateTime(a.sla_due_at) })}
                     </span>
                   )}
                   {a.acted_at && (
                     <span className="text-caption">
-                      {t('leads.distribution.log.acted', { at: formatDateTime(a.acted_at, i18n.language) })}
+                      {t('leads.distribution.log.acted', { at: formatDateTime(a.acted_at) })}
                     </span>
                   )}
                   {a.superseded_at && <span className="text-caption text-muted-foreground">{t('leads.distribution.log.superseded')}</span>}
@@ -672,7 +672,7 @@ export function DistributionPage() {
             <TourHere tour="distribution" />
             <CountsCard data={dist.data} />
             <Tabs defaultValue="rules">
-              <TabsList data-tour="distribution-tabs" aria-label={t('leads.distribution.workbench.sections', { defaultValue: 'Dağıtım bölümleri' })} className="overflow-x-auto">
+              <TabsList data-tour="distribution-tabs" aria-label={t('leads.distribution.workbench.sections')} className="overflow-x-auto">
                 <TabsTrigger value="rules" className="min-h-11">{t('leads.distribution.rules.title')}</TabsTrigger>
                 <TabsTrigger value="reps" className="min-h-11">{t('leads.distribution.reps.title')}</TabsTrigger>
                 <TabsTrigger value="log" className="min-h-11">{t('leads.distribution.log.title')}</TabsTrigger>

@@ -35,7 +35,7 @@ export function pickPageNeed(data: WakesOut | undefined, counts: Record<PageNeed
 
 /** The one agent line under the subtitle (§2.9.4). */
 export function AgentLine({ rows }: { rows: PostRow[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const wakes = useAgentWakes();
   const session = useSession();
   const picked = pickPageNeed(wakes.data, waitingWork(rows));
@@ -59,7 +59,7 @@ export function AgentLine({ rows }: { rows: PostRow[] }) {
   return (
     <p data-testid="agent-ran" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Bot aria-hidden="true" className="h-4 w-4 shrink-0" />
-      {t('postsPage.agent.ran', { ago: formatRelative(last, i18n.language) })}
+      {t('postsPage.agent.ran', { ago: formatRelative(last) })}
     </p>
   );
 }

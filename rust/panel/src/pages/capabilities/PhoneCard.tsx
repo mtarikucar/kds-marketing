@@ -124,7 +124,7 @@ export function PhoneCard({
   /** When `item` was read (the list query's `dataUpdatedAt`); now when unknown. */
   readAt?: number;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const id = useId();
   const c = item.capability;
   const facts = phoneFactsOf(c);
@@ -150,7 +150,7 @@ export function PhoneCard({
           t('capabilities.phone.status'),
           c.last_verified_at
             ? `${state(facts)} · ${t('capabilities.phone.seen', {
-                ago: formatRelative(c.last_verified_at, i18n.language, readAt ? new Date(readAt) : undefined),
+                ago: formatRelative(c.last_verified_at, readAt ? new Date(readAt) : undefined),
               })}`
             : state(facts),
         ],
@@ -241,7 +241,7 @@ function CommandLog({ capabilityId, live }: { capabilityId: string; live: boolea
 }
 
 function CommandRow({ command }: { command: LoggedCommand }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const Chevron = open ? ChevronDown : ChevronRight;
@@ -261,7 +261,7 @@ function CommandRow({ command }: { command: LoggedCommand }) {
           {t(`capabilities.phone.log.statuses.${command.status}`)}
         </Badge>
         <span className="ms-auto text-caption text-muted-foreground">
-          {formatDateTime(command.created_at, i18n.language)}
+          {formatDateTime(command.created_at)}
         </span>
       </button>
       {/* Mounted only while open, so a folded command reads nothing. */}

@@ -114,14 +114,14 @@ async fn register_creates_workspace_owner_roles_and_session() {
     assert_eq!(
         roles,
         vec![
-            ("owner", "Sahip", SystemRole::Owner.permissions(), true),
+            ("owner", "Owner", SystemRole::Owner.permissions(), true),
             (
                 "manager",
-                "Yönetici",
+                "Manager",
                 SystemRole::Manager.permissions(),
                 true
             ),
-            ("rep", "Temsilci", SystemRole::Rep.permissions(), true),
+            ("rep", "Representative", SystemRole::Rep.permissions(), true),
         ]
     );
     let owner_role = s.roles.iter().find(|r| r.role.key == "owner").unwrap();
@@ -582,7 +582,6 @@ mod password_reset {
     fn forgot(email: &str) -> ForgotPasswordInput {
         ForgotPasswordInput {
             email: email.into(),
-            lang: None,
         }
     }
 
@@ -633,7 +632,7 @@ mod password_reset {
         let (scope, message) = &mails[0];
         assert_eq!(*scope, ACCOUNT_MAIL_SCOPE);
         assert_eq!(message.to, "owner@example.com");
-        assert_eq!(message.subject, "Jeeta parola sıfırlama");
+        assert_eq!(message.subject, "Reset your Jeeta password");
         assert!(
             message.text.contains("/reset-password?token=reset-token-1"),
             "{}",
@@ -704,7 +703,6 @@ mod password_reset {
             &m.w.deps,
             ForgotPasswordInput {
                 email: "owner@example.com".into(),
-                lang: Some("en".into()),
             },
         )
         .await
@@ -891,7 +889,6 @@ mod email_verification {
     fn resend(email: &str) -> ResendVerificationInput {
         ResendVerificationInput {
             email: email.into(),
-            lang: None,
         }
     }
 
@@ -904,9 +901,7 @@ mod email_verification {
     async fn a_new_account_verifies_its_email_before_it_signs_in() {
         let (w, mail) = mailing(&["Ab1-", "verify-1", "session-1", "session-2"]);
         mail.push_mail(receipt());
-        let out = auth::sign_up(&w.deps, input(EMAIL, "Acme"), None)
-            .await
-            .unwrap();
+        let out = auth::sign_up(&w.deps, input(EMAIL, "Acme")).await.unwrap();
         assert_eq!(
             out,
             RegisterOut::VerificationSent {
@@ -916,7 +911,7 @@ mod email_verification {
         wait_for(&mail, 1).await;
         let message = &sent(&mail)[0];
         assert_eq!(message.to, EMAIL);
-        assert_eq!(message.subject, "Jeeta e-posta adresinizi doğrulayın");
+        assert_eq!(message.subject, "Verify your Jeeta email address");
         assert!(
             message.text.contains("/verify-email?token=verify-1"),
             "{}",
@@ -976,9 +971,7 @@ mod email_verification {
         let (w, mail) = mailing(&["Ab1-", "verify-1", "verify-2", "session-1"]);
         mail.push_mail(receipt());
         mail.push_mail(receipt());
-        auth::sign_up(&w.deps, input(EMAIL, "Acme"), None)
-            .await
-            .unwrap();
+        auth::sign_up(&w.deps, input(EMAIL, "Acme")).await.unwrap();
         for token in ["", "unknown"] {
             let e = err(auth::verify_email(&w.deps, token).await);
             assert_eq!(e.details, json!({ "field": "token" }), "{token:?}");
@@ -1014,9 +1007,7 @@ mod email_verification {
     async fn a_resend_is_answered_alike_for_unknown_and_verified_emails() {
         let (w, mail) = mailing(&["Ab1-", "verify-1", "session-1"]);
         mail.push_mail(receipt());
-        auth::sign_up(&w.deps, input(EMAIL, "Acme"), None)
-            .await
-            .unwrap();
+        auth::sign_up(&w.deps, input(EMAIL, "Acme")).await.unwrap();
         auth::verify_email(&w.deps, "verify-1").await.unwrap();
         let later = w.at(T0 + VERIFY_RESEND_COOLDOWN + Duration::minutes(1));
         for email in [EMAIL, "nobody@example.com"] {
@@ -1033,9 +1024,7 @@ mod email_verification {
     #[tokio::test]
     async fn without_account_mail_registration_signs_in_and_resend_is_unavailable() {
         let w = World::new(&["Ab1-", "session-1"]);
-        let out = auth::sign_up(&w.deps, input(EMAIL, "Acme"), Some("en"))
-            .await
-            .unwrap();
+        let out = auth::sign_up(&w.deps, input(EMAIL, "Acme")).await.unwrap();
         assert!(matches!(out, RegisterOut::SignedIn(_)));
         let e = err(auth::resend_verification(&w.deps, resend(EMAIL)).await);
         assert_eq!(e.code, ErrorCode::UpstreamUnavailable);
@@ -1053,9 +1042,7 @@ mod email_verification {
     async fn the_mail_is_in_english_when_the_panel_is() {
         let (w, mail) = mailing(&["Ab1-", "verify-1"]);
         mail.push_mail(receipt());
-        auth::sign_up(&w.deps, input(EMAIL, "Acme"), Some("en"))
-            .await
-            .unwrap();
+        auth::sign_up(&w.deps, input(EMAIL, "Acme")).await.unwrap();
         wait_for(&mail, 1).await;
         assert_eq!(sent(&mail)[0].subject, "Verify your Jeeta email address");
     }

@@ -1,6 +1,6 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher, ThemeToggle } from '@/components/ui';
+import { ThemeToggle } from '@/components/ui';
 import { Brand } from './Brand';
 import { useEntryCopy } from '@/pages/entryCopy';
 
@@ -15,7 +15,6 @@ export function PublicLayout() {
       <header className="flex h-20 shrink-0 items-center justify-between px-6 sm:px-10">
         <Brand />
         <div className="flex items-center gap-2">
-          <LanguageSwitcher />
           <ThemeToggle />
         </div>
       </header>

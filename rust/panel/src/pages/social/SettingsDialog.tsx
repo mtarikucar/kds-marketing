@@ -72,9 +72,9 @@ const USUAL_DAYS = 3;
 const postDays = (s: Settings) => s.policy.post_days_per_week ?? USUAL_DAYS;
 const storyDays = (s: Settings) => s.policy.story_days_per_week ?? USUAL_DAYS;
 
-function rules(t: TFunction, lang: string): { main: { group: string; rules: Rule[] }[]; advanced: { group: string; rules: Rule[] }[] } {
-  const n = (v: number) => formatNumber(v, lang);
-  const h = (m: number) => new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { maximumFractionDigits: 2 }).format(m / 60);
+function rules(t: TFunction): { main: { group: string; rules: Rule[] }[]; advanced: { group: string; rules: Rule[] }[] } {
+  const n = (v: number) => formatNumber(v);
+  const h = (m: number) => new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(m / 60);
   const pad = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
   const formatRule = (f: p.PostFormat): Rule => ({
     id: `format.${f}`,
@@ -386,13 +386,13 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
  * `accounts`: the connected accounts, for the line that names the paused ones.
  */
 export function PostingRules({ accounts }: { accounts?: SocialAccount[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const posts = usePostsRead(true);
   const decider = useDecider('social.work');
   const [editing, setEditing] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const settings = posts.data?.settings;
-  const groups = rules(t, i18n.language);
+  const groups = rules(t);
   const line = (rule: Rule) => settings && (
     <RuleLine key={rule.id} rule={rule} settings={settings} decider={decider} editing={editing === rule.id} onEdit={() => setEditing(rule.id)} onClose={() => setEditing(null)} />
   );

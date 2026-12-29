@@ -73,8 +73,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0101_service_calls`.
-const MIGRATIONS: i64 = 101;
+/// Migrations `0001_foundation` through `0102_english_labels`.
+const MIGRATIONS: i64 = 102;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -292,6 +292,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0102_english_labels",
         "0101_service_calls",
         "0100_module_sales",
         "0099_showcase",
@@ -715,6 +716,96 @@ async fn oauth_flow_migration_is_repeatable_and_its_down_drops_the_variant_flows
     assert_eq!(flows().await, 1);
     run(&up).await;
     assert!(column_exists(&db.pool, ("oauth_pending", "flow")).await);
+}
+
+/// `0102_english_labels` renames the labels Jeeta wrote itself and nothing a business wrote. Its up
+/// and its down repeat, and the down gives the old labels back.
+#[tokio::test]
+async fn jeetas_own_labels_become_english_and_a_businesss_words_stay() {
+    let db = TestDb::new().await; // already migrated up, 0102 included
+    let (ws, _user) = db.seed_workspace("labels").await;
+    let sql = |file: &str| {
+        let path = migrations_dir().join(format!("0102_english_labels.{file}.sql"));
+        std::fs::read_to_string(path).unwrap()
+    };
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    for insert in [
+        "insert into lost_reasons (workspace_id, key, label, seeded) values \
+         ($1, 'fiyat', 'Fiyat', true), ($1, 'zaman', 'Zamanı değil', true), \
+         ($1, 'rakip', 'Rakip', false)",
+        "insert into knowledge_cards (workspace_id, id, key, title, body, position, revision, \
+         created_at, updated_at) values \
+         ($1, gen_random_uuid(), 'voice', 'Ses tonu', 'Kendi yazımız', 0, 1, now(), now()), \
+         ($1, gen_random_uuid(), 'customers', 'Kimler alıyor', '', 1, 1, now(), now()), \
+         ($1, gen_random_uuid(), null, 'Referanslar', '', 2, 1, now(), now())",
+        "insert into budget_items (id, workspace_id, name, kind, unit, cap, period, general, \
+         created_at) values (gen_random_uuid(), $1, 'Reklam bütçesi', 'ad_budget', \
+         '{\"money\": \"TRY\"}', 0, 'monthly', true, now())",
+        "insert into sales_settings (workspace_id, stages, updated_at) values ($1, \
+         '[{\"key\": \"deposit\", \"label\": \"Kapora\", \"needs_payment\": true}, \
+           {\"key\": \"production\", \"label\": \"Boyama\"}, \
+           {\"key\": \"paid\", \"label\": \"Tahsil edildi\"}]', now())",
+        "update roles set name = 'Sahip' where workspace_id = $1 and key = 'owner'",
+    ] {
+        sqlx::query(insert)
+            .bind(ws.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let labels = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = PlatformTx::begin(&pool).await.unwrap();
+            let mut all: Vec<String> = Vec::new();
+            for query in [
+                "select name from roles where workspace_id = $1 and key = 'owner'",
+                "select label from lost_reasons where workspace_id = $1 order by key",
+                "select title || '/' || body from knowledge_cards where workspace_id = $1 \
+                 order by position",
+                "select name from budget_items where workspace_id = $1",
+                "select stages::text from sales_settings where workspace_id = $1",
+            ] {
+                let rows: Vec<String> = sqlx::query_scalar(query)
+                    .bind(ws.as_uuid())
+                    .fetch_all(tx.conn())
+                    .await
+                    .unwrap();
+                all.extend(rows);
+            }
+            tx.commit().await.unwrap();
+            all
+        }
+    };
+    let old = labels().await;
+    let stages = |deposit: &str, paid: &str| {
+        format!(
+            "[{{\"key\": \"deposit\", \"label\": \"{deposit}\", \"needs_payment\": true}}, \
+             {{\"key\": \"production\", \"label\": \"Boyama\"}}, \
+             {{\"key\": \"paid\", \"label\": \"{paid}\"}}]"
+        )
+    };
+    assert_eq!(old[8], stages("Kapora", "Tahsil edildi"));
+    let new: Vec<String> = [
+        "Owner",
+        "Price",
+        "Rakip",
+        "Zamanı değil",
+        "Voice/Kendi yazımız",
+        "Kimler alıyor/",
+        "Referanslar/",
+        "Ad budget",
+        &stages("Deposit", "Collected"),
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for (file, expected) in [("up", &new), ("down", &old), ("up", &new)] {
+        for _ in 0..2 {
+            sqlx::raw_sql(&sql(file)).execute(&db.pool).await.unwrap();
+            assert_eq!(&labels().await, expected, "{file}");
+        }
+    }
 }
 
 /// `0098_person_relay` gives `person.relay` to every role once, the rep's and a workspace's own
@@ -1641,6 +1732,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0099_showcase.up.sql"),
         include_str!("../../../../migrations/0100_module_sales.up.sql"),
         include_str!("../../../../migrations/0101_service_calls.up.sql"),
+        // Not `0102_english_labels`: it renames labels in tables this going back took away.
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1678,6 +1770,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0102_english_labels.down.sql"),
         include_str!("../../../../migrations/0101_service_calls.down.sql"),
         include_str!("../../../../migrations/0100_module_sales.down.sql"),
         include_str!("../../../../migrations/0099_showcase.down.sql"),
@@ -3185,6 +3278,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -5298,6 +5398,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -5465,7 +5572,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 40);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 41);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5568,6 +5675,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -5728,7 +5842,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 39);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 40);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5811,6 +5925,13 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -5964,7 +6085,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 38);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 39);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -6056,6 +6177,13 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -6203,7 +6331,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 38);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 39);
     // The registered clients' table, the services' calls, the two of module sales, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 43);
@@ -6275,6 +6403,13 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -6421,7 +6556,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 37);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 38);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -6905,6 +7040,13 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "English labels 0102",
+        "0102_english_labels",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "services 0101", "0101_service_calls").await;
     going_back_as_documented(&db.pool, &docs, "module sales 0100", "0100_module_sales").await;
     going_back_as_documented(&db.pool, &docs, "showcase 0099", "0099_showcase").await;
@@ -7036,7 +7178,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 35);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 36);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 39);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)

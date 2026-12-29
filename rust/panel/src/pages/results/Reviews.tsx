@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CalendarClock, ChevronRight, MessageSquareReply, Share2, AlertTriangle } from 'lucide-react';
 import { answerReview, getReview, getReviews, reportLink, type Notice, type ReviewLine, type ReviewOut } from '@/api/reviews';
@@ -14,34 +13,7 @@ import { can } from '@/lib/roles';
 import { ReportBody } from './ReportBody';
 import { countWords, spanWords, words as wordsIn } from './words';
 
-const TR = {
-  title: 'Raporlar ve denetimler', all: 'Hepsini göster', soon: 'yazılıyor', back: 'Geçmiş sonuçlar', notices: 'Bilmen gerekenler', empty: 'İlk rapor ay bitince burada olur.',
-  answered: 'Yanıtladın', wrote: 'yazıldı', answer: 'Yanıtın', answerHint: 'Soruların yanıtı, itirazın, eklemek istediğin', send: 'Yanıtı gönder', again: 'Yanıtı değiştir', content: 'Bu dönemki işten ne kadar memnunsun?',
-  share: 'Paylaş', open: 'Bağlantı oluştur', close: 'Bağlantıyı kapat', renew: 'Bağlantıyı yenile', link: 'Rapor bağlantısı', shareBody: 'Bağlantıyı alan herkes raporu hesapsız açar ve PDF olarak kaydeder.',
-  connect: 'Bağlantılar', work: 'Bekleyen işler', agents: 'Ajanlar', knowledge: 'Bilgi bankası', budget: 'Bütçe', setup: 'Kurulum', ads: 'Reklam yönetimi',
-  notice: {
-    account_reconnect: (d) => `${d.s('account')} hesabına yeniden giriş yapman gerekiyor`,
-    account_unread: (d) => `${d.s('account')} hesabının sayıları ${d.day('since')} gününden beri gelmiyor`,
-    reach_missing: (d) => `${d.s('account')} hesabının erişimi iki gündür gelmiyor`,
-    measure_late: (d) => `${d.n('posts')} paylaşımın ilk gün sayıları gelmedi`,
-    reach_jump: (d) => `${d.s('account')} ${d.day('day')} günü ${d.n('value')} kişiye ulaştı, ortancası ${d.n('usual')}`,
-    followers_jump: (d) => `${d.s('account')} takipçisi bir günde ${d.n('usual')} iken ${d.n('value')} oldu`,
-    post_jump: (d) => `“${d.s('title')}” ${d.n('value')} kişiye ulaştı, ortancan ${d.n('usual')}`,
-    work_old: (d) => `${d.n('jobs')} iş yedi günden uzun süredir bekliyor`,
-    agent_absent: (d) => `${d.s('agent')} ${d.day('since')} gününden beri gelmedi`,
-    cards_due: (d) => `${d.n('cards')} bilgi kartının hâlâ doğru olduğuna bakılmalı`,
-    expense_waiting: (d) => `${d.n('expenses')} harcama onayını bekliyor`,
-    setup_late: () => 'Başlangıç planında günü geçen adımlar var',
-    one_manager: () => 'Hesabı yönetebilen tek kişi sensin; ikinci bir yönetici ekle',
-    access_review: () => 'Kimin nereye erişebildiğine bakma zamanı geldi',
-    data_request_due: (d) => `${d.n('requests')} kişisel veri isteği yanıt bekliyor, son gün ${d.day('due')}`,
-    keep_past: (d) => `${d.n('people')} kişi, saklama süresini geçti`,
-    ad_stopped_by_rule: (d) => `“${d.s('campaign')}” reklamı durdurma kuralıyla durdu`,
-    ad_rejected: (d) => `“${d.s('campaign')}” reklamını platform reddetti`,
-    ad_page_broken: (d) => `“${d.s('campaign')}” reklamının götürdüğü sayfa açılmıyor`,
-  } as Record<string, (d: Read) => string>,
-};
-const EN: typeof TR = {
+const WORDS = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
   answered: 'You answered', wrote: 'written', answer: 'Your answer', answerHint: 'Answers to the questions, objections, anything to add', send: 'Send the answer', again: 'Change the answer', content: 'How content are you with the work of this period?',
   share: 'Share', open: 'Create a link', close: 'Close the link', renew: 'Renew the link', link: 'Report link', shareBody: 'Anyone with the link opens the report without an account and can save it as a PDF.',
@@ -66,10 +38,10 @@ const EN: typeof TR = {
     ad_stopped_by_rule: (d) => `The ad “${d.s('campaign')}” was stopped by its stop rule`,
     ad_rejected: (d) => `The platform rejected the ad “${d.s('campaign')}”`,
     ad_page_broken: (d) => `The page behind the ad “${d.s('campaign')}” does not open`,
-  },
+  } as Record<string, (d: Read) => string>,
 };
 interface Read { s: (k: string) => string; n: (k: string) => string; day: (k: string) => string }
-const useCopy = () => (useTranslation().i18n.language?.startsWith('en') ? EN : TR);
+const useCopy = () => (WORDS);
 
 export function useReviews() {
   const session = useSession().data;
@@ -88,20 +60,19 @@ const FIX: Record<string, { to: string; label: 'connect' | 'agents' | 'knowledge
 };
 
 /** A notice in one sentence; `null` for a kind this panel does not know yet. */
-function noticeWords(notice: Notice, language: string): string | null {
+function noticeWords(notice: Notice): string | null {
   const v = notice.data;
-  return (language.startsWith('en') ? EN : TR).notice[notice.kind]?.({
+  return (WORDS).notice[notice.kind]?.({
     s: (k) => String(v[k] ?? ''),
-    n: (k) => countWords(Number(v[k] ?? 0), language),
-    day: (k) => formatDate(String(v[k] ?? ''), language),
+    n: (k) => countWords(Number(v[k] ?? 0)),
+    day: (k) => formatDate(String(v[k] ?? '')),
   }) ?? null;
 }
 
 function NoticeRow({ notice }: { notice: Notice }) {
   const copy = useCopy();
-  const { i18n } = useTranslation();
   const v = notice.data;
-  const text = noticeWords(notice, i18n.language);
+  const text = noticeWords(notice);
   if (!text) return null;
   const fix = FIX[notice.kind];
   const items = Array.isArray(v.items) ? v.items as { title?: string; url?: string }[] : [];
@@ -132,8 +103,7 @@ const SHOWN = 6;
 
 export function Reviews({ onOpen }: { onOpen: (id: string) => void }) {
   const copy = useCopy();
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const w = wordsIn();
   const reviews = useReviews();
   const [all, setAll] = useState(false);
   const due = reviews.data?.due ?? [];
@@ -143,7 +113,7 @@ export function Reviews({ onOpen }: { onOpen: (id: string) => void }) {
       <button type="button" onClick={() => onOpen(r.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-2.5 text-left hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="min-w-0 flex-1">
           <span className={cn('block', r.report && 'font-medium')}>{w.kinds[r.review] ?? r.review}</span>
-          <span className="block text-xs text-muted-foreground">{spanWords(r.from, r.to, i18n.language)}</span>
+          <span className="block text-xs text-muted-foreground">{spanWords(r.from, r.to)}</span>
         </span>
         {r.shared && <Share2 aria-label={copy.share} className="h-4 w-4 shrink-0 text-muted-foreground" />}
         {r.answered && <MessageSquareReply aria-label={copy.answered} className="h-4 w-4 shrink-0 text-success" />}
@@ -199,7 +169,6 @@ function Share({ review, onDone }: { review: ReviewOut; onDone: () => void }) {
 
 function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) => void }) {
   const copy = useCopy();
-  const { i18n } = useTranslation();
   const [open, setOpen] = useState(!review.answer);
   const [text, setText] = useState(review.answer?.text ?? '');
   const [score, setScore] = useState<number | null>(review.answer?.satisfaction ?? null);
@@ -207,7 +176,7 @@ function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) 
   if (!open && review.answer) {
     return (
       <section className="rounded-lg border border-success/30 bg-success-subtle p-4">
-        <h2 className="text-sm font-semibold">{copy.answer} <span className="font-normal text-muted-foreground">{formatWhen(review.answer.at, i18n.language)}{review.answer.satisfaction != null && ` · ${review.answer.satisfaction}/5`}</span></h2>
+        <h2 className="text-sm font-semibold">{copy.answer} <span className="font-normal text-muted-foreground">{formatWhen(review.answer.at)}{review.answer.satisfaction != null && ` · ${review.answer.satisfaction}/5`}</span></h2>
         {review.answer.text && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{review.answer.text}</p>}
         <Button size="sm" variant="ghost" className="mt-2" onClick={() => setOpen(true)}>{copy.again}</Button>
       </section>
@@ -237,8 +206,7 @@ function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) 
 /** One report or check whole, with its answer and its link for the people who run the workspace. */
 export function ReviewDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const copy = useCopy();
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const w = wordsIn();
   const session = useSession().data;
   const workspaceId = session?.current_workspace;
   const client = useQueryClient();
@@ -256,7 +224,7 @@ export function ReviewDetail({ id, onBack }: { id: string; onBack: () => void })
             <header className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">{w.kinds[r.review] ?? r.review}</h1>
-                <p className="text-muted-foreground">{spanWords(r.from, r.to, i18n.language)} · {formatWhen(r.written_at, i18n.language)} {copy.wrote}</p>
+                <p className="text-muted-foreground">{spanWords(r.from, r.to)} · {formatWhen(r.written_at)} {copy.wrote}</p>
               </div>
               {runs && r.report && <Share review={r} onDone={lists} />}
             </header>

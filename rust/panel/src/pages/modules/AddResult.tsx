@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { giveFlowRecord } from '@/api/flow';
 import type { SourceRow } from '@/api/results';
@@ -10,19 +9,16 @@ import { Button, filterChip, Input, Sheet, SheetContent, SheetHeader, SheetTitle
 import { flowKey } from '@/lib/flow';
 import { minorDigits, parseMinor } from '@/lib/format';
 import { platformName } from '@/pages/posts/words';
+import { plain } from '@/lib/search';
 
-const TR = {
-  open: 'Sonuç ekle', sale: 'Satış', spend: 'Harcama', what: 'Ne ekliyorsun', source: 'Nereden geldi', spentOn: 'Nereye harcandı',
-  amount: 'Tutar', spent: 'Harcanan', product: 'Ürün', results: 'Kaç kişi yazdı ya da form doldurdu', save: 'Ekle', saved: 'Eklendi.',
-};
-const EN: typeof TR = {
+const WORDS = {
   open: 'Add a result', sale: 'Sale', spend: 'Spend', what: 'What you add', source: 'Where it came from', spentOn: 'What it was spent on',
   amount: 'Amount', spent: 'Spent', product: 'Product', results: 'How many wrote or filled in a form', save: 'Add', saved: 'Added.',
 };
 
 /** The source's name as the list already holds it: "instagram" typed as "Instagram" stays one row. */
 function sameSource(typed: string, sources: readonly SourceRow[]): string {
-  const fold = (s: string) => s.trim().toLocaleLowerCase('tr');
+  const fold = (s: string) => plain(s.trim());
   const known = sources.find((s) => s.kind === 'channel' && (fold(s.label) === fold(typed) || fold(platformName(s.label)) === fold(typed)));
   return known?.label ?? typed.trim();
 }
@@ -33,8 +29,7 @@ function sameSource(typed: string, sources: readonly SourceRow[]): string {
  * the source it names.
  */
 export function ResultForm({ sources, onAdded }: { sources: readonly SourceRow[]; onAdded: () => unknown }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? EN : TR;
+  const copy = WORDS;
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const list = useId();
@@ -46,7 +41,7 @@ export function ResultForm({ sources, onAdded }: { sources: readonly SourceRow[]
   // One key per form: a second press answers the same record.
   const key = useRef(crypto.randomUUID());
   const currency = sources.find((s) => s.currency)?.currency ?? 'TRY';
-  const minor = parseMinor(amount, minorDigits(currency), i18n.language);
+  const minor = parseMinor(amount, minorDigits(currency));
   const count = results.trim() ? Number(results.trim()) : 0;
   const ready = !!source.trim() && minor !== null && minor > 0 && (kind === 'sale' || (Number.isInteger(count) && count >= 0));
   const save = useMutation({
@@ -102,8 +97,7 @@ export function ResultForm({ sources, onAdded }: { sources: readonly SourceRow[]
 
 /** The form behind the page's own button. */
 export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? EN : TR;
+  const copy = WORDS;
   const [open, setOpen] = useState(false);
   return (
     <>

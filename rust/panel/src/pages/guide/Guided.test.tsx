@@ -37,28 +37,28 @@ describe('a module’s first steps', () => {
     answers['POST /api/ideas/i1/start'] = { ...idea, status: 'in_production' };
     const calls = mockFetch(answers);
     renderAt('/ideas');
-    expect(await screen.findByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).toBeInTheDocument();
-    const next = screen.getByRole('button', { name: 'Devam et' });
+    expect(await screen.findByRole('heading', { name: 'What do you want to share?' })).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'Continue' });
     expect(next).toBeDisabled();
-    await userEvent.type(screen.getByLabelText('Fikrin'), 'Kupanın yolculuğu');
+    await userEvent.type(screen.getByLabelText('Your idea'), 'Kupanın yolculuğu');
     answers['GET /api/workspace/guide'] = ideas(1);
     answers['GET /api/ideas'] = { ideas: [idea], counts: {} };
     await userEvent.click(next);
-    expect(await screen.findByRole('heading', { name: 'Bu fikir üretilsin mi?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Should this idea be made?' })).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')!.body).toMatchObject({ title: 'Kupanın yolculuğu' });
     answers['GET /api/workspace/guide'] = ideas(2);
     answers['GET /api/ideas'] = { ideas: [{ ...idea, status: 'in_production' }], counts: {} };
-    await userEvent.click(await screen.findByRole('button', { name: 'Üretime al' }));
-    expect(await screen.findByRole('heading', { name: 'İlk fikrin üretimde' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Modülü aç' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start production' }));
+    expect(await screen.findByRole('heading', { name: 'Your first idea is in production' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open the module' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ideas and campaigns' })).toBeInTheDocument();
   });
 
   it('are left with one button, which the server remembers', async () => {
     const calls = mockFetch(at(ideas(0), { 'PUT /api/workspace/guide/ideas': ideas(0, { closed: true, next: null }) }));
     renderAt('/ideas');
-    await userEvent.click(await screen.findByRole('button', { name: 'Modülü aç' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open the module' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ideas and campaigns' })).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/api/workspace/guide/ideas', body: { closed: true } });
   });
 
@@ -70,22 +70,22 @@ describe('a module’s first steps', () => {
   ])('stay out of the way when they %s', async (_, guide, path) => {
     mockFetch(at(guide));
     renderAt(path);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ideas and campaigns' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What do you want to share?' })).not.toBeInTheDocument();
   });
 
   it('never show a sale of no known source as the first source', async () => {
     const goal: GuideOut = { modules: [{ module: 'results', closed: false, yours: true, steps: [{ key: 'goal', done: true }, { key: 'add', done: false }], next: 'add' }] };
     mockFetch({ 'GET /api/auth/me': activeMe, ...resultsRoutes, 'GET /api/workspace/guide': goal });
     renderAt('/results');
-    expect(await screen.findByRole('heading', { name: 'Son sonucun neydi?' })).toBeInTheDocument();
-    expect(screen.queryByText('İlk kaynağın listede')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What was your latest result?' })).toBeInTheDocument();
+    expect(screen.queryByText('Your first source is listed')).not.toBeInTheDocument();
   });
 });
 
 describe('an empty workspace’s home', () => {
   const inbox = coreModules.modules.find((m) => m.blueprint.id === 'inbox')!;
-  const ideasModule = { ...inbox, blueprint: { ...inbox.blueprint, id: 'ideas', name: 'Fikir ve kampanya' } };
+  const ideasModule = { ...inbox, blueprint: { ...inbox.blueprint, id: 'ideas', name: 'Ideas and campaigns' } };
   const empty: ModulesOut = { ...coreModules, modules: [...coreModules.modules, ideasModule] };
 
   it('asks what the person wants to do; the answer adds the module and opens it', async () => {
@@ -93,13 +93,13 @@ describe('an empty workspace’s home', () => {
     const answers = at({ modules: [] }, { 'GET /api/workspace/modules': empty, 'PUT /api/workspace/modules/ideas': added });
     const calls = mockFetch(answers);
     const { router } = renderAt('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ne yapmak istiyorsun?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'What do you want to do?' })).toBeInTheDocument();
     answers['GET /api/workspace/modules'] = added;
     answers['GET /api/workspace/guide'] = ideas(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Ne paylaşacağını bul' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Find what to share' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/ideas'));
     expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/workspace/modules/ideas')).toBe(true);
-    expect(await screen.findByRole('heading', { name: 'Ne paylaşmak istiyorsun?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What do you want to share?' })).toBeInTheDocument();
   });
 
   it('sets social media up whole: every module of it, then what only the business can give', async () => {
@@ -116,21 +116,21 @@ describe('an empty workspace’s home', () => {
     });
     const calls = mockFetch(answers);
     renderAt('/');
-    const choice = await screen.findByRole('button', { name: 'Sosyal medyamı yürüt' });
+    const choice = await screen.findByRole('button', { name: 'Run my social media' });
     answers['GET /api/workspace/modules'] = all(true);
     answers['GET /api/workspace/guide'] = { modules: [step('strategy', ['about', 'products'], 2), step('materials', ['upload', 'permit'], 1), step('social', ['connect', 'compose', 'day'], 0)] };
     await userEvent.click(choice);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sosyal medyanı işe başlat' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Put your social media to work' })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path.split('/').at(-1))).toEqual(parts);
-    expect(screen.getByRole('link', { name: 'Fotoğraflarını yükle' })).toHaveAttribute('href', '/materials');
-    expect(screen.getByRole('link', { name: 'Claude hesabını çalıştır' })).toHaveAttribute('href', '/agents');
+    expect(screen.getByRole('link', { name: 'Upload your photos' })).toHaveAttribute('href', '/materials');
+    expect(screen.getByRole('link', { name: 'Put your Claude account to work' })).toHaveAttribute('href', '/agents');
   });
 
   it('offers the whole social media work on the showcase to whoever started with another module', async () => {
     const parts = ['materials', 'ideas', 'content', 'social', 'results'];
     const some: ModulesOut = { ...coreModules, modules: [
       ...coreModules.modules.filter((m) => !parts.includes(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })),
-      { ...inbox, installed: true, blueprint: { ...inbox.blueprint, id: 'prospects', name: 'Aday havuzu' } },
+      { ...inbox, installed: true, blueprint: { ...inbox.blueprint, id: 'prospects', name: 'Prospects' } },
       ...parts.map((id) => ({ ...inbox, installed: id === 'materials', blueprint: { ...inbox.blueprint, id, name: id } })),
     ] };
     const calls = mockFetch(at({ modules: [] }, {
@@ -139,7 +139,7 @@ describe('an empty workspace’s home', () => {
       ...Object.fromEntries(parts.map((id) => [`PUT /api/workspace/modules/${id}`, some])),
     }));
     renderAt('/showcase');
-    await userEvent.click(await screen.findByRole('button', { name: 'Sosyal medyamı yürüt' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Run my social media' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path.split('/').at(-1))).toEqual(parts.slice(1)));
   });
 
@@ -148,7 +148,7 @@ describe('an empty workspace’s home', () => {
     const calls = mockFetch(at({ modules: [] }, { 'GET /api/auth/me': worker, 'GET /api/workspace/modules': empty }));
     renderAt('/');
     await waitFor(() => expect(calls.some((c) => c.path === '/api/flow')).toBe(true));
-    expect(screen.queryByRole('heading', { name: 'Ne yapmak istiyorsun?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What do you want to do?' })).not.toBeInTheDocument();
   });
 });
 
@@ -169,9 +169,9 @@ describe('a module that works through an account', () => {
     const answers = at(guideOf('social', 'social_account', ['connect', 'compose', 'day'], 0), { 'GET /api/workspace/modules': installed('social', ['social_account']), 'GET /api/capabilities': [] });
     mockFetch(answers);
     renderAt('/social');
-    expect(await screen.findByRole('heading', { name: 'Nerede paylaşacaksın?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Where will you post?' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Instagram/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Modülü aç' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open the module' })).not.toBeInTheDocument();
   });
 });

@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Çerçeveli gönderide ürün kesilmiyor",
-    "body": "Koyu çerçeveli gönderi düzeni artık fotoğrafı kırpmadan, bütün olarak gösteriyor. Dik çekilmiş ürün fotoğraflarında baş ve ayaklar kadrajda kalıyor."
-  },
-  "en": {
-    "title": "The framed post shows the whole product",
-    "body": "The dark framed post layout now shows the photo whole, with nothing cropped. In upright product photos the top and the bottom stay in the picture."
-  }
+  "title": "The framed post shows the whole product",
+  "body": "The dark framed post layout now shows the photo whole, with nothing cropped. In upright product photos the top and the bottom stay in the picture."
 }

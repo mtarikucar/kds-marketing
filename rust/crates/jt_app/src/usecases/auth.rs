@@ -136,8 +136,6 @@ impl fmt::Debug for LoginInput {
 #[derive(Clone, Debug, Deserialize)]
 pub struct ForgotPasswordInput {
     pub email: String,
-    /// The panel's language (`tr` or `en`), the mail's language; anything else is Turkish.
-    pub lang: Option<String>,
 }
 
 /// What setting a new password through a reset link takes. `Debug` masks both.
@@ -161,8 +159,6 @@ impl fmt::Debug for ResetPasswordInput {
 #[derive(Clone, Debug, Deserialize)]
 pub struct ResendVerificationInput {
     pub email: String,
-    /// The panel's language (`tr` or `en`), the mail's language; anything else is Turkish.
-    pub lang: Option<String>,
 }
 
 /// What registering ended in.
@@ -260,14 +256,7 @@ pub struct Principal {
 /// While account mail is configured, the transaction stores an unverified email verification
 /// instead of a session, and the link is mailed after commit ([`RegisterOut::VerificationSent`]);
 /// otherwise it opens the user's first session ([`RegisterOut::SignedIn`]).
-///
-/// `lang` is the panel's language (`tr` or `en`), the verification mail's; anything else is
-/// Turkish.
-pub async fn sign_up(
-    deps: &Deps,
-    input: RegisterInput,
-    lang: Option<&str>,
-) -> Result<RegisterOut, AppError> {
+pub async fn sign_up(deps: &Deps, input: RegisterInput) -> Result<RegisterOut, AppError> {
     let email = Email::parse(&input.email).map_err(|e| invalid("email", &e.to_string()))?;
     if input.password.chars().count() < MIN_PASSWORD_CHARS {
         return Err(invalid(
@@ -292,7 +281,7 @@ pub async fn sign_up(
             Ok(Registered::SignedIn(out)) => return Ok(RegisterOut::SignedIn(out)),
             Ok(Registered::Unverified { user, token, send }) => {
                 if let (true, Some(mail)) = (send, mail) {
-                    mail_verification_link(deps, mail, &user, &token, lang);
+                    mail_verification_link(deps, mail, &user, &token);
                 }
                 return Ok(RegisterOut::VerificationSent { email: user.email });
             }
@@ -309,7 +298,7 @@ pub async fn sign_up(
 /// configured the account is stored and its verification link mailed, but nobody is signed in,
 /// so the answer is `FORBIDDEN` with `details.reason = "email_unverified"`, as [`login`]'s is.
 pub async fn register(deps: &Deps, input: RegisterInput) -> Result<SessionOut, AppError> {
-    sign_up(deps, input, None)
+    sign_up(deps, input)
         .await?
         .session()
         .ok_or_else(email_unverified)
@@ -455,7 +444,7 @@ pub async fn resend_verification(
         })
         .await?;
     repos.commit().await?;
-    mail_verification_link(deps, mail, &user, &token, input.lang.as_deref());
+    mail_verification_link(deps, mail, &user, &token);
     Ok(())
 }
 
@@ -641,7 +630,6 @@ pub async fn request_password_reset(
     link.set_query(None);
     link.set_fragment(None);
     link.query_pairs_mut().append_pair("token", &token);
-    let english = input.lang.as_deref().is_some_and(|l| l.starts_with("en"));
     let domain = mailbox
         .from_address
         .rsplit_once('@')
@@ -651,8 +639,8 @@ pub async fn request_password_reset(
         to: user.email.as_str().to_owned(),
         cc: Vec::new(),
         bcc: Vec::new(),
-        subject: reset_subject(english).to_owned(),
-        text: reset_text(english, &user.display_name, link.as_str()),
+        subject: RESET_SUBJECT.to_owned(),
+        text: reset_text(&user.display_name, link.as_str()),
         message_id: format!("<reset.{id}@{domain}>"),
         in_reply_to: None,
         references: Vec::new(),
@@ -735,33 +723,17 @@ pub async fn reset_password(deps: &Deps, input: ResetPasswordInput) -> Result<()
     Ok(())
 }
 
-fn reset_subject(english: bool) -> &'static str {
-    if english {
-        "Reset your Jeeta password"
-    } else {
-        "Jeeta parola sıfırlama"
-    }
-}
+const RESET_SUBJECT: &str = "Reset your Jeeta password";
 
-fn reset_text(english: bool, name: &str, link: &str) -> String {
+fn reset_text(name: &str, link: &str) -> String {
     let minutes = RESET_LIFETIME.whole_minutes();
-    if english {
-        format!(
-            "Hello {name},\n\n\
-             Someone asked to reset the password of your Jeeta account. To choose a new one, open \
-             this link within {minutes} minutes:\n\n{link}\n\n\
-             The link works once. If you did not ask for this, ignore this email: your password \
-             stays as it is.\n\nJeeta"
-        )
-    } else {
-        format!(
-            "Merhaba {name},\n\n\
-             Jeeta hesabınızın parolasını sıfırlama isteği aldık. Yeni parolanızı belirlemek için \
-             bu bağlantıyı {minutes} dakika içinde açın:\n\n{link}\n\n\
-             Bağlantı yalnızca bir kez çalışır. Bu isteği siz yapmadıysanız bu e-postayı \
-             dikkate almayın: parolanız değişmez.\n\nJeeta"
-        )
-    }
+    format!(
+        "Hello {name},\n\n\
+         Someone asked to reset the password of your Jeeta account. To choose a new one, open \
+         this link within {minutes} minutes:\n\n{link}\n\n\
+         The link works once. If you did not ask for this, ignore this email: your password \
+         stays as it is.\n\nJeeta"
+    )
 }
 
 fn account_mail_unavailable() -> AppError {
@@ -788,13 +760,7 @@ fn account_mail(deps: &Deps) -> Option<AccountMail> {
 /// Mails `user` the verification link with this plaintext token, after the answer, in a task of
 /// its own. The callers cap it: [`register_once`] and [`resend_verification`] count the links of
 /// the rolling hour (`count_sent_since`), and a resend waits out [`VERIFY_RESEND_COOLDOWN`].
-fn mail_verification_link(
-    deps: &Deps,
-    mail: AccountMail,
-    user: &UserRow,
-    token: &str,
-    lang: Option<&str>,
-) {
+fn mail_verification_link(deps: &Deps, mail: AccountMail, user: &UserRow, token: &str) {
     let AccountMail {
         mailbox,
         base,
@@ -805,7 +771,6 @@ fn mail_verification_link(
     link.set_query(None);
     link.set_fragment(None);
     link.query_pairs_mut().append_pair("token", token);
-    let english = lang.is_some_and(|l| l.starts_with("en"));
     let domain = mailbox
         .from_address
         .rsplit_once('@')
@@ -815,8 +780,8 @@ fn mail_verification_link(
         to: user.email.as_str().to_owned(),
         cc: Vec::new(),
         bcc: Vec::new(),
-        subject: verify_subject(english).to_owned(),
-        text: verify_text(english, &user.display_name, link.as_str()),
+        subject: VERIFY_SUBJECT.to_owned(),
+        text: verify_text(&user.display_name, link.as_str()),
         message_id: format!("<verify.{}@{domain}>", deps.ids.uuid()),
         in_reply_to: None,
         references: Vec::new(),
@@ -846,31 +811,16 @@ fn mail_verification_link(
     });
 }
 
-fn verify_subject(english: bool) -> &'static str {
-    if english {
-        "Verify your Jeeta email address"
-    } else {
-        "Jeeta e-posta adresinizi doğrulayın"
-    }
-}
+const VERIFY_SUBJECT: &str = "Verify your Jeeta email address";
 
-fn verify_text(english: bool, name: &str, link: &str) -> String {
+fn verify_text(name: &str, link: &str) -> String {
     let hours = VERIFY_LIFETIME.whole_hours();
-    if english {
-        format!(
-            "Hello {name},\n\n\
-             Welcome to Jeeta. To confirm this is your email address and sign in, open this link \
-             within {hours} hours:\n\n{link}\n\n\
-             If you did not create a Jeeta account, ignore this email.\n\nJeeta"
-        )
-    } else {
-        format!(
-            "Merhaba {name},\n\n\
-             Jeeta'ya hoş geldiniz. Bu e-posta adresinin size ait olduğunu doğrulamak ve giriş \
-             yapmak için bu bağlantıyı {hours} saat içinde açın:\n\n{link}\n\n\
-             Jeeta hesabı siz açmadıysanız bu e-postayı dikkate almayın.\n\nJeeta"
-        )
-    }
+    format!(
+        "Hello {name},\n\n\
+         Welcome to Jeeta. To confirm this is your email address and sign in, open this link \
+         within {hours} hours:\n\n{link}\n\n\
+         If you did not create a Jeeta account, ignore this email.\n\nJeeta"
+    )
 }
 
 fn email_unverified() -> AppError {
@@ -1083,12 +1033,12 @@ async fn register_once(
     })
 }
 
-/// The system roles a new workspace starts with, owner first, named in Turkish.
+/// The system roles a new workspace starts with, owner first.
 fn system_roles(deps: &Deps) -> [RoleDef; 3] {
     [
-        (SystemRole::Owner, "Sahip"),
-        (SystemRole::Manager, "Yönetici"),
-        (SystemRole::Rep, "Temsilci"),
+        (SystemRole::Owner, "Owner"),
+        (SystemRole::Manager, "Manager"),
+        (SystemRole::Rep, "Representative"),
     ]
     .map(|(role, name)| RoleDef {
         id: RoleId(deps.ids.uuid()),

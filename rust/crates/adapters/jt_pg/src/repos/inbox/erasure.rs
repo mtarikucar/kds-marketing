@@ -180,7 +180,7 @@ impl PgTenantRepos {
             "delete from call_queue_items where workspace_id=$1 and person_id=$2",
             // And the record of the calls they made in: it says who called and when.
             "delete from call_inbound where workspace_id=$1 and person_id=$2",
-            "update people set display_name='silinmiş kişi',company='' where workspace_id=$1 and id=$2",
+            "update people set display_name='deleted person',company='' where workspace_id=$1 and id=$2",
         ] {
             sqlx::query(statement)
                 .bind(ws.as_uuid())

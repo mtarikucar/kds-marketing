@@ -125,7 +125,7 @@ export interface PriceRange {
 export interface AutoReplyView {
   /** The server has a model configured: the switches can be turned on. */
   available: boolean;
-  /** `no_key`: no model on the server; `standard_missing`: on, but the range or the "Standart iş ve fiyat" card is missing. */
+  /** `no_key`: no model on the server; `standard_missing`: on, but the range or the "Standard work and price" card is missing. */
   off_reason: 'no_key' | 'standard_missing' | null;
   capability_ids: Uuid[];
   price: PriceRange | null;

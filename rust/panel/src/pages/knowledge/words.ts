@@ -7,10 +7,10 @@ import { minorDigits } from '@/lib/format';
 // The Bilgi bankası page's sentences that are built from facts (design 2026-11-19 §4.11).
 
 /** An amount as the owner reads it in a rule: "₺5.000", with kuruş only when there are some. */
-export function capMoney(minor: number, currency: string, language: string): string {
+export function capMoney(minor: number, currency: string): string {
   const digits = minorDigits(currency);
   const value = minor / 10 ** digits;
-  const locale = language.startsWith('tr') ? 'tr-TR' : 'en-GB';
+  const locale = 'en-GB';
   const whole = Number.isInteger(value);
   try {
     return new Intl.NumberFormat(locale, {
@@ -25,16 +25,16 @@ export function capMoney(minor: number, currency: string, language: string): str
 }
 
 /** "Reklama ayda en çok ₺5.000." / "Reklama haftada en çok …" / "Reklam yok." */
-export function adLine(t: TFunction, cap: Cap | null, language: string): string {
+export function adLine(t: TFunction, cap: Cap | null): string {
   if (!cap || cap.amount_minor <= 0) return t('knowledge.rules.adNone');
-  const amount = capMoney(cap.amount_minor, cap.currency, language);
+  const amount = capMoney(cap.amount_minor, cap.currency);
   return cap.period === 'weekly' ? t('knowledge.rules.adWeekly', { amount }) : t('knowledge.rules.adMonthly', { amount });
 }
 
 /** "Ücretli mesajlara ayda en çok ₺0."; `null` while no limit is set (the line is not shown). */
-export function messageLine(t: TFunction, cap: Cap | null, language: string): string | null {
+export function messageLine(t: TFunction, cap: Cap | null): string | null {
   if (!cap) return null;
-  const amount = capMoney(cap.amount_minor, cap.currency, language);
+  const amount = capMoney(cap.amount_minor, cap.currency);
   return cap.period === 'weekly' ? t('knowledge.rules.messageWeekly', { amount }) : t('knowledge.rules.messageMonthly', { amount });
 }
 
@@ -59,7 +59,7 @@ export function autoReplyChannels(auto: Pick<AutoReplyView, 'capability_ids' | '
  * naming the channels they are on for, what keeps them waiting, or `null` while they are off or
  * on for no account still connected (the line is not shown).
  */
-export function autoReplyLine(t: TFunction, auto: AutoReplyView, language: string): string | null {
+export function autoReplyLine(t: TFunction, auto: AutoReplyView): string | null {
   if (auto.capability_ids.length === 0) return null;
   if (auto.off_reason === 'no_key') return t('knowledge.rules.autoReplyNoKey');
   if (auto.off_reason === 'standard_missing' || !auto.price) return t('knowledge.rules.autoReplyWaiting');
@@ -68,8 +68,8 @@ export function autoReplyLine(t: TFunction, auto: AutoReplyView, language: strin
   const { min_minor, max_minor, currency } = auto.price;
   return t('knowledge.rules.autoReplyOn', {
     channels: channels.join(', '),
-    min: capMoney(min_minor, currency, language),
-    max: capMoney(max_minor, currency, language),
+    min: capMoney(min_minor, currency),
+    max: capMoney(max_minor, currency),
   });
 }
 

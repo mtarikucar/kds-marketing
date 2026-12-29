@@ -28,9 +28,6 @@ pub struct RegisterBody {
     pub password: String,
     pub display_name: String,
     pub workspace_name: String,
-    /// The panel's language: the verification mail is written in it.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 impl From<RegisterBody> for RegisterInput {
@@ -68,8 +65,6 @@ impl From<LoginBody> for LoginInput {
 #[derive(Deserialize)]
 pub struct ForgotBody {
     pub email: String,
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// `POST /api/auth/reset-password`.
@@ -89,8 +84,6 @@ pub struct VerifyBody {
 #[derive(Deserialize)]
 pub struct ResendBody {
     pub email: String,
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// `POST /api/auth/switch-workspace`.
@@ -103,10 +96,9 @@ pub struct SwitchBody {
 /// be verified first, `202` with `{"verification_sent": true, "email": …}` and no cookie.
 pub async fn register(
     State(state): State<AppState>,
-    ApiJson(mut body): ApiJson<RegisterBody>,
+    ApiJson(body): ApiJson<RegisterBody>,
 ) -> Result<Response, ApiError> {
-    let lang = body.lang.take();
-    match auth::sign_up(&state.deps, body.into(), lang.as_deref()).await? {
+    match auth::sign_up(&state.deps, body.into()).await? {
         RegisterOut::SignedIn(session) => signed_in(&state, StatusCode::CREATED, session),
         RegisterOut::VerificationSent { email } => Ok((
             StatusCode::ACCEPTED,
@@ -133,14 +125,7 @@ pub async fn resend_verification(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<ResendBody>,
 ) -> Result<StatusCode, ApiError> {
-    auth::resend_verification(
-        &state.deps,
-        ResendVerificationInput {
-            email: body.email,
-            lang: body.lang,
-        },
-    )
-    .await?;
+    auth::resend_verification(&state.deps, ResendVerificationInput { email: body.email }).await?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -170,14 +155,7 @@ pub async fn forgot_password(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<ForgotBody>,
 ) -> Result<StatusCode, ApiError> {
-    auth::request_password_reset(
-        &state.deps,
-        ForgotPasswordInput {
-            email: body.email,
-            lang: body.lang,
-        },
-    )
-    .await?;
+    auth::request_password_reset(&state.deps, ForgotPasswordInput { email: body.email }).await?;
     Ok(StatusCode::ACCEPTED)
 }
 

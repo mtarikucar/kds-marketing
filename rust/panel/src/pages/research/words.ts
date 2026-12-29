@@ -26,7 +26,7 @@ export const placeText = (a: Area) => (a.district ? `${a.city} / ${a.district}` 
 /** Where a brief looks, short: one or two places by name, else how many cities (or one city's districts). */
 export function placesSummary(copy: TaskCopy, areas: readonly Area[]): string {
   if (areas.length <= 2) return areas.map(placeText).join(', ');
-  const cities = [...new Set(areas.map((a) => a.city.toLocaleLowerCase(copy.language)))];
+  const cities = [...new Set(areas.map((a) => a.city.toLowerCase()))];
   if (cities.length === 1) return copy('districts', { city: areas[0].city, n: areas.length });
   return copy('cities', { n: cities.length });
 }
@@ -39,10 +39,10 @@ export function briefLine(copy: TaskCopy, task: ResearchTask, named: boolean): s
 }
 
 /** A language tag in the panel's language (`tr` → `Türkçe`), or the tag itself when unknown. */
-export function languageName(tag: string, language: string): string {
+export function languageName(tag: string): string {
   try {
-    const name = new Intl.DisplayNames([language], { type: 'language' }).of(tag);
-    return name && name.toLowerCase() !== tag.toLowerCase() ? name.charAt(0).toLocaleUpperCase(language) + name.slice(1) : tag;
+    const name = new Intl.DisplayNames(['en-GB'], { type: 'language' }).of(tag);
+    return name && name.toLowerCase() !== tag.toLowerCase() ? name.charAt(0).toUpperCase() + name.slice(1) : tag;
   } catch {
     return tag;
   }

@@ -24,11 +24,11 @@ const AD_WRITE_SCOPES: Record<string, string | null> = { meta_ads: 'ads_manageme
  * The sentence names how much waits and the most recent check-in among the agents, never one
  * line per agent.
  */
-export function agentNotice(t: TFunction, language: string, waiting: number, agents: { last_seen_at: string | null; overdue: boolean }[]): string | null {
+export function agentNotice(t: TFunction, waiting: number, agents: { last_seen_at: string | null; overdue: boolean }[]): string | null {
   const idle = agentIdle(waiting, agents);
   if (!idle) return null;
   return idle.last
-    ? t('moduleStatus.overdue', { n: waiting, time: formatDateTime(idle.last, language) })
+    ? t('moduleStatus.overdue', { n: waiting, time: formatDateTime(idle.last) })
     : t('moduleStatus.noAgent', { n: waiting });
 }
 /** [`agentNotice`]'s rule without its words: `null` when it says nothing, else the most recent check-in (`null`: none). */
@@ -72,7 +72,7 @@ export function waitingByNeed(items: WorkItem[] | undefined, module: 'content' |
  * time, its contents being revised), by kind of work.
  */
 export function ModuleStatusLine({ module, extra }: { module: 'content' | 'social' | 'ads'; extra?: Partial<Record<NeedKey, number>> }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useSession();
   const workspace = session.data?.current_workspace;
   const { candidates, assigned } = useModuleAgents(module);
@@ -88,7 +88,7 @@ export function ModuleStatusLine({ module, extra }: { module: 'content' | 'socia
   // One sentence about the agent: the wake state's when some agent may take the work, else the check-in's.
   const wake = pickNeed(wakes.data, counts);
   const speaks = wake && wake.state.state !== 'no_agent' ? wake : null;
-  const notice = !speaks && candidates ? agentNotice(t, i18n.language, waiting ?? 0, candidates) : null;
+  const notice = !speaks && candidates ? agentNotice(t, waiting ?? 0, candidates) : null;
   if (notice) rows.push({ key: 'agent', text: notice, href: !candidates?.length && assigned.length ? `/modules/${module}` : '/agents' });
   // No card has text (design 2026-11-19 §4.5.1): no frame, so nothing is posted or spent yet.
   if (knowledge.data?.empty) rows.push({ key: 'knowledge', text: t('moduleStatus.knowledge'), href: '/knowledge' });

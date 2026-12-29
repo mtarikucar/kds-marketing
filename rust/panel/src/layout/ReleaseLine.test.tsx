@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { me, workspace } from '@/test/fixtures';
 import { mockFetch, renderAt } from '@/test/render';
 
@@ -13,8 +13,8 @@ vi.mock('@/lib/release', async (original) => ({
     version: 'v3.2.1',
     date: '2026-12-22',
     notes: [
-      { step: 11, version: 'v3.2.0', date: '2026-12-21', tr: { title: 'Yeni ekran', body: 'Açıklama' }, en: { title: 'New screen', body: 'Text' } },
-      { step: 8, version: 'v3.1.0', date: '2026-12-10', tr: { title: 'Eski iş', body: 'Eski açıklama' }, en: { title: 'Old', body: 'Text' } },
+      { step: 11, version: 'v3.2.0', date: '2026-12-21', title: 'New screen', body: 'Text' },
+      { step: 8, version: 'v3.1.0', date: '2026-12-10', title: 'Old', body: 'Text' },
     ],
   },
 }));
@@ -32,20 +32,20 @@ describe('the version at the foot of the menu', () => {
     window.localStorage.setItem('jeeta.release.told', '9');
     window.localStorage.setItem('jeeta.release.opened', '9');
     const { sidebar, unmount } = await open();
-    expect(await screen.findByText('Jeeta yenilendi: v3.2.1')).toBeInTheDocument();
+    expect(await screen.findByText('Jeeta was updated: v3.2.1')).toBeInTheDocument();
     expect(within(sidebar).getByTestId('release-dot')).toBeInTheDocument();
-    await user.click(within(sidebar).getByRole('button', { name: 'Sürüm v3.2.1, yeni' }));
-    const items = within(await screen.findByRole('dialog', { name: tr.release.news })).getAllByRole('listitem');
+    await user.click(within(sidebar).getByRole('button', { name: 'Version v3.2.1, new' }));
+    const items = within(await screen.findByRole('dialog', { name: en.release.news })).getAllByRole('listitem');
     // This version has no note of its own; what came since the last look is marked.
-    expect(items.map((i) => within(i).getByRole('heading').textContent)).toEqual([tr.release.small, 'Yeni ekran', 'Eski iş']);
-    expect(items.map((i) => within(i).queryByText(tr.release.new) !== null)).toEqual([true, true, false]);
-    await waitFor(() => expect(screen.queryByText('Jeeta yenilendi: v3.2.1')).not.toBeInTheDocument());
+    expect(items.map((i) => within(i).getByRole('heading').textContent)).toEqual([en.release.small, 'New screen', 'Old']);
+    expect(items.map((i) => within(i).queryByText(en.release.new) !== null)).toEqual([true, true, false]);
+    await waitFor(() => expect(screen.queryByText('Jeeta was updated: v3.2.1')).not.toBeInTheDocument());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByTestId('release-dot')).not.toBeInTheDocument());
     unmount();
 
     const again = await open();
-    expect(within(again.sidebar).getByRole('button', { name: 'Sürüm v3.2.1' })).toBeInTheDocument();
+    expect(within(again.sidebar).getByRole('button', { name: 'Version v3.2.1' })).toBeInTheDocument();
     expect(window.localStorage.getItem('jeeta.release.told')).toBe('12');
   });
 
@@ -53,16 +53,16 @@ describe('the version at the foot of the menu', () => {
     window.localStorage.setItem('jeeta.release.told', '11');
     const { sidebar } = await open();
     expect(within(sidebar).getByTestId('release-dot')).toBeInTheDocument();
-    expect(screen.queryByText('Jeeta yenilendi: v3.2.1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Jeeta was updated: v3.2.1')).not.toBeInTheDocument();
   });
 
   it('opens the news from the phone drawer, which closes', async () => {
     const user = userEvent.setup();
     await open();
-    await user.click(screen.getByRole('button', { name: tr.nav.label }));
+    await user.click(screen.getByRole('button', { name: en.nav.label }));
     const drawer = await screen.findByRole('dialog');
-    await user.click(within(drawer).getByRole('button', { name: /Sürüm v3/ }));
-    expect(await screen.findByRole('dialog', { name: tr.release.news })).toBeInTheDocument();
+    await user.click(within(drawer).getByRole('button', { name: /Version v3/ }));
+    expect(await screen.findByRole('dialog', { name: en.release.news })).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
   });
 });

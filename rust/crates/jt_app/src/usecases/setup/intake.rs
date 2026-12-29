@@ -38,17 +38,17 @@ const MAX_SENDS: u32 = 20;
 
 /// The questions, each with the heading its answer gets in the note.
 pub const QUESTIONS: &[(&str, &str)] = &[
-    ("business", "Ne yapıyoruz"),
-    ("products", "Ürünler, hizmetler ve fiyatlar"),
-    ("customers", "Müşterilerimiz"),
-    ("why_us", "Neden bizi seçiyorlar"),
-    ("area", "Teslimat, bölge ve çalışma saatleri"),
-    ("voice", "Nasıl konuşuruz"),
-    ("never", "Asla söylenmeyecek ve gösterilmeyecekler"),
-    ("rivals", "Rakipler ve beğendiğimiz hesaplar"),
-    ("goal", "Üç ayda ne olsun istiyoruz"),
-    ("dates", "Bizim için önemli günler"),
-    ("people", "Kim çeker, kim onaylar"),
+    ("business", "What we do"),
+    ("products", "Products, services and prices"),
+    ("customers", "Our customers"),
+    ("why_us", "Why they choose us"),
+    ("area", "Delivery, area and working hours"),
+    ("voice", "How we speak"),
+    ("never", "What must never be said or shown"),
+    ("rivals", "Competitors and accounts we like"),
+    ("goal", "What we want in three months"),
+    ("dates", "Days that matter to us"),
+    ("people", "Who films, who approves"),
 ];
 
 /// What the page shows: whose form it is and what was sent before.
@@ -179,7 +179,7 @@ pub async fn intake_send(
     }
     let (r, ctx, business) = opened(d, token, now).await?;
     drop(r);
-    let mut text = format!("{name} tanışma formunda yazdı:\n");
+    let mut text = format!("{name} wrote in the introduction form:\n");
     let mut new = false;
     {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;

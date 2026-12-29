@@ -411,7 +411,7 @@ function PublishRowPanel({ graph, node, rows, brake, place, go, onClose, onResum
 
 /** The node's body by its key, over its read. */
 function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { projectId, graph, node, go, place } = props;
   const kind = graph.kind === 'photo' ? 'photo' : 'video';
   const edit = detail.edit;
@@ -431,7 +431,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
   const editable = node.actions.edit_text?.steps ?? [];
   // A delivered production's posts are taken back by a change here (§7.7): said once, above every
   // control that makes one (the lists, the steps, the cover, the upload).
-  const consequence = canEdit || editable.length > 0 || upload.offered ? consequenceLines(t, graph.consequence, i18n.language) : [];
+  const consequence = canEdit || editable.length > 0 || upload.offered ? consequenceLines(t, graph.consequence) : [];
   const steps = detail.steps.length > 0 && <Steps projectId={projectId} nodeId={node.id} steps={detail.steps} editable={editable} />;
   // A production composed without a document (§2.3, §10.7): its branches and its picture show the
   // package's composed materials, and nothing is edited by hand.
@@ -719,14 +719,13 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function StageNodePanel(props: NodePanelProps) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.language;
+  const { t } = useTranslation();
   const { graph, node, projectId } = props;
   const detail = useStudioNode(projectId, node.id, isBusy(graph));
   const name = nodeName(t, node, graph.kind, props.rows.find((r) => r.id === node.row_id));
   const pill = statusWord(t, node);
   // A reason this panel does not know still says something plain (`whyFallback`).
-  const sentence = whySentence(t, node.why, graph.kind, language, (code, why) => waitSentence(t, { code, since: '', facts: why.facts }, null, null, language)) ?? whyFallback(t, node);
+  const sentence = whySentence(t, node.why, graph.kind, (code, why) => waitSentence(t, { code, since: '', facts: why.facts }, null, null)) ?? whyFallback(t, node);
   const blocked = node.status === 'blocked';
   // The node's own read is the fresher where both say it (its actions carry its preconditions).
   const live = detail.data?.node ?? node;

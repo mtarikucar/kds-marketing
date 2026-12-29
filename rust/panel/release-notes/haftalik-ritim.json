@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Haftalık paylaşım ritmi",
-    "body": "Ajanların artık haftanın kaç günü gönderi ve hikâye paylaşacağını biliyor; varsayılan üçer gün, Takvim'deki Kurallar'dan değiştirirsin. Boş kalan günler için yedek fikir hazırlar, saatleri hesabının en çok kişiye ulaştığı saatlerden seçer. Planlı bir paylaşımı sürükleyip başka güne bırakabilirsin."
-  },
-  "en": {
-    "title": "A weekly posting rhythm",
-    "body": "Your agents now know how many days a week to post and share stories; three each by default, and you change it under Rules in the calendar. They keep spare ideas for days left empty and pick the hours when your account reaches the most people. Drag a planned post to another day to move it."
-  }
+  "title": "A weekly posting rhythm",
+  "body": "Your agents now know how many days a week to post and share stories; three each by default, and you change it under Rules in the calendar. They keep spare ideas for days left empty and pick the hours when your account reaches the most people. Drag a planned post to another day to move it."
 }

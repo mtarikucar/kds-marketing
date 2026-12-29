@@ -6,28 +6,19 @@ import { Camera, Check, Link2Off, PartyPopper } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import { abandonUpload } from '@/api/fileStream';
 import { shootFilesRoute, shootPage, shootSend, type ShootPageItem } from '@/api/shootPage';
-import { Button, Callout, LanguageSwitcher, Progress, Skeleton } from '@/components/ui';
+import { Button, Callout, Progress, Skeleton } from '@/components/ui';
 import { fileAccepted, SHOOT_LIMITS, streamFile } from './content/uploads';
 import { uploadErrorText } from './posts/studio/words';
 import { formatName } from './posts/words';
 
 const COPY = {
-  tr: {
-    title: 'Çekilecekler', opening: 'İlk 3 saniye:', pick: 'Çek ya da seç', more: 'Bir tane daha ekle', cancel: 'Vazgeç', sending: 'Gönderiliyor', sent: (n: number) => `${n} dosya ulaştı`,
-    none: 'Şu an çekilecek bir şey yok', gone: 'Bu bağlantı artık açık değil', goneNext: 'Yenisini sana gönderen kişiden iste.', retry: 'Yeniden dene',
-    failed: 'Gönderilemedi. İnternetini kontrol edip yeniden dene.', type: 'Yalnızca fotoğraf ve video gönderilebilir (en çok 200 MB).', many: 'Bunun için yeterince dosya geldi.', answered: 'Bu çekim tamamlandı.',
-    by: (d: string) => `En geç ${d}`,
-    use: (b: string) => `Gönderdiklerin ${b} hesaplarında paylaşılabilir.`,
-  },
-  en: {
-    title: 'To shoot', opening: 'First 3 seconds:', pick: 'Film or choose', more: 'Add another', cancel: 'Cancel', sending: 'Sending', sent: (n: number) => (n === 1 ? '1 file arrived' : `${n} files arrived`),
-    none: 'Nothing to shoot right now', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', retry: 'Try again',
-    failed: 'It could not be sent. Check your connection and try again.', type: 'Only photos and videos can be sent (200 MB at most).', many: 'Enough files have arrived for this one.', answered: 'This shoot is done.',
-    by: (d: string) => `By ${d}`,
-    use: (b: string) => `What you send may be posted on ${b}'s accounts.`,
-  },
+  title: 'To shoot', opening: 'First 3 seconds:', pick: 'Film or choose', more: 'Add another', cancel: 'Cancel', sending: 'Sending', sent: (n: number) => (n === 1 ? '1 file arrived' : `${n} files arrived`),
+  none: 'Nothing to shoot right now', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', retry: 'Try again',
+  failed: 'It could not be sent. Check your connection and try again.', type: 'Only photos and videos can be sent (200 MB at most).', many: 'Enough files have arrived for this one.', answered: 'This shoot is done.',
+  by: (d: string) => `By ${d}`,
+  use: (b: string) => `What you send may be posted on ${b}'s accounts.`,
 };
-type Copy = typeof COPY.tr;
+type Copy = typeof COPY;
 
 /** The last day to film; today once that has gone by. */
 const filmBy = (by: string) => new Date(Math.max(new Date(`${by}T12:00:00`).getTime(), Date.now()));
@@ -42,7 +33,7 @@ function refusal(copy: Copy, err: unknown, t: ReturnType<typeof useTranslation>[
 }
 
 function Item({ token, item, copy }: { token: string; item: ShootPageItem; copy: Copy }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const stop = useRef<AbortController | null>(null);
@@ -74,7 +65,7 @@ function Item({ token, item, copy }: { token: string; item: ShootPageItem; copy:
     },
     onSuccess: (page) => { if (page) client.setQueryData(['shoot-page', token], page); },
   });
-  const when = item.by ? copy.by(filmBy(item.by).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' })) : '';
+  const when = item.by ? copy.by(filmBy(item.by).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', weekday: 'long' })) : '';
   const line = [when, formatName(t, item.format), item.person].filter(Boolean).join(' · ');
   return (
     <li className="rounded-2xl border border-border bg-surface p-5">
@@ -121,8 +112,7 @@ function Notice({ icon: Icon, title, body, children }: { icon: typeof Check; tit
  * with no account. Each item takes videos and photos straight from the camera or the gallery.
  */
 export function ShootPage() {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const { token = '' } = useParams();
   const page = useQuery({ queryKey: ['shoot-page', token], queryFn: () => shootPage(token), retry: false, refetchOnWindowFocus: true });
   const business = page.data?.business;
@@ -133,7 +123,7 @@ export function ShootPage() {
   return (
     <div className="min-h-screen bg-background">
       <main id="main-content" className="mx-auto w-full max-w-lg px-4 pb-16 pt-5">
-        <div className="flex items-center justify-between gap-3"><p className="font-semibold [overflow-wrap:anywhere]">{business}</p><LanguageSwitcher /></div>
+        <div className="flex items-center justify-between gap-3"><p className="font-semibold [overflow-wrap:anywhere]">{business}</p></div>
         {page.isPending ? <Skeleton className="mt-8 h-40 w-full" />
           : gone ? <Notice icon={Link2Off} title={copy.gone} body={copy.goneNext} />
             : !page.data ? <Notice icon={Link2Off} title={copy.failed}><Button variant="outline" onClick={() => void page.refetch()}>{copy.retry}</Button></Notice>

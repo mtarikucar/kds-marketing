@@ -12,7 +12,7 @@ import { jobKindWord, liveModels, modelOption, priceWords } from './words';
  * default with a way to Ayarlar › Modeller, and `Modeller ajana bağlıdır.`.
  */
 export function ModelPanel({ projectId, node, model, onSettings }: { projectId: string; node: StudioNode; model: ModelNodeOut; onSettings: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const id = useId();
   const models = useModels();
   const options = liveModels(models.data, model.job_kind);
@@ -27,7 +27,7 @@ export function ModelPanel({ projectId, node, model, onSettings }: { projectId: 
     undefined,
     { projectId, nodeId: node.id },
   );
-  const price = priceWords(t, shown?.price ?? null, i18n.language);
+  const price = priceWords(t, shown?.price ?? null);
   return (
     <section aria-label={jobKindWord(t, model.job_kind)} className="space-y-3">
       {model.used ? (
@@ -49,7 +49,7 @@ export function ModelPanel({ projectId, node, model, onSettings }: { projectId: 
             onChange={(e) => set.mutate(e.target.value)}
           >
             <option value="">{t('postsStudio.models.useDefault')}</option>
-            {options.map((m) => <option key={m.id} value={m.id}>{modelOption(t, m, i18n.language)}</option>)}
+            {options.map((m) => <option key={m.id} value={m.id}>{modelOption(t, m)}</option>)}
           </select>
         </label>
       )}

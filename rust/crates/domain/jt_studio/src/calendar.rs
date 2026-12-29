@@ -129,7 +129,7 @@ pub fn turkish_defaults(year: i32) -> Vec<CalendarEntry> {
         entry(
             "yilbasi",
             year,
-            "Yılbaşı",
+            "New Year",
             Season,
             Some((
                 day(year, Month::December, 1),
@@ -139,7 +139,7 @@ pub fn turkish_defaults(year: i32) -> Vec<CalendarEntry> {
         entry(
             "sevgililer_gunu",
             year,
-            "Sevgililer Günü",
+            "Valentine's Day",
             SpecialDay,
             Some((
                 day(year, Month::February, 1),
@@ -149,35 +149,35 @@ pub fn turkish_defaults(year: i32) -> Vec<CalendarEntry> {
         entry(
             "nisan_23",
             year,
-            "23 Nisan Ulusal Egemenlik ve Çocuk Bayramı",
+            "National Sovereignty and Children's Day (23 April)",
             SpecialDay,
             Some((day(year, Month::April, 9), day(year, Month::April, 23))),
         ),
         entry(
             "anneler_gunu",
             year,
-            "Anneler Günü",
+            "Mother's Day",
             SpecialDay,
             two_weeks_to(nth_sunday(year, Month::May, 2)),
         ),
         entry(
             "babalar_gunu",
             year,
-            "Babalar Günü",
+            "Father's Day",
             SpecialDay,
             two_weeks_to(nth_sunday(year, Month::June, 3)),
         ),
         entry(
             "cadilar_bayrami",
             year,
-            "Cadılar Bayramı",
+            "Halloween",
             Season,
             Some((day(year, Month::October, 17), day(year, Month::October, 31))),
         ),
         entry(
             "ogretmenler_gunu",
             year,
-            "Öğretmenler Günü",
+            "Teachers' Day",
             SpecialDay,
             Some((
                 day(year, Month::November, 10),
@@ -187,28 +187,28 @@ pub fn turkish_defaults(year: i32) -> Vec<CalendarEntry> {
         entry(
             "ramazan_bayrami",
             year,
-            "Ramazan Bayramı",
+            "Ramadan Feast (Eid al-Fitr)",
             SpecialDay,
             bayram(year).and_then(|b| two_weeks_to(b.0)),
         ),
         entry(
             "kurban_bayrami",
             year,
-            "Kurban Bayramı",
+            "Feast of Sacrifice (Eid al-Adha)",
             SpecialDay,
             bayram(year).and_then(|b| two_weeks_to(b.1)),
         ),
         entry(
             "mezuniyet",
             year,
-            "Mezuniyet",
+            "Graduation",
             Season,
             Some((day(year, Month::May, 15), day(year, Month::June, 30))),
         ),
         entry(
             "kulup_sezon_basi",
             year,
-            "Kulüp sezon başı",
+            "Start of the club season",
             Season,
             Some((day(year, Month::August, 1), day(year, Month::September, 30))),
         ),

@@ -28,7 +28,7 @@ const community: CommunityOut = {
 const registry = {
   ...legacyModules,
   modules: [...legacyModules.modules, {
-    blueprint: { id: 'replies', name: 'Yorum yanıtlayıcı', description: '', version: '1', requirements: [], workflow: [], builtin: true, consumes: [], produces: [] },
+    blueprint: { id: 'replies', name: 'Comment replies', description: '', version: '1', requirements: [], workflow: [], builtin: true, consumes: [], produces: [] },
     installed: true, required: false, revision: 1, config: { brief: '', agent_ids: [], capability_ids: [] },
   }],
 };
@@ -38,21 +38,21 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
   it('counts what waits on each tab and leads to what is not prepared', async () => {
     mockFetch(answers());
     renderAt('/replies');
-    expect(await screen.findByRole('tab', { name: /Şikâyetler\s*1/ })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Engelleme kuralı' }));
-    expect(await screen.findByLabelText('Kimi engelliyoruz?')).toBeInTheDocument();
-    expect(screen.getByLabelText('Bu kelimeler geçerse gizle')).toHaveValue('dolandırıcı');
+    expect(await screen.findByRole('tab', { name: /Complaints\s*1/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Blocking rule' }));
+    expect(await screen.findByLabelText('Whom do we block?')).toBeInTheDocument();
+    expect(screen.getByLabelText('Hide when these words appear')).toHaveValue('dolandırıcı');
   });
 
   it('closes a complaint only with how it ended', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/c1': community.cases[0] });
     renderAt('/replies?tab=cases');
     await screen.findByText('Kargo gelmedi');
-    await userEvent.click(screen.getByRole('button', { name: 'Şikâyeti kapat' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close the complaint' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Şikâyeti kapat' })).toBeDisabled();
-    await userEvent.type(within(dialog).getByLabelText('Nasıl bitti?'), 'Yenisi gönderildi');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Şikâyeti kapat' }));
+    expect(within(dialog).getByRole('button', { name: 'Close the complaint' })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText('How did it end?'), 'Yenisi gönderildi');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close the complaint' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/c1'))?.body).toEqual({ action: 'close', outcome: 'Yenisi gönderildi' }));
   });
 
@@ -60,8 +60,8 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/k1': community.crises[0] });
     renderAt('/replies?tab=crisis');
     await screen.findByText('Ürün şikâyetleri');
-    expect(screen.getByText('Paylaşımlar durduruldu')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: '3. seviyeye çıkar' }));
+    expect(screen.getByText('Posts are stopped')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Raise to level 3' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/k1'))?.body).toEqual({ action: 'raise', level: 3 }));
   });
 
@@ -69,7 +69,7 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
     const calls = mockFetch(answers());
     renderAt('/replies?tab=answers');
     await screen.findByText('İnceliyoruz');
-    await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
       replies: [community.settings.replies[0], { ...community.settings.replies[1], approved: true }],
     }));
@@ -78,7 +78,7 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
   it('starts from examples: ten answers and the three crisis statements, none approved yet', async () => {
     const calls = mockFetch(answers({ settings: { ...community.settings, replies: [] } }));
     renderAt('/replies?tab=answers');
-    await userEvent.click(await screen.findByRole('button', { name: 'Örneklerle başla' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start with examples' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const { replies } = calls.find((c) => c.method === 'PUT')!.body as { replies: { situation: string; approved: boolean }[] };
     expect(replies).toHaveLength(13);
@@ -89,13 +89,13 @@ describe('Yorum yanıtlayıcı: the parts beside the comments', () => {
   it('leads to the working hours when the after-hours text has none to go by', async () => {
     mockFetch(answers({ settings: { ...community.settings, away: { on: true, text: 'Kapalıyız' } } }));
     renderAt('/replies?tab=answers');
-    expect(await screen.findByRole('link', { name: 'Çalışma saatini seç' })).toHaveAttribute('href', '/capabilities');
+    expect(await screen.findByRole('link', { name: 'Choose working hours' })).toHaveAttribute('href', '/capabilities');
   });
 
   it('finishes a job left to the phone', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/h1': community.hands[0] });
     renderAt('/replies?tab=hands');
-    await userEvent.click(await screen.findByRole('button', { name: 'Bitti' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/h1'))?.body).toEqual({ action: 'close' }));
   });
 });

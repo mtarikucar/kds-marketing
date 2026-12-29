@@ -90,13 +90,13 @@ export function ceilingIn(cap: Cap | null | undefined, period: BudgetPeriod, cur
 
 /** "Kurallar'daki reklam sınırı: ayda ₺5.000 · Kurallar'da değiştir" (design 2026-11-19 §4.6.2). */
 function RulesCeiling() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const cap = useKnowledge().data?.rules.ad_cap;
   if (cap === undefined) return null;
   const text = !cap
     ? t('budget.rulesNone')
     : t(cap.period === 'weekly' ? 'budget.rulesCeilingWeekly' : 'budget.rulesCeilingMonthly', {
-        amount: capMoney(cap.amount_minor, cap.currency, i18n.language),
+        amount: capMoney(cap.amount_minor, cap.currency),
       });
   return (
     <span className="text-xs font-normal text-muted-foreground">
@@ -121,7 +121,7 @@ export function otherCeilingCurrency(cap: Cap | null | undefined, currency: stri
  * item is counted in another currency than the ceiling's (`mismatch`).
  */
 function CeilingCheck({ ceiling, cap, currency, mismatch }: { ceiling: number | null; cap: number | null; currency: string; mismatch: string | null }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (mismatch) {
     return (
       <div className="flex flex-col gap-1">
@@ -136,7 +136,7 @@ function CeilingCheck({ ceiling, cap, currency, mismatch }: { ceiling: number | 
       <RulesCeiling />
       {cap !== null && cap > ceiling && (
         <p role="alert" className="text-caption text-danger">
-          {t('budget.aboveRulesCeiling', { amount: capMoney(ceiling, currency, i18n.language) })}
+          {t('budget.aboveRulesCeiling', { amount: capMoney(ceiling, currency) })}
         </p>
       )}
     </div>
@@ -475,7 +475,7 @@ function EditItemDialog({ entry, onClose }: { entry: BudgetItemOut | null; onClo
  * retired item shows its spend but takes no more.
  */
 function SpendSheet({ entry, onClose }: { entry: BudgetItemOut | null; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const itemId = entry?.item.id ?? '';
   const [amount, setAmount] = useState<number | null>(null);
@@ -529,8 +529,8 @@ function SpendSheet({ entry, onClose }: { entry: BudgetItemOut | null; onClose: 
         </SheetHeader>
         <p className={cn('text-sm', entry.remaining < 0 ? 'text-danger' : 'text-foreground')}>
           {t('budget.spendSheet.summary', {
-            spent: formatAmount(t, entry.spent_in_period, item.unit, i18n.language),
-            remaining: formatAmount(t, entry.remaining, item.unit, i18n.language),
+            spent: formatAmount(t, entry.spent_in_period, item.unit),
+            remaining: formatAmount(t, entry.remaining, item.unit),
           })}
         </p>
         {item.retired_at !== null ? (
@@ -594,9 +594,9 @@ function SpendSheet({ entry, onClose }: { entry: BudgetItemOut | null; onClose: 
                 <TBody>
                   {rows.map((s) => (
                     <TR key={s.id}>
-                      <TD className="whitespace-nowrap text-muted-foreground">{formatDateTime(s.at, i18n.language)}</TD>
+                      <TD className="whitespace-nowrap text-muted-foreground">{formatDateTime(s.at)}</TD>
                       <TD className="whitespace-nowrap text-end tabular-nums">
-                        {formatAmount(t, s.amount, item.unit, i18n.language)}
+                        {formatAmount(t, s.amount, item.unit)}
                       </TD>
                       <TD>
                         <Badge size="sm">{sourceLabel(t, s.source)}</Badge>
@@ -625,7 +625,7 @@ function SpendSheet({ entry, onClose }: { entry: BudgetItemOut | null; onClose: 
 }
 
 export function BudgetPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const session = useSession();
   const canManage = can(session.data, 'budget.manage');
@@ -675,7 +675,7 @@ export function BudgetPage() {
           <EmptyState title={t('budget.empty')} description={t('budget.emptyBody')} />
         ) : (
           <div data-tour="budget-items" className="min-w-0 space-y-2">
-            <p className="text-caption text-muted-foreground md:hidden">{t('budget.workbench.scrollHint', { defaultValue: 'Diğer sütunları görmek için tabloyu yatay kaydırın.' })}</p>
+            <p className="text-caption text-muted-foreground md:hidden">{t('budget.workbench.scrollHint')}</p>
             <div role="region" aria-label={t('budget.title')} tabIndex={0} className="relative w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Table>
               <THead>
@@ -709,7 +709,7 @@ export function BudgetPage() {
                           {item.general && !retired && <RulesCeiling />}
                           {retired && (
                             <span className="text-caption font-normal">
-                              {t('budget.retiredOn', { date: formatDateTime(item.retired_at, i18n.language) })}
+                              {t('budget.retiredOn', { date: formatDateTime(item.retired_at) })}
                             </span>
                           )}
                         </span>
@@ -717,18 +717,18 @@ export function BudgetPage() {
                       <TD>{t(`budget.kinds.${item.kind}`)}</TD>
                       <TD className="font-mono text-caption">{unitLabel(t, item.unit)}</TD>
                       <TD className="whitespace-nowrap text-end tabular-nums">
-                        {formatAmount(t, item.cap, item.unit, i18n.language)}
+                        {formatAmount(t, item.cap, item.unit)}
                       </TD>
                       <TD>{t(`budget.periods.${item.period}`)}</TD>
                       <TD className="whitespace-nowrap text-end tabular-nums">
-                        {formatAmount(t, entry.spent_in_period, item.unit, i18n.language)}
+                        {formatAmount(t, entry.spent_in_period, item.unit)}
                       </TD>
                       <TD
                         className={cn('whitespace-nowrap text-end tabular-nums', over && 'font-medium text-danger')}
                         data-over-cap={over || undefined}
                       >
                         <span className="flex flex-col items-end gap-0.5">
-                          {formatAmount(t, entry.remaining, item.unit, i18n.language)}
+                          {formatAmount(t, entry.remaining, item.unit)}
                           {over && (
                             <Badge tone="danger" size="sm">
                               {t('budget.overCap')}

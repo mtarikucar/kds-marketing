@@ -117,7 +117,6 @@ h2 { font-size: clamp(32px, 4.2vw, 60px); line-height: 1.04; letter-spacing: -.0
 .reel img { width: 100%; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px #cdd2da, 0 24px 48px -24px #14181f59; }
 .reel figcaption { margin-top: 20px; } .reel h3 { display: flex; align-items: center; gap: 9px; } .reel h3 .icon { color: var(--blue); }
 
-.nb { white-space: nowrap; }
 .modules { padding-block: clamp(64px, 8vw, 120px); }
 .groups { display: grid; grid-template-columns: 3fr 3fr 2fr; gap: 32px clamp(28px, 4vw, 56px); margin-top: 40px; }
 .groups h3 { color: var(--blue); }

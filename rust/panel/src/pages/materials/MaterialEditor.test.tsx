@@ -60,18 +60,18 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    await user.click(await within(editor).findByRole('checkbox', { name: /Yüz/ }));
-    await user.click(within(editor).getByRole('button', { name: 'İzin ve yerleşim' }));
-    await user.click(within(editor).getByRole('radio', { name: 'Paylaşılamaz' }));
-    await user.click(within(editor).getByRole('button', { name: 'İzni kaydet' }));
-    await waitFor(() => expect(within(editor).getByRole('button', { name: 'İzni kaydet' })).toBeDisabled());
+    await user.click(await within(editor).findByRole('checkbox', { name: /Face/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Permission and location' }));
+    await user.click(within(editor).getByRole('radio', { name: 'Not shareable' }));
+    await user.click(within(editor).getByRole('button', { name: 'Save the permission' }));
+    await waitFor(() => expect(within(editor).getByRole('button', { name: 'Save the permission' })).toBeDisabled());
     expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ expected_revision: 2 });
-    await user.click(within(editor).getByRole('button', { name: 'Etiketler ve kişiler' }));
-    expect(within(editor).getByRole('checkbox', { name: /Yüz/ })).toBeChecked();
-    await user.click(within(editor).getByRole('button', { name: 'Etiketleri onayla' }));
+    await user.click(within(editor).getByRole('button', { name: 'Tags and people' }));
+    expect(within(editor).getByRole('checkbox', { name: /Face/ })).toBeChecked();
+    await user.click(within(editor).getByRole('button', { name: 'Confirm the tags' }));
     await waitFor(() =>
       expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
         expected_revision: 3,
@@ -86,21 +86,21 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    await user.click(await within(editor).findByRole('checkbox', { name: /Yüz/ }));
-    expect(within(editor).queryByRole('button', { name: 'İzni kaydet' })).not.toBeInTheDocument();
-    await user.click(within(editor).getByRole('button', { name: 'İzin ve yerleşim' }));
-    expect(within(editor).getByRole('button', { name: 'İzni kaydet' })).toBeVisible();
-    expect(within(editor).queryByRole('button', { name: 'Etiketleri onayla' })).not.toBeInTheDocument();
-    await user.click(within(editor).getByRole('button', { name: 'Kullanım geçmişi' }));
-    expect(within(editor).getByRole('button', { name: 'Dosyayı sil' })).toBeVisible();
-    expect(within(editor).queryByRole('radio', { name: 'Paylaşılamaz' })).not.toBeInTheDocument();
-    await user.click(within(editor).getByRole('button', { name: 'Etiketler ve kişiler' }));
-    expect(within(editor).getByRole('checkbox', { name: /Yüz/ })).toBeChecked();
+    await user.click(await within(editor).findByRole('checkbox', { name: /Face/ }));
+    expect(within(editor).queryByRole('button', { name: 'Save the permission' })).not.toBeInTheDocument();
+    await user.click(within(editor).getByRole('button', { name: 'Permission and location' }));
+    expect(within(editor).getByRole('button', { name: 'Save the permission' })).toBeVisible();
+    expect(within(editor).queryByRole('button', { name: 'Confirm the tags' })).not.toBeInTheDocument();
+    await user.click(within(editor).getByRole('button', { name: 'Usage history' }));
+    expect(within(editor).getByRole('button', { name: 'Delete the file' })).toBeVisible();
+    expect(within(editor).queryByRole('radio', { name: 'Not shareable' })).not.toBeInTheDocument();
+    await user.click(within(editor).getByRole('button', { name: 'Tags and people' }));
+    expect(within(editor).getByRole('checkbox', { name: /Face/ })).toBeChecked();
     expect(calls.some((call) => call.method !== 'GET')).toBe(false);
-    await user.click(within(editor).getByRole('button', { name: 'Etiketleri onayla' }));
+    await user.click(within(editor).getByRole('button', { name: 'Confirm the tags' }));
     await waitFor(() =>
       expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
         depicts: ['face'],
@@ -114,14 +114,14 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    expect(await within(editor).findByText(/bir ajanın önerisi/)).toBeInTheDocument();
-    expect(within(editor).getByRole('checkbox', { name: /Diorama tablo/ })).toBeChecked();
-    expect(within(editor).getByRole('checkbox', { name: /Diorama tablo öneri/ })).toBeInTheDocument();
-    await userEvent.click(within(editor).getByRole('checkbox', { name: /Yüz/ }));
-    await userEvent.click(within(editor).getByRole('button', { name: 'Etiketleri onayla' }));
+    expect(await within(editor).findByText(/Tags suggested/)).toBeInTheDocument();
+    expect(within(editor).getByRole('checkbox', { name: /Diorama panel/ })).toBeChecked();
+    expect(within(editor).getByRole('checkbox', { name: /Diorama panel suggested/ })).toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('checkbox', { name: /Face/ }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Confirm the tags' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
         expected_revision: 2,
@@ -139,11 +139,11 @@ describe('Materyaller · Materyal', () => {
     });
     open();
     const editor = await screen.findByTestId('material-editor');
-    await userEvent.click(await within(editor).findByRole('button', { name: 'İzin ve yerleşim' }));
-    expect(within(editor).queryByLabelText('İzni kim, nasıl verdi?')).toBeNull();
-    await userEvent.click(within(editor).getByRole('radio', { name: 'Paylaşılabilir' }));
-    await userEvent.type(within(editor).getByLabelText('İzni kim, nasıl verdi?'), 'Ada, WhatsApp');
-    await userEvent.click(within(editor).getByRole('button', { name: 'İzni kaydet' }));
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Permission and location' }));
+    expect(within(editor).queryByLabelText('Who agreed, and how?')).toBeNull();
+    await userEvent.click(within(editor).getByRole('radio', { name: 'Shareable' }));
+    await userEvent.type(within(editor).getByLabelText('Who agreed, and how?'), 'Ada, WhatsApp');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save the permission' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.endsWith('/permission'))?.body).toEqual({
         expected_revision: 2,
@@ -163,24 +163,24 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    await userEvent.click(await within(editor).findByRole('button', { name: 'İzin ve yerleşim' }));
-    await userEvent.click(within(editor).getByRole('radio', { name: 'Paylaşılamaz' }));
-    await userEvent.click(within(editor).getByRole('button', { name: 'İzni kaydet' }));
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Permission and location' }));
+    await userEvent.click(within(editor).getByRole('radio', { name: 'Not shareable' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save the permission' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.endsWith('/permission'))?.body).toEqual({
         expected_revision: 2,
         permission: 'not_shareable',
       }),
     );
-    await userEvent.click(within(editor).getByRole('button', { name: 'Genel kullanılabilir yap' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Make usable as general' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.endsWith('/free'))?.body).toEqual({ expected_revision: 2, free: true }),
     );
-    await userEvent.selectOptions(within(editor).getByLabelText('Kategori'), 'o2');
-    await userEvent.click(within(editor).getByRole('button', { name: 'Taşı' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Category'), 'o2');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Move' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.endsWith('/bind'))?.body).toEqual({
         expected_revision: 2,
@@ -197,19 +197,19 @@ describe('Materyaller · Materyal', () => {
         return { material: latest, used_in: [] };
       },
       get ['PATCH /api/studio/materials/m1/tags']() {
-        latest = { ...suggested, revision: latest.revision + 1, reference: latest.reference ? null : 'Çift figürü' };
+        latest = { ...suggested, revision: latest.revision + 1, reference: latest.reference ? null : 'Couple figurine' };
         return latest;
       },
     });
     open();
-    const card = () => screen.findByRole('form', { name: 'Sabit örnek' });
-    await userEvent.type(within(await card()).getByLabelText(/ürün ya da karakter/), 'Çift figürü');
-    await userEvent.click(within(await card()).getByRole('button', { name: 'Örnek yap' }));
-    expect(await screen.findByText('Yeni görseller buna göre yapılır')).toBeInTheDocument();
-    await userEvent.click(within(await card()).getByRole('button', { name: 'Kaldır' }));
+    const card = () => screen.findByRole('form', { name: 'Fixed example' });
+    await userEvent.type(within(await card()).getByLabelText(/product or/), 'Couple figurine');
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Make it the example' }));
+    expect(await screen.findByText('New pictures are made from this one')).toBeInTheDocument();
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
-        { expected_revision: 2, reference: 'Çift figürü' },
+        { expected_revision: 2, reference: 'Couple figurine' },
         { expected_revision: 3, reference: null },
       ]),
     );
@@ -223,18 +223,18 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    await userEvent.click(await within(editor).findByRole('button', { name: 'Kullanım geçmişi' }));
-    await userEvent.click(within(editor).getByRole('button', { name: 'Dosyayı sil' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Dosya silinsin mi?' });
-    expect(within(dialog).getByText(/baytları\) silinir/)).toBeInTheDocument();
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Usage history' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Delete the file' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this file?' });
+    expect(within(dialog).getByText(/its bytes\) is deleted/)).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/Kaydı, hangi içerikte kullanıldığının kanıtı olarak kalır/),
+      within(dialog).getByText(/Its record stays as evidence of the content it was used in/),
     ).toBeInTheDocument();
     expect(calls.some((c) => c.path.endsWith('/delete'))).toBe(false);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sil' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.endsWith('/delete'))?.body).toEqual({
         expected_revision: 2,
@@ -248,19 +248,19 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    await userEvent.click(await within(editor).findByRole('button', { name: 'İzin ve yerleşim' }));
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Permission and location' }));
     expect(
-      within(editor).getByText('Paylaşım iznini yalnızca sahip veya yönetici değiştirebilir.'),
+      within(editor).getByText('Only an owner or manager can change the share permission.'),
     ).toBeInTheDocument();
     expect(
-      within(editor).queryByRole('button', { name: 'Genel kullanılabilir yap' }),
+      within(editor).queryByRole('button', { name: 'Make usable as general' }),
     ).not.toBeInTheDocument();
-    expect(within(editor).queryByRole('button', { name: 'Taşı' })).not.toBeInTheDocument();
-    await userEvent.click(within(editor).getByRole('button', { name: 'Kullanım geçmişi' }));
-    expect(within(editor).queryByRole('button', { name: 'Dosyayı sil' })).not.toBeInTheDocument();
+    expect(within(editor).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Usage history' }));
+    expect(within(editor).queryByRole('button', { name: 'Delete the file' })).not.toBeInTheDocument();
   });
 
   it('names where a material was used, with its published post', async () => {
@@ -292,13 +292,13 @@ describe('Materyaller · Materyal', () => {
     open();
     const editor = await screen.findByTestId('material-editor');
     const tagsTab = await within(editor)
-      .findByRole('button', { name: 'Etiketler ve kişiler' })
+      .findByRole('button', { name: 'Tags and people' })
       .catch(() => null);
     if (tagsTab) await userEvent.click(tagsTab);
-    expect(await within(editor).findByText(/içeriği kaldırıldı/)).toBeInTheDocument();
-    expect(within(editor).getByText(/Destek görseli/)).toBeInTheDocument();
-    expect(within(editor).getByText(/gönderi ig-9/)).toBeInTheDocument();
-    expect(within(editor).getByRole('button', { name: 'İçeriği aç' })).toBeInTheDocument();
+    expect(await within(editor).findByText(/post ig-9/)).toBeInTheDocument();
+    expect(within(editor).getByText(/Supporting visual/)).toBeInTheDocument();
+    expect(within(editor).getByText(/post ig-9/)).toBeInTheDocument();
+    expect(within(editor).getByRole('button', { name: 'Open the content' })).toBeInTheDocument();
   });
 });
 
@@ -310,9 +310,9 @@ it('keeps the material location available during loading and retries a failed re
   });
   const first = open();
   const editor = await screen.findByTestId('material-editor');
-  expect(within(editor).getByRole('status')).toHaveTextContent('Yükleniyor');
-  await user.click(await within(editor).findByRole('button', { name: 'Etiketler ve kişiler' }));
-  await within(editor).findByRole('button', { name: 'Etiketleri onayla' });
+  expect(within(editor).getByRole('status')).toHaveTextContent('Loading');
+  await user.click(await within(editor).findByRole('button', { name: 'Tags and people' }));
+  await within(editor).findByRole('button', { name: 'Confirm the tags' });
   first.unmount();
 
   mockFetch({
@@ -324,9 +324,9 @@ it('keeps the material location available during loading and retries a failed re
     }),
   });
   open();
-  const retry = await screen.findByRole('button', { name: 'Yeniden dene' });
+  const retry = await screen.findByRole('button', { name: 'Try again' });
   mockFetch(answers);
   await user.click(retry);
-  await user.click(await screen.findByRole('button', { name: 'Etiketler ve kişiler' }));
-  expect(await screen.findByRole('button', { name: 'Etiketleri onayla' })).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'Tags and people' }));
+  expect(await screen.findByRole('button', { name: 'Confirm the tags' })).toBeInTheDocument();
 });

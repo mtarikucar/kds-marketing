@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Ajanın eklediği logo artık kaydediliyor",
-    "body": "Ajanınız logonuzu eklemeye çalıştığında kayıt hata veriyordu. Düzeltildi; logo artık kaydediliyor ve hazırlanan görsellerde çıkıyor."
-  },
-  "en": {
-    "title": "A logo your agent adds is now saved",
-    "body": "Saving failed when your agent tried to add your logo. This is fixed: the logo is saved and shows on prepared images."
-  }
+  "title": "A logo your agent adds is now saved",
+  "body": "Saving failed when your agent tried to add your logo. This is fixed: the logo is saved and shows on prepared images."
 }

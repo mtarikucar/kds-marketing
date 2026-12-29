@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { LOADED, agentsList, leadsMe, playbook, prospect, prospectId, prospectOut, row, task, taskId, team } from '@/test/leads';
 import { approvedVersion, sections } from '@/test/fixtures';
@@ -53,14 +53,14 @@ const COUNTS = {
     { key: 'İzmir', count: 2 },
     { key: 'Manisa', count: 1 },
   ],
-  sector: [{ key: 'kafe', count: 3 }],
+  sector: [{ key: 'cafe', count: 3 }],
   research_task_id: [
     { key: taskId(1), count: 2 },
     { key: taskId(2), count: 1 },
   ],
 };
 
-const strip = () => within(screen.getByRole('group', { name: 'Filtre ve sıralama' }));
+const strip = () => within(screen.getByRole('group', { name: 'Filter and sort' }));
 /** Opens one field's menu; `name` is the field's, whatever is chosen of it. */
 const openField = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   await user.click(strip().getByRole('button', { name: new RegExp(`^${name}(:|,|$)`) }));
@@ -78,12 +78,12 @@ describe('segmentOptions', () => {
     const icp = [{ segment_key: 'toplu' }, { segment_key: 'atolye' }, { segment_key: 'toplu' }];
     const audience = [
       { key: 'atolye', name: 'Atölye ortakları' },
-      { key: 'toplu', name: 'Toplu sipariş' },
-      { key: 'kisiye_ozel', name: 'Kişiye özel' },
+      { key: 'toplu', name: 'Bulk order' },
+      { key: 'kisiye_ozel', name: 'Personalised' },
     ];
     // ICP order, each segment once; a segment without an ICP entry is not offered.
     expect(segmentOptions(icp, audience)).toEqual([
-      { key: 'toplu', name: 'Toplu sipariş' },
+      { key: 'toplu', name: 'Bulk order' },
       { key: 'atolye', name: 'Atölye ortakları' },
     ]);
     // A segment a listed prospect or the filter carries stays selectable; without
@@ -103,13 +103,13 @@ describe('ProspectsPage', () => {
     expect(await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED)).toHaveAttribute('href', `/prospects/${prospectId(1)}`);
 
     // Every class is a field of its own, any number of its values at once.
-    await pick(user, 'Durum', /^Nitelikli/, /^Yeni/);
-    await pick(user, 'Puan', /^75-100/);
+    await pick(user, 'Status', /^Qualified/, /^New/);
+    await pick(user, 'Score', /^75-100/);
     // A task is named as the tasks page names it (its audience, never its key), with its day.
-    await pick(user, 'Görev', /^Kafeler · /);
+    await pick(user, 'Task', /^Kafeler · /);
     // The audience is chosen from the workspace's own segments, the purpose from its ICP entries.
-    await pick(user, 'Kitle', /^Kafeler/);
-    await pick(user, 'Amaç', /^Kafeler izmir/);
+    await pick(user, 'Audience', /^Kafeler/);
+    await pick(user, 'Purpose', /^Kafeler izmir/);
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
       expect(q.get('status')).toBe('qualified|new');
@@ -120,7 +120,7 @@ describe('ProspectsPage', () => {
       expect(q.get('limit')).toBe('50');
       expect(q.get('offset')).toBe('0');
     });
-    expect(strip().getByRole('button', { name: /^Durum: Nitelikli \+1/ })).toBeInTheDocument();
+    expect(strip().getByRole('button', { name: /^Status: Qualified \+1/ })).toBeInTheDocument();
     // The counts are read under the same filters, one row at a time.
     await waitFor(() => {
       const q = countCalls(calls).at(-1)!;
@@ -130,17 +130,17 @@ describe('ProspectsPage', () => {
     });
 
     // The next page keeps the filters, and is where a reload would be.
-    expect(screen.getByRole('button', { name: tr.leads.prospects.previous })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: tr.leads.prospects.next }));
+    expect(screen.getByRole('button', { name: en.leads.prospects.previous })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: en.leads.prospects.next }));
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('offset')).toBe('50'));
     expect(listCalls(calls).at(-1)!.get('status')).toBe('qualified|new');
     expect(new URLSearchParams(router.state.location.search).get('page')).toBe('2');
-    await user.click(screen.getByRole('button', { name: tr.leads.prospects.previous }));
+    await user.click(screen.getByRole('button', { name: en.leads.prospects.previous }));
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('page')).toBeNull());
     // A changed filter starts from the first page again.
-    await user.click(screen.getByRole('button', { name: tr.leads.prospects.next }));
+    await user.click(screen.getByRole('button', { name: en.leads.prospects.next }));
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('offset')).toBe('50'));
-    await user.click(strip().getByRole('button', { name: 'Durum filtresini kaldır' }));
+    await user.click(strip().getByRole('button', { name: 'Remove the filter Status' }));
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
       expect(q.get('status')).toBeNull();
@@ -156,18 +156,18 @@ describe('ProspectsPage', () => {
     await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
     const order = () => [listCalls(calls).at(-1)!.get('sort'), listCalls(calls).at(-1)!.get('order')];
     expect(order()).toEqual(['created', 'desc']);
-    await user.click((await openField(user, 'Puan')).getByRole('button', { name: 'En yüksek önce' }));
+    await user.click((await openField(user, 'Score')).getByRole('button', { name: 'Highest first' }));
     await waitFor(() => expect(order()).toEqual(['score', 'desc']));
     // The field in force says so on its button, the others do not.
-    expect(strip().getByRole('button', { name: /^Puan\s*, En yüksek önce$/ })).toBeInTheDocument();
-    expect(strip().getByRole('button', { name: 'Kaydedildi' })).toBeInTheDocument();
-    await user.click((await openField(user, 'Şehir')).getByRole('button', { name: 'Z’den A’ya' }));
+    expect(strip().getByRole('button', { name: /^Score\s*, Highest first$/ })).toBeInTheDocument();
+    expect(strip().getByRole('button', { name: 'Recorded' })).toBeInTheDocument();
+    await user.click((await openField(user, 'City')).getByRole('button', { name: 'Z to A' }));
     await waitFor(() => expect(order()).toEqual(['city', 'desc']));
     // Only how recent and how ordered, one time at a time.
-    const recent = await openField(user, 'Kaydedildi');
-    await user.click(recent.getByRole('checkbox', { name: 'Bugün' }));
-    await user.click(recent.getByRole('checkbox', { name: 'Son 7 gün' }));
-    expect(recent.getByRole('checkbox', { name: 'Bugün' })).not.toBeChecked();
+    const recent = await openField(user, 'Recorded');
+    await user.click(recent.getByRole('checkbox', { name: 'Today' }));
+    await user.click(recent.getByRole('checkbox', { name: 'Last 7 days' }));
+    expect(recent.getByRole('checkbox', { name: 'Today' })).not.toBeChecked();
     await waitFor(() => {
       const now = new Date();
       expect(listCalls(calls).at(-1)!.get('created_from')).toBe(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).toISOString());
@@ -186,16 +186,16 @@ describe('ProspectsPage', () => {
   it('switches_to_the_research_tasks_from_its_own_header', async () => {
     mockFetch(answers());
     renderAt('/prospects');
-    const nav = within(await screen.findByRole('navigation', { name: 'Aday havuzu bölümleri' }, LOADED));
-    expect(nav.getByRole('link', { name: 'Adaylar' })).toHaveAttribute('aria-current', 'page');
-    expect(nav.getByRole('link', { name: 'Araştırma görevleri' })).toHaveAttribute('href', '/prospects/tasks');
-    expect(nav.getByRole('link', { name: 'Araştırma görevleri' })).not.toHaveAttribute('aria-current');
+    const nav = within(await screen.findByRole('navigation', { name: 'Prospects sections' }, LOADED));
+    expect(nav.getByRole('link', { name: 'Prospects' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('link', { name: 'Research tasks' })).toHaveAttribute('href', '/prospects/tasks');
+    expect(nav.getByRole('link', { name: 'Research tasks' })).not.toHaveAttribute('aria-current');
   });
 
   it('keeps a task filter visible when opened from a research task', async () => {
     const calls = mockFetch(answers());
     renderAt(`/prospects?task=${task(1).id}`);
-    expect(await screen.findByRole('button', { name: /^Görev: / }, LOADED)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Task: / }, LOADED)).toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('research_task_id')).toBe(task(1).id));
   });
 
@@ -203,20 +203,20 @@ describe('ProspectsPage', () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers({ 'GET /api/prospects': { items: [], next: null } }));
     renderAt('/prospects');
-    await screen.findByText(tr.leads.prospects.empty, {}, LOADED);
-    await pick(user, 'Durum', /^Nitelikli/);
-    await pick(user, 'Puan', /^75-100/);
-    const title = await screen.findByText(tr.leads.filteredEmpty.title);
+    await screen.findByText(en.leads.prospects.empty, {}, LOADED);
+    await pick(user, 'Status', /^Qualified/);
+    await pick(user, 'Score', /^75-100/);
+    const title = await screen.findByText(en.leads.filteredEmpty.title);
     const empty = title.parentElement!.parentElement!;
-    expect(within(empty).queryByRole('link', { name: tr.leads.prospects.tasksLink })).not.toBeInTheDocument();
+    expect(within(empty).queryByRole('link', { name: en.leads.prospects.tasksLink })).not.toBeInTheDocument();
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('bucket')).toBe('75-100'));
-    await user.click(within(empty).getByRole('button', { name: tr.leads.filteredEmpty.clear }));
-    expect(strip().queryByRole('button', { name: /filtresini kaldır$/ })).not.toBeInTheDocument();
+    await user.click(within(empty).getByRole('button', { name: en.leads.filteredEmpty.clear }));
+    expect(strip().queryByRole('button', { name: /Remove filtresini$/ })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(listCalls(calls).at(-1)!.get('status')).toBeNull();
       expect(listCalls(calls).at(-1)!.get('bucket')).toBeNull();
     });
-    expect(await screen.findByText(tr.leads.prospects.empty)).toBeInTheDocument();
+    expect(await screen.findByText(en.leads.prospects.empty)).toBeInTheDocument();
   });
 
   it('counts every class under the other filters, and a choice keeps the others', async () => {
@@ -242,39 +242,39 @@ describe('ProspectsPage', () => {
     );
     renderAt('/prospects');
     await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
-    expect(await screen.findByRole('heading', { name: '3 aday' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '3 prospects' })).toBeInTheDocument();
     // Each value with its count; one no prospect holds is not offered, "without one" stands last.
     const values = (menu: { getAllByRole: (role: string) => HTMLElement[] }) => menu.getAllByRole('checkbox').map((o) => o.closest('label')!.textContent);
-    expect(values(await openField(user, 'Durum'))).toEqual(['Yeni1', 'Nitelikli2']);
+    expect(values(await openField(user, 'Status'))).toEqual(['New1', 'Qualified2']);
     await user.keyboard('{Escape}');
-    expect(values(await openField(user, 'Amaç'))).toEqual(['Kafeler izmir2', 'Belirtilmemiş1']);
+    expect(values(await openField(user, 'Purpose'))).toEqual(['Kafeler izmir2', 'Not given1']);
     await user.keyboard('{Escape}');
-    expect(values(await openField(user, 'Puan'))).toEqual(['50-742', 'Puansız1']);
+    expect(values(await openField(user, 'Score'))).toEqual(['50-742', 'Unscored1']);
     await user.keyboard('{Escape}');
     // A closed task with prospects is still a choice.
-    await (await openField(user, 'Görev')).findByRole('checkbox', { name: /^kafe · .*1$/ });
+    await (await openField(user, 'Task')).findByRole('checkbox', { name: /^cafe · .*1$/ });
     await user.keyboard('{Escape}');
-    await pick(user, 'Şehir', /^Manisa/);
-    expect(strip().getByRole('button', { name: 'Şehir: Manisa' })).toBeInTheDocument();
+    await pick(user, 'City', /^Manisa/);
+    expect(strip().getByRole('button', { name: 'City: Manisa' })).toBeInTheDocument();
     // A row says whom it belongs to: its audience by name.
-    const rows = within(screen.getByRole('list', { name: 'Adaylar' })).getAllByTestId('prospect-row');
+    const rows = within(screen.getByRole('list', { name: 'Prospects' })).getAllByTestId('prospect-row');
     expect(rows[0]).toHaveTextContent('Kafeler');
     expect(rows[0]).not.toHaveTextContent('Kafeler izmir');
-    expect(rows[0]).toHaveTextContent('Nitelikli');
-    expect(rows[2]).toHaveTextContent('Yeni');
+    expect(rows[0]).toHaveTextContent('Qualified');
+    expect(rows[2]).toHaveTextContent('New');
     // A city chosen narrows the list and the other counts, and "Tümünü temizle" lets every field go.
-    await pick(user, 'Durum', /^Nitelikli/);
+    await pick(user, 'Status', /^Qualified/);
     await waitFor(() => {
       expect(listCalls(calls).at(-1)!.get('city')).toBe('Manisa');
       expect(countCalls(calls).at(-1)!.get('city')).toBe('Manisa');
     });
-    await user.click(screen.getByRole('button', { name: 'Tümünü temizle' }));
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
     await waitFor(() => {
       const q = listCalls(calls).at(-1)!;
       expect(q.get('city')).toBeNull();
       expect(q.get('status')).toBeNull();
     });
-    expect(screen.queryByRole('button', { name: 'Tümünü temizle' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear all' })).not.toBeInTheDocument();
   });
 
   it('searches by name once typing rests, from the first page, and lets it go', async () => {
@@ -282,15 +282,15 @@ describe('ProspectsPage', () => {
     const calls = mockFetch(answers());
     renderAt('/prospects');
     await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
-    await user.click(screen.getByRole('button', { name: tr.leads.prospects.next }));
+    await user.click(screen.getByRole('button', { name: en.leads.prospects.next }));
     const before = listCalls(calls).length;
-    await user.type(screen.getByRole('searchbox', { name: 'Aday ara' }), 'Kafe 2');
+    await user.type(screen.getByRole('searchbox', { name: 'Search prospects' }), 'Kafe 2');
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('q')).toBe('Kafe 2'));
     expect(listCalls(calls).at(-1)!.get('offset')).toBe('0');
     // One read for the whole word, not one a letter.
     expect(listCalls(calls).length - before).toBeLessThanOrEqual(2);
     await waitFor(() => expect(countCalls(calls).at(-1)!.get('q')).toBe('Kafe 2'));
-    await user.click(screen.getByRole('button', { name: 'Aramayı temizle' }));
+    await user.click(screen.getByRole('button', { name: 'Clear the search' }));
     await waitFor(() => expect(listCalls(calls).at(-1)!.get('q')).toBeNull());
   });
 
@@ -310,12 +310,12 @@ describe('ProspectsPage', () => {
       }),
     );
     renderAt('/prospects');
-    const funnel = await screen.findByLabelText('Bu ayın hunisi', {}, LOADED);
-    expect(funnel).toHaveTextContent('11 bulundu');
-    expect(funnel).toHaveTextContent('6 nitelikli');
-    expect(funnel).toHaveTextContent('2 iletişimde');
-    expect(funnel).toHaveTextContent('1 yanıt verdi');
-    expect(funnel).toHaveTextContent('0 satış');
+    const funnel = await screen.findByLabelText('This month’s funnel', {}, LOADED);
+    expect(funnel).toHaveTextContent('11 found');
+    expect(funnel).toHaveTextContent('6 qualified');
+    expect(funnel).toHaveTextContent('2 in contact');
+    expect(funnel).toHaveTextContent('1 replied');
+    expect(funnel).toHaveTextContent('0 won');
   });
 
   it('opens a prospect beside the list and keeps the list and its filter', async () => {
@@ -323,18 +323,18 @@ describe('ProspectsPage', () => {
     const calls = mockFetch(answers({ [`GET /api/prospects/${prospectId(1)}`]: prospectOut(1) }));
     const { router } = renderAt('/prospects');
     await screen.findByRole('link', { name: 'Örnek Kafe 1' }, LOADED);
-    await pick(user, 'Durum', /^Nitelikli/);
+    await pick(user, 'Status', /^Qualified/);
     await user.click(await screen.findByRole('link', { name: 'Örnek Kafe 1' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/prospects/${prospectId(1)}`));
     expect(await screen.findByRole('heading', { name: 'Örnek Kafe 1', level: 2 }, LOADED)).toBeInTheDocument();
     // The list is still there, the chosen row marked, and the filter was not reset by opening it.
-    const rows = within(screen.getByRole('list', { name: 'Adaylar' }));
+    const rows = within(screen.getByRole('list', { name: 'Prospects' }));
     expect(rows.getByRole('link', { name: 'Örnek Kafe 1' })).toHaveAttribute('aria-current', 'page');
     expect(rows.getByRole('link', { name: 'Örnek Kafe 2' })).not.toHaveAttribute('aria-current');
-    expect(strip().getByRole('button', { name: 'Durum: Nitelikli' })).toBeInTheDocument();
+    expect(strip().getByRole('button', { name: 'Status: Qualified' })).toBeInTheDocument();
     expect(listCalls(calls).at(-1)!.get('status')).toBe('qualified');
     // Closing it goes back to that same list.
-    await user.click(screen.getByRole('link', { name: 'Listeye dön' }));
+    await user.click(screen.getByRole('link', { name: 'Back to the list' }));
     await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe('/prospects?status=qualified'));
   });
 
@@ -345,10 +345,10 @@ describe('ProspectsPage', () => {
     const user = userEvent.setup();
     // The boxes come with "Seç", so the list is plain until someone selects.
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Seç' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Örnek Kafe 1 seç' }));
-    const bar = within(screen.getByRole('toolbar', { name: tr.leads.bulk.label }));
-    expect(bar.getByRole('button', { name: tr.leads.bulk.reject })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Örnek Kafe 1' }));
+    const bar = within(screen.getByRole('toolbar', { name: en.leads.bulk.label }));
+    expect(bar.getByRole('button', { name: en.leads.bulk.reject })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /aktar/i })).not.toBeInTheDocument();
   });
 
@@ -365,15 +365,15 @@ describe('ProspectsPage', () => {
       }),
     );
     renderAt('/prospects');
-    await user.click(await screen.findByRole('button', { name: 'Seç' }, LOADED));
-    await user.click(screen.getByRole('checkbox', { name: 'Örnek Kafe 1 seç' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Örnek Kafe 2 seç' }));
-    const bar = screen.getByRole('toolbar', { name: tr.leads.bulk.label });
-    await user.click(within(bar).getByRole('button', { name: tr.leads.bulk.reject }));
+    await user.click(await screen.findByRole('button', { name: 'Select' }, LOADED));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Örnek Kafe 1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Örnek Kafe 2' }));
+    const bar = screen.getByRole('toolbar', { name: en.leads.bulk.label });
+    await user.click(within(bar).getByRole('button', { name: en.leads.bulk.reject }));
     const dialog = await screen.findByRole('dialog');
-    const submit = within(dialog).getByRole('button', { name: tr.leads.reject.submit });
+    const submit = within(dialog).getByRole('button', { name: en.leads.reject.submit });
     expect(submit).toBeDisabled();
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: tr.leads.reject.reason }), 'not_icp');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: en.leads.reject.reason }), 'not_icp');
     await user.click(submit);
     await waitFor(() =>
       expect(calls.find((c) => c.path === `/api/prospects/${prospectId(1)}/decision`)?.body).toEqual({
@@ -383,7 +383,7 @@ describe('ProspectsPage', () => {
       }),
     );
     // One refusal never stops the rest: each prospect gets its own line.
-    const results = await screen.findByRole('list', { name: tr.leads.bulk.results });
+    const results = await screen.findByRole('list', { name: en.leads.bulk.results });
     const items = within(results).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent('Örnek Kafe 1');
@@ -403,23 +403,23 @@ describe('ProspectsPage', () => {
       }),
     );
     const { router } = renderAt('/prospects');
-    await user.click(await screen.findByRole('button', { name: 'Aday ekle' }, LOADED));
-    const form = within(screen.getByRole('form', { name: 'Yeni aday' }));
+    await user.click(await screen.findByRole('button', { name: 'Add prospect' }, LOADED));
+    const form = within(screen.getByRole('form', { name: 'New prospect' }));
     // Nothing is sent while the name is missing.
-    await user.click(form.getByRole('button', { name: 'Aday ekle' }));
-    expect(form.getByText('Bu alan zorunlu.')).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: 'Add prospect' }));
+    expect(form.getByText('This field is required.')).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
 
-    await user.type(form.getByRole('textbox', { name: /İşletme adı/ }), 'Örnek Atölye');
+    await user.type(form.getByRole('textbox', { name: /Business name/ }), 'Örnek Atölye');
     // The audiences and the purposes offered are the workspace's own.
-    await user.selectOptions(form.getByRole('combobox', { name: 'Kitle' }), 'atolye');
-    await user.selectOptions(form.getByRole('combobox', { name: 'Amaç' }), 'atolye_mekan');
-    await user.type(form.getByRole('textbox', { name: tr.leads.fields.phone }), '0532 000 00 00');
-    await user.click(form.getByRole('button', { name: 'Aday ekle' }));
+    await user.selectOptions(form.getByRole('combobox', { name: 'Audience' }), 'atolye');
+    await user.selectOptions(form.getByRole('combobox', { name: 'Purpose' }), 'atolye_mekan');
+    await user.type(form.getByRole('textbox', { name: en.leads.fields.phone }), '0532 000 00 00');
+    await user.click(form.getByRole('button', { name: 'Add prospect' }));
     // The new prospect opens beside the list.
     await waitFor(() => expect(router.state.location.pathname).toBe(`/prospects/${prospectId(9)}`));
     const body = calls.find((c) => c.method === 'POST' && c.path === '/api/prospects')!.body as Record<string, unknown>;
-    const manual = { kind: 'manual', note: 'Elle girildi' };
+    const manual = { kind: 'manual', note: 'Entered by hand' };
     expect(body).toMatchObject({
       business_name: 'Örnek Atölye',
       entity_kind: 'unknown_business',
@@ -444,11 +444,11 @@ describe('ProspectsPage', () => {
       }),
     );
     renderAt('/prospects');
-    await user.click(await screen.findByRole('button', { name: 'Aday ekle' }, LOADED));
-    const form = within(screen.getByRole('form', { name: 'Yeni aday' }));
-    await user.type(form.getByRole('textbox', { name: /İşletme adı/ }), 'Örnek Kafe 2');
-    await user.click(form.getByRole('button', { name: 'Aday ekle' }));
-    expect(await form.findByText(tr.leads.errors.duplicate)).toBeInTheDocument();
-    expect(form.getByRole('link', { name: 'Var olan kaydı aç' })).toHaveAttribute('href', `/prospects/${prospectId(2)}`);
+    await user.click(await screen.findByRole('button', { name: 'Add prospect' }, LOADED));
+    const form = within(screen.getByRole('form', { name: 'New prospect' }));
+    await user.type(form.getByRole('textbox', { name: /Business name/ }), 'Örnek Kafe 2');
+    await user.click(form.getByRole('button', { name: 'Add prospect' }));
+    expect(await form.findByText(en.leads.errors.duplicate)).toBeInTheDocument();
+    expect(form.getByRole('link', { name: 'Open the existing record' })).toHaveAttribute('href', `/prospects/${prospectId(2)}`);
   });
 });

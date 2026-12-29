@@ -220,8 +220,8 @@ pub async fn wait_until_paired(config: &Config, code_path: &Path) -> Paired {
                     }) => {
                         info!(
                             code = %code,
-                            "PAIRING CODE {code}: enter it in Jeeta (Kabiliyetler → Cihazlar → \
-                             Köprü eşleştir); it is valid for 30 minutes"
+                            "PAIRING CODE {code}: enter it in Jeeta (Connections → Phones → \
+                             Pair a bridge); it is valid for 30 minutes"
                         );
                         if let Err(e) = std::fs::write(code_path, format!("{code}\n")) {
                             warn!(error = %e, "the pairing code could not be written to its file");

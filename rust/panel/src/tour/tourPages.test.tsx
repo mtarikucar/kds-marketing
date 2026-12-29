@@ -2,7 +2,7 @@ import { setup } from '@/test/setupPage';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { ModulesOut } from '@/api/modules';
 import { PERMISSIONS, type MeOut, type Permission } from '@/api/types';
 import { me, workspace } from '@/test/fixtures';
@@ -20,7 +20,7 @@ const custom: ModulesOut = {
   modules: [
     ...legacyModules.modules,
     {
-      blueprint: { id: 'kargo', name: 'Kargo takibi', description: 'Kargoları izler.', version: '1', requirements: [], workflow: ['Al', 'Gönder'], builtin: false },
+      blueprint: { id: 'kargo', name: 'Kargo takibi', description: 'Kargoları izler.', version: '1', requirements: [], workflow: ['Al', 'Send'], builtin: false },
       installed: true,
       required: false,
       config: { brief: '', agent_ids: [], capability_ids: [] },
@@ -59,7 +59,7 @@ function member(without: Permission[] = []): MeOut {
   return { ...me, memberships: me.memberships.map((m) => ({ ...m, permissions: PERMISSIONS.filter((p) => !without.includes(p)) })) };
 }
 
-const replayButton = () => screen.queryByRole('button', { name: tr.tour.replay });
+const replayButton = () => screen.queryByRole('button', { name: en.tour.replay });
 
 /** No card and no "?" after longer than a tour waits to start. */
 async function noTour() {
@@ -72,11 +72,11 @@ describe('the tours of the panel’s pages', () => {
   it('give every entry of the menu a tour its page draws', async () => {
     mockFetch(answers());
     const menu = renderAt('/onboarding');
-    await userEvent.click(await screen.findByRole('button', { name: /^Tümü/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^All/ }));
     await screen.findByRole('link', { name: 'Kargo takibi' });
     const inMenu = () => Array.from(document.querySelectorAll('aside nav a[href], [role="menu"] a[href]')).map((a) => a.getAttribute('href') ?? '');
     const modules = inMenu();
-    await userEvent.click(screen.getByRole('button', { name: tr.nav.settings }));
+    await userEvent.click(screen.getByRole('button', { name: en.nav.settings }));
     const hrefs = [...new Set([...modules, ...inMenu()])];
     menu.unmount();
     // Home, the showcase, the knowledge base, every installed module and the five of Ayarlar.
@@ -86,7 +86,7 @@ describe('the tours of the panel’s pages', () => {
       mockFetch(answers());
       const page = renderAt(href);
       try {
-        await screen.findByRole('button', { name: tr.tour.replay }, { timeout: 4000 });
+        await screen.findByRole('button', { name: en.tour.replay }, { timeout: 4000 });
       } catch {
         without.push(href);
       }
@@ -129,10 +129,10 @@ describe('the tours of the panel’s pages', () => {
     it('has none while its content is still loading, and its tour once it has come', async () => {
       mockFetch(answers({ 'GET /api/knowledge': delayed(600, emptyKnowledge) }));
       renderAt('/knowledge');
-      await screen.findByRole('heading', { level: 1, name: tr.knowledge.title });
+      await screen.findByRole('heading', { level: 1, name: en.knowledge.title });
       // Longer than a tour waits before showing its purpose alone: nothing over the skeleton.
       await noTour();
-      expect(await screen.findByRole('button', { name: tr.tour.replay }, { timeout: 3000 })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: en.tour.replay }, { timeout: 3000 })).toBeInTheDocument();
     });
 
     it('has none over a module’s gate', async () => {
@@ -153,7 +153,7 @@ describe('the tours of the panel’s pages', () => {
     it('has none without a current workspace', async () => {
       mockFetch({ 'GET /api/auth/me': { ...member(), current_workspace: null }, 'GET /api/workspace': workspace });
       renderAt('/');
-      await screen.findByRole('heading', { level: 1, name: tr.shell.chooseWorkspace });
+      await screen.findByRole('heading', { level: 1, name: en.shell.chooseWorkspace });
       await noTour();
     });
 

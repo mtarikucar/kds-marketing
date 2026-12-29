@@ -67,11 +67,11 @@ export function isHttpsLink(url: string): boolean {
  * is late (with "Şimdi çalıştır" where the agent can be woken). Sending stays possible.
  */
 function AgentStop({ reach }: { reach: AgentReach }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const wake = useNeedWake('knowledge');
   const now = useNow(30_000);
   if (reach.state === 'ok') return null;
-  const time = reach.next_at ? wakeTime(reach.next_at, i18n.language) : null;
+  const time = reach.next_at ? wakeTime(reach.next_at) : null;
   const run = wake?.state === 'schedule' ? wake.run_now : null;
   return (
     <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">

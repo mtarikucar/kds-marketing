@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
 import { Button, IconButton, Input } from '@/components/ui';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
 
@@ -108,22 +107,20 @@ export function MoneyInput({
   required?: boolean;
   disabled?: boolean;
 }) {
-  const { i18n } = useTranslation();
   const digits = minorDigits(currency);
-  const language = i18n.language;
   const show = (value: number | null) => (value === null ? '' : minorToInput(value, digits));
   const [text, setText] = useState(() => show(minor));
   // Follow a value changed from outside (a reset), but not the echo of what was just typed.
   useEffect(() => {
-    if (parseMinor(text, digits, language) !== minor) setText(show(minor));
+    if (parseMinor(text, digits) !== minor) setText(show(minor));
   }, [minor, digits]);
-  const invalid = text.trim() !== '' && parseMinor(text, digits, language) === null;
+  const invalid = text.trim() !== '' && parseMinor(text, digits) === null;
   return (
     <Input
       id={id}
       inputMode="decimal"
       autoComplete="off"
-      lang={i18n.language}
+      lang="en"
       required={required}
       disabled={disabled}
       aria-describedby={describedBy}
@@ -132,7 +129,7 @@ export function MoneyInput({
       onChange={(e) => {
         setText(e.target.value);
         if (e.target.value.trim() === '') return onChange(null);
-        const parsed = parseMinor(e.target.value, digits, language);
+        const parsed = parseMinor(e.target.value, digits);
         // An unreadable amount clears the value, so a stale earlier amount is never submitted.
         onChange(parsed);
       }}

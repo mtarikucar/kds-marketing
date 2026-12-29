@@ -20,7 +20,7 @@ const PAPER_ICON: Record<LinePaper, LucideIcon> = {
  * and is found where it was left.
  */
 export function LineApply({ recipe, setup }: { recipe: LineRecipe; setup: NonNullable<LineOut['setup']> }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const mark = useMutation({
     mutationFn: (stage: 'chosen' | 'applied') => setCallLine({ kind: recipe.kind, stage }),
@@ -35,7 +35,7 @@ export function LineApply({ recipe, setup }: { recipe: LineRecipe; setup: NonNul
         <div className="flex flex-1 flex-col items-start gap-4">
           <p className="flex items-center gap-3 text-body font-medium">
             <CheckCircle2 aria-hidden="true" className="h-6 w-6 shrink-0 text-success" />
-            {t('calls.line.apply.waiting', { when: formatRelative(setup.at, i18n.language) })}
+            {t('calls.line.apply.waiting', { when: formatRelative(setup.at) })}
           </p>
           <Button variant="ghost" size="sm" className="-ms-2" loading={mark.isPending} onClick={() => mark.mutate('chosen')}>{t('calls.line.apply.undo')}</Button>
         </div>

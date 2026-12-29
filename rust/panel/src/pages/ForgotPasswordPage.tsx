@@ -12,14 +12,14 @@ import { Button, Callout, Field, Input, PageHeader } from '@/components/ui';
  * not the email is registered, so the page does too.
  */
 export function ForgotPasswordPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [email, setEmail] = useState('');
 
   const ask = useMutation({ mutationFn: forgotPassword });
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    ask.mutate({ email, lang: i18n.language });
+    ask.mutate({ email });
   };
 
   const unavailable = isApiError(ask.error) && ask.error.code === 'UPSTREAM_UNAVAILABLE';

@@ -150,7 +150,7 @@ async fn zero_materials_ask_for_shoots_and_never_post_or_publish() {
         .filter(|q| q.status == ShootStatus::Open)
         .map(|q| q.reason.clone())
         .collect();
-    // The calendar: Cadılar Bayramı's window is open and Öğretmenler Günü's is within its lead.
+    // The calendar: Halloween's window is open and Teachers' Day's is within its lead.
     for occasion in ["cadilar_bayrami", "ogretmenler_gunu"] {
         assert!(reasons.contains(&ShootReason::SeasonAhead {
             occasion: occasion.into(),
@@ -255,7 +255,7 @@ fn shoot(w: &World, key: &str) -> Option<ShootRequest> {
 #[tokio::test]
 async fn an_occasion_within_its_lead_asks_for_its_olays_package_once() {
     let w = posting_world().await;
-    // Öğretmenler Günü 2026: 10–24 November, its 21-day lead open since 20 October.
+    // Teachers' Day 2026: 10–24 November, its 21-day lead open since 20 October.
     plan(&w, FIXED_NOW).await;
     let item = shoot(&w, &season_request_key("ogretmenler_gunu", 2026)).unwrap();
     assert_eq!(item.status, ShootStatus::Open);

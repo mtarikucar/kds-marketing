@@ -36,7 +36,7 @@ export function refusalText(t: TFunction, error: unknown): string {
  * and one field for another time; the engine checks every time as it checks the agent's.
  */
 export function PickTime({ pick, format }: { pick: PickRef; format: PostFormat | null }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const refresh = useInvalidatePosts();
   const studioKey = useStudioKey();
   const [account, setAccount] = useState(pick.accounts[0] ?? '');
@@ -76,9 +76,9 @@ export function PickTime({ pick, format }: { pick: PickRef; format: PostFormat |
           </label>
         )}
         {suggestions.map((s) => (
-          <Button key={s} size="sm" variant="outline" disabled={schedule.isPending} aria-label={t('socialAccounts.scheduleAtSuggestion', { at: whenWords(t, s, i18n.language) })} onClick={() => schedule.mutate(s)}>
+          <Button key={s} size="sm" variant="outline" disabled={schedule.isPending} aria-label={t('socialAccounts.scheduleAtSuggestion', { at: whenWords(t, s) })} onClick={() => schedule.mutate(s)}>
             <CalendarClock aria-hidden="true" className="h-4 w-4" />
-            {whenWords(t, s, i18n.language)}
+            {whenWords(t, s)}
           </Button>
         ))}
       </div>

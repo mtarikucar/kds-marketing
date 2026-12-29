@@ -261,7 +261,7 @@ pub const MAX_AUTO_REPLY_CAPABILITIES: usize = 10;
 pub const AUTO_QUOTE_VALID_DAYS: u32 = 7;
 /// The key and the title of the card the owner writes the standard work and its pricing in; the
 /// rules create it the first time the automatic replies are turned on.
-pub const REPLY_STANDARD: (&str, &str) = ("reply_standard", "Standart iş ve fiyat");
+pub const REPLY_STANDARD: (&str, &str) = ("reply_standard", "Standard work and price");
 
 /// The owner's price range for automatic quotes, in minor units of `currency` (both ends
 /// included). The currency is the workspace's, never the model's.

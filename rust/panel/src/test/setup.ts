@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
-import i18n from '@/i18n/config';
+import '@/i18n/config';
 import { forgetSigned } from '@/pages/posts/studio/signed';
 import { tourEnv } from '@/tour/TourProvider';
 import { forgetTours } from '@/tour/store';
@@ -19,7 +19,6 @@ beforeEach(async () => {
   } catch {
     // Storage may be unavailable; the panel works without it.
   }
-  await i18n.changeLanguage('tr');
 });
 
 afterEach(() => {

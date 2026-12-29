@@ -10,37 +10,37 @@ const t = i18n.t.bind(i18n);
 describe('the page’s words', () => {
   it('says the publish time as today, tomorrow, or the weekday first', () => {
     const now = new Date(2026, 10, 20, 10, 0);
-    expect(whenWords(t, new Date(2026, 10, 20, 9, 30).toISOString(), 'tr', now)).toBe('Bugün 09:30');
-    expect(whenWords(t, new Date(2026, 10, 21, 15, 0).toISOString(), 'tr', now)).toBe('Yarın 15:00');
-    expect(whenWords(t, new Date(2026, 10, 28, 19, 0).toISOString(), 'tr', now)).toBe('Cmt 28 Kas 19:00');
-    expect(whenWords(t, new Date(2027, 0, 9, 19, 0).toISOString(), 'tr', now)).toBe('Cmt 9 Oca 2027 19:00');
-    expect(whenWords(t, null, 'tr', now)).toBe('—');
+    expect(whenWords(t, new Date(2026, 10, 20, 9, 30).toISOString(), now)).toBe('Today 09:30');
+    expect(whenWords(t, new Date(2026, 10, 21, 15, 0).toISOString(), now)).toBe('Tomorrow 15:00');
+    expect(whenWords(t, new Date(2026, 10, 28, 19, 0).toISOString(), now)).toBe('Sat 28 Nov 19:00');
+    expect(whenWords(t, new Date(2027, 0, 9, 19, 0).toISOString(), now)).toBe('Sat 9 Jan 2027 19:00');
+    expect(whenWords(t, null, now)).toBe('—');
   });
 
   it('says the format with what its files say', () => {
-    expect(formatWords(t, { format: 'tiktok_video', media: { images: 0, video_seconds: 8 } })).toBe('Video · 8 sn');
-    expect(formatWords(t, { format: 'carousel', media: { images: 2, video_seconds: null } })).toBe('Kaydırmalı · 2 görsel');
-    expect(formatWords(t, { format: 'feed_post', media: { images: 1, video_seconds: null } })).toBe('Gönderi · tek görsel');
-    expect(formatWords(t, { format: 'story', media: null })).toBe('Hikâye');
-    expect(subLine(t, postRow('slot:a', { format: 'tiktok_video', media: { images: 0, video_seconds: 8 } }))).toBe('Genel · Video 8 sn');
+    expect(formatWords(t, { format: 'tiktok_video', media: { images: 0, video_seconds: 8 } })).toBe('Video · 8 s');
+    expect(formatWords(t, { format: 'carousel', media: { images: 2, video_seconds: null } })).toBe('Carousel · 2 images');
+    expect(formatWords(t, { format: 'feed_post', media: { images: 1, video_seconds: null } })).toBe('Post · one image');
+    expect(formatWords(t, { format: 'story', media: null })).toBe('Story');
+    expect(subLine(t, postRow('slot:a', { format: 'tiktok_video', media: { images: 0, video_seconds: 8 } }))).toBe('General · Video 8 s');
   });
 
   it('names what was found, and leads the panel with the first wait', () => {
-    expect(foundWords(t, ['face', 'company', 'unknown'])).toBe('yüz, kurum adı');
-    expect(statusLine(t, postRow('slot:a', { status: 'waiting_you', waits: [wait('posting_screen')] }), 'tr')).toBe('TikTok onayını bekliyor');
-    expect(statusLine(t, postRow('content:a', { status: 'preparing', sub_state: { kind: 'claimed', stage: 'gorsel' } }), 'tr')).toBe('Ajan üzerinde çalışıyor · Görsel');
-    expect(statusLine(t, postRow('slot:a', { status: 'scheduled' }), 'tr')).toBe('Planlandı');
+    expect(foundWords(t, ['face', 'company', 'unknown'])).toBe('face, company name');
+    expect(statusLine(t, postRow('slot:a', { status: 'waiting_you', waits: [wait('posting_screen')] }))).toBe('Waiting for your TikTok approval');
+    expect(statusLine(t, postRow('content:a', { status: 'preparing', sub_state: { kind: 'claimed', stage: 'gorsel' } }))).toBe('An agent is working on it · Visual');
+    expect(statusLine(t, postRow('slot:a', { status: 'scheduled' }))).toBe('Scheduled');
   });
 
   it('asks for the TikTok approval and says when the post then goes out by itself', () => {
     const now = new Date(2026, 10, 20, 10, 0);
     const screen = wait('posting_screen');
-    expect(waitSentence(t, screen, null, new Date(2026, 10, 24, 19, 0).toISOString(), 'tr', now))
-      .toBe('Bu paylaşımı TikTok ekranında onaylaman gerekiyor. Onaylarsan kendiliğinden paylaşılır: Sal 24 Kas 19:00.');
+    expect(waitSentence(t, screen, null, new Date(2026, 10, 24, 19, 0).toISOString(), now))
+      .toBe("Approve this post on TikTok's screen. Once approved, it posts by itself: Tue 24 Nov 19:00.");
     // Its time passed (inside its grace): approving sends it right away.
-    expect(waitSentence(t, screen, null, new Date(2026, 10, 20, 9, 0).toISOString(), 'tr', now))
-      .toBe('Bu paylaşımı TikTok ekranında onaylaman gerekiyor. Saati geçti; onaylarsan hemen paylaşılır.');
-    expect(t('postsPage.actions.tiktok')).toBe('TikTok ekranında onayla');
+    expect(waitSentence(t, screen, null, new Date(2026, 10, 20, 9, 0).toISOString(), now))
+      .toBe("Approve this post on TikTok's screen. Its time has passed; once approved, it posts right away.");
+    expect(t('postsPage.actions.tiktok')).toBe("Approve on TikTok's screen");
   });
 
   it('finds a platform named in the text that no account takes', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { Aspect, EditView } from '@/api/postsStudio';
 import { MEDIA, videoEdit } from '@/test/postsStudio';
 import { cropStyle, EditPreview, segmentAt, timeline } from './EditPreview';
@@ -10,7 +10,7 @@ import { cropStyle, EditPreview, segmentAt, timeline } from './EditPreview';
 // in order between their in and out points, the next one loaded and seeked while the current plays;
 // each framed by the aspect's crop; captions and overlays at their times; a fresh render instead.
 
-const S = tr.postsStudio;
+const S = en.postsStudio;
 const video = (slot: 0 | 1) => screen.getByTestId(`preview-video-${slot}`) as HTMLVideoElement;
 
 function show(edit: EditView = videoEdit(), aspect: Aspect = '9x16') {

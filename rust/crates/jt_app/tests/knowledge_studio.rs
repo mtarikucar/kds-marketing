@@ -100,7 +100,7 @@ async fn social_world() -> Social {
     let role = RoleDef {
         id: RoleId::new_v7(),
         key: SystemRole::Owner.key().to_owned(),
-        name: "Sahip".into(),
+        name: "Owner".into(),
         permissions: SystemRole::Owner.permissions(),
         is_system: true,
     };

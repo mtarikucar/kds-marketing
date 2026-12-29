@@ -88,7 +88,7 @@ function InviteDialog({
   onOpenChange: (open: boolean) => void;
   roles: RoleDef[];
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const defaultRole = roles.find((r) => r.key === 'rep')?.key ?? roles[0]?.key ?? '';
   const [email, setEmail] = useState('');
@@ -135,7 +135,7 @@ function InviteDialog({
             </Callout>
             <CopyField label={t('team.dialog.linkTitle')} value={inviteLink(created.invite_token)} />
             <p className="text-caption text-muted-foreground">
-              {t('team.dialog.expiresAt', { date: formatDateTime(created.expires_at, i18n.language) })}
+              {t('team.dialog.expiresAt', { date: formatDateTime(created.expires_at) })}
             </p>
             <DialogFooter>
               <Button onClick={() => close(false)}>{t('common.close')}</Button>
@@ -177,7 +177,7 @@ function InviteDialog({
 }
 
 export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const session = useSession();
   const canManage = can(session.data, 'team.manage');
@@ -261,7 +261,7 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
         accessorFn: (m) => m.created_at,
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-muted-foreground">
-            {formatDateTime(row.original.created_at, i18n.language)}
+            {formatDateTime(row.original.created_at)}
           </span>
         ),
       },
@@ -277,7 +277,7 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
           ) : null,
       },
     ],
-    [t, i18n.language, canManage, roleList, mutateRole, rolePending, session.data?.user_id],
+    [t, canManage, roleList, mutateRole, rolePending, session.data?.user_id],
   );
 
   const removingInvite = removing?.status === 'invited';

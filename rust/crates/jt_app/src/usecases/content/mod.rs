@@ -73,7 +73,7 @@ pub fn schema(name: &str) -> Value {
                 "title":{"type":["string","null"],"maxLength":MAX_VERSION_TITLE_CHARS,
                     "description":"A headline for the owner's preview and for ads; not part of a post's text."},
                 "tags":{"type":"array","maxItems":MAX_TAGS,"items":{"type":"string","minLength":1,"maxLength":MAX_TAG_CHARS},
-                    "description":"Hashtags without '#', each word of a several-word tag with a capital (YerliÜretim), so a screen reader reads it (VALIDATION tag_not_readable); appended to the text on a line of their own when the post goes out."},
+                    "description":"Hashtags without '#', each word of a several-word tag with a capital (LocallyMade), so a screen reader reads it (VALIDATION tag_not_readable); appended to the text on a line of their own when the post goes out."},
                 "link":{"type":["string","null"],"format":"uri","maxLength":MAX_LINK_CHARS,
                     "description":"A public http(s) address the post links to, on platforms that take one."},
                 "material_ids":{"type":"array","minItems":1,"maxItems":jt_studio::MAX_POST_MATERIALS,"uniqueItems":true,"items":uuid,
@@ -98,7 +98,7 @@ pub fn schema(name: &str) -> Value {
                        "request_key":{"type":"string","minLength":1,"maxLength":200,
                            "description":"Your own key for this delivery: the same key with the same content replays its answer; a corrected delivery takes a new key."},
                        "summary":{"type":"string","minLength":1,"maxLength":MAX_GOAL_CHARS,
-                           "description":"A few sentences for the owner on what you made and why, in the workspace's language."},
+                           "description":"A few sentences for the owner on what you made and why, in English."},
                        "versions":{"type":"array","minItems":1,"maxItems":MAX_VERSIONS,"items":version}}),
                 vec!["claim_token", "request_key", "summary", "versions"],
             )

@@ -188,7 +188,7 @@ export function TourHere(props: ({ tour: TourId } | { module: WorkspaceModule })
 }
 
 export function TourProvider({ person, children }: { person: string; children: ReactNode }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [place, setPlace] = useState<{ token: number; place: Place } | null>(null);
   const tokens = useRef(0);
   const mark = useCallback((next: Place) => {
@@ -204,7 +204,7 @@ export function TourProvider({ person, children }: { person: string; children: R
     } catch {
       return null;
     }
-  }, [place, t, i18n.language]);
+  }, [place, t]);
 
   const [running, setRunning] = useState<Running | null>(null);
   const runningRef = useRef(running);

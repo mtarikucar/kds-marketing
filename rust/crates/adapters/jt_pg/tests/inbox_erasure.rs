@@ -296,7 +296,7 @@ async fn erase_keeps_anonymous_ids_amounts_and_tombstone() {
     erase(&w).await;
     let mut r = w.deps.uow.tenant(ws).await.unwrap();
     let p = r.people().get(w.person).await.unwrap().unwrap();
-    assert_eq!(p.display_name, "silinmiş kişi");
+    assert_eq!(p.display_name, "deleted person");
     assert!(p.company.is_empty());
     assert!(p.erased_at.is_some());
     assert!(r.identities().list(w.person).await.unwrap().is_empty());
@@ -597,7 +597,7 @@ async fn erasure_covers_inactive_identities_and_transitive_aliases() {
     let mut r = w.deps.uow.tenant(ws).await.unwrap();
     for id in [a.id, b.id, w.person] {
         let p = r.people().get(id).await.unwrap().unwrap();
-        assert_eq!(p.display_name, "silinmiş kişi");
+        assert_eq!(p.display_name, "deleted person");
         assert!(p.erased_at.is_some());
         assert!(r.erasure().get(id).await.unwrap().is_some());
     }

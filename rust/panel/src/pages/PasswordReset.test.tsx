@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 const NEW_PASSWORD = 'yeni-parola-123';
@@ -11,21 +11,21 @@ describe('forgot password', () => {
     mockFetch({});
     const user = userEvent.setup();
     renderAt('/login');
-    await user.click(await screen.findByRole('link', { name: tr.login.forgotLink }));
-    expect(await screen.findByRole('heading', { level: 1, name: tr.passwordReset.forgotTitle })).toBeInTheDocument();
+    await user.click(await screen.findByRole('link', { name: en.login.forgotLink }));
+    expect(await screen.findByRole('heading', { level: 1, name: en.passwordReset.forgotTitle })).toBeInTheDocument();
   });
 
-  it('asks for a reset link in the panel language and says it was sent', async () => {
+  it('asks for a reset link and says it was sent', async () => {
     const calls = mockFetch({ 'POST /api/auth/forgot-password': null });
     const user = userEvent.setup();
     renderAt('/forgot-password');
-    await user.type(await screen.findByLabelText(tr.fields.email, { exact: false }), 'owner@example.com');
-    await user.click(screen.getByRole('button', { name: tr.passwordReset.forgotSubmit }));
+    await user.type(await screen.findByLabelText(en.fields.email, { exact: false }), 'owner@example.com');
+    await user.click(screen.getByRole('button', { name: en.passwordReset.forgotSubmit }));
     expect(
-      await screen.findByText(tr.passwordReset.sent.replace('{{email}}', 'owner@example.com')),
+      await screen.findByText(en.passwordReset.sent.replace('{{email}}', 'owner@example.com')),
     ).toBeInTheDocument();
     const post = calls.find((c) => c.method === 'POST');
-    expect(post?.body).toEqual({ email: 'owner@example.com', lang: 'tr' });
+    expect(post?.body).toEqual({ email: 'owner@example.com' });
   });
 
   it('says so when the server cannot mail', async () => {
@@ -38,9 +38,9 @@ describe('forgot password', () => {
     });
     const user = userEvent.setup();
     renderAt('/forgot-password');
-    await user.type(await screen.findByLabelText(tr.fields.email, { exact: false }), 'owner@example.com');
-    await user.click(screen.getByRole('button', { name: tr.passwordReset.forgotSubmit }));
-    expect(await screen.findByText(tr.passwordReset.unavailable)).toBeInTheDocument();
+    await user.type(await screen.findByLabelText(en.fields.email, { exact: false }), 'owner@example.com');
+    await user.click(screen.getByRole('button', { name: en.passwordReset.forgotSubmit }));
+    expect(await screen.findByText(en.passwordReset.unavailable)).toBeInTheDocument();
   });
 });
 
@@ -50,15 +50,15 @@ describe('reset password', () => {
     const user = userEvent.setup();
     renderAt('/reset-password?token=tok-123');
     await user.type(
-      await screen.findByLabelText(tr.passwordReset.newPassword, { exact: false, selector: 'input' }),
+      await screen.findByLabelText(en.passwordReset.newPassword, { exact: false, selector: 'input' }),
       NEW_PASSWORD,
     );
     await user.type(
-      screen.getByLabelText(tr.passwordReset.confirmPassword, { exact: false, selector: 'input' }),
+      screen.getByLabelText(en.passwordReset.confirmPassword, { exact: false, selector: 'input' }),
       NEW_PASSWORD,
     );
-    await user.click(screen.getByRole('button', { name: tr.passwordReset.resetSubmit }));
-    expect(await screen.findByText(tr.passwordReset.done)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: en.passwordReset.resetSubmit }));
+    expect(await screen.findByText(en.passwordReset.done)).toBeInTheDocument();
     const post = calls.find((c) => c.method === 'POST');
     expect(post?.body).toEqual({ token: 'tok-123', password: NEW_PASSWORD });
   });
@@ -68,15 +68,15 @@ describe('reset password', () => {
     const user = userEvent.setup();
     renderAt('/reset-password?token=tok-123');
     await user.type(
-      await screen.findByLabelText(tr.passwordReset.newPassword, { exact: false, selector: 'input' }),
+      await screen.findByLabelText(en.passwordReset.newPassword, { exact: false, selector: 'input' }),
       NEW_PASSWORD,
     );
     await user.type(
-      screen.getByLabelText(tr.passwordReset.confirmPassword, { exact: false, selector: 'input' }),
+      screen.getByLabelText(en.passwordReset.confirmPassword, { exact: false, selector: 'input' }),
       `${NEW_PASSWORD}x`,
     );
-    await user.click(screen.getByRole('button', { name: tr.passwordReset.resetSubmit }));
-    expect(await screen.findByText(tr.passwordReset.mismatch)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: en.passwordReset.resetSubmit }));
+    expect(await screen.findByText(en.passwordReset.mismatch)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
@@ -91,21 +91,21 @@ describe('reset password', () => {
     const user = userEvent.setup();
     renderAt('/reset-password?token=old');
     await user.type(
-      await screen.findByLabelText(tr.passwordReset.newPassword, { exact: false, selector: 'input' }),
+      await screen.findByLabelText(en.passwordReset.newPassword, { exact: false, selector: 'input' }),
       NEW_PASSWORD,
     );
     await user.type(
-      screen.getByLabelText(tr.passwordReset.confirmPassword, { exact: false, selector: 'input' }),
+      screen.getByLabelText(en.passwordReset.confirmPassword, { exact: false, selector: 'input' }),
       NEW_PASSWORD,
     );
-    await user.click(screen.getByRole('button', { name: tr.passwordReset.resetSubmit }));
-    expect(await screen.findByText(tr.passwordReset.invalidLink)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: tr.passwordReset.requestNew })).toHaveAttribute('href', '/forgot-password');
+    await user.click(screen.getByRole('button', { name: en.passwordReset.resetSubmit }));
+    expect(await screen.findByText(en.passwordReset.invalidLink)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.passwordReset.requestNew })).toHaveAttribute('href', '/forgot-password');
   });
 
   it('shows a link without a token as invalid', async () => {
     mockFetch({});
     renderAt('/reset-password');
-    expect(await screen.findByText(tr.passwordReset.invalidLink)).toBeInTheDocument();
+    expect(await screen.findByText(en.passwordReset.invalidLink)).toBeInTheDocument();
   });
 });

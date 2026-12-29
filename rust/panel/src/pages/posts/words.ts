@@ -100,11 +100,11 @@ export const categoryTitle = (t: TFunction, row: Pick<PostRow, 'category'>) => r
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /** A publish time as the table says it: `Bugün 09:30`, `Yarın 15:00`, `Cmt 21 Kas 19:00`; `—` with none. */
-export function whenWords(t: TFunction, iso: string | null | undefined, language: string, now = new Date()): string {
+export function whenWords(t: TFunction, iso: string | null | undefined, now = new Date()): string {
   if (!iso) return '—';
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '—';
-  const locale = language.startsWith('tr') ? 'tr-TR' : 'en-GB';
+  const locale = 'en-GB';
   const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at);
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
@@ -123,10 +123,10 @@ export function whenWords(t: TFunction, iso: string | null | undefined, language
 }
 
 /** A calendar day (`YYYY-MM-DD`) as `24 Kas`. */
-export function dayWords(day: string, language: string): string {
+export function dayWords(day: string): string {
   const at = new Date(`${day}T12:00:00Z`);
   if (Number.isNaN(at.getTime())) return day;
-  return new Intl.DateTimeFormat(language.startsWith('tr') ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(at);
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(at);
 }
 
 /** What analysis found in a photo, joined (`yüz, isim`); unknown marks are left out. */
@@ -166,13 +166,13 @@ export const waitStatus = (t: TFunction, code: WaitCode) => t(`postsPage.waits.$
  * The wait's sentence (§2.6), filled from its facts; `at` is the post's planned time, which the
  * TikTok approval names: once approved it goes out by itself then, or right away when it passed.
  */
-export function waitSentence(t: TFunction, wait: Wait, channel: ChannelRef | null, at?: string | null, language = 'tr', now = new Date()): string {
+export function waitSentence(t: TFunction, wait: Wait, channel: ChannelRef | null, at?: string | null, now = new Date()): string {
   const f = wait.facts ?? {};
   const platform = platformName(f.kind ?? channel?.kind);
   switch (wait.code) {
     case 'posting_screen':
       return at && new Date(at).getTime() > now.getTime()
-        ? t('postsPage.waits.posting_screen.sentence', { at: whenWords(t, at, language, now) })
+        ? t('postsPage.waits.posting_screen.sentence', { at: whenWords(t, at, now) })
         : t('postsPage.waits.posting_screen.sentenceNow');
     case 'capture':
     case 'need_photo':
@@ -215,37 +215,37 @@ export function waitSentence(t: TFunction, wait: Wait, channel: ChannelRef | nul
 /** The first letter in lower case, for a finding's sentence inside another one ("…: metin …"). */
 function lowerFirst(text: string): string {
   const trimmed = text.replace(/\.\s*$/, '');
-  return trimmed.charAt(0).toLocaleLowerCase('tr-TR') + trimmed.slice(1);
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
 }
 
 /** The panel's line of a `preparing` row (§2.4 sub-states); `late` lines carry `Şimdi çalıştır`. */
-export function subStateLine(t: TFunction, sub: SubState | null, language: string): { text: string; late: boolean } | null {
+export function subStateLine(t: TFunction, sub: SubState | null): { text: string; late: boolean } | null {
   if (!sub) return null;
   switch (sub.kind) {
     case 'claimed':
       return { text: t('postsPage.sub.claimed', { stage: stageLabel(t, sub.stage) }), late: false };
     case 'queued': {
-      const at = sub.next_at ? wakeTime(sub.next_at, language) : null;
+      const at = sub.next_at ? wakeTime(sub.next_at) : null;
       if (sub.wakes_now) return { text: t('postsPage.sub.queuedNow'), late: false };
       if (sub.late && at) return { text: t('postsPage.sub.queuedLate', { at }), late: true };
       return { text: at ? t('postsPage.sub.queuedNext', { at }) : t('postsPage.sub.queuedNextUnknown'), late: false };
     }
     case 'starts':
-      return { text: t('postsPage.sub.starts', { date: dayWords(sub.at.slice(0, 10), language) }), late: false };
+      return { text: t('postsPage.sub.starts', { date: dayWords(sub.at.slice(0, 10)) }), late: false };
     case 'files_analysing':
       return { text: t('postsPage.sub.files_analysing'), late: false };
   }
 }
 
 /** The panel's status line: the first wait's own line, else the sub-state's, else the pill. */
-export function statusLine(t: TFunction, row: PostRow, language: string): string {
+export function statusLine(t: TFunction, row: PostRow): string {
   const first = row.waits[0];
   if (first) return waitStatus(t, first.code);
-  return subStateLine(t, row.sub_state, language)?.text ?? statusWord(t, row);
+  return subStateLine(t, row.sub_state)?.text ?? statusWord(t, row);
 }
 
 /** `{Kanal} · {zaman}` of a row or a sibling, for the consequence lines and the panel's head. */
-export function channelAndTime(t: TFunction, channel: ChannelRef | null, at: string | null, language: string): string {
+export function channelAndTime(t: TFunction, channel: ChannelRef | null, at: string | null): string {
   const name = channelLabel(t, channel) || t('postsPage.table.agentPicks');
-  return at ? `${name} · ${whenWords(t, at, language)}` : name;
+  return at ? `${name} · ${whenWords(t, at)}` : name;
 }

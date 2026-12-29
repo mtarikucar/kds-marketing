@@ -483,6 +483,25 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: English labels 0102 (going back to the release before it)
+
+`0102_english_labels` renames the labels Jeeta itself had written in the workspaces (system roles,
+ready lost reasons, knowledge cards, the general ad budget, ready sale stages) and leaves every label
+a business changed. The release before refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0102_english_labels.down.sql
+delete from _sqlx_migrations where version = 102;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 101 applied. The old
+labels are back; nothing is lost.
+
 ### Release note: services 0101 (going back to the release before it)
 
 `0101_service_calls` adds one table, the questions asked of the workspaces' services and what became

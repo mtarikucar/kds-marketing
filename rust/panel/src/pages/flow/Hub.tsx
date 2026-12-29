@@ -38,8 +38,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources,
   openTo: string; /** Why the last change here was not made. */ problem: ReactNode; onBack: () => void; onSource: (s: FlowSource) => void; onWant: (w: FlowWant) => void; onAddSource: () => void; onDetails: () => void;
 }) {
   const copy = useFlowCopy();
-  const { t, i18n } = useTranslation();
-  const lang = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr') ? 'tr' : 'en';
+  const { t } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
   const last = useQuery({ queryKey: [...recordsKey(workspaceId, node.id, 'produced'), 'last'], queryFn: () => getFlowRecords(node.id, 'produced', 1), enabled: !!workspaceId && node.produces.length > 0, refetchInterval: 30_000 }).data?.records[0];
   const lastIn = (w: FlowWorker) => w.worked?.find(x => x.module === node.id)?.at ?? null;
@@ -65,10 +64,10 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources,
               const W = w.kind === 'model' ? Sparkles : w.every_minutes ? Clock : Bot;
               const now = !!at && Date.now() - new Date(at).getTime() < NOW_MS;
               return <li key={w.id} className="flex items-center gap-2"><W className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{w.name}</span>
-                <span className={cn('shrink-0 text-xs', now ? 'font-medium text-primary' : 'text-muted-foreground')}>{now ? copy('working') : at ? formatRelative(at, lang) : w.kind === 'model' ? copy('ready') : copy('notYet')}</span></li>;
+                <span className={cn('shrink-0 text-xs', now ? 'font-medium text-primary' : 'text-muted-foreground')}>{now ? copy('working') : at ? formatRelative(at) : w.kind === 'model' ? copy('ready') : copy('notYet')}</span></li>;
             })}
             {!everyone && here.length > FEW && <li><button type="button" onClick={() => setEveryone(true)} className="text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{copy('moreWork', here.length - FEW)}</button></li>}
-            {last && <li className="flex items-center gap-2"><Package className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 flex-1 truncate" title={last.title}>{last.title}</span><span className="shrink-0 text-xs text-muted-foreground">{formatRelative(last.created_at, lang)}</span></li>}
+            {last && <li className="flex items-center gap-2"><Package className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 flex-1 truncate" title={last.title}>{last.title}</span><span className="shrink-0 text-xs text-muted-foreground">{formatRelative(last.created_at)}</span></li>}
             {waits.length > 0
               ? <li className="mt-1 flex flex-wrap gap-1.5">{waits.map(w => <span key={w} className="rounded-md bg-warning-subtle px-2 py-1 text-xs font-medium text-warning">{t('place.waits', { what: w })}</span>)}</li>
               : <li className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" aria-hidden="true" />{copy('nothingWaits')}</li>}

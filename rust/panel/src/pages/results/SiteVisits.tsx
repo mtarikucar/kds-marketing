@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { Code2 } from 'lucide-react';
 import { getSite, type SiteCount } from '@/api/results';
 import { useSession } from '@/auth/useSession';
@@ -10,11 +9,7 @@ import { Button } from '@/components/ui';
 import { platformName } from '@/pages/posts/words';
 import { countWords, words as wordsIn } from './words';
 
-const TR = {
-  title: 'Siten', days: 'Son 30 gün', line: 'Site satırı', put: 'Bu satırı sitenin her sayfasına ekle', waits: 'Site henüz ses vermedi', none: 'Bu dönemde ziyaret yok', show: 'Satırı göster',
-  visits: 'ziyaret', carts: 'sepet',
-};
-const EN: typeof TR = {
+const WORDS = {
   title: 'Your site', days: 'Last 30 days', line: 'Site line', put: 'Add this line to every page of your site', waits: 'Nothing heard from the site yet', none: 'No visits in this period', show: 'Show the line',
   visits: 'visits', carts: 'carts',
 };
@@ -26,9 +21,8 @@ export const siteTotals = (sources: Sources | undefined): SiteCount =>
 
 /** Visits by where they came from, the most first; what went into the cart stands beside them. */
 export function SiteSources({ sources }: { sources: Sources }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? EN : TR;
-  const w = wordsIn(i18n.language);
+  const copy = WORDS;
+  const w = wordsIn();
   const rows = Object.entries(sources).flatMap(([k, c]) => (c ? [{ k, ...c }] : [])).sort((a, b) => b.visits - a.visits || b.carts - a.carts);
   const most = Math.max(1, ...rows.map((r) => r.visits));
   const cell = 'pl-3 text-right tabular-nums';
@@ -40,8 +34,8 @@ export function SiteSources({ sources }: { sources: Sources }) {
           <tr key={r.k}>
             <th scope="row" className="whitespace-nowrap py-1 pr-3 text-left font-normal">{w.from[r.k] ?? platformName(r.k)}</th>
             <td className="w-full"><span className="block h-2 rounded-full bg-primary" style={{ width: `${(r.visits / most) * 100}%` }} /></td>
-            <td className={cell}>{countWords(r.visits, i18n.language)}</td>
-            <td className={cell}>{countWords(r.carts, i18n.language)}</td>
+            <td className={cell}>{countWords(r.visits)}</td>
+            <td className={cell}>{countWords(r.carts)}</td>
           </tr>
         ))}
       </tbody>
@@ -51,8 +45,7 @@ export function SiteSources({ sources }: { sources: Sources }) {
 
 /** The business's own site: what came to it from where, or the line that makes it count. */
 export function SiteVisits() {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? EN : TR;
+  const copy = WORDS;
   const workspace = useSession().data?.current_workspace;
   const site = useQuery({ queryKey: ['results-site', workspace], queryFn: getSite, enabled: !!workspace });
   const [line, setLine] = useState(false);

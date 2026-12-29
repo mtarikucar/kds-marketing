@@ -39,17 +39,17 @@ pub const PAY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; \
 #[derive(Clone, Copy, Debug)]
 pub struct ClientIp(pub IpAddr);
 
-/// `minor` hundredths as Turkish liras: `1.250,00 TL`.
+/// `minor` hundredths as Turkish liras: `TRY 1,250.00`.
 fn liras(minor: i64) -> String {
     let whole = (minor / 100).to_string();
     let mut grouped = String::new();
     for (i, c) in whole.chars().enumerate() {
         if i > 0 && (whole.len() - i).is_multiple_of(3) {
-            grouped.push('.');
+            grouped.push(',');
         }
         grouped.push(c);
     }
-    format!("{grouped},{:02} TL", minor % 100)
+    format!("TRY {grouped}.{:02}", minor % 100)
 }
 
 /// `back`: how the payment company sent the browser back, if it did.
@@ -57,38 +57,38 @@ fn order_page(p: &PayPage, back: Option<&str>) -> Response {
     let end = match p.state {
         // The browser may be faster than the company's notice: no second payment meanwhile.
         PayState::Open if back == Some("paid") => {
-            "<meta http-equiv=\"refresh\" content=\"5\"><p><strong>Ödemen işleniyor.</strong> \
-             Yeniden ödeme yapma; bu sayfa birazdan kendini yeniler.</p>"
+            "<meta http-equiv=\"refresh\" content=\"5\"><p><strong>Your payment is being processed.</strong> \
+             Do not pay again; this page refreshes itself shortly.</p>"
         }
         PayState::Open => {
-            "<p>Ödemeden sonra modül işletmene kendiliğinden kurulur. \
-             <a href=\"/terms#tr-modul-satisi\">Satış ve iade koşulları</a></p>\
-             <form method=\"post\"><button type=\"submit\">Kartla öde</button></form>"
+            "<p>After the payment the module is installed in your business by itself. \
+             <a href=\"/terms#en-module-sales\">Sales and refund terms</a></p>\
+             <form method=\"post\"><button type=\"submit\">Pay by card</button></form>"
         }
         PayState::Paid => {
-            "<p><strong>Ödeme alındı.</strong> Modül işletmene kuruluyor; bu sayfayı \
-             kapatabilirsin.</p>"
+            "<p><strong>Payment received.</strong> The module is being installed in your business; \
+             you can close this page.</p>"
         }
-        PayState::PaidBack => "<p><strong>Ödeme iade edildi.</strong></p>",
+        PayState::PaidBack => "<p><strong>The payment was refunded.</strong></p>",
         PayState::Over => {
-            "<p><strong>Bu sipariş artık ödenemez.</strong> Modülü vitrinden yeniden sipariş \
-             edebilirsin.</p>"
+            "<p><strong>This order can no longer be paid.</strong> You can order the module again \
+             from the showcase.</p>"
         }
     };
     let failed = if p.state == PayState::Open && back == Some("failed") {
-        "<p><strong>Ödeme tamamlanmadı.</strong> Yeniden deneyebilirsin.</p>"
+        "<p><strong>The payment did not go through.</strong> You can try again.</p>"
     } else {
         ""
     };
     let body = format!(
-        "{failed}<p>Fiyat: <strong>{}</strong> (KDV dahil)</p>\
-         <p>Satıcı: {}<br>{}<br>{}</p>{end}",
+        "{failed}<p>Price: <strong>{}</strong> (VAT included)</p>\
+         <p>Seller: {}<br>{}<br>{}</p>{end}",
         liras(p.amount_minor),
         escape(&p.seller.name),
         escape(&p.seller.address),
         escape(&p.seller.contact),
-    ) + "<p><a href=\"/showcase?tab=orders\">Jeeta’ya dön</a></p>";
-    let mut resp = page(StatusCode::OK, "tr", &p.title, &body);
+    ) + "<p><a href=\"/showcase?tab=orders\">Back to Jeeta</a></p>";
+    let mut resp = page(StatusCode::OK, "en", &p.title, &body);
     resp.headers_mut().insert(
         CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(PAY_POLICY),
@@ -180,8 +180,8 @@ mod tests {
 
     #[test]
     fn a_price_is_written_as_people_here_write_it() {
-        assert_eq!(liras(1000), "10,00 TL");
-        assert_eq!(liras(125_005), "1.250,05 TL");
-        assert_eq!(liras(123_456_700), "1.234.567,00 TL");
+        assert_eq!(liras(1000), "TRY 10.00");
+        assert_eq!(liras(125_005), "TRY 1,250.05");
+        assert_eq!(liras(123_456_700), "TRY 1,234,567.00");
     }
 }

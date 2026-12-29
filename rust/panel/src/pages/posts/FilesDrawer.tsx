@@ -156,7 +156,7 @@ function FrameNote({ inline, children }: { inline: boolean; children: React.Reac
 }
 
 export function FilesDrawer({ place, go, inline = false, title, onSettings }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; inline?: boolean; title?: string; onSettings?: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useMaterialsKey();
   const decider = useDecider();
   const [editing, setEditing] = useState<m.Olay | 'new' | null>(null);
@@ -277,7 +277,7 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
                   <ul className="space-y-2">
                     {proposed.map((o) => (
                       <li key={o.olay.id} className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="min-w-0 flex-1">{o.olay.title} · {formatRange(o.olay.starts_on, o.olay.ends_on, i18n.language)}</span>
+                        <span className="min-w-0 flex-1">{o.olay.title} · {formatRange(o.olay.starts_on, o.olay.ends_on)}</span>
                         {decider && <ConfirmOlay olay={o.olay} />}
                       </li>
                     ))}

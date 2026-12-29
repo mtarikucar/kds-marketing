@@ -405,7 +405,7 @@ fn written_by(r: &Registry, record: &RecordOut) -> String {
         .map_or_else(
             || {
                 if record.producer.starts_with(GIVEN) {
-                    "Doğrudan verildi".to_owned()
+                    "Given directly".to_owned()
                 } else {
                     record.producer.clone()
                 }
@@ -827,7 +827,7 @@ async fn inbox_lead(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, 
         id: TaskId::from(record.id),
         workspace_id: ctx.workspace_id,
         journey_id: journey.id,
-        title: format!("Yeni adayı takip et: {}", record.title)
+        title: format!("Follow up the new lead: {}", record.title)
             .chars()
             .take(200)
             .collect(),

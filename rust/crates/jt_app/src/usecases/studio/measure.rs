@@ -145,7 +145,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
             measured_by,
             crate::usecases::flow::kind::RESULT,
             &format!("measurement:{}", m.id.0),
-            &format!("Sonuç: {}", m.source),
+            &format!("Result: {}", m.source),
             &metrics.join(", "),
             Some(
                 if m.binding_id.is_some() {
@@ -205,11 +205,11 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
             None => None,
         };
         let way = if after > before + 0.005 {
-            "öne çıktı"
+            "moved ahead"
         } else if after + 0.005 < before {
-            "geriledi"
+            "fell back"
         } else {
-            "yerinde kaldı"
+            "stayed where it was"
         };
         crate::usecases::flow::put_builtin(
             r.as_mut(),
@@ -223,16 +223,16 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
             },
             &match &format {
                 Some((f, (old, _), (new, n))) => format!(
-                    "{} ortalaması {} → %{:.0} ({n} paylaşım). Planlayıcının bu konuya verdiği \
-                     şans %{:.0} → %{:.0}.",
+                    "{} average {} → {:.0}% ({n} posts). The chance the planner gives this topic: \
+                     {:.0}% → {:.0}%.",
                     f.key(),
-                    old.map_or("yok".to_owned(), |v| format!("%{:.0}", v * 100.0)),
+                    old.map_or("none".to_owned(), |v| format!("{:.0}%", v * 100.0)),
                     new.unwrap_or(0.0) * 100.0,
                     before * 100.0,
                     after * 100.0
                 ),
                 None => format!(
-                    "Planlayıcının bu konuya verdiği şans %{:.0} → %{:.0}.",
+                    "The chance the planner gives this topic: {:.0}% → {:.0}%.",
                     before * 100.0,
                     after * 100.0
                 ),

@@ -126,7 +126,7 @@ describe('A public conversation', () => {
   it('subject_card_shows_post', async () => {
     await open();
     const [first] = screen.getAllByTestId('subject');
-    expect(within(first).getByText('Gönderi')).toBeInTheDocument();
+    expect(within(first).getByText('Post')).toBeInTheDocument();
     expect(within(first).getByRole('link', { name: 'Yeni sezon boyama setleri' })).toHaveAttribute(
       'href',
       'https://www.instagram.example/p/abc/',
@@ -136,24 +136,24 @@ describe('A public conversation', () => {
   it('items_show_their_state_badges_and_thread', async () => {
     await open();
     const [first, second] = screen.getAllByTestId('public-item');
-    expect(within(first).getByText('Bekliyor')).toBeInTheDocument();
-    expect(within(second).getByText('Başka yerden yanıtlandı')).toBeInTheDocument();
+    expect(within(first).getByText('Waiting')).toBeInTheDocument();
+    expect(within(second).getByText('Answered elsewhere')).toBeInTheDocument();
     expect(within(second).getByText('Ben de aldım')).toBeInTheDocument();
-    expect(within(second).getByText('Başka biri')).toBeInTheDocument();
+    expect(within(second).getByText('Someone else')).toBeInTheDocument();
   });
 
   it('composer_defaults_to_the_oldest_owed_item', async () => {
     const calls = await open();
     const user = userEvent.setup();
-    const target = screen.getByRole('combobox', { name: 'Yanıtlanan' });
+    const target = screen.getByRole('combobox', { name: 'Answering' });
     expect(target).toHaveValue('1');
     // Only owed items can be answered.
     expect(within(target).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Fiyatı nedir?',
       'Kargo ne zaman?',
     ]);
-    await user.type(screen.getByRole('textbox', { name: 'Yanıtınız' }), 'Merhaba, DM attık.');
-    await user.click(screen.getByRole('button', { name: 'Yanıtı gönder' }));
+    await user.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Merhaba, DM attık.');
+    await user.click(screen.getByRole('button', { name: 'Send the reply' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path === '/api/inbox/conversations/conv-2/reply')?.body).toEqual({
         item_id: '1',
@@ -168,10 +168,10 @@ describe('A public conversation', () => {
   it('private_toggle_only_when_allowed_and_shows_time_left', async () => {
     const calls = await open();
     const user = userEvent.setup();
-    expect(screen.getByText(/^Özel yanıt hakkı: 6 gün \d+ sa, bir kez$/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Özel (DM)' }));
-    await user.type(screen.getByRole('textbox', { name: 'Yanıtınız' }), 'Fiyatı DM ile yazdım.');
-    await user.click(screen.getByRole('button', { name: 'Yanıtı gönder' }));
+    expect(screen.getByText(/^Private reply allowed: 6 d \d+ h, once$/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Private (DM)' }));
+    await user.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Fiyatı DM ile yazdım.');
+    await user.click(screen.getByRole('button', { name: 'Send the reply' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path.endsWith('/reply'))?.body).toMatchObject({ visibility: 'private' }),
     );
@@ -182,15 +182,15 @@ describe('A public conversation', () => {
       ...comments,
       items: [entry(item('1', { private_reply_message_id: 'dm-1' }), 'Fiyatı nedir?')],
     });
-    expect(screen.queryByRole('button', { name: 'Özel (DM)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Private (DM)' })).not.toBeInTheDocument();
   });
 
   it('character_counter_enforces_surface_bounds', async () => {
     await open({ ...comments, rules: { ...igRules, public: { min: 1, max: 10 } } });
     const user = userEvent.setup();
-    await user.type(screen.getByRole('textbox', { name: 'Yanıtınız' }), 'Merhaba dünya!');
+    await user.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Merhaba dünya!');
     expect(screen.getByTestId('char-count')).toHaveTextContent('14 / 10');
-    expect(screen.getByRole('button', { name: 'Yanıtı gönder' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send the reply' })).toBeDisabled();
   });
 
   it('surface_without_hide_or_private_reply_offers_neither', async () => {
@@ -199,13 +199,13 @@ describe('A public conversation', () => {
       rules: { ...igRules, private: null, hide: false, delete: false },
       items: [entry(item('1', { deadline: inHours(20) }), 'S bedeni var mı?')],
     });
-    expect(screen.queryByRole('button', { name: 'Gizle' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Özel (DM)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Private (DM)' })).not.toBeInTheDocument();
   });
 
   it('approval_note_when_required', async () => {
     await open({ ...comments, approval_required: true });
-    expect(screen.getByText('Bu hesapta ajanın yanıtları sizin onayınızı bekler.')).toBeInTheDocument();
+    expect(screen.getByText("On this account the agent's replies wait for your approval.")).toBeInTheDocument();
   });
 
   it('each_item_action_has_its_own_pending_state', async () => {
@@ -215,8 +215,8 @@ describe('A public conversation', () => {
     const user = userEvent.setup();
     const [first, , third] = screen.getAllByTestId('public-item');
     // Taken before the click: a busy button's name gains its spinner's label.
-    const hideFirst = within(first).getByRole('button', { name: 'Gizle' });
-    const hideThird = within(third).getByRole('button', { name: 'Gizle' });
+    const hideFirst = within(first).getByRole('button', { name: 'Hide' });
+    const hideThird = within(third).getByRole('button', { name: 'Hide' });
     await user.click(hideFirst);
     await waitFor(() => expect(hideFirst).toBeDisabled());
     expect(hideThird).toBeEnabled();
@@ -225,10 +225,10 @@ describe('A public conversation', () => {
   it('composer_resets_on_item_change', async () => {
     await open();
     const user = userEvent.setup();
-    await user.type(screen.getByRole('textbox', { name: 'Yanıtınız' }), 'Taslak');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Yanıtlanan' }), '4');
-    expect(screen.getByRole('textbox', { name: 'Yanıtınız' })).toHaveValue('');
-    expect(screen.getByRole('combobox', { name: 'Yanıtlanan' })).toHaveValue('4');
+    await user.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Draft');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Answering' }), '4');
+    expect(screen.getByRole('textbox', { name: 'Your reply' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Answering' })).toHaveValue('4');
   });
 
   it('enter_cannot_double_submit', async () => {
@@ -236,7 +236,7 @@ describe('A public conversation', () => {
       'POST /api/inbox/conversations/conv-2/reply': delayed(300, { message_id: 'r-1', state: 'sent' }),
     });
     const user = userEvent.setup();
-    const reply = screen.getByRole('textbox', { name: 'Yanıtınız' });
+    const reply = screen.getByRole('textbox', { name: 'Your reply' });
     await user.type(reply, 'Merhaba');
     const form = reply.closest('form')!;
     form.requestSubmit();
@@ -250,11 +250,11 @@ describe('A public conversation', () => {
     });
     const user = userEvent.setup();
     const [first] = screen.getAllByTestId('public-item');
-    await user.click(within(first).getByRole('button', { name: 'Sil' }));
+    await user.click(within(first).getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog');
-    const submit = within(dialog).getByRole('button', { name: 'Kalıcı olarak sil' });
+    const submit = within(dialog).getByRole('button', { name: 'Delete for good' });
     expect(submit).toBeDisabled();
-    await user.type(within(dialog).getByRole('textbox'), 'SİL');
+    await user.type(within(dialog).getByRole('textbox'), 'DELETE');
     await user.click(submit);
     await waitFor(() =>
       expect(calls.find((c) => c.path === '/api/inbox/items/1/delete')?.body).toEqual({ confirm: true }),
@@ -270,7 +270,7 @@ describe('A public conversation', () => {
       ],
     };
     await open(comments, { 'GET /api/auth/me': worker });
-    expect(screen.queryByRole('button', { name: 'Sil' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 
   it('held_card_approve_edit_discard', async () => {
@@ -304,22 +304,22 @@ describe('A public conversation', () => {
     const card = await screen.findByTestId('held-reply');
     expect(within(card).getByText('Merhaba, fiyatı DM ile ilettik.')).toBeInTheDocument();
     // The drafter (spec §9).
-    expect(within(card).getByText('Ajan')).toBeInTheDocument();
-    await user.click(within(card).getByRole('button', { name: 'Onayla' }));
+    expect(within(card).getByText('Agent')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path === '/api/inbox/replies/held-1/approve')?.body).toEqual({}),
     );
-    await user.click(within(card).getByRole('button', { name: 'Düzenle ve onayla' }));
-    const text = within(card).getByRole('textbox', { name: 'Taslak metni' });
+    await user.click(within(card).getByRole('button', { name: 'Edit and approve' }));
+    const text = within(card).getByRole('textbox', { name: 'Draft text' });
     await user.clear(text);
     await user.type(text, 'Merhaba, DM attık.');
-    await user.click(within(card).getByRole('button', { name: 'Onayla ve gönder' }));
+    await user.click(within(card).getByRole('button', { name: 'Approve and send' }));
     await waitFor(() =>
       expect(calls.filter((c) => c.path === '/api/inbox/replies/held-1/approve').at(-1)?.body).toEqual({
         text: 'Merhaba, DM attık.',
       }),
     );
-    await user.click(within(card).getByRole('button', { name: 'Vazgeç' }));
+    await user.click(within(card).getByRole('button', { name: 'Discard' }));
     await waitFor(() =>
       expect(calls.some((c) => c.path === '/api/inbox/replies/held-1/discard')).toBe(true),
     );
@@ -328,7 +328,7 @@ describe('A public conversation', () => {
   it('a_person_and_journey_still_render_for_a_direct_conversation', async () => {
     mockFetch(inboxAnswers);
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await screen.findByRole('textbox', { name: 'Your reply' });
     expect(screen.queryByTestId('public-conversation')).not.toBeInTheDocument();
     expect(person.display_name).toBe('Deniz Örnek');
     expect(journey.id).toBe('journey-1');

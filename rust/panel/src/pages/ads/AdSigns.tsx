@@ -8,15 +8,15 @@ const number = (v: unknown) => (typeof v === 'number' ? v : 0);
 
 /** What asks for a look on a running campaign, each with the ad it is about. */
 export function AdSigns({ campaign: c }: { campaign: Campaign }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useAdsCopy();
   const signs = (c.signs ?? []).filter((s) => copy.sign[s.kind]);
   if (!signs.length) return null;
   const read = (s: Sign) => ({
-    n: (k: string) => formatNumber(number(s.data[k]), i18n.language),
+    n: (k: string) => formatNumber(number(s.data[k])),
     // Kept in hundredths: `230` is 2.3.
-    x: (k: string) => formatNumber(number(s.data[k]) / 100, i18n.language),
-    sec: (k: string) => formatNumber(Math.round(number(s.data[k]) / 100) / 10, i18n.language),
+    x: (k: string) => formatNumber(number(s.data[k]) / 100),
+    sec: (k: string) => formatNumber(Math.round(number(s.data[k]) / 100) / 10),
     s: (k: string) => String(s.data[k] ?? ''),
     on: (k: string) => s.data[k] === true,
   });

@@ -64,9 +64,9 @@ function zones(current: string): string[] {
   return all.includes(current) ? all : [current, ...all];
 }
 
-function dayName(day: number, language: string): string {
+function dayName(day: number): string {
   // 2024-01-01 is a Monday.
-  return new Intl.DateTimeFormat(language === 'tr' ? 'tr-TR' : 'en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, day)));
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, day)));
 }
 
 const REASON_TONE: Record<InboundReason, 'success' | 'primary' | 'warning' | 'neutral' | 'danger'> = {
@@ -124,14 +124,14 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /** A week's hours: each day with its ranges. */
 export function WeekHours({ week, onChange, disabled = false }: { week: Week; onChange: (week: Week) => void; disabled?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const setRange = (day: number, index: number, patch: Partial<Range>) =>
     onChange({ ...week, [day]: (week[day] ?? []).map((r, i) => (i === index ? { ...r, ...patch } : r)) });
   return (
     <ul className="divide-y divide-border">
       {DAYS.map((day) => {
         const ranges = week[day] ?? [];
-        const name = dayName(day, i18n.language);
+        const name = dayName(day);
         return (
           <li key={day} className="flex flex-wrap items-center gap-2 py-2 text-sm">
             <span className="w-12 shrink-0 font-medium">{name}</span>
@@ -406,10 +406,10 @@ function Trial() {
 }
 
 function CallLine({ call }: { call: InboundCall }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
-      <span className="shrink-0 tabular-nums text-muted-foreground sm:w-36">{formatDateTime(call.at, i18n.language)}</span>
+      <span className="shrink-0 tabular-nums text-muted-foreground sm:w-36">{formatDateTime(call.at)}</span>
       <span className="min-w-[9rem] flex-1 truncate font-medium">{call.person_name || call.from || '—'}</span>
       {call.key && <Tag size="sm" label={call.key} />}
       <Badge size="sm" tone={REASON_TONE[call.reason]}>{t(`calls.inbound.reasons.${call.reason}`)}</Badge>

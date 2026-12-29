@@ -639,7 +639,7 @@ pub async fn save(d: &Deps, ctx: &Ctx, input: SetupSaveInput) -> Result<SetupOut
         r.commit().await?;
     }
     if let Some(notes) = said {
-        let text = format!("Başlangıç görüşmesinde konuşulanlar:\n\n{notes}");
+        let text = format!("What was said in the starting call:\n\n{notes}");
         add_note(d, ctx, &format!("setup-call:{}", d.ids.uuid()), text).await?;
     }
     get(d, ctx).await

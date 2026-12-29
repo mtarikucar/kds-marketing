@@ -580,9 +580,6 @@
     "close": "Close",
     "loading": "Loading",
     "notifications": "Notifications",
-    "language": {
-      "change": "Change language"
-    },
     "theme": {
       "label": "Theme",
       "system": "System",
@@ -4276,9 +4273,9 @@
       "promoted": "The prospect is in the inbox: record the objection on the person.",
       "erase_the_person": "The prospect is in the inbox: erase the person instead.",
       "human_only": "Only a team member can do this.",
-      "prospecting_off": "The agent has not yet worked out whom to look for from the “Kimi arıyoruz” card.",
+      "prospecting_off": "The agent has not yet worked out whom to look for from the “Who we look for” card.",
       "task_closed": "The task is closed.",
-      "standing_task": "This task comes from the knowledge base; change the “Kimi arıyoruz” card.",
+      "standing_task": "This task comes from the knowledge base; change the “Who we look for” card.",
       "not_scorable": "This prospect cannot be scored.",
       "invalid_transition": "This cannot be done to a record in this state.",
       "daily_cap": "Today's limit is reached.",
@@ -4313,7 +4310,7 @@
       "days": "Days"
     },
     "sourceKinds": {
-      "prospect": "Prospect pool",
+      "prospect": "Prospects",
       "channel": "Messaging channel",
       "meta_ads": "Meta lead form",
       "form": "Web form",
@@ -4619,7 +4616,7 @@
         "first_name": "Ayşe",
         "contact_name": "Ayşe Yılmaz",
         "company": "Sample Cafe",
-        "city": "Izmir",
+        "city": "İzmir",
         "district": "Alsancak",
         "sector": "cafe"
       },
@@ -5429,7 +5426,7 @@
       "tiktok": "You approve every TikTok post yourself.",
       "stopped": "{{n}} ad campaigns stopped as they reached the new limit.",
       "autoReplyOn": "Automatic replies to messages: {{channels}} · {{min}}–{{max}}.",
-      "autoReplyWaiting": "Automatic replies to messages start once the “Standart iş ve fiyat” card is filled in.",
+      "autoReplyWaiting": "Automatic replies to messages start once the “Standard work and price” card is filled in.",
       "notifyOn": "Email notices: {{from}}",
       "orderOn": "Orders: payment link through {{host}}",
       "autoReplyNoKey": "Automatic replies to messages are off: the server has no Claude key.",
@@ -5466,7 +5463,7 @@
         "quiet": "Wait after someone on your team writes",
         "quietMinutes": "minutes",
         "quietHelp": "When you or someone on your team writes in a conversation (in the panel or from the app on your phone), the automatic reply stays silent in it this many minutes. When the time is up and the customer's message is still unanswered, it answers; if you answered, it sends nothing. 0 means it never waits.",
-        "autoReplyHelp": "Write in the “Standart iş ve fiyat” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages, their photos, the pictures of stories a customer answers or that are shared in the chat (read at that moment, never kept) and the conversation’s latest two documents (PDF, plain text or CSV, from Jeeta’s own store) are sent to Anthropic (Claude) to answer them. Voice messages, videos (video stories too) and other files are not sent.",
+        "autoReplyHelp": "Write in the “Standard work and price” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages, their photos, the pictures of stories a customer answers or that are shared in the chat (read at that moment, never kept) and the conversation’s latest two documents (PDF, plain text or CSV, from Jeeta’s own store) are sent to Anthropic (Claude) to answer them. Voice messages, videos (video stories too) and other files are not sent.",
         "autoReplyInvalid": "Enter both amounts; the lower one cannot be above the higher one.",
         "quietInvalid": "Enter the wait as whole minutes from 0 to 1440; enter 0 if it should never wait."
       }

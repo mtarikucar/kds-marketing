@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { CallBoard, CallMeasures } from '@/api/calls';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
@@ -45,33 +45,33 @@ describe('the call board', () => {
     mockFetch({
       'GET /api/auth/me': as('calls.work', 'calls.manage'),
       'GET /api/calls': [],
-      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [] }, languages: ['tr'] },
+      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [] }, languages: ['en'] },
       'GET /api/calls/board': board,
       'GET /api/calls/measures': measures,
     });
     renderAt('/calls');
-    await user.click(await screen.findByRole('tab', { name: tr.calls.board.tab }));
-    const queues = await screen.findByRole('list', { name: tr.calls.queues.queues });
-    expect(within(queues).getByText(/en uzun 2:1/)).toBeInTheDocument();
-    expect(within(queues).getByRole('img', { name: '10 kişinin 5 tanesi bitti' })).toBeInTheDocument();
-    const live = screen.getByRole('region', { name: tr.calls.board.live });
+    await user.click(await screen.findByRole('tab', { name: en.calls.board.tab }));
+    const queues = await screen.findByRole('list', { name: en.calls.queues.queues });
+    expect(within(queues).getByText(/longest 2:1/)).toBeInTheDocument();
+    expect(within(queues).getByRole('img', { name: '5 of 10 people done' })).toBeInTheDocument();
+    const live = screen.getByRole('region', { name: en.calls.board.live });
     expect(within(live).getByRole('link', { name: 'Ada Yılmaz' })).toHaveAttribute('href', `/calls/${board.live[0].id}`);
     expect(within(live).getByText('Codex')).toBeInTheDocument();
-    expect(within(live).getByLabelText(tr.calls.board.held)).toBeInTheDocument();
-    expect(await screen.findByText('%86,5')).not.toHaveClass('text-danger');
-    expect(screen.getByText('%10')).toHaveClass('text-danger');
-    expect(screen.getByText('hedef 80 · 6 görüşme')).toHaveClass('text-danger');
-    expect(screen.getByText(tr.calls.board.falling)).toBeInTheDocument();
-    expect(screen.getByText(tr.calls.outcomes.no_answer)).toBeInTheDocument();
+    expect(within(live).getByLabelText(en.calls.board.held)).toBeInTheDocument();
+    expect(await screen.findByText('86.5%')).not.toHaveClass('text-danger');
+    expect(screen.getByText('10%')).toHaveClass('text-danger');
+    expect(screen.getByText('target 80 · 6 calls')).toHaveClass('text-danger');
+    expect(screen.getByText(en.calls.board.falling)).toBeInTheDocument();
+    expect(screen.getByText(en.calls.outcomes.no_answer)).toBeInTheDocument();
   });
 
   it('keeps the measures from a worker who only calls', async () => {
     const user = userEvent.setup();
     const requests = mockFetch({ 'GET /api/auth/me': as('calls.work'), 'GET /api/calls': [], 'GET /api/calls/board': board });
     renderAt('/calls');
-    await user.click(await screen.findByRole('tab', { name: tr.calls.board.tab }));
-    expect(await screen.findByRole('region', { name: tr.calls.board.live })).toBeInTheDocument();
-    expect(screen.queryByText(tr.calls.board.measures)).toBeNull();
+    await user.click(await screen.findByRole('tab', { name: en.calls.board.tab }));
+    expect(await screen.findByRole('region', { name: en.calls.board.live })).toBeInTheDocument();
+    expect(screen.queryByText(en.calls.board.measures)).toBeNull();
     expect(requests.some((r) => r.path.startsWith('/api/calls/measures'))).toBe(false);
   });
 
@@ -83,7 +83,7 @@ describe('the call board', () => {
       mockFetch({
         'GET /api/auth/me': as('calls.work', 'calls.manage'),
         'GET /api/calls': [],
-        'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [] }, languages: ['tr'] },
+        'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [] }, languages: ['en'] },
         'GET /api/calls/board': { ...board, workers: [...board.workers, { ...own, extension }] },
         'GET /api/calls/measures': measures,
         [`POST ${call}/monitor`]: {},
@@ -93,15 +93,15 @@ describe('the call board', () => {
     const requests = show('103');
     const sent = (what: string) => requests.filter((r) => r.path === `${call}/${what}`).map((r) => r.body);
     renderAt('/calls');
-    await user.click(await screen.findByRole('tab', { name: tr.calls.board.tab }));
-    const live = await screen.findByRole('region', { name: tr.calls.board.live });
+    await user.click(await screen.findByRole('tab', { name: en.calls.board.tab }));
+    const live = await screen.findByRole('region', { name: en.calls.board.live });
     const press = (name: string) => user.click(within(live).getByRole('button', { name }));
-    await press(tr.calls.board.listen);
-    await press(tr.calls.board.whisper);
-    await user.type(within(live).getByRole('textbox', { name: tr.calls.board.whisperNote }), 'İndirimi hatırlat');
-    await press(tr.calls.board.send);
+    await press(en.calls.board.listen);
+    await press(en.calls.board.whisper);
+    await user.type(within(live).getByRole('textbox', { name: en.calls.board.whisperNote }), 'İndirimi hatırlat');
+    await press(en.calls.board.send);
     await waitFor(() => expect(within(live).queryByRole('textbox')).not.toBeInTheDocument());
-    await press(tr.calls.board.takeOver);
+    await press(en.calls.board.takeOver);
     await waitFor(() => expect(sent('transfer')).toEqual([{ to_me: true }]));
     expect(sent('monitor')).toEqual([{}]);
     expect(sent('whisper')).toEqual([{ text: 'İndirimi hatırlat' }]);

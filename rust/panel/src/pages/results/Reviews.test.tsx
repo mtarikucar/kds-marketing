@@ -42,21 +42,21 @@ describe('reports', () => {
       'PUT /api/results/reviews/r1/answer': { ...report, answered: true, answer: { text: 'İndirim yok', satisfaction: null, at: '2027-01-01T08:00:00Z' } },
     });
     renderAt('/results');
-    expect(await screen.findByText(/Instagram 25 Ara 2026 günü 400 kişiye ulaştı, ortancası 50/, undefined, LOADED)).toBeInTheDocument();
-    const region = screen.getByRole('region', { name: 'Raporlar ve denetimler' });
-    expect(within(region).getByText('Hesap denetimi')).toBeInTheDocument();
-    await user.click(within(region).getByRole('button', { name: /Aylık rapor.*Aralık 2026/ }));
+    expect(await screen.findByText(/Instagram reached 400 people on 25 Dec 2026; its middle day reaches 50/, undefined, LOADED)).toBeInTheDocument();
+    const region = screen.getByRole('region', { name: 'Reports and checks' });
+    expect(within(region).getByText('Account audit')).toBeInTheDocument();
+    await user.click(within(region).getByRole('button', { name: /Monthly report.*December 2026/ }));
     expect(await screen.findByText('Aralıkta dört paylaşım çıktı.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /O figür kimin olsun/ })).toHaveAttribute('href', 'https://example.com/p1');
-    expect(screen.getByText('1.250')).toBeInTheDocument();
+    expect(screen.getByText('1,250')).toBeInTheDocument();
     // What nobody counted is not shown as zero.
-    expect(screen.queryByText('Profil ziyareti')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Paylaş' }));
-    await user.click(await screen.findByRole('button', { name: 'Bağlantı oluştur' }));
-    expect(await screen.findByLabelText('Rapor bağlantısı')).toHaveValue(`${window.location.origin}/rapor/abc`);
+    expect(screen.queryByText('Profile visits')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    await user.click(await screen.findByRole('button', { name: 'Create a link' }));
+    expect(await screen.findByLabelText('Report link')).toHaveValue(`${window.location.origin}/rapor/abc`);
     await user.keyboard('{Escape}');
-    await user.type(screen.getByLabelText('Yanıtın'), 'İndirim yok');
-    await user.click(screen.getByRole('button', { name: 'Yanıtı gönder' }));
+    await user.type(screen.getByLabelText('Your answer'), 'İndirim yok');
+    await user.click(screen.getByRole('button', { name: 'Send the answer' }));
     expect(await screen.findByText('İndirim yok')).toBeInTheDocument();
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/answer'))?.body).toEqual({ text: 'İndirim yok', satisfaction: null }));
   });
@@ -64,12 +64,12 @@ describe('reports', () => {
   it('opens_from_its_link_with_no_account_until_it_is_closed', async () => {
     const calls = mockFetch({ 'GET /api/report/abc': { ...report, business: 'Atölye Örnek' }, 'GET /api/report/old': withStatus(404, { error: { code: 'NOT_FOUND', message: 'no such report' } }) });
     const view = renderAt('/rapor/abc');
-    expect(await screen.findByRole('heading', { name: 'Aylık rapor' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Monthly report' })).toBeInTheDocument();
     expect(screen.getByText('Atölye Örnek')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'PDF olarak kaydet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save as PDF' })).toBeInTheDocument();
     expect(calls.map((c) => c.path)).toEqual(['/api/report/abc']);
     view.unmount();
     renderAt('/rapor/old');
-    expect(await screen.findByText('Bu bağlantı artık açık değil')).toBeInTheDocument();
+    expect(await screen.findByText('This link is no longer open')).toBeInTheDocument();
   });
 });

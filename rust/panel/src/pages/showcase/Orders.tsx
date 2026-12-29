@@ -12,10 +12,10 @@ type Viewer = 'buyer' | 'seller' | 'reviewer';
 
 /** A paid module, as one of its sides or the reviewer sees it. */
 function OrderRow({ order: o, viewer }: { order: ShowcaseOrder; viewer: Viewer }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   const refund = useDeal(() => refundOrder(o.order_id, o.amount_minor), (r) => t(r.state === 'refunded' ? 'showcase.refunded' : 'showcase.refundStarted'), () => setAsking(false));
-  const money = (minor: number) => formatMoney(minor, o.currency, i18n.language);
+  const money = (minor: number) => formatMoney(minor, o.currency);
   const buying = viewer === 'buyer';
   return (
     <li className="space-y-3 rounded-lg border border-border bg-surface p-4">
@@ -29,7 +29,7 @@ function OrderRow({ order: o, viewer }: { order: ShowcaseOrder; viewer: Viewer }
       </p>
       {!buying && o.state === 'paid' && (
         <p className="text-sm">
-          {t(`showcase.${viewer === 'seller' ? 'transfer' : 'sellerTransfer'}.${o.transfer}`, { amount: money(o.seller_minor), when: formatWhen(o.transfer_from, i18n.language) })}
+          {t(`showcase.${viewer === 'seller' ? 'transfer' : 'sellerTransfer'}.${o.transfer}`, { amount: money(o.seller_minor), when: formatWhen(o.transfer_from) })}
           {o.transfer_refused && <span className="text-danger"> {t(`showcase.accountRefused.${viewer}`)}</span>}
         </p>
       )}

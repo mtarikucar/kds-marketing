@@ -16,7 +16,7 @@ import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** `/outreach`: the campaigns with their status and what holds them (spec §9). */
 export function OutreachPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useLeadsKey();
   const settings = useOutreachSettings();
   const [status, setStatus] = useState<CampaignStatus | ''>('');
@@ -65,12 +65,12 @@ export function OutreachPage() {
         accessorFn: (c) => c.launched_at ?? '',
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-muted-foreground">
-            {row.original.launched_at ? formatDateTime(row.original.launched_at, i18n.language) : '—'}
+            {row.original.launched_at ? formatDateTime(row.original.launched_at) : '—'}
           </span>
         ),
       },
     ],
-    [t, i18n.language],
+    [t],
   );
   return (
     <>

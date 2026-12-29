@@ -417,7 +417,7 @@ risk etiketiyle biter (`[risk: READ]`, `WRITE`, `SPEND`, `DESTRUCTIVE`); geri d�
 emekliye ayırır) ve `jeeta_budget_items_retire` (bütçe kalemini kesin olarak emekliye ayırır), ayrıca
 `confirm: true` ister, yoksa `VALIDATION`. Birleştirmeyi geri alan
 `jeeta_inbox_merges_undo` ve `jeeta_inbox_people_erase` de `DESTRUCTIVE` olarak işaretlidir
-ve `confirm: true` ister. Panel, silme onayı için Türkçe `SİL`, İngilizce `ERASE` yazılmasını ister.
+ve `confirm: true` ister. Panel, silme onayı için `ERASE` yazılmasını ister.
 Öteki yıkıcı araçlar istemez, çünkü
 etkileri onarılabilir: çıkarılan üye yeniden davet edilir, silinen rol ya da grup yeniden açılır, iptal
 edilen anahtarın yerine yenisi çıkarılır; bir grup ancak strateji ona başvurmuyorsa silinir (başvuruyorsa
@@ -2624,10 +2624,10 @@ and assign owners explicitly through the existing operation.
 A conversation's executor defaults to Agent and is separate from the journey owner. Every
 handover increments its generation; Human(None) is the unassigned queue. Human replies do not
 change the executor and do not require holding it. Agent replies refuse human-held conversations.
-`context` and `journeys.get` return all nine effective `status_labels`: fixed Turkish defaults
+`context` and `journeys.get` return all nine effective `status_labels`: fixed English defaults
 with workspace policy overrides. Keys remain fixed. They also return `status_label_overrides`,
 only the workspace's own labels: the panel renders an override when one exists and otherwise its
-own translation of the stage, so the English panel does not show the Turkish defaults.
+own name of the stage.
 
 Reply uses a durable outbox: commit queued intent after the first fence, recheck under locks
 immediately before sending and persist the fence snapshot, release all locks for provider I/O,
@@ -2718,8 +2718,8 @@ in-memory unit of work. Reads establish the workspace context, use the half-open
 The existing `connector.set_credentials` operation accepts a `mailbox` credential on both
 `POST /api/connectors/credentials` and `jeeta_connector_set_credentials`:
 `smtp_host`, `smtp_port`, `imap_host`, `imap_port`, `username`, `password`, `from_address`,
-`tls` (`implicit`: 465/993; `start_tls`: 587/143). The panel Connect page offers the same form
-in Turkish and English. Credentials are sealed; committed public hosts authorize the initial
+`tls` (`implicit`: 465/993; `start_tls`: 587/143). The panel Connect page offers the same form.
+Credentials are sealed; committed public hosts authorize the initial
 probe, which verifies the IMAP account and SMTP sender. Connection, declaration, rebind and
 retirement serialize host changes per workspace, preserving shared live connector hosts and
 excluding agent/device metadata. Rebinding removes old hosts and resets mailbox cursors;
@@ -2895,8 +2895,8 @@ and its open tasks, and `0033_drop_commissions` drops the three tables. The jour
 `inbox.manage`, an active workspace and explicit `{ "confirm": true }`, no strategy (since
 2026-11-03; the strategy gate applied before). The panel provides
 this action on the selected person's page and conversation, with a typed confirmation dialog:
-`SİL` in Turkish, `ERASE` in English. Dismissal/reopening clears the typed confirmation.
-The operation is atomic and repeatable: it keeps the person as `silinmiş kişi` with
+`ERASE`. Dismissal/reopening clears the typed confirmation.
+The operation is atomic and repeatable: it keeps the person as `deleted person` with
 `erased_at`, keeps journey/event IDs and financial amounts, and removes identities
 while retaining tenant-scoped hashes of their normalized, account-scoped values.
 
@@ -3038,7 +3038,7 @@ only `jt_mail` uses the mail protocol libraries and its sockets come from author
 egress. Tests also cover commercial consent at both fences, identity replay after erasure,
 and duplicate Won events.
 
-Q4 retention keeps a `silinmiş kişi` tombstone and accounting IDs/amounts; it scrubs personal
+Q4 retention keeps a `deleted person` tombstone and accounting IDs/amounts; it scrubs personal
 content and masks append-only ledger payloads at read time. Migration 0008's conditional CHECK
 downgrade retains the widened provider constraint if mail rows exist. Unknown SMS without a
 provider job ID stays unknown, without correlation or automatic resend; İYS synchronization has
@@ -4475,10 +4475,10 @@ PostgreSQL uses one bulk `DISTINCT ON` query; the fake and wrappers share the sa
 ordering (`confirmed_at DESC, id DESC`). Together with the payment evidence read,
 listing uses two fixed queries rather than one entitlement lookup per payment.
 `entitlement_get` retains its open-grant semantics for confirm, reissue and resume.
-The console distinguishes “Geri alındı” from “Onay bekliyor” after reload, and
+The console distinguishes “Revoked” from “Waiting for approval” after reload, and
 re-confirming a payment displays its new open grant. A shared fake/Pg contract
 covers confirm → activate → revoke → list → re-confirm, multiple workspaces and
-separate payments within one workspace; a browser test verifies the Turkish
+separate payments within one workspace; a browser test verifies the
 states and reissue availability.
 
 Fast verification includes `platform/m4_platform_access.rs` in app/Pg aggregates,
@@ -4486,7 +4486,7 @@ Fast verification includes `platform/m4_platform_access.rs` in app/Pg aggregates
 rules. Shared contracts test both lock orders on fake and real PostgreSQL,
 password replacement, target-only revocation and invalid recovery cardinality.
 The binary test exercises absent/zero/one flags through real startup and checks
-Argon2 replacement plus session revocation. Browser tests assert Turkish labels,
+Argon2 replacement plus session revocation. Browser tests assert labels,
 confirmation retry, code cache absence/navigation lifetime, reason forms, operator
 navigation and sanitized health field selection.
 
@@ -4515,10 +4515,10 @@ click, and lost on dialog close/navigation; creation responses are not cached.
 Provider guidance derives `${JEETA_PUBLIC_BASE_URL}/oauth/callback/{meta|instagram|x|tiktok|linkedin}`
 from the existing hooks API's configured public base, preserving any path prefix.
 It displays actual webhook addresses, reconnection requirements and access expiry.
-The missing-app `CONFLICT` reason is shown as “Sağlayıcı uygulaması yapılandırılmadı”;
+The missing-app `CONFLICT` reason is shown as “The provider app is not configured”;
 other conflicts retain their normal error handling. Hook data is page-scoped too.
-Existing connector forms continue to own credential entry. Turkish/English keys
-remain in parity.
+Existing connector forms continue to own credential entry. The panel is
+English only.
 
 `cargo test --locked --workspace --test onboarding` runs the real-router/PostgreSQL
 journey tests, including pending/confirmed refusals, independent activation gates,

@@ -301,10 +301,10 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
         .await;
     let reports: Vec<_> = sent(&mail)
         .into_iter()
-        .filter(|m| m.subject.contains("aylık rapor"))
+        .filter(|m| m.subject.contains("monthly report"))
         .collect();
     assert_eq!(reports.len(), 2, "refused once, sent once");
-    assert!(reports[1].text.contains("Erişim: 40"));
+    assert!(reports[1].text.contains("Reach: 40"));
 
     // Its link opens it without an account, until it is closed.
     let person = owner(&w, NOVEMBER + Duration::hours(2));
@@ -345,8 +345,8 @@ async fn a_months_report_is_written_mailed_opened_by_its_link_and_answered() {
     let notes = r.knowledge().notes(None, 10).await.unwrap();
     assert!(
         notes.iter().any(|n| n.text
-            == "Aylık rapor (1 Ekim - 31 Ekim 2026), 02.11.2026 tarihli yanıt.\n\
-                Memnuniyet: 4/5\nKasımda indirim yok."),
+            == "Monthly report (1 October - 31 October 2026), answered on 02.11.2026.\n\
+                Satisfaction: 4/5\nKasımda indirim yok."),
         "{notes:?}"
     );
 }
@@ -382,8 +382,8 @@ async fn numbers_that_stop_and_jump_are_told_once_the_same_day() {
     assert_eq!(kinds(at).await, ["measure_late", "reach_jump"]);
     let mails = sent(&mail);
     assert_eq!(mails.len(), 1, "one email for what one look found");
-    assert!(mails[0].subject.ends_with("bilmeniz gereken 3 konu"));
-    assert!(mails[0].text.contains("24 Ekim günü 400 kişiye ulaştı"));
+    assert!(mails[0].subject.ends_with("3 things to know"));
+    assert!(mails[0].text.contains("reached 400 people on 24 October"));
 
     // The numbers came: that one is over; the jump stands for a week.
     let post = w.uow.snapshot().studio.publications[0].id;

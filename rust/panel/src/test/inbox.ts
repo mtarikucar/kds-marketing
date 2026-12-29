@@ -14,7 +14,7 @@ export const person = {
   id: 'person-1',
   workspace_id: WS_ID,
   display_name: 'Deniz Örnek',
-  company: 'Örnek',
+  company: 'Sample',
   first_touch: { source: { channel: 'whats_app' }, capability_id: 'cap-1', at: '2026-10-23T10:00:00Z' },
   merged_into: null,
   erased_at: null,
@@ -153,7 +153,7 @@ export function platformInbox(now = Date.now()): Record<string, unknown> {
   const base = { surface: 'private', owed_items: 0, next_deadline: null, held_replies: 0, executor: 'agent' };
   const rows = [
     { id: 'conv-wa', person: 'Ayşe Yılmaz', channel: 'whats_app', kind_key: 'whatsapp_cloud', state: 'ours', inbound: 4, preview: preview(4, 'Kırmızı olanından iki tane alabilir miyim?', '[image]') },
-    { id: 'conv-ig', person: 'Mehmet Can Öztürk', channel: 'instagram_dm', kind_key: 'instagram_dm', state: 'theirs', inbound: 38, outbound: 20, preview: preview(20, 'Yarın 14:00 sizin için uygun mu?', undefined, 'outbound') },
+    { id: 'conv-ig', person: 'Mehmet Can Öztürk', channel: 'instagram_dm', kind_key: 'instagram_dm', state: 'theirs', inbound: 38, outbound: 20, preview: preview(20, 'Tomorrow 14:00 sizin için uygun mu?', undefined, 'outbound') },
     { id: 'conv-mail', person: 'Selin Arslan Karadeniz Tekstil Sanayi ve Ticaret', channel: 'email', kind_key: 'mailbox', state: 'open', inbound: 95, executor: { human: { user_id: null } }, preview: preview(95, 'Ekte güncel fiyat teklifimizi bulabilirsiniz.', '[document: teklif-2026-aralik.pdf]') },
     { id: 'conv-comment', person: 'Burak Demir', channel: 'instagram_comment', kind_key: 'instagram', state: 'ours', surface: 'public', inbound: 180, owed_items: 1, held_replies: 1, next_deadline: ago(-90), preview: preview(180, 'Bu model başka renkte var mı?') },
     { id: 'conv-sms', person: 'Zeynep Kaya', channel: 'sms', kind_key: 'sms_line', state: { snoozed: { until: ago(-60 * 26) } }, inbound: 60 * 26, preview: preview(60 * 26, 'Pazartesi tekrar yazarım, teşekkürler.') },

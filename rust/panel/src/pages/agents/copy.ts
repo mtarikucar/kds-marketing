@@ -1,135 +1,8 @@
-import { useTranslation } from 'react-i18next';
-
 // The agents page's own words (the research and social pages' way): one table per language, the
 // parity test holds them to the same keys. The wake sentences other pages share stay in
 // `wake.line.*` / `wake.every.*` of the catalogs.
 
-const tr = {
-  title: 'Ajanlar',
-  description: 'Her ajan buradan aldığı bir anahtarla bağlanır ve kendi saatinde iş almaya gelir.',
-  connect: 'Ajan bağla',
-  listLabel: 'Ajanlar',
-  filterLabel: 'Ajanları süz',
-  chipWorking: 'Çalışan', chipAttention: 'Dikkat isteyen', chipUnused: 'Kullanılmayan',
-  empty: 'Henüz bağlı ajan yok.',
-  emptyBody: 'Bir ajan bağlayın: adını ve ne yapacağını seçin, aldığınız anahtarı ajanınıza verin.',
-  emptyBodyReadOnly: 'Bir ajan bağlandığında burada görünür. Ajan bağlamak için API anahtarlarını yönetme izni gerekir.',
-  unusedGroup: 'Kullanılmayanlar ({n})',
-  unusedHelp: 'En az bir haftadır uğramayan ve çağrı adresi olmayan ajanlar. Kullanmıyorsanız erişimlerini kesin; kendiliğinden kesilmez.',
-  revokedGroup: 'Erişimi kesilenler ({n})',
-  open: '{name}: ayrıntıları aç',
-  // What an agent does, from its key's permissions.
-  doesContent: 'içerik hazırlar', doesMaterials: 'dosyaları inceleyip etiketler', doesSocial: 'paylaşımları planlar',
-  doesAds: 'reklamları yürütür', doesProspects: 'aday araştırır', doesOutreach: 'adaylara yazar', doesDesign: 'parça tasarlar', doesFlow: 'raporları yazar',
-  doesInbox: 'gelen mesajları yanıtlar', doesCalls: 'aramaları yürütür', doesDevices: 'telefondan mesaj gönderir',
-  doesBridge: 'santral ya da telefon köprüsü olarak çalışır',
-  doesMore: '{n} iş daha yapar', and: 've',
-  doesManage: 'Ayarları da değiştirebilir.',
-  doesAll: 'Kurulum anahtarı: hemen her işi yapar ve ayarları değiştirebilir.',
-  doesReadOnly: 'Yalnızca okur.',
-  doesNothing: 'Hiçbir izni yok.',
-  // Its state, as one sentence.
-  working: 'Şu an çalışıyor.',
-  settle: 'Şimdi çağrılıyor.',
-  rate: 'Az önce çağrıldı; yeni çağrı {at} gidecek.',
-  retry: 'Çağrı ulaşmadı; {at} yeniden denenecek.',
-  called: '{time} çağrıldı; gelmesi bekleniyor.',
-  never: 'Henüz hiç uğramadı.',
-  neverOld: 'Hiç uğramadı; anahtarı {when} verildi.',
-  onSchedule: '{when} uğradı; {phrase} uğrar, sıradaki {time}.',
-  late: '{when} uğradı; {at} bekleniyordu.',
-  away: '{n} gündür uğramadı.',
-  came: '{when} uğradı.',
-  revokedState: 'Erişimi {when} kesildi.',
-  waitingWork: '{n} iş onu bekliyor.',
-  // The wake address, one line.
-  wakeNone: 'Hemen çağrılabilsin',
-  wakeRoutine: 'İş verilince hemen çağrılır: Claude rutini {target}',
-  wakeWebhook: 'İş verilince hemen çağrılır: {target} adresine webhook',
-  wakeRefused: 'Çağrı adresi reddedildi ({time}). Yeni bir belirteçle değiştirin.',
-  wakeLast: 'son çağrı {time}: {outcome}',
-  outcomeFired: 'ulaştı', outcomeRateLimited: 'sınıra takıldı, yeniden denenecek',
-  outcomeUnavailable: 'ulaşılamadı, yeniden denenecek', outcomeGaveUp: 'ulaşılamadı',
-  outcomeRefused: 'reddedildi', outcomeRejected: 'kabul edilmedi',
-  wakeSession: 'oturumu aç',
-  wakeChange: 'Değiştir', wakeRemove: 'Kaldır',
-  wakeRemoveTitle: 'Çağrı adresi kaldırılsın mı?',
-  wakeRemoveBody: 'Ajan yeniden yalnızca kendi saatinde uğrar.',
-  wakeRemoved: 'Çağrı adresi kaldırıldı.', wakeSaved: 'Çağrı adresi kaydedildi.',
-  // The wake form.
-  formLabel: '{name} için çağrı adresi',
-  kind: 'Nasıl çağrılsın', kindRoutine: 'Claude rutini', kindWebhook: 'Webhook',
-  routineHelp: 'Biri bu ajana iş verdiğinde Jeeta onu saatini beklemeden çağırır. Belirteci claude.ai/code/routines\'ta rutini açıp başlığın yanındaki oktan Düzenle → Tetikleyici satırındaki + → API → Token oluştur ile alın ve Değişiklikleri kaydet\'e basın; belirteç yalnızca bir kez gösterilir.',
-  webhookHelp: 'Biri bu ajana iş verdiğinde Jeeta bu adrese kısa bir POST gönderir (iş alanı, ajan ve neden; içerik yok). Adres herkese açık bir https adresi olmalı.',
-  routineId: 'Rutin kimliği', routineIdPlaceholder: 'trig_… ya da tetikleyici adresi',
-  token: 'Belirteç', url: 'Adres', secret: 'İmza anahtarı (isteğe bağlı)',
-  show: 'Göster', hide: 'Gizle',
-  save: 'Kaydet', cancel: 'Vazgeç',
-  eRoutineEmpty: 'Rutin kimliğini ya da tetikleyici adresini yapıştırın.',
-  eRoutineEmail: 'Bu bir e-posta adresi; rutin kimliği trig_ ile başlar.',
-  eRoutine: 'Rutin kimliği trig_ ile başlar ve yalnızca harf, rakam, _ ya da - içerir; tetikleyici adresini de yapıştırabilirsiniz.',
-  eTokenEmpty: 'Rutinin API tetikleyicisinde oluşturduğunuz belirteci yapıştırın.',
-  eToken: 'Bu bir rutin belirteci değil: belirteç sk-ant-oat01- ile başlar ve boşluk içermez.',
-  eUrl: 'Herkese açık bir https adresi girin (kullanıcı adı ve parola olmadan).',
-  eSecret: 'İmza anahtarı boşluksuz, yazdırılabilir karakterlerden oluşmalı.',
-  // The opened row.
-  doesTitle: 'Ne yapar', permissionsFold: 'İzinlerin tam listesi ({n})',
-  permissionsEdit: 'Yapabileceklerini değiştir', permissionsTitle: '{name} ne yapsın?',
-  permissionsBody: 'Anahtarı aynı kalır; ajan bir sonraki gelişinde yeni izinleriyle çalışır.', permissionsSaved: 'İzinler kaydedildi.',
-  keyTitle: 'Anahtar', keyIssued: '{when} verildi',
-  connectionTitle: 'Bağlantı', connectionLine: '{client} {version} · son temas {when}',
-  earlier: 'Önceki bağlantılar ({n})',
-  toolCalls: '{n} araç çağrısı',
-  recentTitle: 'Son yaptıkları',
-  waitingTitle: 'Bekleyen iş',
-  needContent: 'içerik', needMaterials: 'dosya inceleme', needSocial: 'paylaşım', needAds: 'reklam',
-  needResearch: 'aday araştırma', needInbox: 'gelen kutusu', needKnowledge: 'bilgi bankası',
-  howTo: 'Nasıl bağlanır?',
-  keyShownOnce: 'Anahtarın kendisi yalnızca oluşturulurken gösterilir. Elinizde yoksa bu erişimi kesip yeni bir ajan bağlayın.',
-  revoke: 'Erişimi kes',
-  revokeTitle: 'Ajanın erişimini kes',
-  revokeBody: '{name} anahtarı iptal edilecek; bu ajan artık bağlanamayacak. Bu geri alınamaz.',
-  revoked: 'Erişim kesildi.',
-  // Connecting an agent.
-  dialogTitle: 'Ajan bağla',
-  dialogDescription: 'Ajana bir ad verin ve ne yapacağını seçin; anahtarı hemen alırsınız.',
-  name: 'Adı', namePlaceholder: 'örneğin İçerik ajanı',
-  doesLegend: 'Ne yapacak',
-  presetContent: 'İçerik', presetSocial: 'Sosyal medya', presetResearch: 'Aday araştırma',
-  presetInbox: 'Gelen kutusu', presetAds: 'Reklam', presetReports: 'Raporlar', presetAll: 'Her şey (kurulum)',
-  presetNotHeld: 'Sizin bu izniniz yok.',
-  details: 'Ayrıntı: izinler ({n})',
-  permissions: 'İzinler',
-  eName: 'Ajana bir ad verin (en çok 64 karakter).',
-  eScopes: 'Ajanın ne yapacağını seçin.',
-  submit: 'Anahtarı al',
-  readyTitle: '{name} bağlanmaya hazır',
-  readyBody: 'Bu anahtar yalnızca şimdi gösterilir: kopyalayıp ajanın MCP ayarına koyun.',
-  keyLabel: 'Anahtar',
-  claudeCode: 'Claude Code kullanıyorsanız bu komut yeter:',
-  command: 'Claude Code komutu',
-  otherClient: 'Başka bir istemci',
-  mcpUrl: 'MCP adresi',
-  otherClients: 'Bu adres, “streamable HTTP” taşıması ve “Authorization: Bearer <anahtar>” başlığıyla bağlanır.',
-  claudeAi: 'claude.ai (web, masaüstü, mobil) anahtar istemez: Claude’da Settings → Connectors → Add custom connector ile bu adres eklenir, Jeeta’daki onay sayfasında izinler seçilir. Bağlayıcı burada, kendi satırında görünür.',
-  connectorBadge: '{client} bağlayıcısı · {host}',
-  connectorBadgeUnverified: '{client} bağlayıcısı · doğrulanmamış uygulama',
-  connectorTitle: 'Bağlayıcı',
-  connectorApproved: '{who} {when} onayladı.',
-  connectorApprovedSomeone: '{when} onaylandı.',
-  connectorAddress: 'Adresi: {url}',
-  connectorRevokeBody: '{name} bağlayıcısının erişimi kesilecek; yeniden bağlanmak için yeniden onay gerekir. Bu geri alınamaz.',
-  runTitle: 'Claude hesabın burada çalışsın',
-  runConnect: 'Jeeta’yı Claude’a ekle ve onayla',
-  runOpenConnectors: 'Claude’da ekle',
-  runTask: 'Her saat gelen bir görev aç, bu metni yapıştır',
-  runOpenTasks: 'Görev aç',
-  runOther: 'Başka bir ajan bağla',
-  jobText: 'Görev metni',
-  close: 'Kapat',
-};
-
-const en: typeof tr = {
+const WORDS = {
   title: 'Agents',
   description: 'Each agent connects with a key it gets here and comes for work on its own schedule.',
   connect: 'Connect an agent',
@@ -248,20 +121,13 @@ const en: typeof tr = {
   close: 'Close',
 };
 
-export type AgentCopyKey = keyof typeof tr;
-export type AgentCopy = ((key: AgentCopyKey, vars?: Record<string, string | number>) => string) & { language: string; isTurkish: boolean };
+export type AgentCopyKey = keyof typeof WORDS;
+export type AgentCopy = (key: AgentCopyKey, vars?: Record<string, string | number>) => string;
 
 export function useAgentCopy(): AgentCopy {
-  const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
-  const isTurkish = language.startsWith('tr');
-  const table = isTurkish ? tr : en;
-  const copy = ((key: AgentCopyKey, vars: Record<string, string | number> = {}) =>
-    table[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''))) as AgentCopy;
-  copy.language = language;
-  copy.isTurkish = isTurkish;
-  return copy;
+  return (key: AgentCopyKey, vars: Record<string, string | number> = {}) =>
+    WORDS[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''));
 }
 
-/** Both tables, for the parity test. */
-export const AGENT_COPY = { tr, en };
+/** The whole table, for tests. */
+export const AGENT_COPY = WORDS;

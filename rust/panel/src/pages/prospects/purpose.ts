@@ -9,26 +9,26 @@ import { NO_VALUE } from './view';
  * A workspace key as words: `toplu_etkinlik` → `Toplu etkinlik`. For an ICP entry or a rubric
  * criterion without a name of its own (one the knowledge base held before names, or holds no more).
  */
-export function keyWords(key: string, language: string): string {
+export function keyWords(key: string): string {
   const words = key.replace(/_+/g, ' ').trim();
   if (!words) return key;
-  return words.charAt(0).toLocaleUpperCase(language) + words.slice(1);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** What the owner reads for `key`: the first name `sources` give it, else its words. */
-export function nameOf(key: string, language: string, ...sources: (readonly { key: string; name?: string }[] | undefined)[]): string {
+export function nameOf(key: string, ...sources: (readonly { key: string; name?: string }[] | undefined)[]): string {
   for (const source of sources) {
     const name = source?.find((x) => x.key === key)?.name;
     if (name) return name;
   }
-  return keyWords(key, language);
+  return keyWords(key);
 }
 
 /** A date as day and month (`12 Kas`), for telling apart tasks of one name. */
-export function shortDate(iso: string, language: string): string {
+export function shortDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  const locale = language.startsWith('tr') ? 'tr-TR' : 'en-GB';
+  const locale = 'en-GB';
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(date);
 }
 

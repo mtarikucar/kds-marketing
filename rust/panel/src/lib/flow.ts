@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { getFlowGraph, type FlowNode, type GraphOut } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
 
@@ -7,26 +6,12 @@ export const FLOW_KINDS = [
   'knowledge', 'trend', 'idea', 'olay', 'material', 'content_package', 'post_draft', 'post', 'result', 'engagement', 'lead', 'person', 'sale', 'design', 'learning', 'brief', 'order',
 ] as const;
 
-const KIND_TR: Record<string, string> = {
-  knowledge: 'Bilgi kartı', trend: 'Trend', idea: 'Fikir / kampanya', olay: 'Olay', material: 'Materyal',
-  content_package: 'İçerik paketi', post_draft: 'Hazır paylaşım', post: 'Gönderi', result: 'Sonuç', engagement: 'Etkileşim', lead: 'Aday',
-  person: 'Kişi', sale: 'Satış', design: 'Tasarım', learning: 'Öğrenilen', brief: 'Günlük not', order: 'Sipariş', raw_lead: 'Ham aday',
-};
-const KIND_EN: Record<string, string> = {
+const KIND: Record<string, string> = {
   knowledge: 'Knowledge card', trend: 'Trend', idea: 'Idea / campaign', olay: 'Event', material: 'Material',
   content_package: 'Content package', post_draft: 'Finished post', post: 'Post', result: 'Result', engagement: 'Engagement', lead: 'Lead',
   person: 'Person', sale: 'Sale', design: 'Design', learning: 'Lesson', brief: 'Daily note', order: 'Order', raw_lead: 'Raw lead',
 };
-const KIND_HINT_TR: Record<string, string> = {
-  knowledge: 'İşletme hakkında bilinenler', trend: 'Yükselen konu, ses ya da biçim', idea: 'Üretilecek içerik ya da kampanya fikri',
-  olay: 'İçeriğin konusu olan olay: lansman, sipariş, özel gün', material: 'Fotoğraf, video ya da dosya',
-  content_package: 'Yayına hazır içerik ve platform sürümleri', post_draft: 'Kendi modülünün hazırladığı, saatini bekleyen paylaşım', post: 'Yayınlanmış gönderi', result: 'Gönderi ya da kampanyanın ölçülen sonucu',
-  engagement: 'Yorum, mesaj, yanıt ya da arama', lead: 'İletişime geçilecek potansiyel müşteri', person: 'Bilinen kişi ya da müşteri',
-  sale: 'Kazanılan satış', design: 'Tasarlanmış parça ya da ürün', order: 'Satış sonrası sipariş: aşaması, ödemesi',
-  learning: 'Geçmiş bir sonuçtan öğrenilen: hangi biçim, saat, kanal iyi gitti', brief: 'Günün notu: müşterilerin sorduğu, satılan, gündemdeki',
-  raw_lead: 'Bulunmuş, henüz denetlenmemiş aday',
-};
-const KIND_HINT_EN: Record<string, string> = {
+const KIND_HINT: Record<string, string> = {
   knowledge: 'What is known about the business', trend: 'A rising topic, sound or format', idea: 'A content or campaign idea to produce',
   olay: 'What content is about: a launch, an order, a special day', material: 'A photo, video or file',
   content_package: 'A finished content with its platform versions', post_draft: 'A post your own module finished, waiting for a time', post: 'A published post', result: 'A measured result of a post or campaign',
@@ -44,40 +29,37 @@ export function kindKeyOf(text: string): string | null {
   return /^[a-z][a-z_]{1,31}$/.test(key) ? key : null;
 }
 
-/** The words of a record kind, in the panel's language; an unknown key reads as itself. */
+/** The words of a record kind; an unknown key reads as itself. */
 export function useKindWords() {
-  const { i18n } = useTranslation();
-  const tr = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr');
   const kinds = useFlowGraph().data?.kinds;
   return {
-    tr,
-    name: (key: string) => (tr ? KIND_TR : KIND_EN)[key] ?? (kinds?.find(k => k.key === key)?.label || key.replace(/_/g, ' ')),
-    hint: (key: string) => (tr ? KIND_HINT_TR : KIND_HINT_EN)[key] ?? '',
+    name: (key: string) => KIND[key] ?? (kinds?.find(k => k.key === key)?.label || key.replace(/_/g, ' ')),
+    hint: (key: string) => KIND_HINT[key] ?? '',
   };
 }
 
-/** The fields of Jeeta's own formats in a person's words: [tr, en]. */
-const FIELDS: Record<string, [string, string]> = {
-  frame: ['Sürüm', 'Version'], topics: ['Konu sayısı', 'Topics'], topic: ['Konu', 'Topic'], channel: ['Kanal', 'Channel'], source_url: ['Kaynak adresi', 'Source address'],
-  strength: ['Güç (0-1)', 'Strength (0-1)'], observed_at: ['Görüldüğü gün', 'Seen on'], scheduled_at: ['Planlanan gün', 'Planned day'], lane: ['Organik / reklam', 'Organic / paid'],
-  angle: ['Ne anlatıyor', 'What it says'], audience: ['Kime', 'For whom'], metric: ['Ölçüt', 'Metric'], status: ['Durum', 'Status'], format: ['Biçim', 'Format'],
-  olay_id: ['Olay', 'Event'], starts_on: ['İlk gün', 'First day'], ends_on: ['Son gün', 'Last day'], place: ['Yer', 'Place'], material_id: ['Dosya', 'File'], mime: ['Dosya türü', 'File type'],
-  tags: ['Etiketler', 'Tags'], project_id: ['İçerik', 'Content'], versions: ['Sürüm sayısı', 'Versions'], external_id: ['Platformdaki kimliği', 'Id on the platform'], url: ['Adres', 'Address'],
-  metrics: ['Sayılar', 'Numbers'], scope: ['Kapsam', 'Scope'], window: ['Dönem', 'Period'], measured_at: ['Ölçüldüğü gün', 'Measured on'], counts: ['Neyi sayıyor', 'What counts'],
-  type: ['Tür', 'Type'], outcome: ['Sonuç', 'Outcome'], duration_s: ['Süre (sn)', 'Length (s)'], text: ['Metin', 'Text'], name: ['Ad', 'Name'], sector: ['Sektör', 'Sector'], city: ['Şehir', 'City'], phone: ['Telefon', 'Phone'], email: ['E-posta', 'Email'], website: ['Web sitesi', 'Website'], instagram: ['Instagram', 'Instagram'], prospect_id: ['Aday', 'Prospect'], journey_id: ['Görüşme', 'Conversation'],
-  score: ['Puan (0-100)', 'Score (0-100)'], contact: ['İletişim', 'Contact'], reason: ['Neden', 'Why'], person_id: ['Kişi', 'Person'], amount_minor: ['Tutar (kuruş)', 'Amount (smallest unit)'],
-  currency: ['Para birimi', 'Currency'], product: ['Ürün', 'Product'], first_touch: ['İlk temas', 'First touch'], order_id: ['Sipariş', 'Order'], stage: ['Aşama', 'Stage'], event: ['Ne oldu', 'What happened'],
-  paid_minor: ['Ödenen (kuruş)', 'Paid (smallest unit)'], closed: ['Kapandı', 'Closed'], cancelled: ['İptal', 'Cancelled'], key: ['Anahtar', 'Key'], version: ['Sürüm', 'Version'], number: ['Numara', 'Number'],
-  spent_minor: ['Harcama (kuruş)', 'Spend (smallest unit)'], results: ['Sonuç', 'Results'], sales: ['Satış', 'Sales'], clicks: ['Tıklama', 'Clicks'], impressions: ['Gösterim', 'Impressions'], reach: ['Erişim', 'Reach'],
-  engagements: ['Etkileşim', 'Engagement'], total_interactions: ['Etkileşim', 'Engagement'], likes: ['Beğeni', 'Likes'], comments: ['Yorum', 'Comments'], shares: ['Paylaşma', 'Shares'], saved: ['Kaydetme', 'Saves'], views: ['Görüntülenme', 'Views'],
-  avg_watch_ms: ['Ortalama izlenme (ms)', 'Average watch time (ms)'], skip_rate_bp: ['İlk 3 saniyede geçen (on binde)', 'Left in the first 3 seconds (per 10,000)'],
-  quantity: ['Adet', 'Quantity'], material: ['Malzeme', 'Material'], content_type: ['İçerik türü', 'Content type'], shoot: ['Çekilecek', 'To film'], title: ['Başlık', 'Title'], material_ids: ['Dosyalar', 'Files'], link: ['Bağlantı', 'Link'], capability_id: ['Hesap', 'Account'], hypothesis_id: ['Strateji konusu', 'Strategy topic'],
-  day: ['Gün', 'Day'], points: ['Maddeler', 'Points'],
+/** The fields of Jeeta's own formats in a person's words. */
+const FIELDS: Record<string, string> = {
+  frame: 'Version', topics: 'Topics', topic: 'Topic', channel: 'Channel', source_url: 'Source address',
+  strength: 'Strength (0-1)', observed_at: 'Seen on', scheduled_at: 'Planned day', lane: 'Organic / paid',
+  angle: 'What it says', audience: 'For whom', metric: 'Metric', status: 'Status', format: 'Format',
+  olay_id: 'Event', starts_on: 'First day', ends_on: 'Last day', place: 'Place', material_id: 'File', mime: 'File type',
+  tags: 'Tags', project_id: 'Content', versions: 'Versions', external_id: 'Id on the platform', url: 'Address',
+  metrics: 'Numbers', scope: 'Scope', window: 'Period', measured_at: 'Measured on', counts: 'What counts',
+  type: 'Type', outcome: 'Outcome', duration_s: 'Length (s)', text: 'Text', name: 'Name', sector: 'Sector', city: 'City', phone: 'Phone', email: 'Email', website: 'Website', instagram: 'Instagram', prospect_id: 'Prospect', journey_id: 'Conversation',
+  score: 'Score (0-100)', contact: 'Contact', reason: 'Why', person_id: 'Person', amount_minor: 'Amount (smallest unit)',
+  currency: 'Currency', product: 'Product', first_touch: 'First touch', order_id: 'Order', stage: 'Stage', event: 'What happened',
+  paid_minor: 'Paid (smallest unit)', closed: 'Closed', cancelled: 'Cancelled', key: 'Key', version: 'Version', number: 'Number',
+  spent_minor: 'Spend (smallest unit)', results: 'Results', sales: 'Sales', clicks: 'Clicks', impressions: 'Impressions', reach: 'Reach',
+  engagements: 'Engagement', total_interactions: 'Engagement', likes: 'Likes', comments: 'Comments', shares: 'Shares', saved: 'Saves', views: 'Views',
+  avg_watch_ms: 'Average watch time (ms)', skip_rate_bp: 'Left in the first 3 seconds (per 10,000)',
+  quantity: 'Quantity', material: 'Material', content_type: 'Content type', shoot: 'To film', title: 'Title', material_ids: 'Files', link: 'Link', capability_id: 'Account', hypothesis_id: 'Strategy topic',
+  day: 'Day', points: 'Points',
 };
 /** A format field's label; one a workspace named reads as itself. */
-export function fieldLabel(name: string, tr: boolean): string {
+export function fieldLabel(name: string): string {
   const known = Object.prototype.hasOwnProperty.call(FIELDS, name) ? FIELDS[name] : undefined;
-  return known ? known[tr ? 0 : 1] : name.replace(/_/g, ' ');
+  return known ?? name.replace(/_/g, ' ');
 }
 
 /** A format as one line: its fields, a required one marked with *. */

@@ -20,7 +20,7 @@ import { OpenCampaignDialog } from './OpenCampaignDialog';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 function CampaignRow({ campaign: c }: { campaign: Campaign }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <li className="grid min-w-0 gap-4 items-center border-t border-border px-4 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_7rem]">
       <div className="min-w-0 space-y-1">
@@ -36,7 +36,7 @@ function CampaignRow({ campaign: c }: { campaign: Campaign }) {
             .join(', ') || t('adCampaigns.agentChooses')}
         </p>
         <p className="text-xs text-muted-foreground">
-          {t('adCampaigns.starts', { at: formatDateTime(c.start_at, i18n.language) })}
+          {t('adCampaigns.starts', { at: formatDateTime(c.start_at) })}
         </p>
       </div>
       <CampaignNumbers campaign={c} />
@@ -45,7 +45,7 @@ function CampaignRow({ campaign: c }: { campaign: Campaign }) {
   );
 }
 export function CampaignQueue({ creating, setCreating }: { creating: boolean; setCreating: (on: boolean) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useAdsKey();
   const [platform, setPlatform] = useState<Platform | ''>('');
   const [closedVisible, setClosedVisible] = useState(false);
@@ -109,13 +109,13 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
               {t('adCampaigns.general')} · {t(`budget.periods.${general.item.period}`)} ·{' '}
               {t('adCampaigns.allPlatforms')}
               <span className="mt-1 block tabular-nums">
-                {formatMoney(general.spent_in_period, general.item.unit.value, i18n.language)} /{' '}
-                {formatMoney(general.item.cap, general.item.unit.value, i18n.language)}
+                {formatMoney(general.spent_in_period, general.item.unit.value)} /{' '}
+                {formatMoney(general.item.cap, general.item.unit.value)}
               </span>
               {held > 0 && (
                 <span className="mt-1 block text-xs text-muted-foreground">
                   {t('adCampaigns.heldByCampaigns', {
-                    amount: formatMoney(held, general.item.unit.value, i18n.language),
+                    amount: formatMoney(held, general.item.unit.value),
                   })}
                 </span>
               )}

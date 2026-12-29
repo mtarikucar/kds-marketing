@@ -643,7 +643,7 @@ async fn every_capability_mutation_locks_the_capability_before_writing() {
     };
     let o = &w.owner_ctx;
     let computer = w.declare("computer", "Bilgisayar").await.capability.id;
-    let ads = w.declare("meta_ads", "Meta reklam").await.capability.id;
+    let ads = w.declare("meta_ads", "Meta ads").await.capability.id;
     let cash = budget::create_item(
         &w.deps,
         o,
@@ -722,7 +722,7 @@ async fn budget_item_mutations_lock_the_item_before_writing() {
         ..w.deps.clone()
     };
     let o = &w.owner_ctx;
-    let ads = w.declare("meta_ads", "Meta reklam").await.capability.id;
+    let ads = w.declare("meta_ads", "Meta ads").await.capability.id;
     let cash = budget::create_item(
         &w.deps,
         o,

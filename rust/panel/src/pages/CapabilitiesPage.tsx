@@ -41,6 +41,7 @@ import { ConnectionDetail, StandingMark, standingOf } from './connections/Connec
 import { NewConnection } from './connections/NewConnection';
 import { ProviderSetup } from './ProviderSetup';
 import { TourHere, pageShown } from '@/tour/TourProvider';
+import { plain } from '@/lib/search';
 
 const PER_PAGE = 20;
 
@@ -52,7 +53,7 @@ const PER_PAGE = 20;
  * only what that module needs.
  */
 export function CapabilitiesPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useAbilityCopy();
   const modules = useModules();
   const installedModules = modules.data?.modules.filter((module) => module.installed) ?? [];
@@ -104,7 +105,7 @@ export function CapabilitiesPage() {
   const healthOf = (id: string) => health.data?.find((h) => h.capability_id === id);
   const usedBy = (item: CapabilityOut) => installedModules.filter((module) => module.config.capability_ids.includes(item.capability.id));
 
-  const needle = search.trim().toLocaleLowerCase(i18n.language);
+  const needle = plain(search.trim());
   const items = (listed.data ?? [])
     .filter((item) => matchesGoal(item, goal))
     .filter((item) => moduleFilter === 'all' || (moduleFilter === 'unassigned'
@@ -116,7 +117,7 @@ export function CapabilitiesPage() {
       // A removed connection is gone from the list; the status filter still shows them.
       if (status === 'retired' ? item.effective_status !== 'retired' : item.effective_status === 'retired') return false;
       return !needle || [item.capability.name, item.capability.external_id ?? '', item.capability.key_detail ?? '', item.capability.description ?? '', kindLabel(t, item.capability.kind_key)]
-        .some((value) => value.toLocaleLowerCase(i18n.language).includes(needle));
+        .some((value) => plain(value).includes(needle));
     });
   const pageCount = Math.max(1, Math.ceil(items.length / PER_PAGE));
   const activePage = Math.min(page, pageCount);

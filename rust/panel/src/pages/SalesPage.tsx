@@ -109,7 +109,7 @@ function Heard({ value, disabled, onChange }: { value: HeardFrom | ''; disabled?
 }
 
 export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: ListedStage[]; onOpen: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const refused = useRefusal();
   const { order } = item;
@@ -125,7 +125,7 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
     <li className="overflow-hidden rounded-lg border border-border bg-surface text-sm shadow-xs transition hover:border-border-strong hover:shadow-sm">
       <button type="button" onClick={onOpen} className="w-full p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <p className="font-medium leading-5">{order.product}</p>
-        <p className="mt-2 flex items-baseline justify-between gap-2"><span className="text-base font-semibold">{formatMoney(order.amount_minor, order.currency, i18n.language)}</span><span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{t('sales.paidShare', { share })}</span></p>
+        <p className="mt-2 flex items-baseline justify-between gap-2"><span className="text-base font-semibold">{formatMoney(order.amount_minor, order.currency)}</span><span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{t('sales.paidShare', { share })}</span></p>
         <Progress value={share} tone={share >= 100 ? 'success' : 'primary'} className="mt-1.5 h-1" />
         <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
           <Ear aria-label={t('sales.heard.title')} className="h-3.5 w-3.5" />{t(order.heard_from ? `sales.heard.from.${order.heard_from}` : 'sales.heard.notAsked')}
@@ -155,7 +155,7 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
 const cameBy = (c: CameBy) => [CHANNEL_NAMES[c.channel] ?? c.channel, c.headline].filter(Boolean).join(' · ');
 
 function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: ListedStage[]; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const refused = useRefusal();
   const [amount, setAmount] = useState('');
@@ -191,7 +191,7 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
   });
   const label = (key?: string) => stages.find((s) => s.key === key)?.label ?? key ?? '';
   const order = item?.order;
-  const minor = order ? parseMinor(amount, minorDigits(order.currency), i18n.language) : null;
+  const minor = order ? parseMinor(amount, minorDigits(order.currency)) : null;
   return (
     <Sheet open={!!item} onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent side="right" className="w-full sm:max-w-md">
@@ -200,7 +200,7 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
             <SheetHeader>
               <SheetTitle>{order.product}</SheetTitle>
               <p className="text-sm text-muted-foreground">
-                {item.stage_label} · {formatMoney(order.amount_minor, order.currency, i18n.language)}
+                {item.stage_label} · {formatMoney(order.amount_minor, order.currency)}
               </p>
             </SheetHeader>
             {!order.closed_at && (
@@ -266,8 +266,8 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                   <li key={i}>
                     <span className="font-medium">{t(`sales.step.${s.what}`, { defaultValue: s.what })}</span>
                     {s.to && <> · {label(s.to)}</>}
-                    {s.amount_minor ? <> · {formatMoney(s.amount_minor, order.currency, i18n.language)}</> : null}
-                    <span className="block text-xs text-muted-foreground">{formatDateTime(s.at, i18n.language)}{s.note ? ` · ${s.note}` : ''}</span>
+                    {s.amount_minor ? <> · {formatMoney(s.amount_minor, order.currency)}</> : null}
+                    <span className="block text-xs text-muted-foreground">{formatDateTime(s.at)}{s.note ? ` · ${s.note}` : ''}</span>
                   </li>
                 ))}
               </ol>
@@ -299,7 +299,7 @@ const CURRENCY = 'TRY';
  * here, with no conversation behind the sale.
  */
 export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const refused = useRefusal();
   const [form, setForm] = useState(NEW_ORDER);
@@ -307,8 +307,8 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
   // One key per form: a second press answers the same order.
   const key = useRef(crypto.randomUUID());
   const digits = minorDigits(CURRENCY);
-  const amount = parseMinor(form.amount, digits, i18n.language);
-  const paid = form.paid.trim() ? parseMinor(form.paid, digits, i18n.language) : 0;
+  const amount = parseMinor(form.amount, digits);
+  const paid = form.paid.trim() ? parseMinor(form.paid, digits) : 0;
   // The server finds or opens the customer by one of the two.
   const reachable = !!form.phone.trim() || !!form.email.trim();
   const ready = !!form.name.trim() && reachable && !!form.product.trim() && !!amount && amount > 0 && paid !== null && paid <= amount;
@@ -369,14 +369,14 @@ function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
 }
 
 /** What the orders come to, each currency on its own; '' for none. */
-function total(items: OrderOut[], language: string): string {
+function total(items: OrderOut[]): string {
   const by = new Map<string, number>();
   for (const { order } of items) by.set(order.currency, (by.get(order.currency) ?? 0) + order.amount_minor);
-  return [...by].map(([currency, minor]) => formatMoney(minor, currency, language)).join(' + ');
+  return [...by].map(([currency, minor]) => formatMoney(minor, currency)).join(' + ');
 }
 
 export function SalesPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: REFRESH_MS });
@@ -388,7 +388,7 @@ export function SalesPage() {
     <div className="space-y-4">
       <PageHeader
         title={t('sales.title')}
-        summary={data?.stages.set && [t('sales.summary', { count: live.length }), total(live, i18n.language)].filter(Boolean).join(' · ')}
+        summary={data?.stages.set && [t('sales.summary', { count: live.length }), total(live)].filter(Boolean).join(' · ')}
         actions={data?.stages.set && (
           <div className="flex items-center gap-2">
           <SegmentedControl className="max-sm:hidden" aria-label={t('sales.title')} value={all ? 'closed' : 'open'} onChange={(v) => setAll(v === 'closed')} options={[{ value: 'open', label: t('sales.open') }, { value: 'closed', label: t('sales.closed') }]} />
@@ -412,7 +412,7 @@ export function SalesPage() {
                     <section key={stage.key} aria-label={stage.label} className="min-w-0 rounded-lg bg-surface-muted p-2.5">
                       <header className="mb-3 px-1">
                         <p className="flex items-center justify-between gap-2 text-sm font-semibold">{stage.label}<span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{here.length}</span></p>
-                        <p className="text-xs leading-5 text-muted-foreground">{total(here, i18n.language) || '\u00a0'}</p>
+                        <p className="text-xs leading-5 text-muted-foreground">{total(here) || '\u00a0'}</p>
                       </header>
                       <ul className="space-y-3">
                         {here.map((item) => (

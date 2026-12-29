@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { delayed, mockFetch, renderAt, withStatus } from '@/test/render';
 import { LOADED, agentsList, leadsManager, leadsMe, outreachSettings, prospectId, prospectOut, team } from '@/test/leads';
 import { legacyModules } from '@/test/modules';
@@ -25,7 +25,7 @@ function answers(extra: Record<string, unknown> = {}) {
     'GET /api/prospects': { items: [], next: null },
     'GET /api/research/tasks': { items: [], next: null },
     [`GET /api/prospects/${ID}`]: prospectOut(1),
-    'GET /api/capabilities': [live('mailbox', 'Satış posta kutusu'), live('sms_line', 'SMS hattı')],
+    'GET /api/capabilities': [live('mailbox', 'Satış posta kutusu'), live('sms_line', 'SMS line')],
     'GET /api/inbox/email-settings': open,
     'POST /api/prospects/promote': promoted,
     'POST /api/inbox/people/person-1/send': { message_id: 'm-1', state: 'sent' },
@@ -40,10 +40,10 @@ async function openDialog(extra: Record<string, unknown> = {}) {
   const user = userEvent.setup();
   const calls = mockFetch(answers(extra));
   renderAt(`/prospects/${ID}`);
-  await user.click(await screen.findByRole('button', { name: 'Mesaj gönder' }, LOADED));
+  await user.click(await screen.findByRole('button', { name: 'Send message' }, LOADED));
   const dialog = within(await screen.findByRole('dialog'));
   // The channels are judged once the workspace's accounts and its permission are read.
-  await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeEnabled());
+  await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeEnabled());
   return { user, calls, dialog };
 }
 
@@ -55,14 +55,14 @@ afterEach(() => vi.restoreAllMocks());
 describe('MessageDialog', () => {
   it('sends the first email through the inbox: the prospect is taken into contact, then the message goes with its subject', async () => {
     const { user, calls, dialog } = await openDialog();
-    expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeChecked();
-    expect(dialog.getByText('“Satış posta kutusu” üzerinden gönderilir')).toBeInTheDocument();
-    const send = dialog.getByRole('button', { name: 'Gönder' });
+    expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked();
+    expect(dialog.getByText('Sent through “Satış posta kutusu”')).toBeInTheDocument();
+    const send = dialog.getByRole('button', { name: 'Send' });
     expect(send).toBeDisabled();
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba, sadakat kartımızı anlatmak isteriz.');
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba, sadakat kartımızı anlatmak isteriz.');
     // An email needs its subject too.
     expect(send).toBeDisabled();
-    await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Örnek Kafe için sadakat kartı');
+    await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Örnek Kafe için sadakat kartı');
     await user.click(send);
     await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
     // A qualified prospect is not decided again; it is promoted, then written to.
@@ -85,9 +85,9 @@ describe('MessageDialog', () => {
       [`POST /api/prospects/${ID}/decision`]: { prospect: prospectOut(1).prospect, flags: [] },
     });
     await user.click(dialog.getByRole('radio', { name: 'SMS' }));
-    expect(dialog.queryByRole('textbox', { name: 'Konu' })).not.toBeInTheDocument();
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    expect(dialog.queryByRole('textbox', { name: 'Subject' })).not.toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
     expect(posts(calls, `/api/prospects/${ID}/decision`)[0].body).toEqual({ decision: 'qualify', expected_revision: 3 });
     const order = calls.filter((c) => c.method === 'POST' && !c.path.endsWith('/draft')).map((c) => c.path);
@@ -103,8 +103,8 @@ describe('MessageDialog', () => {
       [`GET /api/prospects/${ID}`]: prospectOut(1, { status: 'promoted', promoted: inContact }),
     });
     await user.click(dialog.getByRole('radio', { name: 'SMS' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
     expect(posts(calls, '/api/prospects/promote')).toHaveLength(0);
   });
@@ -114,8 +114,8 @@ describe('MessageDialog', () => {
       'POST /api/inbox/people/person-1/send': withStatus(500, { code: 'INTERNAL', message: 'boom', details: {} }),
     });
     await user.click(dialog.getByRole('radio', { name: 'SMS' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    const send = dialog.getByRole('button', { name: 'Gönder' });
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    const send = dialog.getByRole('button', { name: 'Send' });
     await user.click(send);
     await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
     await waitFor(() => expect(send).toBeEnabled());
@@ -125,7 +125,7 @@ describe('MessageDialog', () => {
     expect(new Set(key('/api/prospects/promote')).size).toBe(1);
     expect(new Set(key('/api/inbox/people/person-1/send')).size).toBe(1);
     // The dialog stays open with the error; the text typed is still there.
-    expect(dialog.getByRole('textbox', { name: 'Mesaj' })).toHaveValue('Merhaba');
+    expect(dialog.getByRole('textbox', { name: 'Message' })).toHaveValue('Merhaba');
   });
 
   it('says why a channel is closed and where it is opened, and falls to the first open one', async () => {
@@ -134,19 +134,19 @@ describe('MessageDialog', () => {
       'GET /api/inbox/email-settings': { ...outreachSettings, b2b_basis: [], b2b_channels_in_force: [] },
     });
     const row = (name: string) => within(dialog.getByRole('radio', { name }).closest('label')!);
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeDisabled());
-    expect(row('E-posta').getByText(/Bu kanalda işletmelere ilk mesaj izni kapalı/)).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeDisabled());
+    expect(row('Email').getByText(/First messages to businesses are off on this channel/)).toBeInTheDocument();
     // The permission is opened here, in the dialog, not on another page.
-    expect(row('E-posta').queryByRole('link', { name: 'İzni aç' })).not.toBeInTheDocument();
-    expect(row('E-posta').getByRole('button', { name: 'İzni aç' })).toBeInTheDocument();
+    expect(row('Email').queryByRole('link', { name: 'Open it' })).not.toBeInTheDocument();
+    expect(row('Email').getByRole('button', { name: 'Open it' })).toBeInTheDocument();
     expect(dialog.getByRole('radio', { name: 'SMS' })).toBeDisabled();
-    expect(row('SMS').getByText(/Bağlı ve doğrulanmış SMS hattı yok/)).toBeInTheDocument();
-    expect(row('SMS').getByRole('link', { name: 'Kanal bağla' })).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
+    expect(row('SMS').getByText(/No connected, verified SMS line/)).toBeInTheDocument();
+    expect(row('SMS').getByRole('link', { name: 'Connect a channel' })).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
     expect(dialog.getByRole('radio', { name: 'Instagram' })).toBeDisabled();
-    expect(row('Instagram').getByText('Instagram hesabı yok')).toBeInTheDocument();
+    expect(row('Instagram').getByText('No Instagram account')).toBeInTheDocument();
     // WhatsApp needs only the number: it is what is left, and it is chosen.
     expect(dialog.getByRole('radio', { name: 'WhatsApp' })).toBeChecked();
-    expect(dialog.getByRole('button', { name: 'Hazırla ve WhatsApp’ı aç' })).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Prepare and open WhatsApp' })).toBeInTheDocument();
   });
 
   it('hands WhatsApp off: takes the prospect into contact, notes it on the journey and opens the chat with the text', async () => {
@@ -154,8 +154,8 @@ describe('MessageDialog', () => {
     const opened = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
     const { user, calls, dialog } = await openDialog();
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba & hoş geldiniz');
-    await user.click(dialog.getByRole('button', { name: 'Hazırla ve WhatsApp’ı aç' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba & hoş geldiniz');
+    await user.click(dialog.getByRole('button', { name: 'Prepare and open WhatsApp' }));
     await waitFor(() => expect(tab.location.href).toBe('https://wa.me/905000000000?text=Merhaba%20%26%20ho%C5%9F%20geldiniz'));
     // The tab was opened inside the click, before anything was awaited, and cut loose from the panel.
     expect(opened).toHaveBeenCalledWith('about:blank', '_blank');
@@ -175,9 +175,9 @@ describe('MessageDialog', () => {
     });
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
     const whatsapp = within(dialog.getByRole('radio', { name: 'WhatsApp' }).closest('label')!);
-    expect(await whatsapp.findByText('“Figurunica telefon” telefonundan gider')).toBeInTheDocument();
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba & hoş geldiniz');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    expect(await whatsapp.findByText('Goes from the phone “Figurunica telefon”')).toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba & hoş geldiniz');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(opened).not.toHaveBeenCalled();
     expect(posts(calls, '/api/devices/chat-send')[0].body).toEqual({
@@ -195,8 +195,8 @@ describe('MessageDialog', () => {
     });
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
     const whatsapp = within(dialog.getByRole('radio', { name: 'WhatsApp' }).closest('label')!);
-    expect(await whatsapp.findByText('“Figurunica telefon” telefonu bağlı değil · sohbet açılır')).toBeInTheDocument();
-    expect(dialog.getByRole('button', { name: 'Hazırla ve WhatsApp’ı aç' })).toBeInTheDocument();
+    expect(await whatsapp.findByText('The phone “Figurunica telefon” is not connected · the chat opens')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Prepare and open WhatsApp' })).toBeInTheDocument();
   });
 
   it('when the phone cannot send, the chat is offered to send by hand', async () => {
@@ -205,11 +205,11 @@ describe('MessageDialog', () => {
       'POST /api/devices/chat-send': withStatus(409, { code: 'CONFLICT', message: 'the phone could not send the message', details: { reason: 'phone_send_failed', step: 'press_send' } }),
     });
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
-    const link = await dialog.findByRole('link', { name: 'WhatsApp sohbetini aç' });
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    const link = await dialog.findByRole('link', { name: 'Open the WhatsApp chat' });
     expect(link).toHaveAttribute('href', 'https://wa.me/905000000000?text=Merhaba');
-    expect(dialog.getByText('Telefon gönderemedi. Sohbeti açıp kendin gönder:')).toBeInTheDocument();
+    expect(dialog.getByText('The phone could not send it. Open the chat and send it yourself:')).toBeInTheDocument();
     expect(posts(calls, '/api/inbox/journeys/journey-1/notes')).toHaveLength(0);
   });
 
@@ -219,10 +219,10 @@ describe('MessageDialog', () => {
       'POST /api/devices/chat-send': withStatus(409, { code: 'CONFLICT', message: 'this number has no WhatsApp account', details: { reason: 'not_on_whatsapp', field: 'to' } }),
     });
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
-    expect(await dialog.findByText('Bu numarada WhatsApp yok, mesaj gitmedi.')).toBeInTheDocument();
-    expect(dialog.queryByRole('link', { name: 'WhatsApp sohbetini aç' })).toBeNull();
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    expect(await dialog.findByText('This number has no WhatsApp; the message was not sent.')).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Open the WhatsApp chat' })).toBeNull();
     expect(posts(calls, '/api/inbox/journeys/journey-1/notes')).toHaveLength(0);
   });
 
@@ -230,9 +230,9 @@ describe('MessageDialog', () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     const { user, dialog } = await openDialog();
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Hazırla ve WhatsApp’ı aç' }));
-    const link = await dialog.findByRole('link', { name: 'WhatsApp sohbetini aç' });
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Prepare and open WhatsApp' }));
+    const link = await dialog.findByRole('link', { name: 'Open the WhatsApp chat' });
     expect(link).toHaveAttribute('href', 'https://wa.me/905000000000?text=Merhaba');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
@@ -244,9 +244,9 @@ describe('MessageDialog', () => {
       'POST /api/prospects/promote': { items: [{ outcome: 'refused', prospect_id: ID, reason: 'daily_cap', details: {} }] },
     });
     await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Hazırla ve WhatsApp’ı aç' }));
-    expect(await dialog.findByText(tr.leads.promoteRefused.daily_cap)).toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Prepare and open WhatsApp' }));
+    expect(await dialog.findByText(en.leads.promoteRefused.daily_cap)).toBeInTheDocument();
     expect(tab.close).toHaveBeenCalled();
     expect(tab.location.href).toBe('about:blank');
     expect(posts(calls, '/api/inbox/journeys/journey-1/notes')).toHaveLength(0);
@@ -256,10 +256,10 @@ describe('MessageDialog', () => {
     const { user, dialog } = await openDialog({
       'POST /api/inbox/people/person-1/send': withStatus(403, { code: 'FORBIDDEN', message: 'IZIN_YOK', details: {} }),
     });
-    await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Konu');
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
-    expect(await dialog.findByText(/Bu alıcıya bu kanaldan ticari mesaj izni yok/)).toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Subject');
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    expect(await dialog.findByText(/There is no permission for a commercial message to this recipient on this channel/)).toBeInTheDocument();
   });
 
   it('builds the chat address of a hand-off', () => {
@@ -286,7 +286,7 @@ async function openDialogWith(extra: Record<string, unknown>) {
   const user = userEvent.setup();
   const calls = mockFetch(answers(extra));
   renderAt(`/prospects/${ID}`);
-  await user.click(await screen.findByRole('button', { name: 'Mesaj gönder' }, LOADED));
+  await user.click(await screen.findByRole('button', { name: 'Send message' }, LOADED));
   const dialog = within(await screen.findByRole('dialog'));
   return { user, calls, dialog };
 }
@@ -308,30 +308,30 @@ describe('MessageDialog: what an email lacks is filled in where it is written', 
         'PUT /api/inbox/email-settings': open,
       }));
       renderAt(`/prospects/${ID}`);
-      await user.click(await screen.findByRole('button', { name: 'Mesaj gönder' }, LOADED));
+      await user.click(await screen.findByRole('button', { name: 'Send message' }, LOADED));
       const dialog = within(await screen.findByRole('dialog'));
-      await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeDisabled());
-      const row = within(dialog.getByRole('radio', { name: 'E-posta' }).closest('label')!);
-      expect(row.getByText(/Gönderen bilgileri eksik/)).toBeInTheDocument();
+      await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeDisabled());
+      const row = within(dialog.getByRole('radio', { name: 'Email' }).closest('label')!);
+      expect(row.getByText(/Sender details missing/)).toBeInTheDocument();
       // No way out of the dialog: a button, not a link.
       expect(dialog.queryAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/outreach'))).toHaveLength(0);
-      await user.click(row.getByRole('button', { name: 'Tamamla' }));
-      const step = within(dialog.getByRole('group', { name: tr.leads.settings.identity }));
+      await user.click(row.getByRole('button', { name: 'Complete it' }));
+      const step = within(dialog.getByRole('group', { name: en.leads.settings.identity }));
       // Only what is missing is asked for.
-      expect(step.queryByRole('textbox', { name: tr.leads.settings.company })).not.toBeInTheDocument();
-      await user.type(step.getByRole('textbox', { name: tr.leads.settings.address }), 'Örnek Mah. 1, İzmir');
-      await user.type(step.getByRole('textbox', { name: tr.leads.settings.privacy }), 'https://alfa.example.invalid/kvkk');
-      await user.click(step.getByRole('button', { name: tr.common.save }));
+      expect(step.queryByRole('textbox', { name: en.leads.settings.company })).not.toBeInTheDocument();
+      await user.type(step.getByRole('textbox', { name: en.leads.settings.address }), 'Örnek Mah. 1, İzmir');
+      await user.type(step.getByRole('textbox', { name: en.leads.settings.privacy }), 'https://alfa.example.invalid/kvkk');
+      await user.click(step.getByRole('button', { name: en.common.save }));
       await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
         sender_address: 'Örnek Mah. 1, İzmir',
         privacy_notice_url: 'https://alfa.example.invalid/kvkk',
       }));
       expect(calls.find((c) => c.method === 'PUT')?.path).toBe('/api/inbox/email-settings');
       // The email can be written at once, in the same dialog.
-      await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeChecked());
-      await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Tanışma');
-      await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-      await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+      await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked());
+      await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Tanışma');
+      await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+      await user.click(dialog.getByRole('button', { name: 'Send' }));
       await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
       expect(calls.some((c) => c.path.startsWith('/api/outreach'))).toBe(false);
     });
@@ -346,16 +346,16 @@ describe('MessageDialog: what an email lacks is filled in where it is written', 
       'PUT /api/inbox/email-settings': { ...open, b2b_basis: ['email'], b2b_channels_in_force: ['email'] },
     }));
     renderAt(`/prospects/${ID}`);
-    await user.click(await screen.findByRole('button', { name: 'Mesaj gönder' }, LOADED));
+    await user.click(await screen.findByRole('button', { name: 'Send message' }, LOADED));
     const dialog = within(await screen.findByRole('dialog'));
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeDisabled());
-    await user.click(within(dialog.getByRole('radio', { name: 'E-posta' }).closest('label')!).getByRole('button', { name: 'İzni aç' }));
-    const step = within(dialog.getByRole('group', { name: tr.leads.settings.b2b.title }));
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeDisabled());
+    await user.click(within(dialog.getByRole('radio', { name: 'Email' }).closest('label')!).getByRole('button', { name: 'Open it' }));
+    const step = within(dialog.getByRole('group', { name: en.leads.settings.b2b.title }));
     // No lawyer's confirmation is asked for any more (owner, 2026-12-15).
     expect(step.queryByRole('checkbox')).not.toBeInTheDocument();
-    await user.click(step.getByRole('button', { name: tr.leads.settings.b2b.save }));
+    await user.click(step.getByRole('button', { name: en.leads.settings.b2b.save }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ b2b_basis: ['email'] }));
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeEnabled());
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeEnabled());
   });
 
   it('someone who is not the owner is told who opens the permission, with nowhere to go', async () => {
@@ -364,10 +364,10 @@ describe('MessageDialog: what an email lacks is filled in where it is written', 
       'GET /api/capabilities': [live('mailbox', 'Satış posta kutusu')],
       'GET /api/inbox/email-settings': { ...open, b2b_basis: [], b2b_channels_in_force: [] },
     });
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeDisabled());
-    const row = within(dialog.getByRole('radio', { name: 'E-posta' }).closest('label')!);
-    expect(row.getByText(/İzni hesap sahibi açar/)).toBeInTheDocument();
-    expect(row.queryByRole('button', { name: 'İzni aç' })).not.toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeDisabled());
+    const row = within(dialog.getByRole('radio', { name: 'Email' }).closest('label')!);
+    expect(row.getByText(/The owner opens it/)).toBeInTheDocument();
+    expect(row.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
     expect(row.queryByRole('link')).not.toBeInTheDocument();
   });
 
@@ -377,9 +377,9 @@ describe('MessageDialog: what an email lacks is filled in where it is written', 
       memberships: [{ ...leadsMe.memberships[0], permissions: leadsMe.memberships[0].permissions.filter((p) => !p.startsWith('outreach.')) }],
     };
     const { user, calls, dialog } = await openDialog({ 'GET /api/auth/me': noOutreach, 'GET /api/workspace/modules': modulesWith(false) });
-    await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Tanışma');
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Tanışma');
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
     expect(calls.some((c) => c.path.startsWith('/api/outreach'))).toBe(false);
   });
@@ -390,14 +390,14 @@ describe('MessageDialog: the first message comes ready', () => {
 
   it('fills the subject and the message with the draft for email, and sends only when the person presses send', async () => {
     const { user, calls, dialog } = await openDialog({ [`POST /api/prospects/${ID}/draft`]: email });
-    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Mesaj' })).toHaveValue(email.draft.body));
-    expect(dialog.getByRole('textbox', { name: 'Konu' })).toHaveValue(email.draft.subject);
+    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Message' })).toHaveValue(email.draft.body));
+    expect(dialog.getByRole('textbox', { name: 'Subject' })).toHaveValue(email.draft.subject);
     expect(posts(calls, `/api/prospects/${ID}/draft`)[0].body).toEqual({ channel: 'email' });
     // Nothing goes out, nothing is promoted, until the person presses send.
     expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(0);
     expect(posts(calls, '/api/prospects/promote')).toHaveLength(0);
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), ' Görüşmek isteriz.');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), ' Görüşmek isteriz.');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(posts(calls, '/api/inbox/people/person-1/send')).toHaveLength(1));
     // The same send as a written message: the person's text, intent commercial, the same path.
     expect(posts(calls, '/api/inbox/people/person-1/send')[0].body).toMatchObject({
@@ -412,26 +412,26 @@ describe('MessageDialog: the first message comes ready', () => {
     const short = { draft: { subject: null, body: 'Merhaba, Alfa Atölye’den yazıyoruz.' }, reason: null };
     // Email is closed without a mailbox: SMS is the first open way.
     const { calls, dialog } = await openDialogWith({
-      'GET /api/capabilities': [live('sms_line', 'SMS hattı')],
+      'GET /api/capabilities': [live('sms_line', 'SMS line')],
       [`POST /api/prospects/${ID}/draft`]: short,
     });
     await waitFor(() => expect(dialog.getByRole('radio', { name: 'SMS' })).toBeChecked());
-    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Mesaj' })).toHaveValue(short.draft.body));
-    expect(dialog.queryByRole('textbox', { name: 'Konu' })).not.toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Message' })).toHaveValue(short.draft.body));
+    expect(dialog.queryByRole('textbox', { name: 'Subject' })).not.toBeInTheDocument();
     expect(posts(calls, `/api/prospects/${ID}/draft`).map((c) => c.body)).toContainEqual({ channel: 'sms' });
   });
 
   it('with no draft the field is empty and the message is written by hand', async () => {
     const { dialog } = await openDialog();
-    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Mesaj' })).not.toHaveAttribute('aria-busy', 'true'));
-    expect(dialog.getByRole('textbox', { name: 'Mesaj' })).toHaveValue('');
-    expect(dialog.getByRole('textbox', { name: 'Konu' })).toHaveValue('');
+    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Message' })).not.toHaveAttribute('aria-busy', 'true'));
+    expect(dialog.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    expect(dialog.getByRole('textbox', { name: 'Subject' })).toHaveValue('');
   });
 
   it('shows a short wait while the draft is written, and what the person typed meanwhile stays', async () => {
     const { user, dialog } = await openDialog({ [`POST /api/prospects/${ID}/draft`]: delayed(400, email) });
-    const message = dialog.getByRole('textbox', { name: 'Mesaj' });
-    expect(message).toHaveAttribute('placeholder', 'Taslak yazılıyor…');
+    const message = dialog.getByRole('textbox', { name: 'Message' });
+    expect(message).toHaveAttribute('placeholder', 'Writing a draft…');
     await user.type(message, 'Kendi metnim');
     await new Promise((r) => setTimeout(r, 600));
     expect(message).toHaveValue('Kendi metnim');

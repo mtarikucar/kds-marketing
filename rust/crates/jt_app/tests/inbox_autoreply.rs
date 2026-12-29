@@ -421,7 +421,7 @@ async fn the_model_reads_the_conversation_as_alternating_turns_ending_with_the_c
     );
     // The workspace's part names the range and holds the standard card.
     assert!(second.system_workspace.contains("1000–5000 TRY"));
-    assert!(second.system_workspace.contains("Standart iş ve fiyat"));
+    assert!(second.system_workspace.contains("Standard work and price"));
     assert!(second.system_fixed.contains("exactly one tool"));
 }
 
@@ -1488,7 +1488,7 @@ async fn a_text_the_check_refuses_is_not_sent_and_the_call_is_counted() {
     let judged = t.model.judged();
     assert_eq!(judged.len(), 1);
     assert!(judged[0].text.contains("yarın kapınızda"));
-    assert!(judged[0].cards.contains("Standart iş ve fiyat"));
+    assert!(judged[0].cards.contains("Standard work and price"));
     let check = &runs(&t)[1];
     assert_eq!(check.reason.as_deref(), Some("judge_refused"));
     assert_eq!(check.usage.cost_micro_usd, 40);
@@ -2323,7 +2323,7 @@ async fn a_hand_over_emails_each_manager_once_without_the_customers_words() {
     assert_eq!(sent.len(), 1, "one manager, one email");
     let m = &sent[0];
     assert_eq!(m.to, OWNER_EMAIL);
-    assert_eq!(m.subject, "Jeeta: bir konuşma sizi bekliyor");
+    assert_eq!(m.subject, "Jeeta: a conversation needs you");
     assert_eq!(m.from_name.as_deref(), Some("Jeeta"));
     assert!(m.auto_submitted);
     let notice = &notices(&t)[0];
@@ -2331,9 +2331,12 @@ async fn a_hand_over_emails_each_manager_once_without_the_customers_words() {
         m.message_id,
         format!("<jeeta-notice.{}.0@atolye.test>", notice.id)
     );
-    assert!(m.text.contains("Müşteri bir kişiyle görüşmek istedi"));
+    assert!(m.text.contains("The customer asked to talk to a person"));
     assert!(m.text.contains(&conversation(&t).id.to_string()));
-    assert!(m.text.contains("Kurallar'dan kapatabilirsiniz"));
+    assert!(
+        m.text
+            .contains("turn these emails off in Knowledge base → Rules")
+    );
     // No customer text, name or summary.
     for secret in ["Merhaba, açık mısınız?", "Test Kişi", "Gizli özet"] {
         assert!(!m.text.contains(secret) && !m.subject.contains(secret));
@@ -2619,7 +2622,7 @@ async fn polled_as(
         "from": if sent { MAILBOX } else { "birisi@disarisi.test" },
         "name": null,
         "to": if sent { OWNER_EMAIL } else { MAILBOX },
-        "subject": "Jeeta: bir konuşma sizi bekliyor",
+        "subject": "Jeeta: a conversation needs you",
         "text": "Otomatik yanıt",
         "message_id": message_id,
         "in_reply_to": in_reply_to,
@@ -2833,7 +2836,7 @@ X-Jeeta-Notice: {id}
     assert_eq!(
         polled_as(&t, mailbox, false, "<dsn-3@mx.provider.test>", None, |p| {
             p["from"] = json!("postmaster@provider.test");
-            p["subject"] = json!("Delivery failure: Jeeta: bir konuşma sizi bekliyor");
+            p["subject"] = json!("Delivery failure: Jeeta: a conversation needs you");
             p["text"] = json!("No such user.");
         })
         .await,
@@ -2849,7 +2852,7 @@ X-Jeeta-Notice: {id}
             "<customer-1@disarisi.test>",
             None,
             |p| {
-                p["subject"] = json!("Re: Jeeta: bir konuşma sizi bekliyor");
+                p["subject"] = json!("Re: Jeeta: a conversation needs you");
             }
         )
         .await,
@@ -5303,7 +5306,7 @@ async fn without_the_automatic_replies_the_response_time_job_and_people_are_unch
     assert!(t.w.uow.snapshot().auto_reply.queue.is_empty());
 }
 
-/// Empties the "Standart iş ve fiyat" card: the automatic replies cannot answer.
+/// Empties the "Standard work and price" card: the automatic replies cannot answer.
 fn empty_standard(t: &T) {
     t.w.uow.edit(|st| {
         for (_, card) in &mut st.knowledge.cards {
@@ -5383,7 +5386,9 @@ fn kept_with(t: &T, reason: &str, line: Option<&str>, hold: bool) {
     assert_eq!(tasks.len(), 1, "{reason}: {tasks:?}");
     assert_eq!(Some(tasks[0].id), items[0].task_id);
     assert!(
-        tasks[0].title.starts_with("Otomatik yanıt danışıyor: "),
+        tasks[0]
+            .title
+            .starts_with("The automatic replies ask you: "),
         "{}",
         tasks[0].title
     );
@@ -5451,7 +5456,7 @@ async fn the_models_hand_over_asks_the_owner_and_the_agent_keeps_the_conversatio
     // The task carries the reason in plain words and the summary; the note the summary whole.
     let task = &open_tasks(&t)[0];
     assert!(
-        task.title.contains("Kartlarda yanıtı olmayan bir soru"),
+        task.title.contains("A question the cards do not answer"),
         "{}",
         task.title
     );
@@ -5464,7 +5469,7 @@ async fn the_models_hand_over_asks_the_owner_and_the_agent_keeps_the_conversatio
     assert!(
         s.inbox.notes[0]
             .text
-            .starts_with("Otomatik yanıt danışıyor: Standart dışı ölçüde")
+            .starts_with("The automatic replies ask you: Standart dışı ölçüde")
     );
     let entry = &t.w.entries("inbox.autoreply.needs_owner")[0];
     assert_eq!(entry.payload["by"], "model");
@@ -5535,11 +5540,11 @@ async fn the_notice_of_a_kept_conversation_says_it_needs_the_owner() {
     let sent = mails(&mail);
     assert_eq!(sent.len(), 1);
     assert!(
-        sent[0].text.contains("size ihtiyacı var"),
+        sent[0].text.contains("need you on one point"),
         "{}",
         sent[0].text
     );
-    assert!(!sent[0].text.contains("devretti"), "{}", sent[0].text);
+    assert!(!sent[0].text.contains("handed"), "{}", sent[0].text);
 }
 
 #[tokio::test]
@@ -6164,7 +6169,7 @@ async fn the_agent_reads_the_businesss_notes_on_the_customer_and_may_repeat_thei
             ),
             (
                 EventSource::System,
-                "Otomatik yanıt danışıyor: sunucunun kendi notu.",
+                "The automatic replies ask you: sunucunun kendi notu.",
             ),
         ] {
             st.inbox.notes.push(Note {
@@ -9431,25 +9436,25 @@ async fn a_hand_over_after_refused_drafts_tells_the_owner_why_in_the_note_alone(
         .unwrap();
     assert_eq!(
         task.title,
-        "Otomatik yanıt danışıyor: Hazırlanan yanıt denetimden geçmedi"
+        "The automatic replies ask you: The reply did not pass the check"
     );
     let note = &s.inbox.notes.last().unwrap().text;
     assert!(
-        note.starts_with("Otomatik yanıt danışıyor: Hazırlanan yanıt denetimden geçmedi."),
+        note.starts_with("The automatic replies ask you: The reply did not pass the check."),
         "{note}"
     );
     for said in [
         "promises a delivery tomorrow",
         "promises to write back",
         "says it will be ready tomorrow",
-        "teslim ya da üretim süresi",
-        "dönüş sözü",
+        "a delivery or production time",
+        "promised to look and write back",
     ] {
         assert!(note.contains(said), "{said}: {note}");
     }
     assert!(!note.contains("promises\n"), "one paragraph: {note}");
     let ledger = format!("{:?}", s.ledger);
-    for said in ["promises", "write back", "ready tomorrow", "dönüş sözü"] {
+    for said in ["promises", "write back", "ready tomorrow"] {
         assert!(!ledger.contains(said), "{said}");
     }
 }
@@ -9495,7 +9500,7 @@ async fn the_last_attempt_may_hand_over_a_request_outside_the_standard() {
     let s = t.w.uow.snapshot();
     let note = &s.inbox.notes.last().unwrap().text;
     assert!(
-        note.starts_with("Otomatik yanıt danışıyor: Toplu kurumsal figür siparişi istiyor."),
+        note.starts_with("The automatic replies ask you: Toplu kurumsal figür siparişi istiyor."),
         "{note}"
     );
     for said in ["promises delivery tomorrow", "promises this week"] {

@@ -233,7 +233,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
     let mut p = ProductionProject {
         id: Uuid::now_v7(),
         workspace_id: ws,
-        title: "Yılbaşı".into(),
+        title: "New Year".into(),
         brief: "Yılbaşı paylaşımı".into(),
         revision: 1,
         archived: false,
@@ -271,7 +271,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
             id: Uuid::now_v7(),
             format: jt_studio::PostFormat::FeedPost,
             capability_id: None,
-            text: "Yılbaşı".into(),
+            text: "New Year".into(),
             title: None,
             tags: vec![],
             link: None,
@@ -283,7 +283,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
             cancelled: Some(VersionCancel {
                 by: UserId::new_v7(),
                 at: FIXED_NOW,
-                reason: "Sahibi iptal etti".into(),
+                reason: "The owner cancelled it".into(),
                 slot_id: slot,
             }),
             unknown: Default::default(),

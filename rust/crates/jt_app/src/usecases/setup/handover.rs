@@ -117,7 +117,7 @@ async fn library(r: &mut dyn TenantRepos) -> Result<Vec<LibraryFile>, AppError> 
         }
         out.push(LibraryFile {
             id: file.id,
-            name: unique(&mut names, format!("dosyalar/{}", safe(&file.filename))),
+            name: unique(&mut names, format!("files/{}", safe(&file.filename))),
             size: file.size_bytes,
             at: file.created_at,
         });
@@ -231,16 +231,16 @@ pub async fn handover_file(d: &Deps, ctx: &Ctx, part: usize) -> Result<HandoverF
         && let Ok(l) = ledger_export(d, ctx, all).await
     {
         entries.push_front(Entry {
-            name: "islem-kaydi.csv".into(),
+            name: "ledger.csv".into(),
             at: ctx.now,
             body: Body::Text(format!("\u{feff}{}", l.content)),
         });
     }
     let day = ctx.now.date();
     let filename = if count == 1 {
-        format!("{slug}-devir-{day}.zip")
+        format!("{slug}-handover-{day}.zip")
     } else {
-        format!("{slug}-devir-{day}-{part}-{count}.zip")
+        format!("{slug}-handover-{day}-{part}-{count}.zip")
     };
     Ok(HandoverFile {
         filename,
@@ -259,7 +259,7 @@ async fn texts(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Vec<(String, String
     if let Some(first) = published.iter().map(|p| p.published_at).min() {
         let rows = facts::posts_between(r, first, ctx.now + Duration::seconds(1)).await?;
         let mut csv = String::from(
-            "\u{feff}tarih,kanal,bicim,baslik,adres,erisim,etkilesim,yorum,kaydetme,paylasma\r\n",
+            "\u{feff}date,channel,format,title,address,reach,engagement,comments,saves,shares\r\n",
         );
         let mut sorted: Vec<_> = published.iter().collect();
         sorted.sort_by_key(|p| p.published_at);
@@ -281,13 +281,13 @@ async fn texts(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Vec<(String, String
             csv.push_str(&cells.join(","));
             csv.push_str("\r\n");
         }
-        out.push(("paylasimlar.csv".into(), csv));
+        out.push(("posts.csv".into(), csv));
     }
 
     let mut names = BTreeSet::new();
     for c in r.knowledge().cards().await? {
         if c.is_live() && !c.body.trim().is_empty() {
-            let name = unique(&mut names, format!("bilgi-bankasi/{}.md", safe(&c.title)));
+            let name = unique(&mut names, format!("knowledge-base/{}.md", safe(&c.title)));
             out.push((name, format!("# {}\n\n{}\n", c.title, c.body)));
         }
     }
@@ -295,21 +295,21 @@ async fn texts(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Vec<(String, String
         let name = unique(
             &mut names,
             format!(
-                "raporlar/{} {}.md",
+                "reports/{} {}.md",
                 row.to,
-                safe(reviews::kind(&row.kind).map_or(&row.kind, |k| k.tr))
+                safe(reviews::kind(&row.kind).map_or(&row.kind, |k| k.name))
             ),
         );
         out.push((name, report(&row)));
     }
     if let Some(i) = r.workspace().setup().await?.intake {
-        let mut text = format!("# Tanışma formu\n\n{}, {}\n", i.name, i.at.date());
+        let mut text = format!("# Introduction form\n\n{}, {}\n", i.name, i.at.date());
         for (key, heading) in intake::QUESTIONS {
             if let Some(answer) = i.answers.get(*key) {
                 let _ = write!(text, "\n## {heading}\n\n{answer}\n");
             }
         }
-        out.push(("tanisma-formu.md".into(), text));
+        out.push(("introduction-form.md".into(), text));
     }
     Ok(out)
 }
@@ -319,7 +319,7 @@ fn report(row: &crate::ports::results::ReviewRow) -> String {
     let kind = reviews::kind(&row.kind);
     let mut text = format!(
         "# {}\n\n{} - {}\n",
-        kind.map_or(row.kind.as_str(), |k| k.tr),
+        kind.map_or(row.kind.as_str(), |k| k.name),
         row.from,
         row.to
     );
@@ -336,7 +336,7 @@ fn report(row: &crate::ports::results::ReviewRow) -> String {
             _ => continue,
         };
         if !said.is_empty() {
-            let _ = write!(text, "\n## {}\n\n{said}\n", s.tr);
+            let _ = write!(text, "\n## {}\n\n{said}\n", s.title);
         }
     }
     text

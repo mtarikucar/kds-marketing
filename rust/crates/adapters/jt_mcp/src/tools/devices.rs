@@ -199,7 +199,7 @@ fn pair_approve_schema() -> Schema {
         "type": "object",
         "properties": {
             "code": { "type": "string", "minLength": 8, "maxLength": 16, "description": "The code the bridge shows, e.g. K7QP-3MX2." },
-            "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The key's name; default Telefon köprüsü · <bridge>." },
+            "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The key's name; default Phone bridge · <bridge>." },
         },
         "required": ["code"],
         "additionalProperties": false,

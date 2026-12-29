@@ -656,7 +656,7 @@ pub(crate) async fn put_idea(
     extra: serde_json::Value,
 ) -> Result<(), AppError> {
     let h = hypotheses.iter().find(|h| h.id == hypothesis_id);
-    let title = h.map_or_else(|| "Haftanın içerik fikri".to_owned(), |h| h.title.clone());
+    let title = h.map_or_else(|| "The week's content idea".to_owned(), |h| h.title.clone());
     let mut data = json!({
         "slot_id": slot_id,
         "hypothesis_id": hypothesis_id,
@@ -684,10 +684,10 @@ pub(crate) async fn put_idea(
 fn quiet_goal(account: &str, last: Option<OffsetDateTime>, now: OffsetDateTime) -> String {
     match last {
         Some(at) => format!(
-            "{account} hesabında {} gündür paylaşım yok; yeni bir paylaşım hazırla",
+            "{account} has had no post for {} days; prepare a new one",
             (now - at).whole_days().max(1)
         ),
-        None => format!("{account} hesabında henüz paylaşım yok; ilk paylaşımı hazırla"),
+        None => format!("{account} has no post yet; prepare the first one"),
     }
 }
 
@@ -1112,7 +1112,7 @@ impl Triggers<'_> {
             q.best_formats = format_scores(outcomes, Some(o.kind));
             q.hints.subject = Some(subject);
             let goal = format!(
-                "“{}” olayının yeni materyallerinden paylaşım hazırla",
+                "Prepare a post from the new materials of the event “{}”",
                 o.title
             );
             self.open(r, q, goal).await?;
@@ -1282,7 +1282,7 @@ impl Triggers<'_> {
                     q.hints.subject = Some(Subject::Olay { olay_id: o.id });
                     q.hints.window_start = Some(start);
                     q.hints.window_end = Some(end);
-                    self.open(r, q, format!("{} için paylaşım hazırla", entry.name))
+                    self.open(r, q, format!("Prepare a post for {}", entry.name))
                         .await?;
                 }
                 // Material waits for the window to come within the horizon.

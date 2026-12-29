@@ -11,19 +11,19 @@ import { knowledge } from '@/test/knowledge';
 it('explains a missing ad budget in Kurallar and in Bütçe only in ads', async () => {
   contentFetch({ answers: { 'GET /api/budget/items': [], 'GET /api/knowledge': { ...knowledge, rules: { ...knowledge.rules, ad_cap: null } } } });
   renderAt('/ads');
-  expect(await screen.findByRole('link', { name: "Kurallar'da reklam bütçesi yok." }, { timeout: 5000 })).toHaveAttribute('href', '/knowledge#kurallar');
-  expect(await screen.findByRole('link', { name: "Bütçe’de reklam bütçesi yok; kampanyalar bekler." })).toHaveAttribute('href', '/budget');
+  expect(await screen.findByRole('link', { name: "The rules set no ad budget." }, { timeout: 5000 })).toHaveAttribute('href', '/knowledge#kurallar');
+  expect(await screen.findByRole('link', { name: "No ad budget has been set in Budget; campaigns are waiting." })).toHaveAttribute('href', '/budget');
 });
 it('says the seeded general ad budget is still 0 while Kurallar allows ads', async () => {
   // The seed opens no ad spend (design 2026-11-19 §4.3.2): the general item starts at 0.
   const zero = budgetItems.map(b => ({ ...b, item: { ...b.item, general: b.item.kind === 'ad_budget', cap: b.item.kind === 'ad_budget' ? 0 : b.item.cap } }));
   contentFetch({ answers: { 'GET /api/budget/items': zero } });
   renderAt('/ads');
-  expect(await screen.findByRole('link', { name: "Bütçe’deki genel reklam bütçesi 0; kampanyalar harcama yapamaz. Kurallar'daki sınıra kadar açabilirsin." }, { timeout: 5000 })).toHaveAttribute('href', '/budget');
+  expect(await screen.findByRole('link', { name: "The general ad budget in Budget is 0; campaigns cannot spend. You can open it up to the limit in the rules." }, { timeout: 5000 })).toHaveAttribute('href', '/budget');
 });
 it('says when the connected ad account may only be read, and nothing when it may create ads', async () => {
-  const account = (scopes: string[]) => ({ capability: { id: 'ad-1', kind_key: 'meta_ads', name: 'Hesap', connector_public: { access: { scopes } } }, effective_status: 'verified' });
-  const text = 'Bağlı reklam hesabının reklam oluşturma izni yok (ads_management); kampanyalar kurulamaz. Hesabı yeniden bağlayın ve izin ekranında bu izni verin.';
+  const account = (scopes: string[]) => ({ capability: { id: 'ad-1', kind_key: 'meta_ads', name: 'Account', connector_public: { access: { scopes } } }, effective_status: 'verified' });
+  const text = 'The connected ad account may not create ads (it lacks ads_management); campaigns cannot be built. Reconnect the account and allow that permission on the consent screen.';
   contentFetch({ answers: { 'GET /api/capabilities': [account(['ads_read'])] } });
   const first = renderAt('/ads');
   expect(await screen.findByRole('link', { name: text }, { timeout: 5000 })).toHaveAttribute('href', '/capabilities');
@@ -39,7 +39,7 @@ it('renders nothing when all is well, including an unassigned connected agent', 
   const { client } = renderAt('/ads');
   await waitFor(() => expect(client.isFetching()).toBe(0));
   await waitFor(() => expect(calls.some(c => c.path === '/api/budget/items')).toBe(true));
-  expect(screen.queryByRole('region', { name: 'Modül durumu' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Module status' })).not.toBeInTheDocument();
 });
 
 it('follows the server’s paid rule: Kurallar’s ad budget above zero, whatever the frame says', async () => {
@@ -47,11 +47,11 @@ it('follows the server’s paid rule: Kurallar’s ad budget above zero, whateve
   const withCap = (amount_minor: number) => ({ ...knowledge, rules: { ...knowledge.rules, ad_cap: { amount_minor, period: 'monthly' as const, currency: 'TRY' } } });
   contentFetch({ answers: { 'GET /api/budget/items': general, 'GET /api/knowledge': withCap(0) } });
   const first = renderAt('/ads');
-  expect(await screen.findByRole('link', { name: "Kurallar'da reklam bütçesi yok." }, { timeout: 5000 })).toBeVisible();
+  expect(await screen.findByRole('link', { name: "The rules set no ad budget." }, { timeout: 5000 })).toBeVisible();
   first.unmount();
   const calls = contentFetch({ answers: { 'GET /api/budget/items': general, 'GET /api/knowledge': withCap(1_000_000) } });
   const { client } = renderAt('/ads');
   await waitFor(() => expect(client.isFetching()).toBe(0));
   await waitFor(() => expect(calls.some(c => c.path === '/api/knowledge')).toBe(true));
-  expect(screen.queryByRole('link', { name: "Kurallar'da reklam bütçesi yok." })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: "The rules set no ad budget." })).not.toBeInTheDocument();
 });

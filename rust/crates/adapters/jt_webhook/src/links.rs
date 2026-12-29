@@ -97,13 +97,13 @@ pub(crate) fn page(status: StatusCode, lang: &str, title: &str, body: &str) -> R
     resp
 }
 
-/// The one answer to every link that does not hold (both languages: nothing says which).
+/// The one answer to every link that does not hold: nothing says which.
 pub(crate) fn not_found() -> Response {
     page(
         StatusCode::NOT_FOUND,
-        "tr",
-        "Bağlantı geçerli değil / Link not valid",
-        "<p>Bu bağlantı geçerli değil.</p><p lang=\"en\">This link is not valid.</p>",
+        "en",
+        "Link not valid",
+        "<p>This link is not valid.</p>",
     )
 }
 
@@ -116,10 +116,9 @@ pub(crate) fn unavailable(route: &'static str, e: &AppError) -> Response {
     );
     page(
         StatusCode::SERVICE_UNAVAILABLE,
-        "tr",
-        "Şu an yapılamadı / Not possible right now",
-        "<p>Şu an yapılamadı; lütfen biraz sonra yeniden deneyin.</p>\
-         <p lang=\"en\">This could not be done right now; please try again shortly.</p>",
+        "en",
+        "Not possible right now",
+        "<p>This could not be done right now; please try again shortly.</p>",
     )
 }
 

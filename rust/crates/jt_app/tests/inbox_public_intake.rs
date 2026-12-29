@@ -1525,7 +1525,7 @@ async fn erase_commenter_scrubs_messages_and_payloads() {
             .iter()
             .find(|m| m.id == item(&s, external_id).message_id)
             .unwrap();
-        assert!(!message.body.contains("Fiyat"));
+        assert!(!message.body.contains("Price"));
     }
     assert!(
         s.inbox
@@ -1587,7 +1587,7 @@ async fn items_keep_no_personal_text() {
         (before.id, before.answer.clone(), before.moderation)
     );
     let text = serde_json::to_string(&after).unwrap();
-    for personal in ["Fiyat", "a.customer", "Ayşe", FAN] {
+    for personal in ["Price", "a.customer", "Ayşe", FAN] {
         assert!(!text.contains(personal), "{personal} in {text}");
     }
 }

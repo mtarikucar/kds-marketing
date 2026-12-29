@@ -58,7 +58,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           it came from), campaign_id and series_id (the campaign or the series \
                           of jeeta_ideas_board it belongs to), day (the \
                           day it goes out, YYYY-MM-DD in Istanbul), shoot (what the owner has to \
-                          shoot or upload for it, up to 500, in the owner's language), \
+                          shoot or upload for it, up to 500, in English), \
                           purpose (introduce, interest or sell: what the post is for), theme \
                           (the theme of its month, the same words for every idea of that month), \
                           material_ids (what it is made from): see jeeta_ideas_plan. It starts \
@@ -74,7 +74,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Plan an idea (idea_id): day (the day it goes out, YYYY-MM-DD in \
                           Istanbul, today up to a year ahead; null takes it off the calendar), \
                           shoot (what the owner has to shoot or upload for it: subject, angle, \
-                          how many, in the owner's language, up to 500; null: nothing), \
+                          how many, in English, up to 500; null: nothing), \
                           purpose (introduce, interest or sell) and theme (the theme of its \
                           month), campaign_id and series_id (of jeeta_ideas_board), \
                           material_ids (the materials it is made from, all of them, up to 20). \

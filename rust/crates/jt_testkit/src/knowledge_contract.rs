@@ -25,7 +25,7 @@ pub fn card(key: Option<&str>, position: u32) -> Card {
     Card {
         id: KnowledgeCardId::new_v7(),
         key: key.map(str::to_owned),
-        title: "Biz kimiz".into(),
+        title: "Who we are".into(),
         body: "Kahve kavururuz.".into(),
         attachments: vec![Attachment::Link {
             url: "https://kahve.example".into(),

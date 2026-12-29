@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { BudgetItemOut } from '@/api/types';
 import { budgetItems, me } from '@/test/fixtures';
 import { mockFetch, renderAt } from '@/test/render';
@@ -13,8 +13,8 @@ const item = (id: string, over: Partial<BudgetItemOut['item']>, spent = 0): Budg
   remaining: 0,
 });
 const items = [
-  item('a', { kind: 'ad_budget', name: 'Reklam', cap: 600_000 }, 300_000),
-  item('b', { kind: 'cash', name: 'Üretim', cap: 10_000, period: 'daily' }),
+  item('a', { kind: 'ad_budget', name: 'Advertising', cap: 600_000 }, 300_000),
+  item('b', { kind: 'cash', name: 'Production', cap: 10_000, period: 'daily' }),
   item('c', { kind: 'cash', name: 'Eski', cap: 999_999, retired_at: '2026-10-01T00:00:00Z' }),
   item('d', { kind: 'sms_budget', name: 'SMS', cap: 50_000 }),
 ];
@@ -35,9 +35,9 @@ describe('budget shares', () => {
     renderAt('/budget');
     const box = (await screen.findByText('Kargo kutusu, 50 adet')).closest('li') as HTMLElement;
     expect(within(box).getByText(/300/)).toBeInTheDocument();
-    await user.click(within(box).getByRole('button', { name: 'Onayla' }));
+    await user.click(within(box).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ answer: 'approved', by: 'member', note: '' }));
-    await user.click(screen.getByRole('button', { name: 'Pay ayır' }));
-    expect(within(await screen.findByRole('dialog')).getByRole('combobox', { name: new RegExp(tr.fields.kind) })).toHaveTextContent(tr.budget.kinds.tools);
+    await user.click(screen.getByRole('button', { name: 'Set a share' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('combobox', { name: new RegExp(en.fields.kind) })).toHaveTextContent(en.budget.kinds.tools);
   });
 });

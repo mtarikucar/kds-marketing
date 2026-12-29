@@ -47,6 +47,7 @@ import { can } from '@/lib/roles';
 import { isHttpsLink } from './NoteComposer';
 import { isStale, useKnowledgeMutation } from './queries';
 import { knowledgeError } from './words';
+import { plain } from '@/lib/search';
 
 /** The seed cards' keys whose placeholder the page shows while their text is empty (§4.11). */
 const PLACEHOLDER_KEYS = ['who_we_are', 'products_prices', 'voice', 'customers', 'post_ideas', 'who_we_seek', 'accounts_channels', 'references', 'reply_standard'] as const;
@@ -89,11 +90,11 @@ function placeholderOf(t: TFunction, key: string | null): string {
   return isPlaceholderKey(key) ? t(`knowledge.cards.placeholders.${key}`) : t('knowledge.cards.placeholders.own');
 }
 
-/** Whether `card` matches the search (title or body, case- and accent-tolerant as Turkish reads it). */
+/** Whether `card` matches the search (title or body, whatever its case and accents). */
 export function cardMatches(card: Pick<CardOut, 'title' | 'body'>, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase('tr');
+  const q = plain(query.trim());
   if (!q) return true;
-  return `${card.title}\n${card.body}`.toLocaleLowerCase('tr').includes(q);
+  return plain(`${card.title}\n${card.body}`).includes(q);
 }
 
 function AttachmentChip({ attachment, onRemove }: { attachment: KnowledgeAttachment; onRemove?: () => void }) {
@@ -391,7 +392,7 @@ export function revisionWho(t: TFunction, rev: RevisionOut, me: string | undefin
 
 /** "Geçmiş": every revision of a card, newest first, each with "Bu hâline dön" for who may change it. */
 function HistorySheet({ card, editable, onClose }: { card: CardOut | undefined; editable: boolean; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useSession();
   const history = useInfiniteQuery({
     queryKey: ['knowledge', 'history', card?.id],
@@ -438,7 +439,7 @@ function HistorySheet({ card, editable, onClose }: { card: CardOut | undefined; 
             return (
               <li key={rev.id} className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
                 <p className="text-caption text-muted-foreground">
-                  {formatWhen(rev.at, i18n.language)} · {revisionWho(t, rev, session.data?.user_id, names)}
+                  {formatWhen(rev.at)} · {revisionWho(t, rev, session.data?.user_id, names)}
                   {rev.content.archived && <> · {t('knowledge.history.removedState')}</>}
                 </p>
                 {rev.content.title && <p className="text-sm font-semibold [overflow-wrap:anywhere]">{rev.content.title}</p>}
@@ -497,13 +498,13 @@ function CardUpkeep({ card, check, names }: { card: CardOut; check: CardCheck; n
 
 /** A card's foot: whose it is and its next look; past that day, one press says it still holds. */
 function CardFoot({ card, check, owner, editable, now }: { card: CardOut; check: CardCheck; owner?: string; editable: boolean; now: number }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const right = useKnowledgeMutation((id: string) => checkCard(id, { right: true }), () => void toast.success(t('knowledge.cards.check.noted')));
   const due = Date.parse(check.due_at) <= now;
   return (
     <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-caption text-muted-foreground">
       {owner && <span className="min-w-0 truncate">{owner} ·</span>}
-      <span className={cn(due && 'font-medium text-warning')}>{due ? t('knowledge.cards.check.due') : t('knowledge.cards.check.next', { day: formatDate(check.due_at.slice(0, 10), i18n.language) })}</span>
+      <span className={cn(due && 'font-medium text-warning')}>{due ? t('knowledge.cards.check.due') : t('knowledge.cards.check.next', { day: formatDate(check.due_at.slice(0, 10)) })}</span>
       {due && editable && <Button size="sm" variant="outline" className="relative z-10 ms-auto" loading={right.isPending} onClick={() => right.mutate(card.id)}>{t('knowledge.cards.check.right')}</Button>}
     </div>
   );

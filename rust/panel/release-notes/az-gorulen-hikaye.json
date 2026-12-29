@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Yeni hikâyenin sayıları doğru anlatılıyor",
-    "body": "Az kişinin gördüğü bir hikâyenin sayılarını Instagram henüz vermez. Bu artık eksik izin gibi görünmüyor; hesabı yeniden bağlamanız gerekmiyor."
-  },
-  "en": {
-    "title": "A new story's numbers are explained correctly",
-    "body": "Instagram holds back a story's numbers until enough people have seen it. This no longer looks like a missing permission, so there is no need to reconnect the account."
-  }
+  "title": "A new story's numbers are explained correctly",
+  "body": "Instagram holds back a story's numbers until enough people have seen it. This no longer looks like a missing permission, so there is no need to reconnect the account."
 }

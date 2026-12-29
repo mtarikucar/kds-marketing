@@ -22,7 +22,7 @@ export function Try({ offer }: { offer: ShowcaseDetail }) {
 
 /** A module with a fixed price: tried first, or paid for on the page the order opens. */
 export function Buy({ offer }: { offer: ShowcaseDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [payer, setPayer] = useState<Payer>({ name: '', email: '', phone: '', address: '' });
   const price = offer.pricing.kind === 'price' ? offer.pricing.price_minor : 0;
@@ -39,7 +39,7 @@ export function Buy({ offer }: { offer: ShowcaseDetail }) {
         {waiting && <Button asChild><a href={waiting.pay_url!}><CreditCard className="h-4 w-4" aria-hidden="true" />{t('showcase.goPay')}</a></Button>}
         {waiting
           ? <Button variant="ghost" onClick={() => { setPayer(waiting.payer); setOpen(true); }}>{t('showcase.fixPayer')}</Button>
-          : <Button onClick={() => setOpen(true)}><CreditCard className="h-4 w-4" aria-hidden="true" />{t('showcase.buy', { price: formatMoney(price, 'TRY', i18n.language) })}</Button>}
+          : <Button onClick={() => setOpen(true)}><CreditCard className="h-4 w-4" aria-hidden="true" />{t('showcase.buy', { price: formatMoney(price, 'TRY') })}</Button>}
         <Try offer={offer} />
       </div>
     );

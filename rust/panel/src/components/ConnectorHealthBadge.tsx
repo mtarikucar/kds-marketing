@@ -10,9 +10,9 @@ import { formatDateTime, formatRelative } from '@/lib/format';
  * was never probed.
  */
 export function ConnectorHealthBadge({ health }: { health: ConnectorHealth }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const view = healthView(health);
-  const when = (iso: string) => formatRelative(iso, i18n.language);
+  const when = (iso: string) => formatRelative(iso);
   let tone: NonNullable<BadgeProps['tone']>;
   let text: string;
   let title: string | undefined;
@@ -28,7 +28,7 @@ export function ConnectorHealthBadge({ health }: { health: ConnectorHealth }) {
     case 'expiresSoon':
       tone = 'warning';
       text = t('capabilities.connector.health.expiresSoon', { when: when(view.at) });
-      title = formatDateTime(view.at, i18n.language);
+      title = formatDateTime(view.at);
       break;
     case 'failed': {
       tone = 'danger';
@@ -37,14 +37,14 @@ export function ConnectorHealthBadge({ health }: { health: ConnectorHealth }) {
         : t('capabilities.connector.errorKinds.unknown');
       text = t('capabilities.connector.health.failed', { reason, when: when(view.at) });
       title = view.reason
-        ? `${formatDateTime(view.at, i18n.language)} · ${view.reason}`
-        : formatDateTime(view.at, i18n.language);
+        ? `${formatDateTime(view.at)} · ${view.reason}`
+        : formatDateTime(view.at);
       break;
     }
     case 'ok':
       tone = 'success';
       text = t('capabilities.connector.health.ok', { when: when(view.at) });
-      title = formatDateTime(view.at, i18n.language);
+      title = formatDateTime(view.at);
       break;
     case 'never':
       tone = 'neutral';

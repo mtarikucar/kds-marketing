@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ConsentView } from '@/api/types';
 import { browser } from '@/lib/browser';
 import { me, WS_ID } from '@/test/fixtures';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { setUnauthorizedHandler } from '@/api/client';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { CONSENT_COPY } from './copy';
@@ -12,8 +12,8 @@ import { CONSENT_COPY } from './copy';
 // The consent page of the MCP endpoint's OAuth server: who asks (by its verified host), which
 // workspace, what it may do as sentences, approve or refuse, and every way it ends.
 
-const c = CONSENT_COPY.tr;
-const p = CONSENT_COPY.PERMISSION_TR;
+const c = CONSENT_COPY;
+const p = CONSENT_COPY.PERMISSIONS;
 const HANDLE = 'h_123';
 const PATH = `/api/oauth/requests/${HANDLE}`;
 const OTHER_WS = '0190a000-0000-7000-8000-0000000000ff';
@@ -189,9 +189,9 @@ describe('the OAuth consent page', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
 
     const calls = mockFetch({ 'POST /api/auth/login': me, 'GET /api/auth/me': me, [`GET ${PATH}`]: view() });
-    await user.type(await screen.findByLabelText(tr.fields.email, { exact: false }), 'owner@alpha.example');
-    await user.type(screen.getByLabelText(tr.fields.password, { exact: false, selector: 'input' }), 'correct horse battery');
-    await user.click(screen.getByRole('button', { name: tr.login.submit }));
+    await user.type(await screen.findByLabelText(en.fields.email, { exact: false }), 'owner@alpha.example');
+    await user.type(screen.getByLabelText(en.fields.password, { exact: false, selector: 'input' }), 'correct horse battery');
+    await user.click(screen.getByRole('button', { name: en.login.submit }));
     expect(await screen.findByRole('heading', { level: 1, name: fill(c.title, { client: 'Claude' }) })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/oauth/consent');
     expect(router.state.location.search).toBe(`?request=${HANDLE}`);
@@ -215,13 +215,8 @@ describe('the OAuth consent page', () => {
     expect(await screen.findByText(c.missing)).toBeInTheDocument();
   });
 
-  it('keeps both languages to the same words', () => {
-    expect(Object.keys(CONSENT_COPY.en).sort()).toEqual(Object.keys(CONSENT_COPY.tr).sort());
-    expect(Object.keys(CONSENT_COPY.PERMISSION_EN).sort()).toEqual(Object.keys(CONSENT_COPY.PERMISSION_TR).sort());
-    for (const table of [CONSENT_COPY.tr, CONSENT_COPY.en, CONSENT_COPY.PERMISSION_TR, CONSENT_COPY.PERMISSION_EN]) {
-      for (const text of Object.values(table)) expect(text.trim()).not.toBe('');
-    }
-    // Turkish speaks to the person as "sen".
-    expect(c.returnTo).toMatch(/döneceksin/);
+  it('leaves no word empty', () => {
+    const { PERMISSIONS, ...words } = CONSENT_COPY;
+    for (const text of [...Object.values(words), ...Object.values(PERMISSIONS)]) expect(text.trim()).not.toBe('');
   });
 });

@@ -1,4 +1,4 @@
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { adminWorkspaces } from '@/test/fixtures';
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
@@ -27,8 +27,8 @@ describe('explicit workspace transitions', () => {
     renderAt('/platform/workspaces');
     await screen.findByText('Acme');
     expect(screen.queryByRole('button', { name: 'Etkinleştir' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Yeniden aç' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Askıya al' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Suspend' })).toBeDisabled();
   });
   it('requires a reason and submits the explicit suspend endpoint', async () => {
     const calls = mockFetch({
@@ -37,10 +37,10 @@ describe('explicit workspace transitions', () => {
     });
     const user = userEvent.setup();
     renderAt('/platform/workspaces');
-    await user.click(await screen.findByRole('button', { name: 'Askıya al' }));
-    const submit = screen.getByRole('button', { name: 'Onayla' });
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    const submit = screen.getByRole('button', { name: 'Confirm' });
     expect(submit).toBeDisabled();
-    await user.type(screen.getByLabelText('Gerekçe'), 'operator review');
+    await user.type(screen.getByLabelText('Reason'), 'operator review');
     await user.click(submit);
     await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toEqual({ reason: 'operator review' }));
     expect(calls.some(c => c.method === 'PATCH')).toBe(false);
@@ -52,9 +52,9 @@ describe('WorkspacesPage', () => {
   it('lists every workspace with its status actions', async () => {
     mockFetch({ 'GET /api/platform/workspaces': adminWorkspaces });
     renderAt('/platform/workspaces');
-    expect(await screen.findByRole('heading', { level: 1, name: tr.platform.workspaces.title })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: en.platform.workspaces.title })).toBeInTheDocument();
     expect(await screen.findByText('alfa-atolye')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: tr.platform.workspaces.resume })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: tr.platform.workspaces.suspend })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.platform.workspaces.resume })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.platform.workspaces.suspend })).toBeInTheDocument();
   });
 });

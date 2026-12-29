@@ -41,15 +41,15 @@ describe('Materyaller · Takvim', () => {
     const calls = mockFetch(answers);
     open();
     for (const key of ['ramazan_bayrami', 'kurban_bayrami', 'mezuniyet', 'kulup_sezon_basi']) {
-      expect(within(await screen.findByTestId(`calendar-${key}`)).getByText('Tarih girilmeli')).toBeInTheDocument();
+      expect(within(await screen.findByTestId(`calendar-${key}`)).getByText('Dates needed')).toBeInTheDocument();
     }
     const yilbasi = screen.getByTestId('calendar-yilbasi');
-    expect(within(yilbasi).queryByText('Tarih girilmeli')).not.toBeInTheDocument();
-    expect(within(yilbasi).getByText('21 gün önceden hazırlık (varsayılan)')).toBeInTheDocument();
+    expect(within(yilbasi).queryByText('Dates needed')).not.toBeInTheDocument();
+    expect(within(yilbasi).getByText('Prepared 21 days ahead (default)')).toBeInTheDocument();
     const anneler = screen.getByTestId('calendar-anneler_gunu');
-    expect(within(anneler).getByText('30 gün önceden hazırlık')).toBeInTheDocument();
-    expect(within(anneler).getByText('Düzenlendi')).toBeInTheDocument();
-    expect(screen.getByText(/2027 için 4 günün tarihi girilmedi/)).toBeInTheDocument();
+    expect(within(anneler).getByText('Prepared 30 days ahead')).toBeInTheDocument();
+    expect(within(anneler).getByText('Edited')).toBeInTheDocument();
+    expect(screen.getByText(/4 days of 2027 have no dates/)).toBeInTheDocument();
     expect(calls.find((c) => c.path === '/api/studio/calendar')?.search).toBe('?year=2027');
   });
 
@@ -63,10 +63,10 @@ describe('Materyaller · Takvim', () => {
     });
     open();
     const row = await screen.findByTestId('calendar-ramazan_bayrami');
-    await userEvent.click(within(row).getByRole('button', { name: 'Tarihleri gir' }));
-    await userEvent.type(within(row).getByLabelText('Pencere başlangıcı'), '2027-02-25');
-    await userEvent.type(within(row).getByLabelText('Pencere bitişi'), '2027-03-11');
-    await userEvent.click(within(row).getByRole('button', { name: 'Kaydet' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Enter the dates' }));
+    await userEvent.type(within(row).getByLabelText('Window start'), '2027-02-25');
+    await userEvent.type(within(row).getByLabelText('Window end'), '2027-03-11');
+    await userEvent.click(within(row).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
         name: 'Ramazan Bayramı',
@@ -83,10 +83,10 @@ describe('Materyaller · Takvim', () => {
     const calls = mockFetch(answers);
     open();
     const row = await screen.findByTestId('calendar-mezuniyet');
-    await userEvent.click(within(row).getByRole('button', { name: 'Tarihleri gir' }));
-    await userEvent.type(within(row).getByLabelText('Pencere başlangıcı'), '2027-06-10');
-    await userEvent.click(within(row).getByRole('button', { name: 'Kaydet' }));
-    expect(await within(row).findByRole('alert')).toHaveTextContent('iki tarihini de girin');
+    await userEvent.click(within(row).getByRole('button', { name: 'Enter the dates' }));
+    await userEvent.type(within(row).getByLabelText('Window start'), '2027-06-10');
+    await userEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    expect(await within(row).findByRole('alert')).toHaveTextContent('Enter both window dates');
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
@@ -96,14 +96,14 @@ describe('Materyaller · Takvim', () => {
       'PUT /api/studio/materials/policy': { lead_days: 28, reuse_days: 14, recap_days: 30, ai_standalone: false },
     });
     open('files');
-    const lead = await screen.findByLabelText(/^Hazırlık \(gün\)/, { selector: 'input[inputmode]:not([placeholder])' });
+    const lead = await screen.findByLabelText(/^Lead \(days\)/, { selector: 'input[inputmode]:not([placeholder])' });
     await userEvent.clear(lead);
     await userEvent.type(lead, '28');
     // On unless the workspace turned it off; the form sends it with the days.
-    const standalone = screen.getByRole('checkbox', { name: /Ajanın ürettiği görsel tek başına paylaşılabilsin/ });
+    const standalone = screen.getByRole('checkbox', { name: /A visual the agent made may be shared on its own/ });
     expect(standalone).toBeChecked();
     await userEvent.click(standalone);
-    await userEvent.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the rules' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path === '/api/studio/materials/policy')?.body).toEqual({
         lead_days: 28,
@@ -118,7 +118,7 @@ describe('Materyaller · Takvim', () => {
     mockFetch({ ...answers, 'GET /api/auth/me': repMe });
     open();
     await screen.findByTestId('calendar-ramazan_bayrami');
-    expect(screen.queryByRole('button', { name: 'Tarihleri gir' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Kuralları kaydet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enter the dates' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save the rules' })).not.toBeInTheDocument();
   });
 });

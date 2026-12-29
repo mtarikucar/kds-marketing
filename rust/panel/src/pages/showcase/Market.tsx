@@ -14,6 +14,7 @@ import { modulePath, moduleSettingsPath, moduleVisibleTo, useModules } from '@/l
 import { useAddAgency } from '@/pages/guide/AgencySetup';
 import { useGuideWords } from '@/pages/guide/words';
 import { useCanDeal, useDeal, usePrice, useShowcase } from './shared';
+import { plain } from '@/lib/search';
 
 /** A module to add, whoever made it: Jeeta or another business. */
 interface Item {
@@ -122,7 +123,7 @@ type Filter = (typeof FILTERS)[number];
 
 /** Every module that can be added, Jeeta's own beside what businesses offer. */
 export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: string) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const modules = useModules();
   const items = useItems(data.offers, modules.data);
   const flows = flowing(modules.data);
@@ -132,14 +133,13 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
   const agency = useAddAgency(modules.data?.modules ?? []);
   const canDeal = useCanDeal();
   const copy = useGuideWords();
-  const fold = (text: string) => text.toLocaleLowerCase(i18n.language);
   const passes: Record<Filter, (item: Item) => boolean> = {
     all: () => true, fits: (m) => fits(m, flows), jeeta: (m) => !m.offer, businesses: (m) => !!m.offer, free: (m) => m.pricing.kind === 'free',
   };
   // First what goes on from this flow, last what is in it already.
   const rank = (m: Item) => (m.here ? 2 : fits(m, flows) ? 0 : 1);
   const shown = items
-    .filter((m) => passes[filter](m) && fold(`${m.name} ${m.text} ${m.seller ?? 'Jeeta'}`).includes(fold(search.trim())))
+    .filter((m) => passes[filter](m) && plain(`${m.name} ${m.text} ${m.seller ?? 'Jeeta'}`).includes(plain(search.trim())))
     .sort((a, b) => rank(a) - rank(b));
   return (
     <div className="flex min-w-0 flex-col gap-4">

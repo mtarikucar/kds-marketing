@@ -151,17 +151,15 @@ export function BasisStep({ settings, channel, onSaved }: { settings: EmailSetti
 /** The channels the business-recipient basis may cover (`jt_outreach::B2B_BASIS_CHANNELS`), in the order offered. */
 export const B2B_CHANNELS: readonly ContactChannel[] = ['email', 'sms', 'whats_app', 'instagram_dm', 'messenger'];
 const B2B_NAMES: Partial<Record<ContactChannel, string>> = { sms: 'SMS', whats_app: 'WhatsApp', instagram_dm: 'Instagram', messenger: 'Messenger' };
-const b2bLabel = (language: string, channel: ContactChannel) =>
-  language.startsWith('tr')
-    ? `${B2B_NAMES[channel]} için işletme alıcısı dayanağını aç`
-    : `Open the business-recipient basis for ${B2B_NAMES[channel]}`;
+const b2bLabel = (channel: ContactChannel) =>
+  `Open the business-recipient basis for ${B2B_NAMES[channel]}`;
 
 /**
  * The business-recipient basis on every channel: a human owner's act (spec §3.12). On for every
  * channel by default since 2026-12-15; no counsel's confirmation is asked for any more.
  */
 export function B2bForm({ settings }: { settings: EmailSettingsOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const guard = useInFlight();
   const [channels, setChannels] = useState<readonly ContactChannel[]>(settings.b2b_basis);
   const [lookup, setLookup] = useState(settings.require_iys_lookup);
@@ -195,7 +193,7 @@ export function B2bForm({ settings }: { settings: EmailSettingsOut }) {
                 checked={channels.includes(channel)}
                 onChange={(e) => setChannels((list) => (e.target.checked ? [...list, channel] : list.filter((c) => c !== channel)))}
               />
-              {channel === 'email' ? t('leads.settings.b2b.email') : b2bLabel(i18n.language, channel)}
+              {channel === 'email' ? t('leads.settings.b2b.email') : b2bLabel(channel)}
             </label>
           ))}
           <label className="flex items-center gap-2 text-sm">

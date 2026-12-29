@@ -3,13 +3,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ModulesOut, WorkspaceModule } from '@/api/modules';
 import type { CapabilityOut } from '@/api/types';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { capabilities, connectorHealth, groups, budgetItems, me, repMe } from '@/test/fixtures';
 import { mockFetch, renderAt } from '@/test/render';
 
 /** A connection's row in the list: a button that opens its panel, named by the connection first. */
 const row = (name: string) => screen.queryByRole('button', { name: new RegExp(`^${name}`) });
-const purpose = () => screen.getByRole('combobox', { name: tr.capabilities.workbench.purposeLabel });
+const purpose = () => screen.getByRole('combobox', { name: en.capabilities.workbench.purposeLabel });
 
 const custom: CapabilityOut = {
   ...capabilities[0],
@@ -45,15 +45,15 @@ describe('extensible ability inventory', () => {
     const user = userEvent.setup();
     const calls = mockFetch({ ...routes, 'POST /api/capabilities': custom, [`GET /api/capabilities/${custom.capability.id}`]: custom });
     renderAt('/capabilities');
-    await user.click(await screen.findByRole('button', { name: tr.connections.new }));
-    await user.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
-    await user.click(screen.getByLabelText(tr.connect.own.name));
+    await user.click(await screen.findByRole('button', { name: en.connections.new }));
+    await user.click(await screen.findByRole('button', { name: /^Your own source/ }));
+    await user.click(screen.getByLabelText(en.connect.own.name));
     await user.paste('Renk ölçümü');
-    await user.click(screen.getByLabelText(tr.connect.own.about));
+    await user.click(screen.getByLabelText(en.connect.own.about));
     await user.paste('USB ölçüm cihazından renk değerini okur.');
     // With no address nothing asks for a key: the agent holds this one itself.
-    expect(screen.queryByLabelText(tr.connect.mcp.token)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: tr.connect.own.submit }));
+    expect(screen.queryByLabelText(en.connect.mcp.token)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: en.connect.own.submit }));
     await waitFor(() => expect(calls.filter(call => call.method === 'POST')).toEqual([
       expect.objectContaining({ path: '/api/capabilities', body: {
         kind_key: 'other', key_detail: 'renk-olcumu', name: 'Renk ölçümü',
@@ -73,7 +73,7 @@ describe('extensible ability inventory', () => {
     await user.selectOptions(purpose(), 'custom');
     expect(row(custom.capability.name)).toBeInTheDocument();
     expect(row('Atölye Instagram')).not.toBeInTheDocument();
-    await user.type(screen.getByRole('textbox', { name: tr.capabilities.workbench.search }), 'workshop-cad');
+    await user.type(screen.getByRole('textbox', { name: en.capabilities.workbench.search }), 'workshop-cad');
     expect(row(custom.capability.name)).toBeInTheDocument();
   });
 
@@ -82,7 +82,7 @@ describe('extensible ability inventory', () => {
     mockFetch({ ...routes, [`GET /api/capabilities/${custom.capability.id}`]: custom });
     renderAt('/capabilities');
     await waitFor(() => expect(row(custom.capability.name)).toHaveTextContent('Ürün geliştirme, Kalite kontrol'));
-    const selector = screen.getByRole('combobox', { name: 'Kullanan modül' });
+    const selector = screen.getByRole('combobox', { name: 'Used by module' });
     expect(within(selector).queryByRole('option', { name: 'Kaldırılmış modül' })).not.toBeInTheDocument();
     await user.selectOptions(selector, 'engineering');
     expect(row('Atölye Instagram')).not.toBeInTheDocument();
@@ -97,7 +97,7 @@ describe('extensible ability inventory', () => {
     mockFetch(routes);
     renderAt('/capabilities');
     await waitFor(() => expect(row(custom.capability.name)).toBeInTheDocument());
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kullanan modül' }), 'unassigned');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Used by module' }), 'unassigned');
     expect(row(custom.capability.name)).not.toBeInTheDocument();
     expect(row('Atölye Instagram')).toBeInTheDocument();
   });
@@ -106,7 +106,7 @@ describe('extensible ability inventory', () => {
     mockFetch({ ...routes, 'GET /api/auth/me': repMe });
     renderAt('/capabilities?goal=custom');
     await waitFor(() => expect(row(custom.capability.name)).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: tr.connections.new })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.connections.new })).not.toBeInTheDocument();
   });
 
   it('brings phones and computer access into the same device view', async () => {

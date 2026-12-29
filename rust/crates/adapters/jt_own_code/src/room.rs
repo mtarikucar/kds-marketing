@@ -69,7 +69,8 @@ fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Res<T> {
     serde_json::from_str(text).map_err(broken)
 }
 fn told<T: serde::de::DeserializeOwned>(out: Value) -> Res<T> {
-    serde_json::from_value(out).map_err(|e| format!("Kod beklenmeyen bir cevap verdi: {e}").into())
+    serde_json::from_value(out)
+        .map_err(|e| format!("The code gave an unexpected answer: {e}").into())
 }
 fn missing(what: impl Into<String>) -> Bad {
     Bad::new(Kind::Missing, what)
@@ -90,7 +91,7 @@ pub struct Set {
 impl Set {
     pub fn info(&self, key: &str) -> Res<&ModuleInfo> {
         let found = self.manifest.iter().find(|m| m.key == key);
-        found.ok_or_else(|| missing(format!("Modül yok: {key}")))
+        found.ok_or_else(|| missing(format!("No such module: {key}")))
     }
     fn code(&self, key: &str) -> Option<&Code> {
         self.modules.iter().find(|m| m.key == key)
@@ -212,7 +213,7 @@ impl Room {
         answer: crate::closed::Answer<'_>,
     ) -> Res<(Value, Option<Vec<u8>>)> {
         if self.begun.elapsed() > VISIT {
-            return Err("Hepsi birlikte çok uzun sürdü, durduruldu".into());
+            return Err("All of it together took too long and was stopped".into());
         }
         self.cage.run(job, data, answer)
     }
@@ -489,7 +490,7 @@ impl Room {
     }
     fn proposal(&self, id: i64) -> Res<Proposal> {
         let found = self.found(&format!("id={id}"))?.pop();
-        found.ok_or_else(|| missing(format!("Öneri yok: {id}")))
+        found.ok_or_else(|| missing(format!("No such proposal: {id}")))
     }
     fn payload(&self, id: i64) -> Res<Payload> {
         let one = "select payload from proposals where id=?";
@@ -497,14 +498,14 @@ impl Room {
             .state
             .query_row(one, [id], |r| r.get::<_, String>(0))
             .optional())?;
-        parse(&found.ok_or_else(|| missing(format!("Öneri yok: {id}")))?)
+        parse(&found.ok_or_else(|| missing(format!("No such proposal: {id}")))?)
     }
     fn waiting(&self, id: i64) -> Res<Proposal> {
         let found = self.proposal(id)?;
         if found.status == Status::Waiting {
             Ok(found)
         } else {
-            Err(clash("Bu öneri zaten sonuçlanmış"))
+            Err(clash("This proposal is already settled"))
         }
     }
     /// Ends a waiting proposal.
@@ -546,7 +547,7 @@ impl Room {
             self.waiting(id)?;
         } else if waiting.len() >= WAITING {
             return Err(clash(format!(
-                "{WAITING} öneri sahibinin kararını bekliyor; önce onlar sonuçlansın ya da birini geri al"
+                "{WAITING} proposals wait for the owner's decision; let those be settled first or take one back"
             )));
         }
         let live = self.live()?;
@@ -555,14 +556,14 @@ impl Room {
             && old.from.as_ref().map(|o| &o.offer) != Some(&new.offer)
         {
             return Err(clash(format!(
-                "Bu adla başka bir modül var: {}; önce onu kapat",
+                "There is another module with this name: {}; close that one first",
                 change.key
             )));
         }
         let verb = match (&change.code, &old) {
-            (None, _) => "kapansın",
-            (_, Some(_)) => "değişsin",
-            _ => "eklensin",
+            (None, _) => "Close",
+            (_, Some(_)) => "Change",
+            _ => "Add",
         };
         let tried = self.attempt(&live, &change, who)?;
         let ok = tried.report.ok;
@@ -575,7 +576,7 @@ impl Room {
                 self.now,
                 who.person.name,
                 payload.change.key,
-                format!("{} {verb}", tried.report.title),
+                format!("{verb} {}", tried.report.title),
                 reason,
                 payload.change.code.is_none(),
                 payload.change.from.as_ref().map(|o| json!(o).to_string()),
@@ -586,7 +587,7 @@ impl Room {
         ))?;
         let id = self.state.last_insert_rowid();
         if ok && let Some(old) = replaces {
-            let why = format!("Yerini düzeltilmişi aldı: {id}");
+            let why = format!("Replaced by a corrected one: {id}");
             self.mark(old, Status::TakenBack, &who.person.name, &why, None)?;
         }
         sql(self.state.execute(
@@ -611,7 +612,7 @@ impl Room {
         }
         let live = self.live()?;
         let m = live.code(key);
-        let m = m.ok_or_else(|| missing(format!("Modül yok: {key}")))?;
+        let m = m.ok_or_else(|| missing(format!("No such module: {key}")))?;
         Ok(Source {
             module: key.into(),
             code: Some(m.code.clone()),
@@ -647,7 +648,7 @@ impl Room {
             // The owner approved the tools a module names, and saw them by its name.
             names(set, module, tool)?;
             if reach(tool) != Some(Reach::Read) {
-                return Err(format!("{tool} bir okuma aracı değil"));
+                return Err(format!("{tool} is not a reading tool"));
             }
             ask(tool, args)
         };
@@ -705,7 +706,7 @@ impl Room {
         let live = self.live()?;
         let there = || {
             let f = live.info(module)?.function(name);
-            f.ok_or_else(|| missing(format!("Böyle bir iş yok: {module}.{name}")))
+            f.ok_or_else(|| missing(format!("No such action: {module}.{name}")))
         };
         let out = there().and_then(|f| {
             let op = self.call(module, name, input, who.person);
@@ -755,7 +756,7 @@ impl Room {
             None => self.live()?,
         };
         let s = set.info(module)?.screens.iter().find(|s| s.name == name);
-        let s = s.ok_or_else(|| missing("Bu ekran yok"))?;
+        let s = s.ok_or_else(|| missing("There is no such screen"))?;
         holds(&s.needs, person)?;
         let op = ("screen", json!({"module": module, "name": name}));
         let html = self.operate(&set.around(module)?.0, &mut Vec::new(), op, false, &nothing)?;
@@ -884,10 +885,10 @@ impl Room {
         };
         let out: Tested = told(self.hand(job, data, &mut nobody)?.0)?;
         if needs.is_some_and(|key| !out.of.iter().any(|m| m == key)) {
-            return Err("Modülün en az bir testi olmalı".into());
+            return Err("The module needs at least one test".into());
         }
         if out.bad.is_empty() {
-            Ok(format!("{} test geçti", out.of.len()))
+            Ok(format!("{} tests passed", out.of.len()))
         } else {
             Err(out.bad.join("\n").into())
         }
@@ -898,7 +899,7 @@ impl Room {
         manifest::key_ok(&code.key)?;
         fits(&code.code, &code.tests)?;
         let mut set = self.describe(vec![code.clone()])?;
-        let info = set.manifest.pop().ok_or("Modül açılamadı")?;
+        let info = set.manifest.pop().ok_or("The module could not be opened")?;
         manifest::check(&info)?;
         let mut blank = Vec::new();
         self.prepare(std::slice::from_ref(&info), &mut blank)?;
@@ -925,10 +926,10 @@ impl Room {
             (Some(new), Some(m)) => *m = new,
             (Some(new), None) => modules.push(new),
             (None, Some(_)) => modules.retain(|m| m.key != key),
-            (None, None) => return Err(missing(format!("Modül yok: {key}"))),
+            (None, None) => return Err(missing(format!("No such module: {key}"))),
         }
         if modules.len() > MAX_MODULES {
-            return Err(format!("Bir işletmenin en çok {MAX_MODULES} modülü olur").into());
+            return Err(format!("A business has at most {MAX_MODULES} modules").into());
         }
         if modules
             .iter()
@@ -936,7 +937,7 @@ impl Room {
             .sum::<usize>()
             > MAX_ALL
         {
-            return Err("Bütün modüllerin kodu birlikte çok büyük".into());
+            return Err("The code of all modules together is too large".into());
         }
 
         let mut whole = Set {
@@ -961,23 +962,23 @@ impl Room {
                 });
             }
         };
-        step("Kod açılıyor", &mut || {
+        step("The code opens", &mut || {
             set = self.describe(set.modules.clone())?;
             set.manifest.iter().try_for_each(manifest::check)?;
-            Ok(format!("{} modül birlikte açıldı", set.manifest.len()))
+            Ok(format!("{} modules opened together", set.manifest.len()))
         });
-        step("Bütün testler", &mut || {
+        step("All tests", &mut || {
             self.prepare(&set.manifest, &mut blank)?;
             let needs = change.code.is_some().then_some(key);
             self.tests(&set.modules, &blank, needs)
         });
-        step("Kayıtların kopyasında", &mut || {
+        step("On a copy of the records", &mut || {
             unharmed(&self.prepare(&set.manifest, &mut trial)?)
         });
         let new = set.info(key).ok();
-        step("Gerçek verilerle okuma", &mut || {
+        step("Reading with real data", &mut || {
             let Some(m) = new else {
-                return Ok("Okunacak bir şey yok".into());
+                return Ok("There is nothing to read".into());
             };
             let mut n = 0;
             for f in m.functions.iter().filter(|f| {
@@ -989,12 +990,12 @@ impl Room {
                 n += 1;
             }
             Ok(if n == 0 {
-                "Kendiliğinden okunan bir şey yok".into()
+                "Nothing is read by itself".into()
             } else {
-                format!("{n} okuma çalıştı")
+                format!("{n} reads ran")
             })
         });
-        step("Kendiliğinden yaptıkları", &mut || {
+        step("What it does by itself", &mut || {
             let mut told_ = Vec::new();
             for d in new.iter().flat_map(|m| &m.does) {
                 let mut once = || -> Res<Vec<JeetaWrite>> {
@@ -1016,24 +1017,24 @@ impl Room {
                     |a: &JeetaWrite, b: &JeetaWrite| (&a.tool, &a.args) == (&b.tool, &b.args);
                 if again.iter().any(|w| first.iter().any(|f| same(f, w))) {
                     return Err(format!(
-                        "{}: ikinci çalışmada aynı işi bir daha istedi; istediğini kendi kaydına yazıp tekrarlamamalı",
+                        "{}: the second run asked for the same work again; it must write what it asked for in its own records and not repeat it",
                         d.name
                     )
                     .into());
                 }
                 told_.push(match first.len() {
-                    0 => format!("{}: çalıştı", d.about.trim()),
-                    n => format!("{}: bugün Jeeta'da {n} iş başlatırdı", d.about.trim()),
+                    0 => format!("{}: ran", d.about.trim()),
+                    n => format!("{}: would start {n} actions in Jeeta today", d.about.trim()),
                 });
             }
             Ok(if told_.is_empty() {
-                "Kendiliğinden yaptığı bir iş yok".into()
+                "It does nothing by itself".into()
             } else {
                 told_.join("\n")
             })
         });
         // After what it does by itself, as once it is live.
-        step("Vereceği haberler", &mut || {
+        step("What it would tell you", &mut || {
             let watches = new.map_or(&[][..], |m| &m.watch);
             let mut alerts = 0;
             for name in watches {
@@ -1042,19 +1043,20 @@ impl Room {
             }
             // Only how many: the report stays, and a title may name a person.
             Ok(match (watches.len(), alerts.min(MAX_ALERTS)) {
-                (0, _) => "Haber verdiği bir şey yok".into(),
-                (_, 0) => "Bugün verecek haberi yok".into(),
-                (_, n) => format!("Bugün {n} haber verirdi"),
+                (0, _) => "It tells you about nothing".into(),
+                (_, 0) => "It has nothing to tell you today".into(),
+                (_, 1) => "It would tell you 1 thing today".into(),
+                (_, n) => format!("It would tell you {n} things today"),
             })
         });
         if live.n > 0 {
-            step("Geri alma provası", &mut || {
+            step("A trial of undoing it", &mut || {
                 // The old code must live with the records as the change leaves them.
                 let mut both = Vec::new();
                 self.prepare(&live.manifest, &mut both)?;
                 self.prepare(&set.manifest, &mut both)?;
                 self.tests(&live.modules, &both, None)
-                    .map(|_| "Eski hali yeni kayıtlarla çalışıyor".into())
+                    .map(|_| "The old version works with the new records".into())
             });
         }
         describe_for_owner(&mut report, key, change.code.is_none(), old, new);
@@ -1070,13 +1072,13 @@ impl Room {
         let by = who.person.name.as_str();
         let live = self.live()?;
         if live.code(&q.module) != payload.old.as_ref() {
-            let why = "Bu modül arada değişti; öneri yeniden hazırlanmalı";
+            let why = "This module changed in the meantime; the proposal has to be prepared again";
             let q = self.mark(id, Status::Stale, by, why, None)?;
             return Ok((q, None));
         }
         let tried = self.attempt(&live, &payload.change, who)?;
         if !tried.report.ok {
-            let why = "Bugünkü kayıtlarla yeniden denendi ve geçmedi";
+            let why = "Tried again with today's records and did not pass";
             let q = self.mark(id, Status::Failed, by, why, Some(&tried.report))?;
             return Ok((q, None));
         }
@@ -1090,11 +1092,11 @@ impl Room {
     /// What ran before the version that runs now, live again. Records stay as they are.
     pub fn undo(&self, n: i64, by: &str) -> Res<Moved> {
         let Some((live, back)) = self.version(None)? else {
-            return Err(clash("Geri alınacak bir değişiklik yok"));
+            return Err(clash("There is no change to undo"));
         };
         if live.n != n {
             return Err(clash(
-                "Bu arada başka bir değişiklik oldu; önce son haline bak",
+                "Something else changed in the meantime; look at the latest version first",
             ));
         }
         let title: String =
@@ -1103,14 +1105,14 @@ impl Room {
                 .query_row("select title from versions where n=?", [n], |r| r.get(0)))?;
         let (to, back) = if back == 0 {
             if live.modules.is_empty() {
-                return Err(clash("Geri alınacak bir değişiklik yok"));
+                return Err(clash("There is no change to undo"));
             }
             (Set::default(), 0)
         } else {
             let to = self.version(Some(back))?;
-            to.ok_or_else(|| clash("Daha eskisi saklanmıyor, geri alınamaz"))?
+            to.ok_or_else(|| clash("Nothing older is kept, so it cannot be undone"))?
         };
-        self.switch(&live, &to, back, by, &title, "Geri alındı", Ok)
+        self.switch(&live, &to, back, by, &title, "Undone", Ok)
     }
 
     /// Takes out what `offer` brought, out of every version kept too, so that no step back brings
@@ -1269,7 +1271,7 @@ impl Room {
             None => payload.old.and_then(|m| m.apart),
         };
         let (Some(code), Some(info)) = (payload.change.code, payload.info) else {
-            return Err("Kapanan bir modülün önizlemesi yok".into());
+            return Err("A module that closes has no preview".into());
         };
         set.modules.retain(|m| m.key != key);
         set.manifest.retain(|m| m.key != key);
@@ -1352,14 +1354,14 @@ fn names(set: &Set, module: &str, tool: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "Bu modül {tool} aracını kullanacağını söylemedi (uses)"
+            "This module did not say that it uses {tool} (uses)"
         ))
     }
 }
 /// Refuses a run that asks Jeeta for more than it may.
 fn asked(set: &Set, ran: &Ran, most: usize) -> Res<()> {
     if ran.writes.len() > most {
-        return Err(format!("Bir seferde Jeeta'da en çok {WRITES} iş başlatılabilir").into());
+        return Err(format!("At most {WRITES} actions can be started in Jeeta at a time").into());
     }
     for w in &ran.writes {
         names(set, &w.module, &w.tool)?;
@@ -1373,7 +1375,7 @@ fn asked(set: &Set, ran: &Ran, most: usize) -> Res<()> {
 
 /// No Jeeta behind the box.
 fn nothing(_: &str, _: Value) -> Result<Value, String> {
-    Err("Burada Jeeta okunamaz".into())
+    Err("Jeeta cannot be read here".into())
 }
 
 pub fn short(text: &str, most: usize) -> String {
@@ -1385,7 +1387,7 @@ pub fn short(text: &str, most: usize) -> String {
 
 fn fits(code: &str, tests: &str) -> Res<()> {
     if code.len().max(tests.len()) > MAX_CODE {
-        return Err("Modül çok büyük, parçalara böl".into());
+        return Err("The module is too large, split it into parts".into());
     }
     Ok(())
 }
@@ -1394,7 +1396,10 @@ fn holds(needs: &[String], person: &Person) -> Res<()> {
     if person.may(needs) {
         Ok(())
     } else {
-        let what = format!("Bunun için iznin yok{AT}{}", needs.join(", "));
+        let what = format!(
+            "You do not have permission for this{AT}{}",
+            needs.join(", ")
+        );
         Err(Bad::new(Kind::Forbidden, what))
     }
 }
@@ -1408,7 +1413,7 @@ fn admit<'a>(
     person: &Person,
 ) -> Res<&'a FunctionInfo> {
     let f = set.info(module)?.function(name).filter(|f| !f.internal);
-    let f = f.ok_or_else(|| missing(format!("Böyle bir iş yok: {module}.{name}")))?;
+    let f = f.ok_or_else(|| missing(format!("No such action: {module}.{name}")))?;
     holds(&f.needs, person)?;
     rules::check_input(input, &f.input)?;
     Ok(f)
@@ -1419,21 +1424,21 @@ fn unharmed(p: &Prepared) -> Res<String> {
     let mut lost = Vec::new();
     for (table, columns, rows) in &p.before {
         match p.after.iter().find(|(t, ..)| t == table) {
-            None => lost.push(format!("{table} tablosu siliniyor")),
+            None => lost.push(format!("the table {table} is deleted")),
             Some((_, now, n)) => {
                 let gone = columns.iter().filter(|c| !now.contains(c));
-                lost.extend(gone.map(|c| format!("{table}.{c} alanı siliniyor")));
+                lost.extend(gone.map(|c| format!("the field {table}.{c} is deleted")));
                 if n < rows {
-                    lost.push(format!("{table}: {} kayıt kayboluyor", rows - n));
+                    lost.push(format!("{table}: {} records are lost", rows - n));
                 } else if let Some((_, n)) = p.changed.iter().find(|(t, _)| t == table) {
-                    lost.push(format!("{table}: {n} eski kayıt değişiyor"));
+                    lost.push(format!("{table}: {n} old records change"));
                 }
             }
         }
     }
     if lost.is_empty() {
         let all: i64 = p.before.iter().map(|t| t.2).sum();
-        Ok(format!("{all} kaydın hepsi yerinde"))
+        Ok(format!("all {all} records are in place"))
     } else {
         Err(lost.join("\n").into())
     }
@@ -1466,18 +1471,18 @@ fn describe_for_owner(
     report.does = m.does.iter().map(|d| d.about.trim().to_owned()).collect();
     let changes = m.uses.iter().any(|t| reach(t) == Some(Reach::Write));
     if changes && !(m.on.is_empty() && m.does.is_empty()) {
-        let warning = "Bunları kimse basmadan, kendiliğinden de yapabilir";
+        let warning = "It can also do these by itself, without anyone pressing a button";
         report.warnings.push(warning.into());
     }
     if m.uses.iter().any(|t| reach(t) == Some(Reach::Contact)) {
-        let warning = "Biri bastığında müşteriye ulaşabilir";
+        let warning = "It can reach a customer when someone presses a button";
         report.warnings.push(warning.into());
     }
     for f in &m.functions {
         if let Some(o) = old.and_then(|o| o.function(&f.name))
             && o.needs.iter().any(|n| !f.needs.contains(n))
         {
-            let warning = format!("Daha çok kişi yapabilecek: {}", f.about);
+            let warning = format!("More people will be able to do this: {}", f.about);
             report.warnings.push(warning);
         }
     }

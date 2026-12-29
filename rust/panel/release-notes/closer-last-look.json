@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Son bakış artık her görselde tek tek",
-    "body": "Gönderi çıkmadan önce ajan her görselin kenarlarına ayrı ayrı bakıyor. Ürünü kenarda kesilmiş bir görsel ya da başka gönderiyle aynı notla geçilen bir gönderi yayına çıkmıyor."
-  },
-  "en": {
-    "title": "The last look now covers every picture by itself",
-    "body": "Before a post goes out, the agent checks the edges of each picture one by one. A picture that cuts off the product, or a post passed with another post's note, does not go out."
-  }
+  "title": "The last look now covers every picture by itself",
+  "body": "Before a post goes out, the agent checks the edges of each picture one by one. A picture that cuts off the product, or a post passed with another post's note, does not go out."
 }

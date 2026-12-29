@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { getPlaybook } from '@/api/prospects';
 import { getStrategy } from '@/api/strategy';
 import type { IcpEntry, Segment } from '@/api/types';
@@ -40,8 +39,6 @@ export function segmentOptions(
  */
 export function usePoolPurposes(carried: readonly (string | null)[] = []): SegmentOption[] {
   const key = useLeadsKey();
-  const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const book = useQuery({ queryKey: [...key, 'prospects', 'playbook'], queryFn: getPlaybook, retry: false });
   const carriedKey = carried.filter(Boolean).join('|');
   return useMemo(() => {
@@ -49,8 +46,8 @@ export function usePoolPurposes(carried: readonly (string | null)[] = []): Segme
     for (const k of [...(book.data?.workspace.icp ?? []).map((e) => e.key), ...(carriedKey ? carriedKey.split('|') : [])]) {
       if (k && !keys.includes(k)) keys.push(k);
     }
-    return keys.map((k) => ({ key: k, name: nameOf(k, language, book.data?.workspace.icp) }));
-  }, [book.data, carriedKey, language]);
+    return keys.map((k) => ({ key: k, name: nameOf(k, book.data?.workspace.icp) }));
+  }, [book.data, carriedKey]);
 }
 
 /**

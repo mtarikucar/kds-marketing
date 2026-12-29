@@ -51,17 +51,19 @@ struct News {
 fn why(e: RedactedPublishError) -> &'static str {
     use RedactedPublishError as E;
     match e {
-        E::Auth => "hesabın izni bitmiş, yeniden giriş yapılması gerekiyor",
-        E::Permission => "hesabın paylaşım izni yok, yeniden giriş yapıp tüm izinleri verin",
+        E::Auth => "the account's permission has ended and it needs a new sign-in",
+        E::Permission => {
+            "the account has no permission to post; sign in again and grant every permission"
+        }
         E::AccountRestricted => {
-            "platform bu hesabı kısıtlamış; uygulamasını açıp sizden istediğini yapın"
+            "the platform has restricted this account; open its app and do what it asks"
         }
-        E::MediaUnfetched => "platform görseli indiremedi",
-        E::AppNotAudited => "platform bu hesaba doğrudan paylaşıma henüz izin vermiyor",
+        E::MediaUnfetched => "the platform could not download the picture",
+        E::AppNotAudited => "the platform does not allow this account to post directly yet",
         E::Throttle | E::Transient | E::Unknown | E::Internal => {
-            "platforma tekrar tekrar denendiği halde ulaşılamadı"
+            "the platform could not be reached after several tries"
         }
-        E::Permanent | E::Policy => "platform paylaşımı kabul etmedi",
+        E::Permanent | E::Policy => "the platform did not accept the post",
     }
 }
 
@@ -79,7 +81,9 @@ fn not_out(attempts: &[&PublishAttempt], now: OffsetDateTime) -> Option<&'static
             PublishOutcome::Unknown(_)
                 if a.observed_at().unwrap_or(a.claimed_at()) + UNCLEAR_FOR <= now =>
             {
-                reason = Some("platform net bir yanıt vermedi; çıkıp çıkmadığına hesapta bakın");
+                reason = Some(
+                    "the platform gave no clear answer; look at the account to see whether it went out",
+                );
             }
             _ => return None,
         }
@@ -182,7 +186,7 @@ async fn news(
         let because = match (p.retired.is_some(), slot.state) {
             (true, _) => match not_out(&of, now) {
                 Some(why) => why,
-                None if of.is_empty() => "zamanı geldiğinde yayına hazır değildi",
+                None if of.is_empty() => "it was not ready to go out when its time came",
                 None => continue,
             },
             (false, SlotState::Ready) => match not_out(&of, now) {
@@ -204,13 +208,13 @@ async fn news(
         let platform = accounts
             .iter()
             .find(|c| c.id == p.capability_id)
-            .map_or("Sosyal medya", |c| platform_name(&c.kind_key));
+            .map_or("Social media", |c| platform_name(&c.kind_key));
         let day = weekly_report::long_day(post_rules::local_day(tz, p.publish_at));
         let mut line = format!("{day}, {platform}");
         if let Some(title) = title {
             let _ = write!(line, ": “{title}”");
         }
-        let _ = write!(line, "\n  Neden: {because}.");
+        let _ = write!(line, "\n  Why: {because}.");
         missing.push(News {
             action: POST,
             subject: ("studio_slot", p.slot_id.to_string()),
@@ -223,34 +227,34 @@ async fn news(
 /// What the email says: its subject after the business's name, and its text.
 fn words(lost: &[News], missing: &[News], base: Option<&str>) -> (&'static str, String) {
     let subject = match (lost.is_empty(), missing.is_empty()) {
-        (true, _) => "planlanan bir paylaşım çıkmadı",
-        (false, true) => "bir hesaba yeniden giriş yapmanız gerekiyor",
-        (false, false) => "paylaşım çıkmadı, hesaba yeniden giriş gerekiyor",
+        (true, _) => "a planned post did not go out",
+        (false, true) => "an account needs you to sign in again",
+        (false, false) => "a post did not go out and an account needs a new sign-in",
     };
     let mut t = String::new();
     if !missing.is_empty() {
-        t.push_str("ÇIKMAYAN PAYLAŞIM\n");
+        t.push_str("POSTS THAT DID NOT GO OUT\n");
         for n in missing {
             let _ = writeln!(t, "{}", n.line);
         }
         if let Some(base) = base {
-            let _ = writeln!(t, "Takvim: {base}/social");
+            let _ = writeln!(t, "Calendar: {base}/social");
         }
     }
     if !lost.is_empty() {
         if !t.is_empty() {
             t.push('\n');
         }
-        t.push_str("YENİDEN GİRİŞ İSTEYEN HESAP\n");
+        t.push_str("ACCOUNTS THAT NEED A NEW SIGN-IN\n");
         for n in lost {
             let _ = writeln!(t, "{}", n.line);
         }
-        t.push_str("Giriş yapılana kadar bu hesapta paylaşım çıkmaz.\n");
+        t.push_str("No post goes out on this account until you sign in.\n");
         t.push_str(
-            "Giriş kabul edilmezse önce platformun kendi uygulamasını açın: hesabı doğrulamanızı istiyor olabilir.\n",
+            "If the sign-in is not accepted, open the platform's own app first: it may be asking you to verify the account.\n",
         );
         if let Some(base) = base {
-            let _ = writeln!(t, "Giriş: {base}/connect");
+            let _ = writeln!(t, "Sign in: {base}/connect");
         }
     }
     (subject, t.trim_end().to_owned())

@@ -4,7 +4,7 @@ import { listWorkspaces } from '@/api/platform';
 import { QueryState } from '@/components/QueryState';
 import { PLATFORM_WORKSPACES_KEY } from '@/pages/platform/WorkspacesPage';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { LanguageSwitcher, ThemeToggle } from '@/components/ui';
+import { ThemeToggle } from '@/components/ui';
 import { Brand } from './Brand';
 
 /** The platform console's frame: no workspace, no user session; the operator cookie only. */
@@ -18,7 +18,6 @@ export function PlatformShell() {
       <header className="flex items-center gap-3 border-b border-border bg-surface px-4 py-2.5 sm:px-6">
         <Brand suffix={t('platform.console')} />
         <div className="ms-auto flex items-center gap-2">
-          <LanguageSwitcher />
           <ThemeToggle />
         </div>
       </header>

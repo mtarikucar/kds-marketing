@@ -229,7 +229,7 @@ export function Composer({
               <div className="flex min-w-0 gap-2">
                 <select id="research-language" className={cn(selectClass, 'min-w-0 flex-1')} value={draft.language} aria-invalid={!!errorAt('language')} onChange={(e) => set('language', e.target.value)}>
                   <option value="">{copy('languageAny')}</option>
-                  {LANGUAGES.map((tag) => <option key={tag} value={tag}>{languageName(tag, copy.language)}</option>)}
+                  {LANGUAGES.map((tag) => <option key={tag} value={tag}>{languageName(tag)}</option>)}
                   <option value={OTHER}>{copy('languageOther')}</option>
                 </select>
                 {draft.language === OTHER && (

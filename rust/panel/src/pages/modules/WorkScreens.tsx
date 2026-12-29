@@ -30,31 +30,7 @@ import { BOARD_TABS, BoardSection, boardWaits, useBoard, type BoardTab } from '@
 import { ReasonDialog } from '@/pages/ideas/ReasonDialog';
 import { boardWords } from '@/pages/ideas/words';
 
-const TR = {
-  settings: 'Ayarlar', more: 'Daha fazla göster',
-  ideas: {
-    title: 'Fikir ve kampanya', subtitle: 'Haftanın içerik ve reklam fikirleri; Stüdyo bunlardan üretir.',
-    list: 'Fikirler', empty: 'Henüz fikir yok. Planlayıcı her hafta yenilerini yazar, ya da sağdan kendin ekle.',
-    organic: 'Organik', paid: 'Reklam', planned: 'Planlanan gün', fed: 'Neyle besleniyor', fedHint: 'Bilgi bankasından ve geçmiş sonuçlardan gelenler.',
-    noFeed: 'Henüz bir şey gelmedi.', add: 'Fikir ekle', addTitle: 'Fikir', addBody: 'Ne anlatsın, kime, hangi açıdan', send: 'Fikri ekle', sent: 'Fikir eklendi.',
-    toStudio: 'Stüdyo\'da aç', decide: 'Kararını bekliyor',
-    status: { new: 'Yeni', accepted: 'Kabul', in_production: 'Üretimde', parked: 'Bekletilen', rejected: 'Reddedilen' },
-    all: 'Hepsi', accept: 'Kabul et', park: 'Beklet', reject: 'Reddet', back: 'Geri al', start: 'Üretime al',
-    steps: { idea: 'Fikir', production: 'Üretim', posted: 'Paylaşım', measured: 'Sonuç' },
-    by: { person: 'Kişi', agent: 'Ajan', system: 'Planlayıcı' },
-  },
-  results: {
-    title: 'Geçmiş sonuçlar', subtitle: 'Hangi reklam, paylaşım ve kanalın gerçekten ne getirdiği ve her birinden öğrenilen.',
-    learned: 'Öğrenilenler', empty: 'Henüz öğrenilen bir şey yok.',
-    up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
-    goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
-    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', reach: 'Erişim', engagements: 'Etkileşim', comments: 'Yorum', watched: (s: string) => `Ortalama ${s} sn izlendi`, skipped: (n: number) => `İlk 3 saniyede %${n} geçti`, rates: 'Oran', ratesHint: 'Etkileşim, kaydetme ve gönderme: ulaşılan 100 kişide', own: 'önceki 10 paylaşımının ortancasına göre', usual: 'Bu boyuttaki hesaplarda ortanca erişim', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
-    noSources: 'Bu dönemde ölçülen kaynak yok.', untraced: 'kaynağı bilinmeyen satış', leader: 'Önde',
-    smallSample: 'Örnek az', reported: 'Meta\'ya bildirildi', reportWaiting: 'Meta\'ya bildirilmeyi bekliyor', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
-    kinds: { ad: 'Reklam', post: 'Paylaşım', channel: 'Kanal', unknown: 'Bilinmiyor' },
-  },
-};
-const EN: typeof TR = {
+const WORDS = {
   settings: 'Settings', more: 'Show more',
   ideas: {
     title: 'Ideas and campaigns', subtitle: 'The week\'s content and ad ideas; the Studio makes them.',
@@ -79,8 +55,7 @@ const EN: typeof TR = {
   },
 };
 function useCopy() {
-  const { i18n } = useTranslation();
-  return i18n.language?.startsWith('en') ? EN : TR;
+  return WORDS;
 }
 
 function useRecords(moduleId: string, view: 'produced' | 'inbox' | 'received' | 'arrived', limit = 50) {
@@ -116,11 +91,11 @@ function Frame({ id, fallback, main, summary, children }: { id: string; fallback
   );
 }
 
-function dateWords(iso: unknown, language: string, withTime = false): string {
+function dateWords(iso: unknown, withTime = false): string {
   if (typeof iso !== 'string') return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString(language, { weekday: 'short', day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
 }
 
 /** The ideas' own list: the newest first, with their counts per status. */
@@ -214,7 +189,7 @@ function TraceStrip({ idea }: { idea: Idea }) {
 
 function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; belongs?: string }) {
   const copy = useCopy();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const done = () => Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
@@ -236,11 +211,11 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
         {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
         {idea.channel && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{platformName(idea.channel)}</span>}
         {belongs && <span className="min-w-0 truncate rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">{belongs}</span>}
-        <span className="ml-auto text-muted-foreground">{copy.ideas.by[idea.created_by.kind]} · {dateWords(idea.created_at, i18n.language)}</span>
+        <span className="ml-auto text-muted-foreground">{copy.ideas.by[idea.created_by.kind]} · {dateWords(idea.created_at)}</span>
       </div>
       <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
       {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
-      {idea.basis && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{boardWords(i18n.language).basis}:</span> {idea.basis}</p>}
+      {idea.basis && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{boardWords().basis}:</span> {idea.basis}</p>}
       <TraceStrip idea={idea} />
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
@@ -260,7 +235,7 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const ideas = useIdeas();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
   const board = useBoard();
@@ -269,7 +244,7 @@ export function IdeasScreen() {
   const total = Object.values(waits).reduce((a, b) => a + b, 0);
   const [params, setParams] = useSearchParams();
   const tab = BOARD_TABS.find((id) => id === params.get('tab')) ?? 'ideas';
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const feed = useRecords('ideas', 'arrived', 20);
   const waiting = useRecords('ideas', 'inbox', 20);
   const canWork = useCanWork();
@@ -352,7 +327,7 @@ export function IdeasScreen() {
               <ul className="flex flex-col gap-2 text-sm">
                 {fed.map((r) => (
                   <li key={r.id} className="border-l-2 border-border pl-3">
-                    <span className="block text-xs text-muted-foreground">{words.name(r.kind)} · {dateWords(r.created_at, i18n.language)}</span>
+                    <span className="block text-xs text-muted-foreground">{words.name(r.kind)} · {dateWords(r.created_at)}</span>
                     <span className="[overflow-wrap:anywhere]">{r.title}</span>
                   </li>
                 ))}
@@ -373,15 +348,13 @@ function num(v: unknown): number | null { return typeof v === 'number' && Number
 
 function LearningCard({ record }: { record: FlowRecord }) {
   const copy = useCopy();
-  const { tr } = useKindWords();
-  const { i18n } = useTranslation();
   const before = num(record.data.weight_before);
   const after = num(record.data.weight_after);
   const move = before == null || after == null ? 0 : after - before;
   const dir = Math.abs(move) < 0.005 ? 'same' : move > 0 ? 'up' : 'down';
   const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : Minus;
   const metrics = record.data.metrics && typeof record.data.metrics === 'object' ? Object.entries(record.data.metrics as Record<string, unknown>).filter(([k, v]) => typeof v === 'number' && k !== 'window_days').slice(0, 4) : [];
-  const pct = (v: number | null) => (v == null ? '—' : (copy === EN ? `${Math.round(v * 100)}%` : `%${Math.round(v * 100)}`));
+  const pct = (v: number | null) => (v == null ? '—' : (copy === WORDS ? `${Math.round(v * 100)}%` : `%${Math.round(v * 100)}`));
   return (
     <li className="flex gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', dir === 'up' ? 'bg-success-subtle text-success' : dir === 'down' ? 'bg-danger-subtle text-danger' : 'bg-surface-muted text-muted-foreground')}>
@@ -389,11 +362,11 @@ function LearningCard({ record }: { record: FlowRecord }) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="font-medium [overflow-wrap:anywhere]">{record.title}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">{dateWords(record.created_at, i18n.language, true)}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{dateWords(record.created_at, true)}</p>
         {(before != null || after != null) && <p className="mt-2 text-sm">{copy.results.chance}: {pct(before)} → <strong>{pct(after)}</strong> ({copy.results[dir]})</p>}
         {metrics.length > 0 && (
           <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {metrics.map(([k, v]) => <div key={k} className="flex gap-1"><dt>{fieldLabel(k, tr)}</dt><dd className="font-semibold text-foreground">{String(v)}</dd></div>)}
+            {metrics.map(([k, v]) => <div key={k} className="flex gap-1"><dt>{fieldLabel(k)}</dt><dd className="font-semibold text-foreground">{String(v)}</dd></div>)}
           </dl>
         )}
       </div>
@@ -401,10 +374,10 @@ function LearningCard({ record }: { record: FlowRecord }) {
   );
 }
 
-function money(minor: number | undefined, currency: string | undefined, language: string): string {
+function money(minor: number | undefined, currency: string | undefined): string {
   if (minor == null) return '—';
   try {
-    return new Intl.NumberFormat(language, { style: 'currency', currency: currency || 'TRY', maximumFractionDigits: 0 }).format(minor / 100);
+    return new Intl.NumberFormat('en-GB', { style: 'currency', currency: currency || 'TRY', maximumFractionDigits: 0 }).format(minor / 100);
   } catch {
     return String(Math.round(minor / 100));
   }
@@ -415,7 +388,6 @@ const WINDOWS = [7, 30, 90] as const;
 /** Every source side by side by what it brought, measured by the workspace's goal. */
 function SourcesCompare() {
   const copy = useCopy();
-  const { i18n } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const canWork = useCanWork();
@@ -444,8 +416,8 @@ function SourcesCompare() {
   const window = days ?? goal.data?.window_days ?? 30;
   // How far a post's reach is from the middle, as a small signed percent.
   const against = (v: number | undefined) => (v == null ? null : (
-    <span aria-label={`${percentWords(v, i18n.language)} ${copy.results.own}`} className={cn('block text-[11px]', v === 0 ? 'text-muted-foreground' : v > 0 ? 'text-success' : 'text-danger')}>
-      {v > 0 ? '+' : ''}{percentWords(v, i18n.language)}
+    <span aria-label={`${percentWords(v)} ${copy.results.own}`} className={cn('block text-[11px]', v === 0 ? 'text-muted-foreground' : v > 0 ? 'text-success' : 'text-danger')}>
+      {v > 0 ? '+' : ''}{percentWords(v)}
     </span>
   ));
   // What accounts of the same size reach, once per account.
@@ -464,15 +436,15 @@ function SourcesCompare() {
             <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium">{copy.results.kinds[r.kind] ?? r.kind}</span>
             {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 hover:underline [overflow-wrap:anywhere]">{r.label || r.source}</a>
               : <span className="min-w-0 [overflow-wrap:anywhere]">{r.kind === 'channel' ? platformName(r.label) : r.label || r.source}</span>}
-            {r.published_at && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{dateWords(r.published_at, i18n.language)}</span>}
+            {r.published_at && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{dateWords(r.published_at)}</span>}
           </div>
           <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough || !valued ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((weight(r) / top) * 100)}%` }} /></div>
         </td>
         {cols.seen && <td className="py-2 pr-3 text-right tabular-nums"><span className="font-medium">{r.reach ?? '—'}</span>{against(r.post?.against_own)}</td>}
         {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.engagements ?? '—'}</td>}
         {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.comments ?? '—'}</td>}
-        {cols.rates && <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{r.post?.engagement_rate == null ? '—' : [r.post.engagement_rate, r.post.save_rate, r.post.share_rate].filter((v): v is number => v != null).map((v) => percentWords(v, i18n.language)).join(' · ')}</td>}
-        {cols.spent && <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency, i18n.language)}</td>}
+        {cols.rates && <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{r.post?.engagement_rate == null ? '—' : [r.post.engagement_rate, r.post.save_rate, r.post.share_rate].filter((v): v is number => v != null).map((v) => percentWords(v)).join(' · ')}</td>}
+        {cols.spent && <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency)}</td>}
         {cols.results && <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>}
         {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">
           <span className="inline-flex items-center justify-end gap-1.5">
@@ -481,7 +453,7 @@ function SourcesCompare() {
             {r.sales}
           </span>
         </td>}
-        {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">{money(r.revenue_minor, r.currency, i18n.language)}</td>}
+        {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">{money(r.revenue_minor, r.currency)}</td>}
         <td className="py-2 text-right tabular-nums">
           <span className={cn('rounded-full px-2 py-0.5 text-xs', r.enough ? 'bg-success-subtle text-success' : 'bg-surface-muted text-muted-foreground')} title={r.enough ? undefined : copy.results.smallSample}>
             {r.sample}/{c?.min_sample}
@@ -545,7 +517,6 @@ function SourcesCompare() {
 
 export function ResultsScreen() {
   const copy = useCopy();
-  const { i18n } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
   const canWork = useCanWork();
   // The same read the comparison opens with: the sources a new result can name.
@@ -562,7 +533,7 @@ export function ResultsScreen() {
     const m = (r.data.metrics ?? {}) as Record<string, unknown>;
     return [[copy.results.reach, m.reach], [copy.results.engagements, m.engagements ?? m.total_interactions], [copy.results.comments, m.comments]]
       .filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k} ${v}`)
-      .concat(typeof m.avg_watch_ms === 'number' ? copy.results.watched((m.avg_watch_ms / 1000).toLocaleString(i18n.language, { maximumFractionDigits: 1 })) : [])
+      .concat(typeof m.avg_watch_ms === 'number' ? copy.results.watched((m.avg_watch_ms / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })) : [])
       .concat(typeof m.skip_rate_bp === 'number' ? copy.results.skipped(Math.round(m.skip_rate_bp / 100)) : [])
       .join(' · ');
   };
@@ -606,7 +577,7 @@ export function ResultsScreen() {
             <ul className="flex flex-col gap-2 text-sm">
               {measured.data!.records.map((r) => (
                 <li key={r.id} className="border-l-2 border-border pl-3">
-                  <span className="block text-xs text-muted-foreground">{dateWords(r.created_at, i18n.language)}</span>
+                  <span className="block text-xs text-muted-foreground">{dateWords(r.created_at)}</span>
                   <span className="[overflow-wrap:anywhere]">{named.get(`post:${r.data.publication_id}`) || r.title}</span>
                   {(r.data.publication_id ? counts(r) : r.summary) && <span className="block text-xs text-muted-foreground">{r.data.publication_id ? counts(r) : r.summary}</span>}
                 </li>

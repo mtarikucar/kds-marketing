@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Modüller işi kimin yaptığına bakmaz",
-    "body": "Kendi modülünün yazdığı fikir Stüdyo'da içerik açar, çekim isteği Materyal kütüphanesine düşer, hazır paylaşım Takvim'de saatini bekler. Kampanyalar ve Aramalar da kendi modülünün bulduğu adayı seçebilir. Akış'ta Gelen kutusu ya da Aday havuzu ile Kampanyalar arasındaki çizgiyi kaldırırsan o yoldan artık kimse kampanyaya seçilmez."
-  },
-  "en": {
-    "title": "Modules take work from any module",
-    "body": "An idea your own module writes opens a content in the Studio, a filming request lands in the library, and a finished post waits for its time in the Calendar. Campaigns and Calls can pick the leads your own module found. Take the line from the Inbox or the Prospect pool to Campaigns off on the Flow page and nobody is picked for a campaign that way any more."
-  }
+  "title": "Modules take work from any module",
+  "body": "An idea your own module writes opens a content in the Studio, a filming request lands in the library, and a finished post waits for its time in the Calendar. Campaigns and Calls can pick the leads your own module found. Take the line from the Inbox or the Prospect pool to Campaigns off on the Flow page and nobody is picked for a campaign that way any more."
 }

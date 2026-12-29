@@ -16,7 +16,7 @@ const graph = (added: string[] = []): GraphOut => ({
     { key: 'visitor', description: '', type: 'visitor', label: 'Fuar ziyaretçisi', own: true, fields: [] },
   ],
   nodes: [
-    node('prospects', 'Aday havuzu', ['raw_lead', ...added], ['lead'], { works: ['lead'], added_inputs: added }),
+    node('prospects', 'Prospects', ['raw_lead', ...added], ['lead'], { works: ['lead'], added_inputs: added }),
     node('fair', 'Fuar standı', [], ['visitor'], { builtin: false }),
   ],
   edges: [],
@@ -25,7 +25,7 @@ const graph = (added: string[] = []): GraphOut => ({
 const activeMe = { ...me, memberships: me.memberships.map(m => ({ ...m, workspace_status: 'active' as const })) };
 const base = { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': graph() };
 
-async function openAdd(name = 'Giriş ekle') {
+async function openAdd(name = 'Add an input') {
   await userEvent.click((await screen.findAllByRole('button', { name }))[0]!);
   return screen.findByRole('dialog');
 }
@@ -34,8 +34,8 @@ describe('adding an input or output to a module', () => {
   it('shows on the page what the module listens to with nobody writing yet', async () => {
     mockFetch(base);
     renderAt('/modules/prospects');
-    const trail = await screen.findByRole('navigation', { name: 'Akıştaki yeri' });
-    expect(within(trail).getByText('Ham aday')).toBeInTheDocument();
+    const trail = await screen.findByRole('navigation', { name: 'Place in the flow' });
+    expect(within(trail).getByText('Raw lead')).toBeInTheDocument();
   });
 
   it('adds one there is, says who writes it, and takes it off again', async () => {
@@ -46,12 +46,12 @@ describe('adding an input or output to a module', () => {
     let dialog = await openAdd();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Fuar ziyaretçisi' }));
     expect(within(dialog).getByText(/Fuar standı/)).toBeInTheDocument();
-    expect(within(dialog).getByText('Bunu modülün yerinde oturan işler.')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    expect(within(dialog).getByText('Whoever sits in the module works this.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     expect(posts()).toEqual([{ module_id: 'prospects', topic: 'visitor', side: 'input', connected: true, waiting: false }]);
     answers['GET /api/flow'] = graph(['visitor']);
     dialog = await openAdd();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Fuar ziyaretçisi: kaldır' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Fuar ziyaretçisi: take off' }));
     expect(posts()[1]).toEqual({ module_id: 'prospects', topic: 'visitor', side: 'input', connected: false });
   });
 
@@ -59,10 +59,10 @@ describe('adding an input or output to a module', () => {
     const calls = mockFetch({ ...base, 'POST /api/flow/topics': graph(), 'POST /api/flow/ports': graph() });
     renderAt('/modules/prospects');
     const dialog = await openAdd();
-    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Yeni bir şey yaz' }), 'Fuar adayı');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Alanları' }), 'lead');
-    expect(within(dialog).getByText('Modül bunu kendisi işler.')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Ekle' }));
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Write a new one' }), 'Fuar adayı');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Its fields' }), 'lead');
+    expect(within(dialog).getByText('The module works this by itself.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     expect(calls.filter(c => c.method === 'POST').map(c => c.body)).toEqual([
       { topic: 'fuar_adayi', label: 'Fuar adayı', type: 'lead' },
       { module_id: 'prospects', topic: 'fuar_adayi', side: 'input', connected: true, waiting: false },

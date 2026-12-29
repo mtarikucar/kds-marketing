@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Fotoğraftaki kişinin izni yazılı kalıyor",
-    "body": "Birinin göründüğü bir dosyaya paylaşım izni verirken kimin, nasıl izin verdiğini de yazabiliyorsun. İzin geri alınınca dosya artık paylaşılmaz."
-  },
-  "en": {
-    "title": "The consent of the person in a photo is on record",
-    "body": "When you let a file that shows somebody be shared, you can also write who agreed and how. Take the permission back and the file is no longer shared."
-  }
+  "title": "The consent of the person in a photo is on record",
+  "body": "When you let a file that shows somebody be shared, you can also write who agreed and how. Take the permission back and the file is no longer shared."
 }

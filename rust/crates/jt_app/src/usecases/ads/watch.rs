@@ -359,12 +359,7 @@ pub(crate) async fn put_results(
             modules::ADS,
             crate::usecases::flow::kind::RESULT,
             &format!("ads:{}:ad:{}:day:{}", c.id, row.ad, row.day),
-            &format!(
-                "Reklam sonucu: {} · reklam {} · {}",
-                c.title,
-                row.ad + 1,
-                row.day
-            ),
+            &format!("Ad result: {} · ad {} · {}", c.title, row.ad + 1, row.day),
             &summary(&metrics),
             Some(format!("/ads?campaign={}", c.id)),
             json!({
@@ -399,7 +394,7 @@ pub(crate) async fn put_results(
             modules::ADS,
             crate::usecases::flow::kind::RESULT,
             &format!("ads:{}:total", c.id),
-            &format!("Reklam sonucu: {} · bitti", c.title),
+            &format!("Ad result: {} · ended", c.title),
             &summary(&metrics),
             Some(format!("/ads?campaign={}", c.id)),
             json!({
@@ -459,19 +454,19 @@ fn summary(metrics: &Value) -> String {
         .unwrap_or("");
     let mut parts = Vec::new();
     if let Some(s) = get("spent_minor") {
-        parts.push(format!("harcama {} {currency}", money(s)));
+        parts.push(format!("spent {} {currency}", money(s)));
     }
     if let Some(n) = get("results") {
-        parts.push(format!("{n} sonuç"));
+        parts.push(format!("{n} results"));
     }
     if let Some(c) = get("cost_per_result_minor") {
-        parts.push(format!("sonuç başı {} {currency}", money(c)));
+        parts.push(format!("{} {currency} per result", money(c)));
     }
     if let Some(i) = get("impressions") {
-        parts.push(format!("{i} gösterim"));
+        parts.push(format!("{i} impressions"));
     }
     if let Some(c) = get("clicks") {
-        parts.push(format!("{c} tıklama"));
+        parts.push(format!("{c} clicks"));
     }
     parts.join(", ")
 }

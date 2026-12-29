@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Kendi fotoğrafların izin beklemez",
-    "body": "Materyal'e yüklediğin fotoğrafta kimse görünmüyorsa ve fotoğraf iyiyse, inceleme bitince kendiliğinden paylaşıma açılır. Yüz, isim, çocuk ya da müşteri logosu görünen fotoğraflar yine senin iznini bekler."
-  },
-  "en": {
-    "title": "Your own photos no longer wait for permission",
-    "body": "A good photo you upload to Materials that shows no one is opened for posting once it has been checked. Photos with a face, a name, a child or a client logo still wait for your permission."
-  }
+  "title": "Your own photos no longer wait for permission",
+  "body": "A good photo you upload to Materials that shows no one is opened for posting once it has been checked. Photos with a face, a name, a child or a client logo still wait for your permission."
 }

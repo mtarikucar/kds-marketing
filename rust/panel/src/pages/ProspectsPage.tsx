@@ -148,8 +148,7 @@ export function ProspectsPage() {
   const held = (values: readonly string[]) => values.filter((v) => v !== NO_VALUE);
   const segments = usePoolSegments([...rows.map((r) => r.segment_key), ...held(view.among.segment)]);
   const purposes = usePoolPurposes([...rows.map((r) => r.icp_key), ...held(view.among.purpose)]);
-  const language = taskCopy.language;
-  const purposeName = (icpKey: string) => purposes.find((x) => x.key === icpKey)?.name ?? keyWords(icpKey, language);
+  const purposeName = (icpKey: string) => purposes.find((x) => x.key === icpKey)?.name ?? keyWords(icpKey);
   const segmentName = (segmentKey: string) => segments.find((s) => s.key === segmentKey)?.name ?? segmentKey;
   // Its audience, or its purpose when it has none or when purposes are what the list goes by.
   const byPurpose = view.sort.by === 'icp_key' || view.among.purpose.length > 0;
@@ -215,7 +214,7 @@ export function ProspectsPage() {
   const countedTasks = new Set((counts?.research_task_id ?? []).map((c) => c.key));
   const taskLabel = (id: string) => {
     const task = allTasks.find((x) => x.id === id);
-    if (task) return `${taskName(taskCopy, task, segmentNames)} · ${shortDate(task.created_at, language)}`;
+    if (task) return `${taskName(taskCopy, task, segmentNames)} · ${shortDate(task.created_at)}`;
     return view.among.task.includes(id) ? t('leads.prospects.filters.thisTask') : copy('olderTask');
   };
   const orders = (by: ProspectSort, up: PoolCopyKey, down: PoolCopyKey, downFirst = false): SortChoice[] => {

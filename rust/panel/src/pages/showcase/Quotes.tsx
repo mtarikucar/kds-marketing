@@ -11,7 +11,7 @@ const TONES = { asked: 'warning', answered: 'info', accepted: 'warning', open: '
 
 /** The seller's side: a price or a no, then the module opened once the money is there. */
 function Selling({ quote }: { quote: ShowcaseQuote }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [price, setPrice] = useState('');
   const [note, setNote] = useState(quote.answer ?? '');
   const [opening, setOpening] = useState(false);
@@ -21,7 +21,7 @@ function Selling({ quote }: { quote: ShowcaseQuote }) {
     (q) => t(q.state === 'closed' ? 'showcase.closed' : 'showcase.priceSent'), () => setPrice(''),
   );
   const open = useDeal(() => openQuote(quote.quote_id), () => t('showcase.opened'), () => setOpening(false));
-  const minor = parseMinor(price, minorDigits(quote.currency), i18n.language);
+  const minor = parseMinor(price, minorDigits(quote.currency));
   const ok = minor !== null && minor >= 0;
   if (quote.state === 'accepted') {
     return <>

@@ -106,7 +106,7 @@ pub(super) fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppE
         .collect::<Result<Vec<_>, _>>()?;
     if let Some(tag) = tags.iter().find(|t| run_together(t)) {
         return Err(AppError::validation(
-            "a screen reader reads a tag of several words only when each word has a capital: YerliÜretim",
+            "a screen reader reads a tag of several words only when each word has a capital: LocallyMade",
             json!({"field": field("tags"), "reason": "tag_not_readable", "tag": tag}),
         ));
     }
@@ -422,7 +422,7 @@ async fn ai_said(
                 .is_some_and(|m| m.is_ai())
             {
                 return Err(AppError::validation(
-                    "AI made a picture of this version: say so in the text (\"Görsel yapay zekâ ile hazırlandı\"), or show a real photo",
+                    "AI made a picture of this version: say so in the text (\"Image made with AI\"), or show a real photo",
                     json!({"field": format!("versions[{index}].text"), "reason": "ai_not_said",
                            "material_id": id}),
                 ));

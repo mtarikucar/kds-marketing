@@ -63,7 +63,7 @@ async fn erase_keeps_anonymous_ids_amounts_and_tombstone() {
     .unwrap();
     let after = w.uow.snapshot();
     assert_eq!(after.inbox.people[0].id, p);
-    assert_eq!(after.inbox.people[0].display_name, "silinmiş kişi");
+    assert_eq!(after.inbox.people[0].display_name, "deleted person");
     assert!(after.inbox.people[0].erased_at.is_some());
     assert!(after.inbox.identities.is_empty());
     assert_eq!(after.inbox.erasure_logs.len(), 1);

@@ -34,12 +34,8 @@ use uuid::Uuid;
 use super::{NoArgs, ToolDef, args, listed, to_json};
 use crate::registry::{ToolFuture, schema_for};
 
-/// What an agent is told to do with an authorize URL, in Turkish (`tr`) and English (`en`).
-pub(crate) const HANDOFF_TR: &str = "Bu bağlantı adresini (authorize_url) alanın sahibine \
-                                     iletin: sahip sağlayıcıda kendi tarayıcısında oturum açıp \
-                                     panele döner ve hesap bağlantısını orada tamamlar; ajan hesap \
-                                     bağlantısını tamamlayamaz.";
-pub(crate) const HANDOFF_EN: &str = "Hand this sign-in link (authorize_url) to the workspace \
+/// What an agent is told to do with an authorize URL.
+pub(crate) const HANDOFF: &str = "Hand this sign-in link (authorize_url) to the workspace \
                                      owner: the owner signs in at the provider in their own \
                                      browser and comes back to the panel, which completes the \
                                      account connection; you cannot complete the account \
@@ -470,11 +466,11 @@ fn credential_schema(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-/// A started flow as an agent gets it: the panel's answer and the [`HANDOFF_TR`]/[`HANDOFF_EN`]
+/// A started flow as an agent gets it: the panel's answer and the [`HANDOFF`]
 /// sentence under `handoff`.
 fn handoff(out: &StartOut) -> Result<Value, AppError> {
     let mut value = to_json(out)?;
-    value["handoff"] = json!({ "tr": HANDOFF_TR, "en": HANDOFF_EN });
+    value["handoff"] = json!(HANDOFF);
     Ok(value)
 }
 

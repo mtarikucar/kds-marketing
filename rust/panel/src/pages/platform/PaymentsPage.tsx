@@ -12,7 +12,7 @@ import { PLATFORM_WORKSPACES_KEY } from './WorkspacesPage';
 export const PLATFORM_PAYMENTS_KEY = ['platform','payments'] as const;
 
 export function PaymentsPage() {
-  const {t,i18n}=useTranslation(); const client=useQueryClient();
+  const { t }=useTranslation(); const client=useQueryClient();
   // Decrypted references are page-scoped; never persist this query.
   const payments=useQuery({queryKey:PLATFORM_PAYMENTS_KEY,queryFn:({signal})=>listPayments(signal),gcTime:0});
   // Names and owners so the operator knows whose transfer this is; the id stays for exact matching.
@@ -64,8 +64,8 @@ export function PaymentsPage() {
         <h2 className="font-display text-h3">{row.reference}</h2>
         <dl className="grid gap-x-8 gap-y-4 border-y border-border py-4 text-sm [&_dt]:text-muted-foreground [&_dd]:mt-1 sm:grid-cols-2">
           <div><dt>{t('platform.payments.workspace')}</dt><dd>{named(row.workspace_id) && <span className="block font-medium">{named(row.workspace_id)!.name}{named(row.workspace_id)!.owner_email && <span className="font-normal text-muted-foreground"> · {named(row.workspace_id)!.owner_email}</span>}</span>}<span className="font-mono text-caption text-muted-foreground">{row.workspace_id}</span></dd></div>
-          <div><dt>{t('platform.payments.amount')}</dt><dd>{formatMoney(row.amount_minor,row.currency,i18n.language)}</dd></div>
-          <div><dt>{t('platform.payments.paidAt')}</dt><dd>{formatDateTime(row.paid_at,i18n.language)}</dd></div>
+          <div><dt>{t('platform.payments.amount')}</dt><dd>{formatMoney(row.amount_minor,row.currency)}</dd></div>
+          <div><dt>{t('platform.payments.paidAt')}</dt><dd>{formatDateTime(row.paid_at)}</dd></div>
           <div><dt>{t('platform.payments.state')}</dt><dd>{t(row.entitlement?.revoked_at?'platform.payments.revoked':row.entitlement?.activated_at?'platform.payments.activated':row.entitlement?'platform.payments.confirmed':'platform.payments.pending')}</dd></div>
         </dl>
         {statuses[row.workspace_id] && <WorkspaceStatusBadge status={statuses[row.workspace_id]} />}
@@ -76,7 +76,7 @@ export function PaymentsPage() {
         </div>
         {delivery?.payment===row.payment_id && <div className="space-y-2 rounded-md border border-border p-4" role="status">
           <h3>{t('platform.payments.code')}</h3><output aria-label={t('platform.payments.code')} className="block font-mono text-h2">{delivery.code}</output>
-          <p>{t('platform.payments.expires')}: {formatDateTime(delivery.expires_at,i18n.language)}</p>
+          <p>{t('platform.payments.expires')}: {formatDateTime(delivery.expires_at)}</p>
           <p className="text-muted-foreground">{t('platform.payments.handoff')}</p>
         </div>}
       </section>)}

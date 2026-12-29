@@ -10,20 +10,20 @@ it('books internal appointments and keeps notification refusal visible', async (
   });
   renderAt('/inbox?person=person-1');
   await openDrawer();
-  await userEvent.click(await screen.findByRole('button', { name: /Randevular/ }));
-  const form = await screen.findByRole('form', { name: 'Randevu oluştur' });
+  await userEvent.click(await screen.findByRole('button', { name: /Appointments/ }));
+  const form = await screen.findByRole('form', { name: 'Book appointment' });
   const user = userEvent.setup();
-  fireEvent.change(within(form).getByLabelText('Başlangıç'), { target: { value: '2099-01-02T10:00' } });
-  fireEvent.change(within(form).getByLabelText('Bitiş'), { target: { value: '2099-01-02T09:00' } });
-  await user.type(within(form).getByLabelText('Yer'), 'Ofis');
-  const submit = within(form).getByRole('button', { name: 'Randevu oluştur' });
+  fireEvent.change(within(form).getByLabelText('Start'), { target: { value: '2099-01-02T10:00' } });
+  fireEvent.change(within(form).getByLabelText('End'), { target: { value: '2099-01-02T09:00' } });
+  await user.type(within(form).getByLabelText('Location'), 'Ofis');
+  const submit = within(form).getByRole('button', { name: 'Book appointment' });
   expect(submit).toBeDisabled();
-  fireEvent.change(within(form).getByLabelText('Bitiş'), { target: { value: '2099-01-02T11:00' } });
+  fireEvent.change(within(form).getByLabelText('End'), { target: { value: '2099-01-02T11:00' } });
   await user.click(submit);
   await waitFor(() => expect(calls.find(c => c.path.endsWith('/appointments'))?.body).toEqual({
     starts_at: new Date('2099-01-02T10:00').toISOString(), ends_at: new Date('2099-01-02T11:00').toISOString(), location: 'Ofis', intent: 'reply',
   }));
-  expect(await within(form).findByText(/Bildirim: Reddedildi/)).toBeInTheDocument();
+  expect(await within(form).findByText(/Notification: Refused/)).toBeInTheDocument();
 });
 
 it.each(['cancel', 'held'])('loads existing appointments and performs %s after navigation', async action => {
@@ -34,7 +34,7 @@ it.each(['cancel', 'held'])('loads existing appointments and performs %s after n
   });
   renderAt('/inbox?person=person-1');
   await openDrawer();
-  await userEvent.click(await screen.findByRole('button', { name: /Randevular/ }));
-  await userEvent.click(await screen.findByRole('button', { name: action === 'held' ? 'Görüşme yapıldı' : 'Randevuyu iptal et' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Appointments/ }));
+  await userEvent.click(await screen.findByRole('button', { name: action === 'held' ? 'Meeting held' : 'Cancel appointment' }));
   await waitFor(() => expect(calls.some(c => c.path.endsWith(`/appointment-1/${action}`))).toBe(true));
 });

@@ -10,13 +10,13 @@ import type { NeedKey, NeedWake, RunNow } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { Button, cn } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { WAKE_META, everyPhrase, putWakes, useNeedWake, useNow, wakeTime, wakeTimeIn } from '@/lib/wake';
+import { WAKE_META, everyPhrase, putWakes, useNeedWake, useNow, wakeTime } from '@/lib/wake';
 
 const agentsLink = <Link className="underline underline-offset-4" to="/agents" />;
 
 /** "Şimdi çalıştır": wakes the agent now; disabled, with the time, while the rate limits hold it back. */
 export function RunNowButton({ run, now }: { run: RunNow; now: number }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const session = useSession();
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export function RunNowButton({ run, now }: { run: RunNow; now: number }) {
     onSuccess: (out) => putWakes(client, session.data?.current_workspace, out),
     onError: (err) => {
       const retry = isApiError(err) && err.details.reason === 'rate_limited' && typeof err.details.retry_at === 'string' ? err.details.retry_at : null;
-      setRefusal(retry ? t('wake.line.rateLimited', { at: wakeTimeIn(retry, i18n.language, 'abl') }) : errorMessage(t, err));
+      setRefusal(retry ? t('wake.line.rateLimited', { at: wakeTime(retry) }) : errorMessage(t, err));
     },
   });
   const after = run.after && Date.parse(run.after) > now ? run.after : null;
@@ -36,16 +36,16 @@ export function RunNowButton({ run, now }: { run: RunNow; now: number }) {
       <Button size="sm" variant="outline" className="h-7 align-middle" disabled={!!after} loading={wake.isPending} onClick={() => wake.mutate()}>
         {t('wake.line.runNow')}
       </Button>
-      {after && <> {t('wake.line.runAfter', { at: wakeTimeIn(after, i18n.language, 'abl') })}</>}
+      {after && <> {t('wake.line.runAfter', { at: wakeTime(after) })}</>}
       {refusal && <span role="alert" className="mt-1 block font-medium text-warning">{refusal}</span>}
     </>
   );
 }
 
 /** The sentence for `state` at `now`, and whether it asks a person to look. */
-function sentence(state: NeedWake, now: number, t: TFunction, language: string): { body: ReactNode; warn: boolean } | null {
-  const time = (iso: string) => wakeTime(iso, language);
-  const at = (iso: string) => wakeTimeIn(iso, language, 'loc');
+function sentence(state: NeedWake, now: number, t: TFunction): { body: ReactNode; warn: boolean } | null {
+  const time = (iso: string) => wakeTime(iso);
+  const at = (iso: string) => wakeTime(iso);
   switch (state.state) {
     case 'no_agent':
       return null;
@@ -97,13 +97,13 @@ function sentence(state: NeedWake, now: number, t: TFunction, language: string):
  * (the page says that in its own words). Never one line per agent.
  */
 export function AgentWakeLine({ need, waiting, className }: { need: NeedKey; waiting: number; className?: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const state = useNeedWake(need);
   // Seconds count while a call is about to go out or an agent works; else the minute is enough.
   const ticking = state?.state === 'working' || (state?.state === 'calling' && state.waiting_for === 'settle');
   const now = useNow(ticking ? 1000 : 30_000);
   if (!(waiting > 0) || !state) return null;
-  const said = sentence(state, now, t, i18n.language);
+  const said = sentence(state, now, t);
   if (!said) return null;
   return (
     <div

@@ -71,8 +71,8 @@ const ID_PREFIX: &str = "jeeta-notice.";
 pub(crate) const NEEDS_YOU: &str = "needs_you:";
 /// The subjects of the notices.
 const SUBJECTS: [&str; 2] = [
-    "Jeeta: bir konuşma sizi bekliyor",
-    "Jeeta: yeni sipariş oluşturuldu",
+    "Jeeta: a conversation needs you",
+    "Jeeta: a new order was opened",
 ];
 
 /// The workspace's mailbox the notices go out through: its oldest live, verified mailbox.
@@ -568,15 +568,15 @@ pub(crate) async fn recipients(r: &mut dyn TenantRepos) -> Result<Vec<String>, A
 fn words(deps: &Deps, row: &NoticeRow, order: Option<&OrderRow>) -> (&'static str, String) {
     let (subject, what) = headline(row);
     let why = match row.kind {
-        NoticeKind::HandedOver => format!("Neden: {}", reason_words(row.reason.as_deref())),
+        NoticeKind::HandedOver => format!("Why: {}", reason_words(row.reason.as_deref())),
         NoticeKind::OrderCreated => match order {
             Some(o) => format!(
-                "Tutar: {} {} · Mağaza referansı: {}",
+                "Amount: {} {} · Shop reference: {}",
                 whole(o.amount_minor),
                 o.currency,
                 o.reference.as_deref().unwrap_or("-")
             ),
-            None => "Ayrıntılar konuşmada.".to_owned(),
+            None => "The details are in the conversation.".to_owned(),
         },
     };
     let link = match deps.apps.public_base_url() {
@@ -585,12 +585,12 @@ fn words(deps: &Deps, row: &NoticeRow, order: Option<&OrderRow>) -> (&'static st
             base.as_str().trim_end_matches('/'),
             row.conversation_id
         ),
-        None => format!("Gelen kutusu, konuşma {}", row.conversation_id),
+        None => format!("Inbox, conversation {}", row.conversation_id),
     };
     (
         subject,
         format!(
-            "{what}\n{why}\n{link}\n\nBu e-postaları Bilgi bankası → Kurallar'dan kapatabilirsiniz."
+            "{what}\n{why}\n{link}\n\nYou can turn these emails off in Knowledge base → Rules."
         ),
     )
 }
@@ -600,18 +600,18 @@ fn headline(row: &NoticeRow) -> (&'static str, &'static str) {
     match row.kind {
         // The conversation stayed the agent's: the owner is needed on one point.
         NoticeKind::HandedOver if row.dedupe_key.starts_with(NEEDS_YOU) => (
-            "Jeeta: bir konuşma sizi bekliyor",
-            "Otomatik yanıtın bir konuda size ihtiyacı var; konuşma otomatik yanıtta kalıyor ve \
-             siz Devral'a basmadıkça müşteriye o yanıt vermeye devam ediyor.",
+            "Jeeta: a conversation needs you",
+            "The automatic replies need you on one point; the conversation stays with them, and they \
+             keep answering the customer unless you press Take over.",
         ),
         // One queued while hand-overs still gave the conversation to a person.
         NoticeKind::HandedOver => (
-            "Jeeta: bir konuşma sizi bekliyor",
-            "Otomatik yanıt bir konuşmayı size devretti.",
+            "Jeeta: a conversation needs you",
+            "The automatic replies handed a conversation over to you.",
         ),
         NoticeKind::OrderCreated => (
-            "Jeeta: yeni sipariş oluşturuldu",
-            "Otomatik yanıt yeni bir sipariş oluşturdu.",
+            "Jeeta: a new order was opened",
+            "The automatic replies opened a new order.",
         ),
     }
 }
@@ -625,34 +625,34 @@ fn whole(minor: i64) -> String {
     }
 }
 
-/// A hand-over's reason code in plain Turkish: a fixed table, "Diğer" for anything else.
+/// A hand-over's reason code in plain words: a fixed table, "Other" for anything else.
 pub(crate) fn reason_words(code: Option<&str>) -> &'static str {
     let Some(code) = code else {
-        return "Diğer";
+        return "Other";
     };
     match code {
-        "asks_for_person" => "Müşteri bir kişiyle görüşmek istedi",
-        "out_of_standard" => "İstek standart işin dışında",
-        "bulk_or_corporate" => "Toplu ya da kurumsal bir istek",
-        "complaint" => "Müşteri bir şikâyetini iletti",
-        "payment_problem" => "Bir ödeme başarısız oldu ya da itiraz var",
-        "not_covered" => "Kartlarda yanıtı olmayan bir soru",
-        "outside_active_hours" => "Çalışma saatleri dışında",
-        "failed" => "Otomatik yanıt şu an yanıt üretemedi",
-        "requote" => "Müşteri ikinci bir teklif istedi",
-        "quote_limit" => "Müşteriye üç teklif verildi, yenisi size soruluyor",
-        "requote_lower" => "Aynı istek için daha düşük bir teklif verilecekti",
-        "human_quoted" => "Fiyatı ekipten biri konuşmuştu",
-        "response_overdue" => "Müşteri zamanında yanıt alamadı",
-        "text_too_long" => "Hazırlanan yanıt tek mesaja sığmadı",
-        c if c.starts_with("limit_") => "Günlük otomatik yanıt sınırı doldu",
-        c if c.starts_with("judge_") => "Hazırlanan yanıt denetimden geçmedi",
-        "order_link_unsent" => "Sipariş oluştu, ödeme bağlantısını siz gönderin",
+        "asks_for_person" => "The customer asked to talk to a person",
+        "out_of_standard" => "The request is outside the standard work",
+        "bulk_or_corporate" => "A bulk or corporate request",
+        "complaint" => "The customer made a complaint",
+        "payment_problem" => "A payment failed or is disputed",
+        "not_covered" => "A question the cards do not answer",
+        "outside_active_hours" => "Outside working hours",
+        "failed" => "The automatic replies could not write an answer just now",
+        "requote" => "The customer asked for a second quote",
+        "quote_limit" => "The customer got three quotes; a new one is up to you",
+        "requote_lower" => "A lower quote was about to be given for the same request",
+        "human_quoted" => "Someone on the team had talked about the price",
+        "response_overdue" => "The customer got no reply in time",
+        "text_too_long" => "The reply did not fit in one message",
+        c if c.starts_with("limit_") => "The daily limit of automatic replies is reached",
+        c if c.starts_with("judge_") => "The reply did not pass the check",
+        "order_link_unsent" => "The order is open; send the payment link yourself",
         "no_auto_quote" | "quote_expired" | "quote_ambiguous" | "acceptance_unverified" => {
-            "Sipariş için teklif ya da onay doğrulanamadı"
+            "The quote or the approval for the order could not be verified"
         }
-        c if c.starts_with("order_") => "Sipariş oluşturulamadı",
-        _ => "Diğer",
+        c if c.starts_with("order_") => "The order could not be opened",
+        _ => "Other",
     }
 }
 
@@ -733,14 +733,17 @@ x-jeeta-notice:  {b}
         };
         let (subject, kept) = headline(&row(&format!("{NEEDS_YOU}c:t")));
         assert_eq!(subject, SUBJECTS[0]);
-        assert!(kept.contains("size ihtiyacı var"), "{kept}");
-        assert!(kept.contains("otomatik yanıtta kalıyor"), "{kept}");
-        assert!(!kept.contains("devretti"), "{kept}");
+        assert!(kept.contains("need you on one point"), "{kept}");
+        assert!(kept.contains("stays with them"), "{kept}");
+        assert!(!kept.contains("handed"), "{kept}");
         let (_, handed) = headline(&row("handed_over:c:1"));
-        assert!(handed.contains("size devretti"), "{handed}");
+        assert!(
+            handed.contains("handed a conversation over to you"),
+            "{handed}"
+        );
         assert_eq!(
             reason_words(Some("response_overdue")),
-            "Müşteri zamanında yanıt alamadı"
+            "The customer got no reply in time"
         );
     }
 
@@ -748,17 +751,17 @@ x-jeeta-notice:  {b}
     fn reasons_read_in_plain_words() {
         assert_eq!(
             reason_words(Some("asks_for_person")),
-            "Müşteri bir kişiyle görüşmek istedi"
+            "The customer asked to talk to a person"
         );
         assert_eq!(
             reason_words(Some("limit_spend")),
-            "Günlük otomatik yanıt sınırı doldu"
+            "The daily limit of automatic replies is reached"
         );
         assert_eq!(
             reason_words(Some("order_rejected")),
-            "Sipariş oluşturulamadı"
+            "The order could not be opened"
         );
-        assert_eq!(reason_words(Some("something_new")), "Diğer");
-        assert_eq!(reason_words(None), "Diğer");
+        assert_eq!(reason_words(Some("something_new")), "Other");
+        assert_eq!(reason_words(None), "Other");
     }
 }

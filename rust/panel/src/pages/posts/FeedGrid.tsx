@@ -7,10 +7,7 @@ import type { PlannedIdea } from './Plan';
 import { Thumb } from './PostsTable';
 import { formatName } from './words';
 
-const COPY = {
-  tr: { label: 'Instagram profilinin görüneceği hali', empty: 'Instagram paylaşımı yok.', account: 'Hesap' },
-  en: { label: 'How the Instagram profile will look', empty: 'No Instagram posts.', account: 'Account' },
-};
+const COPY = { label: 'How the Instagram profile will look', empty: 'No Instagram posts.', account: 'Account' };
 const at = (r: PostRow) => r.published_at ?? r.publish_at ?? '';
 
 type Cell = { key: string; when: string; row: PostRow } | { key: string; when: string; plan: PlannedIdea };
@@ -21,8 +18,8 @@ type Cell = { key: string; when: string; row: PostRow } | { key: string; when: s
  * here before they go out. Stories never reach the profile's grid.
  */
 export function FeedGrid({ rows, planned, onSelect, onIdea }: { rows: PostRow[]; planned: PlannedIdea[]; onSelect: (row: PostRow) => void; onIdea: (idea: Idea, day: string) => void }) {
-  const { t, i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const { t } = useTranslation();
+  const copy = COPY;
   const cells = useMemo(() => {
     const posts: Cell[] = rows
       .filter((r) => r.channel?.kind === 'instagram' && r.format !== 'story' && r.status !== 'failed' && at(r))
@@ -36,7 +33,7 @@ export function FeedGrid({ rows, planned, onSelect, onIdea }: { rows: PostRow[];
   return (
     <ul aria-label={copy.label} className="mx-auto grid max-w-md grid-cols-3 gap-0.5 overflow-hidden rounded-lg border border-border bg-border">
       {cells.map((c) => {
-        const day = new Date(c.when).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' });
+        const day = new Date(c.when).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
         const out = 'row' in c && !!c.row.published_at;
         const title = 'row' in c ? c.row.title : c.plan.idea.title;
         return (

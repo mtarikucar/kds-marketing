@@ -12,8 +12,8 @@ import { Kinds, PriceBadge, Steps, useDeal } from './shared';
 
 /** A version in full, and the reviewer's yes or no to it; `shown`: it is on the showcase already. */
 function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean }) {
-  const { t, i18n } = useTranslation();
-  const or = i18n.language.startsWith('tr') ? 'veya' : 'or';
+  const { t } = useTranslation();
+  const or = 'or';
   const [refusing, setRefusing] = useState(false);
   const [reason, setReason] = useState('');
   const answer = useDeal(

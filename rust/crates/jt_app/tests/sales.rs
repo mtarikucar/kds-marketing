@@ -65,7 +65,7 @@ async fn the_list_is_the_inbox_stages_then_the_workspaces_own() {
     assert!(!out.set);
     assert_eq!(out.stages.len(), 9);
     assert_eq!(out.stages[7].key, "won");
-    assert_eq!(out.stages[7].label, "Kazanıldı");
+    assert_eq!(out.stages[7].label, "Won");
     custom_product(&w).await;
     let out = sales::stages_get(&w.deps, &w.owner_ctx).await.unwrap();
     assert!(out.set);
@@ -79,7 +79,7 @@ async fn the_list_is_the_inbox_stages_then_the_workspaces_own() {
     let e = sales::stages_set(
         &w.deps,
         &w.owner_ctx,
-        input(json!({"stages":[{"key":"won","label":"Kazanıldı"}]})),
+        input(json!({"stages":[{"key":"won","label":"Won"}]})),
     )
     .await
     .unwrap_err();

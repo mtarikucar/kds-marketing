@@ -12,7 +12,7 @@ import { checkWake, type WakeInput } from './wake';
 // when it is not; the small inline form, checked before it is sent, that no password manager
 // takes for a login; a member without `team.manage` reads it and nothing more.
 
-const c = AGENT_COPY.tr;
+const c = AGENT_COPY;
 const k = key({ name: 'Gece işleri', scopes: ['workspace.read', 'content.work'] });
 const conns = [connection(k, { last_seen_at: at(-20 * 60_000) })];
 const member = { ...me, memberships: [{ ...me.memberships[0], permissions: me.memberships[0].permissions.filter((p) => p !== 'team.manage') }] };
@@ -29,18 +29,18 @@ describe('the wake address on an agent’s row', () => {
     const r = await row();
     expect(within(r).queryByTestId('wake-line')).not.toBeInTheDocument();
     await user.click(within(r).getByRole('button', { name: c.wakeNone }));
-    const form = within(r).getByRole('form', { name: 'Gece işleri için çağrı adresi' });
+    const form = within(r).getByRole('form', { name: 'Wake address for Gece işleri' });
     expect(within(form).getByText(c.routineHelp)).toBeInTheDocument();
     expect(c.routineHelp.split('. ')).toHaveLength(2);
     await user.type(within(form).getByLabelText(c.routineId), 'https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire');
     await user.type(within(form).getByLabelText(c.token), 'sk-ant-oat01-abcdef');
     await user.click(within(form).getByRole('button', { name: c.save }));
     await waitFor(() => expect(calls.find((x) => x.method === 'PUT')).toMatchObject({ body: { kind: 'claude_routine', routine_id: 'trig_01ABC', token: 'sk-ant-oat01-abcdef' } }));
-    expect(await within(r).findByTestId('wake-line')).toHaveTextContent('İş verilince hemen çağrılır: Claude rutini trig_01ABC');
+    expect(await within(r).findByTestId('wake-line')).toHaveTextContent('Called at once when given work: Claude routine trig_01ABC');
     expect(document.body.textContent).not.toContain('sk-ant-oat01-abcdef');
     expect(screen.queryByDisplayValue('sk-ant-oat01-abcdef')).not.toBeInTheDocument();
     // Now set, the row offers to run it now.
-    expect(within(r).getByRole('button', { name: /Şimdi çalıştır/ })).toBeInTheDocument();
+    expect(within(r).getByRole('button', { name: /Run now/ })).toBeInTheDocument();
   });
 
   it('is not a login form: no password field, no user-name-like sibling, ignored by the common managers', async () => {
@@ -122,7 +122,7 @@ describe('the wake address on an agent’s row', () => {
     const calls = page(set, { [`DELETE /api/agents/${k.id}/wake`]: wakesOf(wake(k)) });
     renderAt('/agents');
     const line = within(await row()).getByTestId('wake-line');
-    expect(line).toHaveTextContent(`İş verilince hemen çağrılır: Claude rutini trig_01ABC · son çağrı ${wakeTime(last, 'tr')}: ulaştı · oturumu aç`);
+    expect(line).toHaveTextContent(`Called at once when given work: Claude routine trig_01ABC · last call ${wakeTime(last)}: got through · open session`);
     expect(within(line).getByRole('link', { name: c.wakeSession })).toHaveAttribute('href', 'https://claude.ai/code/session_1');
     await user.click(within(line).getByRole('button', { name: c.wakeRemove }));
     const dialog = await screen.findByRole('dialog');
@@ -136,7 +136,7 @@ describe('the wake address on an agent’s row', () => {
     page(wake(k, { address: { ...routine()!, kind: 'webhook', target: 'hooks.example.com' } }));
     renderAt('/agents');
     const r = await row();
-    expect(within(r).getByTestId('wake-line')).toHaveTextContent('İş verilince hemen çağrılır: hooks.example.com adresine webhook');
+    expect(within(r).getByTestId('wake-line')).toHaveTextContent('Called at once when given work: webhook to hooks.example.com');
     await user.click(within(r).getByRole('button', { name: c.wakeChange }));
     const form = within(r).getByRole('form');
     expect(within(form).getByRole('button', { name: c.kindWebhook })).toHaveAttribute('aria-pressed', 'true');
@@ -147,7 +147,7 @@ describe('the wake address on an agent’s row', () => {
     page(wake(k, { address: routine() }), { 'GET /api/auth/me': member });
     renderAt('/agents');
     const r = await row();
-    expect(within(r).getByTestId('wake-line')).toHaveTextContent('Claude rutini trig_01ABC');
+    expect(within(r).getByTestId('wake-line')).toHaveTextContent('Claude routine trig_01ABC');
     expect(within(r).queryByRole('button', { name: c.wakeChange })).not.toBeInTheDocument();
     expect(within(r).queryByRole('button', { name: c.wakeRemove })).not.toBeInTheDocument();
     expect(within(r).queryByRole('button', { name: c.wakeNone })).not.toBeInTheDocument();

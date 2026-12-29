@@ -172,7 +172,7 @@ impl Fixture {
             source: EventSource::Human(self.user),
             idempotency_key: key.into(),
             kind,
-            reason_label: Some("Fiyat".into()),
+            reason_label: Some("Price".into()),
             at: FIXED_NOW + Duration::minutes(1),
         }
     }
@@ -865,7 +865,7 @@ pub async fn reducer_patch_and_event_are_atomic(uow: Arc<dyn UnitOfWork>) {
         .unwrap();
     assert!(t.journeys().open_for(p.id).await.unwrap().is_none());
     let mut current = t.journeys().latest_for(p.id).await.unwrap().unwrap();
-    assert_eq!(current.lost_reason.as_ref().unwrap().reason_label, "Fiyat");
+    assert_eq!(current.lost_reason.as_ref().unwrap().reason_label, "Price");
     assert!(current.closed_at.is_some());
     current.reduce_input = ReduceInput::new([], true).unwrap();
     let reopen = f.event(j.id, "reopen", JourneyEventKind::Reopened);
@@ -5087,7 +5087,7 @@ pub async fn latest_messages_of_a_page(uow: Arc<dyn UnitOfWork>) {
         .unwrap();
     let delivered = Message {
         status: MsgStatus::Delivered,
-        ..message(delivered_conv.id, 3, "Kargoda", Direction::Outbound)
+        ..message(delivered_conv.id, 3, "Shipped", Direction::Outbound)
     };
     t.messages().insert_if_new(delivered.clone()).await.unwrap();
     t.commit().await.unwrap();
@@ -5114,7 +5114,7 @@ pub async fn latest_messages_of_a_page(uow: Arc<dyn UnitOfWork>) {
     }
     let shown = t.messages().latest_for(&[delivered_conv.id]).await.unwrap();
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].body, "Kargoda");
+    assert_eq!(shown[0].body, "Shipped");
     drop(t);
 
     let mut t = uow.tenant(f.ws).await.unwrap();

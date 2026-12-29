@@ -599,7 +599,7 @@ function RunControls({ out }: { out: CampaignOut }) {
 
 /** One enrollment: its own stop, pending on its own (bug class "per-row mutation loading"). */
 function EnrollmentItem({ row }: { row: EnrollmentRow }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const refresh = useLeadsRefresh();
   const stop = useMutation({
     mutationFn: () => stopEnrollment(row.id),
@@ -627,7 +627,7 @@ function EnrollmentItem({ row }: { row: EnrollmentRow }) {
         {row.skip && <span className="block text-caption">{skipText(t, row.skip)}</span>}
       </td>
       <td data-label={t('leads.enrollments.step')} className="py-2 pe-3 tabular-nums">{Math.min(row.next_step, MAX_STEPS)}</td>
-      <td data-label={t('leads.enrollments.next')} className="py-2 pe-3">{row.next_send_at ? formatDateTime(row.next_send_at, i18n.language) : '—'}</td>
+      <td data-label={t('leads.enrollments.next')} className="py-2 pe-3">{row.next_send_at ? formatDateTime(row.next_send_at) : '—'}</td>
       <td data-label={t('leads.enrollments.basis')} className="py-2 pe-3">{row.basis ? t(`leads.basis.${row.basis}`) : '—'}</td>
       <td className="py-2 text-end">
         {row.status === 'active' && (

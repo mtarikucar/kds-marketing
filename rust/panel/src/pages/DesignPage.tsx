@@ -32,23 +32,25 @@ const WORKSHOP_WORD: Record<CheckResult, DesignCopyKey> = {
 };
 
 /** Text an agent wrote with decimal points, read with the language's decimal mark. */
-function localised(text: string, language: string): string {
-  return language.startsWith('tr') ? text.replace(/(\d)\.(\d)/g, '$1,$2') : text;
+function localised(text: string): string {
+  return text;
 }
-function number(value: number, language: string, digits = 2): string {
-  return new Intl.NumberFormat(language.startsWith('tr') ? 'tr-TR' : 'en-GB', { maximumFractionDigits: digits }).format(value);
+function number(value: number, digits = 2): string {
+  return new Intl.NumberFormat('en-GB', { maximumFractionDigits: digits }).format(value);
 }
-function day(iso: string, language: string): string {
+function day(iso: string): string {
   const date = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(language.startsWith('tr') ? 'tr-TR' : 'en-GB', { dateStyle: 'medium' }).format(date);
+  return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(date);
 }
 
 function StatusBadge({ design, copy }: { design: Design; copy: DesignCopy }) {
   if (design.status === 'sent') return <Badge tone="info" size="sm">{copy('statusSent')}</Badge>;
-  if (design.status === 'open_items') return <Badge tone="warning" size="sm">{copy('statusOpen', { n: design.open_items })}</Badge>;
+  if (design.status === 'open_items') return <Badge tone="warning" size="sm">{openItems(copy, design.open_items)}</Badge>;
   return <Badge tone="success" size="sm">{copy('statusReady')}</Badge>;
 }
+
+const openItems = (copy: DesignCopy, n: number) => (n === 1 ? copy('statusOpenOne') : copy('statusOpen', { n }));
 
 /** What was measured, as short chips: the box, the mass, the holes, the bends and the flat pattern. */
 export function measurementChips(m: Measurements, copy: DesignCopy): string[] {
@@ -56,23 +58,23 @@ export function measurementChips(m: Measurements, copy: DesignCopy): string[] {
   const numbers = (v: unknown): number[] | null =>
     Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as number[]) : null;
   const box = numbers(m.box_mm);
-  if (box) chips.push(`${box.map((v) => number(v, copy.language)).join(' × ')} mm`);
-  if (typeof m.mass_kg === 'number') chips.push(`${number(m.mass_kg, copy.language, 3)} kg`);
+  if (box) chips.push(`${box.map((v) => number(v)).join(' × ')} mm`);
+  if (typeof m.mass_kg === 'number') chips.push(`${number(m.mass_kg, 3)} kg`);
   if (m.holes && typeof m.holes === 'object') {
     for (const [diameter, count] of Object.entries(m.holes)) {
-      if (typeof count === 'number') chips.push(copy('holes', { count, diameter: localised(diameter, copy.language) }));
+      if (typeof count === 'number') chips.push(copy('holes', { count, diameter: localised(diameter) }));
     }
   }
   const sheet = m.sheet && typeof m.sheet === 'object' ? m.sheet : null;
   const flat = numbers(sheet?.flat_mm);
-  if (sheet && typeof sheet.bends === 'number') chips.push(copy('bends', { n: sheet.bends }));
-  if (flat) chips.push(copy('flat', { size: flat.map((v) => number(v, copy.language, 1)).join(' × ') }));
+  if (sheet && typeof sheet.bends === 'number') chips.push(sheet.bends === 1 ? copy('bend') : copy('bends', { n: sheet.bends }));
+  if (flat) chips.push(copy('flat', { size: flat.map((v) => number(v, 1)).join(' × ') }));
   return chips;
 }
 
 /** An open item as one line, with what was measured against what limit under it. */
 export function openItemText(item: OpenItem, copy: DesignCopy): { text: string; detail: string } {
-  const show = (s: string) => localised(s, copy.language);
+  const show = (s: string) => localised(s);
   const against = (value: string, limit: string) =>
     value && limit ? copy('measuredAndLimit', { value: show(value), limit: show(limit) })
       : value ? copy('measuredOnly', { value: show(value) })
@@ -175,7 +177,7 @@ function OpenItems({ items, copy }: { items: OpenItem[]; copy: DesignCopy }) {
 
 function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCopy }) {
   const rows = version.record.dimension_checks;
-  const show = (s: string) => localised(s, copy.language);
+  const show = (s: string) => localised(s);
   const overall: CheckResult = rows.length === 0 ? 'unchecked'
     : rows.some((r) => r.result === 'failed') ? 'failed'
       : rows.some((r) => r.result === 'unchecked') ? 'unchecked' : 'passed';
@@ -222,7 +224,7 @@ function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCop
 
 function Workshop({ version, copy }: { version: DesignVersion; copy: DesignCopy }) {
   const check = version.record.workshop_check;
-  const show = (s: string) => localised(s, copy.language);
+  const show = (s: string) => localised(s);
   const previous = check.previous.at(-1);
   return (
     <Section title={copy('workshop')} aside={<Badge tone={RESULT_TONE[check.result]} size="sm">{copy(WORKSHOP_WORD[check.result])}</Badge>}>
@@ -259,10 +261,10 @@ function WorkOrderCard({ version, copy }: { version: DesignVersion; copy: Design
   if (!order) return null;
   const rows: [string, string][] = [
     [copy('orderNumber'), order.number],
-    [copy('orderQuantity'), number(order.quantity, copy.language, 0)],
+    [copy('orderQuantity'), number(order.quantity, 0)],
   ];
-  if (order.due_date) rows.push([copy('orderDue'), day(order.due_date, copy.language)]);
-  rows.push([copy('orderSent'), formatDateTime(order.sent_at, copy.language)]);
+  if (order.due_date) rows.push([copy('orderDue'), day(order.due_date)]);
+  rows.push([copy('orderSent'), formatDateTime(order.sent_at)]);
   if (order.manual_approval) rows.push([copy('orderManual'), `${order.manual_approval.by} (${order.manual_approval.codes.join(', ')})`]);
   if (order.note) rows.push([copy('orderNote'), order.note]);
   return (
@@ -300,7 +302,7 @@ function SendForm({ design, version, copy, onDone }: { design: Design; version: 
     onError: (err) => {
       const reason = isApiError(err) ? err.details.reason : undefined;
       const open = isApiError(err) && Array.isArray(err.details.open_items) ? err.details.open_items.length : 0;
-      toast.error(reason === 'open_items' ? copy('refusedOpen', { n: open }) : reason === 'already_sent' ? copy('refusedSent') : errorMessage(t, err));
+      toast.error(reason === 'open_items' ? copy('refusedOpen', { items: openItems(copy, open) }) : reason === 'already_sent' ? copy('refusedSent') : errorMessage(t, err));
       // What refused it (an item opened, another send) is on the server: read it.
       onDone();
     },
@@ -363,7 +365,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
       {query.data && (() => {
         const { design, versions, version } = query.data;
         const latest = version.version === design.latest_version;
-        const show = (s: string) => localised(s, copy.language);
+        const show = (s: string) => localised(s);
         const chips = measurementChips(version.record.measurements, copy);
         return (
           <section aria-label={design.name} className="flex min-w-0 flex-col gap-4">
@@ -374,7 +376,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
                   <StatusBadge design={design} copy={copy} />
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  {[copy(PROCESS[design.process]), design.material, copy('updated', { when: formatDateTime(design.updated_at, copy.language) })].filter(Boolean).join(' · ')}
+                  {[copy(PROCESS[design.process]), design.material, copy('updated', { when: formatDateTime(design.updated_at) })].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <div role="group" aria-label={copy('versionsLabel')} className="flex flex-wrap gap-1">
@@ -414,7 +416,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
               <div className="flex min-w-0 flex-col gap-4">
                 <WorkOrderCard version={version} copy={copy} />
                 {version.open_items.length > 0 && <OpenItems items={version.open_items} copy={copy} />}
-                <Section title={copy('request')} aside={<span className="text-xs text-muted-foreground">{copy('version', { n: version.version })} · {formatDateTime(version.created_at, copy.language)}</span>}>
+                <Section title={copy('request')} aside={<span className="text-xs text-muted-foreground">{copy('version', { n: version.version })} · {formatDateTime(version.created_at)}</span>}>
                   <p className="whitespace-pre-wrap break-words">{design.request || <span className="text-muted-foreground">{copy('noRequest')}</span>}</p>
                 </Section>
                 <Dimensions version={version} copy={copy} />

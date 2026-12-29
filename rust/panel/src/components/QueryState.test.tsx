@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import '@/i18n/config';
 import { ApiError } from '@/api/client';
 import { Spinner } from '@/components/ui';
@@ -17,21 +17,21 @@ const failed = (code: string) => ({
 describe('QueryState', () => {
   it('turns the empty knowledge base into a next step, never a red error with a pointless retry', () => {
     render(<MemoryRouter><QueryState query={failed('STRATEGY_REQUIRED')} /></MemoryRouter>);
-    expect(screen.getByText('Ajanlar seni henüz tanımıyor. Önce Bilgi bankasına birkaç satır yaz.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: tr.gates.knowledgeLink })).toHaveAttribute('href', '/knowledge');
+    expect(screen.getByText('The agents do not know you yet. Write a few lines in the knowledge base first.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.gates.knowledgeLink })).toHaveAttribute('href', '/knowledge');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.common.retry })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.common.retry })).not.toBeInTheDocument();
   });
 
   it('sends an inactive workspace to billing', () => {
     render(<MemoryRouter><QueryState query={failed('WORKSPACE_INACTIVE')} /></MemoryRouter>);
-    expect(screen.getByRole('link', { name: tr.gates.inactiveLink })).toHaveAttribute('href', '/billing');
+    expect(screen.getByRole('link', { name: en.gates.inactiveLink })).toHaveAttribute('href', '/billing');
   });
 
   it('keeps the error and retry for a real failure', () => {
     render(<MemoryRouter><QueryState query={failed('INTERNAL')} /></MemoryRouter>);
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: tr.common.retry })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.common.retry })).toBeInTheDocument();
   });
 });
 

@@ -14,7 +14,7 @@ const alert = { module: 'teslim', watch: 'geciken', key: 'a', title: 'A işi yar
 const own: OwnCodeOut = { modules: [calendar], alerts: [], closed: [] };
 const proposal: OwnProposal = {
   id: 7, at: AT, by: 'Sahip adına ajan', module: 'kapora', closes: false, from: null, title: 'Kapora takibi eklensin', reason: 'Kaporası gelmeyenler görünmüyor.',
-  report: { ok: true, title: 'Kapora', place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: ['Yeni ekran: Kaporalar', 'Kendiliğinden işleyeceği yeni kayıt türü: sale'], warnings: ['Bir kayıt boş kaldı'], reads: [], writes: [], screens: [{ name: 'liste', title: 'Kaporalar' }], does: ['Her sabah gelmeyenleri sayar'] },
+  report: { ok: true, title: 'Kapora', place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: ['Yeni ekran: Kaporalar', 'New record type it handles by itself: sale'], warnings: ['Bir kayıt boş kaldı'], reads: [], writes: [], screens: [{ name: 'liste', title: 'Kaporalar' }], does: ['Her sabah gelmeyenleri sayar'] },
   status: 'waiting', decided_at: null, decided_by: null, note: null,
   touches: [{ tool: 'jeeta_calls_list', module: 'calls', reach: 'read' }, { tool: 'jeeta_calls_queue_add', module: 'calls', reach: 'write' }, { tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }],
 };
@@ -23,7 +23,7 @@ const state: OwnCodeState = {
   versions: [{ n: 3, at: AT, by: 'Sahip', title: 'Teslim takvimi', reason: '' }, { n: 2, at: AT, by: 'Sahip', title: 'İlk ekran', reason: '' }], faults: [],
 };
 const answers = { 'GET /api/auth/me': me, 'GET /api/code': own, 'GET /api/code/state': state };
-const waitingOwn = { name: /öneri/ };
+const waitingOwn = { name: /suggested/ };
 
 /** The registry with `key` standing in it as a module written for the business. */
 function withOwn(key: string, name: string): ModulesOut {
@@ -37,10 +37,10 @@ describe('without modules of its own', () => {
     const calls = mockFetch({ 'GET /api/auth/me': me, ...extra });
     renderAt('/calls');
     const sidebar = await screen.findByTestId('sidebar');
-    expect(await within(sidebar).findByRole('link', { name: 'Aramalar' })).toBeInTheDocument();
+    expect(await within(sidebar).findByRole('link', { name: 'Calls' })).toBeInTheDocument();
     await waitFor(() => expect(calls.some((c) => c.path === '/api/code/state')).toBe(true));
     expect(within(sidebar).queryByRole('link', waitingOwn)).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Görünümler' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Views' })).toBeNull();
   });
 });
 
@@ -51,15 +51,15 @@ describe('a proposal', () => {
     renderAt('/own-modules');
     const card = within(await screen.findByTestId('proposal-7'));
     for (const said of [proposal.reason, 'Bir kayıt boş kaldı', 'Her sabah gelmeyenleri sayar', 'Yeni ekran: Kaporalar']) expect(card.getByText(said)).toBeInTheDocument();
-    expect(card.getByText('Kendiliğinden işleyeceği yeni kayıt türü: Satış')).toBeInTheDocument();
+    expect(card.getByText('New record type it handles by itself: Sale')).toBeInTheDocument();
     // Each module once, by the most the proposal may do there.
-    expect(await card.findByText('Aramalar: değişiklik yapar')).toBeInTheDocument();
+    expect(await card.findByText('Calls: makes changes')).toBeInTheDocument();
     expect(card.queryByText('Aramalar: okur')).toBeNull();
-    expect(card.getByText(/: müşteriye ulaşabilir/)).toBeInTheDocument();
-    expect(await within(screen.getByTestId('sidebar')).findByRole('link', { name: /^Vitrin/ })).toHaveTextContent('1 öneri');
-    await user.click(card.getByRole('button', { name: 'Evet' }));
+    expect(card.getByText(/: may reach customers/)).toBeInTheDocument();
+    expect(await within(screen.getByTestId('sidebar')).findByRole('link', { name: /^Showcase/ })).toHaveTextContent('1 to answer');
+    await user.click(card.getByRole('button', { name: 'Yes' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: true, why: '' }));
-    expect(await screen.findAllByText('Kullanımda')).not.toHaveLength(0);
+    expect(await screen.findAllByText('In use')).not.toHaveLength(0);
   });
 
   it('asks why before a no', async () => {
@@ -67,10 +67,10 @@ describe('a proposal', () => {
     const calls = mockFetch({ ...answers, 'POST /api/code/proposals/7/decision': { ...proposal, status: 'refused' } });
     renderAt('/own-modules');
     const card = within(await screen.findByTestId('proposal-7'));
-    await user.click(card.getByRole('button', { name: 'Hayır' }));
+    await user.click(card.getByRole('button', { name: 'No' }));
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     await user.type(card.getByRole('textbox'), 'Kapora almıyoruz');
-    await user.click(card.getByRole('button', { name: 'Hayır de' }));
+    await user.click(card.getByRole('button', { name: 'Say no' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: false, why: 'Kapora almıyoruz' }));
   });
 
@@ -78,10 +78,10 @@ describe('a proposal', () => {
     mockFetch({ ...answers, 'GET /api/code/state': { ...state, may_decide: false } });
     renderAt('/own-modules');
     const card = within(await screen.findByTestId('proposal-7'));
-    expect(card.getByRole('button', { name: 'Önce dene' })).toBeInTheDocument();
-    expect(card.queryByRole('button', { name: 'Evet' })).toBeNull();
-    expect(card.queryByRole('button', { name: 'Hayır' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Geri al' })).toBeNull();
+    expect(card.getByRole('button', { name: 'Try it first' })).toBeInTheDocument();
+    expect(card.queryByRole('button', { name: 'Yes' })).toBeNull();
+    expect(card.queryByRole('button', { name: 'No' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('is not asked for by who may not manage the modules', async () => {
@@ -96,7 +96,7 @@ describe('a proposal', () => {
   it('names the business that offers it', async () => {
     mockFetch({ ...answers, 'GET /api/code/state': { ...state, waiting: [{ ...proposal, from: { offer: 'x', version: 2, seller: 'Deniz Atölyesi' } }] } });
     renderAt('/own-modules');
-    expect(await screen.findByText(/Deniz Atölyesi sunuyor/)).toBeInTheDocument();
+    expect(await screen.findByText(/Offered by Deniz Atölyesi/)).toBeInTheDocument();
   });
 
   it('is tried over its own copy, and says what it left undone', async () => {
@@ -106,12 +106,12 @@ describe('a proposal', () => {
       'POST /api/code/modules/kapora/functions/ekle': { result: 1, done: [], would: [{ tool: 'jeeta_calls_queue_add', args: {} }] },
     });
     renderAt('/own-modules');
-    await user.click(within(await screen.findByTestId('proposal-7')).getByRole('button', { name: 'Önce dene' }));
+    await user.click(within(await screen.findByTestId('proposal-7')).getByRole('button', { name: 'Try it first' }));
     const inside = (await frameOf('Kaporalar')).contentWindow!;
     expect(calls.find((c) => c.path.endsWith('/screens/liste'))?.search).toBe('?proposal=7');
     await act(async () => { window.dispatchEvent(new MessageEvent('message', { source: inside, data: { id: 1, fn: 'ekle', input: { ad: 'a' } } })); });
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ input: { ad: 'a' }, proposal: 7 }));
-    expect(await screen.findByText('Denemede yapılmadı: Aramalar')).toBeInTheDocument();
+    expect(await screen.findByText('Not done in a trial: Calls')).toBeInTheDocument();
   });
 });
 
@@ -119,9 +119,9 @@ describe('what runs', () => {
   it('does not count one that was removed', async () => {
     mockFetch({ ...answers, 'GET /api/code/state': { ...state, removed: ['teslim'] } });
     renderAt('/own-modules');
-    const heading = await screen.findByRole('heading', { name: 'Kaldırılanlar' });
+    const heading = await screen.findByRole('heading', { name: 'Removed' });
     expect(within(heading.closest('section')!).getByText('Teslim takvimi')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Kullanımda' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'In use' })).toBeNull();
   });
 });
 
@@ -130,28 +130,28 @@ describe('what ran before', () => {
     const user = userEvent.setup();
     const calls = mockFetch({ ...answers, 'POST /api/code/versions/3/undo': { ...state, version: 4 } });
     renderAt('/own-modules');
-    await user.click(await screen.findByRole('button', { name: 'Geri al' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/“Teslim takvimi” öncesindeki/)).toBeInTheDocument();
+    expect(dialog.getByText(/before “Teslim takvimi”/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
-    await user.click(dialog.getByRole('button', { name: 'Geri al' }));
+    await user.click(dialog.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/code/versions/3/undo')).toBe(true));
   });
 
   it('says why one was refused, where one failed and what a module could not do', async () => {
-    const failed = { ...proposal, id: 5, title: 'İkinci deneme', status: 'failed' as const, report: { ...proposal.report, ok: false, steps: [{ step: 'Testler', ok: false, detail: 'Toplam yanlış' }] } };
+    const failed = { ...proposal, id: 5, title: 'İkinci attempts', status: 'failed' as const, report: { ...proposal.report, ok: false, steps: [{ step: 'Testler', ok: false, detail: 'Toplam yanlış' }] } };
     mockFetch({ ...answers, 'GET /api/code/state': {
-      ...state, waiting: [], decided: [{ ...proposal, status: 'refused', note: 'Gerek yok', decided_at: AT, decided_by: 'Sahip' }, failed, { ...proposal, id: 4, status: 'live', title: 'Zaten geçmişte' }],
+      ...state, waiting: [], decided: [{ ...proposal, status: 'refused', note: 'Not needed', decided_at: AT, decided_by: 'Sahip' }, failed, { ...proposal, id: 4, status: 'live', title: 'Already in the history' }],
       faults: [{ module: 'teslim', what: 'ekle', error: 'Gün boş\nat functions.ekle:3', times: 3, at: AT }],
     } });
     renderAt('/own-modules');
-    expect(await screen.findByText('İstenmedi: Gerek yok')).toBeInTheDocument();
-    expect(screen.getByText('Denemeden geçmedi: Toplam yanlış')).toBeInTheDocument();
-    expect(screen.queryByText('Zaten geçmişte')).toBeNull();
+    expect(await screen.findByText('Refused: Not needed')).toBeInTheDocument();
+    expect(screen.getByText('Did not pass its trial: Toplam yanlış')).toBeInTheDocument();
+    expect(screen.queryByText('Already in the history')).toBeNull();
     expect(screen.getByText('Teslim takvimi: Teslim günü yazar')).toBeInTheDocument();
     // Where in the code is for the agent.
     expect(screen.getByText('Gün boş')).toBeInTheDocument();
-    expect(screen.getByText('3 kez')).toBeInTheDocument();
+    expect(screen.getByText('3 times')).toBeInTheDocument();
   });
 });
 
@@ -193,17 +193,17 @@ describe('a screen of a module', () => {
     const frame = await frameOf('Teslim günleri');
     fireEvent.load(frame);
     fireEvent.load(frame);
-    expect(await screen.findByText(/Ekran kapatıldı/)).toBeInTheDocument();
+    expect(await screen.findByText(/The screen was closed/)).toBeInTheDocument();
     expect(screen.queryByTitle('Teslim günleri', { selector: 'iframe' } as never)).toBeNull();
   });
 
   it('is what a module of its own opens on, reached from the menu', async () => {
     const user = userEvent.setup();
-    mockFetch({ ...answers, 'GET /api/code': { ...own, modules: [deposits] }, 'GET /api/workspace/modules': withOwn('kapora', 'Kapora'), 'GET /api/code/modules/kapora/screens/ozet': { title: 'Kapora özeti', html: '<p>özet</p>' } });
+    mockFetch({ ...answers, 'GET /api/code': { ...own, modules: [deposits] }, 'GET /api/workspace/modules': withOwn('kapora', 'Deposit'), 'GET /api/code/modules/kapora/screens/ozet': { title: 'Kapora özeti', html: '<p>özet</p>' } });
     renderAt('/budget');
     const sidebar = within(await screen.findByTestId('sidebar'));
-    await user.click(await sidebar.findByRole('button', { name: /^Tümü/ }));
-    await user.click(sidebar.getByRole('link', { name: /^Kapora/ }));
+    await user.click(await sidebar.findByRole('button', { name: /^All/ }));
+    await user.click(sidebar.getByRole('link', { name: /^Deposit/ }));
     expect(await frameOf('Kapora özeti')).toBeInTheDocument();
   });
 });
@@ -214,7 +214,7 @@ describe('what the modules call for', () => {
     renderAt('/calls');
     expect(await screen.findByRole('link', { name: /B işi gecikti/ })).toHaveAttribute('href', '/inbox/b');
     for (const name of [/A işi yarın/, /C işi/]) expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/calls?gorunum=teslim.liste');
-    expect(within(screen.getByTestId('sidebar')).getByRole('img', { name: '3 uyarı' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('sidebar')).getByRole('img', { name: '3 alerts' })).toBeInTheDocument();
     // Where it leads, it is only read.
     await userEvent.setup().click(screen.getByRole('link', { name: /A işi yarın/ }));
     await waitFor(() => expect(screen.queryByRole('link', { name: /A işi yarın/ })).toBeNull());

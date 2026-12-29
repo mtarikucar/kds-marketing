@@ -33,7 +33,7 @@ export interface VerificationSent {
  * with the user), or, where the server verifies emails, mails a link and signs nobody in (`202`
  * with {@link VerificationSent}).
  */
-export async function register(input: RegisterInput & { lang?: string }): Promise<MeOut | VerificationSent> {
+export async function register(input: RegisterInput): Promise<MeOut | VerificationSent> {
   const out = await request<MeOut | VerificationSent>('POST', '/api/auth/register', { body: input, redirectOn401: false });
   return isVerificationSent(out) ? out : inThisTab(out);
 }
@@ -52,7 +52,7 @@ export async function verifyEmail(token: string): Promise<MeOut | undefined> {
 }
 
 /** `POST /api/auth/resend-verification`: mails a fresh link if one is waiting; answered alike. */
-export function resendVerification(input: { email: string; lang?: string }): Promise<void> {
+export function resendVerification(input: { email: string }): Promise<void> {
   return request('POST', '/api/auth/resend-verification', { body: input, redirectOn401: false });
 }
 
@@ -92,8 +92,6 @@ export async function switchWorkspace(workspaceId: string): Promise<MeOut> {
 
 export interface ForgotPasswordInput {
   email: string;
-  /** The panel's language: the reset mail is written in it. */
-  lang?: string;
 }
 
 export interface ResetPasswordInput {

@@ -231,7 +231,7 @@ pub async fn status(deps: &Deps, key_hash: &str) -> Result<PairingOut, AppError>
 
 /// Approves the pairing code `input.code`: stores the waiting bridge's key in the context's
 /// workspace with `devices.bridge` only, issued by the user behind the caller (for an agent, the
-/// person who connected it), named `input.name` or `Telefon köprüsü · <bridge>`. Needs
+/// person who connected it), named `input.name` or `Phone bridge · <bridge>`. Needs
 /// `devices.work` and `capabilities.manage`, and the issuing user's role must hold
 /// `devices.bridge` (the owner's and the manager's do).
 ///
@@ -278,7 +278,7 @@ pub async fn approve(deps: &Deps, ctx: &Ctx, input: ApproveIn) -> Result<Approve
 
     let name = match name_in {
         Some(n) => n.to_owned(),
-        None => format!("Telefon köprüsü · {}", pairing.bridge_id)
+        None => format!("Phone bridge · {}", pairing.bridge_id)
             .chars()
             .take(NAME_MAX)
             .collect(),

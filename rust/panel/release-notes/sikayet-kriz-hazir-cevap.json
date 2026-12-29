@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Şikâyetler, kriz ve hazır cevaplar tek yerde",
-    "body": "Yorum yanıtlayıcı artık her yorumun ne olduğunu etiketler, spam ve hakaretleri gizler, şikâyetleri kapanana kadar takip eder. Olumsuz yorumlar birden artarsa kriz açar, paylaşımları durdurur ve sana e-posta gönderir. Hazır cevaplarını, kurallarını ve yanıt sürelerini aynı ekranda görürsün."
-  },
-  "en": {
-    "title": "Complaints, crises and saved replies in one place",
-    "body": "Comment replies now labels what each comment is, hides spam and abuse, and follows a complaint until it is closed. If negative comments suddenly rise, it opens a crisis, stops your posts and emails you. Your saved replies, rules and answer times are on the same screen."
-  }
+  "title": "Complaints, crises and saved replies in one place",
+  "body": "Comment replies now labels what each comment is, hides spam and abuse, and follows a complaint until it is closed. If negative comments suddenly rise, it opens a crisis, stops your posts and emails you. Your saved replies, rules and answer times are on the same screen."
 }

@@ -48,9 +48,9 @@ use crate::ports::showcase::{
 
 /// The currency of every price on the showcase.
 pub const CURRENCY: &str = "TRY";
-/// The highest price, in kuruş.
+/// The highest price, in minor units.
 pub const MAX_PRICE_MINOR: i64 = 100_000_000;
-/// The lowest fixed price, in kuruş.
+/// The lowest fixed price, in minor units.
 pub const MIN_PRICE_MINOR: i64 = 1_000;
 /// How long a business tries a module it would pay for.
 pub const TRIAL: Duration = Duration::days(7);
@@ -97,7 +97,7 @@ pub struct AskInput {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerInput {
-    /// The price in kuruş; 0 gives it free of charge.
+    /// The price in minor units; 0 gives it free of charge.
     #[serde(default)]
     pub price_minor: Option<i64>,
     /// Says no to the request instead of naming a price.
@@ -315,7 +315,7 @@ fn price(raw: i64) -> Result<i64, AppError> {
     } else {
         Err(invalid(
             "price_minor",
-            &format!("price_minor: 0 to {MAX_PRICE_MINOR}, in kuruş"),
+            &format!("price_minor: 0 to {MAX_PRICE_MINOR}, in minor units"),
         ))
     }
 }
@@ -689,7 +689,9 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         if price(price_minor)? < MIN_PRICE_MINOR {
             return Err(invalid(
                 "price_minor",
-                &format!("price_minor: at least {MIN_PRICE_MINOR}, in kuruş, or offer it free"),
+                &format!(
+                    "price_minor: at least {MIN_PRICE_MINOR}, in minor units, or offer it free"
+                ),
             ));
         }
         if deps.connectors.payments().is_none() {
@@ -1109,7 +1111,7 @@ pub(super) async fn before_owner(
         }),
         apart: None,
     };
-    let reason = format!("Vitrinden: {}", version.title);
+    let reason = format!("From the Showcase: {}", version.title);
     let proposal = own_code::bring(deps, ctx, code, &reason).await?.proposal;
     if proposal.status != Status::Waiting {
         let failed = proposal.report.steps.into_iter().filter(|s| !s.ok);

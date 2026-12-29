@@ -172,7 +172,7 @@ const approvedIn = (offset: number, extra: Record<string, unknown> = {}) => {
 
 async function postingScreen() {
   const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
-  return within(card).findByRole('form', { name: "TikTok'ta paylaş" });
+  return within(card).findByRole('form', { name: "Post to TikTok" });
 }
 
 describe('TikTok posting screen', () => {
@@ -181,40 +181,40 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
     // The account the post goes to, read fresh for the screen.
-    expect(await within(form).findByText('Jeeta Test (@jeeta_test) hesabında paylaşılacak')).toBeInTheDocument();
+    expect(await within(form).findByText('Posting to Jeeta Test (@jeeta_test)')).toBeInTheDocument();
     expect(calls.filter((c) => c.path === '/api/studio/slots/s1/tiktok')).toHaveLength(1);
     // A preview of the video, with nothing laid over it.
-    const video = within(form).getByLabelText('Paylaşılacak video');
+    const video = within(form).getByLabelText('Video to post');
     expect(video).toHaveAttribute('src', 'https://files.example.com/files/f1');
     // The caption is the draft, editable.
-    expect(within(form).getByLabelText('Açıklama')).toHaveValue('Bugünün menüsü #yemek');
+    expect(within(form).getByLabelText('Caption')).toHaveValue('Bugünün menüsü #yemek');
     // Privacy: exactly the account's options, none chosen.
-    const privacy = within(form).getByLabelText('Bu paylaşımı kimler görebilir');
+    const privacy = within(form).getByLabelText('Who can view this post');
     expect(privacy).toHaveValue('');
     expect(
       within(privacy)
         .getAllByRole('option')
         .filter((o) => o.getAttribute('value') !== '')
         .map((o) => o.textContent),
-    ).toEqual(['Herkes', 'Arkadaşlar', 'Yalnızca ben']);
+    ).toEqual(['Everyone', 'Friends', 'Only me']);
     // Interactions off; one the creator turned off is greyed out.
-    for (const name of ['Yorum', 'Düet', 'Birleştirme (Stitch)']) {
+    for (const name of ['Comment', 'Duet', 'Stitch']) {
       expect(within(form).getByRole('checkbox', { name })).not.toBeChecked();
     }
-    expect(within(form).getByRole('checkbox', { name: 'Düet' })).toBeDisabled();
-    expect(within(form).getByRole('checkbox', { name: 'Yorum' })).toBeEnabled();
+    expect(within(form).getByRole('checkbox', { name: 'Duet' })).toBeDisabled();
+    expect(within(form).getByRole('checkbox', { name: 'Comment' })).toBeEnabled();
     // The commercial content disclosure is off, its choices hidden.
-    expect(within(form).getByRole('switch', { name: 'Ticari içeriği belirt' })).not.toBeChecked();
-    expect(within(form).queryByRole('checkbox', { name: /Kendi markanız/ })).not.toBeInTheDocument();
+    expect(within(form).getByRole('switch', { name: 'Disclose commercial content' })).not.toBeChecked();
+    expect(within(form).queryByRole('checkbox', { name: /Your brand/ })).not.toBeInTheDocument();
     // The declaration above the button, with TikTok's link.
-    expect(within(form).getByRole('link', { name: 'Müzik Kullanım Onayı' })).toHaveAttribute(
+    expect(within(form).getByRole('link', { name: 'Music Usage Confirmation' })).toHaveAttribute(
       'href',
       'https://www.tiktok.com/legal/page/global/music-usage-confirmation/en',
     );
-    expect(within(form).queryByRole('link', { name: 'Markalı İçerik Politikası' })).not.toBeInTheDocument();
+    expect(within(form).queryByRole('link', { name: 'Branded Content Policy' })).not.toBeInTheDocument();
     // No privacy chosen: nothing can be posted; no plain approve button either.
-    expect(within(form).getByRole('button', { name: "TikTok'ta paylaş" })).toBeDisabled();
-    expect(within(screen.getByRole('region', { name: i18n.t('socialAccounts.finishTiktok') })).queryByRole('button', { name: 'Onayla' })).not.toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: "Post to TikTok" })).toBeDisabled();
+    expect(within(screen.getByRole('region', { name: i18n.t('socialAccounts.finishTiktok') })).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
@@ -223,12 +223,12 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    const caption = await within(form).findByLabelText('Açıklama');
+    const caption = await within(form).findByLabelText('Caption');
     await user.clear(caption);
     await user.type(caption, 'Yeni menü #lezzet');
-    await user.selectOptions(within(form).getByLabelText('Bu paylaşımı kimler görebilir'), 'MUTUAL_FOLLOW_FRIENDS');
-    await user.click(within(form).getByRole('checkbox', { name: 'Yorum' }));
-    await user.click(within(form).getByRole('button', { name: "TikTok'ta paylaş" }));
+    await user.selectOptions(within(form).getByLabelText('Who can view this post'), 'MUTUAL_FOLLOW_FRIENDS');
+    await user.click(within(form).getByRole('checkbox', { name: 'Comment' }));
+    await user.click(within(form).getByRole('button', { name: "Post to TikTok" }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/api/studio/slots/s1/tiktok')?.body).toEqual({
         expected_revision: 3,
@@ -246,8 +246,8 @@ describe('TikTok posting screen', () => {
       }),
     );
     // Approving sends nothing; this slot's time has passed, so the publisher sends it now.
-    expect(await screen.findByText("Onaylandı. Saati geçtiği için şimdi TikTok'a gönderiliyor… İçeriğin işlenip profilinde görünmesi birkaç dakika sürebilir.")).toBeInTheDocument();
-    expect(screen.queryByText(/Paylaşım durumu/)).not.toBeInTheDocument();
+    expect(await screen.findByText("Approved. Its time has passed, so it is being sent to TikTok now… It may take a few minutes for the content to process and be visible on your profile.")).toBeInTheDocument();
+    expect(screen.queryByText(/Post status/)).not.toBeInTheDocument();
   });
 
   it('approving_a_post_planned_for_later_says_it_goes_out_by_itself_then', async () => {
@@ -260,12 +260,12 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    await user.selectOptions(await within(form).findByLabelText('Bu paylaşımı kimler görebilir'), 'SELF_ONLY');
-    await user.click(within(form).getByRole('button', { name: "TikTok'ta paylaş" }));
+    await user.selectOptions(await within(form).findByLabelText('Who can view this post'), 'SELF_ONLY');
+    await user.click(within(form).getByRole('button', { name: "Post to TikTok" }));
     expect(
-      await screen.findByText(/^Onaylandı: .+ olunca TikTok'ta kendiliğinden paylaşılır\. Senden başka bir şey gerekmiyor\. Gönderildikten sonra içeriğin işlenip profilinde görünmesi birkaç dakika sürebilir\.$/),
+      await screen.findByText(/^Approved: it posts on TikTok by itself at .+\. Nothing more is needed from you\. Once it is sent, it may take a few minutes for the content to process and /),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/gönderiliyor|işleniyor|işliyor/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is being sent|processing/)).not.toBeInTheDocument();
   });
 
   it('commercial_content_needs_a_choice_and_branded_content_is_never_private', async () => {
@@ -273,30 +273,30 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    const privacy = await within(form).findByLabelText('Bu paylaşımı kimler görebilir');
+    const privacy = await within(form).findByLabelText('Who can view this post');
     await user.selectOptions(privacy, 'PUBLIC_TO_EVERYONE');
-    const publish = within(form).getByRole('button', { name: "TikTok'ta paylaş" });
+    const publish = within(form).getByRole('button', { name: "Post to TikTok" });
     expect(publish).toBeEnabled();
-    await user.click(within(form).getByRole('switch', { name: 'Ticari içeriği belirt' }));
+    await user.click(within(form).getByRole('switch', { name: 'Disclose commercial content' }));
     // Turned on, it must say whom it promotes before anything is posted.
     expect(publish).toBeDisabled();
     const why =
-      'İçeriğinizin sizi mi, üçüncü bir tarafı mı yoksa ikisini birden mi tanıttığını belirtmeniz gerekir.';
+      'You need to indicate if your content promotes yourself, a third party, or both.';
     expect(publish.closest('[title]')).toHaveAttribute('title', why);
     expect(within(form).getByText(why)).toBeInTheDocument();
-    await user.click(within(form).getByRole('checkbox', { name: /Kendi markanız/ }));
+    await user.click(within(form).getByRole('checkbox', { name: /Your brand/ }));
     expect(publish).toBeEnabled();
-    expect(within(form).getByText("Fotoğrafınız/videonuz 'Tanıtım içeriği' olarak etiketlenecek")).toBeInTheDocument();
-    await user.click(within(form).getByRole('checkbox', { name: /Markalı içerik/ }));
-    expect(within(form).getByText("Fotoğrafınız/videonuz 'Ücretli ortaklık' olarak etiketlenecek")).toBeInTheDocument();
+    expect(within(form).getByText("Your photo/video will be labeled as 'Promotional content'")).toBeInTheDocument();
+    await user.click(within(form).getByRole('checkbox', { name: /Branded content/ }));
+    expect(within(form).getByText("Your photo/video will be labeled as 'Paid partnership'")).toBeInTheDocument();
     // Branded content: the declaration names its policy, and "Only me" cannot be chosen.
-    expect(within(form).getByRole('link', { name: 'Markalı İçerik Politikası' })).toHaveAttribute(
+    expect(within(form).getByRole('link', { name: 'Branded Content Policy' })).toHaveAttribute(
       'href',
       'https://www.tiktok.com/legal/page/global/bc-policy/en',
     );
-    const onlyMe = within(privacy).getByRole('option', { name: 'Yalnızca ben' });
+    const onlyMe = within(privacy).getByRole('option', { name: 'Only me' });
     expect(onlyMe).toBeDisabled();
-    expect(onlyMe).toHaveAttribute('title', "Markalı içeriğin görünürlüğü 'Yalnızca ben' olamaz.");
+    expect(onlyMe).toHaveAttribute('title', "Branded content visibility cannot be set to private.");
   });
 
   it('a_private_post_cannot_be_branded_content', async () => {
@@ -304,11 +304,11 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    await user.selectOptions(await within(form).findByLabelText('Bu paylaşımı kimler görebilir'), 'SELF_ONLY');
-    await user.click(within(form).getByRole('switch', { name: 'Ticari içeriği belirt' }));
-    expect(within(form).getByRole('checkbox', { name: /Markalı içerik/ })).toBeDisabled();
-    expect(within(form).getByText("Markalı içeriğin görünürlüğü 'Yalnızca ben' olamaz.")).toBeInTheDocument();
-    expect(within(form).getByRole('checkbox', { name: /Kendi markanız/ })).toBeEnabled();
+    await user.selectOptions(await within(form).findByLabelText('Who can view this post'), 'SELF_ONLY');
+    await user.click(within(form).getByRole('switch', { name: 'Disclose commercial content' }));
+    expect(within(form).getByRole('checkbox', { name: /Branded content/ })).toBeDisabled();
+    expect(within(form).getByText("Branded content visibility cannot be set to private.")).toBeInTheDocument();
+    expect(within(form).getByRole('checkbox', { name: /Your brand/ })).toBeEnabled();
   });
 
   it('an_account_that_cannot_post_now_stops_the_attempt', async () => {
@@ -322,9 +322,9 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
-      await within(card).findByText('Bu TikTok hesabı şu anda paylaşım yapamıyor. Daha sonra yeniden deneyin.'),
+      await within(card).findByText('This TikTok account cannot post right now. Try again later.'),
     ).toBeInTheDocument();
-    expect(within(card).queryByRole('button', { name: "TikTok'ta paylaş" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: "Post to TikTok" })).not.toBeInTheDocument();
   });
 
   it('a_video_longer_than_the_account_may_post_cannot_be_posted', async () => {
@@ -332,14 +332,14 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    await user.selectOptions(await within(form).findByLabelText('Bu paylaşımı kimler görebilir'), 'SELF_ONLY');
-    const video = within(form).getByLabelText('Paylaşılacak video');
+    await user.selectOptions(await within(form).findByLabelText('Who can view this post'), 'SELF_ONLY');
+    const video = within(form).getByLabelText('Video to post');
     Object.defineProperty(video, 'duration', { configurable: true, value: 601.2 });
     fireEvent(video, new Event('loadedmetadata'));
     expect(
-      await within(form).findByText('Bu video 602 sn; bu hesap en fazla 600 sn\'lik video paylaşabilir.'),
+      await within(form).findByText('This video is 602 s long; this account can post videos of up to 600 s.'),
     ).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: "TikTok'ta paylaş" })).toBeDisabled();
+    expect(within(form).getByRole('button', { name: "Post to TikTok" })).toBeDisabled();
   });
 
   it('photo_posts_offer_comments_only', async () => {
@@ -357,13 +357,13 @@ describe('TikTok posting screen', () => {
     );
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    expect(await within(form).findByRole('img', { name: 'Paylaşılacak fotoğraf 2' })).toHaveAttribute(
+    expect(await within(form).findByRole('img', { name: 'Photo 2 to post' })).toHaveAttribute(
       'src',
       'https://files.example.com/files/p2',
     );
-    expect(within(form).getByRole('checkbox', { name: 'Yorum' })).toBeInTheDocument();
-    expect(within(form).queryByRole('checkbox', { name: 'Düet' })).not.toBeInTheDocument();
-    expect(within(form).queryByRole('checkbox', { name: 'Birleştirme (Stitch)' })).not.toBeInTheDocument();
+    expect(within(form).getByRole('checkbox', { name: 'Comment' })).toBeInTheDocument();
+    expect(within(form).queryByRole('checkbox', { name: 'Duet' })).not.toBeInTheDocument();
+    expect(within(form).queryByRole('checkbox', { name: 'Stitch' })).not.toBeInTheDocument();
   });
 
   it('a_refused_choice_is_explained', async () => {
@@ -379,10 +379,10 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    await user.selectOptions(await within(form).findByLabelText('Bu paylaşımı kimler görebilir'), 'PUBLIC_TO_EVERYONE');
-    await user.click(within(form).getByRole('button', { name: "TikTok'ta paylaş" }));
+    await user.selectOptions(await within(form).findByLabelText('Who can view this post'), 'PUBLIC_TO_EVERYONE');
+    await user.click(within(form).getByRole('button', { name: "Post to TikTok" }));
     expect(
-      await within(form).findByText('Bu hesap artık bu gizlilik seçeneğini sunmuyor. Yeniden seçin.'),
+      await within(form).findByText('This account no longer offers that privacy option. Choose again.'),
     ).toBeInTheDocument();
   });
 
@@ -408,11 +408,11 @@ describe('TikTok posting screen', () => {
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     // One line: TikTok is working on it, which takes minutes; not an uncertain outcome to review.
     expect(
-      await within(card).findByText('TikTok paylaşımı işliyor; profilde görünmesi birkaç dakika sürebilir.'),
+      await within(card).findByText('TikTok is processing the post; it may take a few minutes to show on the profile.'),
     ).toBeInTheDocument();
-    expect(within(card).queryByText('Yayın sonucu belirsiz')).not.toBeInTheDocument();
-    expect(within(card).queryByText(/Onaylandı/)).not.toBeInTheDocument();
-    expect(within(card).queryByRole('form', { name: "TikTok'ta paylaş" })).not.toBeInTheDocument();
+    expect(within(card).queryByText('Publication outcome unknown')).not.toBeInTheDocument();
+    expect(within(card).queryByText(/Approved/)).not.toBeInTheDocument();
+    expect(within(card).queryByRole('form', { name: "Post to TikTok" })).not.toBeInTheDocument();
   });
 
   it('a_passed_post_waits_for_its_time_until_the_time_has_passed', async () => {
@@ -420,10 +420,10 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
-      await within(card).findByText(/^Onaylandı: .+ olunca TikTok'ta kendiliğinden paylaşılır\. Senden başka bir şey gerekmiyor\. Gönderildikten sonra içeriğin işlenip profilinde görünmesi birkaç dakika sürebilir\.$/),
+      await within(card).findByText(/^Approved: it posts on TikTok by itself at .+\. Nothing more is needed from you\. Once it is sent, it may take a few minutes for the content to process and /),
     ).toBeInTheDocument();
     // One confirmation, not an internal status line.
-    expect(within(card).queryByText(/Paylaşım durumu|Yayınlandıktan sonra/)).not.toBeInTheDocument();
+    expect(within(card).queryByText(/Post status|After it is posted/)).not.toBeInTheDocument();
   });
 
   it('a_passed_post_whose_time_has_passed_is_being_sent_not_waiting', async () => {
@@ -431,7 +431,7 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
-      await within(card).findByText("Onaylandı. Saati geçtiği için şimdi TikTok'a gönderiliyor… İçeriğin işlenip profilinde görünmesi birkaç dakika sürebilir."),
+      await within(card).findByText("Approved. Its time has passed, so it is being sent to TikTok now… It may take a few minutes for the content to process and be visible on your profile."),
     ).toBeInTheDocument();
     expect(within(card).queryByText(/kendiliğinden paylaşılır/)).not.toBeInTheDocument();
   });
@@ -452,7 +452,7 @@ describe('TikTok posting screen', () => {
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
       await within(card).findByText(
-        "Onaylandı. Saati geçtiği için şimdi TikTok'taki taslaklarına gönderiliyor…",
+        "Approved. Its time has passed, so it is being sent to your TikTok drafts now…",
       ),
     ).toBeInTheDocument();
   });
@@ -484,22 +484,22 @@ describe('TikTok posting screen', () => {
     );
     renderAt('/social?slot=s1&tiktok=s1');
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
-    expect(await within(card).findByText(/^Yayınlanamadı/)).toBeInTheDocument();
-    expect(within(card).queryByText(/işliyor/)).not.toBeInTheDocument();
+    expect(await within(card).findByText(/^Not posted/)).toBeInTheDocument();
+    expect(within(card).queryByText(/processing/)).not.toBeInTheDocument();
     // Never sent again: Today says so and offers its way out.
-    expect(within(card).getByText(/Jeeta bu paylaşımı yeniden göndermez/)).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'İçeriği iptal et' })).toBeInTheDocument();
+    expect(within(card).getByText(/Jeeta does not send this post again/)).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Cancel content' })).toBeInTheDocument();
   });
 
   it('shows_the_accounts_counters_and_recent_videos_under_its_name', async () => {
     mockFetch(answers());
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    const counters = await within(form).findByRole('list', { name: 'TikTok hesabının sayaçları' });
-    for (const text of ['Takipçi: 1.200', 'Takip edilen: 45', 'Beğeni: 8.700', 'Video: 31']) {
+    const counters = await within(form).findByRole('list', { name: 'TikTok account counters' });
+    for (const text of ['Followers: 1,200', 'Following: 45', 'Likes: 8,700', 'Videos: 31']) {
       expect(within(counters).getByText(text)).toBeInTheDocument();
     }
-    const videos = within(form).getByRole('list', { name: 'Son videolar' });
+    const videos = within(form).getByRole('list', { name: 'Recent videos' });
     // The list's own items (each holds its counters as a list of its own).
     const items = Array.from(videos.children) as HTMLElement[];
     expect(items).toHaveLength(2);
@@ -508,30 +508,30 @@ describe('TikTok posting screen', () => {
     expect(first).toHaveAttribute('href', 'https://www.tiktok.com/@jeeta_test/video/7300000000000000002');
     // The cover is decorative beside the title.
     expect(items[0].querySelector('img')).toHaveAttribute('src', 'https://p16.tiktokcdn.test/cover-2.image');
-    expect(items[0]).toHaveTextContent('İzlenme: 1.520');
-    expect(items[0]).toHaveTextContent('Beğeni: 98');
-    expect(items[0]).toHaveTextContent('Yorum: 4');
-    expect(items[0]).toHaveTextContent('Paylaşım: 2');
+    expect(items[0]).toHaveTextContent('Views: 1,520');
+    expect(items[0]).toHaveTextContent('Likes: 98');
+    expect(items[0]).toHaveTextContent('Comments: 4');
+    expect(items[0]).toHaveTextContent('Shares: 2');
     expect(items[0].querySelector('time')).toHaveAttribute('dateTime', '2026-10-27T09:00:00Z');
     // An untitled video without a cover still lists.
-    expect(within(items[1]).getByRole('link', { name: /Başlıksız video/ })).toBeInTheDocument();
-    expect(items[1]).toHaveTextContent('İzlenme: 9.400');
+    expect(within(items[1]).getByRole('link', { name: /Untitled video/ })).toBeInTheDocument();
+    expect(items[1]).toHaveTextContent('Views: 9,400');
   });
 
   it('a_cover_that_does_not_load_gives_way_to_a_placeholder', async () => {
     mockFetch(answers());
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    const videos = await within(form).findByRole('list', { name: 'Son videolar' });
+    const videos = await within(form).findByRole('list', { name: 'Recent videos' });
     const first = videos.children[0] as HTMLElement;
     const cover = first.querySelector('img');
     expect(cover).not.toBeNull();
     // A cover the browser cannot load (TikTok's photo covers, for one) leaves no broken image.
     fireEvent.error(cover!);
     expect(first.querySelector('img')).toBeNull();
-    expect(within(first).getByText('Önizleme yok')).toBeInTheDocument();
+    expect(within(first).getByText('No preview')).toBeInTheDocument();
     // An item without a cover shows the same placeholder.
-    expect(within(videos.children[1] as HTMLElement).getByText('Önizleme yok')).toBeInTheDocument();
+    expect(within(videos.children[1] as HTMLElement).getByText('No preview')).toBeInTheDocument();
   });
 
   it('an_avatar_that_does_not_load_is_left_out', async () => {
@@ -553,10 +553,10 @@ describe('TikTok posting screen', () => {
     );
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    expect(await within(form).findByText('Jeeta Test (@jeeta_test) hesabında paylaşılacak')).toBeInTheDocument();
-    expect(within(form).queryByRole('list', { name: 'TikTok hesabının sayaçları' })).not.toBeInTheDocument();
-    expect(within(form).queryByRole('list', { name: 'Son videolar' })).not.toBeInTheDocument();
-    expect(within(form).getByLabelText('Bu paylaşımı kimler görebilir')).toBeInTheDocument();
+    expect(await within(form).findByText('Posting to Jeeta Test (@jeeta_test)')).toBeInTheDocument();
+    expect(within(form).queryByRole('list', { name: 'TikTok account counters' })).not.toBeInTheDocument();
+    expect(within(form).queryByRole('list', { name: 'Recent videos' })).not.toBeInTheDocument();
+    expect(within(form).getByLabelText('Who can view this post')).toBeInTheDocument();
   });
 
   it('says_when_the_account_has_no_public_video_yet', async () => {
@@ -565,7 +565,7 @@ describe('TikTok posting screen', () => {
     );
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    expect(await within(form).findByText('Henüz herkese açık video yok.')).toBeInTheDocument();
+    expect(await within(form).findByText('No public videos yet.')).toBeInTheDocument();
   });
 
   it('a_published_post_shows_its_counters_in_the_slot_detail', async () => {
@@ -606,11 +606,11 @@ describe('TikTok posting screen', () => {
     );
     renderAt('/social?slot=s1&tiktok=s1');
     const editor = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
-    const counters = await within(editor).findByRole('list', { name: 'Paylaşımın TikTok sayaçları' });
-    for (const text of ['İzlenme: 42', 'Beğeni: 3', 'Yorum: 1', 'Paylaşım: 0']) {
+    const counters = await within(editor).findByRole('list', { name: "The post's TikTok counters" });
+    for (const text of ['Views: 42', 'Likes: 3', 'Comments: 1', 'Shares: 0']) {
       expect(within(counters).getByText(text)).toBeInTheDocument();
     }
-    expect(within(editor).getByText("TikTok'tan canlı okundu")).toBeInTheDocument();
+    expect(within(editor).getByText("Read live from TikTok")).toBeInTheDocument();
   });
 
   it('a_published_post_tiktok_gives_no_counters_for_says_so', async () => {
@@ -636,7 +636,7 @@ describe('TikTok posting screen', () => {
     const editor = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
       await within(editor).findByText(
-        "TikTok bu paylaşım için henüz sayaç vermiyor; yalnızca paylaşanın görebildiği bir paylaşımın sayacı olmaz.",
+        "TikTok gives no counters for this post yet; a post only its creator can see has none.",
       ),
     ).toBeInTheDocument();
   });
@@ -649,22 +649,22 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const user = userEvent.setup();
     const form = await postingScreen();
-    const how = await within(form).findByRole('radiogroup', { name: 'Nasıl gönderilsin' });
-    const draftRadio = within(how).getByRole('radio', { name: "TikTok'a taslak olarak gönder (TikTok uygulamasında tamamla)" });
+    const how = await within(form).findByRole('radiogroup', { name: 'How to send it' });
+    const draftRadio = within(how).getByRole('radio', { name: "Send to TikTok as a draft (finish in the TikTok app)" });
     expect(draftRadio).toBeChecked();
     expect(within(how).getByText(i18n.t('studio.tiktok.draftSuggested'))).toBeInTheDocument();
     // Nothing is sent until the human presses the button; they may still post directly.
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
-    await user.click(within(how).getByRole('radio', { name: 'Doğrudan paylaş' }));
-    expect(within(form).getByLabelText('Bu paylaşımı kimler görebilir')).toBeInTheDocument();
+    await user.click(within(how).getByRole('radio', { name: 'Post directly' }));
+    expect(within(form).getByLabelText('Who can view this post')).toBeInTheDocument();
   });
 
   it('suggests_nothing_when_drafts_are_not_granted', async () => {
     mockFetch(answers(true, { 'GET /api/studio/slots/s1/tiktok': screenAnswer({ suggest_draft: true, drafts_available: false }) }));
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    const how = await within(form).findByRole('radiogroup', { name: 'Nasıl gönderilsin' });
-    expect(within(how).getByRole('radio', { name: 'Doğrudan paylaş' })).toBeChecked();
+    const how = await within(form).findByRole('radiogroup', { name: 'How to send it' });
+    expect(within(how).getByRole('radio', { name: 'Post directly' })).toBeChecked();
     expect(within(how).queryByText(i18n.t('studio.tiktok.draftSuggested'))).not.toBeInTheDocument();
   });
 
@@ -672,10 +672,10 @@ describe('TikTok posting screen', () => {
     mockFetch(answers());
     renderAt('/social?slot=s1&tiktok=s1');
     const form = await postingScreen();
-    const how = await within(form).findByRole('radiogroup', { name: 'Nasıl gönderilsin' });
-    expect(within(how).getByRole('radio', { name: 'Doğrudan paylaş' })).toBeChecked();
+    const how = await within(form).findByRole('radiogroup', { name: 'How to send it' });
+    expect(within(how).getByRole('radio', { name: 'Post directly' })).toBeChecked();
     expect(
-      within(how).getByRole('radio', { name: "TikTok'a taslak olarak gönder (TikTok uygulamasında tamamla)" }),
+      within(how).getByRole('radio', { name: "Send to TikTok as a draft (finish in the TikTok app)" }),
     ).not.toBeChecked();
   });
 
@@ -686,25 +686,25 @@ describe('TikTok posting screen', () => {
     const form = await postingScreen();
     await user.click(
       await within(form).findByRole('radio', {
-        name: "TikTok'a taslak olarak gönder (TikTok uygulamasında tamamla)",
+        name: "Send to TikTok as a draft (finish in the TikTok app)",
       }),
     );
     // The Direct Post's settings are chosen in TikTok for a draft; a video draft takes no caption.
-    expect(within(form).queryByLabelText('Bu paylaşımı kimler görebilir')).not.toBeInTheDocument();
-    expect(within(form).queryByRole('checkbox', { name: 'Yorum' })).not.toBeInTheDocument();
-    expect(within(form).queryByRole('switch', { name: 'Ticari içeriği belirt' })).not.toBeInTheDocument();
-    expect(within(form).queryByLabelText('Açıklama')).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText('Who can view this post')).not.toBeInTheDocument();
+    expect(within(form).queryByRole('checkbox', { name: 'Comment' })).not.toBeInTheDocument();
+    expect(within(form).queryByRole('switch', { name: 'Disclose commercial content' })).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText('Description')).not.toBeInTheDocument();
     expect(
       within(form).getByText(
-        "Video taslağı açıklama almaz: açıklamayı paylaşımı tamamlarken TikTok'ta yazarsınız.",
+        "A video draft takes no caption: you write it in TikTok when you finish the post.",
       ),
     ).toBeInTheDocument();
-    expect(within(form).getByText(/TikTok gelen kutunuza bir bildirim gönderir/)).toBeInTheDocument();
+    expect(within(form).getByText(/TikTok will send a notification to your TikTok inbox/)).toBeInTheDocument();
     // Still the preview and TikTok's declaration; nothing sent until the button is pressed.
-    expect(within(form).getByLabelText('Paylaşılacak video')).toBeInTheDocument();
-    expect(within(form).getByRole('link', { name: 'Müzik Kullanım Onayı' })).toBeInTheDocument();
+    expect(within(form).getByLabelText('Video to post')).toBeInTheDocument();
+    expect(within(form).getByRole('link', { name: 'Music Usage Confirmation' })).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
-    await user.click(within(form).getByRole('button', { name: 'TikTok taslaklarına gönder' }));
+    await user.click(within(form).getByRole('button', { name: 'Send to TikTok drafts' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/api/studio/slots/s1/tiktok')?.body).toEqual({
         expected_revision: 3,
@@ -721,7 +721,7 @@ describe('TikTok posting screen', () => {
         },
       }),
     );
-    expect(await screen.findByText("Onaylandı. Saati geçtiği için şimdi TikTok'taki taslaklarına gönderiliyor…")).toBeInTheDocument();
+    expect(await screen.findByText("Approved. Its time has passed, so it is being sent to your TikTok drafts now…")).toBeInTheDocument();
   });
 
   it('a_photo_draft_keeps_its_caption', async () => {
@@ -740,11 +740,11 @@ describe('TikTok posting screen', () => {
     const form = await postingScreen();
     await user.click(
       await within(form).findByRole('radio', {
-        name: "TikTok'a taslak olarak gönder (TikTok uygulamasında tamamla)",
+        name: "Send to TikTok as a draft (finish in the TikTok app)",
       }),
     );
-    expect(within(form).getByLabelText('Açıklama')).toHaveValue('Bugünün menüsü #yemek');
-    await user.click(within(form).getByRole('button', { name: 'TikTok taslaklarına gönder' }));
+    expect(within(form).getByLabelText('Caption')).toHaveValue('Bugünün menüsü #yemek');
+    await user.click(within(form).getByRole('button', { name: 'Send to TikTok drafts' }));
     await waitFor(() =>
       expect(
         (calls.find((c) => c.method === 'POST')?.body as { post: { mode: string; title: string } }).post,
@@ -760,13 +760,13 @@ describe('TikTok posting screen', () => {
     const form = await postingScreen();
     expect(
       await within(form).findByRole('radio', {
-        name: "TikTok'a taslak olarak gönder (TikTok uygulamasında tamamla)",
+        name: "Send to TikTok as a draft (finish in the TikTok app)",
       }),
     ).toBeDisabled();
-    expect(within(form).getByText('Taslakları açmak için TikTok\'u yeniden bağlayın.')).toBeInTheDocument();
-    expect(within(form).getByRole('link', { name: 'Bağlantıyı kontrol et' })).toHaveAttribute('href', '/capabilities');
+    expect(within(form).getByText('Reconnect TikTok to enable drafts.')).toBeInTheDocument();
+    expect(within(form).getByRole('link', { name: 'Check connection' })).toHaveAttribute('href', '/capabilities');
     // Direct posts stay as they were.
-    expect(within(form).getByRole('radio', { name: 'Doğrudan paylaş' })).toBeChecked();
+    expect(within(form).getByRole('radio', { name: 'Post directly' })).toBeChecked();
   });
 
   it('a_draft_on_its_way_says_it_goes_to_the_tiktok_drafts', async () => {
@@ -787,7 +787,7 @@ describe('TikTok posting screen', () => {
     renderAt('/social?slot=s1&tiktok=s1');
     const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
-      await within(card).findByText("TikTok taslağı işliyor; bitince TikTok'un bildirimiyle paylaşırsın."),
+      await within(card).findByText("TikTok is processing the draft; when it is done, you post it from TikTok's notification."),
     ).toBeInTheDocument();
   });
 
@@ -815,34 +815,29 @@ describe('TikTok posting screen', () => {
     const editor = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
     expect(
       await within(editor).findByText(
-        'TikTok taslaklarınıza gönderildi: düzenlemeyi bitirip paylaşmak için TikTok gelen kutunuzdaki bildirimi açın. Taslağın sayacı olmaz.',
+        'Sent to your TikTok drafts: open the notification in your TikTok inbox to finish editing and post it. A draft has no counters.',
       ),
     ).toBeInTheDocument();
   });
 
   it('speaks_english_with_tiktoks_own_words', async () => {
-    await i18n.changeLanguage('en');
-    try {
-      mockFetch(answers());
-      renderAt('/social?slot=s1&tiktok=s1');
-      const user = userEvent.setup();
-      const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
-      const form = await within(card).findByRole('form', { name: 'Post to TikTok' });
-      await user.click(await within(form).findByRole('switch', { name: 'Disclose commercial content' }));
-      expect(
-        within(form).getByText('You need to indicate if your content promotes yourself, a third party, or both.'),
-      ).toBeInTheDocument();
-      expect(within(form).getByText(/By posting, you agree to TikTok's/)).toHaveTextContent(
-        "By posting, you agree to TikTok's Music Usage Confirmation.",
-      );
-      await user.click(within(form).getByRole('checkbox', { name: /Branded content/ }));
-      expect(within(form).getByText("Your photo/video will be labeled as 'Paid partnership'")).toBeInTheDocument();
-      expect(within(form).getByText(/By posting, you agree to TikTok's/)).toHaveTextContent(
-        "By posting, you agree to TikTok's Branded Content Policy and Music Usage Confirmation.",
-      );
-    } finally {
-      await i18n.changeLanguage('tr');
-    }
+    mockFetch(answers());
+    renderAt('/social?slot=s1&tiktok=s1');
+    const user = userEvent.setup();
+    const card = await screen.findByRole('region', { name: i18n.t('socialAccounts.finishTiktok') });
+    const form = await within(card).findByRole('form', { name: 'Post to TikTok' });
+    await user.click(await within(form).findByRole('switch', { name: 'Disclose commercial content' }));
+    expect(
+      within(form).getByText('You need to indicate if your content promotes yourself, a third party, or both.'),
+    ).toBeInTheDocument();
+    expect(within(form).getByText(/By posting, you agree to TikTok's/)).toHaveTextContent(
+      "By posting, you agree to TikTok's Music Usage Confirmation.",
+    );
+    await user.click(within(form).getByRole('checkbox', { name: /Branded content/ }));
+    expect(within(form).getByText("Your photo/video will be labeled as 'Paid partnership'")).toBeInTheDocument();
+    expect(within(form).getByText(/By posting, you agree to TikTok's/)).toHaveTextContent(
+      "By posting, you agree to TikTok's Branded Content Policy and Music Usage Confirmation.",
+    );
   });
 });
 
@@ -854,8 +849,8 @@ describe('TikTok processing notice', () => {
     expect(i18n.getFixedT('en')('studio.tiktok.status.due')).toMatch(
       /it may take a few minutes for the content to process and be visible on your profile\.$/i,
     );
-    expect(i18n.getFixedT('tr')('studio.tiktok.approved', { time: 'x' })).toMatch(/birkaç dakika sürebilir\.$/);
-    expect(i18n.getFixedT('tr')('studio.tiktok.status.due')).toMatch(/birkaç dakika sürebilir\.$/);
+    expect(i18n.getFixedT('en')('studio.tiktok.approved', { time: 'x' })).toMatch(/it may take a few minutes .+\.$/i);
+    expect(i18n.getFixedT('en')('studio.tiktok.status.due')).toMatch(/it may take a few minutes .+\.$/i);
     // A draft is posted by the creator in TikTok: its words are its own.
     expect(i18n.getFixedT('en')('studio.tiktok.approvedDraft', { time: 'x' })).not.toMatch(/few minutes/);
   });

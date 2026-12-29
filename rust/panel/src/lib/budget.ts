@@ -14,14 +14,14 @@ export function unitLabel(t: TFunction, unit: Unit): string {
 }
 
 /** An amount in a budget unit: money from minor units, a count with its label, or minutes. */
-export function formatAmount(t: TFunction, amount: number, unit: Unit, language: string): string {
+export function formatAmount(t: TFunction, amount: number, unit: Unit): string {
   switch (unit.kind) {
     case 'currency':
-      return formatMoney(amount, unit.value, language);
+      return formatMoney(amount, unit.value);
     case 'count':
-      return `${formatNumber(amount, language)} ${unit.value}`;
+      return `${formatNumber(amount)} ${unit.value}`;
     case 'minutes':
-      return t('budget.minutesValue', { value: formatNumber(amount, language) });
+      return t('budget.minutesValue', { value: formatNumber(amount) });
   }
 }
 

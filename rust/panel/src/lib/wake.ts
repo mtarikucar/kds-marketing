@@ -86,8 +86,8 @@ export function useNow(ms: number | null): number {
 }
 
 /**
- * How often an agent checks in, in words that sit mid-sentence: "saat başı", "30 dakikada bir",
- * "3 saatte bir", "günde bir".
+ * How often an agent checks in, in words that sit mid-sentence: "every hour", "every 30 minutes",
+ * "every 3 hours", "once a day".
  */
 export function everyPhrase(t: TFunction, minutes: number): string {
   if (!(minutes > 0)) return t('wake.every.own');
@@ -97,51 +97,14 @@ export function everyPhrase(t: TFunction, minutes: number): string {
   return t('wake.every.minutes', { n: minutes });
 }
 
-/** `text` with its first letter in capitals, as `language` writes it ("saat başı" → "Saat başı"). */
-export function capitalise(text: string, language: string): string {
-  return text.charAt(0).toLocaleUpperCase(language.startsWith('tr') ? 'tr-TR' : 'en-GB') + text.slice(1);
-}
-
-const UNITS = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz'];
-const TENS = ['', 'on', 'yirmi', 'otuz', 'kırk', 'elli', 'altmış', 'yetmiş', 'seksen', 'doksan'];
-
-/** The last word of `n` read aloud in Turkish ("14" → "dört", "30" → "otuz", "2000" → "bin"). */
-function lastWord(n: number): string {
-  if (n === 0) return 'sıfır';
-  if (n % 10) return UNITS[n % 10];
-  if (n % 100) return TENS[Math.floor(n / 10) % 10];
-  return n % 1000 ? 'yüz' : 'bin';
-}
-
-/**
- * The Turkish case ending a time or date takes as it is read aloud: locative ("14:00'te",
- * "14:30'da") or ablative ("14:05'ten"). A time ending in ":00" is read by its hour.
- */
-export function trSuffix(text: string, kase: 'loc' | 'abl'): string {
-  const time = /(\d{1,2})[:.](\d{2})\s*$/.exec(text);
-  const number = /(\d+)\s*$/.exec(text);
-  let word = 'sıfır';
-  if (time) word = Number(time[2]) ? lastWord(Number(time[2])) : lastWord(Number(time[1]));
-  else if (number) word = lastWord(Number(number[1]));
-  else return '';
-  const vowel = [...word].reverse().find((c) => 'aeıioöuü'.includes(c)) ?? 'e';
-  const back = 'aıou'.includes(vowel);
-  const hard = 'çfhkpsşt'.includes(word.at(-1) ?? '');
-  return `'${hard ? 't' : 'd'}${back ? 'a' : 'e'}${kase === 'abl' ? 'n' : ''}`;
+/** `text` with its first letter in capitals ("every hour" → "Every hour"). */
+export function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** A moment as the lines say it: the time today, else the day and time (`formatWhen`). */
-export function wakeTime(iso: string, language: string): string {
-  return formatWhen(iso, language);
-}
-
-/**
- * A moment with the case ending Turkish needs before "gidecek" / "sonra" ("14:00'te",
- * "14:05'ten"); other languages say "at" / "after" in the sentence itself.
- */
-export function wakeTimeIn(iso: string, language: string, kase: 'loc' | 'abl'): string {
-  const time = wakeTime(iso, language);
-  return language.startsWith('tr') ? `${time}${trSuffix(time, kase)}` : time;
+export function wakeTime(iso: string): string {
+  return formatWhen(iso);
 }
 
 /**

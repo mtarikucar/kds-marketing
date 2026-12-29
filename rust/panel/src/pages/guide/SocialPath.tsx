@@ -127,7 +127,7 @@ function Day({ account, format, files, text, done }: { account: social.SocialAcc
 
 /** The post on its way out: where it stands and what it waits for, in the calendar's own words. */
 function Waiting({ id, onAgain }: { id: string; onAgain: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useGuideWords().social;
   const detail = usePostDetail(id);
   const row = detail.data?.row;
@@ -135,10 +135,10 @@ function Waiting({ id, onAgain }: { id: string; onAgain: () => void }) {
     <QueryState query={detail}>
       {row && (
         <div role="status" className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex flex-wrap items-center gap-3"><StatusPill row={row} />{row.publish_at && <span className="text-sm">{whenWords(t, row.publish_at, i18n.language)}</span>}</div>
+          <div className="flex flex-wrap items-center gap-3"><StatusPill row={row} />{row.publish_at && <span className="text-sm">{whenWords(t, row.publish_at)}</span>}</div>
           <div className="max-w-56"><PostMedia row={row} materials={detail.data?.materials} loading={false} /></div>
           <p className="line-clamp-3 text-sm [overflow-wrap:anywhere]">{row.title}</p>
-          {row.waits.map((w) => <p key={w.code} className="text-sm text-muted-foreground">{waitSentence(t, w, row.channel, row.publish_at, i18n.language)}</p>)}
+          {row.waits.map((w) => <p key={w.code} className="text-sm text-muted-foreground">{waitSentence(t, w, row.channel, row.publish_at)}</p>)}
           {row.status === 'failed' && <Button className="self-start" variant="outline" onClick={onAgain}>{copy.again}</Button>}
         </div>
       )}

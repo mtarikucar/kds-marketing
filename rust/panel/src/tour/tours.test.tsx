@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
 import i18n from '@/i18n/config';
 import type { ModulesOut } from '@/api/modules';
@@ -20,7 +19,7 @@ const custom: ModulesOut = {
   modules: [
     ...legacyModules.modules,
     {
-      blueprint: { id: 'kargo', name: 'Kargo takibi', description: 'Kargoları izler.', version: '1', requirements: [], workflow: ['Al', 'Gönder'], builtin: false },
+      blueprint: { id: 'kargo', name: 'Kargo takibi', description: 'Kargoları izler.', version: '1', requirements: [], workflow: ['Al', 'Send'], builtin: false },
       installed: true,
       required: false,
       config: { brief: '', agent_ids: [], capability_ids: [] },
@@ -43,23 +42,21 @@ describe('the tours', () => {
     for (const name of ['module-head', 'module-steps', 'module-reqs']) expect(code).toContain(name);
   });
 
-  it('have two to four steps each, with words in both languages', () => {
+  it('have two to four steps each, with words', () => {
     for (const id of TOUR_IDS) {
       expect(TOURS[id].steps.length, id).toBeGreaterThanOrEqual(2);
       expect(TOURS[id].steps.length, id).toBeLessThanOrEqual(4);
-      for (const words of [tr.tour, en.tour] as Record<string, unknown>[]) {
-        const tour = words[id] as Record<string, unknown>;
-        expect(typeof tour.name, id).toBe('string');
-        expect(typeof tour.purpose, id).toBe('string');
-        for (const step of TOURS[id].steps) expect(tour[step.name], `${id}.${step.name}`).toMatchObject({ title: expect.any(String), body: expect.any(String) });
-      }
+      const tour = (en.tour as Record<string, unknown>)[id] as Record<string, unknown>;
+      expect(typeof tour.name, id).toBe('string');
+      expect(typeof tour.purpose, id).toBe('string');
+      for (const step of TOURS[id].steps) expect(tour[step.name], `${id}.${step.name}`).toMatchObject({ title: expect.any(String), body: expect.any(String) });
     }
   });
 
   it('say very little: a short title, one plain sentence, no dash', () => {
-    const t = i18n.getFixedT('tr') as TFunction;
+    const t = i18n.getFixedT('en') as TFunction;
     const too: string[] = [];
-    for (const lng of ['tr', 'en']) {
+    for (const lng of ['en', 'en']) {
       const fixed = i18n.getFixedT(lng) as TFunction;
       for (const id of TOUR_IDS) {
         const tour = builtinTour(fixed, id);
@@ -73,11 +70,11 @@ describe('the tours', () => {
       }
     }
     expect(too).toEqual([]);
-    expect(t('tour.next')).toBe('İleri');
+    expect(t('tour.next')).toBe('Next');
   });
 
   it('take a module’s own words from its blueprint, kept short', () => {
-    const t = i18n.getFixedT('tr') as TFunction;
+    const t = i18n.getFixedT('en') as TFunction;
     const module = {
       ...custom.modules[custom.modules.length - 1],
       blueprint: {
@@ -91,7 +88,7 @@ describe('the tours', () => {
     expect(tour.steps[0].title).toBe('Kargo takibi');
     expect(tour.steps[0].body.length).toBeLessThanOrEqual(110);
     expect(tour.steps[0].body).toMatch(/…$/);
-    expect(tour.steps[1].body).toBe(tr.tour.module.steps.body);
+    expect(tour.steps[1].body).toBe(en.tour.module.steps.body);
   });
 });
 

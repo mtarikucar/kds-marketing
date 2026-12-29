@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { Wallet } from 'lucide-react';
 import { listOrders, payOrder } from '@/api/sales';
 import { QueryState } from '@/components/QueryState';
@@ -26,7 +25,6 @@ export function SalesStep({ step, done }: StepProps) {
 }
 
 function Pay({ done }: { done: () => Promise<unknown> }) {
-  const { i18n } = useTranslation();
   const copy = useGuideWords().sales;
   const refused = useRefusal();
   const item = useOrders().data?.items.find((i) => !i.order.closed_at);
@@ -35,8 +33,8 @@ function Pay({ done }: { done: () => Promise<unknown> }) {
   if (!item) return null;
   const { order } = item;
   const left = order.amount_minor - order.paid_minor;
-  const typed = parseMinor(amount, minorDigits(order.currency), i18n.language);
-  const money = (minor: number) => formatMoney(minor, order.currency, i18n.language);
+  const typed = parseMinor(amount, minorDigits(order.currency));
+  const money = (minor: number) => formatMoney(minor, order.currency);
   return (
     <div className={formClass}>
       <div>

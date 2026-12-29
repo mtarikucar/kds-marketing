@@ -162,7 +162,7 @@ async fn an_empty_knowledge_base_asks_the_person_who_keeps_it_for_a_card() {
     );
     let empty = item(&out, &WorkKind::KnowledgeEmpty);
     assert_eq!(empty.priority, 1);
-    assert!(empty.hint.contains("Bilgi bankasi"), "{}", empty.hint);
+    assert!(empty.hint.contains("Knowledge base"), "{}", empty.hint);
     let declare = item(&out, &WorkKind::DeclareFirstCapability);
     assert_eq!(declare.priority, 3);
     assert!(

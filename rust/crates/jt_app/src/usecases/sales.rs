@@ -104,43 +104,43 @@ pub fn templates() -> Vec<Template> {
     vec![
         Template {
             key: "custom_product",
-            label: "Kişiye özel ürün",
+            label: "Custom product",
             stages: vec![
-                stage("deposit", "Kapora", false, true, false),
-                stage("proof", "Önizleme onayı", true, false, false),
-                stage("production", "Üretim", false, false, false),
-                stage("shipping", "Kargo", false, false, true),
-                stage("delivered", "Teslim edildi", false, false, false),
+                stage("deposit", "Deposit", false, true, false),
+                stage("proof", "Preview approval", true, false, false),
+                stage("production", "Production", false, false, false),
+                stage("shipping", "Shipping", false, false, true),
+                stage("delivered", "Delivered", false, false, false),
             ],
         },
         Template {
             key: "service",
-            label: "Hizmet",
+            label: "Service",
             stages: vec![
-                stage("scheduled", "Planlandı", false, false, false),
-                stage("in_progress", "Yapılıyor", false, false, false),
-                stage("review", "Müşteri onayı", true, false, false),
-                stage("done", "Tamamlandı", false, false, true),
+                stage("scheduled", "Scheduled", false, false, false),
+                stage("in_progress", "In progress", false, false, false),
+                stage("review", "Customer approval", true, false, false),
+                stage("done", "Done", false, false, true),
             ],
         },
         Template {
             key: "shop",
-            label: "Mağaza siparişi",
+            label: "Shop order",
             stages: vec![
-                stage("paid", "Ödendi", false, false, true),
-                stage("packed", "Hazırlandı", false, false, false),
-                stage("shipped", "Kargoda", false, false, false),
-                stage("delivered", "Teslim edildi", false, false, false),
+                stage("paid", "Paid", false, false, true),
+                stage("packed", "Packed", false, false, false),
+                stage("shipped", "Shipped", false, false, false),
+                stage("delivered", "Delivered", false, false, false),
             ],
         },
         Template {
             key: "b2b",
-            label: "İşletmeye satış",
+            label: "Sale to a business",
             stages: vec![
-                stage("contract", "Sözleşme onayı", true, false, false),
-                stage("invoice", "Fatura", false, false, false),
-                stage("delivery", "Teslimat", false, true, false),
-                stage("paid", "Tahsil edildi", false, false, true),
+                stage("contract", "Contract approval", true, false, false),
+                stage("invoice", "Invoice", false, false, false),
+                stage("delivery", "Delivery", false, true, false),
+                stage("paid", "Collected", false, false, true),
             ],
         },
     ]
@@ -588,7 +588,7 @@ async fn put_record(
         &format!("order:{}:{event}", order.id),
         &format!("{} · {label}", order.product),
         &format!(
-            "{}.{:02} {} · ödenen {}.{:02}",
+            "{}.{:02} {} · paid {}.{:02}",
             order.amount_minor / 100,
             order.amount_minor % 100,
             order.currency,
@@ -974,7 +974,7 @@ pub async fn order_pay(
         repos.as_mut(),
         ctx,
         &order,
-        "ödeme",
+        "payment",
         &format!("paid:{n}:{paid}"),
     )
     .await?;
@@ -1019,7 +1019,7 @@ pub async fn order_cancel(
             json!({"stage": order.stage}),
         )?)
         .await?;
-    put_record(repos.as_mut(), ctx, &order, "iptal", "cancelled").await?;
+    put_record(repos.as_mut(), ctx, &order, "cancelled", "cancelled").await?;
     let out = order_out(repos.as_mut(), order).await?;
     repos.commit().await?;
     Ok(out)
@@ -1354,10 +1354,10 @@ mod tests {
 
     #[test]
     fn an_inbox_stage_or_a_repeated_key_is_refused() {
-        let won = vec![stage("won", "Kazanıldı", false, false, false)];
+        let won = vec![stage("won", "Won", false, false, false)];
         assert!(check_stages(&won).is_err());
         let twice = vec![
-            stage("ship", "Kargo", false, false, false),
+            stage("ship", "Shipping", false, false, false),
             stage("ship", "Kargo 2", false, false, false),
         ];
         assert!(check_stages(&twice).is_err());

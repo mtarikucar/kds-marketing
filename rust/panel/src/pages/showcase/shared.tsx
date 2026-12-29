@@ -63,16 +63,16 @@ export function useDeal<V, R>(run: (v: V) => Promise<R>, done: (r: R) => string,
 }
 
 export function PriceBadge({ pricing }: { pricing: Pricing }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (pricing.kind === 'free') return <Badge tone="success">{t('showcase.free')}</Badge>;
   if (pricing.kind === 'quote') return <Badge tone="info">{t('showcase.byQuote')}</Badge>;
-  return <Badge tone="info">{formatMoney(pricing.price_minor, 'TRY', i18n.language)}</Badge>;
+  return <Badge tone="info">{formatMoney(pricing.price_minor, 'TRY')}</Badge>;
 }
 
 /** An agreed price in the reader's money, or that it is free. */
 export function usePrice(): (minor: number, currency: string) => string {
-  const { t, i18n } = useTranslation();
-  return (minor, currency) => (minor === 0 ? t('showcase.free') : formatMoney(minor, currency, i18n.language));
+  const { t } = useTranslation();
+  return (minor, currency) => (minor === 0 ? t('showcase.free') : formatMoney(minor, currency));
 }
 
 /** What a module takes and gives, in the flow's own words. */

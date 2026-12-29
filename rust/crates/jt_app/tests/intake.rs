@@ -106,7 +106,7 @@ impl World {
                 id: uuid::Uuid::from_u128(7),
                 kind: "raw_lead".into(),
                 producer: producer.into(),
-                title: "Reklam formu başvurusu".into(),
+                title: "Ad form lead".into(),
                 summary: String::new(),
                 link: None,
                 data,
@@ -244,7 +244,7 @@ async fn a_lead_that_names_a_person_takes_their_contact_and_waits_for_the_job() 
     .unwrap()
     .person;
     // As the lead form's own path writes it.
-    let data = json!({"name":"Reklam formu başvurusu","person_id":person.id});
+    let data = json!({"name":"Ad form lead","person_id":person.id});
     w.put("ads", FIXED_NOW, data).await;
     let ran = intake::run_workspace(&w.deps, w.owner.workspace_id, FIXED_NOW)
         .await
@@ -318,7 +318,7 @@ async fn a_lead_opens_a_journey_and_a_task_in_the_inbox() {
         .unwrap()
         .unwrap();
     assert_eq!(t.journey_id, j.id);
-    assert_eq!(t.title, "Yeni adayı takip et: Kayıt l-1");
+    assert_eq!(t.title, "Follow up the new lead: Kayıt l-1");
     drop(r);
 
     let out = w.emit("fair", "lead", "l-2", json!({"name":"Bora"})).await;

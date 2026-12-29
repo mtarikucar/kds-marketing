@@ -16,7 +16,7 @@ import {
 } from '../StudioShared';
 
 export function PaidActions({ data, manage }: { data: api.Overview; manage: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [budgetError, setBudgetError] = useState(false);
   const key = useStudioKey();
   const [cap, setCap] = useState('');
@@ -130,7 +130,7 @@ export function PaidActions({ data, manage }: { data: api.Overview; manage: bool
               e.preventDefault();
               const f = new FormData(e.currentTarget);
               const currency = String(f.get('currency'));
-              const minor = parseMinor(String(f.get('amount')), minorDigits(currency), i18n.language);
+              const minor = parseMinor(String(f.get('amount')), minorDigits(currency));
               setBudgetError(minor === null || minor <= 0);
               if (minor === null || minor <= 0) return;
               move.mutate({ binding: String(f.get('binding')), minor, currency });

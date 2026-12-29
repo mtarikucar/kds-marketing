@@ -1005,7 +1005,7 @@ async fn budget_link_and_spend_window_sum() {
     let their_cap = capability(b, "meta_ads", Some("act-9"), T0);
     insert(&uow, &ads, None).await;
     insert(&uow, &their_cap, None).await;
-    let ad_budget = budget_item(a, "Meta reklam", BudgetKind::AdBudget, T0);
+    let ad_budget = budget_item(a, "Meta ads", BudgetKind::AdBudget, T0);
     let cash = budget_item(a, "Nakit", BudgetKind::Cash, T0 + Duration::minutes(1));
     let theirs = budget_item(b, "Onların", BudgetKind::AdBudget, T0);
 

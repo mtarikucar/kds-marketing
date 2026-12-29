@@ -1510,7 +1510,7 @@ async fn inbox_people_get_and_events_report_have_http_mcp_parity() {
             Method::PUT,
             "/api/inbox/lost-reasons",
             Some(&cookie),
-            Some(json!({"key":"fiyat","label":"Fiyat","active":true})),
+            Some(json!({"key":"fiyat","label":"Price","active":true})),
         ),
     )
     .await;
@@ -1592,7 +1592,7 @@ async fn inbox_status_labels_have_http_mcp_parity_and_persist() {
     approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    let input = json!({"labels":{"new":"Yeni","won":"Kazanıldı"}});
+    let input = json!({"labels":{"new":"Yeni","won":"Won"}});
     let response = send(
         &app,
         panel(
@@ -2074,7 +2074,7 @@ async fn inbox_pending_and_context_have_http_mcp_parity_without_strategy() {
     assert_eq!(human, agent);
     assert_eq!(human["status_labels"].as_object().unwrap().len(), 9);
     assert_eq!(human["status_labels"]["new"], "Özel başlangıç");
-    assert_eq!(human["status_labels"]["won"], "Kazanıldı");
+    assert_eq!(human["status_labels"]["won"], "Won");
     assert_eq!(
         human["status_label_overrides"],
         json!({"new":"Özel başlangıç"})
@@ -2248,7 +2248,7 @@ async fn panel_mcp_consumer_effect_parity() {
         assert_eq!(human, agent);
         assert_eq!(human["status_labels"].as_object().unwrap().len(), 9);
         assert_eq!(human["status_labels"]["won"], "Satış tamamlandı");
-        assert_eq!(human["status_labels"]["new"], "Yeni");
+        assert_eq!(human["status_labels"]["new"], "New");
         assert_eq!(human["journey"]["status"], "won");
         let tasks = human["tasks"].as_array().unwrap();
         assert_eq!(tasks.len(), 1);
@@ -2874,7 +2874,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
             Method::PUT,
             "/api/inbox/lost-reasons",
             Some(&cookie),
-            Some(json!({"key":"fiyat","label":"Fiyat","active":true})),
+            Some(json!({"key":"fiyat","label":"Price","active":true})),
         ),
     )
     .await)
@@ -5786,7 +5786,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &session,
         "jeeta_content_area_deliver",
         json!({"project_id":id,"claim_token":token,"request_key":"twins-delivery",
-               "summary":"One post","versions":[version("Yeni sezon başlıyor. Görsel yapay zekâ ile hazırlandı.")]}),
+               "summary":"One post","versions":[version("Yeni sezon başlıyor. Image made with AI.")]}),
     )
     .await;
     assert_eq!(delivered["project"]["state"]["state"], "done");
@@ -5814,7 +5814,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     assert_eq!(human["project"], delivered["project"]);
     assert_eq!(
         human["project"]["packages"][0]["versions"][0]["text"],
-        "Yeni sezon başlıyor. Görsel yapay zekâ ile hazırlandı."
+        "Yeni sezon başlıyor. Image made with AI."
     );
     let done = ok(send(
         &app,

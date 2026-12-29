@@ -52,7 +52,6 @@ const R_DOCKED = 16;
 /** How far an arrow key moves the picked boxes. */
 const GRID_STEP = 10;
 
-
 /** One line per pair of boxes, with every kind that flows between them. */
 export interface DrawnEdge {
   from: string; to: string; kinds: string[]; waiting: number | null; moved: number | null;
@@ -99,10 +98,10 @@ const srcId = (s: FlowSource) => `src:${s.capability_id}`;
 const wantId = (w: FlowWant) => `want:${w.module}:${w.requirement}`;
 const wkId = (w: FlowWorker) => `wk:${w.id}`;
 /** What the map shows for how often a scheduled agent runs. */
-function everyWords(minutes: number, tr: boolean) {
-  if (minutes % 1440 === 0) return tr ? (minutes === 1440 ? 'her gün' : `${minutes / 1440} günde bir`) : (minutes === 1440 ? 'daily' : `every ${minutes / 1440} days`);
-  if (minutes % 60 === 0) return tr ? (minutes === 60 ? 'saatte bir' : `${minutes / 60} saatte bir`) : (minutes === 60 ? 'hourly' : `every ${minutes / 60} h`);
-  return tr ? `${minutes} dakikada bir` : `every ${minutes} min`;
+function everyWords(minutes: number) {
+  if (minutes % 1440 === 0) return (minutes === 1440 ? 'daily' : `every ${minutes / 1440} days`);
+  if (minutes % 60 === 0) return (minutes === 60 ? 'hourly' : `every ${minutes / 60} h`);
+  return `every ${minutes} min`;
 }
 
 type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | { worker: string } | null;
@@ -166,8 +165,7 @@ export { sourceKey } from '@/pages/connections/OwnSourceForm';
  */
 export function FlowPage() {
   const copy = useFlowCopy();
-  const { t, i18n } = useTranslation();
-  const tr = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr');
+  const { t } = useTranslation();
   const words = useKindWords();
   const graph = useFlowGraph();
   const session = useSession();
@@ -938,12 +936,12 @@ export function FlowPage() {
     <div className="flex items-start gap-2">
       <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-muted">{worker.kind === 'model' ? <Sparkles className="h-5 w-5" aria-hidden="true" /> : worker.every_minutes ? <Clock className="h-5 w-5" aria-hidden="true" /> : <Bot className="h-5 w-5" aria-hidden="true" />}</span>
       <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">{worker.name}</h2>
-        <p className="text-sm text-muted-foreground">{worker.kind === 'model' ? copy('workerModel') : worker.every_minutes ? `${copy('workerScheduled')} · ${everyWords(worker.every_minutes, tr)}` : copy('workerAgent')}</p></div>
+        <p className="text-sm text-muted-foreground">{worker.kind === 'model' ? copy('workerModel') : worker.every_minutes ? `${copy('workerScheduled')} · ${everyWords(worker.every_minutes)}` : copy('workerAgent')}</p></div>
       {closeButton}
     </div>
     <dl className="grid grid-cols-2 gap-2 text-sm">
       {worker.kind === 'agent' && <div><dt className="text-xs text-muted-foreground">{copy('workerCalls')}</dt><dd className="font-semibold">{worker.calls}</dd></div>}
-      {worker.last_seen_at && <div><dt className="text-xs text-muted-foreground">{copy('workerSeen')}</dt><dd className="font-semibold">{new Date(worker.last_seen_at).toLocaleString(tr ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</dd></div>}
+      {worker.last_seen_at && <div><dt className="text-xs text-muted-foreground">{copy('workerSeen')}</dt><dd className="font-semibold">{new Date(worker.last_seen_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</dd></div>}
     </dl>
     {worker.kind === 'agent' && ownPorts(wkId(worker))}
     {worker.kind === 'agent' && <section><h3 className="mb-2 text-sm font-medium">{copy('seatsTitle')}</h3>
@@ -1280,7 +1278,7 @@ export function FlowPage() {
             const id = wkId(w), p = at(id), on = hot(id), R_SOURCE = radius(id), small = docked(id), sits = (w.seats ?? []).includes(plan?.home[id] ?? '');
             if (hidden(id)) return null;
             const Icon = w.kind === 'model' ? Sparkles : w.every_minutes ? Clock : Bot;
-            const sub = w.kind === 'model' ? copy('workerModel') : w.every_minutes ? everyWords(w.every_minutes, tr) : copy('workerAgent');
+            const sub = w.kind === 'model' ? copy('workerModel') : w.every_minutes ? everyWords(w.every_minutes) : copy('workerAgent');
             if (byItself.has(id)) return ownCard(id, w.name, sub, Icon);
             return <g key={id} role="button" tabIndex={0} aria-label={`${w.name}: ${sub}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={keyAct(() => choose(id))}>

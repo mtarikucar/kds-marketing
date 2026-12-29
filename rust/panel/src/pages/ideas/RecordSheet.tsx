@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { getBoard, putBoard, type BoardItem, type BoardKind, type FormField } from '@/api/board';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -20,8 +19,7 @@ function value(f: FormField, raw: string): unknown {
 }
 
 function Form({ kind, record, fields, onSaved }: { kind: BoardKind; record?: BoardItem; fields: FormField[]; onSaved: () => void }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const client = useQueryClient();
   const workspaceId = useSession().data?.current_workspace;
   const [title, setTitle] = useState(record?.title ?? '');
@@ -78,8 +76,7 @@ function Form({ kind, record, fields, onSaved }: { kind: BoardKind; record?: Boa
 
 /** Writes a record or changes one: its fields are the server's own form for the kind. */
 export function RecordSheet({ kind, record, onClose }: { kind: BoardKind; record?: BoardItem; onClose: () => void }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const workspaceId = useSession().data?.current_workspace;
   const form = useQuery({ queryKey: ['board-form', workspaceId, kind], queryFn: () => getBoard(kind), enabled: !!workspaceId, staleTime: Infinity });
   return (

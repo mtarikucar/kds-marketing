@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Ajana yalnızca yazabileceği rapor geliyor",
-    "body": "Reklam veya mesaj iznine dayanan incelemeler, artık yalnızca bu izni olan ajanın listesine düşüyor. Bekleyen incelemeler de her saat sırayla başa geliyor."
-  },
-  "en": {
-    "title": "Agents are offered only reports they can write",
-    "body": "Reviews that rest on advertising or messages now go only to an agent allowed to read them. Waiting reviews also take turns at the top, hour by hour."
-  }
+  "title": "Agents are offered only reports they can write",
+  "body": "Reviews that rest on advertising or messages now go only to an agent allowed to read them. Waiting reviews also take turns at the top, hour by hour."
 }

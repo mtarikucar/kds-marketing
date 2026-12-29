@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { FileText, Paperclip } from 'lucide-react';
 import * as m from '@/api/materials';
 import { Button, Input, Textarea } from '@/components/ui';
@@ -7,21 +6,14 @@ import { uploadFile } from '../content/uploads';
 import { cardClass, MaterialsError, useMaterialsMutation } from './MaterialsShared';
 
 const COPY = {
-  tr: {
-    title: 'Kullanım izni belgesi', by: 'İzni veren', scope: 'Nerede kullanılabilir?', scopeHint: 'Instagram ve web sitesi', said: 'Yazılı cevabı', until: 'Son günü', document: 'Belge', open: 'Belgeyi aç', attach: 'Belge ekle', change: 'Değiştir',
-    save: 'Kaydet', clear: 'Kaldır', ended: 'Süresi doldu', ends: (d: string) => `${d} tarihinde bitiyor`, type: 'PDF ya da fotoğraf ekleyebilirsin (en çok 10 MB).',
-  },
-  en: {
-    title: 'Permission record', by: 'Given by', scope: 'Where may it be used?', scopeHint: 'Instagram and the website', said: 'Their written answer', until: 'Last day', document: 'Document', open: 'Open the document', attach: 'Add a document', change: 'Replace',
-    save: 'Save', clear: 'Remove', ended: 'It has ended', ends: (d: string) => `Ends on ${d}`, type: 'Add a PDF or a photo (10 MB at most).',
-  },
+  title: 'Permission record', by: 'Given by', scope: 'Where may it be used?', scopeHint: 'Instagram and the website', said: 'Their written answer', until: 'Last day', document: 'Document', open: 'Open the document', attach: 'Add a document', change: 'Replace',
+  save: 'Save', clear: 'Remove', ended: 'It has ended', ends: (d: string) => `Ends on ${d}`, type: 'Add a PDF or a photo (10 MB at most).',
 };
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /** The permission behind a file: who gave it, for what, on which paper and until when. */
 export function MaterialRights({ detail }: { detail: m.MaterialDetail }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const { material } = detail;
   const held = material.rights ?? undefined;
   const [form, setForm] = useState({ given_by: held?.given_by ?? '', scope: held?.scope ?? '', said: held?.said ?? '', until: held?.until ?? '' });
@@ -40,7 +32,7 @@ export function MaterialRights({ detail }: { detail: m.MaterialDetail }) {
   return (
     <form aria-label={copy.title} className={cardClass} onSubmit={(e) => { e.preventDefault(); if (form.given_by.trim() && !save.isPending) save.mutate(false); }}>
       <h4 className="font-semibold">{copy.title}</h4>
-      {held?.until && <p className={over ? 'text-sm font-medium text-danger' : 'text-sm text-muted-foreground'}>{over ? copy.ended : copy.ends(new Date(`${held.until}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year: 'numeric' }))}</p>}
+      {held?.until && <p className={over ? 'text-sm font-medium text-danger' : 'text-sm text-muted-foreground'}>{over ? copy.ended : copy.ends(new Date(`${held.until}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>{copy.by}<Input maxLength={500} value={form.given_by} onChange={set('given_by')} /></label>
         <label className={label}>{copy.until}<Input type="date" value={form.until} onChange={set('until')} /></label>

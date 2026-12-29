@@ -483,7 +483,7 @@ function HourSelect({
 }
 
 export function PolicyDialog({ target, onClose }: { target: CapabilityOut | null; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const daysId = useId();
   const [hoursOn, setHoursOn] = useState(false);
   const [tz, setTz] = useState('UTC');
@@ -575,7 +575,7 @@ export function PolicyDialog({ target, onClose }: { target: CapabilityOut | null
                     onCheckedChange={(checked) => toggleDay(day, checked === true)}
                   />
                   <Label htmlFor={`${daysId}-${day}`} className="font-normal">
-                    {weekdayName(day, i18n.language)}
+                    {weekdayName(day)}
                   </Label>
                 </div>
               ))}

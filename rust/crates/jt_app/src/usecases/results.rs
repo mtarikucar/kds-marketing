@@ -815,7 +815,7 @@ pub async fn insight_write(
         kind::LEARNING,
         &format!("insight:{}", input.request_key),
         &statement,
-        &format!("{} · {} gün", c.goal, c.window_days),
+        &format!("{} · {} days", c.goal, c.window_days),
         Some("/results".into()),
         json!({
             "channel": channel,

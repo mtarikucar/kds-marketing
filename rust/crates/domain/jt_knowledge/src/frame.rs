@@ -52,9 +52,9 @@ pub const BOOTSTRAP_SEGMENT: (&str, &str) = ("genel", "Genel");
 /// The bootstrap topic's title.
 pub const BOOTSTRAP_TITLE: &str = "Genel";
 /// The bootstrap topic's angle when `post_ideas` has no text.
-pub const BOOTSTRAP_ANGLE: &str = "İşletmeyi tanıtan paylaşımlar";
+pub const BOOTSTRAP_ANGLE: &str = "Posts that introduce the business";
 /// The bootstrap topic's metric.
-pub const BOOTSTRAP_METRIC: &str = "Etkileşim";
+pub const BOOTSTRAP_METRIC: &str = "Engagement";
 /// The prior confidence of a topic sent without one.
 pub const DEFAULT_PRIOR: f32 = 0.5;
 

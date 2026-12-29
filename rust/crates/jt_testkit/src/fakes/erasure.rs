@@ -304,7 +304,7 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
         .retain(|(w, id, _)| *w != ws || !bridge_ids.contains(id));
     for p in &mut s.inbox.people {
         if p.workspace_id == ws && (p.id == person || p.merged_into == Some(person)) {
-            p.display_name = "silinmiş kişi".into();
+            p.display_name = "deleted person".into();
             p.company.clear();
         }
     }

@@ -1,19 +1,14 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Pin } from 'lucide-react';
 import * as m from '@/api/materials';
 import { Badge, Button, Input } from '@/components/ui';
 import { cardClass, MaterialsError, useMaterialsMutation } from './MaterialsShared';
 
-const COPY = {
-  tr: { title: 'Sabit örnek', name: 'Bu görseldeki ürün ya da karakter', hint: 'Çift figürü', save: 'Örnek yap', change: 'Kaydet', clear: 'Kaldır', on: 'Yeni görseller buna göre yapılır' },
-  en: { title: 'Fixed example', name: 'The product or character in this picture', hint: 'Couple figurine', save: 'Make it the example', change: 'Save', clear: 'Remove', on: 'New pictures are made from this one' },
-};
+const COPY = { title: 'Fixed example', name: 'The product or character in this picture', hint: 'Couple figurine', save: 'Make it the example', change: 'Save', clear: 'Remove', on: 'New pictures are made from this one' };
 
 /** Marks a picture as the one every new picture of its product or character is made from. */
 export function MaterialReference({ material }: { material: m.Material }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const [name, setName] = useState(material.reference ?? '');
   const save = useMaterialsMutation((reference: string | null) => m.materialTag(material.id, material.revision, { reference }));
   const text = name.trim();

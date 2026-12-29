@@ -44,8 +44,8 @@ const on = (kind_key: string) => ({ 'GET /api/inbox/conversations/conv-1': { ...
 
 async function pickFromComputer(files: File | File[], applyAccept = false) {
   const user = userEvent.setup({ applyAccept });
-  await user.click(screen.getByRole('button', { name: 'Dosya ekle' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Bilgisayardan' }));
+  await user.click(screen.getByRole('button', { name: 'Add a file' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'From the computer' }));
   await user.upload(screen.getByTestId('reply-file'), files);
   return user;
 }
@@ -54,9 +54,9 @@ describe('Attaching files to a reply', () => {
   it('sends a library photo with the typed text as its caption', async () => {
     const calls = mockFetch(answers());
     renderAt('/inbox/conv-1');
-    const box = await screen.findByRole('textbox', { name: 'Yanıtınız' });
-    await userEvent.click(screen.getByRole('button', { name: 'Dosya ekle' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Kütüphaneden' }));
+    const box = await screen.findByRole('textbox', { name: 'Your reply' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add a file' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'From the library' }));
     const dialog = await screen.findByRole('dialog');
     // Only a material that may be sent, of a type WhatsApp takes, is offered (no GIF there).
     const choices = within(dialog).getAllByRole('button', { name: 'Örnek kupa' });
@@ -64,7 +64,7 @@ describe('Attaching files to a reply', () => {
     expect(within(dialog).queryByRole('button', { name: 'Hareketli' })).toBeNull();
     await userEvent.click(choices[0]!);
     await userEvent.type(box, 'Böyle olacak');
-    await userEvent.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/reply'))).toBe(true));
     const sent = calls.find((c) => c.method === 'POST' && c.path.endsWith('/reply'))!;
     expect(sent.body).toMatchObject({ text: 'Böyle olacak', intent: 'reply', files: [{ material_id: 'mat-1' }] });
@@ -81,23 +81,23 @@ describe('Attaching files to a reply', () => {
       }),
     );
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
-    await userEvent.click(screen.getByRole('button', { name: 'Dosya ekle' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Kütüphaneden' }));
+    await screen.findByRole('textbox', { name: 'Your reply' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add a file' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'From the library' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Örnek kupa' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
-    expect(await screen.findByText('Bu fotoğraf paylaşılamaz')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(await screen.findByText('This photo may not be shared')).toBeInTheDocument();
   });
 
   it('uploads a PDF from the computer with its type, shows it, and sends it as a file', async () => {
     const calls = mockFetch(answers({ 'POST /api/studio/files': { id: 'file-1' } }));
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await screen.findByRole('textbox', { name: 'Your reply' });
     await pickFromComputer(new File(['%PDF-1.7 x'], 'teklif.pdf', { type: 'application/pdf' }));
     expect(screen.getByTestId('reply-attached')).toHaveTextContent('teklif.pdf');
     // Nothing is uploaded until the reply is sent.
     expect(calls.some((c) => c.path === '/api/studio/files')).toBe(false);
-    await userEvent.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/reply'))).toBe(true));
     const upload = calls.find((c) => c.path === '/api/studio/files')!;
     expect(upload.body).toMatchObject({ filename: 'teklif.pdf', mime: 'application/pdf' });
@@ -108,18 +108,18 @@ describe('Attaching files to a reply', () => {
   it('refuses a type or a size the channel does not take before uploading, and lets a file be removed', async () => {
     const calls = mockFetch(answers());
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await screen.findByRole('textbox', { name: 'Your reply' });
     await pickFromComputer(new File(['GIF89a'], 'hareket.gif', { type: 'image/gif' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Bu kanal bu dosya türünü almıyor');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This channel does not take this file type');
     const big = new File(['x'], 'buyuk.jpg', { type: 'image/jpeg' });
     Object.defineProperty(big, 'size', { value: 6 * 1024 * 1024 });
     await pickFromComputer(big);
-    expect(await screen.findByRole('alert')).toHaveTextContent('en fazla 5 MB');
+    expect(await screen.findByRole('alert')).toHaveTextContent('at most 5 MB');
     expect(screen.queryByTestId('reply-attached')).toBeNull();
     // An Office file is a document WhatsApp takes; removing it leaves nothing attached.
     await pickFromComputer(new File(['PK'], 'liste.docx', { type: '' }));
     expect(screen.getByTestId('reply-attached')).toHaveTextContent('liste.docx');
-    await userEvent.click(screen.getByRole('button', { name: 'Dosyayı kaldır' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the file' }));
     expect(screen.queryByTestId('reply-attached')).toBeNull();
     expect(calls.some((c) => c.path === '/api/studio/files')).toBe(false);
   });
@@ -127,10 +127,10 @@ describe('Attaching files to a reply', () => {
   it('says the text goes after a voice note on WhatsApp', async () => {
     mockFetch(answers());
     renderAt('/inbox/conv-1');
-    const box = await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    const box = await screen.findByRole('textbox', { name: 'Your reply' });
     await pickFromComputer(new File(['OggS'], 'not.ogg', { type: 'audio/ogg' }));
     await userEvent.type(box, 'Dinler misin');
-    expect(screen.getByText(/WhatsApp dosyayı kabul edince/)).toBeInTheDocument();
+    expect(screen.getByText(/once WhatsApp accepts the file/)).toBeInTheDocument();
   });
 
   it('takes several files on an email, within its count', async () => {
@@ -141,13 +141,13 @@ describe('Attaching files to a reply', () => {
       }),
     );
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await screen.findByRole('textbox', { name: 'Your reply' });
     await pickFromComputer([
       new File(['%PDF-1.7'], 'teklif.pdf', { type: 'application/pdf' }),
       new File(['x'], 'foto.png', { type: 'image/png' }),
     ]);
     expect(screen.getAllByTestId('reply-attached')).toHaveLength(2);
-    await userEvent.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/reply'))).toBe(true));
     const sent = calls.find((c) => c.method === 'POST' && c.path.endsWith('/reply'))!;
     expect(sent.body).toMatchObject({ files: [{ file_id: 'file-2' }, { file_id: 'file-2' }] });
@@ -156,7 +156,7 @@ describe('Attaching files to a reply', () => {
   it('sends a 512 square WebP as a sticker on WhatsApp and refuses an animated one of another size', async () => {
     mockFetch(answers());
     renderAt('/inbox/conv-1');
-    const box = await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    const box = await screen.findByRole('textbox', { name: 'Your reply' });
     const webp = (side: number, animated: boolean, name: string) => {
       const head = new Uint8Array(30);
       head.set([...'RIFF'].map((c) => c.charCodeAt(0)), 0);
@@ -173,25 +173,25 @@ describe('Attaching files to a reply', () => {
     await pickFromComputer(webp(512, false, 'cikartma.webp'));
     expect(await screen.findByTestId('reply-attached')).toHaveTextContent('cikartma.webp');
     await userEvent.type(box, 'Selam');
-    expect(screen.getByText(/WhatsApp dosyayı kabul edince/)).toBeInTheDocument();
+    expect(screen.getByText(/once WhatsApp accepts the file/)).toBeInTheDocument();
   });
 
   it('takes one JPEG or PNG of at most 3 MB on TikTok, the text after it', async () => {
     mockFetch(answers(on('tiktok_dm')));
     renderAt('/inbox/conv-1');
-    const box = await screen.findByRole('textbox', { name: 'Yanıtınız' });
-    expect(screen.getByRole('button', { name: 'Dosya ekle' })).toBeEnabled();
+    const box = await screen.findByRole('textbox', { name: 'Your reply' });
+    expect(screen.getByRole('button', { name: 'Add a file' })).toBeEnabled();
     await pickFromComputer(new File(['%PDF-1.7'], 'teklif.pdf', { type: 'application/pdf' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('JPEG, PNG');
     const big = new File(['x'], 'buyuk.png', { type: 'image/png' });
     Object.defineProperty(big, 'size', { value: 4 * 1024 * 1024 });
     await pickFromComputer(big);
-    expect(await screen.findByRole('alert')).toHaveTextContent('en fazla 3 MB');
+    expect(await screen.findByRole('alert')).toHaveTextContent('at most 3 MB');
     await pickFromComputer(new File(['x'], 'kupa.jpg', { type: 'image/jpeg' }));
     expect(await screen.findByTestId('reply-attached')).toHaveTextContent('kupa.jpg');
     // TikTok carries no text with an image: it goes as a message of its own after it.
     await userEvent.type(box, 'Böyle olacak');
-    expect(screen.getByText(/TikTok bir mesajda görselle metni birlikte taşımaz/)).toBeInTheDocument();
+    expect(screen.getByText(/TikTok never carries an image and text in one message/)).toBeInTheDocument();
   });
 
   it('turns the attach control off where TikTok takes no image, and says why', async () => {
@@ -201,14 +201,14 @@ describe('Attaching files to a reply', () => {
       }),
     );
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
-    const attach = screen.getByRole('button', { name: 'Dosya ekle' });
+    await screen.findByRole('textbox', { name: 'Your reply' });
+    const attach = screen.getByRole('button', { name: 'Add a file' });
     expect(attach).toBeDisabled();
-    const why = 'TikTok bu konuşmada görsel göndermeye izin vermiyor (bölgesel kısıt). Metin gönderebilirsin.';
+    const why = 'TikTok does not allow images in this conversation (a regional limit). You can still send text.';
     expect(screen.getByText(why)).toBeInTheDocument();
     expect(attach).toHaveAccessibleDescription(why);
     // The text still goes.
-    expect(screen.getByRole('textbox', { name: 'Yanıtınız' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Your reply' })).toBeEnabled();
   });
 
   it('says why TikTok refused an image the server would not queue', async () => {
@@ -224,16 +224,16 @@ describe('Attaching files to a reply', () => {
       }),
     );
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await screen.findByRole('textbox', { name: 'Your reply' });
     await pickFromComputer(new File(['x'], 'kupa.png', { type: 'image/png' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
-    expect(await screen.findByText('TikTok bu konuşmada görsel kabul etmiyor; metin gönderebilirsin.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(await screen.findByText('TikTok takes no image in this conversation; you can still send text.')).toBeInTheDocument();
   });
 
   it('offers no attach control on SMS', async () => {
     mockFetch(answers(on('sms_line')));
     renderAt('/inbox/conv-1');
-    await screen.findByRole('textbox', { name: 'Yanıtınız' });
-    expect(screen.queryByRole('button', { name: 'Dosya ekle' })).toBeNull();
+    await screen.findByRole('textbox', { name: 'Your reply' });
+    expect(screen.queryByRole('button', { name: 'Add a file' })).toBeNull();
   });
 });

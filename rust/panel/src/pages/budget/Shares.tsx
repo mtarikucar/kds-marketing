@@ -9,13 +9,9 @@ import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
 import { percentWords } from '@/pages/results/words';
 
-const TR = {
-  title: 'Aylık bütçenin dağılımı', used: 'harcandı', set: 'Pay ayır', none: 'Ayrılmadı', waiting: 'Onayını bekleyen harcamalar', yes: 'Onayla', no: 'Reddet', approved: 'Harcama onaylandı.', refused: 'Harcama reddedildi.',
-  groups: { ad_budget: 'Reklam', cash: 'Üretim', tools: 'Araçlar' } as Partial<Record<BudgetKind, string>>,
-};
-const EN: typeof TR = {
+const WORDS = {
   title: 'How the monthly budget is split', used: 'spent', set: 'Set a share', none: 'Not set', waiting: 'Expenses waiting for your approval', yes: 'Approve', no: 'Refuse', approved: 'The expense is approved.', refused: 'The expense is refused.',
-  groups: { ad_budget: 'Advertising', cash: 'Production', tools: 'Tools' },
+  groups: { ad_budget: 'Advertising', cash: 'Production', tools: 'Tools' } as Partial<Record<BudgetKind, string>>,
 };
 const GROUPS = [
   { kind: 'ad_budget', fill: 'bg-primary' },
@@ -42,8 +38,7 @@ export function sharesOf(items: BudgetItemOut[]) {
 }
 
 export function BudgetShares({ items, onSet }: { items: BudgetItemOut[]; onSet?: (kind: BudgetKind) => void }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? EN : TR;
+  const copy = WORDS;
   return sharesOf(items).map(({ currency, groups }) => (
     <section key={currency} aria-label={copy.title} className="min-w-0 rounded-lg border border-border bg-surface p-4">
       <h2 className="mb-3 text-sm font-semibold">{copy.title}</h2>
@@ -53,11 +48,11 @@ export function BudgetShares({ items, onSet }: { items: BudgetItemOut[]; onSet?:
       <dl className="grid gap-4 sm:grid-cols-3">
         {groups.map((g) => (
           <div key={g.kind} className="min-w-0">
-            <dt className="flex items-center gap-2 text-sm"><span aria-hidden="true" className={cn('h-2.5 w-2.5 rounded-sm', g.cap > 0 ? g.fill : 'bg-border')} />{copy.groups[g.kind]}{g.cap > 0 && <span className="text-muted-foreground">{percentWords(Math.round(g.share), i18n.language)}</span>}</dt>
+            <dt className="flex items-center gap-2 text-sm"><span aria-hidden="true" className={cn('h-2.5 w-2.5 rounded-sm', g.cap > 0 ? g.fill : 'bg-border')} />{copy.groups[g.kind]}{g.cap > 0 && <span className="text-muted-foreground">{percentWords(Math.round(g.share))}</span>}</dt>
             {g.cap > 0 ? (
               <dd className="mt-1">
-                <span className="text-lg font-semibold tabular-nums">{formatMoney(g.cap, currency, i18n.language)}</span>
-                <span className={cn('block text-xs tabular-nums', g.used > 1 ? 'font-medium text-danger' : 'text-muted-foreground')}>{percentWords(Math.round(g.used * 100), i18n.language)} {copy.used}</span>
+                <span className="text-lg font-semibold tabular-nums">{formatMoney(g.cap, currency)}</span>
+                <span className={cn('block text-xs tabular-nums', g.used > 1 ? 'font-medium text-danger' : 'text-muted-foreground')}>{percentWords(Math.round(g.used * 100))} {copy.used}</span>
               </dd>
             ) : (
               <dd className="mt-1 text-sm text-muted-foreground">{onSet ? <Button size="sm" variant="outline" onClick={() => onSet(g.kind)}><Plus aria-hidden="true" className="h-3.5 w-3.5" />{copy.set}</Button> : copy.none}</dd>
@@ -71,8 +66,8 @@ export function BudgetShares({ items, onSet }: { items: BudgetItemOut[]; onSet?:
 
 /** The expenses agents asked for: what for, how much and from which item, answered in one press. */
 export function WaitingExpenses({ items, manage }: { items: BudgetItemOut[]; manage: boolean }) {
-  const { t, i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? EN : TR;
+  const { t } = useTranslation();
+  const copy = WORDS;
   const client = useQueryClient();
   const answer = useMutation({
     mutationFn: ({ id, is }: { id: string; is: ApprovalAnswer }) => answerApproval(id, is),
@@ -95,7 +90,7 @@ export function WaitingExpenses({ items, manage }: { items: BudgetItemOut[]; man
                 <span className="block text-sm [overflow-wrap:anywhere]">{a.question}</span>
                 <span className="block text-xs text-muted-foreground">{item.name}</span>
               </span>
-              <span className="font-semibold tabular-nums">{Number.isFinite(amount) ? formatAmount(t, amount, item.unit, i18n.language) : a.version}</span>
+              <span className="font-semibold tabular-nums">{Number.isFinite(amount) ? formatAmount(t, amount, item.unit) : a.version}</span>
               {manage && (
                 <span className="flex gap-2">
                   <Button size="sm" disabled={busy} onClick={() => answer.mutate({ id: a.id, is: 'approved' })}>{copy.yes}</Button>

@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Bu haftanın boş günleri de doluyor",
-    "body": "Plan yalnız gelecek haftaları değil, iki gün sonrasından başlayarak bu haftayı da dolduruyor. Çekime vakit olmayan günlere elinizdeki iyi fotoğraflar ve yedek fikirler giriyor."
-  },
-  "en": {
-    "title": "This week's empty days are filled too",
-    "body": "The plan now also fills this week, from two days ahead, not only the weeks to come. Days too near for a shoot use the good photos and spare ideas you already have."
-  }
+  "title": "This week's empty days are filled too",
+  "body": "The plan now also fills this week, from two days ahead, not only the weeks to come. Days too near for a shoot use the good photos and spare ideas you already have."
 }

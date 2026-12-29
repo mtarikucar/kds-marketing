@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { getAdBook, saveAdInvoice, setAdTax, type AdBook as Book, type AdMonth, type AdSignals } from '@/api/ads';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, cn, Input } from '@/components/ui';
@@ -8,8 +7,8 @@ import { formatMoney, formatNumber } from '@/lib/format';
 import { AD_PLATFORM_NAMES, useAdsKey } from './CampaignShared';
 import { useAdsCopy } from './words';
 
-const monthName = (month: string, language: string) =>
-  new Intl.DateTimeFormat(language, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}T00:00:00Z`));
+const monthName = (month: string) =>
+  new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}T00:00:00Z`));
 /** `1.234,50` and `1234.50` alike, in minor units; `null` when it is no amount. */
 export function minorOf(text: string): number | null {
   const clean = text.replace(/\s/g, '');
@@ -38,9 +37,8 @@ function Tax({ book, manage, keep }: { book: Book; manage: boolean; keep: (b: Bo
 }
 
 function BillForm({ month: m, taxPercent, keep, close }: { month: AdMonth; taxPercent: number | null; keep: (b: Book) => void; close: () => void }) {
-  const { i18n } = useTranslation();
   const copy = useAdsCopy();
-  const text = (minor: number) => new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, useGrouping: false }).format(minor / 100);
+  const text = (minor: number) => new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, useGrouping: false }).format(minor / 100);
   const amount0 = m.invoice?.amount_minor ?? m.spent_minor;
   const [number, setNumber] = useState(m.invoice?.number ?? '');
   const [amount, setAmount] = useState(text(amount0));
@@ -70,14 +68,13 @@ function BillForm({ month: m, taxPercent, keep, close }: { month: AdMonth; taxPe
 }
 
 function Month({ month: m, book, keep }: { month: AdMonth; book: Book; keep: (b: Book) => void }) {
-  const { i18n } = useTranslation();
   const copy = useAdsCopy();
   const [open, setOpen] = useState(false);
-  const money = (n: number) => formatMoney(n, m.currency, i18n.language);
+  const money = (n: number) => formatMoney(n, m.currency);
   return (
     <li className="px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="min-w-36 font-medium">{monthName(m.month, i18n.language)}</span>
+        <span className="min-w-36 font-medium">{monthName(m.month)}</span>
         <span className="text-muted-foreground">{AD_PLATFORM_NAMES[m.platform]}</span>
         <span className="tabular-nums">{money(m.spent_minor)}</span>
         {m.paid_minor !== null && <span className="tabular-nums text-muted-foreground">{copy.withTax} {money(m.paid_minor)}</span>}
@@ -94,9 +91,8 @@ function Month({ month: m, book, keep }: { month: AdMonth; book: Book; keep: (b:
 }
 
 function Signals({ of }: { of: AdSignals }) {
-  const { i18n } = useTranslation();
   const copy = useAdsCopy();
-  const n = (v: number) => formatNumber(v, i18n.language);
+  const n = (v: number) => formatNumber(v);
   return (
     <ul className="divide-y divide-border rounded-lg border border-border bg-surface text-sm">
       {of.pixels.flatMap((p) => p.events.map((e) => (

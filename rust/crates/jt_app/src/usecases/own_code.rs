@@ -142,7 +142,7 @@ pub const ALONE: &[&str] = &[
 
 /// What a module is told when it asks by itself for what only a press may set off.
 pub const PRESSED: &str =
-    "Müşteriye ulaşabilen bir işi kendiliğinden yapamaz; ancak bir insan basınca yapılır";
+    "It cannot do by itself what can reach a customer; that is done only when a person presses";
 
 /// What a module may do with `tool`; `None`: nothing.
 pub fn reach(tool: &str) -> Option<Reach> {
@@ -298,7 +298,7 @@ async fn caller(deps: &Deps, ctx: &Ctx) -> Result<Caller, AppError> {
     let person = Person {
         id: id.map(|id| id.to_string()),
         name: if matches!(ctx.actor, Actor::Agent { .. }) {
-            format!("{name} adına ajan")
+            format!("an agent for {name}")
         } else {
             name
         },
@@ -317,7 +317,7 @@ async fn caller(deps: &Deps, ctx: &Ctx) -> Result<Caller, AppError> {
                 let read = tools.call(&who, &tool, args);
                 match tokio::time::timeout(ANSWER, read).await {
                     Ok(read) => read.map_err(|e| format!("{}{AT}{tool}", e.message)),
-                    Err(_) => Err(format!("Jeeta zamanında cevap vermedi{AT}{tool}")),
+                    Err(_) => Err(format!("Jeeta did not answer in time{AT}{tool}")),
                 }
             })
         }),
@@ -785,7 +785,7 @@ pub(super) async fn put_live(deps: &Deps, ctx: &Ctx, id: i64) -> Result<Proposal
 pub(super) async fn close(deps: &Deps, ctx: &Ctx, offer: Uuid) -> Result<(), AppError> {
     let ctx = &agreed(deps, ctx, &[]);
     let caller = caller(deps, ctx).await?;
-    let why = "Vitrinden gelen modülün süresi doldu ya da parası geri verildi";
+    let why = "The module from the Showcase has run out or was refunded";
     let own = &deps.own_code;
     if let Some(moved) = own.withdraw(&caller, &offer.to_string(), why).await? {
         list_follows(deps, ctx, &moved).await;
@@ -903,7 +903,7 @@ async fn closed_place(
     let home = listed.iter().find(|m| m.blueprint.id == *place);
     Ok(home.filter(|m| !m.installed).map(|m| {
         let name = &m.blueprint.name;
-        format!("Önce \"{name}\" modülünü açın: bu modül onun sayfasında çalışır")
+        format!("Open the \"{name}\" module first: this module works on its page")
     }))
 }
 
@@ -1173,12 +1173,12 @@ pub async fn turn(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u
 /// does not listen for is kept as a fault. It is not done again; whether to is the module's to say.
 async fn end(deps: &Deps, ctx: &Ctx, caller: &Caller, w: &JeetaWrite, begun: bool) {
     let (code, message) = if begun {
-        let why = "Jeeta bu iş sürerken durdu; yapılıp yapılmadığı belli değil";
+        let why = "Jeeta stopped while this was under way; nobody knows whether it was done";
         (Undone::UNKNOWN, why)
     } else {
         (
             Undone::NOT_BEGUN,
-            "Jeeta bu işe başlamadan durdu; yapılmadı",
+            "Jeeta stopped before starting this; it was not done",
         )
     };
     let out = Err(Undone {

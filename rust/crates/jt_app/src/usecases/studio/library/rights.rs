@@ -5,13 +5,14 @@
 //! has passed nothing may use the file, and the workspace is told beforehand
 //! ([`mail_ending`], [`jt_studio::RIGHTS_WARNING_DAYS`]).
 use super::{invalid, is_agent, items, open, refused};
+use crate::usecases::plural;
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
     ports::materials::{Material, MaterialId},
     usecases::{Deps, inbox::notices::recipients, ledger_entry, modules},
 };
-use jt_studio::{FileId, UsageRights, istanbul_day, turkish_day};
+use jt_studio::{FileId, UsageRights, day_words, istanbul_day};
 use jt_tenancy::WorkspaceId;
 use serde::Deserialize;
 use serde_json::json;
@@ -214,31 +215,31 @@ pub(crate) async fn mail_ending(
     let business = r.workspace().get().await?.name;
     r.commit().await?;
 
-    let mut text = String::from("Kullanım izni bitmek üzere olan dosyalar:\n\n");
+    let mut text = String::from("Files whose permission is about to end:\n\n");
     for m in ending.iter().take(30) {
         let Some((x, until)) = m.rights.as_ref().and_then(|x| Some((x, x.until?))) else {
             continue;
         };
         let title = if m.title.trim().is_empty() {
-            "Adsız dosya"
+            "Untitled file"
         } else {
             m.title.trim()
         };
-        let _ = writeln!(text, "• {title}: {} ({})", turkish_day(until), x.given_by);
+        let _ = writeln!(text, "• {title}: {} ({})", day_words(until), x.given_by);
     }
     text.push_str(
-        "\nBu günlerden sonra dosyalar yeni paylaşımlarda kullanılmaz. İzni uzattıysan yeni tarihi dosyanın iznine yaz.\n",
+        "\nAfter these days the files are not used in new posts. If you extended a permission, write its new date on the file.\n",
     );
     if let Some(base) = d.apps.public_base_url() {
         let _ = writeln!(
             text,
-            "\nMateryal kütüphanesi: {}/materials",
+            "\nMaterial library: {}/materials",
             base.as_str().trim_end_matches('/')
         );
     }
     let subject = format!(
-        "{business}: {} dosyanın kullanım izni bitiyor",
-        ending.len()
+        "{business}: permission is ending for {}",
+        plural(ending.len(), "file")
     );
     Ok(crate::usecases::studio::weekly_report::mail_all(
         d,

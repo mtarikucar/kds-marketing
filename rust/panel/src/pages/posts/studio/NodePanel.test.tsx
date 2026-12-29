@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { StudioGraph, StudioNodeOut } from '@/api/postsStudio';
 import { delayed, mockFetch, renderAt, type FetchCall, type FetchRoutes } from '@/test/render';
 import { setViewport } from '@/test/postsPage';
@@ -29,7 +29,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // the proposal and lost-change boxes; the post panel on a delivered post; the model panel; what a
 // node waits for with its one action; and a viewer the server gives no action.
 
-const S = tr.postsStudio;
+const S = en.postsStudio;
 const COMMANDS = `/api/content/edits/${EDIT}/commands`;
 const sentAll = (calls: FetchCall[], method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
 const sent = (calls: FetchCall[], method: string, path: string) => sentAll(calls, method, path).at(-1);
@@ -79,7 +79,7 @@ describe('each node kind', () => {
     const user = userEvent.setup();
     const { calls } = open('voice');
     const p = await ready();
-    const cue = within(p).getByRole('textbox', { name: '1. altyazı' });
+    const cue = within(p).getByRole('textbox', { name: 'Caption 1' });
     await user.clear(cue);
     await user.type(cue, 'Yılbaşı için elde boyandı');
     fireEvent.blur(cue);
@@ -90,7 +90,7 @@ describe('each node kind', () => {
     await user.type(voice, ' Sipariş açık.');
     fireEvent.blur(voice);
     await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'caption_edit', target: { kind: 'voice' }, expect: 'Bu yılbaşı kupaları atölyemizde tek tek boyanıyor.' }] }));
-    expect(within(p).getByText('Müzik · Sakin piyano')).toBeInTheDocument();
+    expect(within(p).getByText('Music · Sakin piyano')).toBeInTheDocument();
   });
 
   it('script: the steps in place; a locked step keeps the agent’s other report as a proposal', async () => {
@@ -132,16 +132,16 @@ describe('each node kind', () => {
     const p = await ready();
     const candidates = within(p).getByRole('group', { name: S.candidates.label });
     expect(within(candidates).getAllByRole('button')).toHaveLength(4);
-    expect(within(candidates).getByRole('button', { name: 'Ajan' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(candidates).getByRole('button', { name: 'Agent' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(candidates).getByText(S.candidates.youPicked)).toBeInTheDocument();
-    expect(within(candidates).getByText('Ajan · Görsel-5')).toBeInTheDocument();
+    expect(within(candidates).getByText('Agent · Görsel-5')).toBeInTheDocument();
     expect(within(candidates).getByText(S.candidates.ai)).toBeInTheDocument();
     await user.click(within(candidates).getByRole('button', { name: S.candidates.person }));
     await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'replace', item: 'k1', candidate: 'a4', expect: { candidate: 'a2' } }] }));
 
     const formats = within(p).getByRole('region', { name: S.formats });
-    expect(within(formats).getByRole('button', { name: /Dikey 4:5 · Sen kırptın/ })).toBeInTheDocument();
-    expect(within(formats).getByRole('button', { name: /Kare 1:1 · Ajan kırptı/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(formats).getByRole('button', { name: /Vertical 4:5 · You framed/ })).toBeInTheDocument();
+    expect(within(formats).getByRole('button', { name: /Square 1:1 · Agent framed/ })).toHaveAttribute('aria-pressed', 'true');
     expect(within(formats).getByTestId('crop-rect')).toHaveAttribute('data-crop', '0,0,1000,1000');
 
     // The agent's proposal on the locked 4:5 crop.
@@ -196,13 +196,13 @@ describe('each node kind', () => {
       }),
     });
     const p = await panel();
-    expect(await within(p).findByText('Kullanılan: Kil-1 · Örnek Video')).toBeInTheDocument();
-    expect(within(p).getByText('₺0,40 / saniye')).toBeInTheDocument();
+    expect(await within(p).findByText('Used: Kil-1 · Örnek Video')).toBeInTheDocument();
+    expect(within(p).getByText('TRY 0.40 / second')).toBeInTheDocument();
     const own = within(p).getByRole('combobox', { name: S.models.forThis });
-    expect(within(own).getAllByRole('option').map((o) => o.textContent)).toEqual([S.models.useDefault, 'Kil-1 · Örnek Video · ₺0,40 / saniye']);
+    expect(within(own).getAllByRole('option').map((o) => o.textContent)).toEqual([S.models.useDefault, 'Kil-1 · Örnek Video · TRY\u00a00.40 / second']);
     await user.selectOptions(own, 'md1');
     await waitFor(() => expect(sent(calls, 'PUT', `/api/content/areas/${AREA}/studio`)?.body).toEqual({ expected_revision: 9, models: { video_gen: 'md1' } }));
-    expect(within(p).getByText(/Varsayılan: Kil-1/)).toBeInTheDocument();
+    expect(within(p).getByText(/Default: Kil-1/)).toBeInTheDocument();
     expect(within(p).getByText(S.models.agentSide)).toBeInTheDocument();
     await user.click(within(p).getByRole('button', { name: S.models.toSettings }));
     await waitFor(() => expect(router.state.location.search).toContain('settings=1&section=models'));
@@ -253,15 +253,15 @@ describe('Ne değişsin?', () => {
     await user.type(within(p).getByRole('textbox', { name: S.ask.label }), 'Kapakta kupa görünsün');
     await user.click(within(p).getByRole('button', { name: S.ask.send }));
     await waitFor(() => expect(sent(calls, 'POST', `/api/content/areas/${AREA}/redo`)?.body).toEqual({ package_revision: 2, note: 'Kapakta kupa görünsün', node: 'cover' }));
-    const status = await within(p).findByText(`${S.ask.sent} · Ses ve altyazı bitince başlar.`);
+    const status = await within(p).findByText(`${S.ask.sent} · Starts once Voice and captions is done.`);
     expect(status).toBeInTheDocument();
   });
 
   it('says on a delivered production what a request takes back, above the input', async () => {
     open('idea', legacyGraph());
     const p = await ready();
-    expect(within(p).getByText(/Bu içerikten 1 paylaşım daha var \(TikTok · .+\); o da yeniden hazırlanır\./)).toBeInTheDocument();
-    expect(within(p).getByText(tr.postsPage.redo.published)).toBeInTheDocument();
+    expect(within(p).getByText(/This content has 1 more post \(TikTok · .+\); it is prepared again too\./)).toBeInTheDocument();
+    expect(within(p).getByText(en.postsPage.redo.published)).toBeInTheDocument();
   });
 });
 
@@ -270,14 +270,14 @@ describe('the deliveries kept', () => {
     const user = userEvent.setup();
     const node = graphOf().nodes.find((n) => n.id === 'versions:9x16')!;
     const delivery = (revision: number, text: string) => ({ revision, delivered_at: `2026-12-2${revision}T09:00:00Z`, text, material_ids: ['m1'] });
-    const { calls } = open(node.id, graphOf(), { [node.id]: nodeOut(node, { deliveries: [delivery(3, 'Şimdiki metin'), delivery(2, 'İkinci metin'), delivery(1, 'İlk metin')] }) });
-    const both = within(await within(await panel()).findByRole('region', { name: 'Sürümler' }, { timeout: 5000 }));
-    expect(both.getByRole('region', { name: 'Şimdiki' })).toHaveTextContent('Şimdiki metin');
-    expect(both.getByRole('region', { name: '2. sürüm' })).toHaveTextContent('İkinci metin');
-    await user.click(both.getByRole('button', { name: '1. sürüm' }));
-    expect(both.getByRole('region', { name: '1. sürüm' })).toHaveTextContent('İlk metin');
-    await user.click(both.getByRole('button', { name: 'Buna dön' }));
-    await waitFor(() => expect(sent(calls, 'POST', `/api/content/areas/${AREA}/redo`)?.body).toMatchObject({ package_revision: 3, note: expect.stringContaining('1. sürüme geri dön') }));
+    const { calls } = open(node.id, graphOf(), { [node.id]: nodeOut(node, { deliveries: [delivery(3, 'Current text'), delivery(2, 'İkinci metin'), delivery(1, 'İlk metin')] }) });
+    const both = within(await within(await panel()).findByRole('region', { name: 'Versions' }, { timeout: 5000 }));
+    expect(both.getByRole('region', { name: 'Current' })).toHaveTextContent('Current text');
+    expect(both.getByRole('region', { name: 'Version 2' })).toHaveTextContent('İkinci metin');
+    await user.click(both.getByRole('button', { name: 'Version 1' }));
+    expect(both.getByRole('region', { name: 'Version 1' })).toHaveTextContent('İlk metin');
+    await user.click(both.getByRole('button', { name: 'Go back to this' }));
+    await waitFor(() => expect(sent(calls, 'POST', `/api/content/areas/${AREA}/redo`)?.body).toMatchObject({ package_revision: 3, note: expect.stringContaining('Go back to version 1') }));
   });
 });
 
@@ -286,14 +286,14 @@ describe('what a node waits for, and its one action', () => {
     const user = userEvent.setup();
     const { router } = open('publish:16x9');
     const p = await panel();
-    expect(within(p).getByTestId('node-why')).toHaveTextContent('Yatay 16:9 için paylaşacak bağlı bir hesap yok.');
-    await user.click(within(p).getByRole('button', { name: tr.postsPage.actions.connect }));
+    expect(within(p).getByTestId('node-why')).toHaveTextContent('No connected account posts Horizontal 16:9.');
+    await user.click(within(p).getByRole('button', { name: en.postsPage.actions.connect }));
     await waitFor(() => expect(router.state.location.search).toContain('accounts=1'));
   });
 
   it('a waiting node says until when; a stale one why', async () => {
     const waiting = open('versions:9x16');
-    expect(within(await panel()).getByTestId('node-why').textContent).toMatch(/^Ajan .+'(te|ta|de|da) çağrılır\.$/);
+    expect(within(await panel()).getByTestId('node-why').textContent).toMatch(/^The agent is called at .+\.$/);
     waiting.unmount();
     open('versions:16x9');
     expect(within(await panel()).getByTestId('node-why')).toHaveTextContent(S.why.render_stale);
@@ -314,7 +314,7 @@ describe('permissions (§11.8)', () => {
     open('edit', bare);
     const p = await ready();
     const clips = within(p).getByRole('region', { name: S.clip.list });
-    expect(within(clips).queryByRole('button', { name: /Kaldır/ })).not.toBeInTheDocument();
+    expect(within(clips).queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
     expect(within(p).queryByRole('textbox', { name: S.ask.label })).not.toBeInTheDocument();
     expect(within(p).queryByRole('button', { name: S.approve })).not.toBeInTheDocument();
     expect(within(p).queryByRole('button', { name: S.proposal.apply })).not.toBeInTheDocument();
