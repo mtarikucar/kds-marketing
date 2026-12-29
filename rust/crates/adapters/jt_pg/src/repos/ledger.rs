@@ -193,11 +193,12 @@ impl LedgerRepo for PgTenantRepos {
         since: OffsetDateTime,
     ) -> Result<Vec<ToolCallCount>, AppError> {
         let ws = self.workspace_id();
-        let rows: Vec<(Uuid, Option<String>, i64)> = sqlx::query_as(
-            "select agent_connection_id, payload->>'tool', count(*) from ledger_entries \
+        let rows: Vec<(Uuid, Option<String>, Option<String>, i64, OffsetDateTime)> = sqlx::query_as(
+            "select agent_connection_id, payload->>'tool', payload->>'module', count(*), max(at) \
+             from ledger_entries \
              where workspace_id = $1 and at >= $2 and action = 'mcp.tool_call' \
              and agent_connection_id is not null \
-             group by 1, 2",
+             group by 1, 2, 3",
         )
         .bind(ws.as_uuid())
         .bind(since)
@@ -206,11 +207,13 @@ impl LedgerRepo for PgTenantRepos {
         .map_err(|e| map_sqlx(e, "count the agents' tool calls"))?;
         Ok(rows
             .into_iter()
-            .filter_map(|(c, tool, n)| {
+            .filter_map(|(c, tool, module, n, last_at)| {
                 Some(ToolCallCount {
                     connection_id: AgentConnectionId(c),
                     tool: tool?,
+                    module,
                     calls: u64::try_from(n).unwrap_or(0),
+                    last_at,
                 })
             })
             .collect())

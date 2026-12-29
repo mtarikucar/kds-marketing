@@ -31,7 +31,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           the record kinds, which are the topics modules write to and listen \
                           to {key, type, label, description, fields} and the runners (connected MCP \
                           tools Jeeta calls with a module's inbox: {capability_id, name, \
-                          runner}). An edge exists wherever an \
+                          runner}). workers says who works the modules: {id, kind, name, \
+                          last_seen_at, feeds, seats, worked: [{module, at}] (when it last \
+                          worked in each, of the last 7 days)}. A node's waits says what \
+                          waits in it by kind, an edge's moved how many records its producer \
+                          made in the last 7 days; a module's last record is in \
+                          jeeta_flow_records. An edge exists wherever an \
                           installed module produces a kind another consumes; nobody draws one. \
                           [risk: READ]",
             permissions: &[Permission::WorkspaceRead],

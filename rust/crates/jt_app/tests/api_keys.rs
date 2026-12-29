@@ -1056,6 +1056,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
         &ctx,
         agents::ToolCall {
             tool: "jeeta_team_list",
+            module: None,
             risk: Some(Risk::Read),
             ok: true,
             duration_ms: 12,
@@ -1069,6 +1070,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
         &ctx,
         agents::ToolCall {
             tool: &"x".repeat(300),
+            module: None,
             risk: None,
             ok: false,
             duration_ms: 1,
@@ -1119,6 +1121,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
         &t.owner_ctx,
         agents::ToolCall {
             tool: "jeeta_team_list",
+            module: None,
             risk: Some(Risk::Read),
             ok: true,
             duration_ms: 0,

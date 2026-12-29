@@ -571,6 +571,16 @@ pub struct Worker {
     /// The installed modules whose worker place it sits in (`usecases::seats`): a person put it
     /// there on the map.
     pub seats: Vec<String>,
+    /// When it last worked in each module, of the last [`MOVED_DAYS`] days.
+    pub worked: Vec<Worked>,
+}
+
+/// A worker's last call for one module's work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Worked {
+    pub module: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -2434,20 +2444,29 @@ fn workers(
             .filter(|c| c.api_key_id == key.id)
             .collect();
         let mut calls = 0u64;
-        let mut by: BTreeMap<&'static str, u64> = BTreeMap::new();
+        let mut by: BTreeMap<&str, OffsetDateTime> = BTreeMap::new();
         for t in tool_calls
             .iter()
             .filter(|t| mine.iter().any(|c| c.id == t.connection_id))
         {
             calls += t.calls;
-            if let Some(m) = tool_module(&t.tool) {
-                *by.entry(m).or_default() += t.calls;
+            // What the call said, else the installed module whose tool it is.
+            let module = t.module.as_deref().filter(|m| on(m)).or_else(|| {
+                let theirs = super::seats::modules_of_tool(&t.tool);
+                theirs.into_iter().find(|m| on(m))
+            });
+            if let Some(m) = module {
+                let last = by.entry(m).or_insert(t.last_at);
+                *last = t.last_at.max(*last);
             }
         }
-        let mut feeds: Vec<String> = by
-            .keys()
-            .filter(|m| on(m))
-            .map(|m| (*m).to_owned())
+        let mut feeds: Vec<String> = by.keys().map(|m| (*m).to_owned()).collect();
+        let worked = by
+            .iter()
+            .map(|(m, at)| Worked {
+                module: (*m).to_owned(),
+                at: *at,
+            })
             .collect();
         let holder = super::seats::agent_holder(key.id);
         let seats: Vec<String> = installed
@@ -2487,6 +2506,7 @@ fn workers(
             calls,
             feeds,
             seats,
+            worked,
         });
     }
     let models: [(&str, Option<String>, &str); 2] = [
@@ -2517,6 +2537,7 @@ fn workers(
                     Vec::new()
                 },
                 seats: Vec::new(),
+                worked: Vec::new(),
             });
         }
     }
