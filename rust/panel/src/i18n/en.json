@@ -6956,7 +6956,6 @@
     "firstVersion": "Offered for the first time",
     "replaces": "Replaces version {{n}} on the showcase",
     "sellThis": "Offer on the showcase",
-    "others": "Modules of other businesses",
     "clash": "“{{name}}” keeps the same record in another shape. Remove it first to add this module.",
     "nameHere": "It shows as “{{name}}” in your account.",
     "neverPaid": "No payment came, close",
@@ -7088,6 +7087,12 @@
     "quotesWaiting_one": "{{count}} quote",
     "quotesWaiting_other": "{{count}} quotes",
     "more": "More actions",
-    "history": "Proposals and versions"
+    "history": "Proposals and versions",
+    "module": "Module",
+    "step": {
+      "done": "(done)",
+      "waits": "(waiting)",
+      "ahead": "(not yet)"
+    }
   }
 }

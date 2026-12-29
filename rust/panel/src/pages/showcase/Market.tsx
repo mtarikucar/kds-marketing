@@ -72,12 +72,20 @@ function Status({ item }: { item: Item }) {
   return <Button size="sm" className="relative" aria-label={`${t('showcase.add')}: ${item.name}`} loading={add.isPending} onClick={() => add.mutate(undefined)}><Plus className="h-4 w-4" aria-hidden="true" />{t('showcase.add')}</Button>;
 }
 
+/** How many kinds the card leaves out, and which. */
+function More({ of, first }: { of: string[]; first: number }) {
+  const words = useKindWords();
+  const rest = of.slice(first);
+  if (rest.length === 0) return null;
+  return <span title={rest.map(words.name).join(', ')} className="text-muted-foreground">+{rest.length}</span>;
+}
+
 function MarketCard({ item, flows, onOpen }: { item: Item; flows: Set<string>; onOpen: () => void }) {
   const { t } = useTranslation();
   const words = useKindWords();
   const price = usePrice();
   const { Icon, pricing } = item;
-  const takes = [...item.takes].sort((a, b) => Number(flows.has(b)) - Number(flows.has(a))).slice(0, 2);
+  const takes = [...item.takes].sort((a, b) => Number(flows.has(b)) - Number(flows.has(a)));
   // The name opens the module from anywhere on the card.
   const name = 'line-clamp-2 break-words text-start font-medium leading-5 after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring';
   return (
@@ -93,9 +101,12 @@ function MarketCard({ item, flows, onOpen }: { item: Item; flows: Set<string>; o
       <p className="line-clamp-2 text-sm text-muted-foreground">{item.text}</p>
       <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2">
         <p className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
-          {takes.map((k) => <span key={k} title={t('showcase.takes')} className={cn('rounded px-1.5 py-0.5', !item.here && flows.has(k) ? 'bg-primary/10 font-medium text-primary' : 'bg-surface-muted')}>{words.name(k)}</span>)}
-          {item.gives.length > 0 && <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-label={t('showcase.gives')} />}
+          {takes.length > 0 && <span className="sr-only">{t('showcase.takes')}</span>}
+          {takes.slice(0, 2).map((k) => <span key={k} className={cn('rounded px-1.5 py-0.5', !item.here && flows.has(k) ? 'bg-primary/10 font-medium text-primary' : 'bg-surface-muted')}>{words.name(k)}</span>)}
+          <More of={takes} first={2} />
+          {item.gives.length > 0 && <><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /><span className="sr-only">{t('showcase.gives')}</span></>}
           {item.gives.slice(0, 1).map((k) => <span key={k} className="rounded bg-surface-muted px-1.5 py-0.5">{words.name(k)}</span>)}
+          <More of={item.gives} first={1} />
         </p>
         <Status item={item} />
       </div>
@@ -134,7 +145,8 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
           {FILTERS.map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn(filterChip(filter === f), 'shrink-0')}>{t(`showcase.filter.${f}`)}</button>)}
         </div>
       </div>
-      <QueryState query={modules} keepOnError>
+      {/* What businesses offer stays when Jeeta's own list cannot be read. */}
+      <QueryState query={{ ...modules, data: modules.data ?? (items.length > 0 || undefined) }} keepOnError>
         {shown.length === 0
           ? <EmptyState icon={<Store className="h-8 w-8" />} title={t(filter === 'businesses' && data.offers.length === 0 ? 'showcase.emptyMarket' : 'showcase.nothingFound')} />
           : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{shown.map((m) => <MarketCard key={m.offer ? `offer:${m.id}` : m.id} item={m} flows={flows} onOpen={() => onOpen(m.id)} />)}</ul>}

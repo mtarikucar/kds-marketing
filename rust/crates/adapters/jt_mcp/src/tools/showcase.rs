@@ -24,7 +24,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.list",
             description: "Read the showcase: modules other businesses built and offer. offers: \
                           each with offer_id, title, summary, seller, pricing ({kind: free}, \
-                          {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, taken (the version this workspace got, also after it \
+                          {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, consumes and \
+                          produces (the kinds it takes in and puts out), taken (the version this workspace got, also after it \
                           was removed here: jeeta_modules_list says what is installed; its \
                           module_id here, newer: true when a newer one is listed, trial_until \
                           while it is only tried, runs: false until the owner said yes to its \

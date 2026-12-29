@@ -5,7 +5,7 @@ import type { OwnOffer, Showcase, ShowcaseCard, ShowcaseDetail, ShowcaseOrder, S
 import { me } from '@/test/fixtures';
 import { LOADED } from '@/test/leads';
 import { legacyModules } from '@/test/modules';
-import { mockFetch, renderAt, type FetchCall } from '@/test/render';
+import { mockFetch, renderAt, withStatus, type FetchCall } from '@/test/render';
 
 // The showcase as a person uses it: another business's module is one tap away when it is free, a
 // price is asked and agreed when it is not, and an own module goes out from one form.
@@ -122,6 +122,57 @@ describe('Benim modüllerim', () => {
     renderAt('/showcase?tab=own');
     expect(path(await row('Eski modül'))).toEqual(['done', 'ahead', 'waits']);
     expect(screen.queryByRole('listitem', { name: 'Stok sayımı' })).not.toBeInTheDocument();
+  });
+
+  const calendar = { key: 'takvim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'inbox', screens: [{ name: 'liste', title: 'Günler' }], functions: [], does: [] };
+  const proposal = (module: string) => ({ id: 7, at: '2026-12-29T10:00:00Z', by: 'Ajan', module, closes: false, from: null, title: 'Öneri', reason: 'Gerekli', status: 'waiting', decided_at: null, decided_by: null, note: null, touches: [],
+    report: { ok: true, title: 'Kapora', place: null, steps: [], changes: [], warnings: [], reads: [], writes: [], screens: [], does: [] } });
+  const code = (over: object) => ({ 'GET /api/code/state': { may_decide: true, version: 1, modules: [], removed: [], waiting: [], decided: [], versions: [], faults: [], ...over } });
+
+  it('reads_a_module_that_joined_a_page_of_jeeta_from_its_code', async () => {
+    // What it leaves in Jeeta's list says it is taken out, though it runs.
+    const left = { ...modules.modules.at(-1)!, installed: false, blueprint: { ...modules.modules.at(-1)!.blueprint, id: 'takvim', name: 'Eski kayıt' } };
+    mockFetch(answers({}, { 'GET /api/workspace/modules': { ...modules, modules: [...modules.modules, left] }, ...code({ modules: [calendar] }) }));
+    renderAt('/showcase?tab=own');
+    const li = await row('Teslim takvimi');
+    expect(path(li)).toEqual(['done', 'done', 'ahead']);
+    expect(within(li).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: 'Eski kayıt' })).not.toBeInTheDocument();
+  });
+
+  it.each([[true, 'Öneriyi yanıtla'], [false, 'Sahibinin onayını bekliyor']])('says_what_a_proposed_module_waits_for (may decide: %s)', async (may_decide, words) => {
+    mockFetch(answers({ taken_modules: ['baskasinin'] }, code({ may_decide, waiting: [proposal('kapora'), proposal('baskasinin')] })));
+    renderAt('/showcase?tab=own');
+    const li = await row('Kapora');
+    expect(path(li)).toEqual(['waits', 'ahead', 'ahead']);
+    expect(within(li).getByText(words)).toBeInTheDocument();
+    // A change to a module taken from another business is not a module made here.
+    expect(screen.getAllByRole('listitem', { name: 'Kapora' })).toHaveLength(1);
+  });
+
+  it('says_that_an_offer_was_taken_off_and_offers_it_again', async () => {
+    mockFetch(answers({ own: [own({ state: 'listed', listed_version: 1, withdrawn: true, takers: 3 })] }));
+    renderAt('/showcase?tab=own');
+    const li = await row('Stok sayımı');
+    expect(within(li).getByText('Vitrinden kaldırıldı')).toBeInTheDocument();
+    expect(within(li).getByText(/3 işletme ekledi/)).toBeInTheDocument();
+    await userEvent.click(within(li).getByRole('button', { name: 'Vitrinde sun' }));
+    expect(await screen.findByRole('dialog', { name: 'Vitrinde sun' })).toBeInTheDocument();
+  });
+
+  it('carries_an_offer_on_under_the_module_that_replaced_its_own', async () => {
+    const calls = mockFetch(answers({ own: [own({ module_id: 'eski', title: 'Eski modül', state: 'listed', listed_version: 1 })] }, { 'POST /api/showcase/offers': own() }));
+    renderAt('/showcase?tab=own');
+    await userEvent.click(within(await row('Eski modül')).getByRole('button', { name: /Diğer işlemler/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Yeni sürüm gönder' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onaya gönder' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ module_id: 'stock-count', offer_id: 'mine', title: 'Eski modül' }));
+  });
+
+  it('keeps_what_businesses_offer_when_jeetas_list_cannot_be_read', async () => {
+    mockFetch(answers({ offers: [card()] }, { 'GET /api/workspace/modules': withStatus(503, { code: 'INTERNAL', message: 'x', details: {} }) }));
+    renderAt('/showcase');
+    expect(await screen.findByRole('button', { name: 'Randevu hatırlatma' }, LOADED)).toBeInTheDocument();
   });
 
   it('starts_one_with_an_agent_or_by_hand', async () => {

@@ -6956,7 +6956,6 @@
     "firstVersion": "İlk kez sunuluyor",
     "replaces": "Vitrindeki sürüm {{n}} yerine",
     "sellThis": "Vitrinde sun",
-    "others": "Başka işletmelerin modülleri",
     "clash": "“{{name}}” aynı kaydı başka biçimde tutuyor. Bu modülü eklemek için önce onu kaldır.",
     "nameHere": "Hesabında “{{name}}” adıyla görünür.",
     "neverPaid": "Ödeme gelmedi, kapat",
@@ -7088,6 +7087,12 @@
     "quotesWaiting_one": "{{count}} teklif",
     "quotesWaiting_other": "{{count}} teklif",
     "more": "Diğer işlemler",
-    "history": "Öneriler ve sürümler"
+    "history": "Öneriler ve sürümler",
+    "module": "Modül",
+    "step": {
+      "done": "(tamam)",
+      "waits": "(bekliyor)",
+      "ahead": "(henüz değil)"
+    }
   }
 }

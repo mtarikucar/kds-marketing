@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LockKeyhole, Send } from 'lucide-react';
 import { sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
-import { Button, Checkbox, Field, Input, SegmentedControl, Textarea } from '@/components/ui';
+import { Button, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
 import { useDeal } from './shared';
 
-/** Sending a module to the showcase: how it reads there and how it is given. */
-export function OfferForm({ data, module, before, onDone }: { data: Showcase; module: { id: string; name: string; text: string }; before?: OwnOffer; onDone: () => void }) {
+/** Sending a module to the showcase: how it reads there and how it is given. An offer whose own module is gone goes on under one of `choices`. */
+export function OfferForm({ data, choices, before, onDone }: { data: Showcase; choices: { id: string; name: string; text: string }[]; before?: OwnOffer; onDone: () => void }) {
   const { t, i18n } = useTranslation();
+  const [module, setModule] = useState(choices[0]);
   const [title, setTitle] = useState(before?.title ?? module.name);
   const [summary, setSummary] = useState(before?.summary ?? module.text.slice(0, 600));
   const [kind, setKind] = useState<Pricing['kind']>(before?.pricing.kind ?? 'free');
@@ -28,6 +29,15 @@ export function OfferForm({ data, module, before, onDone }: { data: Showcase; mo
         if (ready && pricing) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), ...(code ? { code_is_read: true } : {}) });
       }}
     >
+      {module.id !== before?.module_id && before && (
+        <div className="space-y-1.5">
+          <span className="text-sm font-medium">{t('showcase.module')}</span>
+          <Select value={module.id} onValueChange={(id) => setModule(choices.find((c) => c.id === id) ?? module)}>
+            <SelectTrigger aria-label={t('showcase.module')}><SelectValue /></SelectTrigger>
+            <SelectContent>{choices.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      )}
       <Field label={t('showcase.offerTitle')}>{({ id }) => <Input id={id} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
       <Field label={t('showcase.offerSummary')}>{({ id }) => <Textarea id={id} rows={3} maxLength={600} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
       <div className="space-y-1.5">
