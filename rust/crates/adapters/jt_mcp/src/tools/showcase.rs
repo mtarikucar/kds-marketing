@@ -27,7 +27,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, taken (the version this workspace got, also after it \
                           was removed here: jeeta_modules_list says what is installed; its \
                           module_id here, newer: true when a newer one is listed, trial_until \
-                          while it is only tried), can_take, can_try, and \
+                          while it is only tried, runs: false until the owner said yes to its \
+                          own code, waits: the proposal that asks them), can_take, can_try, and \
                           quote (this workspace's open request for a price). own: this \
                           workspace's offers with the state of the latest version (pending: \
                           waits for the showcase's reviewer; listed; refused with its reason), \
