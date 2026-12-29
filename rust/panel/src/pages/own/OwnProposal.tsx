@@ -34,7 +34,7 @@ const REACH: Reach[] = ['read', 'write', 'contact'];
 const TONE = { read: 'neutral', write: 'warning', contact: 'danger' } as const;
 
 /** What it uses, once per module of Jeeta, by the most it may do there. */
-function Touches({ touches }: { touches: OwnProposal['touches'] }) {
+export function Touches({ touches }: { touches: OwnProposal['touches'] }) {
   const copy = useOwnWords();
   const nameOf = useNames();
   const most = new Map<string, Reach>();

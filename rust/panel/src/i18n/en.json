@@ -7040,7 +7040,10 @@
       "nothing_to_refund": "There is no money left to refund on this order; its current state is shown.",
       "refund_running": "The refund is under way. Jeeta follows it by itself; look again in a few minutes.",
       "refund_refused": "The payment company did not make the refund and the order stays as it was. Try again later, and write to Jeeta if it goes on.",
-      "clashes": "This module keeps the same records as one you have; take that one out first."
+      "clashes": "This module keeps the same records as one you have; take that one out first.",
+      "stands_in_a_page": "A module that opens inside one of Jeeta's pages cannot be offered",
+      "does_not_hold": "The module did not pass its trial on a copy of your records; nothing changed here",
+      "owner_only": "Only the business's owner decides this"
     },
     "fixPayer": "Correct my details",
     "payerSeen": "The seller sees these after you pay, to write your invoice.",
@@ -7053,6 +7056,10 @@
     "accountRefused": {
       "seller": "Your bank account was not accepted. Correct the account holder and IBAN under your offers; your share is then sent again.",
       "reviewer": "The seller’s bank account was not accepted; the share is sent again once it is corrected."
-    }
+    },
+    "waitsOwner": "Waiting for the owner's yes",
+    "mayDo": "What it may do for you",
+    "goesOutCode": "Its definition and its code; whoever takes it can read the code",
+    "code": "Its code"
   }
 }

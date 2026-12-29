@@ -51,6 +51,7 @@ fn version(o: &Offer, n: i32) -> OfferVersion {
                 produces: vec![],
                 formats: vec![],
             },
+            code: None,
         },
         digest: "a".repeat(64),
         state: VersionState::Pending,

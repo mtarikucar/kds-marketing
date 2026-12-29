@@ -1,5 +1,6 @@
 import { request, seg } from './client';
 import type { Blueprint } from './modules';
+import type { Reach } from './ownCode';
 
 // The showcase (`jt_app::usecases::showcase`): modules businesses offer one another, free, for a
 // price or by quote. Only a module's definition crosses; no business sees another's records.
@@ -28,6 +29,8 @@ export interface ShowcaseCard {
   version: number;
   /** What this workspace has of it; `newer` when the listed version is a later one. */
   taken: { version: number; module_id: string; newer: boolean; trial_until: string | null } | null;
+  /** It runs its own code: the owner here says yes to it before it runs. */
+  runs_code: boolean;
   can_take: boolean;
   /** It costs money and was not tried here yet. */
   can_try: boolean;
@@ -87,6 +90,8 @@ export interface Showcase {
   own: OwnOffer[];
   /** The modules here that came from another business. */
   taken_modules: string[];
+  /** The modules here that run their own code; whoever takes one can read it. */
+  code_modules: string[];
   quotes: ShowcaseQuote[];
   orders: ShowcaseOrder[];
   payout: Payout | null;
@@ -108,6 +113,8 @@ export interface ShowcaseDetail extends ShowcaseCard {
   missing: string[];
   /** The module here it cannot stand beside. */
   clashes_with: string | null;
+  /** What a module that runs its own code may do here. */
+  code: { touches: { tool: string; module: string | null; reach: Reach | null }[]; does: string[]; screens: string[] } | null;
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -119,6 +126,8 @@ export interface ShowcaseReview {
   note: string;
   listed_version: number | null;
   blueprint: Blueprint;
+  /** Its own code, while it waits for the answer. */
+  code: { code: string; tests: string; uses: string[]; does: string[] } | null;
 }
 export interface OfferInput {
   module_id: string;
@@ -128,7 +137,10 @@ export interface OfferInput {
   summary: string;
   pricing: Pricing;
   note: string;
+  code_is_read?: boolean;
 }
+/** A module put here; `proposal` when its code waits for the owner's yes. */
+export interface Put { module_id: string; version: number; proposal: number | null }
 
 const offer = (id: string) => `/api/showcase/offers/${seg(id)}`;
 const quote = (id: string) => `/api/showcase/quotes/${seg(id)}`;
@@ -145,10 +157,10 @@ export function sendOffer(body: OfferInput): Promise<OwnOffer> {
 export function withdrawOffer(id: string): Promise<OwnOffer> {
   return request('POST', `${offer(id)}/withdraw`);
 }
-export function takeOffer(id: string): Promise<{ module_id: string; version: number }> {
+export function takeOffer(id: string): Promise<Put> {
   return request('POST', `${offer(id)}/take`, { body: {} });
 }
-export function tryOffer(id: string): Promise<{ module_id: string; version: number }> {
+export function tryOffer(id: string): Promise<Put> {
   return request('POST', `${offer(id)}/try`, { body: {} });
 }
 export function buyOffer(id: string, body: Payer & { price_minor: number }): Promise<ShowcaseOrder> {

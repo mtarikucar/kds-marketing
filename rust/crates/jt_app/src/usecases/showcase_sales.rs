@@ -16,6 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use url::Url;
 use uuid::Uuid;
@@ -27,12 +28,15 @@ use super::connector::public_url;
 use super::flow::system_ctx;
 use super::knowledge::conflict;
 use super::showcase::{self, CURRENCY, gone, speaks, text};
-use super::{Deps, invalid, ledger_entry, modules};
+use super::{Deps, invalid, ledger_entry, modules, own_code};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::PlatformRepos;
+use crate::ports::own_code::{Proposal, Status};
 use crate::ports::payments::{Charge, Payer, PaymentDesk, Transfer};
-use crate::ports::showcase::{Order, OrderState, PayoutAccount, Pricing, TransferState};
+use crate::ports::showcase::{
+    Offer, OfferVersion, Order, OrderState, PayoutAccount, Pricing, TransferState,
+};
 
 /// What Jeeta keeps of a paid module, in percent of its price (tarik, 29 December 2026). The
 /// payment company's commission comes out of it.
@@ -309,6 +313,10 @@ pub async fn buy(deps: &Deps, ctx: &Ctx, id: Uuid, input: BuyInput) -> Result<Or
             "this module is open to you already: take it",
         ));
     }
+    if version.package.code.is_some() {
+        // Paying puts it live here, so it is the owner's yes to what the offer says it may do.
+        own_code::owner(ctx)?;
+    }
     let Pricing::Price { price_minor } = version.pricing else {
         return Err(conflict(
             "not_for_a_price",
@@ -576,6 +584,57 @@ fn acting(ws: WorkspaceId, now: OffsetDateTime) -> Ctx {
     system_ctx(ws, now, "showcase")
 }
 
+/// Puts a paid module that runs its own code live at its buyer, whose owner bought it
+/// ([`buy`]): tried on a copy of their records first, like every other change there.
+async fn deliver_code(
+    deps: &Deps,
+    ctx: &Ctx,
+    order: &Order,
+    offer: &Offer,
+    version: &OfferVersion,
+) -> Result<(), AppError> {
+    let (ws, id) = (ctx.workspace_id, offer.id);
+    let key = &version.package.blueprint.id;
+    let uses = version.package.code.as_ref().map(|c| c.uses.as_slice());
+    let ctx = &own_code::agreed(deps, ctx, uses.unwrap_or_default());
+    // One that was tried runs on as it is.
+    if !own_code::runs(deps, ws, id, key).await? {
+        let last = own_code::brought(deps, ws, id, i64::from(version.version)).await?;
+        let since = |p: &Proposal| {
+            let at = OffsetDateTime::parse(&p.at, &Rfc3339).ok();
+            at.is_some_and(|at| order.paid_at.is_none_or(|paid| at >= paid))
+        };
+        if last.is_some_and(|p| matches!(p.status, Status::Failed | Status::Refused) && since(&p)) {
+            // Asked once; the money goes back when nothing changes ([`tick`]).
+            return Err(conflict(
+                "does_not_hold",
+                "the module did not hold on a copy of the buyer's records",
+            ));
+        }
+        let waiting = showcase::before_owner(deps, ctx, offer, version).await?;
+        // What was listed after the order was not what the owner read.
+        let read = version.decided_at.is_none_or(|at| at <= order.created_at);
+        if let Some(proposal) = waiting.filter(|_| read) {
+            own_code::put_live(deps, ctx, proposal).await?;
+        }
+        if !own_code::runs(deps, ws, id, key).await? {
+            return Err(conflict("not_live", "the module does not run there yet"));
+        }
+    }
+    let mut repos = deps.uow.tenant(ws).await?;
+    repos.workspace().lock().await?;
+    let had = showcase::had(repos.as_mut(), ctx).await?;
+    if !had.paid(order.id) {
+        // Given back meanwhile.
+        drop(repos);
+        return own_code::close(deps, ctx, id, key).await;
+    }
+    let taking = had.taking(id).cloned();
+    let n = version.version;
+    showcase::had_it(repos.as_mut(), ctx, offer, n, key.clone(), taking, None).await?;
+    repos.commit().await
+}
+
 /// Puts a paid module into its buyer's workspace, once.
 async fn deliver(deps: &Deps, order: &Order, now: OffsetDateTime) -> Result<(), AppError> {
     let ctx = acting(order.workspace_id, now);
@@ -589,6 +648,12 @@ async fn deliver(deps: &Deps, order: &Order, now: OffsetDateTime) -> Result<(), 
     }
     let (offer, version) = showcase::seen(repos.as_mut(), &ctx, order.offer_id).await?;
     let taking = had.taking(order.offer_id).cloned();
+    if version.package.code.is_some() {
+        drop(repos);
+        deliver_code(deps, &ctx, order, &offer, &version).await?;
+        change(deps, order.id, now, |o| o.installed_at = Some(now)).await?;
+        return Ok(());
+    }
     // One the buyer already took for good is there.
     if taking
         .as_ref()

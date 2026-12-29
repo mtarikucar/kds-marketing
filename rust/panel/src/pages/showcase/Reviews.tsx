@@ -36,6 +36,11 @@ function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean
         <div className="pt-3"><Kinds consumes={b.consumes ?? []} produces={b.produces ?? []} /></div>
         {(b.formats ?? []).map((f) => <p key={f.kind} className="pt-2 text-caption text-muted-foreground">{f.fields.map((x) => x.about || x.name).join(', ')}</p>)}
       </Disclosure>
+      {review.code && (
+        <Disclosure title={t('showcase.code')}>
+          <pre className="max-h-96 overflow-auto rounded-md bg-surface-muted p-3 font-mono text-xs leading-5">{review.code.code}</pre>
+        </Disclosure>
+      )}
       {refusing ? (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) answer.mutate(false); }}>
           <Field label={t(shown ? 'showcase.takeOffWhy' : 'showcase.refuseWhy')}>{({ id }) => <Input id={id} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>

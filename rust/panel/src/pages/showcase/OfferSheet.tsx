@@ -2,14 +2,17 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw, Zap } from 'lucide-react';
 import { askQuote, decideQuote, getOffer, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
 import { formatWhen } from '@/lib/format';
+import { useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
+import { Touches } from '@/pages/own/OwnProposal';
+import { useOwnWords } from '@/pages/own/words';
 import { Buy, Try } from './Buy';
-import { Kinds, PriceBadge, modulePage, Steps, useCanDeal, useDeal, usePrice } from './shared';
+import { Kinds, PriceBadge, modulePage, putPage, Steps, useCanDeal, useDeal, usePrice } from './shared';
 
 /** The price the seller named, and the buyer's yes or no to it. */
 export function PriceAnswer({ quote }: { quote: ShowcaseQuote }) {
@@ -54,8 +57,8 @@ function Terms({ offer }: { offer: ShowcaseDetail }) {
   const update = !!taken && !taken.trial_until;
   const take = useDeal(
     () => takeOffer(offer.offer_id),
-    () => t(update ? 'showcase.updated' : 'showcase.added'),
-    (r) => navigate(modulePage(r.module_id)),
+    (r) => t(r.proposal ? 'showcase.waitsOwner' : update ? 'showcase.updated' : 'showcase.added'),
+    (r) => navigate(putPage(r)),
   );
   if (offer.can_take) {
     return (
@@ -81,9 +84,12 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
+  const modules = useModules().data?.modules;
   const { taken } = offer;
+  // Its code does not run before the owner's yes.
+  const waits = offer.runs_code && !!modules && !modules.some((m) => m.installed && m.blueprint.id === taken?.module_id);
   if (taken && (taken.trial_until || !taken.newer)) {
-    const go = <Button variant="outline" onClick={() => navigate(modulePage(taken.module_id))}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
+    const go = <Button variant="outline" onClick={() => navigate(waits ? '/own-modules' : modulePage(taken.module_id))}>{t(waits ? 'showcase.waitsOwner' : 'showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>;
     if (!taken.trial_until) return go;
     return (
       <div className="space-y-3">
@@ -100,6 +106,7 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
 
 function Detail({ offer }: { offer: ShowcaseDetail }) {
   const { t, i18n } = useTranslation();
+  const own = useOwnWords();
   const or = i18n.language.startsWith('tr') ? 'veya' : 'or';
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -108,6 +115,8 @@ function Detail({ offer }: { offer: ShowcaseDetail }) {
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
       {offer.note && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.whatsNew')}</h3><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
       {offer.steps.length > 0 && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.steps')}</h3><Steps steps={offer.steps} /></section>}
+      {offer.code && offer.code.touches.length > 0 && <section><h3 className="mb-2 text-sm font-medium">{t('showcase.mayDo')}</h3><Touches touches={offer.code.touches} /></section>}
+      {offer.code && offer.code.does.length > 0 && <section><h3 className="mb-1 flex items-center gap-1.5 text-sm font-medium"><Zap className="h-4 w-4 text-primary" aria-hidden="true" />{own.itself}</h3><ul className="text-sm leading-6">{offer.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul></section>}
       <Kinds consumes={offer.consumes} produces={offer.produces} />
       {offer.requirements.length > 0 && (
         <section>

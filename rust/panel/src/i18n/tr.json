@@ -7040,7 +7040,10 @@
       "nothing_to_refund": "Bu siparişte iade edilecek para kalmadı; güncel durumu gösteriliyor.",
       "refund_running": "İade sürüyor. Jeeta sonucu kendisi izliyor; birkaç dakika sonra yeniden bak.",
       "refund_refused": "Ödeme şirketi iadeyi yapmadı, sipariş olduğu gibi duruyor. Biraz sonra yeniden dene; sürerse Jeeta’ya yaz.",
-      "clashes": "Bu modül, hesabındaki bir modülle aynı kaydı tutuyor; önce onu kaldır."
+      "clashes": "Bu modül, hesabındaki bir modülle aynı kaydı tutuyor; önce onu kaldır.",
+      "stands_in_a_page": "Jeeta'nın bir sayfasının içinde açılan modül sunulamaz",
+      "does_not_hold": "Modül kayıtlarının kopyasındaki denemeden geçmedi; burada hiçbir şey değişmedi",
+      "owner_only": "Buna yalnız işletmenin sahibi karar verir"
     },
     "fixPayer": "Bilgilerimi düzelt",
     "payerSeen": "Satıcı, faturanı kesmek için bunları ödemeden sonra görür.",
@@ -7053,6 +7056,10 @@
     "accountRefused": {
       "seller": "Banka hesabın kabul edilmedi. Sunduklarım’daki hesap sahibi adını ve IBAN’ı düzelt; payın yeniden gönderilir.",
       "reviewer": "Satıcının banka hesabı kabul edilmedi; düzeltince pay yeniden gönderilir."
-    }
+    },
+    "waitsOwner": "Sahibinin onayını bekliyor",
+    "mayDo": "Senin adına yapabilecekleri",
+    "goesOutCode": "Tanımı ve kodu; alan işletme kodu okuyabilir",
+    "code": "Kodu"
   }
 }

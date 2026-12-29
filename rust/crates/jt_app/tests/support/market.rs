@@ -51,6 +51,7 @@ pub fn priced(price_minor: i64) -> OfferInput {
         summary: "Siparişin nerede olduğunu gösterir.".into(),
         pricing: Pricing::Price { price_minor },
         note: String::new(),
+        code_is_read: false,
     }
 }
 

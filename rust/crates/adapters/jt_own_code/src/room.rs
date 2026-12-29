@@ -589,6 +589,7 @@ impl Room {
                 module: change.key,
                 code: change.code,
                 tests: change.tests,
+                apart: change.from.as_ref().map(|o| o.offer.clone()),
                 from: change.from,
                 version: None,
                 proposal,
@@ -602,6 +603,7 @@ impl Room {
             code: Some(m.code.clone()),
             tests: m.tests.clone(),
             from: m.from.clone(),
+            apart: m.apart.clone(),
             version: Some(live.n),
             proposal: None,
         })

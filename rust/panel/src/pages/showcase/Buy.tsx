@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { buyOffer, tryOffer, type Payer, type ShowcaseDetail } from '@/api/showcase';
 import { Button, Field, Input } from '@/components/ui';
 import { formatMoney } from '@/lib/format';
-import { modulePage, useDeal, useShowcase } from './shared';
+import { putPage, useDeal, useShowcase } from './shared';
 
 const PAYER = [['name', 60, 'name', 'text'], ['email', 100, 'email', 'email'], ['phone', 20, 'tel', 'tel'], ['address', 400, 'street-address', 'text']] as const;
 
@@ -13,7 +13,7 @@ const PAYER = [['name', 60, 'name', 'text'], ['email', 100, 'email', 'email'], [
 export function Try({ offer }: { offer: ShowcaseDetail }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const attempt = useDeal(() => tryOffer(offer.offer_id), () => t('showcase.trying'), (r) => navigate(modulePage(r.module_id)));
+  const attempt = useDeal(() => tryOffer(offer.offer_id), (r) => t(r.proposal ? 'showcase.waitsOwner' : 'showcase.trying'), (r) => navigate(putPage(r)));
   if (!offer.can_try) return null;
   return <Button variant="outline" loading={attempt.isPending} onClick={() => attempt.mutate(undefined)}><FlaskConical className="h-4 w-4" aria-hidden="true" />{t('showcase.try')}</Button>;
 }

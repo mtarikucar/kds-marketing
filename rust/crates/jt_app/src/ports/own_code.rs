@@ -397,6 +397,8 @@ pub struct Source {
     pub code: Option<String>,
     pub tests: String,
     pub from: Option<Origin>,
+    /// The offer it is or was from ([`Code::apart`]).
+    pub apart: Option<String>,
     /// The version it runs in, or the proposal that brings it.
     pub version: Option<i64>,
     pub proposal: Option<i64>,

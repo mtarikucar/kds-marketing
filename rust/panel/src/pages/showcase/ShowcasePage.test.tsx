@@ -22,10 +22,10 @@ const modules = {
 };
 const card = (over: Partial<ShowcaseCard> = {}): ShowcaseCard => ({
   offer_id: 'o1', title: 'Randevu hatırlatma', summary: 'Bir gün önce hatırlatır.', seller: 'Berber', pricing: { kind: 'free' },
-  version: 1, taken: null, can_take: true, can_try: false, quote: null, ...over,
+  version: 1, taken: null, runs_code: false, can_take: true, can_try: false, quote: null, ...over,
 });
 const detail = (over: Partial<ShowcaseDetail> = {}): ShowcaseDetail => ({
-  ...card(), name: 'Randevu hatırlatma', clashes_with: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], consumes: [], produces: [], requirements: [], missing: [], ...over,
+  ...card(), name: 'Randevu hatırlatma', clashes_with: null, code: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], consumes: [], produces: [], requirements: [], missing: [], ...over,
 });
 const quote = (over: Partial<ShowcaseQuote> = {}): ShowcaseQuote => ({
   quote_id: 'q1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: false, buyer: 'Kuaför', message: 'Üç şube için', state: 'asked',
@@ -43,7 +43,7 @@ const order = (over: Partial<ShowcaseOrder> = {}): ShowcaseOrder => ({
 const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': managing,
   'GET /api/workspace/modules': modules,
-  'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], reviewer: false, ...over },
+  'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false, ...over },
   ...more,
 });
 const sent = (calls: FetchCall[], path: string) => calls.find((c) => c.method === 'POST' && c.path === path);
@@ -60,6 +60,29 @@ describe('ShowcasePage', () => {
     expect(await within(sheet).findByText('Mesajı yaz')).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/take')).toBeTruthy());
+  });
+
+  it('takes_a_module_with_code_to_the_owners_answer', async () => {
+    const calls = mockFetch(answers({ offers: [card({ runs_code: true })] }, {
+      'GET /api/showcase/offers/o1': detail({ runs_code: true, code: { touches: [{ tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }], does: ['Her sabah listeyi hazırlar'], screens: [] } }),
+      'POST /api/showcase/offers/o1/take': { module_id: 'randevu', version: 1, proposal: 4 },
+    }));
+    const { router } = renderAt('/showcase?offer=o1');
+    const sheet = await screen.findByRole('dialog', {}, LOADED);
+    expect(await within(sheet).findByText('Her sabah listeyi hazırlar')).toBeInTheDocument();
+    expect(within(sheet).getByText(/müşteriye ulaşabilir/)).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/own-modules'));
+    expect(sent(calls, '/api/showcase/offers/o1/take')).toBeTruthy();
+  });
+
+  it('says_that_the_code_of_an_own_module_goes_out', async () => {
+    const calls = mockFetch(answers({ code_modules: ['stock-count'] }, { 'POST /api/showcase/offers': own() }));
+    renderAt('/showcase?tab=own&module=stock-count');
+    const sheet = await screen.findByRole('dialog', {}, LOADED);
+    expect(within(sheet).getByText(/kodu okuyabilir/)).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Onaya gönder' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ code_is_read: true }));
   });
 
   it('accepts_the_price_it_shows_and_no_other', async () => {

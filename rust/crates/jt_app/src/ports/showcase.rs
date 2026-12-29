@@ -55,6 +55,22 @@ impl VersionState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Package {
     pub blueprint: Blueprint,
+    /// For a module that runs its own code: the code, and what it said of itself when it was
+    /// offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<PackedCode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackedCode {
+    pub code: String,
+    pub tests: String,
+    /// The Jeeta tools it may ask for.
+    pub uses: Vec<String>,
+    /// What it does with nobody there, in the seller's words.
+    pub does: Vec<String>,
+    /// The titles of its screens.
+    pub screens: Vec<String>,
 }
 
 /// A module on offer.

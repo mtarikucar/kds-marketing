@@ -59,13 +59,14 @@ function OfferForm({ data, first, before, choices, onDone }: { data: Showcase; f
   };
   const minor = parseMinor(price, minorDigits('TRY'), i18n.language);
   const pricing: Pricing | null = kind !== 'price' ? { kind } : minor ? { kind, price_minor: minor } : null;
+  const code = data.code_modules.includes(moduleId);
   const ready = !!moduleId && !!title.trim() && !!summary.trim() && !!pricing;
   return (
     <form
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && pricing) send.mutate({ module_id: moduleId, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim() });
+        if (ready && pricing) send.mutate({ module_id: moduleId, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), ...(code ? { code_is_read: true } : {}) });
       }}
     >
       <div className="space-y-1.5">
@@ -84,7 +85,7 @@ function OfferForm({ data, first, before, choices, onDone }: { data: Showcase; f
       {kind === 'price' && <Field label={t('showcase.price')} hint={t('showcase.shareHint')}>{({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />}</Field>}
       {before && <Field label={t('showcase.noteLabel')}>{({ id }) => <Input id={id} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
       <dl className="grid gap-3 rounded-lg bg-surface-muted p-4 text-sm sm:grid-cols-2">
-        <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.goesOutList')}</dd></div>
+        <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t(code ? 'showcase.goesOutCode' : 'showcase.goesOutList')}</dd></div>
         <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
       </dl>
       <Button type="submit" className="self-start" loading={send.isPending} disabled={!ready}>{t('showcase.send')}</Button>

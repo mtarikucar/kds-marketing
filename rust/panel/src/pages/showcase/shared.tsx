@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
-import { getShowcase, type Pricing } from '@/api/showcase';
+import { getShowcase, type Pricing, type Put } from '@/api/showcase';
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { Badge, toast } from '@/components/ui';
@@ -12,6 +12,9 @@ import { modulesKey } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 
 export const modulePage = (id: string) => `/modules/${encodeURIComponent(id)}`;
+
+/** Where a module put here goes on: its page, or the owner's answer to its code. */
+export const putPage = (r: Put) => (r.proposal ? '/own-modules' : modulePage(r.module_id));
 
 export const showcaseKey = (workspaceId: string | null | undefined) => ['showcase', workspaceId] as const;
 
@@ -31,6 +34,7 @@ const REFUSALS = [
   'payments_not_open', 'jeetas_own_module', 'not_your_module', 'offered_already', 'quote_needed', 'not_by_quote', 'quote_open',
   'quote_moved_on', 'price_changed', 'review_moved_on', 'not_a_reviewer', 'not_paid', 'no_trial_needed',
   'tried_already', 'payout_needed', 'nothing_to_refund', 'refund_running', 'refund_refused', 'clashes', 'nothing_to_pay', 'not_for_a_price',
+  'stands_in_a_page', 'does_not_hold', 'owner_only',
 ] as const;
 
 /** One step on the showcase: what it says when done, and a refusal in the person's words. */

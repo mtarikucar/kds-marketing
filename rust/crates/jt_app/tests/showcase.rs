@@ -42,6 +42,7 @@ fn offering(pricing: Pricing) -> OfferInput {
         summary: "Siparişin nerede olduğunu gösterir.".into(),
         pricing,
         note: String::new(),
+        code_is_read: false,
     }
 }
 

@@ -52,7 +52,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Read one offer of another business before taking it: its description, \
                           the steps of its work (headings only while can_take is false), the \
                           record kinds it takes and gives, its requirements and missing (the \
-                          requirements this workspace has not connected). [risk: READ]",
+                          requirements this workspace has not connected); code, for one that \
+                          runs its own: the Jeeta tools it may ask for, what it does by itself and \
+                          its screens. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<OfferIdArgs>,
             run: get,
@@ -67,7 +69,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Jeeta, which keeps 20 percent; needs prices_open and \
                           jeeta_showcase_payout_set). What goes out is the module's definition: its description, \
                           steps and record kinds; no record, brief, member or connection of this \
-                          workspace. The showcase's reviewer looks at every version first, and the \
+                          workspace. A module that runs its own code (code_modules in \
+                          jeeta_showcase_list) goes out with that code, and whoever takes it can \
+                          read it: tell the person, and send code_is_read: true when they agree. \
+                          The showcase's reviewer looks at every version first, and the \
                           version listed before stays until then; one that changes only its \
                           pricing is listed at once. A person decides it. \
                           [risk: WRITE]",
@@ -90,7 +95,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           taken before to the listed version. Works for a free offer, for a paid \
                           one and for one whose quote is open (can_take). The seller sees no record of this \
                           workspace. module_id names it here; left out, it keeps its own id, or a \
-                          free one like it when that is in use. What was set on the module here (brief, goal, \
+                          free one like it when that is in use. One with runs_code is first tried on a copy \
+                          of this workspace's records and then waits for its owner's yes: the answer \
+                          has proposal, the id jeeta_code_state shows and the owner answers (jeeta_code_decide); \
+                          nothing of it runs before. It keeps its own module_id and records. What was set on the module here (brief, goal, \
                           owner, seat) stays through an update. Answers {module_id, version}; \
                           jeeta_modules_remove takes it out again. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -102,7 +110,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Try a module that costs money in this workspace for 7 days, once per \
                           offer (can_try). It is taken out again when the time is over, unless \
                           it was bought by then; what was set on it stays when it is bought. \
-                          Answers {module_id, version, trial_until}. [risk: WRITE]",
+                          One with runs_code waits for the owner's yes, as with \
+                          jeeta_showcase_take, and the 7 days count from now. \
+                          Answers {module_id, version, trial_until, proposal}. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<TakeArgs>,
             run: try_module,
@@ -112,7 +122,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Order a module with a fixed price. Nothing is charged yet: give the \
                           person pay_url from the answer, the page where they read the seller's \
                           details and pay by card within 3 days. The module is put into this \
-                          workspace by itself once it is paid. price_minor is the price the \
+                          workspace by itself once it is paid; one with runs_code is bought by \
+                          the workspace's owner, whose yes to its code this is: show them what \
+                          code in jeeta_showcase_get says it may do. price_minor is the price the \
                           person said yes to; name, email, phone and address are the payer's, \
                           for the seller's invoice. A person decides it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -252,6 +264,9 @@ struct OfferArgs {
     /// What is new in this version, at most 500 characters.
     #[serde(default)]
     note: String,
+    /// For a module that runs its own code: the person agreed that whoever takes it can read it.
+    #[serde(default)]
+    code_is_read: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -366,6 +381,7 @@ fn offer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
                 },
             },
             note: a.note,
+            code_is_read: a.code_is_read,
         };
         to_json(&showcase::offer(d, c, input).await?)
     })
