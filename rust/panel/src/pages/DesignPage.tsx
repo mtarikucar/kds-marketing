@@ -11,7 +11,7 @@ import {
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, EmptyState, Field, Input, LoadMore, PageHeader, Textarea, cn, toast, useShown } from '@/components/ui';
+import { Badge, Button, Callout, EmptyState, Field, Input, LoadMore, PageHeader, Textarea, cn, toast, useShown, SideScroll } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { useTabTitle } from '@/lib/tabTitle';
@@ -184,7 +184,7 @@ function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCop
       {rows.length === 0
         ? <p className="text-muted-foreground">{copy('openNoTable')}</p>
         : (
-          <div className="-mx-4 overflow-x-auto">
+          <SideScroll label={copy('dimensions')} className="-mx-4">
             <table className="w-full min-w-[26rem] text-left text-sm">
               <thead className="text-xs text-muted-foreground">
                 <tr>
@@ -211,7 +211,7 @@ function Dimensions({ version, copy }: { version: DesignVersion; copy: DesignCop
                 ))}
               </tbody>
             </table>
-          </div>
+          </SideScroll>
         )}
     </Section>
   );

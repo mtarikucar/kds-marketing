@@ -6,7 +6,7 @@ import { getFlowRecords } from '@/api/flow';
 import { stageOf, type PostRow } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
 import { useInstalled } from '@/lib/modules';
-import { cn, Skeleton } from '@/components/ui';
+import { cn, Skeleton, SideScroll } from '@/components/ui';
 import { groupCover, groupRows, type PostGroup } from './groups';
 import { Thumb } from './PostsTable';
 
@@ -66,14 +66,14 @@ function IncomingIdeas() {
       {inbox.isLoading ? <Skeleton className="mt-3 h-16 w-full" /> : ideas.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">{copy.noIncoming}</p>
       ) : (
-        <ul className="-mx-4 mt-2 flex overflow-x-auto px-4 [&>li+li]:border-s [&>li+li]:ps-4">
+        <SideScroll label={copy.incoming} className="-mx-4 mt-2 px-4"><ul className="flex [&>li+li]:border-s [&>li+li]:ps-4">
           {ideas.map((idea) => (
             <li key={idea.id} className="min-w-[13rem] flex-1 border-border py-1 pe-4 text-sm">
               <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
               {idea.summary && <p className="mt-1 line-clamp-2 text-caption text-muted-foreground">{idea.summary}</p>}
             </li>
           ))}
-        </ul>
+        </ul></SideScroll>
       )}
     </section>
   );
@@ -140,13 +140,13 @@ export function ProductionBoard({ ideas, rows, loading, onOpen, selectedKey, mor
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {ideas && <IncomingIdeas />}
-      <div data-tour="posts-list" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2" role="list" aria-label={copy.board}>
+      <SideScroll label={copy.board} data-tour="posts-list" className="-mx-1 px-1 pb-2"><div className="flex snap-x gap-3" role="list" aria-label={copy.board}>
         {BOARD_COLUMNS.map((column) => {
           const items = byColumn.get(column.key) ?? [];
           const key = column.key as keyof Copy['columns'];
           const words = key === 'ready' && !calendar ? copy.readyAlone : { title: copy.columns[key], hint: copy.hints[key] };
           return (
-            <section key={column.key} role="listitem" aria-labelledby={`col-${column.key}`} className="flex w-[17rem] shrink-0 snap-start flex-col rounded-lg bg-surface-muted p-2.5 lg:w-auto lg:min-w-[11rem] lg:flex-1">
+            <div key={column.key} role="listitem" aria-labelledby={`col-${column.key}`} className="flex w-[17rem] shrink-0 snap-start flex-col rounded-lg bg-surface-muted p-2.5 lg:w-auto lg:min-w-[11rem] lg:flex-1">
               <h2 id={`col-${column.key}`} className="flex items-center justify-between gap-2 px-1 text-sm font-semibold">
                 {words.title}
                 <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{loading ? '…' : items.length}</span>
@@ -159,10 +159,10 @@ export function ProductionBoard({ ideas, rows, loading, onOpen, selectedKey, mor
                   {items.map((g) => <Card key={g.key} group={g} onOpen={onOpen} selected={g.key === selectedKey} />)}
                 </ul>
               )}
-            </section>
+            </div>
           );
         })}
-      </div>
+      </div></SideScroll>
       {more}
     </div>
   );

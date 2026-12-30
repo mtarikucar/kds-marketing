@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { getCallBoard, getCallMeasures, getCallPolicy, monitorCall, takeCallOver, whisperCall, type CallBoard, type CallMeasures, type MeasureSlice } from '@/api/calls';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, IconButton, Input, SegmentedControl, Skeleton, cn, toast } from '@/components/ui';
+import { Badge, Button, IconButton, Input, SegmentedControl, Skeleton, cn, toast, SideScroll } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatNumber } from '@/lib/format';
 import { POLICY_KEY } from './CallsDesk';
@@ -231,7 +231,7 @@ function Heat({ heat }: { heat: number[][] }) {
   return (
     <section className="border-b border-border bg-surface px-5 py-5" aria-label={t('calls.board.heat')}>
       <h3 className="mb-3 text-sm font-medium">{t('calls.board.heat')}</h3>
-      <div className="overflow-x-auto">
+      <SideScroll label={t('calls.board.heat')}>
         <table className="w-full min-w-[40rem] table-fixed border-separate border-spacing-0.5 text-caption">
           <thead>
             <tr>
@@ -252,7 +252,7 @@ function Heat({ heat }: { heat: number[][] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </SideScroll>
     </section>
   );
 }
@@ -319,7 +319,7 @@ function Measured({ m }: { m: CallMeasures }) {
 function Rows({ title, heads, children }: { title: string; heads: string[]; children: ReactNode }) {
   return (
     <section className="border-b border-border bg-surface px-5 py-5" aria-label={title}>
-      <div className="overflow-x-auto">
+      <SideScroll label={title}>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-caption text-muted-foreground">
@@ -329,7 +329,7 @@ function Rows({ title, heads, children }: { title: string; heads: string[]; chil
           </thead>
           <tbody className="divide-y divide-border">{children}</tbody>
         </table>
-      </div>
+      </SideScroll>
     </section>
   );
 }

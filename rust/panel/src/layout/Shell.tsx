@@ -61,6 +61,7 @@ import { ownAt, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
 import { useOwnWords } from '@/pages/own/words';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
+import { Jump, JumpButton, type JumpTo } from './Jump';
 import { MODULE_ICONS, PlaceContext, elsewhereWords, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
 import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo, usePinned } from '@/lib/modules';
@@ -341,6 +342,21 @@ function placeOf(pathname: string, t: TFunction, g: ReturnType<typeof useFlowGra
   };
 }
 
+/** Every page the person can go to, as the menu names them. */
+function usePages(): JumpTo[] {
+  const { t } = useTranslation();
+  const me = useSession().data;
+  const modules = useModules().data?.modules ?? [];
+  const pages: JumpTo[] = [
+    { to: '/', label: t('nav.flow'), Icon: Workflow },
+    { to: '/showcase', label: t('nav.showcase'), Icon: Store },
+    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen },
+    ...modules.filter((m) => m.installed && !m.required && moduleVisibleTo(m, me)).map((m) => ({ to: modulePath(m), label: m.blueprint.name, Icon: (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers })),
+    ...SETTINGS.map(([to, label, Icon]) => ({ to, label: t(label), Icon })),
+  ];
+  return pages.filter((page, i) => pages.findIndex((p) => p.to === page.to) === i);
+}
+
 export function Shell() {
   const { t } = useTranslation();
   const graph = useFlowGraph();
@@ -349,6 +365,8 @@ export function Shell() {
   const news = useReleaseNews(!!session.data);
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [jumping, setJumping] = useState(false);
+  const pages = usePages();
   // On a wide screen the side menu can be narrowed to its icons; the choice is kept on this browser.
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const toggleSidebar = () => setCollapsed((value) => {
@@ -380,10 +398,11 @@ export function Shell() {
   return (
     <TourProvider person={me.user_id}>
       <LeaveGuard />
+      {current && <Jump pages={pages} people={pages.some((p) => p.to === '/inbox')} prospects={pages.some((p) => p.to === '/prospects')} open={jumping} onOpenChange={setJumping} />}
       <div className="flex min-h-screen bg-background">
-        <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
+        <aside data-testid="sidebar" aria-label={t('nav.side')} data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
           <Brand className={collapsed ? 'h-14 justify-center px-0 [&>span]:sr-only' : 'h-14 px-5'} />
-          <div className={collapsed ? 'px-2' : 'px-2.5'}><Businesses me={me} collapsed={collapsed} /></div>
+          <div className={collapsed ? 'px-2' : 'px-2.5'}><Businesses me={me} collapsed={collapsed} />{current && <JumpButton collapsed={collapsed} onOpen={() => setJumping(true)} />}</div>
           <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 pt-2', collapsed ? 'px-2' : 'px-2.5')}>
             <NavItems collapsed={collapsed} />
           </nav>
@@ -418,6 +437,7 @@ export function Shell() {
               <SheetContent side="left" className="max-w-[288px] bg-surface" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
                 <Businesses me={me} />
+                {current && <JumpButton onOpen={() => { setMenuOpen(false); window.setTimeout(() => setJumping(true), 0); }} />}
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
                 <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
                 <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>

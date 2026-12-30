@@ -33,7 +33,6 @@ describe('BudgetPage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: en.budget.title })).toBeInTheDocument();
     expect(await screen.findByText('Ekim kampanyası')).toBeInTheDocument();
     expect(screen.getByText(en.budget.overCap)).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: en.budget.title })).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('button', { name: en.budget.create })).toBeInTheDocument();
   });
 

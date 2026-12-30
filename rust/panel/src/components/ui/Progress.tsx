@@ -6,6 +6,7 @@ export interface ProgressProps {
   value: number;
   tone?: ProgressTone;
   className?: string;
+  /** What is measured. Without it the bar only draws a number the text beside it already says. */
   'aria-label'?: string;
 }
 
@@ -24,11 +25,7 @@ export function Progress({ value, tone = 'primary', className, 'aria-label': lab
 
   return (
     <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuenow={clampedValue}
-      aria-valuemin={0}
-      aria-valuemax={100}
+      {...(label ? { role: 'progressbar', 'aria-label': label, 'aria-valuenow': clampedValue, 'aria-valuemin': 0, 'aria-valuemax': 100 } : { 'aria-hidden': true })}
       className={cn('h-2', trackClasses, className)}
     >
       <div
