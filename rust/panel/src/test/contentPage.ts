@@ -1,4 +1,4 @@
-import type { AreaRow, OlayViewOut, QueueItem, Stage, StageKey, StageState, TreeOut } from '@/api/content';
+import type { AreaRow, OlayViewOut, Stage, StageKey, StageState, TreeOut } from '@/api/content';
 import { mockFetch, type FetchRoutes } from './render';
 import { studioAnswers } from './studio';
 import { agents, strategyWithDraft } from './fixtures';
@@ -57,10 +57,6 @@ export const intelligence = (patch: Record<string, unknown> = {}) => ({
   analyzed_revision: 1, last_error_code: null, analyzed_at: null, updated_at: '2026-10-02T09:00:00Z', manual_fields: [], ...patch,
 });
 
-export function queueItem(id: string, stage: QueueItem['stage'], patch: Record<string, unknown> = {}) {
-  return { material: material(id, { binding: { kind: 'unfiled' }, share: null, title: `Dosya ${id}` }), intelligence: intelligence(stage === 'needs_filing' ? {} : { status: stage === 'failed' ? 'failed' : 'pending' }), unfiled: true, stage, ...patch };
-}
-
 export { olay, material };
 
 /** The page's reads, with the shared fixtures for everything else. */
@@ -77,9 +73,3 @@ export function contentPageFetch(answers: FetchRoutes = {}, me?: unknown) {
   });
 }
 
-/** The studio owner with only `permissions` of the page's three. */
-export function meWith(permissions: string[]) {
-  const session = studioAnswers['GET /api/auth/me'];
-  const keep = session.memberships[0].permissions.filter((p: string) => !['materials.work', 'content.work', 'content.manage'].includes(p));
-  return { ...session, memberships: [{ ...session.memberships[0], permissions: [...keep, ...permissions] }] };
-}

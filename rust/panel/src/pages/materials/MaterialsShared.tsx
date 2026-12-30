@@ -399,33 +399,6 @@ export function MaterialBadges({ material }: { material: m.Material }) {
   );
 }
 
-/** A material as a tile of a grid: its picture or icon, its name and badges. */
-export function MaterialTile({ material, onOpen }: { material: m.Material; onOpen: (id: string) => void }) {
-  const { t } = useTranslation();
-  const label = materialLabel(t, material);
-  return (
-    <li className="min-w-0">
-      <button
-        type="button"
-        onClick={() => onOpen(material.id)}
-        className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-start hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <MaterialPreview material={material} />
-        <span className="truncate text-sm font-medium">{label}</span>
-        <MaterialBadges material={material} />
-        {!!material.tags.labels?.length && (
-          <span className="line-clamp-2 text-xs text-muted-foreground">
-            {material.tags.labels.join(' · ')}
-          </span>
-        )}
-      </button>
-    </li>
-  );
-}
-
-/** One column on a phone, two on a small tablet, more on a desk. */
-export const gridClass = 'grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4';
-
 /** One choice among a closed set, as large tappable chips. */
 function Chips<T extends string>({
   legend,
@@ -471,15 +444,6 @@ function Chips<T extends string>({
     </fieldset>
   );
 }
-
-export const emptyTags = (): m.Tags => ({
-  labels: [],
-  product_groups: [],
-  doors: [],
-  content_types: [],
-  quality: null,
-  depicts: [],
-});
 
 function toggle<T>(list: readonly T[], value: T): T[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
@@ -797,20 +761,3 @@ export function OlayFields({
   );
 }
 
-/** The olay's type, days and place, on one line. */
-export function OlayLine({ olay }: { olay: m.Olay }) {
-  const { t } = useTranslation();
-  return (
-    <span className="text-sm text-muted-foreground">
-      {t(`materials.kind.${olay.kind}`)} · {formatRange(olay.starts_on, olay.ends_on)}
-      {olay.place ? ` · ${olay.place}` : ''}
-    </span>
-  );
-}
-
-/** "Onay bekliyor" for a proposed olay. */
-export function ProposedBadge({ olay }: { olay: m.Olay }) {
-  const { t } = useTranslation();
-  if (olay.status !== 'proposed') return null;
-  return <Badge tone="warning">{t('materials.olay.awaiting')}</Badge>;
-}

@@ -1424,17 +1424,9 @@ pub const UPLOAD_CHANNELS: [&str; 1] = ["tiktok_dm"];
 pub const MAX_TIKTOK_IMAGE_BYTES: u64 = 3 * 1024 * 1024;
 /// The capability kind whose sends carry files as email attachments.
 pub const MAIL_FILES_KIND: &str = "mailbox";
-/// The chat channels an image named with `image` is sent on: every chat channel that sends files
-/// (WhatsApp, and since files, Instagram and Messenger too); an email carries it as an attachment
-/// as well ([`MAIL_FILES_KIND`]). Before files it went on WhatsApp alone and was refused
-/// elsewhere (`images_not_supported_on_channel`, still the answer on SMS and comments).
-pub const IMAGE_CHANNELS: [&str; 4] = FILE_CHANNELS;
 /// The longest caption a file is sent with, in characters (WhatsApp's own limit for an image's,
 /// a video's and a document's).
 pub const MAX_CAPTION_CHARS: usize = 1024;
-/// The image types an image named with `image` is sent as on WhatsApp: JPEG, PNG and a static
-/// WebP.
-pub const SENT_IMAGE_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
 /// How long the address the provider fetches a sent file from lives, in minutes: Meta fetches it
 /// while it takes the send (Instagram, Messenger) or within moments of it (WhatsApp, which keeps
 /// its own copy), and a fetch that fails is a failed send, never retried on this address. A

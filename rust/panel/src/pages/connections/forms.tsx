@@ -1,9 +1,8 @@
 import { isApiError } from '@/api/client';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, Eye, EyeOff, Hash, LogIn } from 'lucide-react';
+import { Check, Eye, EyeOff, Hash, LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
 import { reconnectConnector, setCredentials, startOAuth } from '@/api/connectors';
 import type { Capability, CapabilityOut, CredentialInput, OAuthFlow, Provider } from '@/api/types';
 import { ConnectorRenewal } from '@/components/ConnectorRenewal';

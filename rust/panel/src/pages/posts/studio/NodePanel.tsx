@@ -32,7 +32,7 @@ import { LIMITS } from '../../content/uploads';
 import { DetailPanel, GonePanel, isGone, PanelSkeleton } from '../DetailPanel';
 import { closedPlace, withRow, type PostsPlace } from '../location';
 import { usePostDetail } from '../queries';
-import { addFiles, PickFiles, SendProgress, useSendProgress } from '../SpecialDays';
+import { addFiles, PickFiles, useSendProgress } from '../SpecialDays';
 import { waitSentence } from '../words';
 import { AskBox } from './AskBox';
 import { Candidates } from './Candidates';

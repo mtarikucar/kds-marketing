@@ -54,11 +54,3 @@ export function lines(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Areas written one a line as `city` or `city / district`. */
-export function areaLines(text: string): { city: string; district: string | null }[] {
-  return lines(text).map((l) => {
-    const [city, ...rest] = l.split('/');
-    const district = rest.join('/').trim();
-    return { city: city.trim(), district: district || null };
-  });
-}

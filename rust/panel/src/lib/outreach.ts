@@ -72,13 +72,6 @@ export function parseTemplate(s: string): { ok: true; segments: Segment[] } | { 
   }
 }
 
-/** The variables a parsed template uses, each once, in order. */
-export function varsOf(segments: Segment[]): string[] {
-  const out: string[] = [];
-  for (const s of segments) if (s.kind === 'var' && !out.includes(s.name)) out.push(s.name);
-  return out;
-}
-
 /** The text with each variable's value, its fallback, or `[name]` when neither is there. */
 export function renderSegments(segments: Segment[], values: Record<string, string>): string {
   return segments

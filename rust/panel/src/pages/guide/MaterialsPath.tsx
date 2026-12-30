@@ -5,7 +5,7 @@ import { Globe, ImagePlus, Lock, Package } from 'lucide-react';
 import * as m from '@/api/materials';
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
-import { Button, Spinner, cn } from '@/components/ui';
+import { Spinner, cn } from '@/components/ui';
 import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
 import { MaterialPreview, materialLabel, materialsErrorText, useMaterialsKey } from '../materials/MaterialsShared';
 import { Choice, type StepProps } from './parts';

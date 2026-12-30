@@ -3,7 +3,6 @@
 
 interface Read { sec: (k: string) => string; n: (k: string) => string; x: (k: string) => string; s: (k: string) => string; on: (k: string) => boolean }
 
-export type AdsCopy = typeof WORDS;
 const WORDS = {
   signs: 'What needs a look',
   sign: {

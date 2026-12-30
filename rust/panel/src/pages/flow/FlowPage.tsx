@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
-  CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
-  Lightbulb, Link2, ListChecks, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
-  Armchair, Settings2, Store, Sparkles, Spline, Undo2, Unplug, UserSearch, Workflow, X, type LucideIcon,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, Bot, Boxes, BoxSelect, Clock,
+  ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, Group, Hand, Info, Ungroup,
+  Link2, ListChecks, Maximize2, Minus, MousePointer2, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Server, 
+  Armchair, Settings2, Store, Sparkles, Spline, Undo2, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -17,7 +17,7 @@ import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Popover, PopoverAnchor, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
-import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
+import { isConnectable } from '@/lib/connectors';
 import { useOwnCode } from '@/lib/ownCode';
 import { boxOfEnd, endOfBox, flowKey, formatLine, isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
@@ -27,7 +27,6 @@ import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
 import { NewConnection } from '@/pages/connections/NewConnection';
 import type { CapabilityOut } from '@/api/types';
 import { KindMark } from '@/pages/connect/brands';
-import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, cutAt, emptyDoc, midOf, suggestionKey, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
@@ -36,7 +35,7 @@ import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
 import { Hub, type HubEnd } from './Hub';
 import { LineMap, ViewForm, ViewStrip, viewKey } from './Views';
-import { NextCard, type NextModule, type NextWay } from './Next';
+import { NextCard, type NextModule } from './Next';
 import { Suggestion, placeFor, rectAt, suggestAt, type Rect } from './Suggest';
 import { useAddable } from '@/pages/showcase/items';
 import { Jobs } from './Jobs';

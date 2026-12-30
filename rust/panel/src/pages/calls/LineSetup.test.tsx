@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import type { LineOut, LineView } from '@/api/callLine';
 import type { ReadinessCheck } from '@/api/readiness';
 import en from '@/i18n/en.json';
-import { me } from '@/test/fixtures';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { call, caller, noCalls } from '../CallsPage.test';
 

@@ -6,18 +6,16 @@ import type { PostRow, PostsOut } from '@/api/postsPage';
 import type { MeOut, Permission } from '@/api/types';
 import { me } from '@/test/fixtures';
 import { emptyKnowledge } from '@/test/knowledge';
-import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
+import { mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
 import { withIdeas } from '@/test/modules';
 import {
   ahead,
   ago,
   detailOf,
   INSTAGRAM,
-  INSTAGRAM_SHOP,
   postRow,
   postsAnswers,
   postsOut,
-  rows,
   setViewport,
   TIKTOK,
   wait,
@@ -29,9 +27,7 @@ import {
 // state of §2.10 and the permission variants — all over mocked answers of the §3 read.
 
 const P = en.postsPage;
-const table = () => screen.findByRole('region', { name: P.table.label });
 const panel = () => screen.findByRole('complementary', { name: P.panel.label });
-const rowButton = async (title: string) => (await within(await table()).findByText(title)).closest('button')!;
 /** The panel's block of the version `id`, once the panel shows it. */
 const block = async (id: string) => waitFor(async () => {
   const el = (await panel()).querySelector<HTMLElement>(`[data-version="${id}"]`);

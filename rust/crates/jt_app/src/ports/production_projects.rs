@@ -657,11 +657,6 @@ impl ProductionProject {
         self.steps.sort_by_key(|x| x.step);
     }
 
-    /// A new attempt: the steps of the abandoned one are dropped (their package keeps its own).
-    pub fn restart_steps(&mut self) {
-        self.steps.clear();
-    }
-
     /// Whether it is held for a person: its deliveries were refused [`MAX_REFUSALS`] times in a
     /// row, or agents gave it back [`MAX_GIVE_BACKS`] times without getting any further.
     pub fn held(&self) -> bool {

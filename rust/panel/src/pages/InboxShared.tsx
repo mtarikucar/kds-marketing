@@ -11,8 +11,6 @@ import { can } from '@/lib/roles';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui';
 
 export const selectClass = 'w-full min-w-0 rounded-md border border-input bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-export const columnClass =
-  'min-w-0 border-t border-border bg-surface p-4 sm:p-5 flex flex-col gap-4 [overflow-wrap:anywhere]';
 /** The inbox is one working surface. These panes share dividers, never individual card frames. */
 export const conversationClass =
   'min-w-0 flex flex-col bg-surface min-h-0 flex-1 lg:flex-none lg:h-full [overflow-wrap:anywhere]';

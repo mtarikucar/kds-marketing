@@ -717,16 +717,9 @@ export function modelParts(id: string): { stage: string; jobKind: JobKind } | nu
   return JOB_KINDS.includes(jobKind) ? { stage: parts.slice(1, -1).join(':'), jobKind } : null;
 }
 
-/** Whether a node is one the agent's work completes and it is waiting on the person (a guided gate). */
-export const isGate = (node: StudioNode) => node.status === 'person_turn' && node.why?.code === 'step_approval';
-
 /** The items of the merged view that play (not removed, not missing). */
 export const liveItems = (edit: Pick<EditView, 'items'>) => edit.items.filter((i) => !i.removed && !i.missing);
 
 /** An item's target. */
 export const itemTarget = (id: string): EditTarget => ({ kind: 'item', id });
 
-/** Whether two targets name the same thing. */
-export function sameTarget(a: EditTarget, b: EditTarget): boolean {
-  return a.kind === b.kind && ('id' in a ? a.id : null) === ('id' in b ? b.id : null);
-}

@@ -4,20 +4,13 @@ import type {
   DncInput,
   DncOut,
   EraseOut,
-  KeyKind,
-  LiftOut,
   PlaybookOut,
-  PoolSettingsInput,
-  PoolSettingsOut,
   PromoteInput,
   PromoteOut,
-  ProspectCheckInput,
-  ProspectCheckOut,
   ProspectGetOut,
   ProspectListOut,
   ProspectListQuery,
   ProspectOut,
-  ScoreOut,
 } from './types';
 
 // The prospect pool (`/api/prospects`, spec §7.1): businesses agents research with their own
@@ -30,10 +23,6 @@ const one = (id: string) => `${root}/${seg(id)}`;
 
 /** `GET /api/prospects/playbook`: the agents' playbook and the workspace's part of it. */
 export const getPlaybook = () => request<PlaybookOut>('GET', `${root}/playbook`);
-
-/** `POST /api/prospects/check`: the refusal `create` would meet, writing nothing. */
-export const checkProspect = (input: ProspectCheckInput) =>
-  request<ProspectCheckOut>('POST', `${root}/check`, { body: input });
 
 /** `POST /api/prospects`: the body is `jt_prospects::CreateInput` (agents record; people rarely do). */
 export const createProspect = (input: Record<string, unknown>) =>
@@ -49,10 +38,6 @@ export const listProspects = (query: ProspectListQuery) =>
 
 /** `GET /api/prospects/{prospect_id}`: with evidence, scores, duplicates and history. */
 export const getProspect = (id: string) => request<ProspectGetOut>('GET', one(id));
-
-/** `POST /api/prospects/{prospect_id}/scores`: `jt_prospects::ScoreInput`. */
-export const scoreProspect = (id: string, input: Record<string, unknown>) =>
-  request<ScoreOut>('POST', `${one(id)}/scores`, { body: input });
 
 /** `POST /api/prospects/{prospect_id}/decision`: qualify, reject (with a reason) or reopen. */
 export const decideProspect = (id: string, input: DecideInput) =>
@@ -75,20 +60,9 @@ export const promoteProspects = (input: PromoteInput) =>
 export const doNotContact = (input: DncInput) =>
   request<DncOut>('POST', `${root}/do-not-contact`, { body: input });
 
-/** `POST /api/prospects/do-not-contact/lift`: a person with `prospects.manage`. */
-export const liftDoNotContact = (input: { kind: KeyKind; value: string }) =>
-  request<LiftOut>('POST', `${root}/do-not-contact/lift`, { body: input });
-
 /** `POST /api/prospects/{prospect_id}/erase`: destructive, a person with `prospects.manage`. */
 export const eraseProspect = (id: string) =>
   request<EraseOut>('POST', `${one(id)}/erase`, { body: { confirm: true } });
-
-/** `GET /api/prospects/settings`. */
-export const getPoolSettings = () => request<PoolSettingsOut>('GET', `${root}/settings`);
-
-/** `PUT /api/prospects/settings`: only the keys given change. */
-export const setPoolSettings = (input: PoolSettingsInput) =>
-  request<PoolSettingsOut>('PUT', `${root}/settings`, { body: input });
 
 /** One group of `prospects.report`: the pool's funnel counts for the prospects created in a range. */
 export interface PoolReportGroup {

@@ -86,7 +86,7 @@ export function oneButton(offer: ShowcaseDetail, deal: boolean): boolean {
 
 /** What this business can do about the offer now. */
 export function NextStep({ offer }: { offer: ShowcaseDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
   const { taken } = offer;

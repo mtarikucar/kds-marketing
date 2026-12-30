@@ -10,7 +10,6 @@ export interface ShootLink {
   path: string | null;
   opened_at: Rfc3339 | null;
 }
-export const shootLink = () => request<ShootLink>('GET', '/api/studio/shoot-link');
 export const shootLinkOpen = (renew = false) => request<ShootLink>('POST', '/api/studio/shoot-link', { body: { renew } });
 export const shootLinkClose = () => request<ShootLink>('DELETE', '/api/studio/shoot-link');
 

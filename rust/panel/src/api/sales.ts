@@ -95,7 +95,6 @@ export interface OrdersOut {
   stages: StagesOut;
 }
 
-export const getStages = (): Promise<StagesOut> => request('GET', '/api/sales/stages');
 export const setStages = (input: { stages?: StageRow[]; template?: string; ask_customers?: boolean }): Promise<StagesOut> =>
   request('PUT', '/api/sales/stages', { body: input });
 export const orderThanks = (id: string, body: ThanksInput): Promise<OrderOut> =>

@@ -46,25 +46,11 @@ export interface AccountDetail {
   /** What the platform's own scheduler holds for the account now; absent when it has none to read. `known` is false for a post Jeeta does not hold there. */
   at_platform?: { external_id: string; publish_at: string; title: string; known: boolean }[];
 }
-export interface WaitingPackage {
-  project_id: string;
-  goal: string;
-  summary: string;
-  delivered_at: string;
-  /** `blocked`: why no account can take the version now, when none can. */
-  versions: {
-    version_id: string; format: string; text: string; material_ids: string[]; accounts: string[];
-    /** The same accounts, each with the person's step there and the hypothesis it goes out under. */
-    choices?: { capability_id: string; human_gate?: HumanGate; attribution: 'version' | 'segment' | 'channel' | 'owner_request' }[];
-    blocked?: string;
-  }[];
-}
 export interface SocialPostingSettings extends PostingSettings { paused_capability_ids: string[]; revision: number }
 const root = '/api/social';
 export const accountsList = () => request<SocialAccount[]>('GET', `${root}/accounts`);
 export const accountGet = (id: string, from: string, until: string) =>
   request<AccountDetail>('GET', `${root}/accounts/${encodeURIComponent(id)}`, { query: { from, until } });
-export const packagesWaiting = () => request<WaitingPackage[]>('GET', `${root}/packages`);
 /** Gives a waiting version its account and time (`social.version_schedule`); replayed by `request_key`. */
 export const versionSchedule = (body: { project_id: string; version_id: string; capability_id: string; publish_at: string; move_from?: string; request_key: string }) =>
   request<unknown>('POST', `${root}/versions/schedule`, { body });

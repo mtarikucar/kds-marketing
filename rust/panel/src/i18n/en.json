@@ -308,16 +308,10 @@
     "totals": "Period totals",
     "finishTiktok": "Approve your TikTok post",
     "approved": "Approved. It goes out at its time.",
-    "approvalHelp": "This account's connection has “every action waits for a person's approval” switched on. Once you approve, the post goes out at its time; the setting is under Connections.",
-    "noUpcoming": "No posts scheduled.",
-    "afterApproval_one": "Nothing else is scheduled. The post above comes here once approved.",
-    "afterApproval_other": "Nothing else is scheduled. The {{count}} posts above come here once approved.",
     "strays": "Scheduled at the platform, not known to Jeeta",
     "straysHelp": "These posts are in the platform’s own scheduler but are not among the posts Jeeta left there: scheduled by hand, or left by a hand-over whose outcome was never learnt. Jeeta does not follow them or take them back; delete them on the platform’s own screen if they should not go out.",
-    "noRecent": "Nothing published yet.",
     "materials": "{{count}} files",
     "unknownAccount": "Social account",
-    "noSuitableAccount": "No suitable account yet.",
     "blocked": {
       "material_removed": "A file of this post was deleted. Ask for changes with a new file.",
       "no_approved_strategy": "The knowledge base is empty; no post can be planned. It goes on by itself once you write in it.",
@@ -338,42 +332,22 @@
       "profile_visits": "Profile visits",
       "posts": "Posts"
     },
-    "allAccounts": "All accounts",
-    "nextPost": "Next: {{at}}",
-    "noNext": "Nothing planned",
-    "waitingCount_one": "{{count}} post waits for you",
-    "waitingCount_other": "{{count}} posts wait for you",
-    "emptyHelp": "Once an account is connected, its posts, its numbers and what waits for you show here.",
-    "unknownSelected": "This account is no longer connected; every account’s posts are shown.",
-    "partialRead": "Some accounts’ posts could not be read.",
     "finishTiktokHelp": "TikTok’s posting screen: you choose the privacy and interaction settings.",
-    "approveManagerOnly": "Someone who manages social media approves it.",
     "cancelConfirm": "Cancel the post",
     "cancelled": "Cancelled.",
     "post": "Post",
-    "noTitle": "No text yet",
-    "noPiece": "This post’s text and visuals are not ready yet.",
-    "missingPost": "This post is not in the lists",
-    "missingVersion": "This post no longer waits for a time: it was given one, or its content changed.",
-    "fixPaused": "Open the stopped account",
     "onAccount": "To {{account}}",
     "scheduleAtSuggestion": "Give the time: {{at}}",
     "suggestionsHelp": "Suggested: the account’s usual posting time, on the first days with no post of this kind.",
     "otherTime": "Another time",
     "scheduled": "Time given; the post is in the queue.",
     "delivered": "Content prepared: {{at}}",
-    "agentGivesTime": "On its next run the agent gives it an account and a time; give it yourself if you do not want to wait. The posting rules still apply.",
-    "pausedSwitch": "Stop",
-    "needsApproval": "Every post waits for approval",
     "active": "Posting on",
     "today": "Today",
     "tomorrow": "Tomorrow",
     "more_one": "Show {{count}} more",
     "more_other": "Show {{count}} more",
     "showAll": "Show everything",
-    "noneOfKind": "Nothing of this kind is waiting.",
-    "noPosts": "No posts yet",
-    "noPostsHelp": "As the agent plans contents, their posts line up here.",
     "sections": {
       "queued": "Up next",
       "published": "Published"
@@ -462,49 +436,29 @@
       "providerOff": "Jeeta sends every post at its time; the platform’s scheduler is not used",
       "paused": "Accounts with posting stopped: {{accounts}}. Stop and resume them in Accounts.",
       "stale": "The settings changed meanwhile; the current values are shown. Make your change again."
-    },
-    "needsScreen": "Every post waits for the TikTok screen",
-    "fixContent": "Open the content",
-    "fixKnowledge": "Go to the knowledge base"
+    }
   },
   "contentAreas": {
     "existing": "Earlier work and sources",
     "open": "New content",
-    "openHelp": "A goal sentence and a start time are enough. Let the agent prepare the content package.",
     "goal": "Goal",
     "start": "Start time",
     "optional": "Platform and format (optional)",
     "platform": "Platform",
     "format": "Format",
     "agentChooses": "Let the agent choose",
-    "archiveEmpty": "No archived production areas",
-    "archiveHelp": "Archived areas appear here.",
     "more": "Show more",
     "waiting": "The agent requested {{n}} captures",
     "held": "The agent could not resolve this; your attention is needed",
     "redoStatus": "Changes requested: “{{note}}”",
     "versions": "Platform versions",
     "account": "No account selected",
-    "usedMaterials": "Materials used",
-    "missingMaterial": "Material unavailable",
-    "checksPassed": "Material permission and truth checks passed",
-    "agentNote": "Agent notes",
     "redo": "Request changes",
-    "redoHelp": "Describe what should change. The agent prepares the content again from your note; its planned posts leave the calendar, published ones stay.",
     "redoNote": "What should change?",
-    "redoSubmit": "Send",
-    "heldHelp": "The agent could not get this content past the material permission and accuracy checks in three tries. Write what should change and send it back, or archive the area.",
-    "heldAction": "Write a note and send back",
-    "heldReasons": "Versions held in the last delivery",
     "accept": "Accept anyway",
-    "acceptHelp": "The findings are about the text only. If you are sure the text is right, you can accept the content as it is; who accepted it is recorded.",
-    "notAcceptable": "This content cannot be accepted: the problem is in the material or the target, not the text. Write a note and send it back to the agent.",
     "released": "A person accepted the finding of the text check",
     "stepsLabel": "Production steps",
     "requests": "Capture requests",
-    "previousMedia": "Previous image",
-    "nextMedia": "Next image",
-    "mediaPage": "Image {{n}} / {{total}}",
     "states": {
       "queued": "Queued",
       "working": "Working",
@@ -549,9 +503,7 @@
   "modulePages": {
     "social": "Social media",
     "ads": "Advertising",
-    "specialDays": "Special days",
     "settings": "Settings",
-    "pauseSocial": "Pause publishing",
     "paidUnavailable": "Ads need a connected ad account and an ad budget in the rules."
   },
   "app": {
@@ -614,9 +566,6 @@
     "calls": "Calls",
     "prospects": "Prospects",
     "outreach": "Campaigns",
-    "workGroup": "Customer work",
-    "growthGroup": "Planning",
-    "workspaceGroup": "Workspace",
     "knowledge": "Knowledge base",
     "flow": "Flow",
     "setup": "Setup",
@@ -904,8 +853,6 @@
     "description": "Customer conversations, pending decisions and the next follow-up",
     "slug": "Slug",
     "status": "Status",
-    "myRole": "Your role",
-    "myPermissions": "Your permissions",
     "inactive": {
       "pending_payment": "Your workspace opens once the payment is confirmed and the activation code is entered.",
       "active": "Your workspace is active.",
@@ -916,18 +863,9 @@
       "lastSeen": "Last seen",
       "never": "Create an API key to connect an agent such as Claude; the steps are on the keys page.",
       "interval": "Expected check-in interval",
-      "editInterval": "Change the interval",
-      "intervalLabel": "Interval (minutes)",
-      "intervalHint": "15 to 10,080 minutes (a week).",
-      "intervalSaved": "Check-in interval updated.",
-      "overdueTitle": "The agent is overdue",
-      "overdueBody": "The agent has not checked in within the expected interval; pending work is waiting.",
-      "schedulerNote": "Jeeta does not wake the agent: you (or the agent's own scheduler) run it at regular intervals.",
       "onTime": "The agent is checking in on time.",
       "hours": "{{count}} h",
-      "minutes": "{{count}} min",
-      "neverTitle": "No agent connected yet",
-      "connectLink": "Connect an agent"
+      "minutes": "{{count}} min"
     },
     "pending": {
       "ads_campaign_proposal": "An ad campaign proposal awaits your approval.",
@@ -984,7 +922,6 @@
       "personalization_due": "A campaign's recipients are waiting for personalization.",
       "description": "Decisions and follow-ups, in priority order.",
       "count": "{{count}} pending items",
-      "emptyHint": "New approvals and follow-ups will appear here. You can review conversations or plan your next content below.",
       "studio_slot": "A post awaits preparation",
       "studio_approval": "An action awaits your approval",
       "studio_budget_move": "An advertising budget action is pending",
@@ -1003,11 +940,7 @@
       "content_edit_conflict": "An edit has a change that waits for your decision",
       "showcase_quotes": "The store waits for a price, an answer or a module you are to open.",
       "showcase_reviews": "A module waits for your review before the store."
-    },
-    "workspaceDetails": "Workspace details & permissions",
-    "continueWorking": "Continue working",
-    "inboxHint": "Conversations, contacts, and follow-ups.",
-    "studioHint": "Plan content and review upcoming work."
+    }
   },
   "team": {
     "title": "Team",
@@ -1106,7 +1039,6 @@
     "title": "Ledger",
     "description": "Everything that happens in the workspace; agent and human actions side by side",
     "filter": "Action filter",
-    "filterPlaceholder": "e.g. team.",
     "apply": "Filter",
     "clear": "Clear",
     "columns": {
@@ -1117,7 +1049,6 @@
       "payload": "Details"
     },
     "payload": "Details",
-    "redactedNote": "Secret values are masked.",
     "loadMore": "Load more",
     "empty": "The ledger is empty.",
     "emptyBody": "Things that happen in the workspace will show up here.",
@@ -1222,7 +1153,6 @@
     "description": "Choose connections for your work; manage their status and permissions",
     "declare": "Add a resource",
     "filterLabel": "Kind group",
-    "filterAll": "All",
     "empty": "No capabilities.",
     "emptyBody": "A capability shows here once your agent or you declare it.",
     "groups": {
@@ -1306,8 +1236,6 @@
       "agent": "Agent",
       "device": "Device"
     },
-    "lastVerified": "Last verified",
-    "neverVerified": "Never verified",
     "policy": {
       "label": "Policy",
       "anytime": "At any time",
@@ -1321,7 +1249,6 @@
     "budgetLinks": "Budget items",
     "noBudgetLinks": "No budget item linked",
     "groupsLabel": "Groups",
-    "noGroups": "In no group",
     "keyDetail": "Tool: {{detail}}",
     "actions": {
       "edit": "Edit",
@@ -1336,7 +1263,6 @@
       "title": "Declare a capability",
       "description": "Declare an account, a device or a tool the workspace can use. No secrets are entered here.",
       "kindPlaceholder": "Choose a kind",
-      "keyDetailHint": "2–40 characters: lowercase letters, digits, underscores and hyphens.",
       "externalIdHint": "The provider's id of the account, page or line.",
       "connectorPublic": "Connector settings (not secret)",
       "connectorPublicHint": "Only settings that are not secret; never a password or a token.",
@@ -1350,10 +1276,7 @@
       "title": "Edit {{name}}",
       "description": "Change the name, the description or the account. The kind, the settings and the policy stay as they are.",
       "externalIdHint": "The provider's id of the account, page or line; it cannot be emptied.",
-      "externalIdConnectorHint": "The provider's id of the account, page or line; it cannot be emptied. Changing it means connecting the account again.",
-      "connectorWarning": "Changing the account resets the verification and drops the stored credentials: connect the account again afterwards.",
-      "saved": "Capability updated.",
-      "savedReset": "Capability updated; its verification was reset and its credentials dropped. Connect the account again."
+      "saved": "Capability updated."
     },
     "verifyDialog": {
       "title": "Verify {{name}}",
@@ -1451,7 +1374,6 @@
     },
     "connector": {
       "label": "Connection",
-      "actionsLabel": "Connection actions",
       "connect": "Connect",
       "reconnect": "Reconnect",
       "iys": "Set up IYS",
@@ -1481,15 +1403,6 @@
         "on": "on"
       },
       "reasonLine": "The provider said: {{reason}}",
-      "probeDialog": {
-        "title": "Probe: {{name}}",
-        "description": "The system made a small trial call to the provider with the credentials.",
-        "ok": "The probe succeeded; the connection works.",
-        "failed": "The probe failed: {{reason}}.",
-        "latency": "Duration",
-        "latencyValue": "{{ms}} ms",
-        "status": "Status"
-      },
       "probing": "Probing…",
       "redirecting": "Taking you to the provider…",
       "renewal": {
@@ -1691,17 +1604,12 @@
           "description": "Classify calendars, agents and other tools. Integration setup and permissions are completed separately for each resource."
         }
       },
-      "addForPurpose": "Add a connection for this purpose",
       "groupsTab": "Account groups",
       "technicalTab": "Technical settings",
       "pagination": "Connection pages",
       "previous": "Previous",
       "next": "Next",
-      "page": "{{current}} / {{total}}",
-      "showDetails": "Details",
-      "hideDetails": "Hide details",
-      "startHelp": "Connect one account your customers use. Then check its connection status here.",
-      "startConnection": "Connect your first account"
+      "page": "{{current}} / {{total}}"
     }
   },
   "connect": {
@@ -1737,8 +1645,6 @@
     "title": "Connect an account",
     "description": "Pick a platform and sign in at the provider; a connected account shows green here.",
     "open": "Connect an account",
-    "kindsLabel": "Kind of account to connect",
-    "chooseKind": "Choose the kind of account to connect first.",
     "providers": {
       "google": "Google",
       "linkedin": "LinkedIn",
@@ -1748,7 +1654,6 @@
       "tiktok": "TikTok",
       "x": "X"
     },
-    "forCapability": "For {{name}}",
     "noPermission": "Connecting accounts needs the permission to manage capabilities.",
     "unsupported": "No provider connects this kind of account yet.",
     "oauth": {
@@ -1801,7 +1706,6 @@
       "verified": "The connection was probed and verified.",
       "failed": "The credentials were saved, but the probe failed: {{reason}}.",
       "pending": "The credentials were saved; the connection is not verified yet.",
-      "toCapabilities": "Go to capabilities",
       "another": "Connect another account"
     },
     "picker": "Platforms you can connect",
@@ -1847,7 +1751,6 @@
       "another": "Add another"
     },
     "yours": "Your connected accounts",
-    "yoursHelp": "Tap one to renew its connection.",
     "back": "All platforms",
     "signsIn": "You sign in and give access on {{provider}}'s page, then come back here.",
     "entersCredentials": "You enter the account's details; the connection is tried at once.",
@@ -2063,7 +1966,6 @@
     "platformNotConnected": "Not connected",
     "platformsRetry": "Platforms did not load, try again",
     "platformFilter": "Platform filter",
-    "openJourney": "Open journey",
     "followUp": "Follow-up",
     "search": "Search people",
     "empty": "No conversations yet.",
@@ -2073,7 +1975,6 @@
     "emptyWaiting": "No conversation awaits a reply.",
     "showEverything": "Show everything",
     "waitingOnly": "Awaiting reply",
-    "approvalsCount": "Awaiting approval: {{count}}",
     "previewOwn": "Outgoing message",
     "more": "Load more",
     "thread": "Conversation",
@@ -2233,7 +2134,6 @@
     "owner": "Journey owner",
     "unassigned": "Unassigned",
     "timeline": "Timeline",
-    "noEvents": "No events yet.",
     "tasks": "Tasks",
     "addTask": "Add task",
     "taskTitle": "Task title",
@@ -2416,9 +2316,7 @@
       "quotes": "Quotes",
       "send": "Send quote",
       "accept": "Accept quote",
-      "validUntil": "Valid until",
       "file": "File reference (optional)",
-      "fileHint": "The agent owns this reference; no file is uploaded or downloaded here.",
       "text": "Message",
       "delivery": "Delivery state",
       "notification": "Notification",
@@ -2450,7 +2348,6 @@
         "held": "Held",
         "cancelled": "Cancelled"
       },
-      "noQuotes": "No quotes yet.",
       "noAppointments": "No appointments yet."
     },
     "public": {
@@ -2568,8 +2465,6 @@
     "paid": "Paid",
     "brake": "Emergency brake",
     "release": "Release brake",
-    "laneBrake": "Brake lane",
-    "laneRelease": "Resume lane",
     "proposal": "Propose hypothesis",
     "titleField": "Title",
     "segment": "Audience reference",
@@ -2579,12 +2474,9 @@
     "prior": "Prior confidence",
     "confidence": "Confidence",
     "derived": "From measurements",
-    "priorLabel": "Prior value",
     "version": "Version",
     "list": "List",
     "calendar": "Calendar",
-    "sevenDays": "Next seven days · Istanbul time",
-    "emptyPlan": "No content scheduled in this window.",
     "detail": "Open content",
     "cancel": "Cancel content",
     "reason": "Cancellation reason",
@@ -2597,13 +2489,10 @@
     "unknown": "Publication outcome unknown",
     "unknownHelp": "Check the provider publication before sending again.",
     "cap": "Budget cap cannot be exceeded",
-    "agentWaiting": "Waiting for agent",
     "approve": "Approve",
     "policy": "Human approval policy",
     "requiresApproval": "Require human approval",
-    "savePolicy": "Save policy",
     "reconnect": "Check connection",
-    "connectorReconnect": "The account's permissions do not read its results: reconnect it to measure.",
     "connectorUnavailable": "Connector unsupported or needs reconnection.",
     "braked": "Brake engaged; new execution held.",
     "failed": "The operation failed. Check its details.",
@@ -2616,21 +2505,14 @@
     "save": "Save",
     "refresh": "Refresh",
     "close": "Close",
-    "emptyToday": "No pending work.",
     "text": "Content text",
     "submit": "Submit content",
-    "brandRules": "Brand rules",
     "evidence": "Evidence",
     "trend": "Trend signals",
-    "recordTrend": "Record trend",
     "summary": "Observation",
-    "sourceUrl": "Source URL",
     "judgment": "Judgment",
-    "recordJudgment": "Record judgment",
-    "noEvidence": "No measurements yet; no conclusion available.",
     "context": "Account counters are context only, not causal attribution.",
     "spend": "Spend / cap",
-    "notMeasured": "Not measured",
     "bind": "Bind ad set",
     "account": "Ad account",
     "externalSet": "Existing ad set",
@@ -2645,13 +2527,11 @@
     "sending": "Sending",
     "applied": "Applied",
     "rejected": "Rejected",
-    "budgetUnknown": "Budget outcome unknown",
     "exposure": "Provider exposure remains; awaiting pause confirmation.",
     "from": "From",
     "until": "Until (exclusive)",
     "export": "Export",
     "more": "Older entries",
-    "emptyLedger": "No entries match these filters.",
     "actor": "Actor",
     "time": "Time",
     "target": "Target",
@@ -2662,10 +2542,6 @@
     "retirement": "Cancellation or retirement details are in the ledger.",
     "success": "Saved.",
     "loading": "Loading…",
-    "entryHypothesis": "Related content approach",
-    "minorUnits": "minor units",
-    "publishFailed": "Not published: {{reason}}",
-    "publishUncertain": "Publication is uncertain; do not resend ({{reason}}).",
     "notResent": "Jeeta does not send this post again. Cancel it to clear it from what waits for you.",
     "budgetState": {
       "queued": "Queued",
@@ -2677,12 +2553,8 @@
       "cancelled": "Cancelled"
     },
     "preview": "Draft awaiting approval",
-    "publishTo": "Publishes to",
-    "scheduledFor": "Scheduled for",
     "noDraft": "The agent has not submitted a draft yet.",
     "media": "Media in the draft",
-    "mediaImage": "Image {{n}}: {{name}}",
-    "uploadedFile": "Uploaded file",
     "processing": "The provider is processing the post; it may take a few minutes to appear.",
     "retrying": "The platform did not answer just then; it is tried again in a few minutes.",
     "postLink": "View the published post",
@@ -2789,8 +2661,6 @@
       "noCover": "No preview"
     },
     "description": "Plan content, review today’s work, and learn from results",
-    "emptyPlanHelp": "Scheduled content will appear here. Add your source materials to prepare the next piece.",
-    "addMaterials": "Add materials",
     "filters": {
       "hypothesis": "Content approach",
       "from": "From",
@@ -2803,11 +2673,8 @@
     },
     "workbench": {
       "filters": "Filters",
-      "filtersActive": "Active",
       "clearFilters": "Clear filters",
-      "invalidRange": "The start date cannot be after the end date.",
       "hypotheses": "Show hypotheses",
-      "todayHint": "Approvals, scheduled content, and blockers that need your attention.",
       "viewPlan": "View the weekly plan",
       "sections": "Studio view"
     },
@@ -2932,7 +2799,6 @@
     "clearSearch": "Clear search",
     "noMatchBody": "Try another name or company, or clear your search.",
     "ux": {
-      "connectChannels": "Connect customer channels",
       "emptyBody": "People appear here when a connected channel receives a first message or a lead is imported."
     }
   },
@@ -3118,10 +2984,7 @@
     "policy": {
       "title": "Call policy",
       "saved": "Call policy saved.",
-      "holdingHint": "One holding phrase per line (at most 5).",
-      "openingHint": "Played as soon as the call is answered; left empty, nothing is played.",
       "closingHint": "Played before the call is hung up when the plan brings no closing; left empty, every plan must bring its own.",
-      "phrasesHint": "One sentence per line (at most 5). The bridge plays these on its own while the agent thinks.",
       "phrases": {
         "acknowledgements": "Acknowledgements (≈0.6 s)",
         "fillers": "Fillers (≈2.7 s)",
@@ -3162,13 +3025,7 @@
         "machine_message": "Message to leave",
         "targets": "Targets"
       },
-      "scriptsTitle": "Greetings and notices",
-      "phrasesTitle": "Holding and fallback phrases",
-      "limitsTitle": "Timing and transfer",
       "description": "Set what callers hear, holding phrases and timing limits.",
-      "ux": {
-        "sectionHint": "Open the section you want to change. Values and draft edits in closed sections are preserved; Save applies all settings together."
-      },
       "editor": {
         "intro": "Choose a call scenario to edit the words and timing used at that moment.",
         "navigation": "Call scenario",
@@ -3637,7 +3494,6 @@
     }
   },
   "materials": {
-    "studioTab": "Studio",
     "views": {
       "calendar": "Calendar"
     },
@@ -3939,7 +3795,6 @@
     },
     "shoot": {
       "add": "Add to the shot list",
-      "addSubmit": "Add to the list",
       "done": "Done",
       "dismiss": "Not needed"
     },
@@ -3960,10 +3815,6 @@
     "slot": {
       "title": "Materials",
       "subject": "What is the content about?",
-      "subjectOlay": "Event: {{title}}",
-      "subjectArchive": "Last year's season: {{title}}",
-      "subjectGeneric": "No specific event (general)",
-      "matchesNeed": "matches the need",
       "none": "No eligible material for this content.",
       "upload": "Upload materials",
       "refused_one": "{{count}} material not usable",
@@ -3978,11 +3829,6 @@
       "newLabel": "New label",
       "addLabel": "Add",
       "removeLabel": "Remove label {{label}}",
-      "uploadTitle": "Upload, then organize together",
-      "uploadHelp": "Your connected agent reviews images and suggests a description, labels and a group. Choosing a category is optional; you can edit the results later.",
-      "eventOptional": "Link to a category (optional)",
-      "shareHelp": "Shareable means available for content creation. Uploading does not publish anything automatically.",
-      "optionalTags": "Set labels and quality myself",
       "pendingHelp": "The review starts when your connected agent next runs and picks up the job. While the agent is offline, files wait for review.",
       "title": "Content details",
       "description": "What is in this image?",
@@ -4007,10 +3853,8 @@
       "agent": "Agent suggestion",
       "upload": "Upload time",
       "search": "Search name, description or label",
-      "allGroups": "All groups",
       "ungrouped": "Not grouped yet",
       "library": "Library",
-      "libraryHelp": "Find images by group; open a material to review and edit its details.",
       "noResults": "No files match this search.",
       "conflict": "These details changed while you were editing. Your draft is preserved. Load the latest values before editing again.",
       "reload": "Discard draft and load current details"
@@ -4237,7 +4081,6 @@
       "language": "Language",
       "labels": "Labels",
       "origin": "From",
-      "recordedBy": "Recorded by",
       "created": "Recorded",
       "purgeAfter": "Deleted on",
       "score": "Score {{score}}",
@@ -4258,11 +4101,8 @@
       "points": "Points",
       "why": "Why",
       "duplicates": "Possible duplicates",
-      "noDuplicates": "No similar prospect.",
       "history": "Decision history",
-      "noHistory": "No entries.",
-      "saved": "Saved.",
-      "openInInbox": "Open in the inbox"
+      "saved": "Saved."
     },
     "errors": {
       "not_editable": "A promoted or do-not-contact prospect cannot be changed.",
@@ -4662,10 +4502,6 @@
       "title": "No matching results",
       "body": "Change or clear the filters to see more results.",
       "clear": "Clear filters"
-    },
-    "ux": {
-      "moreFilters": "More filters",
-      "hideFilters": "Hide extra filters"
     }
   },
   "posts": {
@@ -4696,15 +4532,12 @@
       "empty": "No request is waiting.",
       "best": "Suggested format: {{format}}",
       "expires": "Last day: {{at}}",
-      "oneChannel": "One post: {{channel}}",
       "window": "Period: {{range}}"
     },
     "plan": {
       "title": "Planned posts",
       "empty": "No planned post. As you upload materials, Studio asks the agent for a plan.",
       "publishAt": "Goes out: {{at}}",
-      "prepFrom": "Preparation: {{at}}",
-      "graceUntil": "At the latest: {{at}}",
       "open": "Open post",
       "tz": "Times are in the {{tz}} time zone.",
       "state": {
@@ -4729,7 +4562,6 @@
       "scores": "What works",
       "none": "None.",
       "view": "Open the post",
-      "oldPlan": "Old weekly plan",
       "reason": {
         "cancelled": "Cancelled",
         "hypothesis_retired": "Hypothesis retired",
@@ -4739,11 +4571,6 @@
         "replanned": "Moved to the new planning",
         "missed_grace": "Not prepared in time"
       },
-      "scoreFormat": "Format",
-      "scoreKind": "Olay type",
-      "scoreHypothesis": "Hypothesis",
-      "scoreMean": "Engagement",
-      "scorePosts": "Posts",
       "generic": "General",
       "noScores": "No measured post yet."
     },
@@ -4797,12 +4624,6 @@
     }
   },
   "entryUx": {
-    "providerLabel": "Service provider",
-    "providerPlaceholder": "Choose a service",
-    "chooseService": "1. Which account will you connect?",
-    "chooseServiceHelp": "Choose the provider, then the type of account you use",
-    "connectStep": "2. Give access to your account",
-    "connectStepHelp": "After connecting, review the account on the Capabilities page",
     "setupAudience": "These technical details are for the team managing the provider app. Use the step above to connect your own account",
     "callbackProvider": "Provider callback to show",
     "transferDetails": "Bank details and payment reference",
@@ -4821,8 +4642,6 @@
     "setupDone": "The core setup is ready. Open your pending work",
     "setupOpen": "Open this step",
     "setupOptional": "When needed",
-    "homeAllWork": "Show all work ({{count}})",
-    "homeLessWork": "Show the first five",
     "loginInviteHint": "Sign in with the invited email address; you will return to your invitation",
     "registerNext": "After creating your account, review payment and setup steps inside your workspace",
     "workspaceHint": "Your team or business name",
@@ -4848,110 +4667,28 @@
     "intro": "Keep source materials, missing shots and publication preparation in one production space.",
     "create": "Create production space",
     "title": "Space name",
-    "titlePlaceholder": "e.g. New menu launch",
     "brief": "What are we making?",
-    "briefPlaceholder": "Who is this for? Describe the message, important details and desired outcome.",
-    "createHint": "Start with the goal. You can add materials and channel outputs in this space.",
     "search": "Search production spaces",
     "showArchived": "Show archived spaces",
-    "noMatches": "No production spaces match this search.",
     "empty": "Create a production space to bring one idea’s sources, editing work and publications together.",
-    "noBrief": "No goal or content notes have been added yet.",
-    "sourceCount": "{{count}} materials",
-    "outputCount": "{{count}} channel outputs",
-    "requestCount": "{{count}} open material requests",
     "back": "Back to production spaces",
     "archived": "Archived",
     "archive": "Archive",
     "restore": "Restore",
-    "archivedHelp": "This space is archived and cannot accept new work. Pending production jobs were cancelled. Previously scheduled publications continue; manage them in publication details.",
-    "archiveHelp": "Archiving cancels pending production jobs. Scheduled publications are not cancelled.",
-    "viewsLabel": "Production space views",
-    "editBrief": "Edit brief",
-    "conflictHelp": "The space or its sources may have changed. Review the latest information and reopen the form; your entries remain until you close it.",
     "sourcesTitle": "Materials for this work",
-    "sourcesHelp": "Choose from the library or upload a new shot. Materials can also be used in other production spaces.",
     "fromLibrary": "Choose from library",
     "upload": "Upload materials",
-    "searchMaterials": "Search title, label or group",
-    "allGroups": "All groups",
-    "noMaterialsMatch": "No materials match. Change your search or upload new materials.",
-    "attachSelected": "Attach selected ({{count}})",
-    "showMore": "Show more",
-    "sourcesEmpty": "No materials are attached yet. Start by choosing from the library or uploading.",
-    "removeSource": "Remove from space",
-    "unavailableSources": "{{count}} sources are no longer available. Replace them before preparing publication.",
-    "sourcesChanged": "{{count}} materials have changed. Review them before selecting the latest versions for this space.",
-    "refreshSources": "Use latest versions",
     "openMaterial": "Review material",
-    "requestsTitle": "Missing materials",
-    "requestsHelp": "Describe the shot or image needed. Complete the request by selecting the delivered material.",
-    "requestMaterial": "Request material",
-    "requestText": "What do we need?",
-    "requestPlaceholder": "e.g. A steady, vertical close-up showing product details for 5–8 seconds.",
-    "requestsEmpty": "No open material requests.",
-    "resolveRequest": "Select delivered material",
-    "resolveHelp": "Select the materials that fulfil this request. A delivery is required to complete it.",
-    "resolveEmpty": "First attach or upload materials in this space.",
-    "confirmDelivery": "Complete delivery",
-    "dismissRequest": "No longer needed",
-    "reopenRequest": "Reopen request",
-    "showResolved": "Show completed and dismissed requests",
-    "productionTitle": "Editing and production",
-    "productionHelp": "Select sources and describe the result. Originals are preserved; the output appears as a separate material.",
-    "newProduction": "Create production request",
-    "productionPlaceholder": "e.g. Create a vertical cover highlighting the product, leaving room for text at the top.",
-    "chooseSources": "Choose sources · up to 5 ({{count}} selected)",
-    "productionWaiting": "The request is processed when a connected agent with the required tools claims it. It stays pending while no agent is working.",
-    "productionNeedsSources": "Attach source materials to this space before starting production.",
-    "productionEmpty": "No production requests yet. Request an edit, crop or poster from your sources.",
-    "showProductionHistory": "Show work based on previous briefs and sources",
     "invalidated": "Previous version",
-    "invalidatedHelp": "The brief or sources changed. This output cannot be used for current publication preparation; create a new production request.",
-    "instructionsRemoved": "Instructions for this job are no longer available.",
-    "productionFailed": "Production could not finish. Review the sources and create a new request using suitable tools.",
-    "productionComplete": "Review the output. Sharing permission for the new material is evaluated separately.",
-    "publicationsTitle": "Channel outputs and publications",
-    "publicationsHelp": "Prepare different channel outputs from one idea. Save the target, then schedule it with the selected materials.",
     "addOutput": "Add channel output",
-    "editOutput": "Change target",
-    "outputTitle": "Output name",
-    "outputPlaceholder": "e.g. New menu — first announcement",
     "format": "Format",
     "channel": "Channel account",
-    "chooseLater": "Choose later",
-    "connectionNeeded": "Check connection",
-    "targetTime": "Target publication time",
     "timezone": "Time zone: {{zone}}",
     "targetHint": "This date is a target. Scheduling creates an actual calendar entry; content preparation must still be completed.",
-    "saveOutput": "Save target",
-    "outputsEmpty": "No channel outputs yet. Add a post, story or video target for this work.",
-    "channelNotChosen": "No account selected",
-    "timeNotChosen": "No time selected",
-    "outputDraft": "Target draft",
-    "publicationUnavailable": "Linked publication unavailable",
-    "removeOutput": "Remove draft",
     "schedule": "Schedule publication",
-    "scheduleTitle": "Choose sources and strategy",
-    "scheduleHelp": "This creates a publication plan for general content. The channel, source eligibility, preparation lead time and posting limits are checked when saving.",
-    "strategyNeeded": "Scheduling requires an approved strategy with an organic content cadence. You can continue preparing materials.",
-    "openStrategy": "Open strategy",
     "hypothesis": "Strategy hypothesis",
-    "chooseHypothesis": "Choose a hypothesis",
     "contentType": "Content type",
-    "useStrategyDefault": "Strategy default",
-    "publishMaterials": "Materials for this publication",
-    "schedulePermissionHelp": "Select current materials permitted for sharing and general use. Review generated material permissions in Materials.",
-    "scheduleNeedsTarget": "Choose an account and a future target time before scheduling.",
-    "linkExisting": "Link an existing publication to this output",
-    "linkHelp": "Choose a publication using these materials that matches the target format, account and time. This does not create another post.",
-    "noExisting": "No suitable publications using these materials were found.",
-    "existingPublication": "Existing publication",
-    "choosePublication": "Choose a publication",
     "link": "Link publication",
-    "preparePublication": "Prepare / review content",
-    "allPublicationActions": "Other publication actions",
-    "plannedHelp": "The publication is on the calendar. Complete the caption and material selection to make the content ready.",
     "views": {
       "overview": "Overview",
       "materials": "Materials",
@@ -4964,11 +4701,6 @@
       "production": "Review production jobs ({{count}})",
       "publications": "Prepare publication targets"
     },
-    "requestStatus": {
-      "open": "Open",
-      "done": "Delivered",
-      "dismissed": "Dismissed"
-    },
     "errors": {
       "project_source_changed": "A source changed. Review it in Materials and choose “Use latest versions”.",
       "lead_too_short": "More preparation time is required. Move the target time later according to the posting lead-time settings.",
@@ -4980,18 +4712,13 @@
       "project_output_incomplete": "First choose the channel account and target publication time.",
       "project_archived": "This space is archived. Restore it before adding work.",
       "project_has_open_requests": "Complete missing materials or dismiss requests that are no longer needed."
-    },
-    "productionToolsHelp": "Single-image cropping can run automatically when a compatible media worker is active. Multi-source edits and posters need a connected agent with the required tools.",
-    "briefChangesHelp": "Changing the brief invalidates earlier production jobs. Pending work stops and completed outputs remain in history. Scheduled publications are managed separately."
+    }
   },
   "content": {
     "title": "Content",
     "help": "Drop your files; the agent files them under their event and makes the content. You only look at what waits for you.",
     "genel": "General",
-    "genelHelp": "Files and contents that belong to no particular category",
     "unknownOlay": "Unknown event",
-    "folderSummary": "{{files}} files · {{areas}} contents · {{published}} published",
-    "newIn": "New content · {{olay}}",
     "tree": {
       "label": "Events",
       "all": "All production",
@@ -4999,9 +4726,6 @@
       "always": "Ongoing",
       "soon": "Coming up",
       "past": "Past",
-      "noneNow": "No event is running now.",
-      "noOlay": "no event",
-      "newOlay": "Event",
       "waiting": "Something waits for you",
       "files_one": "{{count}} file",
       "files_other": "{{count}} files",
@@ -5031,13 +4755,6 @@
       "yayin": "Publishing",
       "sonuc": "Results"
     },
-    "stageState": {
-      "done": "done",
-      "current": "in progress",
-      "waiting_person": "waiting for you",
-      "problem": "has a problem",
-      "todo": "to do"
-    },
     "metric": {
       "reach": "reach",
       "impressions": "impressions",
@@ -5052,22 +4769,12 @@
     },
     "out": {
       "approved": "Approved · {{at}}",
-      "noApproval": "No approval needed",
-      "approvalRequired": "Needs approval",
-      "awaitsApproval": "Waiting for your approval",
-      "awaitsPerson": "Waiting for you",
       "stuck": "Stuck",
       "published": "{{account}} · published {{at}}",
       "planned": "{{account}} · planned for {{at}}",
       "failed": "{{account}} · could not go out",
       "publishedAt": "published {{at}}",
-      "plannedAt": "planned for {{at}}",
-      "failedShort": "could not go out",
       "due": "{{account}} · its time came, sending",
-      "dueShort": "its time came, sending",
-      "awaitsTime_one": "Package ready · waits for a posting time",
-      "awaitsTime_other": "Package ready · {{count}} versions wait for a posting time",
-      "awaitsTimeOne": "waits for an account and a time",
       "blocked": "{{format}} cannot go to any account",
       "retirement": {
         "cancelled": "taken back",
@@ -5085,33 +4792,20 @@
     },
     "bar": {
       "problem": "Problem · {{stage}}",
-      "publishFailed": "A post could not go out",
       "openPost": "Go to the {{account}} post",
       "inspect": "Inspect",
       "approve": "Go to approval",
-      "approveAt": "Approve · {{account}}, {{at}}",
-      "toNeeds": "Go to missing items",
-      "startsAt": "Waiting for its time · {{at}}",
       "blocked_one": "A ready version cannot go to any account",
-      "blocked_other": "{{count}} ready versions cannot go to any account",
-      "toSocial": "Resolve it in social media",
-      "awaitsTime_one": "Package ready · waits for a posting time",
-      "awaitsTime_other": "Package ready · {{count}} versions wait for a posting time",
-      "awaitsTimeHelp": "On its next run the agent gives each version an account and a time. If you do not want to wait, give the time yourself.",
-      "giveTime": "Give the time yourself",
-      "finishTiktokAt": "Finish the TikTok post · {{account}}, {{at}}"
+      "blocked_other": "{{count}} ready versions cannot go to any account"
     },
     "row": {
       "preview": "Preview",
       "stages": "Production stages",
-      "step": "Step {{n}} / 14",
-      "stepsDone": "14 / 14 steps"
+      "step": "Step {{n}} / 14"
     },
     "detail": {
       "label": "Content",
-      "steps": "The agent's 14 steps and after",
-      "noPackage": "No package yet; the agent delivers it at the Package step.",
-      "attachHelp": "An uploaded file goes to the analysis queue first. Once it is filed under its event you can add it to this content here."
+      "steps": "The agent's 14 steps and after"
     },
     "root": {
       "filters": "Filter",
@@ -5124,27 +4818,17 @@
         "archived": "Archive"
       },
       "empty": "No content yet",
-      "emptyHelp": "Upload files, or open a new content from inside an event.",
       "noMatch": "No content in this filter",
-      "moduleOff": "Content production is not on in this workspace",
-      "moduleOffHelp": "Files and events are here; contents need the content module.",
-      "moduleLink": "View module",
-      "filesOnly": "You may not see contents",
-      "filesOnlyHelp": "The folders on the left lead to the files and missing items."
+      "moduleLink": "View module"
     },
     "contents": {
       "title": "Contents",
-      "empty": "No content yet",
-      "emptyHelp": "The agent proposes some once it has looked at the files; you may open one yourself."
+      "empty": "No content yet"
     },
     "files": {
       "title": "Files",
       "empty": "This folder has no files.",
       "review": "To review",
-      "noReview": "No file in this folder waits for you.",
-      "noShareTitle_one": "{{count}} file has no share permission",
-      "noShareTitle_other": "{{count}} files have no share permission",
-      "noShareHelp": "No content is made from a file without a permission; the system waits. Open the file and give its share permission, or mark it not to be shared. “To review” shows these files.",
       "layout": "Layout",
       "grid": "Grid",
       "list": "List",
@@ -5160,7 +4844,6 @@
       "empty": "Nothing is missing.",
       "shoot": "Shot list",
       "material": "The agent's capture request",
-      "askedBy": "Asked by:",
       "status": {
         "done": "Done",
         "dismissed": "Not needed"
@@ -5174,9 +4857,6 @@
       "active": "Active",
       "ended": "Ended",
       "always": "Ongoing",
-      "proposedTitle": "The agent proposed this category",
-      "proposedHelp": "Its files are not used in contents until you confirm it. Confirm it if it is right; otherwise edit it.",
-      "proposedHelpOther": "Its files are not used in contents until it is confirmed. An owner or manager will confirm it.",
       "newHelp": "A category an owner or manager opens starts confirmed; anyone else's waits for confirmation.",
       "editHelp": "A change applies to all of the category's files and contents.",
       "problem": {
@@ -5204,16 +4884,13 @@
         "open": "Its window started on {{start}}; content needs an event."
       },
       "how": "The system does not open the event itself: you open it, or confirm the one an agent proposed. Once the event is confirmed and holds a usable file, content is made by itself; until then the system adds a request to the shoot list.",
-      "shootAsked": "The system added a request for this day to the shoot list · Go to the gaps",
       "create": "Open the event now",
-      "gone": "This special day is no longer coming up",
-      "goneHelp": "Its event may be open already, or its date has passed; see the folders on the left."
+      "gone": "This special day is no longer coming up"
     },
     "queue": {
       "title": "Analysis queue",
       "help": "Files that were uploaded and are not in a category yet, or whose review runs. After its review each file goes into a category.",
       "empty": "The queue is empty",
-      "emptyHelp": "Every file is in a folder.",
       "stage": {
         "waiting": "Queued",
         "analysing": "Analysing",
@@ -5222,9 +4899,7 @@
       },
       "line": {
         "waiting": "Queued · its category is found when the agent looks",
-        "waitingFiled": "Queued · in its folder, the agent will look",
         "analysing": "The agent is looking: describing, labelling, finding its category",
-        "analysingFiled": "The agent is looking: describing, labelling",
         "needs_filing": "The agent could not place this file in a category. Choose a category or delete the file.",
         "failed": "The analysis did not complete; you can retry.",
         "noAgent": "No agent connected · analysed in turn once one connects"
@@ -5248,7 +4923,6 @@
       "unfiled": "Not in a category yet · waiting for review",
       "usedIn_one": "in {{count}} content",
       "usedIn_other": "in {{count}} contents",
-      "usedInTitle": "Contents that use it",
       "unused": "Not used in a content yet.",
       "video": "Video"
     },
@@ -5274,41 +4948,6 @@
       "title": "Special days and rules",
       "help": "For the special days that are on, preparation starts in time: if the day's confirmed event holds a usable file, content is made; if not, the system adds a request to the shoot list. The system does not open the event; you do."
     }
-  },
-  "socialCancel": {
-    "action": "Cancel",
-    "reason": "Why are you cancelling it?",
-    "leaves": "This post leaves the calendar and will not be planned again; the agent will not give it a new time.",
-    "othersStay_one": "This post of the content stays: {{list}}.",
-    "othersStay_other": "These posts of the content stay: {{list}}.",
-    "archives": "Nothing else of the content is left to go out, so the content is archived too.",
-    "confirm": "Cancel the post",
-    "keep": "Keep it",
-    "done": "Cancelled. This post will not be planned again.",
-    "stale": "The post changed in the meantime; the current version was loaded. Check it and try again."
-  },
-  "socialRevision": {
-    "request": "Request changes",
-    "note": "What should change?",
-    "send": "Send",
-    "dismiss": "Cancel",
-    "postName": "{{account}} · {{format}} · {{at}}",
-    "leaves": "This post leaves the calendar.",
-    "othersLeave_one": "This post of the same content leaves too: {{list}}.",
-    "othersLeave_other": "These posts of the same content leave too: {{list}}.",
-    "publishedStays_one": "The published one stays: {{list}}.",
-    "publishedStays_other": "The published ones stay: {{list}}.",
-    "remakeApproval": "The agent prepares the content again from your note, and the new version comes back for your approval.",
-    "remakeQueue": "The agent prepares the content again from your note, and the new version is queued again.",
-    "sent": "Changes requested. Until the new version arrives it shows under “Being revised”.",
-    "stale": "The content changed in the meantime; the current version was loaded. Check your note and send it again.",
-    "unconfirmed": "The platform did not confirm taking the scheduled post back; nothing changed. Try again in a moment.",
-    "noContent": "This post did not come from a content, so there is nothing to revise. You can cancel it; it will not go out.",
-    "group": "Being revised",
-    "groupHelp": "Contents you asked to change. Each leaves this list when the agent's new version arrives.",
-    "asked": "Your note: “{{note}}”",
-    "askedAt": "Asked {{at}}",
-    "open": "Open the content"
   },
   "stops": {
     "title": "Before posting",
@@ -5607,7 +5246,6 @@
       "wakesNow": "The agent starts now.",
       "wakesAt": "The agent starts around {{at}}.",
       "noModule": "The content module is not installed.",
-      "addModule": "Add module",
       "platformMissing": "Your {{platform}} account is not connected; this request cannot go there.",
       "drop": "Drop to attach to your request",
       "stops": {
