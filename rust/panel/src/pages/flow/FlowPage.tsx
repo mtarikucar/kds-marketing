@@ -30,13 +30,15 @@ import { KindMark } from '@/pages/connect/brands';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
-import { aligned, bendIndex, cutAt, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
+import { aligned, bendIndex, cutAt, emptyDoc, midOf, suggestionKey, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
 import { Hub, type HubEnd } from './Hub';
 import { LineMap, ViewForm, ViewStrip, viewKey } from './Views';
 import { NextCard, type NextModule, type NextWay } from './Next';
+import { Suggestion, placeFor, rectAt, suggestAt, type Rect } from './Suggest';
+import { useAddable } from '@/pages/showcase/items';
 import { Jobs } from './Jobs';
 import { ModuleRunner } from './ModuleRecords';
 import { AddPort } from './AddPort';
@@ -222,6 +224,9 @@ export function FlowPage() {
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
   const stripRef = useRef(false);
+  const addable = useAddable(manage);
+  /** The suggestions drawn beside the ends: the map is fitted with them. */
+  const besideRef = useRef<Rect[]>([]);
   const space = useRef(false);
 
   // The arrangement: kept on the device at once and on the server shortly after, every change a step back.
@@ -418,15 +423,17 @@ export function FlowPage() {
   const expand = (ids: string[]) => [...new Set(ids.flatMap(members))];
 
   // Fit the map to the screen the first time it is drawn, and on demand.
+  const fitTo = useRef<View | null>(null);
   const fit = useCallback(() => {
+    const show = (v: View) => { fitTo.current = v; setView(v); };
     if (!drawn || !box.current) return;
     const ids = shownIds;
     if (ids.length === 0) return;
     const ps = ids.map(id => at(id));
     const pad = plan?.upright ? HW + 14 : HW + 58;
     // In the flow layout the ends where the work stops stick out to the right of the last modules.
-    const minX = Math.min(...ps.map(p => p.x)) - pad, maxX = Math.max(...ps.map(p => p.x)) + pad ;
-    const minY = Math.min(...ps.map(p => p.y)) - pad, maxY = Math.max(...ps.map(p => p.y)) + pad + 20;
+    const minX = Math.min(...ps.map(p => p.x)) - pad, maxX = Math.max(...ps.map(p => p.x + pad), ...besideRef.current.map(r => r.right + 14));
+    const minY = Math.min(...ps.map(p => p.y)) - pad, maxY = Math.max(...ps.map(p => p.y + pad + 20), ...besideRef.current.map(r => r.bottom + 14));
     const { clientWidth: cw, clientHeight: ch } = box.current;
     const wide = cw >= 768;
     const top = stripRef.current ? 112 : 60;
@@ -438,11 +445,11 @@ export function FlowPage() {
       const left = Math.min(...xs), right = Math.max(...xs);
       const k = Math.min(1.1, Math.max(0.25, room.w / (right - left)));
       const tall = (maxY - minY) * k;
-      setView({ k, x: 8 + (room.w - (right - left) * k) / 2 - left * k, y: top + Math.max(0, (room.h - tall) / 2) - minY * k });
+      show({ k, x: 8 + (room.w - (right - left) * k) / 2 - left * k, y: top + Math.max(0, (room.h - tall) / 2) - minY * k });
       return;
     }
     const k = Math.min(1.25, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
-    setView({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
+    show({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
   }, [drawn, at, shownIds, plan, routes]);
   const fitted = useRef(false);
   /** How many modules ran when one was added at an end: once it stands on the map, the whole map is shown again. */
@@ -767,6 +774,8 @@ export function FlowPage() {
   }
   /** Puts back on the map what a person took off it: a new line is seen. */
   const shown = (ids: string[]) => { if (docRef.current.hidden.some(h => ids.includes(h))) edit(d => ({ ...d, hidden: d.hidden.filter(h => !ids.includes(h)) })); };
+  /** A module added at an end is on the map, and the map is fitted to it. */
+  const added = (id: string) => { shown([id]); grown.current = installedModules.length; };
   /** Feeds `b` from `a`; what the line carries is asked when both could mean more than one thing. */
   function connect(a: FlowNode, b: FlowNode) {
     const from = a.id, to = b.id;
@@ -1072,6 +1081,30 @@ export function FlowPage() {
   const keyAct = (f: () => void) => (ev: React.KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } };
   const picked = (id: string) => sel.includes(id);
   const card = (id: string) => byItself.has(id) || !!drawn?.nodes.some(n => n.id === id);
+  // What could go on from there, where the map has room for it: the map itself stays as it is.
+  const taken: Rect[] = !drawn || ends.length === 0 ? [] : [
+    ...shownIds.map(id => (card(id) ? rectAt(at(id), HW, HH) : rectAt(at(id), radius(id) + 4, radius(id) + 18))),
+    // The names of what a module still waits for stand before it.
+    ...(plan ? drawn.nodes.filter(n => n.installed && !hidden(n.id) && unfed(n.id).length > 0).map(n => ({ ...rectAt(at(n.id), HW, HH), left: at(n.id).x - HW - 130 })) : []),
+    ...ends.map(e => rectAt(e.b, 13, 13)),
+    ...[...(routes?.values() ?? [])].flatMap(pts => pts.slice(1).map((q, i) => ({ left: Math.min(q.x, pts[i].x), right: Math.max(q.x, pts[i].x), top: Math.min(q.y, pts[i].y), bottom: Math.max(q.y, pts[i].y) }))),
+  ];
+  const elsewhere = (id: string) => (plan ? plan.islands.filter((_, i) => i !== plan.islandOf[id]) : []);
+  const across = plan?.upright && plan.islands.length ? { left: Math.min(...plan.islands.map(i => i.left)), right: Math.max(...plan.islands.map(i => i.right)) } : undefined;
+  const suggested = (addable.loading ? [] : suggestAt(ends, untaken, addable.items, doc.closedSuggestions ?? [])).flatMap(({ end, item }) => {
+    const spot = placeFor(end.b, !!plan?.upright, [...taken, ...elsewhere(end.n.id)], across);
+    if (!spot) return [];
+    taken.push(spot);
+    return [{ end, item, spot }];
+  });
+  besideRef.current = suggested.map(s => s.spot);
+  // The first suggestions come after the map: it is fitted again, unless a person moved it meanwhile.
+  const besideSeen = useRef(false);
+  useEffect(() => {
+    if (suggested.length === 0 || besideSeen.current) return;
+    besideSeen.current = true;
+    if (view === fitTo.current) fit();
+  });
   /** A line starts and ends at the edge of a module's card, not under it. */
   const cut = (pts: Point[], from: string, to: string) => {
     const left = card(from) ? cutAt(pts, at(from), HW + 1, HH + 1, 'start') : pts;
@@ -1346,11 +1379,12 @@ export function FlowPage() {
             </g>;
           })}
           {ends.map(({ n, a, b }) => {
-            const on = endId === n.id, name = copy('after', n.name);
+            const on = endId === n.id, name = copy('after', n.name), spot = suggested.find(x => x.end.n.id === n.id)?.spot;
             return <g key={`${n.id}+`} role="button" tabIndex={0} aria-label={name} aria-haspopup="dialog" aria-expanded={on} className="group cursor-pointer focus:outline-none"
               onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); clearSel(); setEndId(n.id); }} onKeyDown={keyAct(() => setEndId(n.id))}>
               <title>{untaken(n.id).map(words.name).join(', ')}</title>
               <path d={`M${a.x},${a.y} L${b.x},${b.y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-primary" fill="none" />
+              {spot && <path d={spot.left > b.x ? `M${b.x},${b.y} H${(b.x + 13 + spot.left) / 2} V${(spot.top + spot.bottom) / 2} H${spot.left}` : `M${b.x},${b.y} V${spot.top}`} strokeWidth={1.25} strokeDasharray="3 3" className="stroke-primary" opacity={0.5} fill="none" />}
               <circle cx={b.x} cy={b.y} r={22} fill="transparent" />
               <circle cx={b.x} cy={b.y} r={13} strokeWidth={1.5} strokeDasharray={on ? undefined : '3 3'} className={cn('stroke-primary group-hover:fill-primary/10 group-focus-visible:[stroke-dasharray:none]', on ? 'fill-primary/10' : 'fill-background')} />
               <Plus x={b.x - 7} y={b.y - 7} width={14} height={14} className="pointer-events-none text-primary" aria-hidden="true" />
@@ -1380,9 +1414,11 @@ export function FlowPage() {
         {marquee && <rect x={Math.min(marquee.a.x, marquee.b.x)} y={Math.min(marquee.a.y, marquee.b.y)} width={Math.abs(marquee.a.x - marquee.b.x)} height={Math.abs(marquee.a.y - marquee.b.y)}
           fill="var(--primary)" fillOpacity={0.06} stroke="var(--primary)" strokeOpacity={0.55} strokeWidth={1} rx={2} className="pointer-events-none" />}
       </svg>}
+      {!over && suggested.map(({ end, item, spot }) => <Suggestion key={end.n.id} after={end.n} item={item} at={spot} view={view} onAdded={added}
+        onClose={() => edit(d => ({ ...d, closedSuggestions: [...(d.closedSuggestions ?? []), suggestionKey(end.n.id, item.id)] }))} />)}
       {!over && openEnd && <Popover open onOpenChange={o => { if (!o) setEndId(null); }}>
         <PopoverAnchor asChild><span aria-hidden="true" className="pointer-events-none absolute" style={{ left: view.x + (openEnd.b.x - 13) * view.k, top: view.y + (openEnd.b.y - 13) * view.k, width: 26 * view.k, height: 26 * view.k }} /></PopoverAnchor>
-        <NextCard node={openEnd.n} side="out" kinds={untaken(openEnd.n.id)} installed={joinable(openEnd.n, 'out').filter(m => m.fits)} ways={ways} onAdded={id => { shown([id]); grown.current = installedModules.length; }} onClose={() => setEndId(null)} />
+        <NextCard node={openEnd.n} side="out" kinds={untaken(openEnd.n.id)} installed={joinable(openEnd.n, 'out').filter(m => m.fits)} ways={ways} onAdded={added} onClose={() => setEndId(null)} />
       </Popover>}
       {strip && <ViewStrip views={views} value={alone ? viewKey(alone) : null} manage={manage} onPick={setLine} onNew={() => setNaming('new')} onEdit={() => setNaming('edit')} />}
       {naming && <ViewForm view={naming === 'edit' ? alone : null} views={views} modules={installedModules} onClose={() => setNaming(false)} onSaved={key => { setNaming(false); setLine(key, naming === 'edit'); }} />}
