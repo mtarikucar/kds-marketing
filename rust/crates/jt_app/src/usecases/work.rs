@@ -501,6 +501,15 @@ pub enum WorkKind {
         conversation_id: jt_inbox::ConversationId,
         answered: bool,
     },
+    /// An open order an agent looks at: what held it was settled, or nobody touched it for days
+    /// (`super::order_work`).
+    SalesOrder(super::order_work::DueOrder),
+    /// `count` people wait on the call `queues` the agent may take from, and a voice bridge can
+    /// carry its calls (`super::calls::queue::due_for`).
+    CallsDue {
+        count: u32,
+        queues: Vec<String>,
+    },
 }
 
 /// Where an item of pending work sits in the module graph (`usecases::flow::graph`): the module
@@ -547,6 +556,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
             many("outreach", Some(("outreach", LEAD)), *count)
         }
         WorkKind::ProspectsToScore { count } => many("prospects", None, *count),
+        WorkKind::CallsDue { count, .. } => many("calls", None, *count),
         WorkKind::OwnerlessJourneys { count, .. } | WorkKind::AssignmentStalled { count } => {
             many("inbox", None, *count)
         }
@@ -594,6 +604,7 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
         | WorkKind::InboundEvents { .. }
         | WorkKind::PhoneOffline { .. }
         | WorkKind::SalesThanks { .. }
+        | WorkKind::SalesOrder(_)
         | WorkKind::ShowcaseQuotes { .. }
         | WorkKind::ShowcaseReviews { .. }
         | WorkKind::FlowInbox { .. }
@@ -618,7 +629,9 @@ pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
         | WorkKind::AssignmentStalled { .. }
         | WorkKind::ReopenQuestion { .. }
         | WorkKind::SalesThanks { .. }
+        | WorkKind::CallsDue { .. }
         | WorkKind::MergeSuggested { .. } => "person",
+        WorkKind::SalesOrder(_) => "order",
         WorkKind::ProspectsToScore { .. }
         | WorkKind::ProspectsToPromote { .. }
         | WorkKind::PromotedNotContacted { .. } => "lead",
@@ -686,6 +699,8 @@ impl WorkKind {
             WorkKind::StudioMaterialProduction { .. } => "studio.material_production_claim",
             WorkKind::StudioPostRequest { .. } => "studio.posts_propose",
             WorkKind::SalesThanks { .. } => "sales.order_thanks",
+            WorkKind::SalesOrder(_) => "sales.order_move",
+            WorkKind::CallsDue { .. } => "calls.next",
             WorkKind::ReplyDue { .. } => "inbox.reply",
             WorkKind::ReopenQuestion { .. } => "inbox.events.report",
             WorkKind::MergeSuggested { .. } => "inbox.merges.apply",
@@ -1162,6 +1177,47 @@ async fn pending_as_seen(
                     THANKS_ASK_HINT
                 }
                 .into(),
+            });
+        }
+    }
+    // Orders that can go on or were left lying, for the agent that follows them.
+    if ctx.agent_connection_id.is_some()
+        && ctx.permissions.contains(&Permission::InboxWork)
+        && status_exemption("sales.order_move").allows(status)
+    {
+        for due in super::order_work::due(repos.as_mut(), ctx.now).await? {
+            waiting.push(WorkItem {
+                priority: if due.settled { 2 } else { 3 },
+                hint: match (due.settled, due.blocked_by) {
+                    (true, _) => ORDER_SETTLED_HINT,
+                    (false, Some(_)) => ORDER_HELD_HINT,
+                    (false, None) => ORDER_QUIET_HINT,
+                }
+                .into(),
+                kind: WorkKind::SalesOrder(due),
+            });
+        }
+    }
+    // People to call, for an agent whose calls a voice bridge can carry now.
+    let bridges: Vec<CapabilityId> = capabilities
+        .iter()
+        .filter(|c| {
+            c.capability.kind_key == VOICE_BRIDGE_KIND
+                && c.effective_status == EffectiveStatus::Verified
+        })
+        .map(|c| c.capability.id)
+        .collect();
+    if ctx.agent_connection_id.is_some()
+        && !bridges.is_empty()
+        && ctx.permissions.contains(&Permission::CallsWork)
+        && status_exemption("calls.next").allows(status)
+    {
+        let (count, queues) = super::calls::queue::due_for(repos.as_mut(), ctx, &bridges).await?;
+        if count > 0 {
+            waiting.push(WorkItem {
+                kind: WorkKind::CallsDue { count, queues },
+                priority: 2,
+                hint: CALLS_DUE_HINT.into(),
             });
         }
     }
@@ -2614,6 +2670,37 @@ const THANKS_ANSWER_HINT: &str = "The customer has written since they were asked
     seen in depicts; a person of the business still decides on a file showing people or \
     children) and name them in material_ids: the permission is kept with each. Thank them in \
     the conversation. When the message is about something else, answer that and leave this.";
+/// What moving an order on needs, whatever brought it up.
+const ORDER_SETTLED_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: what this order waited for at its stage was settled. Read it with \
+    jeeta_sales_order_get and move it to its next stage with jeeta_sales_order_move when what \
+    that stage is named for is true now: an order is delivered when it was handed over, not when \
+    it was paid. When you cannot tell, leave the owner a task on the order's journey with \
+    jeeta_inbox_tasks_create, unless one about it is open: the order then rests.";
+const ORDER_HELD_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: this order has waited for days for what blocked_by names. Read it with \
+    jeeta_sales_order_get and its journey's conversation with jeeta_inbox_messages_list. When the \
+    customer already answered there, write the approval's answer down (jeeta_approvals_answer) or \
+    record a payment you have proof of (jeeta_sales_order_pay). When they were not asked for the \
+    approval, or it was never shown, say so to the owner in a task on the order's journey \
+    (jeeta_inbox_tasks_create, unless one about it is open), which also rests the order. Record \
+    nothing you only assume.";
+const ORDER_QUIET_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: nothing holds this order, and nobody touched it for days. Read it with \
+    jeeta_sales_order_get, its journey's conversation with jeeta_inbox_messages_list and, when a \
+    shop is connected, the order there. When what the next stage is named for has happened, move \
+    it with jeeta_sales_order_move. When you cannot tell, ask the owner in a task on the order's \
+    journey (jeeta_inbox_tasks_create, unless one about it is open): the order then rests.";
+/// What an agent needs to work the call queues.
+const CALLS_DUE_HINT: &str = "This is yours to do even when your own instructions list other \
+    steps: people wait to be called, and this workspace's voice bridge can carry your call. Read \
+    the calling rules with jeeta_calls_policy_get, take one person with jeeta_calls_next and \
+    call them with jeeta_calls_place (mode agent, queue_item). Lead the call to its end with \
+    jeeta_calls_listen and jeeta_calls_say and record it with jeeta_calls_end before you take \
+    the next. A refused call goes back to its queue or is closed by itself: do not try another \
+    way. When you cannot stay on a call in this run, give the item back with \
+    jeeta_calls_item_release and set yourself offline with jeeta_calls_worker_set: calls are \
+    then no longer offered to you.";
 /// What the agent that plans posts needs to give a finished version its time.
 const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: look at this scheduled post once more before it goes out, as a stranger who meets it in \

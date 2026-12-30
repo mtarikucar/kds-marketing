@@ -652,7 +652,8 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         }
         // Whoever writes to customers asks them; the sales module alone does it itself.
         WorkKind::SalesThanks { .. } if has("inbox") => vec!["inbox"],
-        WorkKind::SalesThanks { .. } => vec![modules::SALES],
+        WorkKind::SalesThanks { .. } | WorkKind::SalesOrder(_) => vec![modules::SALES],
+        WorkKind::CallsDue { .. } => vec!["calls"],
         WorkKind::ReplyDue { .. }
         | WorkKind::ReopenQuestion { .. }
         | WorkKind::MergeSuggested { .. }

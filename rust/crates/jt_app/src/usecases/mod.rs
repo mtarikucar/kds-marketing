@@ -40,6 +40,7 @@ pub mod knowledge;
 pub mod ledger;
 pub mod mcp_oauth;
 pub mod modules;
+pub mod order_work;
 pub mod outreach;
 pub mod outside;
 pub mod own_code;

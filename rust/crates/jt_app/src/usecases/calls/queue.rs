@@ -6,11 +6,11 @@
 
 use jt_calls::line::REP_LINES;
 use jt_calls::{
-    CallDirection, CallId, CallOutcome, CallSession, ItemState, MAX_ADD, OpenHours, Queue,
+    CallDirection, CallId, CallOutcome, CallSession, Desk, ItemState, MAX_ADD, OpenHours, Queue,
     QueueItem, QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind,
     WorkerState, check_hours, check_skills, item_note, mask_e164,
 };
-use jt_capability::StoredStatus;
+use jt_capability::{CapabilityId, StoredStatus};
 use jt_inbox::{IdentityChannel, PersonId};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -379,14 +379,8 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
     }
     let desk = r.calls().policy().await?.desk;
     let worker = own_worker(r.as_mut(), ctx).await?;
-    if matches!(worker.state, WorkerState::Break | WorkerState::Offline) {
-        return Err(conflict("worker_not_available"));
-    }
-    if !worker.hours.is_empty() {
-        let zone = super::inbound::zone(&desk.inbound.tz)?;
-        if !worker.on_shift(&super::inbound::local(zone, ctx.now)?) {
-            return Err(conflict("outside_shift"));
-        }
+    if let Some(reason) = off_duty(&desk, &worker, ctx.now)? {
+        return Err(conflict(reason));
     }
     // Asking for work is being on duty: the worker is kept from its first ask, so a call that
     // comes in finds it.
@@ -492,6 +486,67 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
     }
     r.commit().await?;
     Ok(nothing)
+}
+
+/// How many items [`next`] could hand the calling agent now, and the queues they are on; nothing
+/// is taken and nobody is put on duty. A queue whose own line is none of `bridges` is a rep's:
+/// an agent's call goes through a voice bridge. None while the spending on calls is stopped.
+pub(crate) async fn due_for(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    bridges: &[CapabilityId],
+) -> Result<(u32, Vec<String>), AppError> {
+    if r.studio_control().spend_stop().await?.stops("calls") {
+        return Ok((0, vec![]));
+    }
+    let desk = r.calls().policy().await?.desk;
+    if desk.queues.is_empty() {
+        return Ok((0, vec![]));
+    }
+    let worker = own_worker(r, ctx).await?;
+    if off_duty(&desk, &worker, ctx.now)?.is_some() {
+        return Ok((0, vec![]));
+    }
+    let mut count = 0;
+    let mut queues = Vec::new();
+    for q in &desk.queues {
+        if !q.active || !worker.fits(q) || q.line.is_some_and(|l| !bridges.contains(&l)) {
+            continue;
+        }
+        let mut here = 0;
+        for state in [ItemState::Waiting, ItemState::Taken] {
+            let items = r
+                .calls()
+                .queue_list(Some(&q.key), Some(state), MAX_CALL_PAGE)
+                .await?;
+            here += items
+                .iter()
+                .filter(|i| i.is_due(ctx.now) && i.is_for(&worker.key))
+                .count() as u32;
+        }
+        if here > 0 {
+            count += here;
+            queues.push(q.key.clone());
+        }
+    }
+    Ok((count, queues))
+}
+
+/// Why `worker` is handed no work at `now`: on a break or offline, or outside its shift.
+fn off_duty(
+    desk: &Desk,
+    worker: &Worker,
+    now: OffsetDateTime,
+) -> Result<Option<&'static str>, AppError> {
+    if matches!(worker.state, WorkerState::Break | WorkerState::Offline) {
+        return Ok(Some("worker_not_available"));
+    }
+    if worker.hours.is_empty() {
+        return Ok(None);
+    }
+    let zone = super::inbound::zone(&desk.inbound.tz)?;
+    let on_shift = worker.on_shift(&super::inbound::local(zone, now)?);
+    Ok((!on_shift).then_some("outside_shift"))
 }
 
 fn history_row(call: &CallSession) -> Value {
