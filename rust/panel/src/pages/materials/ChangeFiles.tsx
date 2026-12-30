@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { GENEL } from '@/api/content';
 import * as m from '@/api/materials';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, toast, writeEach, type Choosing } from '@/components/ui';
-import { controlClass } from '@/components/ui/control';
 import { errorMessage } from '@/lib/errors';
 import { FormField } from '../modules/FormField';
-import { asksWho, useMaterialsMutation } from './MaterialsShared';
+import { asksWho, fieldClass, useMaterialsMutation } from './MaterialsShared';
 
 /** One category or one permission for every chosen file (`studio.material_bind`, `studio.material_permission`). */
 export function ChangeFiles({ choosing, olays, onClose }: { choosing: Choosing<m.Material>; olays: m.Olay[]; onClose: () => void }) {
@@ -49,14 +48,14 @@ export function ChangeFiles({ choosing, olays, onClose }: { choosing: Choosing<m
         <DialogHeader><DialogTitle>{t('postsPage.files.changeTitle', { count: files.length })}</DialogTitle></DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (!change.isPending && (category || permission)) change.mutate(undefined); }}>
           <FormField label={t('postsPage.files.category')} htmlFor="change-category">
-            <select id="change-category" className={controlClass} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <select id="change-category" className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">{t('postsPage.files.keepAsIs')}</option>
               <option value={GENEL}>{t('postsPage.panel.genel')}</option>
               {olays.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
             </select>
           </FormField>
           <FormField label={t('materials.editor.permission')} htmlFor="change-permission">
-            <select id="change-permission" className={controlClass} value={permission} onChange={(e) => setPermission(e.target.value as m.SharePermission | '')}>
+            <select id="change-permission" className={fieldClass} value={permission} onChange={(e) => setPermission(e.target.value as m.SharePermission | '')}>
               <option value="">{t('postsPage.files.keepAsIs')}</option>
               {m.SHARE_PERMISSIONS.map((p) => <option key={p} value={p}>{t(`materials.share.${p}`)}</option>)}
             </select>
