@@ -1,10 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { RouterProvider, createBrowserRouter } from 'react-router-dom';
+import { RouterProvider, createBrowserRouter, matchRoutes } from 'react-router-dom';
 import { PROVIDER_FUTURE, ROUTER_FUTURE, routes } from './App';
 import { isApiError, setUnauthorizedHandler } from './api/client';
 import i18n from './i18n/config';
+import { fetchPagesOf, fetchRestWhenIdle } from './lib/lazyPage';
 import { startTheme } from './lib/theme';
 import './index.css';
 
@@ -30,6 +31,10 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+fetchPagesOf(matchRoutes(routes, window.location));
+if (document.readyState === 'complete') fetchRestWhenIdle();
+else window.addEventListener('load', fetchRestWhenIdle, { once: true });
 
 const root = document.getElementById('root');
 if (root) {

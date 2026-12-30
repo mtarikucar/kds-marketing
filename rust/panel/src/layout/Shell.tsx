@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
@@ -63,6 +63,7 @@ import { Brand } from './Brand';
 import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
 import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo, usePinned } from '@/lib/modules';
+import { PageLoading } from '@/lib/lazyPage';
 import { useFlowGraph } from '@/lib/flow';
 import { pinModules } from '@/api/modules';
 import { guideOf, onTheWay, useGuide } from '@/lib/guide';
@@ -428,7 +429,7 @@ export function Shell() {
                 // Keyed by workspace: a switch mounts every page afresh, so no local state (an open
                 // editor, a half-typed form) carries over and is saved into the other workspace.
                 <PlaceContext.Provider value={place}><PageFrameContext.Provider value={!isFullBleed(pathname)}>
-                  <Outlet key={me.current_workspace ?? 'none'} />
+                  <Suspense fallback={<PageLoading />}><Outlet key={me.current_workspace ?? 'none'} /></Suspense>
                 </PageFrameContext.Provider></PlaceContext.Provider>
               ) : me.memberships.length > 0 ? (
                 <EmptyState

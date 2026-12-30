@@ -34,3 +34,6 @@ export function revokeActivation(workspace: string, reason: string): Promise<Wor
 export function resetOperatorPassword(operator: string, password: string): Promise<void> {
   return request('POST', `/api/platform/operators/${seg(operator)}/reset-password`, {body:{password}});
 }
+
+/** The query key of the operator's list of workspaces. */
+export const PLATFORM_WORKSPACES_KEY = ['platform', 'workspaces'] as const;

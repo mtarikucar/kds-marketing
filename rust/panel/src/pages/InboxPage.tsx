@@ -246,8 +246,6 @@ function PlatformFilter({
   );
 }
 
-/** The modules whose conversations these are: the inbox and `gate::ANSWERING`. */
-export const INBOX_MODULES = ['inbox', 'outreach', 'prospects'];
 
 export function InboxPage() {
   const { t } = useTranslation();

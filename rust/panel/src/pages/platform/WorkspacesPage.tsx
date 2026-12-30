@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useTranslation } from 'react-i18next';
-import { listWorkspaces, resumeWorkspace, suspendWorkspace, revokeActivation } from '@/api/platform';
+import { PLATFORM_WORKSPACES_KEY, listWorkspaces, resumeWorkspace, suspendWorkspace, revokeActivation } from '@/api/platform';
 import type { WorkspaceAdminOut } from '@/api/types';
 import { QueryState } from '@/components/QueryState';
 import { WorkspaceStatusBadge } from '@/components/StatusBadges';
@@ -11,7 +11,6 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { percentWords } from '@/pages/results/words';
 
-export const PLATFORM_WORKSPACES_KEY = ['platform', 'workspaces'] as const;
 
 const YEAR_MS = 365 * 86_400_000;
 /** The most of its customers an agency may lose in a year, in percent. */

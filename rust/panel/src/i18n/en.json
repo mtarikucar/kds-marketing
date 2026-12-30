@@ -560,6 +560,7 @@
   "common": {
     "loading": "Loading…",
     "retry": "Try again",
+    "pageNotLoaded": "This page could not be opened. Check your connection and try again.",
     "cancel": "Cancel",
     "close": "Close",
     "save": "Save",

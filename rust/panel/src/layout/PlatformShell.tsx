@@ -1,8 +1,9 @@
+import { Suspense } from 'react';
+import { PageLoading } from '@/lib/lazyPage';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { listWorkspaces } from '@/api/platform';
+import { listWorkspaces, PLATFORM_WORKSPACES_KEY } from '@/api/platform';
 import { QueryState } from '@/components/QueryState';
-import { PLATFORM_WORKSPACES_KEY } from '@/pages/platform/WorkspacesPage';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ThemeToggle } from '@/components/ui';
 import { Brand } from './Brand';
@@ -28,7 +29,7 @@ export function PlatformShell() {
             <NavLink className={({ isActive }) => `border-b-2 px-3 py-2 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/payments">{t('platform.payments.title')}</NavLink>
             <NavLink className={({ isActive }) => `border-b-2 px-3 py-2 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/health">{t('platform.health.title')}</NavLink>
           </nav>
-          <Outlet key={location.key} />
+          <Suspense fallback={<PageLoading />}><Outlet key={location.key} /></Suspense>
         </div>
       </main>
     </div>
