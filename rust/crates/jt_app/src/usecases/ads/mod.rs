@@ -431,9 +431,75 @@ pub struct ListQuery {
     pub before: Option<String>,
 }
 
+/// A campaign as a list shows it: what tells it apart, where it stands and what it spent and
+/// brought. Its whole plan, its moves and its daily numbers are `ads.campaign_get`'s.
+#[derive(Clone, Debug, Serialize)]
+pub struct CampaignRow {
+    pub id: Uuid,
+    pub revision: u64,
+    pub title: String,
+    pub goal: String,
+    pub budget_minor: i64,
+    pub currency: String,
+    #[serde(with = "jt_studio::time_compat")]
+    pub start_at: OffsetDateTime,
+    #[serde(with = "jt_studio::time_compat::option")]
+    pub end_at: Option<OffsetDateTime>,
+    /// Why the agent proposed it, for a proposal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub plan: Option<PlanRow>,
+    pub built: Option<BuiltRow>,
+    pub stop: Option<CampaignStop>,
+    pub ended: Option<CampaignEnd>,
+    pub state: Option<CampaignStateOut>,
+    pub totals: Option<CampaignTotals>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<Sign>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PlanRow {
+    pub summary: String,
+    pub placements: PlanPlacements,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BuiltRow {
+    pub platform: AdsPlatform,
+}
+
+impl From<AdCampaign> for CampaignRow {
+    fn from(c: AdCampaign) -> Self {
+        Self {
+            id: c.id,
+            revision: c.revision,
+            title: c.title,
+            goal: c.goal,
+            budget_minor: c.budget_minor,
+            currency: c.currency,
+            start_at: c.start_at,
+            end_at: c.end_at,
+            reason: c.reason,
+            plan: c.plan.map(|p| PlanRow {
+                summary: p.summary,
+                placements: p.placements,
+            }),
+            built: c.built.map(|b| BuiltRow {
+                platform: b.platform,
+            }),
+            stop: c.stop,
+            ended: c.ended,
+            state: c.state,
+            totals: c.totals,
+            signs: c.signs,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CampaignList {
-    pub campaigns: Vec<AdCampaign>,
+    pub campaigns: Vec<CampaignRow>,
     pub next_before: Option<String>,
     /// With the open ones: whether the budget lets a new campaign be opened, and how much.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -472,7 +538,7 @@ pub async fn campaigns_list(d: &Deps, ctx: &Ctx, q: ListQuery) -> Result<Campaig
     Ok(CampaignList {
         campaigns: rows
             .into_iter()
-            .map(|c| signed(c, &book, ctx.now))
+            .map(|c| signed(c, &book, ctx.now).into())
             .collect(),
         next_before,
         room,

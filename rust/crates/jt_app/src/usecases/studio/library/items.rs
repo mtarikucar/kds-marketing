@@ -427,11 +427,8 @@ pub(crate) async fn detail(
     material: Material,
 ) -> Result<MaterialDetail, AppError> {
     let uses = r.studio_materials().uses_of(material.id).await?;
-    let publications = if uses.is_empty() {
-        Vec::new()
-    } else {
-        r.studio().list_publications().await?
-    };
+    let shown_in: Vec<_> = uses.iter().map(|u| u.slot_id).collect();
+    let publications = r.studio().publications_of(&shown_in).await?;
     let mut used_in = Vec::new();
     for u in uses {
         let slot = r.studio().get_slot(u.slot_id).await?;

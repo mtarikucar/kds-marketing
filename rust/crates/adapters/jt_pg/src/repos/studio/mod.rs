@@ -183,6 +183,31 @@ impl StudioRepo for PgTenantRepos {
         .map_err(|e| map_sqlx(e, "Studio evidence"))?;
         rows.into_iter().map(decode).collect()
     }
+    async fn publications_between(
+        &mut self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Vec<Publication>, AppError> {
+        // Rows older than `time_compat` hold the instant as an array, which only the decoder
+        // reads: they are let through here and held to the period below.
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from studio_publications where workspace_id=$1 \
+             and case when jsonb_typeof(data->'published_at') = 'string' \
+                 then (data->>'published_at')::timestamptz >= $2 \
+                  and (data->>'published_at')::timestamptz < $3 \
+                 else true end \
+             order by id",
+        )
+        .bind(self.workspace_id().0)
+        .bind(from)
+        .bind(until)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "Studio evidence"))?;
+        let mut out: Vec<Publication> = rows.into_iter().map(decode).collect::<Result<_, _>>()?;
+        out.retain(|p| p.published_at >= from && p.published_at < until);
+        Ok(out)
+    }
     async fn list_measurements(&mut self) -> Result<Vec<Measurement>, AppError> {
         let rows: Vec<Value> = sqlx::query_scalar(
             "select data from studio_measurements where workspace_id=$1 order by id",
@@ -520,6 +545,24 @@ impl StudioRepo for PgTenantRepos {
                 .map(decode)
                 .collect::<Result<_, _>>()?,
         ))
+    }
+    async fn measurements_of(
+        &mut self,
+        ids: &[PublicationId],
+    ) -> Result<Vec<Measurement>, AppError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from studio_measurements \
+             where workspace_id=$1 and publication_id = any($2) order by id",
+        )
+        .bind(self.workspace_id().0)
+        .bind(ids.iter().map(|p| p.0).collect::<Vec<Uuid>>())
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "Studio evidence"))?;
+        rows.into_iter().map(decode).collect()
     }
     async fn publications_of(&mut self, ids: &[SlotId]) -> Result<Vec<Publication>, AppError> {
         if ids.is_empty() {

@@ -428,7 +428,10 @@ async fn a_person_opens_a_campaign_and_two_cannot_share_one_remainder() {
         .await
         .unwrap();
     assert_eq!(closed.campaigns.len(), 1);
-    assert_eq!(Ads::state(&closed.campaigns[0]), CampaignState::Ended);
+    assert_eq!(
+        closed.campaigns[0].state.as_ref().unwrap().state,
+        CampaignState::Ended
+    );
 
     // Without a general ad budget nothing is opened.
     let bare = world().await;
@@ -509,7 +512,10 @@ async fn a_proposal_spends_nothing_until_a_person_approves_it_and_runs_out() {
     let closed = ads::campaigns_list(&t.w.d, &later, input(json!({"scope":"closed"})))
         .await
         .unwrap();
-    assert_eq!(Ads::state(&closed.campaigns[0]), CampaignState::Expired);
+    assert_eq!(
+        closed.campaigns[0].state.as_ref().unwrap().state,
+        CampaignState::Expired
+    );
 
     // A new proposal, declined with why; and one approved, which then waits for a plan.
     let agent_later = Ctx {
@@ -1981,6 +1987,23 @@ async fn a_plan_on_an_ad_account_that_may_only_be_read_names_the_missing_permiss
         finding(&e),
         json!({"field":"ad_account","reason":"not_a_usable_ad_account"})
     );
+}
+
+#[tokio::test]
+async fn the_list_carries_what_a_row_shows_and_the_campaign_itself_the_rest() {
+    let t = ads_world().await;
+    let c = t.running("list", 60_000, 2).await;
+    let list = ads::campaigns_list(&t.w.d, &t.w.ctx, input(json!({})))
+        .await
+        .unwrap();
+    let row = serde_json::to_value(&list.campaigns[0]).unwrap();
+    assert_eq!(row["id"], json!(c.id));
+    assert_eq!(row["budget_minor"], 60_000);
+    assert!(row["state"]["state"].is_string() && row["totals"]["spent_minor"].is_number());
+    let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&row["plan"]), ["placements", "summary"]);
+    assert!(row.get("moves").is_none() && row.get("results").is_none());
+    assert_eq!(t.get(c.id).await.plan.unwrap().ads.len(), 2);
 }
 
 #[tokio::test]

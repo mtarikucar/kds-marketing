@@ -507,17 +507,29 @@ pub(crate) async fn retire_post_of(
 /// The slots of the live posts still to be prepared or sent (planned or ready).
 pub(crate) async fn unsent_posts(r: &mut dyn TenantRepos) -> Result<Vec<SlotId>, AppError> {
     let mut out = Vec::new();
-    for p in r.studio_posts().list_posts().await? {
-        if p.retired.is_none()
-            && r.studio()
-                .get_slot(p.slot_id)
-                .await?
-                .is_some_and(|s| matches!(s.state, SlotState::Planned | SlotState::Ready))
-        {
-            out.push(p.slot_id);
-        }
+    for (p, _) in unsent(r).await? {
+        out.push(p.slot_id);
     }
     Ok(out)
+}
+
+/// The live posts still to be prepared or sent, each with its slot, earliest first.
+pub(crate) async fn unsent(r: &mut dyn TenantRepos) -> Result<Vec<(PlannedPost, Slot)>, AppError> {
+    let mut posts = r.studio_posts().list_posts().await?;
+    posts.retain(|p| p.retired.is_none());
+    let ids: Vec<SlotId> = posts.iter().map(|p| p.slot_id).collect();
+    let mut slots: BTreeMap<SlotId, Slot> = r
+        .studio()
+        .get_slots(&ids)
+        .await?
+        .into_iter()
+        .filter(|s| matches!(s.state, SlotState::Planned | SlotState::Ready))
+        .map(|s| (s.id, s))
+        .collect();
+    Ok(posts
+        .into_iter()
+        .filter_map(|p| slots.remove(&p.slot_id).map(|s| (p, s)))
+        .collect())
 }
 
 /// Records why the posts of `unsent` (taken before a strategy change) whose slots the change
@@ -1276,11 +1288,16 @@ pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, 
         BTreeMap::new()
     };
     let place = |p: &PlannedPost| Reverse((p.publish_at, p.slot_id));
-    let all = r.studio_posts().list_posts().await?;
+    let all = match q.from {
+        Some(from) => r.studio_posts().posts_from(from).await?,
+        None => r.studio_posts().list_posts().await?,
+    };
     let after = match q.after {
         Some(id) => Some(
-            all.iter()
-                .find(|p| p.slot_id == id)
+            r.studio_posts()
+                .get_post(id)
+                .await?
+                .as_ref()
                 .map(place)
                 .ok_or_else(|| {
                     AppError::validation(
@@ -1293,7 +1310,6 @@ pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, 
     };
     let mut fits: Vec<PlannedPost> = all
         .into_iter()
-        .filter(|p| q.from.is_none_or(|f| p.publish_at >= f))
         .filter(|p| q.until.is_none_or(|u| p.publish_at < u))
         .collect();
     fits.sort_by_key(place);
@@ -1438,10 +1454,9 @@ pub async fn weekly_summary(
 
     let mut published: Vec<SummaryPublished> = r
         .studio()
-        .list_publications()
+        .publications_between(from, until)
         .await?
         .into_iter()
-        .filter(|p| within(p.published_at))
         .map(|p| SummaryPublished {
             format: post_of.get(&p.slot_id).map(|x| x.format),
             slot_id: p.slot_id,

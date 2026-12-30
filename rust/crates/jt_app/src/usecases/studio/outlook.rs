@@ -609,9 +609,10 @@ pub(crate) async fn read(
         .into_iter()
         .map(|s| (s.id, s.state))
         .collect();
+    let ids: Vec<SlotId> = state_of.keys().copied().collect();
     let posts: Vec<(Date, PostFormat)> = r
         .studio_posts()
-        .list_posts()
+        .get_posts(&ids)
         .await?
         .into_iter()
         .filter(|p| {

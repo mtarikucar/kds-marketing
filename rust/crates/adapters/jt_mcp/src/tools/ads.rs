@@ -30,7 +30,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             "ads.campaigns_list",
             "campaigns_list",
             campaigns_list,
-            "The ad campaigns: scope open (the default; not over, by start time) or closed (ended, declined, expired; newest first, 50 a page with next_before). Each with its goal, budget (a total, minor units), state (proposed, queued, planning, building, in_review, live, paused, rejected, ended, held, expired, declined) and what it spent and brought so far; a number the provider does not give is null. With the open ones, `room` says whether the budget lets a new campaign be opened now: open, or the reason (no_general_ad_budget, no_paid_lane, spend_stopped, above_general_budget, above_strategy_cap), and left, the most it may cost; read it before you propose one. [risk: READ]"
+            "The ad campaigns: scope open (the default; not over, by start time) or closed (ended, declined, expired; newest first, 50 a page with next_before). Each with its goal, budget (a total, minor units), state (proposed, queued, planning, building, in_review, live, paused, rejected, ended, held, expired, declined) and what it spent and brought so far; a number the provider does not give is null. Its whole plan, moves, reviews and daily numbers are in jeeta_ads_campaign_get. With the open ones, `room` says whether the budget lets a new campaign be opened now: open, or the reason (no_general_ad_budget, no_paid_lane, spend_stopped, above_general_budget, above_strategy_cap), and left, the most it may cost; read it before you propose one. [risk: READ]"
         ),
         tool!(
             "ads.campaign_get",

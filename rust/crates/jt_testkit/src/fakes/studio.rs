@@ -429,6 +429,15 @@ impl StudioRepo for MemTenant {
             .cloned()
             .collect())
     }
+    async fn publications_between(
+        &mut self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Vec<Publication>, AppError> {
+        let mut out = self.list_publications().await?;
+        out.retain(|p| p.published_at >= from && p.published_at < until);
+        Ok(out)
+    }
     async fn list_measurements(&mut self) -> Result<Vec<Measurement>, AppError> {
         Ok(self
             .state()

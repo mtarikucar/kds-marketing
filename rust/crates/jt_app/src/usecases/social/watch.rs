@@ -94,7 +94,11 @@ pub(crate) async fn look(
         let mut r = d.uow.tenant(ws).await?;
         let known = changes(r.as_mut()).await?;
         let mut out = Vec::new();
-        for p in r.studio().list_publications().await? {
+        for p in r
+            .studio()
+            .publications_between(now - FOLLOWED_FOR, now)
+            .await?
+        {
             let followed = p.capability_id == c.id
                 && (p.account_id.is_none() || p.account_id == c.external_id)
                 && p.published_at + SETTLES <= now

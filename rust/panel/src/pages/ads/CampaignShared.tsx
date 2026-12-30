@@ -4,13 +4,13 @@ import { Link } from 'react-router-dom';
 import { ClosedNote } from '@/components/ClosedNote';
 import { Badge, LeadNumbers, Progress } from '@/components/ui';
 import { isApiError } from '@/api/client';
-import type { AdsPlatform, BudgetRoom, Campaign, CampaignDetail, Platform } from '@/api/ads';
+import type { AdsPlatform, BudgetRoom, Campaign, CampaignDetail, CampaignRow, Platform } from '@/api/ads';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { formatMoney, formatNumber } from '@/lib/format';
 import { say, wordsOf, type Said } from '@/lib/said';
 
-export const isClosed = (c: Campaign) => ['ended', 'expired', 'declined'].includes(c.state.state);
+export const isClosed = (c: CampaignRow) => ['ended', 'expired', 'declined'].includes(c.state.state);
 export const PLATFORM_NAMES: Record<Platform, string> = {
   facebook: 'Facebook',
   instagram: 'Instagram',
@@ -70,7 +70,7 @@ export function LinkedinTargetingNotice() {
   );
 }
 /** Where a planned campaign runs: Meta's surfaces of its placements, or its other platform. */
-export function platforms(c: Campaign): Platform[] {
+export function platforms(c: CampaignRow): Platform[] {
   if (!c.plan) return [];
   if (c.built && c.built.platform !== 'meta') return [c.built.platform];
   if (c.plan.placements === 'automatic') return ['facebook', 'instagram'];
@@ -187,7 +187,7 @@ export function CampaignError({ error, currency }: { error: unknown; currency: s
  * (`AdCampaign::committed_minor`): a proposal holds nothing, every other open campaign holds
  * what it has not spent yet.
  */
-export function heldByCampaigns(campaigns: Campaign[], currency: string) {
+export function heldByCampaigns(campaigns: CampaignRow[], currency: string) {
   return campaigns
     .filter((c) => c.currency === currency && !isClosed(c) && c.state.state !== 'proposed')
     .reduce((sum, c) => sum + Math.max(0, c.budget_minor - c.totals.spent_minor), 0);
@@ -200,12 +200,12 @@ export function validEnd(start: string, end: string) {
 const STATE_TONE: Partial<Record<Campaign['state']['state'], 'success' | 'danger' | 'warning' | 'neutral'>> = {
   live: 'success', held: 'danger', proposed: 'warning', paused: 'warning', ended: 'neutral', expired: 'neutral', declined: 'neutral',
 };
-export function CampaignState({ campaign: c }: { campaign: Campaign }) {
+export function CampaignState({ campaign: c }: { campaign: CampaignRow }) {
   const { t } = useTranslation();
   return <Badge tone={STATE_TONE[c.state.state] ?? 'info'}>{t(`adCampaigns.states.${c.state.state}`)}</Badge>;
 }
 /** What the campaign brought and what it cost: `lead` where it is the page's own subject, else a line of a list. */
-export function CampaignNumbers({ campaign: c, lead }: { campaign: Campaign; lead?: boolean }) {
+export function CampaignNumbers({ campaign: c, lead }: { campaign: CampaignRow; lead?: boolean }) {
   const { t } = useTranslation();
   const result = c.totals.results;
   const measured = result !== null && c.totals.result_kind;

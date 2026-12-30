@@ -4,11 +4,12 @@ import { pending } from '@/api/studio';
 import { Dialog, DialogContent, DialogDescription } from '@/components/ui';
 import { useStudioKey } from '../StudioShared';
 import { TiktokSlot } from './TiktokSlot';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 /** Studio's pending work: whether this TikTok post still waits for its posting screen. */
 function usePending() {
   const key = useStudioKey();
-  return useQuery({ queryKey: [...key, 'pending'], queryFn: pending, refetchInterval: 30_000 });
+  return useQuery({ queryKey: [...key, 'pending'], queryFn: pending, refetchInterval: SCREEN_REFRESH_MS });
 }
 
 /**

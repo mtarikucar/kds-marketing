@@ -275,7 +275,7 @@ async fn agents_posts(
     if slots.is_empty() {
         return Ok(Vec::new());
     }
-    let posts: Vec<PlannedPost> = r.studio_posts().list_posts().await?;
+    let posts: Vec<PlannedPost> = r.studio_posts().posts_from(now).await?;
     let mut out = Vec::new();
     for post in posts {
         let Some(slot) = slots.remove(&post.slot_id) else {
@@ -438,7 +438,7 @@ pub(crate) async fn published(
 ) -> Result<Vec<DueCheck>, AppError> {
     let out: Vec<_> = r
         .studio()
-        .list_publications()
+        .publications_between(now - PUBLISHED_FOR, now + Duration::SECOND)
         .await?
         .into_iter()
         .filter(|p| p.published_at <= now && p.published_at + PUBLISHED_FOR > now)

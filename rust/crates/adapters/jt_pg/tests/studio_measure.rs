@@ -52,6 +52,44 @@ async fn measurement_correction_learning_and_retirement_are_atomic_in_postgres()
     d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::days(8)));
     let mut r = uow.tenant(f.ws).await.unwrap();
     let p = r.studio().list_publications().await.unwrap().remove(0);
+    // A period holds its first instant and not its last, however the row wrote the instant.
+    let tick = Duration::SECOND;
+    let at = p.published_at;
+    let periods = [
+        (at, at + tick, 1),
+        (at - tick, at, 0),
+        (at + tick, at + tick * 2, 0),
+    ];
+    for (from, until, n) in periods {
+        let found = r.studio().publications_between(from, until).await.unwrap();
+        assert_eq!(found.len(), n);
+    }
+    drop(r);
+    let old = serde_json::json!([
+        at.year(),
+        at.ordinal(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        at.nanosecond(),
+        0,
+        0,
+        0
+    ]);
+    let mut raw = jt_pg::TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    let changed =
+        sqlx::query("update studio_publications set data = jsonb_set(data, '{published_at}', $1)")
+            .bind(old)
+            .execute(raw.conn())
+            .await
+            .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    raw.commit().await.unwrap();
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    for (from, until, n) in periods {
+        let found = r.studio().publications_between(from, until).await.unwrap();
+        assert_eq!(found.len(), n);
+    }
     drop(r);
     // Failed access is persisted without requiring the unavailable credential, and a
     // fresh tenant transaction observes the retry time before attempting another read.
@@ -132,7 +170,16 @@ async fn measurement_correction_learning_and_retirement_are_atomic_in_postgres()
     let a = r.studio().get_arm(f.arm.id).await.unwrap().unwrap();
     assert!((a.alpha - 1.6).abs() < 1e-12);
     assert!((a.beta - 1.4).abs() < 1e-12);
-    assert_eq!(r.studio().list_measurements().await.unwrap().len(), 4);
+    let all = r.studio().list_measurements().await.unwrap();
+    assert_eq!(all.len(), 4);
+    let of_post: Vec<_> = all
+        .iter()
+        .filter(|m| m.publication_id == Some(p.id))
+        .map(|m| m.id)
+        .collect();
+    let read = r.studio().measurements_of(&[p.id]).await.unwrap();
+    assert_eq!(read.iter().map(|m| m.id).collect::<Vec<_>>(), of_post);
+    assert!(!of_post.is_empty());
     assert_eq!(
         r.studio().get_slot(f.slot.id).await.unwrap().unwrap().state,
         SlotState::Retired

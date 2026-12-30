@@ -144,9 +144,20 @@ async fn an_offer_waits_for_a_person_and_its_orders_are_counted() {
         .unwrap()
         .needs;
     assert_eq!(needs.campaigns[0].missing, ["during"]);
-    ideas::propose(&w.d, &agent, input(ideas_of("Son sipariş günü")))
+    let written = ideas::propose(&w.d, &agent, input(ideas_of("Son sipariş günü")))
         .await
         .unwrap();
+    // The openings that were weighed are the idea's own page's, not every list's.
+    assert_eq!(written.idea.hook_options, ["Son hafta"]);
+    let listed = ideas::list(&w.d, &agent, input(json!({}))).await.unwrap();
+    let row = listed
+        .ideas
+        .iter()
+        .find(|i| i.idea.id == written.idea.id)
+        .unwrap();
+    assert!(row.idea.hook_options.is_empty());
+    let whole = ideas::get(&w.d, &agent, written.idea.id.0).await.unwrap();
+    assert_eq!(whole.idea.hook_options, ["Son hafta"]);
     let seen = board::board(&w.d, &agent, input(json!({"kind": "campaign"})))
         .await
         .unwrap();

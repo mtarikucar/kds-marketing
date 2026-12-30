@@ -415,7 +415,11 @@ async fn fresh_post(
     looked: Option<OffsetDateTime>,
     now: OffsetDateTime,
 ) -> Result<bool, AppError> {
-    for p in r.studio().list_publications().await? {
+    for p in r
+        .studio()
+        .publications_between(now - FRESH, now + Duration::SECOND)
+        .await?
+    {
         let since = now - p.published_at;
         let unseen = looked.is_none_or(|at| at < p.published_at);
         let again = since < FIRST_HOUR && looked.is_none_or(|at| now - at >= FIRST_HOUR_ROUND);

@@ -216,6 +216,11 @@ export interface Campaign {
     clicks: number | null;
   };
 }
+/** A campaign as the lists give it: its plan's placements and its platform only (`CampaignRow` of `jt_app::usecases::ads`). */
+export type CampaignRow = Pick<Campaign, 'id' | 'revision' | 'title' | 'goal' | 'budget_minor' | 'currency' | 'start_at' | 'end_at' | 'stop' | 'ended' | 'state' | 'totals' | 'signs'> & {
+  plan: Pick<CampaignPlan, 'placements'> | null;
+  built: Pick<NonNullable<Campaign['built']>, 'platform'> | null;
+};
 /** One ad's numbers on one day. A number the ad platform does not give is `null`, never zero. */
 export interface AdDay {
   day: string;
@@ -255,7 +260,7 @@ export interface OpenCampaign {
 }
 export type CampaignAction = 'approve' | 'decline' | 'pause' | 'resume' | 'end';
 export function listCampaigns(scope: 'open' | 'closed', before?: string) {
-  return request<{ campaigns: Campaign[]; next_before: string | null; room?: BudgetRoom }>('GET', '/api/ads/campaigns', {
+  return request<{ campaigns: CampaignRow[]; next_before: string | null; room?: BudgetRoom }>('GET', '/api/ads/campaigns', {
     query: { scope, before },
   });
 }

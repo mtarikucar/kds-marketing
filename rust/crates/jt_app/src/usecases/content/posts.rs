@@ -770,9 +770,17 @@ impl Facts {
             }
         }
         let lib = materials::library(r, now).await?;
-        // Every planned post; those of no content in the window, and the weekly slots of the
-        // window that have no post.
-        let all_posts = r.studio_posts().list_posts().await?;
+        // The posts of the areas, whenever they were planned; those of no content in the window,
+        // and the weekly slots of the window that have no post.
+        let from = now - Duration::days(POST_WINDOW_DAYS);
+        let of_areas: Vec<SlotId> = areas
+            .iter()
+            .flat_map(|p| p.posts().into_iter().map(|x| x.slot_id))
+            .collect();
+        let mut all_posts = r.studio_posts().get_posts(&of_areas).await?;
+        if only.is_none() {
+            all_posts.extend(r.studio_posts().posts_from(from).await?);
+        }
         let request_keys: BTreeMap<_, String> = r
             .studio_posts()
             .list_package_requests()
@@ -780,7 +788,6 @@ impl Facts {
             .into_iter()
             .map(|q| (q.id, q.key))
             .collect();
-        let from = now - Duration::days(POST_WINDOW_DAYS);
         let mut loose: Vec<SlotId> = all_posts
             .iter()
             .filter(|p| {
@@ -812,10 +819,7 @@ impl Facts {
                 .filter(|s| !posts.contains_key(&s.id) && s.state != SlotState::Retired)
                 .map(|s| s.id),
         );
-        let mut slots: Vec<SlotId> = areas
-            .iter()
-            .flat_map(|p| p.posts().into_iter().map(|x| x.slot_id))
-            .collect();
+        let mut slots = of_areas;
         slots.extend(loose.iter().copied());
         let reads = PostReads::load(r, &slots).await?;
         let wanted: Vec<(SlotId, u64)> = slots

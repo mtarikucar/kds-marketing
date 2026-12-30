@@ -159,9 +159,14 @@ pub(crate) async fn pending_in(
         })
         .await?;
     // A planned post enters the pending work at its preparation start (spec 2026-11-03 D28).
+    let waiting: Vec<SlotId> = slots
+        .iter()
+        .filter(|s| matches!(s.state, SlotState::Planned | SlotState::Ready))
+        .map(|s| s.id)
+        .collect();
     let posts: std::collections::BTreeMap<SlotId, jt_studio::PlannedPost> = r
         .studio_posts()
-        .list_posts()
+        .get_posts(&waiting)
         .await?
         .into_iter()
         .map(|p| (p.slot_id, p))

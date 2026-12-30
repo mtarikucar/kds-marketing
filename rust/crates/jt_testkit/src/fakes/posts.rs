@@ -9,6 +9,7 @@ use jt_app::error::AppError;
 use jt_app::ports::posts::*;
 use jt_studio::SlotId;
 use jt_tenancy::WorkspaceId;
+use time::OffsetDateTime;
 
 use super::state::{MemBundle, exists, unique};
 use super::tenant::MemTenant;
@@ -102,6 +103,12 @@ impl PostRepo for MemTenant {
             .cloned()
             .collect();
         out.sort_by_key(|p| (p.publish_at, p.slot_id));
+        Ok(out)
+    }
+
+    async fn posts_from(&mut self, from: OffsetDateTime) -> Result<Vec<PlannedPost>, AppError> {
+        let mut out = self.list_posts().await?;
+        out.retain(|p| p.publish_at >= from);
         Ok(out)
     }
 
