@@ -24,6 +24,8 @@ use crate::error::AppError;
 
 /// The most records one page holds.
 pub const MAX_FLOW_PAGE: u32 = 200;
+/// How many of a kind's last records [`FlowRepo::find_about`] looks through.
+pub const ABOUT_LAST: u32 = 2_000;
 /// The most records one record names as its inputs, and one mark covers.
 pub const MAX_FLOW_INPUTS: usize = 100;
 /// The largest `data` object, as JSON text.
@@ -188,6 +190,31 @@ pub trait FlowRepo: Send + Sync {
         producer: &str,
         request_key: &str,
     ) -> Result<Option<FlowRecordRow>, AppError>;
+    /// The latest record of `kind` whose data's `field` is the text `value`, among the last
+    /// [`ABOUT_LAST`] of that kind: a workspace's size never slows the action that asks.
+    async fn find_about(
+        &mut self,
+        kind: &str,
+        field: &str,
+        value: &str,
+    ) -> Result<Option<FlowRecordRow>, AppError>;
+    /// The records named, in no order; an unknown one is left out.
+    async fn find_records(&mut self, ids: &[Uuid]) -> Result<Vec<FlowRecordRow>, AppError>;
+    /// The records put down at or after `since` that were made from others, with what each was
+    /// made from: at most `limit`, the oldest first.
+    async fn made_since(
+        &mut self,
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<(Uuid, Vec<Uuid>)>, AppError>;
+    /// Where the work stands: at most `limit` (capped) records put down at or after `since` that
+    /// no other record was made from, which one of `ends` put down or used, the newest first.
+    async fn tips(
+        &mut self,
+        ends: &[String],
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError>;
     /// At most `limit` (capped at [`MAX_FLOW_PAGE`]) records of what `to` listens to that wait
     /// for it, the oldest first.
     async fn inbox(
@@ -218,6 +245,8 @@ pub trait FlowRepo: Send + Sync {
     async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError>;
     /// Every mark on record `record_id`, the earliest first.
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError>;
+    /// Every mark on the records named, the earliest first.
+    async fn receipts_on(&mut self, records: &[Uuid]) -> Result<Vec<FlowReceiptRow>, AppError>;
     /// Stores a consumer's mark. `CONFLICT` when that consumer marked the record already.
     async fn insert_receipt(&mut self, row: &FlowReceiptRow) -> Result<(), AppError>;
     /// Marks, as `mark` says of any one record, every record put down by `until` that waits for

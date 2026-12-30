@@ -251,8 +251,8 @@ pub async fn olay_create(d: &Deps, ctx: &Ctx, i: OlayCreateInput) -> Result<Olay
         &olay.title,
         &olay.notes,
         Some("/materials".into()),
-        serde_json::json!({"olay_id": olay.id, "starts_on": olay.starts_on.to_string(), "ends_on": olay.ends_on.to_string()}),
-    )
+        serde_json::json!({"olay_id": olay.id, "starts_on": olay.starts_on.to_string(), "ends_on": olay.ends_on.to_string()}), &[],
+)
     .await?;
     r.studio()
         .request_receipt(

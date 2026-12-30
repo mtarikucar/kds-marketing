@@ -740,6 +740,7 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_showcase_reviews",
         "jeeta_showcase_review",
         "jeeta_showcase_refund",
+        "jeeta_flow_pieces",
         "jeeta_flow_jobs",
         "jeeta_flow_job_cancel",
         "jeeta_flow_service_provide",
@@ -1657,7 +1658,7 @@ async fn stdio_transport_serves_the_same_handler_for_a_fixed_principal() {
         .expect("the client initialises over the pipe");
 
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 46, "only the workspace.read tools");
+    assert_eq!(tools.len(), 47, "only the workspace.read tools");
     let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(me["permissions"], json!(["workspace.read"]));
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();

@@ -2020,6 +2020,7 @@ hazır yol `null`, hiçbir şey geçmeyen ok kırık olarak çizilir. Bekleyen k
 | `flow.emit` | `POST /api/flow/records`, `jeeta_flow_emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
 | `flow.give` | `POST /api/flow/inbox`, `jeeta_flow_give` | Bir modüle, aldığı türden bir kaydı elle verir (alanlar `flow.emit` ile aynı): yanında onu üreten bir modül olmadan da çalışır. Kayıt `given-<modül>` adına bırakılır ve modülün bekleyen işine girer |
 | `flow.topic_save` | `POST /api/flow/topics`, `jeeta_flow_topic_save` | Bir konu açar ya da alanlarına isteğe bağlı alan ekler |
+| `flow.pieces` | `GET /api/flow/pieces`, `jeeta_flow_pieces` | Akıştan geçen parçalar: her birinin geçtiği yol, bulunduğu yer, kimi beklediği |
 | `flow.view_save` | `POST /api/flow/views`, `jeeta_flow_view_save` | Haritanın bir görünümünü saklar, adını ya da modüllerini değiştirir, kaldırır |
 | `flow.port_set` | `POST /api/flow/ports`, `jeeta_flow_port_set` | Bir modüle bir konuda giriş ya da çıkış ekler, eklenmişi söker |
 | `flow.service_save` | `POST /api/flow/services`, `jeeta_flow_service_save` | Bir servis açar, sözlerini değiştirir ya da kaldırır |

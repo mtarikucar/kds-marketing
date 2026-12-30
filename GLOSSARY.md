@@ -28,6 +28,11 @@ _Avoid_: otomasyon, workflow
 kendiliğinden bulunur ya da biri kaydeder; **Modüllerin** yaptığı işi değiştirmez.
 _Avoid_: süzgeç, iş (o, tek bir çalışmadır)
 
+**Parça** (`piece`):
+**Akıştan** geçen tek bir şey (bir fikir, aday, dosya, sipariş): birbirinden yapılmış **Kayıtların** sonuncusu.
+Yolu, **Kayıtların** hangi **Kayıttan** yapıldığından okunur.
+_Avoid_: iş (o, tek bir çalışmadır), öğe
+
 **Kayıt** (`flow record`):
 Bir **Konuya** yazılan, **Türü** belli tek iş parçası (fikir, materyal, aday, satış…). Kimin
 okuyacağını yazan bilmez.

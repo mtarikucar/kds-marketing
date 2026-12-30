@@ -933,7 +933,9 @@ pub(crate) async fn posts_propose_locked(
         )?;
         e.strategy_version_id = Some(frame.id.0);
         r.ledger().append(e).await?;
-        super::planner::put_idea(
+        // A version made already is no idea still to be made.
+        if crate::usecases::social::schedule::area_key(&request.key).is_none() {
+            super::planner::put_idea(
             r,
             ctx,
             slot.id,
@@ -943,6 +945,7 @@ pub(crate) async fn posts_propose_locked(
             json!({"lane": "organic", "capability_id": post.capability_id, "format": post.format, "subject": post.subject, "material_ids": post.material_ids}),
         )
         .await?;
+        }
         posts.push(post_out(post, slot, now));
     }
     let answered = PackageRequest {

@@ -139,6 +139,15 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
             .iter()
             .filter_map(|(k, v)| v.map(|v| format!("{k}: {v}")))
             .collect();
+        let publication = match m.publication_id {
+            Some(id) => r.studio().get_publication(id).await?,
+            None => None,
+        };
+        let made_from = [crate::usecases::flow::Origin::about(
+            crate::usecases::flow::kind::POST,
+            "slot_id",
+            publication.map(|p| p.slot_id.0),
+        )];
         crate::usecases::flow::put_builtin(
             r.as_mut(),
             &ctx,
@@ -164,6 +173,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
                 "arm_id": m.chain.arm_id,
                 "measured_at": m.measured_at,
             }),
+            &made_from,
         )
         .await?;
     }
@@ -259,6 +269,11 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
                 }
                 v
             },
+            &[crate::usecases::flow::Origin::about(
+                crate::usecases::flow::kind::RESULT,
+                "publication_id",
+                m.publication_id.map(|p| p.0),
+            )],
         )
         .await?;
     }

@@ -774,6 +774,26 @@ async fn finish(
             .find(|l| !l.trim().is_empty())
             .map_or("Post published", str::trim);
         let url = post.url.as_ref().map(ToString::to_string);
+        let area = crate::usecases::social::schedule::area_of(r.as_mut(), a.slot_id()).await?;
+        let opened_by = match area {
+            Some(id) => r.studio_projects().get_project(id).await?,
+            None => None,
+        }
+        .and_then(|p| crate::usecases::intake::opened_by(&p))
+        .map(crate::usecases::flow::Origin::Record);
+        let mut made_from = vec![
+            crate::usecases::flow::Origin::about(
+                crate::usecases::flow::kind::CONTENT_PACKAGE,
+                "project_id",
+                area,
+            ),
+            crate::usecases::flow::Origin::about(
+                crate::usecases::flow::kind::IDEA,
+                "slot_id",
+                a.slot_id().0,
+            ),
+        ];
+        made_from.extend(opened_by);
         crate::usecases::flow::put_builtin(
             r.as_mut(),
             &crate::usecases::flow::system_ctx(ws, now, "scheduler:studio_publish"),
@@ -789,6 +809,7 @@ async fn finish(
                 "slot_id": a.slot_id().0,
                 "capability_id": a.capability_id().0,
             }),
+            &made_from,
         )
         .await?;
     }

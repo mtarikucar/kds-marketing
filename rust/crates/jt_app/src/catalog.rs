@@ -888,6 +888,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("flow.wire", Exempt, "jeeta_flow_wire", ("POST", "/api/flow/wires"), Write),
     twin("flow.port_set", Exempt, "jeeta_flow_port_set", ("POST", "/api/flow/ports"), Write),
     twin("flow.topic_save", Exempt, "jeeta_flow_topic_save", ("POST", "/api/flow/topics"), Write),
+    twin("flow.pieces", Exempt, "jeeta_flow_pieces", ("GET", "/api/flow/pieces"), Read),
     twin("flow.view_save", Exempt, "jeeta_flow_view_save", ("POST", "/api/flow/views"), Write),
     // Services and jobs (`usecases::services`): asking whoever does a job without knowing who.
     twin("flow.service_save", Exempt, "jeeta_flow_service_save", ("POST", "/api/flow/services"), Write),

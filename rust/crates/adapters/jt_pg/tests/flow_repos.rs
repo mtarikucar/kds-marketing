@@ -19,3 +19,10 @@ async fn what_waited_is_marked_at_once() {
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::flow_contract::what_waited_is_marked_at_once(uow).await;
 }
+
+#[tokio::test]
+async fn a_way_is_read_from_what_records_are_made_from() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::flow_contract::a_way_is_read_from_what_records_are_made_from(uow).await;
+}

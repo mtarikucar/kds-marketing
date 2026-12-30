@@ -359,6 +359,7 @@ async fn promote_in(
             "city": p.city,
             "score": score,
         }),
+        &[],
     )
     .await?;
     let owner_id = r.journeys().get(journey.id).await?.and_then(|j| j.owner);

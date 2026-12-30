@@ -574,6 +574,40 @@ async fn add_checks(
     Ok(file)
 }
 
+/// Puts a file new in the library on the map, for whoever takes materials.
+pub(crate) async fn put_material_record(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    material: &Material,
+) -> Result<(), AppError> {
+    // A file shot for an idea is made from that idea.
+    let mut made_from = Vec::new();
+    if let Some(shoot) = material
+        .upload_for
+        .as_ref()
+        .and_then(|u| u.shoot_request_id)
+    {
+        made_from.extend(super::shoots::idea_of(r, shoot).await?);
+    }
+    crate::usecases::flow::put_builtin(
+        r,
+        ctx,
+        "materials",
+        crate::usecases::flow::kind::MATERIAL,
+        &format!("material:{}", material.id),
+        if material.title.trim().is_empty() {
+            "New material"
+        } else {
+            &material.title
+        },
+        &material.mime,
+        Some("/materials".into()),
+        json!({"material_id": material.id, "mime": material.mime}),
+        &made_from,
+    )
+    .await
+}
+
 /// Keeps the stored image `file_id` as the business's own logo and answers its material: genel,
 /// shared by [`BRAND_LOGO_RULE`] and never analysed, so neither the logo nor a post drawn with it
 /// waits for a person. A file that already is the logo is answered as it is. The caller holds the
@@ -918,22 +952,7 @@ pub async fn material_add(
         json!({}),
     )
     .await?;
-    crate::usecases::flow::put_builtin(
-        r.as_mut(),
-        ctx,
-        "materials",
-        crate::usecases::flow::kind::MATERIAL,
-        &format!("material:{}", material.id),
-        if material.title.trim().is_empty() {
-            "New material"
-        } else {
-            &material.title
-        },
-        &material.mime,
-        Some("/materials".into()),
-        json!({"material_id": material.id, "mime": material.mime}),
-    )
-    .await?;
+    put_material_record(r.as_mut(), ctx, &material).await?;
     let olays = r.studio_materials().list_olays().await?;
     let out = MaterialAddOut {
         olay_suggestions: material

@@ -5,7 +5,7 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
-use jt_app::usecases::{flow, flow_views, services, topics};
+use jt_app::usecases::{flow, flow_pieces, flow_views, services, topics};
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
 use serde_json::Value;
@@ -186,6 +186,25 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: topic_schema,
             run: topic_save,
+        },
+        ToolDef {
+            use_case: "flow.pieces",
+            description: "List the pieces passing through the map: each idea, lead, file or \
+                          order with its way from module to module, the newest first, over the last 7 \
+                          days. module_ids keeps to the pieces that are in those modules (a \
+                          view's modules follow one line of work); record_id answers the one \
+                          piece that record belongs to, however old; limit 1 to 50, 12 when \
+                          left out. Each piece is {id (its last record), kind, title, link, \
+                          module_id (where it is now), since, steps [{record_id, module_id, \
+                          kind, title, link, at}] (its way until now, the oldest first), \
+                          used_by (the modules that used its last record), next \
+                          [{module_id, waits}] (who has not taken it: waits true when it stands \
+                          in that module's inbox; empty where the way ends)}. The way is read \
+                          from inputs: name in jeeta_flow_emit what you made a record from. \
+                          [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: pieces_schema,
+            run: pieces,
         },
         ToolDef {
             use_case: "flow.view_save",
@@ -520,6 +539,18 @@ fn topic_schema() -> Schema {
     })
 }
 
+fn pieces_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "module_ids": { "type": "array", "items": module_id() },
+            "record_id": { "type": "string", "format": "uuid" },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+        },
+        "additionalProperties": false,
+    })
+}
+
 fn view_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -655,6 +686,9 @@ fn port_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&topics::port_set(d, c, args(v)?).await?) })
 }
 
+fn pieces<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&flow_pieces::pieces(d, c, args(v)?).await?) })
+}
 fn view_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&flow_views::view_save(d, c, args(v)?).await?) })
 }

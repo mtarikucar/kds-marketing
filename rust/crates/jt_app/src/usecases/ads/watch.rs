@@ -373,6 +373,7 @@ pub(crate) async fn put_results(
                 "counts": counts,
                 "measured_at": now,
             }),
+            &[],
         )
         .await?;
     }
@@ -405,6 +406,11 @@ pub(crate) async fn put_results(
                 "counts": counts,
                 "measured_at": now,
             }),
+            &[crate::usecases::flow::Origin::about(
+                crate::usecases::flow::kind::RESULT,
+                "campaign_id",
+                c.id,
+            )],
         )
         .await?;
     }

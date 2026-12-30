@@ -700,6 +700,18 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
     assert_eq!(upload.shoot_request_id, Some(request));
     assert_eq!(Actor::Human { user_id: upload.by }, w.ctx.actor);
     assert!(m.share.is_none());
+    // On the map the file is made from the idea it was shot for.
+    let s = w.uow.snapshot();
+    let record = |field: &str, id: serde_json::Value| {
+        let mut of = s.flow.records.iter().map(|(_, r)| r);
+        of.rfind(|r| r.data.get(field) == Some(&id)).unwrap()
+    };
+    let reason = s.materials.shoot_requests.iter().find(|q| q.id == request);
+    let ShootReason::Idea { idea_id } = &reason.unwrap().reason else {
+        panic!("an idea asked for it")
+    };
+    let idea = record("idea_id", json!(idea_id));
+    assert_eq!(record("material_id", json!(m.id)).inputs, [idea.id]);
     assert_eq!(shoot_of(&w, first.id).status, ShootStatus::Open);
     assert_eq!(shoot_of(&w, later.id).status, ShootStatus::Open);
 

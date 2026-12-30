@@ -1969,6 +1969,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
+    let called_from = crate::usecases::flow::Origin::of_person(session.person_id.map(|p| p.0));
     crate::usecases::flow::put_builtin(
         r.as_mut(),
         ctx,
@@ -1988,6 +1989,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
             "person_id": session.person_id,
             "duration_s": session.duration_s,
         }),
+        &called_from,
     )
     .await?;
     if settled {

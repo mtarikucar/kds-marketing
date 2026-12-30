@@ -546,6 +546,7 @@ pub(crate) async fn intake(
             "person_id": person.id,
             "external_id": env.external_id,
         }),
+        &crate::usecases::flow::Origin::of_person(person.id.0),
     )
     .await?;
     settle_state(r, conversation.id).await?;

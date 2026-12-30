@@ -114,6 +114,64 @@ impl FlowRepo for MemTenant {
             .cloned())
     }
 
+    async fn find_about(
+        &mut self,
+        kind: &str,
+        field: &str,
+        value: &str,
+    ) -> Result<Option<FlowRecordRow>, AppError> {
+        Ok(self
+            .flow_records()
+            .filter(|r| r.kind == kind && r.data[field].as_str() == Some(value))
+            .max_by_key(|r| (r.created_at, r.id))
+            .cloned())
+    }
+
+    async fn find_records(&mut self, ids: &[Uuid]) -> Result<Vec<FlowRecordRow>, AppError> {
+        Ok(self
+            .flow_records()
+            .filter(|r| ids.contains(&r.id))
+            .cloned()
+            .collect())
+    }
+
+    async fn made_since(
+        &mut self,
+        since: time::OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<(Uuid, Vec<Uuid>)>, AppError> {
+        let made = |r: &&FlowRecordRow| r.created_at >= since && !r.inputs.is_empty();
+        let mut rows: Vec<&FlowRecordRow> = self.flow_records().filter(made).collect();
+        rows.sort_by_key(|r| (r.created_at, r.id));
+        let rows = rows.into_iter().take(limit as usize);
+        Ok(rows.map(|r| (r.id, r.inputs.clone())).collect())
+    }
+
+    async fn tips(
+        &mut self,
+        ends: &[String],
+        since: time::OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        let mut rows: Vec<FlowRecordRow> = self
+            .flow_records()
+            .filter(|r| {
+                let used = |c: &FlowReceiptRow| {
+                    c.record_id == r.id
+                        && c.outcome == ReceiptOutcome::Used
+                        && ends.contains(&c.consumer)
+                };
+                r.created_at >= since
+                    && (ends.contains(&r.producer) || self.flow_receipts().any(used))
+            })
+            .filter(|r| !self.flow_records().any(|c| c.inputs.contains(&r.id)))
+            .cloned()
+            .collect();
+        rows.sort_by_key(|r| std::cmp::Reverse((r.created_at, r.id)));
+        rows.truncate(page(limit));
+        Ok(rows)
+    }
+
     async fn inbox(
         &mut self,
         to: Listening<'_>,
@@ -221,6 +279,16 @@ impl FlowRepo for MemTenant {
                 .cmp(&b.acked_at)
                 .then(a.consumer.cmp(&b.consumer))
         });
+        Ok(rows)
+    }
+
+    async fn receipts_on(&mut self, records: &[Uuid]) -> Result<Vec<FlowReceiptRow>, AppError> {
+        let mut rows: Vec<FlowReceiptRow> = self
+            .flow_receipts()
+            .filter(|c| records.contains(&c.record_id))
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| (a.acked_at, &a.consumer).cmp(&(b.acked_at, &b.consumer)));
         Ok(rows)
     }
 

@@ -676,6 +676,7 @@ pub(crate) async fn put_idea(
         h.map_or("", |h| h.angle.as_str()),
         Some("/ideas".into()),
         data,
+        &[],
     )
     .await
 }

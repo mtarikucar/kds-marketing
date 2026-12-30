@@ -292,6 +292,129 @@ async fn a_finished_version_waits_is_scheduled_ready_and_goes_out_through_the_pu
     assert!(s.studio.publications.iter().any(|x| x.slot_id == slot.id));
 }
 
+/// The map follows a post back to its idea (spec #698): each record says what it was made from.
+#[tokio::test]
+async fn a_post_is_followed_back_to_its_idea_and_its_picture() {
+    use jt_app::usecases::{
+        flow_pieces::{self, PiecesInput},
+        ideas,
+        studio::library,
+    };
+    let (mut w, x) = social_world().await;
+    let idea = ideas::propose(&w.d, &w.ctx, input(json!({"title":"Yeni sezon"})))
+        .await
+        .unwrap()
+        .idea;
+    // One step after another, as in life: the last record is told by its time.
+    w.ctx.now += time::Duration::seconds(1);
+    ideas::decide(
+        &w.d,
+        &w.ctx,
+        input(json!({"idea_id":idea.id,"status":"accepted"})),
+    )
+    .await
+    .unwrap();
+    let file: StoredFile =
+        w.d.files
+            .put(
+                w.f.ws,
+                FileId::new_v7(),
+                MediaUpload {
+                    bytes: b"\x89PNG\r\n\x1a\nseason".to_vec(),
+                    mime: "image/png".into(),
+                    filename: "season.png".into(),
+                },
+            )
+            .await
+            .unwrap();
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    r.studio().save_file(file.clone()).await.unwrap();
+    r.commit().await.unwrap();
+    let m = library::material_add(
+        &w.d,
+        &w.ctx,
+        input(
+            json!({"request_key":"season","file_id":file.id,"genel":true,"origin":{"kind":"real"},
+            "title":"Vazo","quality":"publishable","depicts":[],"share":"shareable"}),
+        ),
+    )
+    .await
+    .unwrap()
+    .material;
+    w.ctx.now += time::Duration::seconds(1);
+    let started = ideas::start(
+        &w.d,
+        &w.ctx,
+        input(json!({"idea_id":idea.id,"material_ids":[m.id]})),
+    )
+    .await
+    .unwrap();
+    let area = started.idea.area_id.unwrap();
+    w.ctx.now += time::Duration::seconds(1);
+    let a = agent(&w);
+    let c = content::area_claim(
+        &w.d,
+        &a,
+        input(json!({"project_id":area,"expected_revision":1})),
+    )
+    .await
+    .unwrap();
+    let p = content::area_deliver(
+        &w.d,
+        &a,
+        input(
+            json!({"project_id":area,"claim_token":c.claim_token,"request_key":"season-delivery",
+            "summary":"Hazır","versions":[version(&w, &m, json!({}))]}),
+        ),
+    )
+    .await
+    .unwrap()
+    .project;
+    social::version_schedule(&w.d, &a, input(schedule_input(&p, 0, &w, WHEN, "season")))
+        .await
+        .unwrap();
+    // An idea nobody will make passes nowhere.
+    let no = ideas::propose(&w.d, &w.ctx, input(json!({"title":"Vazgeçilen"})))
+        .await
+        .unwrap()
+        .idea;
+    ideas::decide(
+        &w.d,
+        &w.ctx,
+        input(json!({"idea_id":no.id,"status":"rejected","reason":"Mevsimi geçti"})),
+    )
+    .await
+    .unwrap();
+    // With its time given, it is one piece still, and in the calendar.
+    let pieces = flow_pieces::pieces(&w.d, &w.ctx, PiecesInput::default())
+        .await
+        .unwrap()
+        .pieces;
+    let planned: Vec<_> = pieces.iter().filter(|p| p.kind != "material").collect();
+    let told: Vec<_> = planned.iter().map(|p| (&p.kind, &p.title)).collect();
+    assert_eq!(planned.len(), 1, "{told:?}");
+    assert_eq!(planned[0].kind, "content_package");
+    assert_eq!(planned[0].module_id, "social");
+    w.d.clock = Arc::new(FixedClock(WHEN));
+    x.push_publish(Ok(sent()));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+
+    let ctx = Ctx {
+        now: WHEN,
+        ..w.ctx.clone()
+    };
+    let pieces = flow_pieces::pieces(&w.d, &ctx, PiecesInput::default())
+        .await
+        .unwrap()
+        .pieces;
+    let post = pieces.iter().find(|p| p.kind == "post").unwrap();
+    let way: Vec<&str> = post.steps.iter().map(|s| s.module_id.as_str()).collect();
+    for module in ["ideas", "materials", "content"] {
+        assert!(way.contains(&module), "{module} in {way:?}");
+    }
+    assert_eq!(way.last(), Some(&"social"));
+}
+
 #[tokio::test]
 async fn a_planned_post_moves_to_another_time_in_one_step_or_stays_where_it_was() {
     let (w, _) = social_world().await;
