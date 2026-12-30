@@ -7,9 +7,9 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::designs::{
-    DesignFileRow, DesignRepo, DesignRow, DesignStatus, DesignVersionRow, FileRole,
-    MAX_DESIGN_PAGE, Process, VersionSummary, WorkOrderRow, design_row_valid, file_row_valid,
-    version_row_valid, work_order_row_valid,
+    DesignFileRow, DesignRepo, DesignRow, DesignStatus, DesignVersionRow, FileRole, Process,
+    VersionSummary, WorkOrderRow, design_row_valid, file_row_valid, version_row_valid,
+    work_order_row_valid,
 };
 use jt_studio::FileId;
 use serde::Serialize;
@@ -212,14 +212,21 @@ impl PgTenantRepos {
 
 #[async_trait]
 impl DesignRepo for PgTenantRepos {
-    async fn list(&mut self, limit: u32) -> Result<Vec<DesignRow>, AppError> {
+    async fn list(
+        &mut self,
+        limit: u32,
+        after: Option<(OffsetDateTime, Uuid)>,
+    ) -> Result<Vec<DesignRow>, AppError> {
         let sql = format!(
             "select {DESIGN_COLUMNS} from designs where workspace_id = $1 \
+             and ($3::timestamptz is null or updated_at < $3 or (updated_at = $3 and id > $4)) \
              order by updated_at desc, id limit $2"
         );
         let rows: Vec<DesignRecord> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
-            .bind(i64::from(limit.min(MAX_DESIGN_PAGE)))
+            .bind(i64::from(limit))
+            .bind(after.map(|(at, _)| at))
+            .bind(after.map(|(_, id)| id))
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list designs"))?;

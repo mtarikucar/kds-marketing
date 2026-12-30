@@ -122,14 +122,22 @@ impl SalesRepo for MemTenant {
             Ok(())
         })
     }
-    async fn orders(&mut self, open: bool, limit: u32) -> Result<Vec<OrderRow>, AppError> {
+    async fn orders_after(
+        &mut self,
+        open: bool,
+        limit: u32,
+        after: Option<(OffsetDateTime, Uuid)>,
+    ) -> Result<Vec<OrderRow>, AppError> {
         let mut rows: Vec<OrderRow> = self
             .sales_orders()
             .filter(|o| !open || o.closed_at.is_none())
             .cloned()
             .collect();
         rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
-        rows.truncate(limit.min(MAX_ORDER_PAGE) as usize);
+        rows.retain(|r| {
+            after.is_none_or(|(at, id)| r.updated_at < at || (r.updated_at == at && r.id > id))
+        });
+        rows.truncate(limit as usize);
         Ok(rows)
     }
     async fn quietest_orders(&mut self, limit: u32) -> Result<Vec<OrderRow>, AppError> {

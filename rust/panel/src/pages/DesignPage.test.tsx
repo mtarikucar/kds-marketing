@@ -165,6 +165,21 @@ describe('DesignPage', () => {
     expect(detail).toHaveTextContent('Ö4 Çapak alma: a person will check');
   });
 
+  it('the_list_shows_small_pictures_and_brings_the_next_parts_on_demand', async () => {
+    mockFetch(answers({
+      'GET /api/designs?limit=50': { items: [bracket], next_cursor: '5/x' },
+      'GET /api/designs?limit=50&cursor=5%2Fx': { items: [flange], next_cursor: null },
+    }));
+    renderAt('/designs');
+    await part('Motor braketi');
+    const list = screen.getByRole('navigation', { name: 'Parts' });
+    expect(list.querySelector('img')?.getAttribute('src')).toContain(`/api/design-files/${id(13)}?small=true`);
+    await userEvent.click(within(list).getByRole('button', { name: 'Load more' }));
+    expect(await within(list).findByText('Pompa flanşı')).toBeInTheDocument();
+    expect(within(list).getAllByRole('link')).toHaveLength(2);
+    expect(within(list).queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
   it('an_older_version_is_read_with_its_work_order_and_cannot_be_sent', async () => {
     const user = userEvent.setup();
     mockFetch(answers());

@@ -313,8 +313,13 @@ pub fn work_order_row_valid(row: &WorkOrderRow) -> bool {
 
 #[async_trait]
 pub trait DesignRepo: Send + Sync {
-    /// At most `limit` (capped at [`MAX_DESIGN_PAGE`]) parts, the one changed last first.
-    async fn list(&mut self, limit: u32) -> Result<Vec<DesignRow>, AppError>;
+    /// At most `limit` parts, the one changed last first: those that follow the part changed at
+    /// `after`'s time with its id, when it is given.
+    async fn list(
+        &mut self,
+        limit: u32,
+        after: Option<(OffsetDateTime, Uuid)>,
+    ) -> Result<Vec<DesignRow>, AppError>;
     /// The part named `key`.
     async fn find_by_key(&mut self, key: &str) -> Result<Option<DesignRow>, AppError>;
     /// [`DesignRepo::find_by_key`], with the row locked until the bundle ends: what orders the

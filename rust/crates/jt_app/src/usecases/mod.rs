@@ -46,6 +46,7 @@ pub mod outreach;
 pub mod outside;
 pub mod own_code;
 pub(crate) mod page_link;
+pub(crate) mod pages;
 pub mod panel_steps;
 pub mod places;
 pub mod platform;

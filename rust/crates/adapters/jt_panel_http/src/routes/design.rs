@@ -17,7 +17,7 @@ use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
 use crate::session::WorkspaceCtx;
 use crate::state::AppState;
 
-/// `200` with the workspace's parts, the one changed last first: `?limit`.
+/// `200` with the workspace's parts, the one changed last first: `?limit`, `?cursor`.
 pub async fn list(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
@@ -85,6 +85,14 @@ fn download_name(filename: &str) -> String {
     format!("attachment; filename=\"{safe}\"")
 }
 
+/// An address the page puts in a picture also names its tab's workspace, so others are let by.
+#[derive(serde::Deserialize)]
+pub struct FileQuery {
+    /// A picture as the small copy a list shows.
+    #[serde(default)]
+    small: bool,
+}
+
 /// A design file's bytes (`design.file`), from the panel's own origin: the model the page shows,
 /// a picture, or a file to download. Served as the type its role gave it and always as a
 /// download, never cached, and nothing in it may run, load or be framed: the page reads the
@@ -93,8 +101,12 @@ pub async fn file(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<FileQuery>,
 ) -> Result<Response, ApiError> {
-    let file = design::file(&state.deps, &ctx, FileId(id)).await?;
+    let file = match query.small {
+        true => design::small_file(&state.deps, &ctx, FileId(id)).await?,
+        false => design::file(&state.deps, &ctx, FileId(id)).await?,
+    };
     Ok((
         [
             (header::CONTENT_TYPE, file.mime),

@@ -1,4 +1,5 @@
 //! Conversation reads, executor handovers and snooze actions shared by both surfaces.
+use super::super::pages;
 use super::record;
 use super::reply_state::{self, Capabilities, ReplyState};
 use crate::{
@@ -307,35 +308,17 @@ pub struct SnoozeInput {
     #[serde(with = "time::serde::rfc3339")]
     pub until: OffsetDateTime,
 }
-fn cursor(raw: Option<&str>) -> Result<Option<(OffsetDateTime, Uuid)>, AppError> {
-    raw.map(|v| {
-        let (at, id) = v
-            .split_once('/')
-            .ok_or_else(|| invalid("cursor", "invalid cursor"))?;
-        let at = at
-            .parse::<i128>()
-            .ok()
-            .and_then(|v| OffsetDateTime::from_unix_timestamp_nanos(v).ok())
-            .ok_or_else(|| invalid("cursor", "invalid cursor"))?;
-        let id = Uuid::parse_str(id).map_err(|_| invalid("cursor", "invalid cursor"))?;
-        Ok((at, id))
-    })
-    .transpose()
-}
-fn encode(at: OffsetDateTime, id: impl std::fmt::Display) -> String {
-    format!("{}/{id}", at.unix_timestamp_nanos())
-}
 /// The prefix of a newest-first page's cursor, so a cursor is never read in the other order.
 const LATEST_CURSOR: char = 'l';
-/// A conversation page's cursor in `order`: `encode(created_at, id)` as always, or, newest
-/// first, [`LATEST_CURSOR`] and `encode(activity_at, id)`.
+/// A conversation page's cursor in `order`: `pages::cursor(created_at, id)` as always, or, newest
+/// first, [`LATEST_CURSOR`] and `pages::cursor(activity_at, id)`.
 fn listing_cursor(
     order: ConversationOrder,
     raw: Option<&str>,
 ) -> Result<Option<(OffsetDateTime, Uuid)>, AppError> {
     match order {
-        ConversationOrder::Created => cursor(raw),
-        ConversationOrder::Latest => cursor(
+        ConversationOrder::Created => pages::place(raw),
+        ConversationOrder::Latest => pages::place(
             raw.map(|v| {
                 v.strip_prefix(LATEST_CURSOR)
                     .ok_or_else(|| invalid("cursor", "invalid cursor"))
@@ -382,9 +365,9 @@ pub async fn list(
     items.truncate(limit as usize);
     let next_cursor = if more {
         items.last().map(|r| match listing.order {
-            ConversationOrder::Created => encode(r.created_at, r.id),
+            ConversationOrder::Created => pages::cursor(r.created_at, r.id),
             ConversationOrder::Latest => {
-                format!("{LATEST_CURSOR}{}", encode(r.activity_at(), r.id))
+                format!("{LATEST_CURSOR}{}", pages::cursor(r.activity_at(), r.id))
             }
         })
     } else {
@@ -446,7 +429,7 @@ pub async fn messages(
     // A newest-first cursor carries [`LATEST_CURSOR`], so a cursor is never read in the other order.
     let raw = input.cursor.as_deref();
     let key = if latest {
-        cursor(
+        pages::place(
             raw.map(|v| {
                 v.strip_prefix(LATEST_CURSOR)
                     .ok_or_else(|| invalid("cursor", "invalid cursor"))
@@ -454,7 +437,7 @@ pub async fn messages(
             .transpose()?,
         )?
     } else {
-        cursor(raw)?
+        pages::place(raw)?
     }
     .map(|(t, id)| (t, id.into()));
     let limit = limit(input.limit);
@@ -475,9 +458,9 @@ pub async fn messages(
     let next_cursor = if more {
         items.last().map(|r| {
             if latest {
-                format!("{LATEST_CURSOR}{}", encode(r.at, r.id))
+                format!("{LATEST_CURSOR}{}", pages::cursor(r.at, r.id))
             } else {
-                encode(r.at, r.id)
+                pages::cursor(r.at, r.id)
             }
         })
     } else {

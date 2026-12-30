@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, BadgeCheck, CheckCircle2, Ear, Plus, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import {
@@ -10,7 +10,7 @@ import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
 import { say } from '@/lib/said';
 import {
-  Badge, Button, EmptyState, Input, PageHeader, Progress, SegmentedControl, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
+  Badge, Button, EmptyState, Input, LoadMore, PageHeader, Progress, SegmentedControl, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
@@ -382,8 +382,14 @@ export function SalesPage() {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: SCREEN_REFRESH_MS });
-  const data = query.data;
+  const query = useInfiniteQuery({
+    queryKey: [...ordersKey(all), 'pages'],
+    queryFn: ({ pageParam }) => listOrders(all, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    refetchInterval: SCREEN_REFRESH_MS,
+  });
+  const data = query.data && { items: query.data.pages.flatMap((page) => page.items), stages: query.data.pages[0].stages };
   const [adding, setAdding] = useState(false);
   const none = !all && data?.items.length === 0;
   const newOrder = <Button size="sm" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.new.open')}</Button>;
@@ -405,7 +411,7 @@ export function SalesPage() {
       {data?.stages.set && <SegmentedControl className="sm:hidden" aria-label={t('sales.title')} value={all ? 'closed' : 'open'} onChange={(v) => setAll(v === 'closed')} options={[{ value: 'open', label: t('sales.open') }, { value: 'closed', label: t('sales.closed') }]} />}
       {all && data?.stages.set && <AskCustomers on={!!data.stages.ask_customers} />}
       {all && data && <ReviewList items={data.items} onOpen={setOpenId} />}
-      <QueryState query={query}>
+      <QueryState query={query} keepOnError>
         {data && !data.stages.set && <Templates stages={data.stages} />}
         {data?.stages.set && (
           data.items.length === 0
@@ -442,6 +448,7 @@ export function SalesPage() {
               </div>
             )
         )}
+        {data?.stages.set && data.items.length > 0 && <LoadMore query={query} shown={data.items.length} />}
       </QueryState>
       <NewOrderSheet open={adding} onOpenChange={setAdding} onOpened={setOpenId} />
       <OrderSheet item={opened} stages={data?.stages.stages ?? []} onClose={() => setOpenId(null)} />

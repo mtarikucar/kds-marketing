@@ -93,14 +93,16 @@ export interface OrderOut {
 export interface OrdersOut {
   items: OrderOut[];
   stages: StagesOut;
+  /** While more follow: the next page's cursor. */
+  next_cursor?: string | null;
 }
 
 export const setStages = (input: { stages?: StageRow[]; template?: string; ask_customers?: boolean }): Promise<StagesOut> =>
   request('PUT', '/api/sales/stages', { body: input });
 export const orderThanks = (id: string, body: ThanksInput): Promise<OrderOut> =>
   request('PUT', `/api/sales/orders/${seg(id)}/thanks`, { body });
-export const listOrders = (all: boolean): Promise<OrdersOut> =>
-  request('GET', '/api/sales/orders', { query: { all: all || undefined } });
+export const listOrders = (all: boolean, cursor?: string): Promise<OrdersOut> =>
+  request('GET', '/api/sales/orders', { query: { all: all || undefined, cursor } });
 /** Who buys, by hand: matched to a known person by phone or email, else kept as a new one. */
 export interface CustomerInput { name: string; phone?: string; email?: string }
 export const openOrder = (body: {

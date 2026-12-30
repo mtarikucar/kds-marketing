@@ -138,11 +138,18 @@ impl SalesRepo for PgTenantRepos {
         }
         Ok(())
     }
-    async fn orders(&mut self, open: bool, limit: u32) -> Result<Vec<OrderRow>, AppError> {
-        let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(o) from sales_orders o where workspace_id=$1 and ($2 = false or closed_at is null) order by updated_at desc, id limit $3")
+    async fn orders_after(
+        &mut self,
+        open: bool,
+        limit: u32,
+        after: Option<(OffsetDateTime, Uuid)>,
+    ) -> Result<Vec<OrderRow>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(o) from sales_orders o where workspace_id=$1 and ($2 = false or closed_at is null) and ($4::timestamptz is null or updated_at < $4 or (updated_at = $4 and id > $5)) order by updated_at desc, id limit $3")
             .bind(self.workspace_id().as_uuid())
             .bind(open)
-            .bind(i64::from(limit.min(MAX_ORDER_PAGE)))
+            .bind(i64::from(limit))
+            .bind(after.map(|(at, _)| at))
+            .bind(after.map(|(_, id)| id))
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list orders"))?;

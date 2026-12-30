@@ -6,12 +6,12 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::designs::{
-    DesignFileRow, DesignRepo, DesignRow, DesignVersionRow, FileRole, MAX_DESIGN_PAGE,
-    VersionSummary, WorkOrderRow, design_row_valid, file_row_valid, version_row_valid,
-    work_order_row_valid,
+    DesignFileRow, DesignRepo, DesignRow, DesignVersionRow, FileRole, VersionSummary, WorkOrderRow,
+    design_row_valid, file_row_valid, version_row_valid, work_order_row_valid,
 };
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::state::{MemBundle, MemState, unique};
@@ -82,10 +82,17 @@ impl MemTenant {
 
 #[async_trait]
 impl DesignRepo for MemTenant {
-    async fn list(&mut self, limit: u32) -> Result<Vec<DesignRow>, AppError> {
+    async fn list(
+        &mut self,
+        limit: u32,
+        after: Option<(OffsetDateTime, Uuid)>,
+    ) -> Result<Vec<DesignRow>, AppError> {
         let mut rows: Vec<DesignRow> = self.design_rows().cloned().collect();
         rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
-        rows.truncate(limit.min(MAX_DESIGN_PAGE) as usize);
+        rows.retain(|r| {
+            after.is_none_or(|(at, id)| r.updated_at < at || (r.updated_at == at && r.id > id))
+        });
+        rows.truncate(limit as usize);
         Ok(rows)
     }
 

@@ -526,6 +526,9 @@ async fn a_versions_files_are_kept_by_role_and_checked_by_their_bytes() {
         ("model/step", STEP)
     );
     assert_eq!(content.filename, "motor-braketi.step");
+    // What has no small copy is read as it is.
+    let small = design::small_file(&w.deps, &w.a, step.id).await.unwrap();
+    assert_eq!(small, content);
     let e = design::file(&w.deps, &w.b, step.id).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
 
@@ -772,9 +775,16 @@ async fn every_use_case_needs_design_work_and_refuses_what_it_cannot_keep() {
         .await
         .unwrap_err();
     assert_eq!(field(e), "quantity");
-    let e = design::list(&w.deps, &w.a, ListInput { limit: Some(0) })
-        .await
-        .unwrap_err();
+    let e = design::list(
+        &w.deps,
+        &w.a,
+        ListInput {
+            limit: Some(0),
+            cursor: None,
+        },
+    )
+    .await
+    .unwrap_err();
     assert_eq!(field(e), "limit");
     let e = design::get(
         &w.deps,

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::Date;
 
-use super::{Deps, ledger_entry};
+use super::{Deps, ledger_entry, pages};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
@@ -483,6 +483,8 @@ pub struct DesignOut {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ListOut {
     pub items: Vec<DesignRow>,
+    /// While more follow: the next page's `cursor`.
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -491,6 +493,9 @@ pub struct ListInput {
     /// 1 to 200; 200 when left out.
     #[serde(default)]
     pub limit: Option<u32>,
+    /// The `next_cursor` of the page before.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 /// The workspace's parts, the one changed last first.
@@ -500,10 +505,14 @@ pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, A
     if !(1..=MAX_DESIGN_PAGE).contains(&limit) {
         return Err(invalid("limit", "limit is 1 to 200"));
     }
+    let after = pages::place(input.cursor.as_deref())?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    Ok(ListOut {
-        items: repos.designs().list(limit).await?,
-    })
+    let mut items = repos.designs().list(limit + 1, after).await?;
+    let more = items.len() > limit as usize;
+    items.truncate(limit as usize);
+    let last = items.last().filter(|_| more);
+    let next_cursor = last.map(|d| pages::cursor(d.updated_at, d.id));
+    Ok(ListOut { items, next_cursor })
 }
 
 async fn out(
@@ -987,12 +996,33 @@ pub struct FileContent {
 /// The bytes of design file `id`, for a person in the panel: the model it shows, a picture, or a
 /// file to download. `NOT_FOUND` for a file that is not a design's.
 pub async fn file(deps: &Deps, ctx: &Ctx, id: FileId) -> Result<FileContent, AppError> {
+    read_file(deps, ctx, id, false).await
+}
+
+/// [`file`], a picture as the small copy a list shows; the file as it is where none can be made.
+pub async fn small_file(deps: &Deps, ctx: &Ctx, id: FileId) -> Result<FileContent, AppError> {
+    read_file(deps, ctx, id, true).await
+}
+
+async fn read_file(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: FileId,
+    small: bool,
+) -> Result<FileContent, AppError> {
     ctx.require(Permission::DesignWork)?;
     let row = {
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
         repos.designs().file(id).await?
     }
     .ok_or_else(|| AppError::not_found("no such design file"))?;
+    if small && let Ok(bytes) = deps.files.small_picture(ctx.workspace_id, id).await {
+        return Ok(FileContent {
+            mime: "image/jpeg".into(),
+            filename: row.filename,
+            bytes,
+        });
+    }
     let stored = deps.files.read(ctx.workspace_id, id).await?;
     Ok(FileContent {
         mime: row.mime,
