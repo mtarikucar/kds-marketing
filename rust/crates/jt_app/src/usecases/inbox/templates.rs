@@ -3,7 +3,7 @@
 //!
 //! Meta holds the templates; Jeeta keeps no copy. [`list`] reads them from every connected
 //! WhatsApp number's account, [`create`] sends a new one for Meta's approval and [`delete`] takes
-//! one away. A reply names a template ([`TemplateInput`]); [`resolve`] reads it from Meta once
+//! one away. A reply names a template ([`TemplateInput`]); `resolve` reads it from Meta once
 //! more before anything is queued, so one that is not approved, or whose text changed, never
 //! goes out on an old copy. When it may go to a person is the reply's own fence (`super::replies`).
 
@@ -419,7 +419,7 @@ pub struct TemplateInput {
     pub language: String,
     #[serde(default)]
     pub values: BTreeMap<String, String>,
-    /// Filled by [`resolve`] only.
+    /// Filled by `resolve` only.
     #[serde(skip)]
     pub(crate) resolved: Option<Resolved>,
 }
