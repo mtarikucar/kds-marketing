@@ -48,7 +48,7 @@ pub use distribution::{
     SourceKind, choose, fold, rule_matches, source_kind,
 };
 pub use erasure::identity_hash;
-pub use fence::{FenceCtx, FenceRefusal, SendIntent, may_send};
+pub use fence::{FenceCtx, FenceRefusal, SendIntent, may_send, reply_window, reply_window_open};
 pub use identity::{
     Channel, Identity, IdentityChannel, IdentityError, MAX_WHATSAPP_USER_ID, channel_for_kind,
     conversation_channel, is_whatsapp_user_id, kinds_for_channel, normalise,

@@ -6,9 +6,8 @@
 //!
 //! A person is matched by their Telegram id within the bot (`IdentityChannel::Telegram`, scoped
 //! to the bot's id), which is also their private chat's id: a reply goes to it. Telegram keeps no
-//! reply window of its own, but a bot writes only to someone who wrote to it first; Jeeta's own
-//! rules (a reply within a day of the customer's last message, a commercial message only with
-//! consent) hold as on every channel.
+//! reply window (`jt_inbox::reply_window`), but a bot writes only to someone who wrote to it
+//! first; a commercial message still needs consent, as on every channel.
 
 use serde_json::{Value, json};
 

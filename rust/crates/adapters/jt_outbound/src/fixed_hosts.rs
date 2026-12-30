@@ -81,6 +81,8 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("telegram", "api.telegram.org"),
     host("verimor", "api.bulutsantralim.com"),
     host("paytr", "www.paytr.com"),
+    // Where Store modules run: our own Worker (`cloud/modules`).
+    host("modules", "modules.jeetagrowth.com"),
     host("anthropic", "api.anthropic.com"),
     // The server's own error reports (`JEETA_SENTRY_DSN`), to Sentry's ingest hosts.
     host("sentry", "*.ingest.sentry.io"),
@@ -151,6 +153,7 @@ mod tests {
                 ("telegram", "api.telegram.org"),
                 ("verimor", "api.bulutsantralim.com"),
                 ("paytr", "www.paytr.com"),
+                ("modules", "modules.jeetagrowth.com"),
                 ("anthropic", "api.anthropic.com"),
                 ("sentry", "*.ingest.sentry.io"),
                 ("sentry", "*.ingest.de.sentry.io"),

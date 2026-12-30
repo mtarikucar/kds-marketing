@@ -2093,7 +2093,13 @@ async fn inbox_pending_and_context_have_http_mcp_parity_without_strategy() {
     )
     .await)
     .await;
-    let agent = call_tool(&app, &key, &session, "jeeta_inbox_pending", json!({})).await;
+    let mut agent = call_tool(&app, &key, &session, "jeeta_inbox_pending", json!({})).await;
+    // A person holds it: they may answer, and only the agent is told that it may not.
+    let closed = agent.as_object_mut().unwrap().remove("closed").unwrap();
+    assert_eq!(
+        closed,
+        json!({ id.to_string(): "human_holds_conversation" })
+    );
     assert_eq!(human, agent);
     assert_eq!(human["ours"][0]["id"], json!(id));
     for status in ["pending_payment", "suspended"] {

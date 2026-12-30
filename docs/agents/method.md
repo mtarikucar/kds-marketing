@@ -33,6 +33,8 @@ Test at the highest existing one that shows the behaviour:
 3. storage in `rust/crates/adapters/jt_pg` (needs `JEETA_TEST_DATABASE_URL`)
 4. panel screens in `rust/panel/src/**/*.test.tsx`
 5. a business's own code, which needs the real program for its closed box, in `rust/bin/jeeta/tests/own_code.rs`
+6. the Worker Store modules run in, in Cloudflare's own runtime, in `rust/cloud/modules/test/`, and the server's
+   side of it in `rust/crates/adapters/jt_own_code/tests/away.rs`
 
 While iterating, run the one test file. The full suite runs in CI on the pull request.
 

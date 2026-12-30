@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, Bot, CheckCircle2, PanelRight, SendHorizontal, UserRound } from 'lucide-react';
+import { ArrowLeft, Bot, CheckCircle2, PanelRight, SendHorizontal, Smartphone, UserRound } from 'lucide-react';
 import * as api from '@/api/inbox';
 import { useSession } from '@/auth/useSession';
 import { isApiError } from '@/api/client';
@@ -21,6 +21,7 @@ import { ConversationCase } from './inbox/Records';
 import { ReplyPicker } from './replies/shared';
 import { MailCopyFields, MailCopyLine, NO_COPIES, addressesIn, othersOn, type CopyText } from './inbox/MailCopies';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
+import { PhoneSendError, ReplyClosed, closedReply, usePhoneSend } from './inbox/ReplyClosed';
 import { ReplyAttach, fileMime, type ReplyFile } from './inbox/ReplyAttach';
 import { channelFiles, takesCaption } from './inbox/sendFiles';
 import { uploadFile } from './content/uploads';
@@ -42,6 +43,8 @@ export function InboxConversation({ id }: { id: string }) {
   const conversation = useQuery({
     queryKey: [...key, 'conversation', id],
     queryFn: () => api.getConversation(id),
+    // The reply window closes, and opens again when the customer writes, while the page is open.
+    refetchInterval: 30_000,
   });
   const context = useQuery({ queryKey: [...key, 'context', id], queryFn: () => api.getContext(id) });
   const personId = conversation.data?.person_id;
@@ -66,6 +69,14 @@ export function InboxConversation({ id }: { id: string }) {
     const el = scroller.current;
     if (el && newest) el.scrollTop = el.scrollHeight;
   }, [newest]);
+  // What moved the conversation (a new message) is read with it.
+  const lastInbound = conversation.data?.last_inbound_at;
+  const seenInbound = useRef(lastInbound);
+  const { refetch: refetchMessages } = messages;
+  useEffect(() => {
+    if (seenInbound.current && lastInbound !== seenInbound.current) void refetchMessages();
+    seenInbound.current = lastInbound;
+  }, [lastInbound, refetchMessages]);
   const [drawer, setDrawer] = useState(false);
   const [text, setText] = useState('');
   // The composer grows with what is written, up to its max height, then scrolls inside itself.
@@ -132,6 +143,9 @@ export function InboxConversation({ id }: { id: string }) {
   );
   const { search } = useLocation();
   const row = conversation.data;
+  const closed = closedReply(row?.reply);
+  const phoneWay = closed?.ways?.find((way) => way.way === 'phone');
+  const fromPhone = usePhoneSend(phoneWay, context.data?.journey?.id, () => setText(''));
   const everyone = othersOn(messages.data?.pages[0]?.items.find((m) => m.direction === 'inbound')?.mail);
   const ctx = context.data;
   useTabTitle(ctx && personName(t, ctx.person, person.data?.identities), { record: true });
@@ -149,6 +163,9 @@ export function InboxConversation({ id }: { id: string }) {
       ? send.error.details.reason
       : null;
   const disabled = !!reason || (!!refusal && refusal !== 'human_holds_conversation');
+  // The composer answers on the channel, sends from the phone, or gives way to the closed line.
+  const mode = !closed || reason ? 'reply' : phoneWay ? 'phone' : 'closed';
+  const writable = !!ctx && (mode === 'phone' || (mode === 'reply' && !disabled));
   // Why the server refused a file (`field` `files`, or `image`), or that it has no public address
   // for the provider to fetch one from.
   const fileRefusal =
@@ -198,6 +215,7 @@ export function InboxConversation({ id }: { id: string }) {
                       </span>
                     )}
                     {row.next_deadline && <Deadline at={row.next_deadline} />}
+                    {row.state === 'ours' && !row.next_deadline && row.reply?.open && row.reply.until && <Deadline at={row.reply.until} />}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:ps-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs" role="group" aria-label={t('inbox.thread')}>
@@ -281,7 +299,11 @@ export function InboxConversation({ id }: { id: string }) {
                                 <MailCopyLine mail={message.mail} />
                                 <MessageText message={message} />
                                 <MessageFiles message={message} />
-                                {message.held && <HeldActions outboxId={message.held} />}
+                                {message.held && <HeldActions
+                                  outboxId={message.held}
+                                  closed={!!closed}
+                                  onUse={phoneWay ? () => { setText(message.body); composer.current?.focus(); } : undefined}
+                                />}
                               </div>
                               {(last || message.failure_reason) && !message.held && <p className={cn('mt-1 flex items-center gap-1.5 px-1 text-xs', message.failure_reason ? 'text-danger' : 'text-muted-foreground')}>
                                 <time dateTime={message.at}>{new Date(message.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</time>
@@ -303,12 +325,15 @@ export function InboxConversation({ id }: { id: string }) {
                   className="flex shrink-0 flex-col gap-2 border-t border-border bg-surface px-4 py-3 sm:px-6"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if ((text.trim() || files.length) && !disabled && ctx) send.mutate();
+                    if (!writable || !(text.trim() || files.length)) return;
+                    if (mode === 'phone') fromPhone.mutate(text.trim());
+                    else send.mutate();
                   }}
                 >
                   <QueryState query={context} />
                   {reason && <Callout tone="warning">{t(`inbox.fence.${reason}`)}</Callout>}
-                  {row.kind_key === 'mailbox' && (
+                  {mode !== 'reply' && closed && <ReplyClosed state={closed} />}
+                  {mode === 'reply' && row.kind_key === 'mailbox' && (
                     <>
                       <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />
                       <MailCopyFields value={copies} onChange={setCopies} everyone={everyone} />
@@ -330,9 +355,10 @@ export function InboxConversation({ id }: { id: string }) {
                       {t(`inbox.media.refused.${fileRefusal}`, { defaultValue: t('inbox.media.refused.other') })}
                     </Callout>
                   ) : (
-                    <ErrorCallout error={send.error} />
+                    !closed && <ErrorCallout error={send.error} />
                   )}
-                  {refusal && (
+                  <PhoneSendError error={fromPhone.error} />
+                  {refusal && !closed && (
                     <Button
                       type="button"
                       variant="outline"
@@ -345,14 +371,14 @@ export function InboxConversation({ id }: { id: string }) {
                       {t('common.retry')}
                     </Button>
                   )}
-                  <div className="rounded-lg border border-border-strong bg-surface shadow-xs focus-within:border-primary focus-within:ring-1 focus-within:ring-ring">
+                  {mode !== 'closed' && <div className="rounded-lg border border-border-strong bg-surface shadow-xs focus-within:border-primary focus-within:ring-1 focus-within:ring-ring">
                     <label className="block min-w-0">
                       <span className="sr-only">{t('inbox.reply')}</span>
                       <Textarea
                         ref={composer}
                         value={text}
                         onChange={(e) => setText(e.target.value)}
-                        disabled={disabled || send.isPending || !ctx}
+                        disabled={!writable || send.isPending || fromPhone.isPending}
                         rows={1}
                         placeholder={t('inbox.reply')}
                         className="max-h-40 min-h-[2.75rem] resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-1 pt-3 leading-6 focus-visible:ring-0"
@@ -360,8 +386,8 @@ export function InboxConversation({ id }: { id: string }) {
                     </label>
                     <div className="flex items-center justify-between gap-2 px-2 pb-2">
                       <div className="flex min-w-0 items-center gap-2">
-                  {!disabled && ctx && <ReplyPicker onPick={(saved) => { setText(saved); composer.current?.focus(); }} />}
-                  {fileTable && (
+                  {writable && <ReplyPicker onPick={(saved) => { setText(saved); composer.current?.focus(); }} />}
+                  {fileTable && mode === 'reply' && (
                     <ReplyAttach
                       channel={row.kind_key}
                       refused={row.files_refused ?? null}
@@ -374,12 +400,19 @@ export function InboxConversation({ id }: { id: string }) {
                     />
                   )}
                       </div>
+                    {mode === 'phone' ? (
+                      <Button type="submit" size="sm" className="shrink-0" loading={fromPhone.isPending} disabled={!text.trim()}>
+                        <Smartphone className="h-4 w-4" aria-hidden="true" />
+                        {t('inbox.replyState.sendFromPhone')}
+                      </Button>
+                    ) : (
                     <Button type="submit" size="sm" className="shrink-0" loading={send.isPending} disabled={disabled || (!text.trim() && !files.length) || !ctx}>
                       <SendHorizontal className="h-4 w-4" aria-hidden="true" />
                       {t('inbox.send')}
                     </Button>
+                    )}
                     </div>
-                  </div>
+                  </div>}
                 </form>
               )}
             </>
@@ -451,8 +484,11 @@ export function InboxConversation({ id }: { id: string }) {
   );
 }
 
-/** A held reply in the thread: send it as written, or drop it. */
-function HeldActions({ outboxId }: { outboxId: string }) {
+/**
+ * A held reply in the thread: send it as written, or drop it. Where the conversation takes no
+ * answer (`closed`), it cannot be sent; `onUse` puts its words in the composer for the way left.
+ */
+function HeldActions({ outboxId, closed, onUse }: { outboxId: string; closed: boolean; onUse?: () => void }) {
   const { t } = useTranslation();
   const approve = useInboxMutation(() => api.approveReply(outboxId));
   const discard = useInboxMutation(() => api.discardReply(outboxId));
@@ -461,9 +497,16 @@ function HeldActions({ outboxId }: { outboxId: string }) {
     <div className="flex flex-col gap-1.5" data-testid="held-in-thread">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-warning">{t('inbox.heldReply')}</span>
-        <Button size="sm" variant="secondary" loading={approve.isPending} disabled={busy} onClick={() => approve.mutate()}>
-          {t('inbox.approveHeld')}
-        </Button>
+        {!closed && (
+          <Button size="sm" variant="secondary" loading={approve.isPending} disabled={busy} onClick={() => approve.mutate()}>
+            {t('inbox.approveHeld')}
+          </Button>
+        )}
+        {closed && onUse && (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={onUse}>
+            {t('inbox.replyState.useDraft')}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" loading={discard.isPending} disabled={busy} onClick={() => discard.mutate()}>
           {t('inbox.discardHeld')}
         </Button>

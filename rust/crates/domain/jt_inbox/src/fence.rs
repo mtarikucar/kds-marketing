@@ -1,8 +1,47 @@
 //! Pure send-fence decisions, evaluated again immediately before provider I/O.
 
 use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime};
 
-use crate::{ConvState, JourneyStatus};
+use crate::{Channel, ConvState, JourneyStatus};
+
+/// How far a provider's clock may run ahead of ours for its message to count as already here.
+const CLOCK_SKEW: Duration = Duration::minutes(5);
+
+/// How long after the customer's last message `channel` takes a plain answer: a day on Meta's
+/// messaging channels (their customer-service window), and as our own rule on SMS and web chat.
+/// `None` where time alone closes nothing: email, Telegram (a bot writes to whoever wrote to it),
+/// TikTok (its own limits count messages, `inbox::tiktok::window`) and public comments (each
+/// item's own rules, [`crate::public`]).
+pub const fn reply_window(channel: Channel) -> Option<Duration> {
+    match channel {
+        Channel::WhatsApp
+        | Channel::InstagramDm
+        | Channel::Messenger
+        | Channel::Sms
+        | Channel::Webchat
+        | Channel::Phone => Some(Duration::hours(24)),
+        Channel::Email
+        | Channel::Telegram
+        | Channel::TiktokDm
+        | Channel::InstagramComment
+        | Channel::FacebookComment => None,
+    }
+}
+
+/// Whether `channel` takes a plain answer at `now` to a customer who last wrote at `last_inbound`:
+/// within its [`reply_window`], both ends included. Someone who never wrote is not answered on
+/// any private channel; a public one is judged item by item, so it is always open here.
+pub fn reply_window_open(
+    channel: Channel,
+    last_inbound: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> bool {
+    channel.is_public()
+        || last_inbound.is_some_and(|at| {
+            at <= now + CLOCK_SKEW && reply_window(channel).is_none_or(|window| now - at <= window)
+        })
+}
 
 /// Sending purpose shared by the domain fence and application inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

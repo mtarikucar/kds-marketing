@@ -139,7 +139,13 @@ mod nr {
 #[cfg(target_os = "linux")]
 use nr::CALLS;
 
-#[cfg(not(target_os = "linux"))]
+/// WebAssembly is closed by what it is given: whoever starts it hands it two pipes and a clock.
+#[cfg(target_os = "wasi")]
+pub fn close() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "wasi")))]
 pub fn close() -> Result<(), String> {
     Err("a business's own code runs on Linux only".into())
 }
