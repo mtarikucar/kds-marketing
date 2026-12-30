@@ -265,6 +265,27 @@ impl Around {
         })
     }
 
+    /// Jeeta's own sends with the words of echo `m`, within [`OWN_ECHO_WINDOW`] of it.
+    fn own_sends_like<'a>(&'a self, m: &'a Message) -> impl Iterator<Item = &'a Message> {
+        self.messages.iter().chain(&self.unbound).filter(|o| {
+            o.id != m.id
+                && self.sends.contains_key(&o.id)
+                && (m.at - o.at).abs() <= OWN_ECHO_WINDOW
+                && same_text(&o.body, &m.body)
+        })
+    }
+
+    /// Whether echo `m` is taken for a send of Jeeta's that went out or is on its way, come back
+    /// late. A send that failed, or whose outcome is not known, is not what the customer got.
+    pub(crate) fn echoes_own_send(&self, m: &Message) -> bool {
+        self.own_sends_like(m).any(|o| {
+            matches!(
+                o.status,
+                MsgStatus::Queued | MsgStatus::Sent | MsgStatus::Delivered
+            )
+        })
+    }
+
     /// Who wrote echo `m` (stored as the business's, linked to no send of Jeeta's): a person, an
     /// automation or no one in particular, by [`persons_echo`]. Only the WhatsApp Business app's,
     /// the Instagram app's and the TikTok app's echoes may be a person's.
@@ -277,12 +298,7 @@ impl Around {
         let echo = Echo {
             linked: false,
             marked: self.marked.contains(&m.id),
-            own_text_lately: self.messages.iter().chain(&self.unbound).any(|o| {
-                o.id != m.id
-                    && self.sends.contains_key(&o.id)
-                    && (m.at - o.at).abs() <= OWN_ECHO_WINDOW
-                    && same_text(&o.body, &m.body)
-            }),
+            own_text_lately: self.own_sends_like(m).next().is_some(),
             after_customer: self
                 .messages
                 .iter()

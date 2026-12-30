@@ -803,21 +803,19 @@ async fn own(
         [] => {}
         _ => return Ok("deferred"),
     }
-    let message_id = r
-        .messages()
-        .insert_if_new(Message {
-            id: MessageId::from(deps.ids.uuid()),
-            workspace_id: ctx.workspace_id,
-            conversation_id: parent.conversation_id,
-            direction: Direction::Outbound,
-            author: Author::System,
-            body: env.text.clone(),
-            external_id: Some(env.external_id.clone()),
-            status: MsgStatus::Sent,
-            cost_minor: None,
-            at: item_at(event, env),
-        })
-        .await?;
+    let answer = Message {
+        id: MessageId::from(deps.ids.uuid()),
+        workspace_id: ctx.workspace_id,
+        conversation_id: parent.conversation_id,
+        direction: Direction::Outbound,
+        author: Author::System,
+        body: env.text.clone(),
+        external_id: Some(env.external_id.clone()),
+        status: MsgStatus::Sent,
+        cost_minor: None,
+        at: item_at(event, env),
+    };
+    let message_id = file_answer(ctx, r, answer).await?;
     if let Ok(next) = jt_inbox::public::apply(
         &parent,
         ItemEvent::AnsweredElsewhere { message_id },
@@ -939,20 +937,42 @@ async fn elsewhere(
         .at
         .unwrap_or(event.received_at)
         .min(event.received_at + Duration::minutes(5));
-    r.messages()
-        .insert_if_new(Message {
-            id: MessageId::from(deps.ids.uuid()),
-            workspace_id: ctx.workspace_id,
-            conversation_id: item.conversation_id,
-            direction: Direction::Outbound,
-            author: Author::System,
-            body: answer.text.clone(),
-            external_id: None,
-            status: MsgStatus::Sent,
-            cost_minor: None,
-            at,
-        })
-        .await
+    let answer = Message {
+        id: MessageId::from(deps.ids.uuid()),
+        workspace_id: ctx.workspace_id,
+        conversation_id: item.conversation_id,
+        direction: Direction::Outbound,
+        author: Author::System,
+        body: answer.text.clone(),
+        external_id: None,
+        status: MsgStatus::Sent,
+        cost_minor: None,
+        at,
+    };
+    file_answer(ctx, r, answer).await
+}
+
+/// Files public answer `m`, given outside Jeeta, and says on the module graph that it went out,
+/// as Jeeta's own answers do; `None` when it is filed already.
+async fn file_answer(
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    mut m: Message,
+) -> Result<Option<MessageId>, AppError> {
+    let Some(id) = r.messages().insert_if_new(m.clone()).await? else {
+        return Ok(None);
+    };
+    m.id = id;
+    let c = r
+        .conversations()
+        .get(m.conversation_id)
+        .await?
+        .ok_or_else(|| AppError::internal("public item conversation missing"))?;
+    // A comment outlives its erased writer: nothing more is said about them.
+    if r.erasure().get(c.person_id).await?.is_none() {
+        super::replies::put_reply_by(ctx, r, &c, &m, "business", None).await?;
+    }
+    Ok(Some(id))
 }
 
 // ---------------------------------------------------------------------------------------------
