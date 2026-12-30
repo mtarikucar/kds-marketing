@@ -32,6 +32,11 @@ import { QueryState } from '@/components/QueryState';
 import { Lead, More,
   Badge,
   Button,
+  ChooseButton,
+  ChoosingBar,
+  ConfirmDialog,
+  useChoosing,
+  writeEach,
   EmptyState,
   Input,
   LoadMore,
@@ -592,7 +597,7 @@ function RunControls({ out }: { out: CampaignOut }) {
 }
 
 /** One enrollment: its own stop, pending on its own (bug class "per-row mutation loading"). */
-function EnrollmentItem({ row }: { row: EnrollmentRow }) {
+function EnrollmentItem({ row, chosen, onChoose }: { row: EnrollmentRow; chosen: boolean; onChoose?: () => void }) {
   const { t } = useTranslation();
   const refresh = useLeadsRefresh();
   const stop = useMutation({
@@ -606,6 +611,10 @@ function EnrollmentItem({ row }: { row: EnrollmentRow }) {
   return (
     <tr className="border-t border-border align-top" data-testid="enrollment">
       <td data-label={t('leads.enrollments.person')} className="py-2 pe-3">
+        {onChoose && (
+          <input type="checkbox" className="tap me-3 align-middle" checked={chosen} disabled={row.status !== 'active'} onChange={onChoose}
+            aria-label={t('kit.choosing.one', { name: row.person_name || t('leads.enrollments.openPerson') })} />
+        )}
         <Link className="tap font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
           {row.person_name || t('leads.enrollments.openPerson')}
         </Link>
@@ -644,33 +653,62 @@ function Enrollments({ campaignId }: { campaignId: string }) {
     getNextPageParam: (page) => page.next ?? undefined,
   });
   const items = (list.data?.pages ?? []).flatMap((p) => p.items);
+  const refresh = useLeadsRefresh();
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(0);
+  const active = items.filter((r) => r.status === 'active');
+  const choosing = useChoosing(active);
+  const stop = useMutation({
+    mutationFn: (rows: EnrollmentRow[]) => writeEach(rows, (r) => stopEnrollment(r.id)),
+    onSuccess: async ({ failed, done }) => {
+      setAsking(false);
+      // Those that did not stop stay chosen, to be tried again.
+      choosing.keep(failed.map((f) => f.row.id));
+      if (done) toast.success(t('leads.enrollments.stoppedMany', { count: done }));
+      if (failed.length) toast.error(`${t('leads.enrollments.notStopped', { count: failed.length })} ${errorMessage(t, failed[0].error)}`);
+      await refresh();
+    },
+  });
   return (
     <section className="min-w-0 rounded-xl border border-border bg-surface p-5 md:p-6">
       <header className="mb-3">
-        <h2 className="text-base font-semibold">{t('leads.enrollments.title')}</h2>
+        {choosing.on ? (
+          <ChoosingBar choosing={choosing}>
+            <Button size="sm" variant="outline" className="text-danger" disabled={choosing.chosen.length === 0} onClick={() => { setAsked(choosing.chosen.length); setAsking(true); }}>{t('leads.enrollments.stopChosen')}</Button>
+          </ChoosingBar>
+        ) : (
+          <div className="flex min-h-9 flex-wrap items-center gap-2">
+            <h2 className="me-auto text-base font-semibold">{t('leads.enrollments.title')}</h2>
+            {active.length > 1 && <ChooseButton choosing={choosing} />}
+          </div>
+        )}
       </header>
+      <ConfirmDialog open={asking} onOpenChange={setAsking} tone="danger" loading={stop.isPending}
+        title={t('leads.enrollments.stopAsk', { count: asked })}
+        description={t('leads.enrollments.stopBody')}
+        confirmLabel={t('leads.enrollments.stop')} onConfirm={() => !stop.isPending && stop.mutate(choosing.chosen)} />
       <div className="min-w-0">
         <QueryState query={list} keepOnError>
           {items.length === 0 ? (
             <EmptyState title={t('leads.enrollments.empty')} description={t('leads.enrollments.emptyBody')} />
           ) : (
-            <div className="w-full overflow-x-auto">
+            <div className="table-scroll w-full overflow-x-auto">
               <table className="dt-responsive w-full text-left text-sm" aria-label={t('leads.enrollments.title')}>
                 <thead className="text-caption text-muted-foreground">
                   <tr>
-                    <th className="py-1 pe-3 font-normal">{t('leads.enrollments.person')}</th>
-                    <th className="py-1 pe-3 font-normal">{t('leads.enrollments.status')}</th>
-                    <th className="py-1 pe-3 font-normal">{t('leads.enrollments.step')}</th>
-                    <th className="py-1 pe-3 font-normal">{t('leads.enrollments.next')}</th>
-                    <th className="py-1 pe-3 font-normal">{t('leads.enrollments.basis')}</th>
-                    <th className="py-1 font-normal">
+                    <th scope="col" className="py-2 pe-3 font-normal">{t('leads.enrollments.person')}</th>
+                    <th scope="col" className="py-2 pe-3 font-normal">{t('leads.enrollments.status')}</th>
+                    <th scope="col" className="py-2 pe-3 font-normal">{t('leads.enrollments.step')}</th>
+                    <th scope="col" className="py-2 pe-3 font-normal">{t('leads.enrollments.next')}</th>
+                    <th scope="col" className="py-2 pe-3 font-normal">{t('leads.enrollments.basis')}</th>
+                    <th scope="col" className="py-2 font-normal">
                       <span className="sr-only">{t('common.actions')}</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((row) => (
-                    <EnrollmentItem key={row.id} row={row} />
+                    <EnrollmentItem key={row.id} row={row} chosen={choosing.has(row.id)} onChoose={choosing.on ? () => choosing.toggle(row.id) : undefined} />
                   ))}
                 </tbody>
               </table>

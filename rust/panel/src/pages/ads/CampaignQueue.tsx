@@ -1,3 +1,4 @@
+import { useAddressChoice } from '@/lib/addressChoice';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +52,7 @@ function CampaignRow({ campaign: c }: { campaign: Campaign }) {
 export function CampaignQueue({ creating, setCreating }: { creating: boolean; setCreating: (on: boolean) => void }) {
   const { t } = useTranslation();
   const key = useAdsKey();
-  const [platform, setPlatform] = useState<Platform | ''>('');
+  const [platform, setPlatform] = useAddressChoice<Platform | ''>('platform', ['', 'facebook', 'instagram', 'google', 'linkedin', 'tiktok', 'x']);
   const [closedVisible, setClosedVisible] = useState(false);
   const budget = useQuery({ queryKey: ['budget-items', key[1]], queryFn: listBudgetItems });
   const general = budget.data?.find(

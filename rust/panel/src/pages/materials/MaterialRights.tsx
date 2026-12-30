@@ -33,7 +33,7 @@ export function MaterialRights({ detail }: { detail: m.MaterialDetail }) {
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [field]: e.target.value });
   return (
     <form aria-label={copy.title} className={cardClass} onSubmit={(e) => { e.preventDefault(); if (form.given_by.trim() && !save.isPending) save.mutate(false); }}>
-      <h4 className="font-semibold">{copy.title}</h4>
+      <h3 className="font-semibold">{copy.title}</h3>
       {held?.until && <p className={over ? 'text-sm font-medium text-danger' : 'text-sm text-muted-foreground'}>{over ? copy.ended : copy.ends(new Date(`${held.until}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>{copy.by}<Input maxLength={500} value={form.given_by} onChange={set('given_by')} /></label>

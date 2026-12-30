@@ -617,9 +617,9 @@ function ScoreCard({ data }: { data: ProspectGetOut }) {
                   <table className="mt-2 w-full text-left text-xs">
                     <thead className="text-muted-foreground">
                       <tr>
-                        <th className="pe-2 font-normal">{t('leads.prospect.criterion')}</th>
-                        <th className="pe-2 font-normal">{t('leads.prospect.points')}</th>
-                        <th className="font-normal">{t('leads.prospect.why')}</th>
+                        <th scope="col" className="pe-2 font-normal">{t('leads.prospect.criterion')}</th>
+                        <th scope="col" className="pe-2 font-normal">{t('leads.prospect.points')}</th>
+                        <th scope="col" className="font-normal">{t('leads.prospect.why')}</th>
                       </tr>
                     </thead>
                     <tbody>

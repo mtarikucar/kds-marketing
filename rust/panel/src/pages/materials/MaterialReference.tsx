@@ -16,10 +16,10 @@ export function MaterialReference({ material }: { material: m.Material }) {
   const text = name.trim();
   return (
     <form aria-label={copy.title} className={cardClass} onSubmit={(e) => { e.preventDefault(); if (text && text !== material.reference && !save.isPending) save.mutate(text); }}>
-      <h4 className="flex flex-wrap items-center gap-2 font-semibold">
+      <h3 className="flex flex-wrap items-center gap-2 font-semibold">
         <Pin aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{copy.title}
         {material.reference && <Badge size="sm" tone="success">{copy.on}</Badge>}
-      </h4>
+      </h3>
       <label className="flex flex-col gap-1 text-sm font-medium">{copy.name}<Input maxLength={80} placeholder={copy.hint} value={name} onChange={(e) => setName(e.target.value)} /></label>
       <div className="flex gap-2">
         <Button type="submit" size="sm" loading={save.isPending} disabled={!text || text === material.reference}>{material.reference ? copy.change : copy.save}</Button>

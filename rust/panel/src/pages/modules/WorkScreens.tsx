@@ -13,7 +13,8 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, useShown } from '@/components/ui';
+import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, useShown, writeEach } from '@/components/ui';
+import { errorMessage } from '@/lib/errors';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
@@ -192,7 +193,7 @@ function TraceStrip({ idea }: { idea: Idea }) {
   );
 }
 
-function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; belongs?: string }) {
+function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose, held = false }: { idea: Idea; canWork: boolean; belongs?: string; chosen?: boolean; onChoose?: () => void; held?: boolean }) {
   const copy = useCopy();
   const { t } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
@@ -212,7 +213,10 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   return (
     <li className={cn('flex flex-col rounded-lg border border-border bg-surface shadow-xs', idea.status === 'rejected' && 'opacity-60')}>
       <div className="flex flex-1 flex-col gap-2 p-4">
-      <p className="text-base font-semibold leading-6 [overflow-wrap:anywhere]">{idea.title}</p>
+      <div className="flex items-start gap-3">
+        {onChoose && <input type="checkbox" className="tap mt-1 h-4 w-4 shrink-0" checked={chosen} disabled={held} onChange={onChoose} aria-label={t('kit.choosing.one', { name: idea.title })} />}
+        <p className="min-w-0 text-base font-semibold leading-6 [overflow-wrap:anywhere]">{idea.title}</p>
+      </div>
       {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs">
         {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
@@ -229,7 +233,8 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
         {/* What waits stands together under one heading that says so, not on every card. */}
         {idea.status !== 'new' && <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{copy.ideas.status[idea.status]}</span>}
         {canWork && actions.length > 0 && (
-        <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-1">
+        // While several are chosen the card's own buttons only keep their room, so no card moves.
+        <div className={cn('flex min-w-0 flex-1 flex-wrap justify-end gap-1', onChoose && 'invisible')}>
           {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'outline' : 'ghost'} disabled={busy || a.off} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
         </div>
         )}
@@ -239,15 +244,55 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   );
 }
 
-/** The ideas under one heading: those that wait for a decision (`mine`), or those decided on. */
-function IdeaSection({ list, mine, canWork, names }: { list: ReturnType<typeof useIdeas>; mine: boolean; canWork: boolean; names: Map<string, string> }) {
+const belongsTo = (idea: Idea, names: Map<string, string>) => names.get(idea.campaign_id ?? idea.series_id ?? '');
+
+/** The ideas that wait for a decision: one by one on each card, or several with one answer. */
+function WaitingIdeas({ list, canWork, names }: { list: ReturnType<typeof useIdeas>; canWork: boolean; names: Map<string, string> }) {
   const copy = useCopy();
-  const label = mine ? copy.ideas.decide : copy.ideas.decided;
-  if (list.ideas.length === 0) return null;
+  const { t } = useTranslation();
+  const workspaceId = useSession().data?.current_workspace;
+  const client = useQueryClient();
+  const choosing = useChoosing(list.ideas);
+  const [asking, setAsking] = useState<'parked' | 'rejected' | null>(null);
+  const decide = useMutation({
+    mutationFn: ({ to, reason }: { to: IdeaStatus; reason?: string }) => writeEach(choosing.chosen, (idea) => decideIdea(idea.id, to, reason)),
+    onSuccess: async ({ failed, done }, { to }) => {
+      if (done) toast.success(t('kit.choosing.ideasDecided', { count: done, as: copy.ideas.status[to].toLowerCase() }));
+      if (failed.length) toast.error(`${t('kit.choosing.ideasNotDecided', { count: failed.length })} ${errorMessage(t, failed[0].error)}`);
+      choosing.keep(failed.map((f) => f.row.id));
+      await Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
+    },
+  });
+  const off = choosing.chosen.length === 0 || decide.isPending;
   return (
-    <section aria-label={label}>
-      <h3 className={cn('mb-2 flex items-center gap-2 text-sm font-medium', mine ? 'text-warning' : 'text-muted-foreground')}>{mine && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />}{label} <span className="tabular-nums">{list.total}</span></h3>
-      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
+    <section aria-label={copy.ideas.decide}>
+      <div className="mb-2">
+        {choosing.on ? (
+          <ChoosingBar choosing={choosing} busy={decide.isPending}>
+            <Button size="sm" variant="outline" disabled={off} loading={decide.isPending} onClick={() => decide.mutate({ to: 'accepted' })}>{copy.ideas.accept}</Button>
+            <Button size="sm" variant="ghost" disabled={off} onClick={() => setAsking('parked')}>{copy.ideas.park}</Button>
+            <Button size="sm" variant="ghost" disabled={off} onClick={() => setAsking('rejected')}>{copy.ideas.reject}</Button>
+          </ChoosingBar>
+        ) : (
+          <div className="flex min-h-9 items-center gap-2">
+            <h3 className="me-auto flex items-center gap-2 text-sm font-medium text-warning"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />{copy.ideas.decide} <span className="tabular-nums">{list.total}</span></h3>
+            {canWork && list.ideas.length > 1 && <ChooseButton choosing={choosing} />}
+          </div>
+        )}
+      </div>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongsTo(i, names)} chosen={choosing.has(i.id)} onChoose={choosing.on ? () => choosing.toggle(i.id) : undefined} held={decide.isPending} />)}</ul>
+      <LoadMore query={list} shown={list.ideas.length} total={list.total} />
+      {asking && <ReasonDialog title={t('kit.choosing.chosen', { count: choosing.chosen.length })} action={asking === 'parked' ? copy.ideas.park : copy.ideas.reject} onClose={() => setAsking(null)} onSend={(reason) => decide.mutate({ to: asking, reason })} />}
+    </section>
+  );
+}
+
+function DecidedIdeas({ list, canWork, names }: { list: ReturnType<typeof useIdeas>; canWork: boolean; names: Map<string, string> }) {
+  const copy = useCopy();
+  return (
+    <section aria-label={copy.ideas.decided}>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-foreground">{copy.ideas.decided} <span className="tabular-nums">{list.total}</span></h3>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongsTo(i, names)} />)}</ul>
       <LoadMore query={list} shown={list.ideas.length} total={list.total} />
     </section>
   );
@@ -258,7 +303,6 @@ const DECIDED: IdeaStatus[] = ['accepted', 'in_production', 'parked'];
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
-  const { t } = useTranslation();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
   // What waits for a decision is read apart, so none of it hides behind newer ideas.
   const waitingIdeas = useIdeas(['new'], shown === null || shown === 'new');
@@ -268,7 +312,6 @@ export function IdeasScreen() {
   const board = useBoard();
   const names = new Map((board.data?.records ?? []).map((r) => [r.id, r.title]));
   const waits = boardWaits(board.data?.records ?? []);
-  const total = Object.values(waits).reduce((a, b) => a + b, 0);
   const [params, setParams] = useSearchParams();
   const tab = BOARD_TABS.find((id) => id === params.get('tab')) ?? 'ideas';
   const w = boardWords();
@@ -297,7 +340,7 @@ export function IdeasScreen() {
   const counts = (lists.find((l) => l.data) ?? (waitingIdeas.data ? waitingIdeas : decidedIdeas)).counts;
   const fit = lists.reduce((n, l) => n + l.total, 0);
   return (
-    <Frame id="ideas" fallback={copy.ideas} summary={total > 0 && <span className="font-medium text-warning">{t('place.waits', { what: t('place.units.job', { count: total, shown: total }) })}</span>} main={canWork && tab === 'ideas' && (
+    <Frame id="ideas" fallback={copy.ideas} main={canWork && tab === 'ideas' && (
       <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
     )}>
       <Tabs value={tab} onValueChange={(next) => setParams(next === 'ideas' ? {} : { tab: next })}>
@@ -334,7 +377,9 @@ export function IdeasScreen() {
           <QueryState query={unread} keepOnError>
             {lists.every((l) => l.ideas.length === 0) ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
               <div className="flex flex-col gap-6">
-                {lists.map((l) => <IdeaSection key={l === waitingIdeas ? 'waiting' : 'decided'} list={l} mine={l === waitingIdeas} canWork={canWork} names={names} />)}
+                {lists.map((l) => l.ideas.length > 0 && (l === waitingIdeas
+                  ? <WaitingIdeas key="waiting" list={l} canWork={canWork} names={names} />
+                  : <DecidedIdeas key="decided" list={l} canWork={canWork} names={names} />))}
               </div>
             )}
           </QueryState>
@@ -522,16 +567,16 @@ function SourcesCompare() {
               <table className="w-full min-w-[560px] text-sm">
                 <thead>
                   <tr className="text-xs text-muted-foreground">
-                    <th className="pb-2 text-left font-medium" />
-                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
-                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
-                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
-                    {cols.rates && <th className="pb-2 pr-3 text-right font-medium" title={copy.results.ratesHint}>{copy.results.rates}</th>}
-                    {cols.spent && <th className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>}
-                    {cols.results && <th className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>}
-                    {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>}
-                    {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>}
-                    <th className="pb-2 text-right font-medium">{copy.results.sample}</th>
+                    <th scope="col" className="pb-2 text-left font-medium" />
+                    {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
+                    {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
+                    {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
+                    {cols.rates && <th scope="col" className="pb-2 pr-3 text-right font-medium" title={copy.results.ratesHint}>{copy.results.rates}</th>}
+                    {cols.spent && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>}
+                    {cols.results && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>}
+                    {cols.sales && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>}
+                    {cols.sales && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>}
+                    <th scope="col" className="pb-2 text-right font-medium">{copy.results.sample}</th>
                   </tr>
                 </thead>
                 <tbody>{table.shown.map(row)}</tbody>

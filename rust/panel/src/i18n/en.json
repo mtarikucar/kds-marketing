@@ -551,7 +551,18 @@
     },
     "showPassword": "Show password",
     "hidePassword": "Hide password",
-    "skipContent": "Skip to content"
+    "skipContent": "Skip to content",
+    "choosing": {
+      "start": "Select",
+      "label": "Actions for the selection",
+      "chosen": "Selected: {{count}}",
+      "all": "Select all",
+      "one": "Select {{name}}",
+      "ideasDecided_one": "{{count}} idea {{as}}.",
+      "ideasDecided_other": "{{count}} ideas {{as}}.",
+      "ideasNotDecided_one": "{{count}} idea could not be decided.",
+      "ideasNotDecided_other": "{{count}} ideas could not be decided."
+    }
   },
   "nav": {
     "collapse": "Collapse menu",
@@ -4450,6 +4461,14 @@
       "basis": "Basis",
       "stop": "Stop",
       "stopped": "The campaign stopped for this recipient.",
+      "stopChosen": "Stop for the selected",
+      "stopAsk_one": "Stop the campaign for {{count}} recipient?",
+      "stopAsk_other": "Stop the campaign for {{count}} recipients?",
+      "stopBody": "They get no further message from this campaign.",
+      "stoppedMany_one": "The campaign stopped for {{count}} recipient.",
+      "stoppedMany_other": "The campaign stopped for {{count}} recipients.",
+      "notStopped_one": "{{count}} recipient could not be stopped.",
+      "notStopped_other": "{{count}} recipients could not be stopped.",
       "emptyBody": "They show up here as the campaign reaches them."
     },
     "templates": {
@@ -5616,7 +5635,19 @@
         "needs_filing": "Choose its place",
         "failed": "Not checked · Try again",
         "unshared": "Waiting for permission"
-      }
+      },
+      "change": "Change",
+      "changeTitle_one": "Change {{count}} file",
+      "changeTitle_other": "Change {{count}} files",
+      "keepAsIs": "Keep as it is",
+      "changed_one": "{{count}} file changed.",
+      "changed_other": "{{count}} files changed.",
+      "notChanged_one": "{{count}} file could not be changed.",
+      "notChanged_other": "{{count}} files could not be changed.",
+      "askWho_one": "{{count}} file shows a person or a client. Open it to write who agreed.",
+      "askWho_other": "{{count}} files show a person or a client. Open them to write who agreed.",
+      "onlyFiled_one": "{{count}} file got the category, not the permission.",
+      "onlyFiled_other": "{{count}} files got the category, not the permission."
     },
     "accounts": {
       "title": "Accounts",
