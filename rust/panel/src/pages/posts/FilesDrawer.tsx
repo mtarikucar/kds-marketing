@@ -111,7 +111,7 @@ function FileTile({ material, item, tree, onOpen }: { material: m.Material; item
           <MaterialPreview material={material} />
         </span>
         <span className="mt-1 block truncate text-xs font-medium">{label}</span>
-        {word && <span className={cn('block text-[0.6875rem] leading-tight', word.tone)}>{word.text}</span>}
+        {word && <span className={cn('block text-xs leading-tight', word.tone)}>{word.text}</span>}
       </button>
       {item?.stage === 'failed' && <Retry item={item} />}
       {item?.stage === 'needs_filing' && item.unfiled && tree && (decider

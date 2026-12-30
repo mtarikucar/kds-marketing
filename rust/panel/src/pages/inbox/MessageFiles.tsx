@@ -340,7 +340,7 @@ function StoryViewer({ messageId }: { messageId: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-md px-1 text-xs text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="tap inline-flex items-center gap-1 rounded-md px-1 text-xs text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {t('inbox.story.view')}
@@ -356,7 +356,7 @@ function StoryViewer({ messageId }: { messageId: string }) {
               <button
                 type="button"
                 onClick={() => setAttempt((n) => n + 1)}
-                className="rounded-md px-2 py-1 text-xs text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="tap rounded-md px-2 py-1 text-xs text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t('inbox.story.retry')}
               </button>

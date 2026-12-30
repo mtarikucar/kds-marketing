@@ -247,8 +247,8 @@ export function CapabilitiesPage() {
             modules={installedModules.map((m) => ({ id: m.blueprint.id, name: m.blueprint.name }))}
             onOpen={(id) => open(id)} onDone={(out) => open(out.capability.id)} />}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
-            {canPair && <button type="button" className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => { setParam('new', null); setPairing(true); }}>{t('capabilities.workbench.pairDevice')}</button>}
-            <button type="button" className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => { setParam('new', null); setDeclaring(true); }}>{copy('catalog')}</button>
+            {canPair && <button type="button" className="tap text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => { setParam('new', null); setPairing(true); }}>{t('capabilities.workbench.pairDevice')}</button>}
+            <button type="button" className="tap text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => { setParam('new', null); setDeclaring(true); }}>{copy('catalog')}</button>
           </div>
         </SheetContent>
       </Sheet>

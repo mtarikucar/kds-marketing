@@ -506,7 +506,7 @@ function FixAction({ fix, open, onStep }: { fix: Fix; open: Step | null; onStep:
     );
   const shown = !!open && sameStep(open, fix.step);
   return (
-    <button type="button" className="font-medium text-primary hover:underline" aria-expanded={shown} onClick={() => onStep(shown ? null : fix.step)}>
+    <button type="button" className="tap font-medium text-primary hover:underline" aria-expanded={shown} onClick={() => onStep(shown ? null : fix.step)}>
       {fix.label}
     </button>
   );

@@ -14,6 +14,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, EmptyState, Field, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
+import { useTabTitle } from '@/lib/tabTitle';
 import { useDesignCopy, type DesignCopy, type DesignCopyKey } from './design/copy';
 
 const Viewer = lazy(() => import('./design/Viewer'));
@@ -143,7 +144,7 @@ function Files({ files, copy }: { files: DesignFile[]; copy: DesignCopy }) {
           <li key={f.id}>
             <a
               href={designFilePath(f.id)} download={f.filename}
-              className="inline-flex items-center gap-2 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center gap-2 rounded-md border border-border-strong bg-surface px-3 py-1.5 touch:min-h-11 text-sm font-medium hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Download aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
               {copy(name)}
@@ -352,6 +353,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
     refetchInterval: REFRESH_MS,
     placeholderData: keepPreviousData,
   });
+  useTabTitle(query.data?.design.name, { record: true });
   const refresh = () => void client.invalidateQueries({ queryKey: ['designs', workspaceId] });
   return (
     <QueryState query={query} keepOnError>
@@ -379,7 +381,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
                     aria-label={copy(v.sent ? 'versionSent' : 'version', { n: v.version })}
                     onClick={() => setPicked(v.version === design.latest_version ? null : v.version)}
                     className={cn(
-                      'min-h-8 rounded-md border px-2.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'min-h-8 touch:min-h-11 rounded-md border px-2.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       v.version === version.version ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-surface-muted',
                     )}
                   >

@@ -128,7 +128,7 @@ function ItemSpending({ item, unit }: { item: ItemBreakdown; unit: Unit }) {
                 {module.campaigns.map((c) => (
                   <li className="flex flex-wrap justify-between gap-2" key={c.campaign_id}>
                     <Link
-                      className="break-words underline"
+                      className="tap break-words underline"
                       to={`/ads?campaign=${encodeURIComponent(c.campaign_id)}`}
                     >
                       {c.title}

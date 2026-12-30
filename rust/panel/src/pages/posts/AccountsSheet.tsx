@@ -118,7 +118,7 @@ function AccountBlock({ account, capability, place, go, manage }: {
         <div className="min-w-0 flex-1">
           <h3 className="break-words font-semibold">{account.name}</h3>
           <p className="flex flex-wrap items-center gap-2 text-sm">
-            <span className={cn('rounded px-1.5 py-0.5 text-[0.6875rem] font-bold', account.kind === 'tiktok' ? 'bg-foreground text-background' : 'bg-primary/10 text-primary')}>{platformName(account.kind)}</span>
+            <span className={cn('rounded px-1.5 py-0.5 text-xs font-bold', account.kind === 'tiktok' ? 'bg-foreground text-background' : 'bg-primary/10 text-primary')}>{platformName(account.kind)}</span>
             <span className={cn(status === 'on' ? 'text-success' : status === 'paused' ? 'text-warning' : 'text-danger')}>{t(`postsPage.accounts.status.${status}`)}</span>
           </p>
         </div>

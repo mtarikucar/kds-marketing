@@ -81,7 +81,7 @@ export function MaterialEditor({
                   ) : material.binding.kind === 'unfiled' ? (
                     t('content.file.unfiled')
                   ) : olay ? (
-                    <button type="button" className="underline" onClick={() => onOpenOlay(olay.id)}>
+                    <button type="button" className="tap underline" onClick={() => onOpenOlay(olay.id)}>
                       {olay.title}
                     </button>
                   ) : (

@@ -63,7 +63,7 @@ export function PlaceSummary({ children }: { children?: React.ReactNode }) {
 
 /** On an inner page the line under the title is the way back up. */
 export function PlaceUp({ up }: { up: Pick<Neighbour, 'name' | 'to'> }) {
-  return <Link to={up.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-muted-foreground hover:text-foreground hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
+  return <Link to={up.to} className="tap inline-flex min-h-6 items-center gap-1 text-caption font-medium leading-5 text-muted-foreground hover:text-foreground hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
 }
 
 /** What comes in with nobody writing it yet, or goes out with nobody taking it. */
@@ -85,10 +85,10 @@ export function PlaceTrail() {
     <p className="text-xs leading-4 text-muted-foreground">{label}</p>
     <p className="flex items-center gap-x-3 whitespace-nowrap">{list.slice(0, NEAR).map(n => {
       const Icon = MODULE_ICONS[n.id] ?? Layers;
-      return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption leading-5 text-muted-foreground hover:text-foreground hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
+      return <Link key={n.id} to={n.to} className="tap inline-flex min-h-6 items-center gap-1 text-caption leading-5 text-muted-foreground hover:text-foreground hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
     })}
     {list.length > NEAR && <DropdownMenu>
-      <DropdownMenuTrigger aria-label={list.slice(NEAR).map(n => n.name).join(', ')} className="rounded text-caption leading-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+{list.length - NEAR}</DropdownMenuTrigger>
+      <DropdownMenuTrigger aria-label={list.slice(NEAR).map(n => n.name).join(', ')} className="tap min-h-6 min-w-6 rounded text-caption leading-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+{list.length - NEAR}</DropdownMenuTrigger>
       <DropdownMenuContent>{list.slice(NEAR).map(n => <DropdownMenuItem key={n.id} asChild><Link to={n.to}>{n.name}</Link></DropdownMenuItem>)}</DropdownMenuContent>
     </DropdownMenu>}
     {place.module && <><OpenEnds kinds={(open ?? []).slice(0, Math.max(0, NEAR - list.length))} /><AddPort moduleId={place.module} side={which} /></>}</p>

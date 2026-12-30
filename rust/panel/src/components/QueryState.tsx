@@ -60,7 +60,7 @@ export function QueryState({
           {kept ? (
             <p role="status" className="text-caption text-warning">
               {t('common.refreshFailed')}{' '}
-              <button type="button" className="underline" onClick={() => void query.refetch()}>
+              <button type="button" className="tap underline" onClick={() => void query.refetch()}>
                 {t('common.retry')}
               </button>
             </p>

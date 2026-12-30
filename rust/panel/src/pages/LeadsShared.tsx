@@ -450,7 +450,7 @@ export function TeamTabs() {
   if (!can(session.data, 'inbox.work')) return null;
   const tab = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'rounded-md px-3 py-1.5 text-sm font-medium',
+      'inline-flex items-center rounded-md px-3 py-1.5 touch:min-h-11 text-sm font-medium',
       isActive ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground',
     );
   return (

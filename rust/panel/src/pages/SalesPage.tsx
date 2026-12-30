@@ -134,7 +134,7 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
       {(item.blocked_by || next) && <div className="border-t border-border">
         {Blocked && item.blocked_by
           // What unblocks it is one tap away: the order opens on its payment and its approval.
-          ? <button type="button" onClick={onOpen} className="flex w-full items-center gap-1.5 px-3 py-2 text-xs font-medium bg-warning-subtle text-warning hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          ? <button type="button" onClick={onOpen} className="flex w-full items-center gap-1.5 px-3 py-2 touch:min-h-11 text-xs font-medium bg-warning-subtle text-warning hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Blocked aria-hidden="true" className="h-3.5 w-3.5" /><span className="flex-1 text-left">{t(`sales.blocked.${item.blocked_by}`)}</span><span className="text-primary underline-offset-2">{t(item.blocked_by === 'needs_approval' ? 'sales.enterAnswer' : 'sales.enterPayment')}</span>
           </button>
           : null}

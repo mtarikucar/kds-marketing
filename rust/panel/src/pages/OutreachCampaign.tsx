@@ -616,7 +616,7 @@ function EnrollmentItem({ row }: { row: EnrollmentRow }) {
   return (
     <tr className="border-t border-border align-top" data-testid="enrollment">
       <td data-label={t('leads.enrollments.person')} className="py-2 pe-3">
-        <Link className="font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
+        <Link className="tap font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
           {row.person_name || t('leads.enrollments.openPerson')}
         </Link>
         {row.prospect_id && (

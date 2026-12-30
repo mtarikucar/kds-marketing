@@ -204,7 +204,7 @@ export function SpecialDays({ days, more, onMore }: { days: SpecialDayLine[]; mo
     <section aria-label={t('postsPage.days.region')} className="space-y-2">
       <ul className="space-y-2">{days.slice(0, 3).map((day) => <DayLine key={`${day.key}:${day.year}`} day={day} />)}</ul>
       {more > 0 && (
-        <button type="button" className="min-h-9 px-1 text-sm text-primary underline underline-offset-4" onClick={onMore}>
+        <button type="button" className="tap min-h-9 px-1 text-sm text-primary underline underline-offset-4" onClick={onMore}>
           {t('postsPage.days.more', { count: more })}
         </button>
       )}

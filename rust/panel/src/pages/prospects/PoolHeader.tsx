@@ -6,6 +6,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { poolReport } from '@/api/prospects';
 import { cn, lineTab } from '@/components/ui';
 import { PlaceMark, PlaceSummary, PlaceTrail } from '@/layout/place';
+import { useTabTitle } from '@/lib/tabTitle';
 import { useLeadsKey } from '../LeadsShared';
 import { useTaskCopy } from '../research/copy';
 import { usePoolCopy, type PoolCopyKey } from './copy';
@@ -52,6 +53,7 @@ function Funnel() {
 export function PoolHeader({ actions, className, framed = false }: { actions?: ReactNode; className?: string; framed?: boolean }) {
   const { t } = useTranslation();
   const copy = useTaskCopy();
+  useTabTitle(t('leads.prospects.title'));
   const { pathname } = useLocation();
   const onTasks = pathname === '/prospects/tasks';
   return (

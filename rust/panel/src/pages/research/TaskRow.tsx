@@ -85,7 +85,7 @@ function BriefView({ item, segments, named }: { item: ListedTask; segments: Read
         <Group title={copy('where')}>
           <p>{places.map(placeText).join(', ')}</p>
           {brief.areas.length > PLACES && (
-            <button type="button" className="mt-1 text-xs font-medium text-primary underline underline-offset-4" onClick={() => setAllPlaces((v) => !v)}>
+            <button type="button" className="tap mt-1 text-xs font-medium text-primary underline underline-offset-4" onClick={() => setAllPlaces((v) => !v)}>
               {allPlaces ? copy('showLess') : copy('showAll', { n: brief.areas.length })}
             </button>
           )}

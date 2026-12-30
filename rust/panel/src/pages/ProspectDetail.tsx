@@ -50,6 +50,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatMoney, formatWhen } from '@/lib/format';
 import { useInFlight, webUrl } from '@/lib/leads';
 import { can } from '@/lib/roles';
+import { useTabTitle } from '@/lib/tabTitle';
 import {
   DncDialog,
   ProspectStatusBadge,
@@ -157,7 +158,7 @@ function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIco
           {href ? (
             <a
               href={href}
-              className="break-all text-sm font-medium text-primary underline-offset-2 hover:underline"
+              className="tap break-all text-sm font-medium text-primary underline-offset-2 hover:underline"
               {...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
             >
               {text}
@@ -168,7 +169,7 @@ function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIco
           {!field.deliverable && <Badge tone="warning">{t('leads.prospect.undeliverable')}</Badge>}
         </div>
         <details className="text-xs">
-          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">{copy('source')}</summary>
+          <summary className="tap w-fit cursor-pointer text-muted-foreground hover:text-foreground">{copy('source')}</summary>
           <ul className="flex flex-col pt-1" aria-label={t('leads.prospect.sourcesOf', { field: label })}>
             {field.evidence.sources.map((s, i) => (
               <li key={i}>
@@ -372,7 +373,7 @@ function StageSteps({ data, journey }: { data: ProspectGetOut; journey: InboxJou
           <li key={key} className={cn('flex min-w-0 flex-1 items-center gap-1.5 last:flex-none', state === 'now' && 'max-xl:flex-none')} aria-current={state === 'now' ? 'step' : undefined} data-state={state}>
             <span
               className={cn(
-                'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[9px] font-semibold',
+                'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-xs font-semibold',
                 state === 'done' && 'border-success bg-success text-white',
                 state === 'now' && 'border-primary bg-primary text-primary-foreground',
                 state === 'todo' && 'border-border-strong text-muted-foreground',
@@ -515,7 +516,7 @@ function TimelineCard({ entries }: { entries: TimelineEntry[] }) {
                 )}
                 {entry.detail && <span className="line-clamp-2 block text-xs text-muted-foreground">{entry.detail}</span>}
               </div>
-              <time dateTime={entry.at} className="whitespace-nowrap pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+              <time dateTime={entry.at} className="whitespace-nowrap pt-0.5 text-xs tabular-nums text-muted-foreground">
                 {formatWhen(entry.at)}
               </time>
             </li>
@@ -909,7 +910,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
               <ul className="flex flex-col gap-1 text-sm" aria-label={t('leads.prospect.duplicates')}>
                 {data.duplicate_candidates.map((d) => (
                   <li key={d.prospect_id} className="flex flex-wrap items-center gap-2">
-                    <Link className="text-primary hover:underline" to={`/prospects/${encodeURIComponent(d.prospect_id)}`}>
+                    <Link className="tap text-primary hover:underline" to={`/prospects/${encodeURIComponent(d.prospect_id)}`}>
                       {d.business_name}
                     </Link>
                     {d.city && <span className="text-muted-foreground">{d.city}</span>}
@@ -935,6 +936,7 @@ export function ProspectPane({ prospectId }: { prospectId: string }) {
     queryKey: [...key, 'prospects', 'one', prospectId],
     queryFn: () => getProspect(prospectId),
   });
+  useTabTitle(prospect.data?.prospect.business_name, { record: true });
   return (
     <QueryState query={prospect}>{prospect.data && <ProspectBody key={prospectId} data={prospect.data} />}</QueryState>
   );

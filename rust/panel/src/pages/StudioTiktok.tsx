@@ -79,7 +79,7 @@ function Cover({ url }: { url: string | null }) {
     );
   }
   return (
-    <span className="flex h-16 w-12 shrink-0 flex-col items-center justify-center gap-1 rounded bg-surface-muted text-center text-[10px] leading-tight text-muted-foreground">
+    <span className="flex h-16 w-12 shrink-0 flex-col items-center justify-center gap-1 rounded bg-surface-muted text-center text-xs leading-tight text-muted-foreground">
       <ImageOff aria-hidden="true" className="h-4 w-4" />
       {t('studio.tiktok.noCover')}
     </span>

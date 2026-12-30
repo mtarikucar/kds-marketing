@@ -303,7 +303,7 @@ export function Composer({
                 {f.status === 'failed' && (
                   <span className="text-danger" title={uploadErrorText(t, f.error) ?? materialsErrorText(t, f.error)}>
                     {t('postsPage.composer.failed')} ·{' '}
-                    <button type="button" className="underline" onClick={submit}>{t('postsPage.composer.retry')}</button>
+                    <button type="button" className="tap underline" onClick={submit}>{t('postsPage.composer.retry')}</button>
                   </span>
                 )}
                 <IconButton type="button" size="sm" className="h-5 w-5" aria-label={t('postsPage.composer.remove', { name: f.file.name || t('postsPage.composer.unnamed') })}

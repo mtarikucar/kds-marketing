@@ -226,7 +226,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     <div className="space-y-0.5">
       {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.modules')}</p>}
       {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
-      {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{t('place.modulesFailed')}</button>}
+      {modules.isError && <button className="tap px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{t('place.modulesFailed')}</button>}
       {shown.map(moduleRow)}
       {items.length > 0 && (
         <button type="button" aria-expanded={open} title={collapsed ? [open ? t('place.fewer') : t('place.all', { n: all.length }), restWaits].filter(Boolean).join(' · ') : undefined} className={linkClass(false)} onClick={() => setByHand(!open)}>

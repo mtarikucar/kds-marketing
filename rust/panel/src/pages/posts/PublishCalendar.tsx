@@ -41,7 +41,7 @@ function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRo
         <span className="line-clamp-3 min-w-0 text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere]">{row.title}</span>
         <StatusPill row={row} />
         {row.status === 'failed' && (
-          <span className="line-clamp-2 text-[0.6875rem] leading-4 text-danger first-letter:uppercase">{failReason(t, row.fail_reason ?? row.waits.find((w) => w.code === 'failed')?.facts.reason)}</span>
+          <span className="line-clamp-2 text-xs leading-4 text-danger first-letter:uppercase">{failReason(t, row.fail_reason ?? row.waits.find((w) => w.code === 'failed')?.facts.reason)}</span>
         )}
       </button>
     </li>
@@ -131,9 +131,9 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
       <div className="min-w-0 lg:flex-[999_1_40rem]">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SegmentedControl<View> aria-label={copy.view} value={view} onChange={setView} options={[{ value: 'week', label: copy.week }, { value: 'month', label: copy.month }, { value: 'grid', label: copy.grid }]} />
-          {view !== 'grid' && <><Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
+          {view !== 'grid' && <><div className="flex items-center gap-2"><Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
           <Button size="sm" variant="outline" onClick={() => setStart(mondayOf(new Date()))}>{copy.today}</Button>
-          <Button size="sm" variant="outline" aria-label={copy.next} onClick={() => shift(1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
+          <Button size="sm" variant="outline" aria-label={copy.next} onClick={() => shift(1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button></div>
           <span className="text-sm font-semibold">{range}</span></>}
           <span className="ms-auto"><PlanLinkButton /></span>
         </div>
@@ -166,11 +166,11 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
                 <p className="mb-1.5 flex items-center justify-between text-xs">
                   <span className={cn('font-semibold', month && 'sm:sr-only')}>{copy.days[i % 7]}</span>
                   {plan.on && k >= plan.today && (
-                    <button type="button" aria-label={`${planCopy.add}: ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`} title={planCopy.add} onClick={() => setIdea({ day: k })} className="rounded p-0.5 text-muted-foreground opacity-0 hover:bg-surface-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label={`${planCopy.add}: ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`} title={planCopy.add} onClick={() => setIdea({ day: k })} className="tap rounded p-0.5 text-muted-foreground opacity-0 touch:opacity-100 hover:bg-surface-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>
                   )}
                   <span className={cn('ms-auto tabular-nums', k === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{named}</span>
                 </p>
-                {loading ? <Skeleton className={month ? 'h-6 w-full' : 'h-12 w-full'} /> : empty ? <p className="text-[0.6875rem] text-muted-foreground sm:sr-only">{copy.nothing}</p> : (
+                {loading ? <Skeleton className={month ? 'h-6 w-full' : 'h-12 w-full'} /> : empty ? <p className="text-xs text-muted-foreground sm:sr-only">{copy.nothing}</p> : (
                   <div className="flex flex-1 flex-col gap-1.5">
                     {list.length > 0 && <ul className="flex flex-col gap-1.5">{list.map((r) => <Entry key={r.id} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>}
                     {ideas.map((p) => <IdeaChip key={p.idea.id} plan={p} onOpen={(open) => setIdea({ idea: open, day: k })} />)}

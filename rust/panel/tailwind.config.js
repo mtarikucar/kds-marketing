@@ -293,5 +293,5 @@ export default {
       },
     },
   },
-  plugins: [animate],
+  plugins: [animate, ({ addVariant }) => addVariant('touch', '@media (pointer: coarse)')],
 };

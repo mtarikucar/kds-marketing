@@ -12,6 +12,7 @@ import { Button, Callout, Disclosure, Input, Textarea, cn } from '@/components/u
 import { kindLabel } from '@/lib/capabilities';
 import { deliveryText } from '@/lib/delivery';
 import { personName } from '@/lib/people';
+import { useTabTitle } from '@/lib/tabTitle';
 import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
@@ -133,6 +134,7 @@ export function InboxConversation({ id }: { id: string }) {
   const row = conversation.data;
   const everyone = othersOn(messages.data?.pages[0]?.items.find((m) => m.direction === 'inbound')?.mail);
   const ctx = context.data;
+  useTabTitle(ctx && personName(t, ctx.person, person.data?.identities), { record: true });
   // Context's human-held prohibition applies to agents only, never to this human composer.
   const reason =
     ctx?.journey?.status === 'lost'
@@ -198,7 +200,7 @@ export function InboxConversation({ id }: { id: string }) {
                     {row.next_deadline && <Deadline at={row.next_deadline} />}
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:ps-2 max-sm:[&>button]:min-h-10 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs" role="group" aria-label={t('inbox.thread')}>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:ps-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-xs" role="group" aria-label={t('inbox.thread')}>
                   {!mine && (
                     <Button size="sm" variant="outline" loading={busy} onClick={() => action.mutate('take-over')}>
                       <UserRound className="h-4 w-4" aria-hidden="true" />

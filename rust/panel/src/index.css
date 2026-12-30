@@ -249,6 +249,64 @@
   -webkit-text-security: disc;
 }
 
+/*
+  The room a small control or a link on its own line takes from a pointer: at least 24px, 44px
+  under a finger, without moving what is drawn around it.
+*/
+@layer components {
+  .tap {
+    position: relative;
+  }
+  .tap::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 1.5rem);
+    height: max(100%, 1.5rem);
+    transform: translate(-50%, -50%);
+  }
+  @media (pointer: coarse) {
+    .tap::before {
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.75rem);
+    }
+  }
+}
+
+/* A native box is ticked by its whole label; the label is what has to be large enough. */
+@layer base {
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+  label:has(> input[type='checkbox'], > input[type='radio']) {
+    min-height: 1.5rem;
+  }
+  @media (pointer: coarse) {
+    label:has(> input[type='checkbox'], > input[type='radio']) {
+      min-height: 2.75rem;
+    }
+  }
+}
+
+/*
+  A finger: a phone zooms into a field written smaller than 16px and stays zoomed. `:root` puts
+  this above the text sizes the fields carry themselves.
+*/
+@media (pointer: coarse) {
+  :root input:not([type='checkbox'], [type='radio']),
+  :root select,
+  :root textarea {
+    font-size: 1rem;
+  }
+  select {
+    min-height: 2.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -96,7 +96,7 @@ function BillingForm() {
 
   return <>
     <PageHeader title={t('billing.title')} description={t('billing.description')} />
-    <Link to="/onboarding" className="text-primary underline">{t('onboarding.title')}</Link>
+    <Link to="/onboarding" className="tap text-primary underline">{t('onboarding.title')}</Link>
     <QueryState query={workspace} />
     <QueryState query={billing}>{data && <Card data-tour="billing-status" className="max-w-3xl rounded-none border-0 border-t border-border bg-transparent"><CardContent className="space-y-6 px-0 pb-0 pt-6">
       <TourHere tour="billing" />

@@ -104,7 +104,7 @@ export const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(function
         disabled={disabled}
         onChange={(e) => update(e.target.value, national)}
         className={cn(
-          'h-9 shrink-0 rounded-l-lg border border-r-0 border-border-strong bg-surface pl-2 pr-1 text-sm text-foreground',
+          'h-9 touch:min-h-11 shrink-0 rounded-l-lg border border-r-0 border-border-strong bg-surface pl-2 pr-1 text-sm text-foreground',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary',
           'disabled:cursor-not-allowed disabled:opacity-50',
         )}

@@ -15,6 +15,7 @@ import {
 import { QueryState } from '@/components/QueryState';
 import { Button, Lead } from '@/components/ui';
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
+import { useTabTitle } from '@/lib/tabTitle';
 import { MaterialPreview } from '../materials/MaterialsShared';
 import { inputClass } from '../StudioShared';
 import {
@@ -381,12 +382,13 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
   });
   const data = detail.data;
   const c = data?.campaign;
+  useTabTitle(c && (c.title || c.goal), { record: true });
   // The rules of the platform the campaign was built on (none before it has a plan).
   const rules = data?.platforms.find((p) => p.platform === c?.built?.platform);
   const plan = c?.plan;
   return (
     <div className="min-w-0 space-y-6">
-      <Link className="inline-flex items-center gap-1 rounded text-caption font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" to="/ads">
+      <Link className="tap inline-flex min-h-6 items-center gap-1 rounded text-caption font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" to="/ads">
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         {t('adCampaigns.back')}
       </Link>

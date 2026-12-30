@@ -38,7 +38,7 @@ export function DatePicker({
           aria-haspopup="dialog"
           aria-expanded={open}
           className={cn(
-            'inline-flex h-9 w-full items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-sm',
+            'inline-flex h-9 touch:min-h-11 w-full items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-sm',
             'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary',
             'disabled:cursor-not-allowed disabled:opacity-50',
             !value && 'text-muted-foreground',

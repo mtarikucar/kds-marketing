@@ -127,7 +127,7 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
           ) : (
             <p>{t('adCampaigns.noBudget')}</p>
           )}
-          <Link className="font-medium text-primary hover:underline" to="/budget">
+          <Link className="tap font-medium text-primary hover:underline" to="/budget">
             {t('adCampaigns.viewBudget')}
           </Link>
         </div>

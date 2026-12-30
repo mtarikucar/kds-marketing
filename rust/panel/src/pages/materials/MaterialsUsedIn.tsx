@@ -31,7 +31,7 @@ export function UsedInList({
             </span>
             <button
               type="button"
-              className="min-h-11 px-2 underline"
+              className="tap min-h-11 px-2 underline"
               onClick={() => onOpenSlot(u.slot_id)}
             >
               {t('materials.usedIn.openSlot')}

@@ -9,6 +9,7 @@ import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button } from '@/components/ui';
 import { modulePath, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
+import { useTabTitle } from '@/lib/tabTitle';
 import { Choice } from './parts';
 import { AgencySetup, useAddAgency, useAgencySteps } from './AgencySetup';
 import { useGuideWords, type GuideWords } from './words';
@@ -57,6 +58,7 @@ function StartScreen({ modules, onMap }: { modules: WorkspaceModule[]; onMap: ()
   });
   const { add: addAgency, offered: agency } = useAddAgency(modules);
   const busy = add.isPending || addAgency.isPending;
+  useTabTitle(copy.title);
   const jobs = JOBS.flatMap(([id, icon]) => {
     const module = modules.find((m) => m.blueprint.id === id);
     return module ? [{ module, icon, title: copy[id] }] : [];
