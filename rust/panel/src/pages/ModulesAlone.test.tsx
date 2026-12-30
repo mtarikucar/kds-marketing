@@ -5,7 +5,7 @@ import en from '@/i18n/en.json';
 import type { ModulesOut } from '@/api/modules';
 import { me } from '@/test/fixtures';
 import { agentsList, LOADED, leadsMe, mailbox, outreachSettings, team, template } from '@/test/leads';
-import { material } from '@/test/materials';
+import { material, materialsPage } from '@/test/materials';
 import { inboxAnswers, person } from '@/test/inbox';
 import { legacyModules, resultsRoutes } from '@/test/modules';
 import { postsAnswers, postsOut, setViewport } from '@/test/postsPage';
@@ -32,15 +32,14 @@ describe('Takvim alone', () => {
       ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })),
       'GET /api/workspace/modules': only('social'),
       'GET /api/social/accounts': [socialAccount],
-      'GET /api/studio/materials': [material('m1', { title: 'Mavi kase' }), material('m2', { title: 'Draft', binding: { kind: 'unfiled' } })],
+      'GET /api/studio/materials?state=postable': materialsPage(material('m1', { title: 'Mavi kase' })),
       'POST /api/social/posts': { slot: { id: 's1', state: 'ready' } },
     });
     renderAt('/social');
     await userEvent.click(await screen.findByRole('button', { name: en.postsPage.plan.open }, LOADED));
     const sheet = await screen.findByRole('dialog', { name: en.postsPage.plan.open });
-    // A file that may not be posted as it stands is not offered.
+    // Only files that may be posted as they stand are asked for.
     await userEvent.click(await within(sheet).findByRole('button', { name: /Mavi kase/ }));
-    expect(within(sheet).queryByRole('button', { name: /Draft/ })).not.toBeInTheDocument();
     await userEvent.type(within(sheet).getByRole('textbox', { name: en.postsPage.plan.text }), 'Yeni sezon');
     await userEvent.click(within(sheet).getByRole('radio', { name: 'Story' }));
     await userEvent.click(within(sheet).getByRole('button', { name: en.postsPage.plan.submitNow }));

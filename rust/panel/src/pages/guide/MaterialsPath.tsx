@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Globe, ImagePlus, Lock, Package } from 'lucide-react';
 import * as m from '@/api/materials';
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
-import { Spinner, cn } from '@/components/ui';
+import { LoadMore, Spinner, cn } from '@/components/ui';
 import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
-import { MaterialPreview, materialLabel, materialsErrorText, useMaterialsKey } from '../materials/MaterialsShared';
+import { MaterialPreview, materialLabel, materialsErrorText } from '../materials/MaterialsShared';
+import { useMaterials } from '../materials/useMaterials';
 import { Choice, type StepProps } from './parts';
 import { useGuideWords } from './words';
 
@@ -32,20 +33,15 @@ export async function addOwnFile(file: File, share: m.SharePermission): Promise<
   }
 }
 
-function useLibrary() {
-  const key = useMaterialsKey();
-  return useQuery({ queryKey: [...key, 'guide'], queryFn: () => m.materialsList() });
-}
-
 const PERMITS = [['shareable', Globe], ['product_only', Package], ['not_shareable', Lock]] as const;
 
 export function MaterialsStep({ step, draft, done }: StepProps) {
   const { t } = useTranslation();
   const copy = useGuideWords();
-  const library = useLibrary();
+  const library = useMaterials({});
   // A picture is closed until the person says where it may go. The one they said to keep to
   // themselves is not asked about again: another is, since nothing may be used yet.
-  const asked = library.data?.find((f) => !f.erased_at && f.id !== draft.value('kept'));
+  const asked = library.files.find((f) => f.id !== draft.value('kept'));
   const permit = useMutation({
     mutationFn: (share: m.SharePermission) => m.materialPermission(asked!.id, asked!.revision, share),
     onSuccess: done,
@@ -109,8 +105,8 @@ function Drop({ onAdded }: { onAdded: () => Promise<unknown> }) {
 }
 
 export function MaterialsResult() {
-  const library = useLibrary();
-  const file = library.data?.find((f) => !f.erased_at && f.share && f.share.permission !== 'not_shareable');
+  const library = useMaterials({ state: 'shared' });
+  const file = library.files[0];
   return <QueryState query={library}>{file && <div className="max-w-md"><Picture material={file} /></div>}</QueryState>;
 }
 
@@ -119,8 +115,8 @@ export function FilePicker({ picked, onPick }: { picked: m.Material[]; onPick: (
   const { t } = useTranslation();
   const copy = useGuideWords();
   const input = useRef<HTMLInputElement>(null);
-  const library = useLibrary();
-  const files = (library.data ?? []).filter((f) => !f.erased_at && f.binding.kind !== 'unfiled' && f.share && f.share.permission !== 'not_shareable' && f.tags.quality === 'publishable').slice(0, 30);
+  const library = useMaterials({ state: 'postable' });
+  const { files } = library;
   const shown = [...picked.filter((p) => !files.some((f) => f.id === p.id)), ...files];
   const upload = useMutation({
     mutationFn: (list: File[]) => Promise.all(list.map((file) => addOwnFile(file, 'shareable'))),
@@ -148,6 +144,7 @@ export function FilePicker({ picked, onPick }: { picked: m.Material[]; onPick: (
           );
         })}
       </ul>
+      <LoadMore query={library} shown={files.length} total={library.total} />
       {upload.error != null && <p role="alert" className="text-sm text-danger">{materialsErrorText(t, upload.error)}</p>}
     </div>
   );

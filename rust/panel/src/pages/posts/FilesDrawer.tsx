@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { ChevronLeft, Search, Settings, Upload } from 'lucide-react';
-import { analysisQueue, contentTree, GENEL, olayView, type QueueItem, type QueueStage, type TreeOut } from '@/api/content';
+import { analysisQueue, contentTree, GENEL, type QueueItem, type QueueStage, type TreeOut } from '@/api/content';
 import * as m from '@/api/materials';
 import { AgentWakeLine } from '@/components/AgentWakeLine';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, ConfirmDialog, filterChip, Input, PageHeader, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
+import { Button, cn, ConfirmDialog, filterChip, Input, LoadMore, PageHeader, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
 import { ConfirmOlay, OlayDialog } from '../content/OlayForms';
 import { UploadProvider, useUploads } from '../content/uploads';
 import { MaterialEditor } from '../materials/MaterialEditor';
@@ -21,6 +21,7 @@ import {
   useMaterialsKey,
   useMaterialsMutation,
 } from '../materials/MaterialsShared';
+import { useMaterials } from '../materials/useMaterials';
 import { closedPlace, type PostsPlace } from './location';
 
 /** A person files an analysed upload nobody filed: a category, or Genel (`studio.material_bind`). */
@@ -165,30 +166,28 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
   const category = place.category;
   const tree = useQuery({ queryKey: [...key, 'posts-files', 'tree'], queryFn: contentTree, refetchInterval: 30_000 });
   const queue = useQuery({ queryKey: [...key, 'posts-files', 'queue'], queryFn: analysisQueue, refetchInterval: 15_000 });
-  const all = useQuery({ queryKey: [...key, 'posts-files', 'all'], queryFn: () => m.materialsList({ state: 'live' }), enabled: !category });
-  const folder = useQuery({ queryKey: [...key, 'posts-files', 'folder', category], queryFn: () => olayView(category!), enabled: !!category });
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
     const wait = setTimeout(() => setQ(typed.trim()), 250);
     return () => clearTimeout(wait);
   }, [typed]);
-  const found = useQuery({ queryKey: [...key, 'posts-files', 'found', q], queryFn: () => m.materialsList({ state: 'live', q }), enabled: q.length > 1, placeholderData: keepPreviousData });
-  const searching = q.length > 1;
+  const filter: m.MaterialsFilter = {
+    ...(category && (category === GENEL ? { genel: true } : { olay_id: category })),
+    ...(q.length > 1 && { q }),
+  };
+  const files = useMaterials({ ...filter, state: unshared ? 'unshared' : 'live' }, chip === 'all');
+  const waitingShare = useQuery({ queryKey: [...key, 'posts-files', 'unshared', filter], queryFn: () => m.materialsList({ ...filter, state: 'unshared', limit: 1 }) });
   const items = queue.data?.items ?? [];
   const stageOf = new Map(items.map((i) => [i.material.id, i]));
-  const listed: m.Material[] = category ? (folder.data?.files ?? []).map((f) => f.material).filter((x) => !x.erased_at) : all.data ?? [];
-  const within = category ? new Set(listed.map((x) => x.id)) : null;
-  const files = searching ? (found.data ?? []).filter((x) => !within || within.has(x.id)) : listed;
-  const shown = chip === 'queue' ? items.map((i) => i.material) : unshared ? files.filter((x) => !x.share) : files;
-  const unsharedCount = files.filter((x) => !x.share).length;
+  const shown = chip === 'queue' ? items.map((i) => i.material) : files.files;
   const olays = tree.data?.olays ?? [];
   const proposed = olays.filter((o) => o.olay.status === 'proposed');
   const chosen = olays.find((o) => o.olay.id === category)?.olay;
   const waiting = items.filter((i) => i.stage === 'waiting').length;
   const close = () => go(closedPlace(place), { replace: true });
   const open = (file: string | undefined) => go({ ...place, files: true, file }, {});
-  const read = chip === 'queue' ? queue : searching ? found : category ? folder : all;
+  const read = chip === 'queue' ? queue : files;
   const chipButton = (value: 'all' | 'queue' | 'unshared', label: string, count?: number) => {
     const on = value === 'unshared' ? unshared && chip === 'all' : value === chip && !(value === 'all' && unshared);
     return (
@@ -254,7 +253,7 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
                 <div role="group" aria-label={t('postsPage.chips.label')} className="flex flex-wrap gap-2">
                   {chipButton('all', t('postsPage.files.all'))}
                   {chipButton('queue', t('postsPage.files.queue'), items.length)}
-                  {chipButton('unshared', t('postsPage.files.unshared'), unsharedCount)}
+                  {chipButton('unshared', t('postsPage.files.unshared'), waitingShare.data?.total)}
                 </div>
                 <label className="flex items-center gap-2 text-sm">
                   <span>{t('postsPage.files.category')}:</span>
@@ -285,11 +284,12 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
                 </section>
               )}
               <QueryState query={read} keepOnError>
-                {read.data !== undefined && (shown.length ? (
+                {read.data !== undefined && (shown.length ? (<>
                   <ul aria-label={t('postsPage.files.grid')} className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-x-2.5 gap-y-3">
                     {shown.map((x) => <FileTile key={x.id} material={x} item={stageOf.get(x.id)} tree={tree.data} onOpen={() => open(x.id)} />)}
                   </ul>
-                ) : (
+                  {chip === 'all' && <LoadMore query={files} shown={shown.length} total={files.total} />}
+                </>) : (
                   <p className="rounded-md border border-dashed border-border-strong px-3 py-4 text-center text-sm text-muted-foreground">{t('postsPage.files.empty')}</p>
                 ))}
               </QueryState>

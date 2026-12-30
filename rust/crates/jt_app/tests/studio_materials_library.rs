@@ -697,11 +697,13 @@ async fn who_decides_what_when_a_material_is_added() {
     // What still needs a person.
     let review = library::materials_list(&w.d, &w.ctx, input(json!({"state":"needs_review"})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert!(review.iter().any(|m| m.id == real.id));
     let of_olay = library::materials_list(&w.d, &w.ctx, input(json!({"olay_id":o.id})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert_eq!(
         of_olay.iter().map(|m| m.id).collect::<Vec<_>>(),
         vec![real.id]
@@ -866,7 +868,8 @@ async fn bytes_a_material_was_made_of_never_make_another() {
     }
     let all = library::materials_list(&w.d, &w.ctx, input(json!({"state":"all"})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert_eq!(
         all.iter()
             .filter(|m| [copy, again].contains(&m.file_id))
@@ -931,7 +934,8 @@ async fn a_named_person_needs_a_humans_permission_as_a_depicts_flag_does() {
     assert_eq!(named.share, None);
     let review = library::materials_list(&w.d, &w.ctx, input(json!({"state":"needs_review"})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert!(review.iter().any(|m| m.id == poster.id));
     let entry = w
         .uow
@@ -948,6 +952,7 @@ async fn needs_review(w: &World) -> Vec<MaterialId> {
     library::materials_list(&w.d, &w.ctx, input(json!({"state":"needs_review"})))
         .await
         .unwrap()
+        .materials
         .into_iter()
         .map(|m| m.id)
         .collect()
@@ -1196,7 +1201,8 @@ async fn the_panels_decisions_are_an_owners_or_a_managers_in_person() {
     assert_eq!(reason(&e), "material_erased");
     let erased = library::materials_list(&w.d, &w.ctx, input(json!({"state":"erased"})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert_eq!(erased.iter().map(|m| m.id).collect::<Vec<_>>(), vec![id]);
 }
 
@@ -2263,10 +2269,82 @@ async fn a_permission_is_kept_with_its_file_and_ends_with_it() {
         library::materials_list(&w.d, &w.ctx, input(json!({"q": q})))
             .await
             .unwrap()
+            .materials
             .into_iter()
             .map(|x| x.id)
             .collect::<Vec<_>>()
     };
     assert!(find("ayse").await.contains(&m.id) || find(&m.title).await.contains(&m.id));
     assert!(find("olmayanbirsey").await.is_empty());
+}
+
+#[tokio::test]
+async fn the_library_is_read_a_page_at_a_time_with_nothing_repeated_or_missed() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w, &w.ctx, "workshop", json!({})).await;
+    let mut ids = Vec::new();
+    for n in 0..5u8 {
+        let file = upload(&w, &format!("p{n}"), "image/png", &png(n + 1)).await;
+        let extra = json!({"olay_id": o.id, "title": format!("Kase {n}"), "share": "shareable"});
+        ids.push(add(&w, &w.ctx, &format!("p{n}"), file, extra).await.id);
+    }
+    let page = async |q: Value| library::materials_list(&w.d, &w.ctx, input(q)).await;
+    let first = page(json!({"olay_id": o.id, "limit": 2})).await.unwrap();
+    assert_eq!((first.total, first.materials.len()), (5, 2));
+    // A new file in between pushes nothing onto the next page.
+    let file = upload(&w, "late", "image/png", &png(9)).await;
+    add(
+        &w,
+        &w.ctx,
+        "late",
+        file,
+        json!({"olay_id": o.id, "share": "not_shareable"}),
+    )
+    .await;
+    let rest = page(json!({"olay_id": o.id, "after": first.next_after}))
+        .await
+        .unwrap();
+    assert_eq!((rest.total, rest.next_after), (6, None));
+    let read = first.materials.iter().chain(&rest.materials);
+    let seen: Vec<_> = read.map(|m| m.id).collect();
+    let mut sorted = seen.clone();
+    sorted.sort();
+    ids.sort();
+    assert_eq!(sorted, ids);
+
+    // The same order in a search, and the filters count the whole library.
+    let first = page(json!({"q": "kase", "limit": 3})).await.unwrap();
+    assert_eq!((first.total, first.materials.len()), (5, 3));
+    let rest = page(json!({"q": "kase", "limit": 3, "after": first.next_after}))
+        .await
+        .unwrap();
+    assert_eq!((rest.materials.len(), rest.next_after), (2, None));
+    assert_eq!(page(json!({"genel": true})).await.unwrap().total, 0);
+    let of_types = async |t: &str| page(json!({"mime": t})).await.unwrap().total;
+    assert!(of_types("video/mp4,image/png").await >= 6);
+    // The last one read is renamed: the search says to start again, not that nothing is left.
+    let last = first.next_after.unwrap();
+    library::material_tag(
+        &w.d,
+        &w.ctx,
+        input(json!({"material_id": last, "expected_revision": 1, "title": "Tabak"})),
+    )
+    .await
+    .unwrap();
+    let e = page(json!({"q": "kase", "after": last})).await.unwrap_err();
+    assert_eq!(e.details["field"], "after");
+    let of = async |state: &str| page(json!({"state": state})).await.unwrap().total;
+    // All but the late one, which may not be shown to anyone.
+    assert_eq!(
+        of("unshared").await + of("shared").await,
+        of("live").await - 1
+    );
+    for bad in [
+        json!({"limit": 0}),
+        json!({"limit": 101}),
+        json!({"after": MaterialId::new_v7()}),
+        json!({"genel": true, "olay_id": o.id}),
+    ] {
+        assert_eq!(page(bad).await.unwrap_err().code, ErrorCode::Validation);
+    }
 }

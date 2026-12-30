@@ -190,7 +190,7 @@ async fn a_materials_routes_carry_the_owners_decisions() {
     let m = jt_testkit::studio_contract::seed_material(&p.uow, ws).await;
     let path = format!("/api/studio/materials/{}", m.id);
     let listed = ok_json(p.get("/api/studio/materials", &owner).await).await;
-    assert_eq!(listed[0]["id"], json!(m.id));
+    assert_eq!(listed["materials"][0]["id"], json!(m.id));
     let detail = ok_json(p.get(&path, &owner).await).await;
     assert_eq!(detail["used_in"], json!([]));
     let steps = [
@@ -291,7 +291,7 @@ async fn a_materials_routes_carry_the_owners_decisions() {
     .await;
     assert!(gone["erased_at"].is_string());
     let erased = ok_json(p.get("/api/studio/materials?state=erased", &owner).await).await;
-    assert_eq!(erased[0]["id"], json!(m.id));
+    assert_eq!(erased["materials"][0]["id"], json!(m.id));
     // Adding a file the workspace does not have.
     expect_error(
         p.send(
