@@ -18,3 +18,9 @@ async fn a_way_is_read_from_what_records_are_made_from() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::flow_contract::a_way_is_read_from_what_records_are_made_from(uow).await;
 }
+
+#[tokio::test]
+async fn what_passed_is_read_the_newest_first() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::flow_contract::what_passed_is_read_the_newest_first(uow).await;
+}

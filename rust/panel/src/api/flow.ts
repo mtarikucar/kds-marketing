@@ -196,6 +196,28 @@ export function getFlowJobs(q: { open?: boolean; limit?: number } = {}): Promise
 export function cancelFlowJob(job: Pick<FlowJob, 'id' | 'source'>): Promise<{ jobs: FlowJob[] }> {
   return request('POST', '/api/flow/jobs/cancel', { body: { id: job.id, source: job.source } });
 }
+export interface LiveTopic {
+  topic: string;
+  /** `written`: in 7 days; null when what it gives here is not counted. */
+  writers: { module_id: string; written: number | null }[];
+  listeners: { module_id: string; waiting: number }[];
+  last_at: string | null; last_hour: number; last_days: number; waiting: number;
+}
+export interface LiveEvent {
+  at: string; happened: 'written' | 'given' | 'used' | 'skipped'; topic: string; record_id: string; title: string; link: string | null;
+  /** Who wrote it, was given it, used it or left it aside. */
+  module_id: string; from: string | null; note: string;
+}
+/** The flow as it runs now (`flow.live`). */
+export interface FlowLive {
+  at: string; topics: LiveTopic[]; events: LiveEvent[];
+  /** In the last hour, the last one first; `module_id` null: calls that were for no module. */
+  agents: { agent: string; name: string; module_id: string | null; calls: number; last_at: string }[];
+  jobs: FlowJob[];
+}
+export function getFlowLive(q: { topic: string | null; module: string | null }): Promise<FlowLive> {
+  return request('GET', '/api/flow/live', { query: { limit: 60, ...(q.topic ? { topic: q.topic } : {}), ...(q.module ? { module_id: q.module } : {}) } });
+}
 /** The pieces in `modules` now, or the one `record` belongs to. */
 export function getFlowPieces(q: { modules: string[] } | { record: string }): Promise<{ pieces: FlowPiece[] }> {
   return request('GET', '/api/flow/pieces', { query: 'record' in q ? { record_id: q.record } : { module_ids: q.modules.join(',') } });

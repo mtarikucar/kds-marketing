@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use jt_app::ports::flow::{Feed, FlowReceiptRow, FlowRecordRow, Listening, ReceiptOutcome};
+use jt_app::ports::flow::{Feed, FlowReceiptRow, FlowRecordRow, Listening, Passed, ReceiptOutcome};
 use jt_app::ports::{TenantRepos, UnitOfWork};
 use jt_ledger::Actor;
 use serde_json::json;
@@ -330,4 +330,108 @@ pub async fn a_way_is_read_from_what_records_are_made_from(uow: Arc<dyn UnitOfWo
     assert_eq!(on, marks[..2]);
     let late = at + Duration::hours(6);
     assert_eq!(ids(f.tips(&all, late, 10).await.unwrap()), [id(6)]);
+}
+
+/// What was written and marked lately is read whoever by, or of some ends and of what they hear,
+/// on every topic or on one, the newest first.
+pub async fn what_passed_is_read_the_newest_first(uow: Arc<dyn UnitOfWork>) {
+    let ws = Fixture::new(uow.clone()).await.ws;
+    let at = time::macros::datetime!(2026-12-01 09:00 UTC);
+    let id = Uuid::from_u128;
+    let by = || Actor::System {
+        component: "test".into(),
+    };
+    let mut r = uow.tenant(ws).await.unwrap();
+    let f = r.flow();
+    for (n, kind, producer) in [
+        (1, "idea", "ideas"),
+        (2, "post", "social"),
+        (3, "idea", "ideas"),
+        (4, "idea", "given-content"),
+    ] {
+        f.insert_record(&FlowRecordRow {
+            id: id(n),
+            kind: kind.into(),
+            producer: producer.into(),
+            title: n.to_string(),
+            summary: String::new(),
+            link: None,
+            data: json!({}),
+            inputs: vec![],
+            request_key: n.to_string(),
+            created_by: by(),
+            created_at: at + Duration::hours(i64::try_from(n).unwrap()),
+        })
+        .await
+        .unwrap();
+    }
+    for (n, consumer, hour) in [(1, "content", 5), (2, "results", 6), (3, "content", 7)] {
+        f.insert_receipt(&FlowReceiptRow {
+            record_id: id(n),
+            consumer: consumer.into(),
+            outcome: ReceiptOutcome::Used,
+            note: String::new(),
+            acked_by: by(),
+            acked_at: at + Duration::hours(hour),
+        })
+        .await
+        .unwrap();
+    }
+    let all = Passed {
+        since: at,
+        topic: None,
+        ends: None,
+        heard: &[],
+    };
+    let late = Passed {
+        since: at + Duration::hours(3),
+        ..all
+    };
+    let posts = Passed {
+        topic: Some("post"),
+        ..all
+    };
+    let (ideas, content, idea) = (
+        ["ideas".to_owned()],
+        ["content".to_owned()],
+        ["idea".to_owned()],
+    );
+    let of_ideas = Passed {
+        ends: Some(&ideas),
+        ..all
+    };
+    let of_content = Passed {
+        ends: Some(&content),
+        heard: &idea,
+        ..all
+    };
+    for (what, limit, written, marked) in [
+        (all, 10, vec![4, 3, 2, 1], vec![3, 2, 1]),
+        (all, 2, vec![4, 3], vec![3, 2]),
+        (late, 10, vec![4, 3], vec![3, 2, 1]),
+        (posts, 10, vec![2], vec![2]),
+        // Theirs, and what became of it.
+        (of_ideas, 10, vec![3, 1], vec![3, 1]),
+        // What it hears, and what it took; never what was given to somebody.
+        (of_content, 10, vec![3, 1], vec![3, 1]),
+    ] {
+        let rows = f.last_written(what, limit).await.unwrap();
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+        assert_eq!(
+            ids,
+            written.into_iter().map(id).collect::<Vec<_>>(),
+            "{what:?}"
+        );
+        let rows = f.last_marked(what, limit).await.unwrap();
+        assert!(rows.iter().all(|(r, c)| r.id == c.record_id));
+        let ids: Vec<Uuid> = rows.iter().map(|(r, _)| r.id).collect();
+        assert_eq!(
+            ids,
+            marked.into_iter().map(id).collect::<Vec<_>>(),
+            "{what:?}"
+        );
+    }
+    let counts = f.produced_counts(at).await.unwrap();
+    let of = counts.iter().find(|c| c.producer == "ideas").unwrap();
+    assert_eq!((of.count, of.last_at), (2, at + Duration::hours(3)));
 }

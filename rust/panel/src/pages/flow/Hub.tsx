@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Armchair, Bot, ChevronLeft, Clock, Info, Plug, Plus, Scissors, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { LiveLink } from './LiveLink';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { FlowNode, FlowSource, FlowWant, FlowWorker } from '@/api/flow';
@@ -86,7 +87,7 @@ export function Hub({ node, Icon, manage, ins, outs, ways, onAdded, workers, acc
           <Button size="sm" variant="ghost" className="h-9 w-9 shrink-0 px-0" aria-label={copy('details')} title={copy('details')} onClick={onDetails}><Info className="h-4 w-4" aria-hidden="true" /></Button>
         </div>
         <div>
-          <h3 className={caption}>{copy('rightNow')}</h3>
+          <div className="flex items-baseline justify-between gap-2"><h3 className={caption}>{copy('rightNow')}</h3><LiveLink module={node.id} /></div>
           <ul aria-label={copy('rightNow')} className="flex flex-col gap-1.5 text-sm">
             {(everyone ? here : here.slice(0, FEW)).map(({ id, name, Icon: W, at, ready, seat }) => {
               const now = !!at && Date.now() - new Date(at).getTime() < NOW_MS;
