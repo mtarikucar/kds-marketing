@@ -248,6 +248,28 @@ describe('the sources on the map', () => {
       await waitFor(() => expect(screen.queryByRole('dialog', { name: `After ${inbox.name}` })).not.toBeInTheDocument());
     });
 
+    it('suggests there what most businesses use, adds it at a touch, and closes it for good', async () => {
+      const offer = { offer_id: 'o1', title: 'Kargo', seller: 'Başka işletme', summary: '', consumes: ['person'], produces: [], pricing: { kind: 'free' } };
+      const numbers = { modules: [{ offer_id: 'o1', businesses: 34 }], wanted: [] };
+      const calls = mockFetch({ ...base, 'GET /api/auth/me': managing, 'GET /api/showcase': { ...empty, offers: [offer] }, 'GET /api/showcase/numbers': numbers, 'PUT /api/flow/canvas': {} });
+      const { unmount } = renderAt('/flow');
+      const near = await screen.findByRole('region', { name: `Suggested after ${inbox.name}: Kargo` });
+      expect(near).toHaveTextContent(/Başka işletme.*34/);
+      // An offer is read first: there is nothing to add it with here.
+      expect(within(near).getByRole('button', { name: 'See it: Kargo' })).toBeInTheDocument();
+      expect(within(near).queryByRole('button', { name: 'Add: Kargo' })).not.toBeInTheDocument();
+      await userEvent.click(within(near).getByRole('button', { name: 'Close the suggestion: Kargo' }));
+      expect(screen.queryByRole('region', { name: /^Suggested after/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `After ${inbox.name}` })).toBeInTheDocument();
+      await waitFor(() => expect(calls.find(c => c.path === '/api/flow/canvas')?.body).toMatchObject({ canvas: { closedSuggestions: ['inbox>o1'] } }));
+      unmount();
+      window.localStorage.clear();
+      const again = mockFetch({ ...base, 'GET /api/auth/me': managing, 'GET /api/showcase/numbers': { modules: [], wanted: [] }, 'PUT /api/workspace/modules/calls': registry, 'POST /api/flow/wires': young });
+      renderAt('/flow');
+      await userEvent.click(within(await screen.findByRole('region', { name: `Suggested after ${inbox.name}: calls` })).getByRole('button', { name: 'Add: calls' }));
+      await waitFor(() => expect(again.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'inbox', to: 'calls', connected: true }));
+    });
+
     it('adds what feeds the module from its own view, and reads an offer before taking it', async () => {
       const offer = { offer_id: 'o1', title: 'Kargo', seller: 'Başka işletme', summary: '', consumes: ['person'], produces: [], pricing: { kind: 'free' } };
       const calls = mockFetch({ ...base, 'GET /api/auth/me': managing, 'GET /api/showcase': { ...empty, offers: [offer] }, 'GET /api/workspace/modules': { ...registry, modules: [registry.modules[0], put('ads', [], ['knowledge'], false)] },

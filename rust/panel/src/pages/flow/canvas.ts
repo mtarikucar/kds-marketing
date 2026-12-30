@@ -17,7 +17,11 @@ export interface CanvasDoc {
   hidden: string[];
   bends: Record<string, Point[]>;
   route: Route;
+  /** The suggestions a person closed, each as [`suggestionKey`]. */
+  closedSuggestions?: string[];
 }
+/** A module suggested at the end of another. */
+export const suggestionKey = (end: string, item: string) => `${end}>${item}`;
 
 export const emptyDoc = (): CanvasDoc => ({ v: 1, pos: {}, groups: [], hidden: [], bends: {}, route: 'square' });
 
@@ -34,6 +38,7 @@ export function readDoc(raw: unknown): CanvasDoc {
   if (r.bends && typeof r.bends === 'object') for (const [k, v] of Object.entries(r.bends)) if (Array.isArray(v)) d.bends[k] = v.filter(isPoint);
   if (r.route === 'straight' || r.route === 'square') d.route = r.route;
   if (r.mode === 'free') d.mode = 'free';
+  if (Array.isArray(r.closedSuggestions)) d.closedSuggestions = r.closedSuggestions.filter((x): x is string => typeof x === 'string');
   return d;
 }
 
