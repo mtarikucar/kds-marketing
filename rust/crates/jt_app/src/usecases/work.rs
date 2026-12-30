@@ -613,6 +613,91 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
     }
 }
 
+/// Whom something that waits waits for, so a person sees their own work apart from the rest
+/// (`flow::Waits`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitsFor {
+    /// A person decides, answers or does it by hand.
+    Person,
+    /// An agent takes it by itself.
+    Agent,
+    /// Nobody has to do anything: a stock to draw from, or what moves on by itself.
+    List,
+}
+
+/// Whom an item waits for. A customer's message waits for whoever `for_person` says reads the
+/// list: a person sees only the conversations a person holds.
+pub(crate) fn waits_for(kind: &WorkKind, for_person: bool) -> WaitsFor {
+    match kind {
+        WorkKind::ReplyDue { .. } | WorkKind::AnswerDeadline { .. } if for_person => {
+            WaitsFor::Person
+        }
+        WorkKind::Community(w) if w.task.for_person() => WaitsFor::Person,
+        WorkKind::StudioApproval { .. }
+        | WorkKind::StudioShootRequest { .. }
+        | WorkKind::ContentStepApproval { .. }
+        | WorkKind::ContentEditConflict { .. }
+        | WorkKind::ContentMaterialRequest { .. }
+        | WorkKind::ContentAreaHeld { .. }
+        | WorkKind::IdeasOffer { .. }
+        | WorkKind::ShowcaseQuotes { .. }
+        | WorkKind::ShowcaseReviews { .. }
+        | WorkKind::AdsCampaignProposal { .. }
+        | WorkKind::AdsCampaignHeld { .. }
+        | WorkKind::ReopenQuestion { .. }
+        | WorkKind::MergeSuggested { .. }
+        | WorkKind::ApproveReply { .. }
+        | WorkKind::EnableComments { .. }
+        | WorkKind::TaskDue { .. }
+        | WorkKind::KnowledgeEmpty
+        | WorkKind::KnowledgeProposal { .. }
+        | WorkKind::DeclareFirstCapability
+        | WorkKind::ConnectConnector { .. }
+        | WorkKind::ReconnectConnector { .. }
+        | WorkKind::VoiceBridgeOffline { .. }
+        | WorkKind::PhoneOffline { .. }
+        | WorkKind::UnprocessedMessages { .. }
+        | WorkKind::OwnerlessJourneys { .. }
+        | WorkKind::AssignmentStalled { .. }
+        | WorkKind::CampaignBlocked { .. }
+        | WorkKind::CampaignApproval { .. } => WaitsFor::Person,
+        WorkKind::ProspectsToPromote { .. } => WaitsFor::List,
+        WorkKind::ReplyDue { .. }
+        | WorkKind::AnswerDeadline { .. }
+        | WorkKind::Community(_)
+        | WorkKind::StudioSlot { .. }
+        | WorkKind::StudioBudgetMove { .. }
+        | WorkKind::StudioMaterialAnalysis { .. }
+        | WorkKind::StudioMaterialProduction { .. }
+        | WorkKind::StudioModelsDeclare
+        | WorkKind::StudioPostRequest { .. }
+        | WorkKind::ContentArea { .. }
+        | WorkKind::IdeasPlanAhead(_)
+        | WorkKind::IdeasBoard(_)
+        | WorkKind::IdeasHookScore { .. }
+        | WorkKind::ReviewDue(_)
+        | WorkKind::SocialSchedule { .. }
+        | WorkKind::SocialFinalCheck(_)
+        | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsCampaignReview { .. }
+        | WorkKind::AdsBoost(_)
+        | WorkKind::KnowledgeDerive { .. }
+        | WorkKind::KnowledgeNote { .. }
+        | WorkKind::VerifyCapability { .. }
+        | WorkKind::InboundEvents { .. }
+        | WorkKind::ResearchDue { .. }
+        | WorkKind::ProspectsToScore { .. }
+        | WorkKind::PromotedNotContacted { .. }
+        | WorkKind::PersonalizationDue { .. }
+        | WorkKind::FlowInbox { .. }
+        | WorkKind::ServiceCalls { .. }
+        | WorkKind::SalesThanks { .. }
+        | WorkKind::SalesOrder(_)
+        | WorkKind::CallsDue { .. } => WaitsFor::Agent,
+    }
+}
+
 /// What an item counts, so a person reads "7 messages" and not "7": one word per kind of thing,
 /// which the panel words in its own language (`flow::Waits`).
 pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {

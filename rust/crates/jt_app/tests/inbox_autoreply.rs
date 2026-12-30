@@ -5927,6 +5927,53 @@ async fn a_second_message_while_still_at_the_days_limit_gets_the_holding_line() 
     assert_eq!(repeat.payload["customer_told"], false);
 }
 
+/// The owner writes to the customer: what the automatic replies asked them is done, and a task left
+/// open by an answer from before tasks closed themselves is nobody's work either.
+#[tokio::test]
+async fn the_owners_answer_to_the_customer_closes_what_they_were_asked() {
+    let t = keeping().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(tool(ModelTool::HandOver {
+        reason: "not_covered".into(),
+        summary: "Asks for a size we do not list.".into(),
+        text: Some("Ölçüyü kontrol edip size buradan döneceğim.".into()),
+    }));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    let task = open_tasks(&t).remove(0).id;
+    let owner = at(&t.w.owner_ctx, consumed_at(60));
+    let due_tasks = async || {
+        let out = context::pending(&t.w.deps, &owner).await.unwrap();
+        out.tasks_due.into_iter().map(|x| x.id).collect::<Vec<_>>()
+    };
+    assert_eq!(due_tasks().await, [task]);
+    let id = conversation(&t).id;
+    conversations::take_over(&t.w.deps, &owner, id)
+        .await
+        .unwrap();
+    t.meta.push_send_text(Ok(SendReceipt {
+        provider_id: "wamid.TEST-OWNER-1".into(),
+        cost_minor: None,
+    }));
+    replies::reply(
+        &t.w.deps,
+        &owner,
+        id,
+        serde_json::from_value(json!({"text": "O ölçüyü de yapıyoruz.", "intent": "reply"}))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(open_tasks(&t).is_empty());
+    assert!(due_tasks().await.is_empty());
+
+    let mut r = t.w.uow.tenant(t.w.ws).await.unwrap();
+    r.tasks().set_status(task, TaskStatus::Open).await.unwrap();
+    r.commit().await.unwrap();
+    assert_eq!(open_tasks(&t).len(), 1);
+    assert!(due_tasks().await.is_empty(), "answered since");
+}
+
 /// Someone of the business is in the conversation (a person answered in the panel within the
 /// hour, then handed it back): a hand-over asks the owner as always, but sends no holding line,
 /// which would only talk over them.

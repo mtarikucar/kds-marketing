@@ -9,7 +9,7 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { formatRelative } from '@/lib/format';
 import { useKindWords } from '@/lib/flow';
 import { moduleSettingsPath } from '@/lib/modules';
-import { waitingWords } from '@/layout/place';
+import { elsewhereWords, waitingWords } from '@/layout/place';
 import { KindMark } from '@/pages/connect/brands';
 import { useFlowCopy } from './copy';
 import { recordsKey } from './ModuleRecords';
@@ -45,7 +45,8 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, wo
   const lastIn = (w: FlowWorker) => w.worked?.find(x => x.module === node.id)?.at ?? null;
   const here = workers.filter(w => w.feeds.includes(node.id)).map(w => ({ w, at: lastIn(w) })).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const [everyone, setEveryone] = useState(false);
-  const waits = (node.waits ?? []).filter(w => w.count > 0).map(w => waitingWords(t, [{ ...node, waits: [w] }]));
+  const waits = (node.waits ?? []).filter(w => w.count > 0 && (w.who ?? 'person') === 'person').map(w => waitingWords(t, [{ ...node, waits: [w] }]));
+  const elsewhere = elsewhereWords(t, [node]);
   const caption = 'mb-1.5 text-caption text-muted-foreground';
 
   return <div className="absolute inset-x-0 bottom-0 top-16 z-[5] overflow-y-auto bg-background">
@@ -72,6 +73,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, wo
             {waits.length > 0
               ? <li className="mt-1 flex flex-wrap gap-1.5">{waits.map(w => <span key={w} className="rounded-md bg-warning-subtle px-2 py-1 text-xs font-medium text-warning">{t('place.waits', { what: w })}</span>)}</li>
               : <li className="flex items-center gap-2 text-muted-foreground"><Check className="h-4 w-4" aria-hidden="true" />{copy('nothingWaits')}</li>}
+            {elsewhere.map(w => <li key={w} className="text-xs text-muted-foreground">{w}</li>)}
           </ul>
         </div>
         {(manage || sources.length > 0) && <div>
@@ -135,7 +137,7 @@ function Side({ title, side, node, ends, manage, installed, ways, onAdded }: { t
               <e.Icon className="h-[18px] w-[18px] shrink-0 text-primary" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{e.name}</span>
               <span className="min-w-0 truncate text-xs font-normal text-muted-foreground xl:hidden">{label}{e.moved !== null && <span className={cn('ms-1.5', e.moved && 'font-semibold text-primary')}>{e.moved}</span>}</span>
-              {!!e.waiting && <span aria-label={copy('waitingN', e.waiting)} title={copy('waitingN', e.waiting)} className="shrink-0 rounded-full bg-warning-subtle px-1.5 text-xs font-medium text-warning">{e.waiting}</span>}
+              {!!e.waiting && <span aria-label={copy('waitingN', e.waiting)} title={copy('waitingN', e.waiting)} className="shrink-0 rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground">{e.waiting}</span>}
             </button>
             {cut}
           </div>

@@ -17,6 +17,12 @@ describe('what waits in a module', () => {
     expect(waitingIn([node('own', { waits: [{ unit: 'parcel', count: 3 }] })])).toEqual({ count: 3, unit: 'job' });
   });
 
+  it('counts for the person what waits for them, and says the rest apart', () => {
+    const waits = [{ who: 'person' as const, unit: 'approval', count: 2 }, { who: 'agent' as const, unit: 'message', count: 7 }, { who: 'list' as const, unit: 'lead', count: 233 }];
+    expect(waitingIn([node('inbox', { waits })])).toEqual({ count: 2, unit: 'approval' });
+    expect(waitingIn([node('inbox', { waits })], 'list')).toEqual({ count: 233, unit: 'lead' });
+  });
+
   it('falls back to the plain counts of a server that does not name the kinds yet', () => {
     expect(waitingIn([node('content', { work: 1, inputs: [{ kind: 'idea', waiting: 2, from: [] }] })])).toEqual({ count: 3, unit: 'job' });
   });
@@ -30,7 +36,7 @@ describe('the page bar', () => {
 
   it('says what waits, where work comes from and where it goes', () => {
     bar({});
-    expect(screen.getByText('7 message waiting')).toBeInTheDocument();
+    expect(screen.getByText('7 message waiting for you')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ad' })).toHaveAttribute('href', '/ads');
     expect(screen.getByRole('link', { name: 'Sales' })).toHaveAttribute('href', '/sales');
   });

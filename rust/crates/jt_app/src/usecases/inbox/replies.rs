@@ -2601,6 +2601,16 @@ async fn record_result_with(
                     .record_outbound(c.id, revision, sent_at)
                     .await?;
             }
+            // The customer has an answer that is not the automatic replies' own: what those asked
+            // the owner is answered too.
+            if row.intent.get("auto_reply").is_none()
+                && r.messages()
+                    .get(row.message_id)
+                    .await?
+                    .is_some_and(|m| matches!(m.author, Author::Human(_) | Author::Agent))
+            {
+                super::asked::close(ctx, r, c.id, sent_at).await?;
+            }
             (
                 MsgStatus::Sent,
                 Some(receipt.provider_id),

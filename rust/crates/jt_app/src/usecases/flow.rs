@@ -44,6 +44,7 @@ use uuid::Uuid;
 
 use super::modules::{self, Registry, WorkspaceModule};
 use super::outside;
+use super::work::WaitsFor;
 use super::{Deps, hash_token, invalid, ledger_entry, topics};
 use crate::ctx::Ctx;
 use crate::error::AppError;
@@ -273,8 +274,9 @@ pub struct Node {
     /// The pending work items that are this module's to do (`work.pending`, as the caller sees
     /// it), records waiting excepted.
     pub work: u64,
-    /// Everything that waits in it, by what it is (`message`, `order`, `idea`, ...): its pending
-    /// work, what waits at its inputs, the orders held at a stage and the ideas nobody decided.
+    /// Everything that waits in it, by whom it waits for and what it is (`message`, `order`,
+    /// `idea`, ...): its pending work, what waits at its inputs, the orders held at a stage and
+    /// the ideas nobody decided.
     pub waits: Vec<Waits>,
     /// What waits at its inputs, by kind.
     pub inputs: Vec<Input>,
@@ -289,9 +291,12 @@ pub struct Node {
     pub accepts: Vec<&'static str>,
 }
 
-/// How many of one kind of thing wait in a module, so the count can be said with its noun.
+/// How many of one kind of thing wait in a module for one party, so the count can be said with its
+/// noun.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Waits {
+    /// `person`: theirs to do; `agent`: an agent takes it; `list`: a stock nobody has to work off.
+    pub who: WaitsFor,
     /// `work::waiting_unit`, `order`, `idea`, or `record` for the shared records.
     pub unit: &'static str,
     pub count: u64,
@@ -782,25 +787,34 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     // What waits: the builtin paths' pending work, then the shared records.
     let mut work: BTreeMap<&str, u64> = BTreeMap::new();
     let mut native_in: BTreeMap<(&str, &str), u64> = BTreeMap::new();
-    let mut waits: BTreeMap<String, BTreeMap<&'static str, u64>> = BTreeMap::new();
-    let mut wait = |module: &str, unit: &'static str, n: u64| {
+    let mut waits: BTreeMap<String, BTreeMap<(WaitsFor, &'static str), u64>> = BTreeMap::new();
+    let mut wait = |module: &str, who: WaitsFor, unit: &'static str, n: u64| {
         if n > 0 {
             *waits
                 .entry(module.to_owned())
                 .or_default()
-                .entry(unit)
+                .entry((who, unit))
                 .or_default() += n;
         }
     };
-    wait(modules::SALES, "order", held_orders);
-    wait(modules::IDEAS, "idea", new_ideas);
+    // An order held at its stage waits for its customer's payment or word.
+    wait(modules::SALES, WaitsFor::List, "order", held_orders);
+    wait(modules::IDEAS, WaitsFor::Person, "idea", new_ideas);
     for (to, counts) in &waiting {
-        wait(to, "record", counts.iter().map(|c| c.count).sum());
+        let count = counts.iter().map(|c| c.count).sum();
+        wait(to, WaitsFor::Agent, "record", count);
     }
+    let for_person = matches!(ctx.actor, jt_ledger::Actor::Human { .. });
     for item in &pending.items {
         if let Some(p) = super::work::graph_place(&item.kind) {
+            let who = super::work::waits_for(&item.kind, for_person);
             wait(
-                p.input.map_or(p.module, |(to, _)| to),
+                // A stock is counted where it lies, not where it may go.
+                match p.input {
+                    Some((to, _)) if who != WaitsFor::List => to,
+                    _ => p.module,
+                },
+                who,
                 super::work::waiting_unit(&item.kind),
                 p.count,
             );
@@ -923,7 +937,8 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                         .get(id)
                         .into_iter()
                         .flatten()
-                        .map(|(unit, count)| Waits {
+                        .map(|((who, unit), count)| Waits {
+                            who: *who,
                             unit,
                             count: *count,
                         })

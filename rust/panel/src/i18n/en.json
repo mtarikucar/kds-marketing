@@ -6433,8 +6433,10 @@
     "back": "Back"
   },
   "place": {
-    "nothing": "Nothing waiting",
-    "waits": "{{what}} waiting",
+    "nothing": "Nothing waiting for you",
+    "waits": "{{what}} waiting for you",
+    "agent": "{{what}} for the agents",
+    "list": "{{what}} on the list",
     "trail": "Place in the flow",
     "from": "Comes from",
     "next": "Goes on to",

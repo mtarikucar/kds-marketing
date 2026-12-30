@@ -375,6 +375,7 @@ async fn the_map_counts_the_orders_something_holds() {
         .unwrap()
         .order;
     let held = flow::Waits {
+        who: jt_app::usecases::work::WaitsFor::List,
         unit: "order",
         count: 1,
     };

@@ -650,21 +650,18 @@ impl AutoReplyRepo for MemTenant {
         Ok(counts)
     }
 
-    async fn owner_tasks_open(&mut self) -> Result<Vec<TaskId>, AppError> {
+    async fn owner_tasks_open(&mut self) -> Result<Vec<OwnerItem>, AppError> {
         let ws = self.ws;
         let state = self.state();
-        let mut ids: Vec<TaskId> = state
+        Ok(state
             .auto_reply
             .owner_items
             .iter()
             .filter(|(w, i)| {
                 *w == ws && i.task_id.is_some() && item_open(&state.inbox.tasks, ws, i)
             })
-            .filter_map(|(_, i)| i.task_id)
-            .collect();
-        ids.sort();
-        ids.dedup();
-        Ok(ids)
+            .map(|(_, i)| i.clone())
+            .collect())
     }
 
     async fn owner_items_close_untasked(

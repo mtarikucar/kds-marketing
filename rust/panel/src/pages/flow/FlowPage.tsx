@@ -895,7 +895,7 @@ export function FlowPage() {
         const input = node.inputs.find(i => i.kind === k);
         const from = input?.from ?? [];
         return <li key={k} className="text-sm">
-          <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{words.name(k)}</span>{!!input?.waiting && <Badge tone="warning" size="sm">{copy('waitingN', input.waiting)}</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{words.name(k)}</span>{!!input?.waiting && <Badge tone="neutral" size="sm">{copy('waitingN', input.waiting)}</Badge>}</div>
           <p className={cn('text-xs', 'text-muted-foreground')}>{from.length ? copy('fedBy', from.map(nameOf).join(', ')) : node.installed ? copy('nobodyMakes') : words.hint(k)}</p>
         </li>;
       })}</ul>}
@@ -1309,7 +1309,7 @@ export function FlowPage() {
                 aria-label={copy('bend')} className="cursor-move fill-background stroke-primary" strokeWidth={2}
                 onPointerDown={ev => onDown(ev, { bend: [key, i] })} onDoubleClick={ev => { ev.stopPropagation(); edit(d => ({ ...d, bends: { ...d.bends, [key]: (d.bends[key] ?? []).filter((_, j) => j !== i) } })); }} />)}
               {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{label}</text>}
-              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-warning" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-warning-foreground text-[11px] font-semibold">{e.waiting}</text></g>}
+              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-muted stroke-border" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-muted-foreground text-[11px] font-semibold">{e.waiting}</text></g>}
             </g>;
           })}
           {drawn.sources.map(s => {

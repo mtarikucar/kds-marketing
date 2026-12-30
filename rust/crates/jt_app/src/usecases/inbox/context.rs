@@ -281,6 +281,42 @@ pub(crate) fn visible(ctx: &Ctx, executor: Executor) -> bool {
     }
 }
 
+/// The local parts (`-`, `_` and `.` left out) of addresses that send by themselves and read no
+/// answer: sign-in codes, notifications, delivery reports.
+const SENDS_ONLY: [&str; 7] = [
+    "noreply",
+    "donotreply",
+    "notification",
+    "notifications",
+    "mailerdaemon",
+    "postmaster",
+    "bounce",
+];
+
+/// Whether every email address of `person` is one that reads no answer ([`SENDS_ONLY`]).
+async fn takes_no_answer(r: &mut dyn TenantRepos, person: PersonId) -> Result<bool, AppError> {
+    let mut emails = r
+        .identities()
+        .list(person)
+        .await?
+        .into_iter()
+        .filter(|i| i.channel == IdentityChannel::Email)
+        .peekable();
+    Ok(emails.peek().is_some() && emails.all(|i| sends_only(&i.value_normalized)))
+}
+
+fn sends_only(address: &str) -> bool {
+    let local: String = address
+        .split(['@', '+'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_' | '.'))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    SENDS_ONLY.contains(&local.as_str())
+}
+
 /// Read all pages before deriving queues, so hidden rows never consume a caller's limit.
 pub(crate) async fn all_conversations(
     r: &mut dyn TenantRepos,
@@ -362,6 +398,9 @@ pub(crate) async fn pending_in(
                 }
             }
         }
+        if c.kind_key == "mailbox" && takes_no_answer(r, c.person_id).await? {
+            continue;
+        }
         if super::active_or_latest_journey(r, c.person_id)
             .await?
             .is_some_and(|j| j.status == JourneyStatus::Lost)
@@ -394,16 +433,19 @@ pub(crate) async fn pending_in(
     }
     // The tasks the automatic replies left the owner while the agent keeps the conversation
     // (`autoreply::keep`) are a person's to see, whoever holds the conversation.
-    let owner_tasks = if matches!(ctx.actor, Actor::Human { .. }) {
-        r.auto_reply().owner_tasks_open().await?
+    let asked = if matches!(ctx.actor, Actor::Human { .. }) {
+        super::asked::asked(r).await?
     } else {
-        Vec::new()
+        super::asked::Asked::default()
     };
     for task in r.tasks().query(TaskQueue::All, None, ctx.now).await? {
+        if asked.answered.contains(&task.id) {
+            continue;
+        }
         let Some(journey) = r.journeys().get(task.journey_id).await? else {
             continue;
         };
-        let person_visible = owner_tasks.contains(&task.id)
+        let person_visible = asked.open.contains(&task.id)
             || visible_people.contains(&journey.person_id)
             || (!people_with_conversations.contains(&journey.person_id)
                 && r.people()

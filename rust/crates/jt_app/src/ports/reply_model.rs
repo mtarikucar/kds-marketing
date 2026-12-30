@@ -870,8 +870,8 @@ pub trait AutoReplyRepo: Send + Sync {
         &mut self,
         conversations: &[ConversationId],
     ) -> Result<Vec<(ConversationId, u32)>, AppError>;
-    /// The tasks of the workspace's owner items that are still open, in no particular order.
-    async fn owner_tasks_open(&mut self) -> Result<Vec<jt_inbox::TaskId>, AppError>;
+    /// The workspace's owner items whose task is still open, in no particular order.
+    async fn owner_tasks_open(&mut self) -> Result<Vec<OwnerItem>, AppError>;
     /// Removes conversation `conversation`'s owner items that have no task (a person took the
     /// conversation over, handed it back or closed it).
     async fn owner_items_close_untasked(

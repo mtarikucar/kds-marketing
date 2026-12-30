@@ -869,10 +869,11 @@ impl AutoReplyRepo for PgTenantRepos {
             .collect()
     }
 
-    async fn owner_tasks_open(&mut self) -> Result<Vec<TaskId>, AppError> {
+    async fn owner_tasks_open(&mut self) -> Result<Vec<OwnerItem>, AppError> {
         let ws = self.workspace_id();
-        let ids: Vec<Uuid> = sqlx::query_scalar(
-            "select distinct i.task_id from auto_reply_owner_items i join tasks t \
+        let records: Vec<OwnerItemRecord> = sqlx::query_as(
+            "select i.conversation_id, i.reason, i.task_id, i.created_at, i.line_outbox_id \
+             from auto_reply_owner_items i join tasks t \
              on t.workspace_id = i.workspace_id and t.id = i.task_id \
              where i.workspace_id = $1 and t.status = 'open'",
         )
@@ -880,7 +881,10 @@ impl AutoReplyRepo for PgTenantRepos {
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list the owner items' open tasks"))?;
-        Ok(ids.into_iter().map(TaskId::from).collect())
+        Ok(records
+            .into_iter()
+            .map(OwnerItemRecord::into_item)
+            .collect())
     }
 
     async fn owner_items_close_untasked(

@@ -4,7 +4,7 @@ import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import type { FlowNode } from '@/api/flow';
+import type { FlowNode, FlowWaits, WaitsFor } from '@/api/flow';
 import { useKindWords } from '@/lib/flow';
 import { AddPort } from '@/pages/flow/AddPort';
 
@@ -20,25 +20,30 @@ export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathn
 const UNITS = ['message', 'comment', 'approval', 'task', 'person', 'lead', 'research', 'content', 'file', 'post', 'campaign', 'note', 'proposal', 'order', 'idea', 'record', 'job'] as const;
 type Unit = (typeof UNITS)[number];
 
-/** How many things wait in these modules, and the noun that fits all of them. */
-export function waitingIn(nodes: FlowNode[]): { count: number; unit: Unit } {
-  const waits = nodes.flatMap(n => n.waits ?? [{ unit: 'job', count: n.inputs.reduce((sum, i) => sum + i.waiting, 0) + n.work }]).filter(w => w.count > 0);
+/** How many things wait in these modules for a person (or for `who`), and the noun that fits all of them. */
+export function waitingIn(nodes: FlowNode[], who: WaitsFor = 'person'): { count: number; unit: Unit } {
+  const waits = nodes.flatMap((n): FlowWaits[] => n.waits ?? [{ unit: 'job', count: n.inputs.reduce((sum, i) => sum + i.waiting, 0) + n.work }]).filter(w => w.count > 0 && (w.who ?? 'person') === who);
   const units = new Set(waits.map(w => w.unit));
   const [only] = units;
   return { count: waits.reduce((sum, w) => sum + w.count, 0), unit: (units.size === 1 && UNITS.find(u => u === only)) || 'job' };
 }
 
-/** What waits, said in what it is: "7 mesaj"; '' when nothing does. */
-export function waitingWords(t: TFunction, nodes: FlowNode[]): string {
-  const { count, unit } = waitingIn(nodes);
+/** What waits, said in what it is: "7 messages"; '' when nothing does. */
+export function waitingWords(t: TFunction, nodes: FlowNode[], who: WaitsFor = 'person'): string {
+  const { count, unit } = waitingIn(nodes, who);
   return count ? t(`place.units.${unit}`, { count, shown: count > 99 ? '99+' : count }) : '';
+}
+
+/** What is there and nobody has to look at: what the agents take, and the stock to draw from. */
+export function elsewhereWords(t: TFunction, nodes: FlowNode[]): string[] {
+  return (['agent', 'list'] as const).flatMap(who => { const what = waitingWords(t, nodes, who); return what ? [t(`place.${who}`, { what })] : []; });
 }
 
 export interface Neighbour { id: string; name: string; to: string }
 export interface Place {
   /** On a module's inner page, the module's own page. */
   up: Neighbour | null;
-  Icon: LucideIcon; /** What waits here in words, '' when nothing does; null while the map is not read yet. */ waiting: string | null; from: Neighbour[]; next: Neighbour[];
+  Icon: LucideIcon; /** What waits here in words, '' when nothing does; null while the map is not read yet. */ waiting: string | null; /** What waits here for the agents, and the stock. */ elsewhere?: string[]; from: Neighbour[]; next: Neighbour[];
   /** The module this page is of, and its inputs nothing feeds and outputs nothing takes yet. */ module?: string; unfed?: string[]; untaken?: string[];
 }
 export const PlaceContext = createContext<Place | null>(null);
@@ -54,10 +59,11 @@ export function PlaceSummary({ children }: { children?: React.ReactNode }) {
   const { t } = useTranslation();
   const place = usePlace();
   if (!place || (!children && place.waiting === null)) return null;
-  if (!children && !place.waiting) return <p className="text-caption leading-5 text-muted-foreground">{t('place.nothing')}</p>;
   return <p className="flex flex-wrap items-center gap-x-3 text-caption leading-5 text-muted-foreground">
     {children}
     {place.waiting && <span className="inline-flex items-center gap-1.5 font-medium text-warning"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />{t('place.waits', { what: place.waiting })}</span>}
+    {!children && !place.waiting && <span>{t('place.nothing')}</span>}
+    {(place.elsewhere ?? []).map(w => <span key={w}>{w}</span>)}
   </p>;
 }
 
