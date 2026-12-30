@@ -22,14 +22,14 @@ export function moduleIdOf(name: string, tail = Math.random().toString(36).slice
  * A person's own module, made on the map: a name, its job (one step a line, what whoever sits in
  * it reads), what it takes in and what it puts out. Any agent, tool or source may then sit in it.
  */
-export function NewModule({ onCreated }: { onCreated: (id: string) => void }) {
+export function NewModule({ onCreated, gives }: { onCreated: (id: string) => void; /** What it puts out, when that is known already. */ gives?: string }) {
   const copy = useFlowCopy();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const [name, setName] = useState('');
   const [job, setJob] = useState('');
   const [consumes, setConsumes] = useState<string[]>([]);
-  const [produces, setProduces] = useState<string[]>([]);
+  const [produces, setProduces] = useState<string[]>(gives ? [gives] : []);
   const [formats, setFormats] = useState<Record<string, FormatField[]>>({});
   const graph = useFlowGraph();
   // A kind it brings that has no format yet gets one here: Jeeta's and the formatted ones have theirs.

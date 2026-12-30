@@ -41,6 +41,27 @@ export interface ShowcaseCard {
   /** This workspace's own request for a price, while it is not closed. */
   quote: ShowcaseQuote | null;
 }
+/** In how many businesses a module of the showcase is; never which ones. */
+export interface CountedModule {
+  /** Jeeta's own module; otherwise `offer_id` names a business's. */
+  module_id: string | null;
+  offer_id: string | null;
+  name: string;
+  maker: string | null;
+  businesses: number;
+  /** How many took it in the last seven days; unknown for Jeeta's own. */
+  lately: number | null;
+  since: string | null;
+  /** For the business's own: how many had it at the end of each of the last eight weeks, this one last. */
+  weeks?: number[];
+}
+/** Work that flows wait for and nobody has made a module for. */
+export interface WantedWork {
+  kind: string;
+  businesses: number;
+  /** The modules that listen to it, by name. */
+  waited_by: string[];
+}
 export interface OwnOffer {
   offer_id: string;
   module_id: string;
@@ -153,6 +174,9 @@ const quote = (id: string) => `/api/showcase/quotes/${seg(id)}`;
 
 export function getShowcase(): Promise<Showcase> {
   return request('GET', '/api/showcase');
+}
+export function getShowcaseNumbers(): Promise<{ modules: CountedModule[]; wanted?: WantedWork[] }> {
+  return request('GET', '/api/showcase/numbers');
 }
 export function getOffer(id: string): Promise<ShowcaseDetail> {
   return request('GET', offer(id));

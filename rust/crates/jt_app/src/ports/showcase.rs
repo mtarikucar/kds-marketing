@@ -8,6 +8,7 @@
 //!   how many took an offer, never who.
 //! - The repositories never read a clock: every time comes from the caller.
 
+use std::collections::HashMap;
 use std::fmt;
 
 use async_trait::async_trait;
@@ -185,6 +186,17 @@ pub struct Taking {
     pub taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+/// What the active businesses have, for counting it.
+#[derive(Clone, Debug, Default)]
+pub struct Use {
+    /// The stored module registry of each (`None`: it has no row).
+    pub registries: Vec<(WorkspaceId, Option<serde_json::Value>)>,
+    /// What each took of another's, or tries: nothing that ended.
+    pub takings: Vec<Taking>,
+    /// When each offer was first listed.
+    pub first_listed: HashMap<Uuid, OffsetDateTime>,
 }
 
 /// Who is paid for a business's sold modules, and what a buyer reads of the seller before paying.

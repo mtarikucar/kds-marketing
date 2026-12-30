@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
-import { getShowcase, type Pricing, type Put, type ShowcaseQuote } from '@/api/showcase';
+import { getShowcase, getShowcaseNumbers, type Pricing, type Put, type ShowcaseQuote } from '@/api/showcase';
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { Badge, toast } from '@/components/ui';
@@ -18,10 +18,16 @@ export const putPage = (r: Put) => (r.proposal ? '/own-modules' : modulePage(r.m
 
 export const showcaseKey = (workspaceId: string | null | undefined) => ['showcase', workspaceId] as const;
 
-/** The showcase as this workspace sees it; read again now and then, for the other side's answer. */
-export function useShowcase() {
+/** The showcase as this workspace sees it; `watch`ed, it is read again now and then, for the other side's answer. */
+export function useShowcase({ on = true, watch = true } = {}) {
   const workspaceId = useSession().data?.current_workspace;
-  return useQuery({ queryKey: showcaseKey(workspaceId), queryFn: getShowcase, enabled: !!workspaceId, refetchInterval: 20_000 });
+  return useQuery({ queryKey: showcaseKey(workspaceId), queryFn: getShowcase, enabled: on && !!workspaceId, refetchInterval: watch ? 20_000 : false, staleTime: watch ? undefined : 60_000 });
+}
+
+/** How many businesses have each module: counted over all of them, so read less often than the offers. */
+export function useNumbers(on = true) {
+  const workspaceId = useSession().data?.current_workspace;
+  return useQuery({ queryKey: [...showcaseKey(workspaceId), 'numbers'], queryFn: getShowcaseNumbers, enabled: on && !!workspaceId, staleTime: 60_000 });
 }
 
 /** Whether a quote waits for this side's next step. */

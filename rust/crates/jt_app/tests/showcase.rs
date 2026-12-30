@@ -13,6 +13,7 @@ use jt_app::usecases::modules::{self, Blueprint, InstallInput};
 use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, OfferInput, OwnOut, ReviewInput, TakeInput,
 };
+use jt_app::usecases::showcase_numbers::{self, Counted};
 use jt_app::usecases::work::{self, WorkKind};
 use jt_ledger::Actor;
 use jt_tenancy::WorkspaceStatus;
@@ -623,4 +624,115 @@ async fn a_module_that_cannot_stand_beside_one_here_says_so_before_it_is_taken()
     let got = showcase::get(&w.deps, &buyer, o.offer_id).await.unwrap();
     assert_eq!(got.clashes_with.as_deref(), Some("Modül olcum"));
     assert_eq!(got.name, "Modül sayac");
+}
+
+async fn counted(w: &World, ctx: &Ctx, name: &str) -> Counted {
+    showcase_numbers::numbers(&w.deps, ctx)
+        .await
+        .unwrap()
+        .modules
+        .into_iter()
+        .find(|m| m.name == name || m.module_id.as_deref() == Some(name))
+        .unwrap()
+}
+
+/// Everyone reads in how many businesses a module is, and never which ones.
+#[tokio::test]
+async fn the_showcase_counts_the_businesses_a_module_is_in() {
+    let (w, buyer) = market().await;
+    let before = counted(&w, &buyer, "sales").await;
+    assert_eq!(
+        (before.maker, before.lately, before.since),
+        (None, None, None)
+    );
+    modules::install(&w.deps, &buyer, "sales", InstallInput { blueprint: None })
+        .await
+        .unwrap();
+    let sales = counted(&w, &w.owner_ctx, "sales").await;
+    assert_eq!(sales.businesses, before.businesses + 1);
+
+    let o = listed(&w, Pricing::Free).await;
+    let new = counted(&w, &buyer, "Kargo takibi").await;
+    assert_eq!((new.businesses, new.lately), (0, Some(0)));
+    assert_eq!(new.offer_id, Some(o.offer_id));
+    assert!(new.maker.is_some() && new.since.is_some());
+    showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    let taken = counted(&w, &w.owner_ctx, "Kargo takibi").await;
+    assert_eq!((taken.businesses, taken.lately), (1, Some(1)));
+    // Its maker sees how it grew; the others only how many there are.
+    assert_eq!(taken.weeks, [0, 0, 0, 0, 0, 0, 0, 1]);
+    let seen = counted(&w, &buyer, "Kargo takibi").await;
+    assert!(seen.weeks.is_empty());
+    assert!(
+        seen.link
+            .is_some_and(|l| l.ends_with(&format!("/showcase/{}", o.offer_id)))
+    );
+
+    // One that took it out of its flow does not have it; one that puts it back does.
+    modules::remove(&w.deps, &buyer, "cargo").await.unwrap();
+    let gone = counted(&w, &w.owner_ctx, "Kargo takibi").await;
+    assert_eq!((gone.businesses, gone.lately), (0, Some(0)));
+    modules::install(&w.deps, &buyer, "cargo", InstallInput { blueprint: None })
+        .await
+        .unwrap();
+    let back = counted(&w, &w.owner_ctx, "Kargo takibi").await;
+    assert_eq!(back.businesses, 1);
+
+    // A business that is not active is not counted.
+    let by = Actor::System {
+        component: "test".into(),
+    };
+    let mut p = w.uow.platform().await.unwrap();
+    p.workspace_set_status(buyer.workspace_id, WorkspaceStatus::Suspended, "test", &by)
+        .await
+        .unwrap();
+    p.commit().await.unwrap();
+    assert_eq!(
+        counted(&w, &w.owner_ctx, "Kargo takibi").await.businesses,
+        0
+    );
+    // The one in the most businesses comes first.
+    let all = showcase_numbers::numbers(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap();
+    assert!(
+        all.modules
+            .is_sorted_by(|a, b| a.businesses >= b.businesses)
+    );
+}
+
+async fn wanted(w: &World, ctx: &Ctx, kind: &str) -> i64 {
+    let out = showcase_numbers::numbers(&w.deps, ctx).await.unwrap();
+    let one = out.wanted.into_iter().find(|x| x.kind == kind);
+    one.map_or(0, |x| x.businesses)
+}
+
+/// Work that flows wait for and nobody made is told with how many wait; a business's own topic
+/// is its own.
+#[tokio::test]
+async fn the_showcase_tells_the_work_nobody_has_made() {
+    let (w, buyer) = market().await;
+    let before = wanted(&w, &w.owner_ctx, "trend").await;
+    modules::install(&w.deps, &buyer, "ideas", InstallInput { blueprint: None })
+        .await
+        .unwrap();
+    assert_eq!(wanted(&w, &w.owner_ctx, "trend").await, before + 1);
+
+    // Its own module fills it there, and what that one waits for stays with it.
+    let own = Blueprint {
+        consumes: vec!["gizli_konu".into()],
+        produces: vec!["trend".into()],
+        ..blueprint("nabiz", &["Bak"])
+    };
+    let input = InstallInput {
+        blueprint: Some(own),
+    };
+    modules::install(&w.deps, &buyer, "nabiz", input)
+        .await
+        .unwrap();
+    assert_eq!(wanted(&w, &w.owner_ctx, "trend").await, before);
+    assert_eq!(wanted(&w, &w.owner_ctx, "gizli_konu").await, 0);
+    assert_eq!(wanted(&w, &buyer, "gizli_konu").await, 0);
 }

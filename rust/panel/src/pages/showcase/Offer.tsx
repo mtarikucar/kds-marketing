@@ -1,17 +1,15 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw, Zap } from 'lucide-react';
-import { askQuote, decideQuote, getOffer, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
-import { QueryState } from '@/components/QueryState';
-import { Button, Callout, Field, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Textarea } from '@/components/ui';
+import { askQuote, decideQuote, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
+import { Button, Callout, Field, Textarea } from '@/components/ui';
 import { formatWhen } from '@/lib/format';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { Touches } from '@/pages/own/OwnProposal';
 import { useOwnWords } from '@/pages/own/words';
 import { Buy, Try } from './Buy';
-import { Kinds, PriceBadge, modulePage, putPage, Steps, useCanDeal, useDeal, usePrice } from './shared';
+import { modulePage, putPage, useCanDeal, useDeal, usePrice } from './shared';
 
 /** The price the seller named, and the buyer's yes or no to it. */
 export function PriceAnswer({ quote }: { quote: ShowcaseQuote }) {
@@ -78,9 +76,17 @@ function Terms({ offer }: { offer: ShowcaseDetail }) {
   );
 }
 
+/** Whether the next step is one button, which stands beside the module's name, or needs room of its own. */
+export function oneButton(offer: ShowcaseDetail, deal: boolean): boolean {
+  const { taken } = offer;
+  if (taken?.trial_until) return false;
+  if (taken && (taken.waits || (taken.runs && !taken.newer))) return true;
+  return deal && !offer.clashes_with && offer.can_take;
+}
+
 /** What this business can do about the offer now. */
-function NextStep({ offer }: { offer: ShowcaseDetail }) {
-  const { t } = useTranslation();
+export function NextStep({ offer }: { offer: ShowcaseDetail }) {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
   const { taken } = offer;
@@ -103,56 +109,42 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
   return <Terms offer={offer} />;
 }
 
-function Detail({ offer }: { offer: ShowcaseDetail }) {
+/** What the seller adds to the steps: what is new in it, and what its own code does and may touch. */
+export function OfferMore({ offer }: { offer: ShowcaseDetail }) {
   const { t } = useTranslation();
   const own = useOwnWords();
-  const or = 'or';
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <NextStep offer={offer} />
+    <>
       {offer.name !== offer.title && <p className="text-sm text-muted-foreground">{t('showcase.nameHere', { name: offer.name })}</p>}
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
-      {offer.note && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.whatsNew')}</h3><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
-      {offer.steps.length > 0 && <section><h3 className="mb-1 text-sm font-medium">{t('showcase.steps')}</h3><Steps steps={offer.steps} /></section>}
-      {offer.code && offer.code.touches.length > 0 && <section><h3 className="mb-2 text-sm font-medium">{t('showcase.mayDo')}</h3><Touches touches={offer.code.touches} /></section>}
-      {offer.code && offer.code.does.length > 0 && <section><h3 className="mb-1 flex items-center gap-1.5 text-sm font-medium"><Zap className="h-4 w-4 text-primary" aria-hidden="true" />{own.itself}</h3><ul className="text-sm leading-6">{offer.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul></section>}
-      <Kinds consumes={offer.consumes} produces={offer.produces} />
-      {offer.requirements.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-sm font-medium">{t('showcase.needs')}</h3>
-          <ul className="space-y-2">
-            {offer.requirements.map((r) => {
-              const unmet = offer.missing.includes(r.split('|').map((x) => x.trim()).join('|'));
-              return (
-                <li key={r} className="flex items-start gap-2 text-sm">
-                  {requirementTerms(r) && (unmet
-                    ? <Lock className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-label={t('showcase.notConnected')} />
-                    : <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label={t('showcase.connected')} />)}
-                  <span className="min-w-0 break-words">{requirementLabel(t, r, or)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-    </div>
+      {offer.note && <section><h2 className="mb-1 text-base font-semibold">{t('showcase.whatsNew')}</h2><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
+      {offer.code && offer.code.touches.length > 0 && <section><h2 className="mb-2 text-base font-semibold">{t('showcase.mayDo')}</h2><Touches touches={offer.code.touches} /></section>}
+      {offer.code && offer.code.does.length > 0 && <section><h2 className="mb-1 flex items-center gap-1.5 text-base font-semibold"><Zap className="h-4 w-4 text-primary" aria-hidden="true" />{own.itself}</h2><ul className="text-sm leading-6">{offer.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul></section>}
+    </>
   );
 }
 
-/** An offer of another business, opened from the showcase. */
-export function OfferSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { t } = useTranslation();
-  const offer = useQuery({ queryKey: ['showcase', 'offer', id], queryFn: () => getOffer(id!), enabled: !!id, refetchInterval: 20_000 });
+/** What has to be connected before a module can work, and what is already. */
+export function Needs({ requirements, missing }: { requirements: string[]; missing: string[] }) {
+  const { t, i18n } = useTranslation();
+  const or = i18n.language.startsWith('tr') ? 'veya' : 'or';
+  if (requirements.length === 0) return null;
   return (
-    <Sheet open={!!id} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent side="right" className="w-full sm:max-w-lg">
-        <SheetHeader>
-          <SheetTitle>{offer.data?.title ?? t('showcase.title')}</SheetTitle>
-          <SheetDescription>{offer.data?.summary ?? ''}</SheetDescription>
-          {offer.data && <p className="flex flex-wrap items-center gap-2 pt-1 text-caption text-muted-foreground"><span>{offer.data.seller}</span><PriceBadge pricing={offer.data.pricing} /><span>{t('showcase.version', { n: offer.data.version })}</span></p>}
-        </SheetHeader>
-        <QueryState query={offer}>{offer.data && <Detail offer={offer.data} />}</QueryState>
-      </SheetContent>
-    </Sheet>
+    <section>
+      <h2 className="mb-2 text-base font-semibold">{t('showcase.needs')}</h2>
+      <ul className="space-y-2">
+        {requirements.map((r) => {
+          const unmet = missing.includes(r.split('|').map((x) => x.trim()).join('|'));
+          return (
+            <li key={r} className="flex items-start gap-2 text-sm">
+              {requirementTerms(r) && (unmet
+                ? <Lock className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-label={t('showcase.notConnected')} />
+                : <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label={t('showcase.connected')} />)}
+              <span className="min-w-0 break-words">{requirementLabel(t, r, or)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

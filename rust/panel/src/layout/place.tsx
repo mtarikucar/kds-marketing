@@ -13,7 +13,7 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   inbox: Inbox, ads: Megaphone, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag,
 };
 const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/budget': Wallet, '/users': Users, '/showcase': Store, '/setup': ClipboardCheck, '/capabilities': Plug, '/agents': Bot, '/own-modules': Blocks };
-export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathname] ?? Layers; }
+export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathname] ?? (pathname.startsWith('/showcase/') ? Store : Layers); }
 
 /** The things a count can be said with; anything else is "jobs". */
 const UNITS = ['message', 'comment', 'approval', 'task', 'person', 'lead', 'research', 'content', 'file', 'post', 'campaign', 'note', 'proposal', 'order', 'idea', 'record', 'job'] as const;

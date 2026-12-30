@@ -1,14 +1,14 @@
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { QueryState } from '@/components/QueryState';
 import { PageHeader, lineTab } from '@/components/ui';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 import { Market } from './Market';
 import { Mine } from './Mine';
-import { OfferSheet } from './OfferSheet';
 import { Orders } from './Orders';
 import { Quotes } from './Quotes';
 import { Reviews } from './Reviews';
+import { itemPage } from './items';
 import { useShowcase, waitsHere } from './shared';
 
 const TABS = ['market', 'own', 'quotes', 'orders', 'reviews'] as const;
@@ -21,6 +21,7 @@ type Tab = (typeof TABS)[number];
 export function ShowcasePage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const showcase = useShowcase();
   const data = showcase.data;
   const asked = params.get('tab');
@@ -30,6 +31,9 @@ export function ShowcasePage() {
   const go = (next: Record<string, string>) => setParams(next);
   const drop = (key: string) => setParams((p) => { const n = new URLSearchParams(p); n.delete(key); return n; }, { replace: true });
   const waiting = (data?.quotes ?? []).filter(waitsHere).length;
+  // Links from before a module had a page of its own.
+  const offer = params.get('offer');
+  if (offer) return <Navigate to={itemPage(offer)} replace />;
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <TourHere tour="showcase" {...pageShown(showcase)} />
@@ -44,14 +48,13 @@ export function ShowcasePage() {
       <div data-tour="showcase-list" className="min-w-0">
         <QueryState query={showcase} keepOnError>
           {data && (tab === 'market'
-            ? <Market data={data} onOpen={(offer) => go({ tab, offer })} />
-            : tab === 'own' ? <Mine data={data} module={params.get('module')} onModuleDone={() => drop('module')} onQuotes={() => go({ tab: 'quotes' })} />
-            : tab === 'quotes' ? <Quotes quotes={data.quotes} onOffer={(id) => go({ tab: 'market', offer: id })} />
+            ? <Market data={data} show={params.get('show')} onShow={(show) => go(show ? { tab, show } : { tab })} onBuild={() => go({ tab: 'own' })} />
+            : tab === 'own' ? <Mine data={data} module={params.get('module')} onModuleDone={() => drop('module')} build={params.get('build')} onBuildDone={() => drop('build')} onQuotes={() => go({ tab: 'quotes' })} />
+            : tab === 'quotes' ? <Quotes quotes={data.quotes} onOffer={(id) => navigate(itemPage(id))} />
             : tab === 'orders' ? <Orders orders={data.orders} />
             : <Reviews />)}
         </QueryState>
       </div>
-      <OfferSheet id={params.get('offer')} onClose={() => drop('offer')} />
     </div>
   );
 }

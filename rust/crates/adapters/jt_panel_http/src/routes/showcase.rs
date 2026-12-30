@@ -7,6 +7,7 @@ use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, DetailOut, OfferInput, OwnOut, QuoteOut, ReviewInput,
     ReviewsOut, ShowcaseOut, TakeInput, TakeOut,
 };
+use jt_app::usecases::showcase_numbers::{self, NumbersOut};
 use jt_app::usecases::showcase_sales::{
     self, BuyInput, OrderOut, PayoutInput, PayoutOut, RefundInput,
 };
@@ -22,6 +23,14 @@ pub async fn list(
     WorkspaceCtx(ctx): WorkspaceCtx,
 ) -> Result<Json<ShowcaseOut>, ApiError> {
     Ok(Json(showcase::list(&state.deps, &ctx).await?))
+}
+
+/// `200` with how many businesses have each module, and since when it is there.
+pub async fn numbers(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<NumbersOut>, ApiError> {
+    Ok(Json(showcase_numbers::numbers(&state.deps, &ctx).await?))
 }
 
 /// `200` with one offer in full.

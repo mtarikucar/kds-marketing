@@ -4,10 +4,11 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
     Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, ShowcaseRepo, Taking,
-    VersionState,
+    Use, VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[allow(unused_imports)]
@@ -63,6 +64,32 @@ impl MemShowcase {
             .filter(|t| !t.ended && t.trial_until.is_some_and(|until| until <= now))
             .cloned()
             .collect()
+    }
+
+    pub(super) fn in_use(
+        &self,
+        active: &[WorkspaceId],
+        registries: Vec<(WorkspaceId, Option<serde_json::Value>)>,
+    ) -> Use {
+        let mut first_listed = HashMap::new();
+        for v in self
+            .versions
+            .iter()
+            .filter(|v| v.state == VersionState::Listed)
+        {
+            if let Some(at) = v.decided_at {
+                let first = first_listed.entry(v.offer_id).or_insert(at);
+                *first = at.min(*first);
+            }
+        }
+        let counts = |t: &&Taking| {
+            active.contains(&t.workspace_id) && t.workspace_id != t.seller_workspace_id && !t.ended
+        };
+        Use {
+            registries,
+            takings: self.takings.iter().filter(counts).cloned().collect(),
+            first_listed,
+        }
     }
 
     pub(super) fn pending(&self) -> Vec<(Offer, OfferVersion)> {

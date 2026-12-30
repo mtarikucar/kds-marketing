@@ -4,7 +4,7 @@ import { Tag } from 'lucide-react';
 import { answerQuote, openQuote, type ShowcaseQuote } from '@/api/showcase';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Input } from '@/components/ui';
 import { minorDigits, parseMinor } from '@/lib/format';
-import { PriceAnswer } from './OfferSheet';
+import { PriceAnswer } from './Offer';
 import { useCanDeal, useDeal, usePrice } from './shared';
 
 const TONES = { asked: 'warning', answered: 'info', accepted: 'warning', open: 'success', closed: 'neutral' } as const;

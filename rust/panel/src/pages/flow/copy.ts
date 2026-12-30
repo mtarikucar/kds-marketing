@@ -53,7 +53,7 @@ const WORDS = {
   details: 'Details', collapse: 'Fold', expand: 'Unfold', ungroup: 'Ungroup', groupPicked: (n: number) => `${n} boxes picked`, groupMembers: 'Inside',
   toolbar: 'Map tools', linkFromHere: 'Connect from here', sameModule: 'A box cannot feed itself.',
   linking: 'Connecting…', nothingToGive: 'This module produces nothing to give another box.',
-  addSource: 'Add a source', fromShowcase: 'Module from the showcase', fromShowcaseHint: 'Made by Jeeta and by businesses', ownModule: 'Your own module', ownModuleHint: 'Have your agent make it or define it yourself', accountOrAgent: 'Account or agent', accountOrAgentHint: 'Connects to a module',
+  addSource: 'Add a source', fromShowcase: 'Module from the store', fromShowcaseHint: 'Made by Jeeta and by businesses', ownModule: 'Your own module', ownModuleHint: 'Have your agent make it or define it yourself', accountOrAgent: 'Account or agent', accountOrAgentHint: 'Connects to a module',
   mcpTitle: 'Your own source', mcpBody: '', sourceAbout: 'What it is for, how to use it', sourceAboutHint: 'E.g. Finds businesses; ask with a city and a sector.',
   mcpName: 'Name', mcpNameHint: 'E.g. Orders database', mcpEndpoint: 'Address (MCP, if any)', mcpToken: 'Access key',
   mcpModule: 'Attached to', mcpNoModule: 'None for now', mcpConnect: 'Add',

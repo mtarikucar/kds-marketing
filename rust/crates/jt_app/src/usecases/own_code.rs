@@ -788,7 +788,7 @@ pub(super) async fn put_live(deps: &Deps, ctx: &Ctx, id: i64) -> Result<Proposal
 pub(super) async fn close(deps: &Deps, ctx: &Ctx, offer: Uuid) -> Result<(), AppError> {
     let ctx = &agreed(deps, ctx, &[]);
     let caller = caller(deps, ctx).await?;
-    let why = "The module from the Showcase has run out or was refunded";
+    let why = "The module from the store has run out or was refunded";
     let own = &deps.own_code;
     if let Some(moved) = own.withdraw(&caller, &offer.to_string(), why).await? {
         list_follows(deps, ctx, &moved).await;

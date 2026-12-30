@@ -91,8 +91,8 @@ _Avoid_: bildirim, hata
 **Vitrin** (`showcase`):
 **Akışa** eklenecek bütün **Modüllerin** durduğu yer: Jeeta'nın hazır modülleri ve işletmelerin birbirine
 sunduğu kendi modülleri. Sunulan **Modülün** tarifi ve varsa kodu gider, **Kayıtlar** gitmez; her sürüm onaycının
-evetiyle çıkar.
-_Avoid_: mağaza, pazar yeri
+evetiyle çıkar. Ekrandaki adı **Store**.
+_Avoid_: pazar yeri
 
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.

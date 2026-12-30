@@ -6,7 +6,7 @@ import { wireFlow, type FlowNode } from '@/api/flow';
 import { installModule } from '@/api/modules';
 import { PopoverClose, PopoverContent, Spinner, cn } from '@/components/ui';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { useAddable } from '@/pages/showcase/Market';
+import { itemPage, useAddable } from '@/pages/showcase/items';
 import { useDeal } from '@/pages/showcase/shared';
 import { useFlowCopy } from './copy';
 
@@ -54,7 +54,7 @@ export function NextCard({ node, side, kinds, installed, ways, onAdded, onClose 
   const rows = [
     ...connect(true),
     // What another business offers is read before it is taken.
-    ...(every ? fitting : fitting.slice(0, FEW)).map(m => module(`+${m.id}`, m.name, m.text, m.Icon, t(m.offer ? 'showcase.look' : 'showcase.add'), () => (m.offer ? navigate(`/showcase?offer=${encodeURIComponent(m.id)}`) : add.mutate(m.id)))),
+    ...(every ? fitting : fitting.slice(0, FEW)).map(m => module(`+${m.id}`, m.name, m.text, m.Icon, t(m.offer ? 'showcase.look' : 'showcase.add'), () => (m.offer ? navigate(itemPage(m.id)) : add.mutate(m.id)))),
   ];
   const others = connect(false);
   const [all, setAll] = useState(false);

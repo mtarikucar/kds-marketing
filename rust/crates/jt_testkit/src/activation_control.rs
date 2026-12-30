@@ -412,6 +412,9 @@ impl PlatformRepos for Platform {
     > {
         self.inner.showcase_listed().await
     }
+    async fn showcase_use(&mut self) -> Result<jt_app::ports::showcase::Use, AppError> {
+        self.inner.showcase_use().await
+    }
     async fn showcase_lock_version(
         &mut self,
         offer: uuid::Uuid,

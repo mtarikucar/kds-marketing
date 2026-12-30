@@ -618,7 +618,7 @@
     "knowledge": "Knowledge base",
     "flow": "Flow",
     "setup": "Setup",
-    "showcase": "Showcase",
+    "showcase": "Store",
     "settings": "Settings"
   },
   "release": {
@@ -999,8 +999,8 @@
       "knowledge_derive": "A change in the knowledge base waits for an agent.",
       "content_step_approval": "A step of a content waits for your approval",
       "content_edit_conflict": "An edit has a change that waits for your decision",
-      "showcase_quotes": "The showcase waits for a price, an answer or a module you are to open.",
-      "showcase_reviews": "A module waits for your review before the showcase."
+      "showcase_quotes": "The store waits for a price, an answer or a module you are to open.",
+      "showcase_reviews": "A module waits for your review before the store."
     },
     "workspaceDetails": "Workspace details & permissions",
     "continueWorking": "Continue working",
@@ -6416,7 +6416,7 @@
       },
       "add": {
         "title": "Add to your flow",
-        "body": "Add a module from the showcase, your own module or an account here."
+        "body": "Add a module from the store, your own module or an account here."
       }
     },
     "inbox": {
@@ -6585,10 +6585,10 @@
       }
     },
     "showcase": {
-      "name": "Showcase",
+      "name": "Store",
       "purpose": "Add modules to your flow, make your own and offer it to other businesses.",
       "tabs": {
-        "title": "Parts of the showcase",
+        "title": "Parts of the store",
         "body": "Discover holds the modules you can add; My modules holds the ones you made."
       },
       "list": {
@@ -6868,8 +6868,25 @@
     "back": "Use another account"
   },
   "showcase": {
-    "title": "Showcase",
-    "tabs": "Sections of the showcase",
+    "searchHint": "What do you need done?",
+    "toFront": "Back to the front of the store",
+    "build": "Build a module",
+    "fitsYours": "Fits your flow",
+    "newHere": "New this week",
+    "mostUsed": "Most used",
+    "seeAll": "See all",
+    "allModules": "All modules",
+    "yours": "Yours",
+    "inBusinesses_one": "{{count}} business",
+    "inBusinesses_other": "{{count}} businesses",
+    "countModules_one": "<b>{{count}}</b> module",
+    "countModules_other": "<b>{{count}}</b> modules",
+    "countMakers_one": "<b>{{count}}</b> maker",
+    "countMakers_other": "<b>{{count}}</b> makers",
+    "countNew_one": "<b>{{count}}</b> new this week",
+    "countNew_other": "<b>{{count}}</b> new this week",
+    "title": "Store",
+    "tabs": "Sections of the store",
     "market": "Discover",
     "own": "My modules",
     "quotes": "Quotes",
@@ -6903,30 +6920,30 @@
     "decline": "Not at this price",
     "payOutside": "Pay the seller directly. The seller opens the module once the money is there.",
     "readOnly": "Someone who may add modules can do this.",
-    "offerTitle": "Its name on the showcase",
+    "offerTitle": "Its name in the store",
     "offerSummary": "What does it do for another business?",
     "pricing": "How do you give it?",
     "noteLabel": "What is new in this version?",
-    "goesOut": "Goes to the showcase",
+    "goesOut": "Goes to the store",
     "staysHere": "Stays with you",
     "goesOutList": "The module’s name, description and steps",
     "staysHereList": "Your records, connections, team and instructions",
     "send": "Send for review",
     "sent": "Sent. It is listed once approved.",
-    "sentListed": "Its showcase entry is updated.",
+    "sentListed": "Its entry in the store is updated.",
     "state": {
       "pending": "Waiting for review",
-      "listed": "On the showcase",
+      "listed": "In the store",
       "refused": "Refused",
       "withdrawn": "Taken off"
     },
     "takers_one": "{{count}} business added it",
     "takers_other": "{{count}} businesses added it",
     "newVersion": "Send a new version",
-    "withdraw": "Take off the showcase",
+    "withdraw": "Take out of the store",
     "withdrawBody": "Businesses that added it keep it. You can offer it again.",
-    "withdrawn": "The module is off the showcase.",
-    "listedStill": "Version {{n}} is still on the showcase.",
+    "withdrawn": "The module is out of the store.",
+    "listedStill": "Version {{n}} is still in the store.",
     "selling": "Asked of you",
     "buying": "Your requests",
     "quoteState": {
@@ -6949,23 +6966,23 @@
     "openBody": "This cannot be undone. Make sure you have the money.",
     "opened": "The module is open.",
     "seeOffer": "See the module",
-    "list": "Put on the showcase",
+    "list": "Put in the store",
     "refuse": "Refuse",
     "refuseWhy": "Why do you refuse it?",
-    "listed": "The module is on the showcase.",
+    "listed": "The module is in the store.",
     "refusedDone": "The module was refused.",
     "firstVersion": "Offered for the first time",
-    "replaces": "Replaces version {{n}} on the showcase",
-    "sellThis": "Offer on the showcase",
+    "replaces": "Replaces version {{n}} in the store",
+    "sellThis": "Offer in the store",
     "clash": "“{{name}}” keeps the same record in another shape. Remove it first to add this module.",
     "nameHere": "It shows as “{{name}}” in your account.",
     "neverPaid": "No payment came, close",
     "neverPaidTitle": "Close the request of {{buyer}}?",
     "neverPaidBody": "The module stays closed. They can ask for a price again.",
-    "takeOff": "Take off the showcase",
+    "takeOff": "Take out of the store",
     "takeOffWhy": "Why are you taking it off?",
-    "takenOff": "The module is off the showcase.",
-    "onShow": "On the showcase",
+    "takenOff": "The module is out of the store.",
+    "onShow": "In the store",
     "orders": "Orders",
     "fixedPrice": "For a price",
     "shareHint": "VAT included. 80% comes to you, 20% is Jeeta’s share.",
@@ -7017,14 +7034,14 @@
       "payments_not_open": "Fixed prices are not open yet; offer it free or by quote.",
       "jeetas_own_module": "Every business has Jeeta’s own modules; offer one you made.",
       "not_your_module": "This module came from another business; only its maker may offer it.",
-      "offered_already": "This module is on the showcase as another offer; send its version there.",
+      "offered_already": "This module is in the store as another offer; send its version there.",
       "quote_needed": "The seller names this module’s price; ask for it first.",
       "not_by_quote": "This module is no longer given by quote; reload the page.",
       "quote_open": "You already have an open request for this module; follow it under Quotes.",
       "quote_moved_on": "The request changed meanwhile; this is how it stands now.",
       "price_changed": "The seller changed the price; see the new one.",
       "review_moved_on": "This version was answered or withdrawn meanwhile; the current list is shown.",
-      "not_a_reviewer": "Only Jeeta’s reviewer answers for the showcase; an offer you send reaches them by itself.",
+      "not_a_reviewer": "Only Jeeta’s reviewer answers for the store; an offer you send reaches them by itself.",
       "not_paid": "This module cannot be added before it is bought.",
       "no_trial_needed": "You can add this module without a trial.",
       "tried_already": "You have used this module’s trial.",
@@ -7039,7 +7056,7 @@
       "does_not_hold": "The module did not pass its trial on a copy of your records; nothing changed here",
       "owner_only": "Only the business's owner decides this",
       "another_module": "This is another module; send it as an offer of its own",
-      "not_taken": "Its time is over or its money was given back; take it from the showcase again"
+      "not_taken": "Its time is over or its money was given back; take it from the store again"
     },
     "fixPayer": "Correct my details",
     "payerSeen": "The seller sees these after you pay, to write your invoice.",
@@ -7068,6 +7085,8 @@
     "filter": {
       "all": "All",
       "fits": "Fits my flow",
+      "new": "New",
+      "used": "Most used",
       "jeeta": "Jeeta",
       "businesses": "Businesses",
       "free": "Free"
@@ -7094,6 +7113,28 @@
       "done": "(done)",
       "waits": "(waiting)",
       "ahead": "(not yet)"
-    }
+    },
+    "share": "Share",
+    "linkCopied": "Link copied",
+    "nextStep": "How to have it",
+    "goesOn": "What goes on from it",
+    "sameMaker": "More from {{seller}}",
+    "notThere": "This module is not in the store",
+    "growth": "Businesses that have it, week by week: {{weeks}}",
+    "moreLately": "+{{count}} this week",
+    "facts": {
+      "use_one": "business uses it",
+      "use_other": "businesses use it",
+      "lately": "this week",
+      "next_one": "module goes on from it",
+      "next_other": "modules go on from it",
+      "price": "price",
+      "version": "version"
+    },
+    "wanted": "Wanted, nobody has built it yet",
+    "waitsFor_one": "{{count}} business waits for it in {{names}}",
+    "waitsFor_other": "{{count}} businesses wait for it in {{names}}",
+    "buildIt": "Build it",
+    "agentAskFor": "Make me a Jeeta module that gives “{{kind}}” ({{key}}). Read jeeta_modules_guide first, ask me what you need to know, then build it."
   }
 }

@@ -58,6 +58,7 @@ pub mod seats;
 pub mod services;
 pub mod setup;
 pub mod showcase;
+pub mod showcase_numbers;
 pub mod showcase_sales;
 pub mod social;
 pub mod spending;

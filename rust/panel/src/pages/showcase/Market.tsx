@@ -1,80 +1,19 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, Layers, Plus, RefreshCw, Search, Sparkles, Store, type LucideIcon } from 'lucide-react';
-import { installModule, type ModulesOut } from '@/api/modules';
-import type { Pricing, Showcase, ShowcaseCard } from '@/api/showcase';
-import { useSession } from '@/auth/useSession';
+import { ArrowLeft, ArrowRight, Hammer, Search, Sparkles, Store } from 'lucide-react';
+import type { Showcase } from '@/api/showcase';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, EmptyState, Input, cn, filterChip } from '@/components/ui';
-import { MODULE_ICONS } from '@/layout/place';
+import { Button, EmptyState, Input, cn, filterChip } from '@/components/ui';
 import { useKindWords } from '@/lib/flow';
-import { modulePath, moduleSettingsPath, moduleVisibleTo, useModules } from '@/lib/modules';
+import { useModules } from '@/lib/modules';
 import { useAddAgency } from '@/pages/guide/AgencySetup';
 import { useGuideWords } from '@/pages/guide/words';
-import { useCanDeal, useDeal, usePrice, useShowcase } from './shared';
+import { Front, Size, shelvesOf } from './Front';
+import { Maker, Status, byUse, fits, flowing, isNew, itemPage, useItems, type Item } from './items';
+import { useCanDeal, useNumbers, usePrice } from './shared';
 import { plain } from '@/lib/search';
-
-/** A module to add, whoever made it: Jeeta or another business. */
-interface Item {
-  id: string;
-  name: string;
-  /** Null for Jeeta's own. */
-  seller: string | null;
-  text: string;
-  takes: string[];
-  gives: string[];
-  pricing: Pricing;
-  /** It runs in this workspace. */
-  here: boolean;
-  Icon: LucideIcon;
-  /** The page of one of Jeeta's modules; an offer opens beside the list instead. */
-  to?: string;
-  offer?: ShowcaseCard;
-}
-
-/** Every business has knowledge: taking it says nothing about where a module fits. */
-const everywhere = (kind: string) => kind === 'knowledge';
-
-/** The kinds the installed modules put out. */
-function flowing(modules: ModulesOut | undefined): Set<string> {
-  return new Set((modules?.modules ?? []).filter((m) => m.installed).flatMap((m) => m.blueprint.produces ?? []).filter((k) => !everywhere(k)));
-}
-/** Whether a module could go on from something this flow already makes. */
-const fits = (item: Item, flows: Set<string>) => !item.here && item.takes.some((k) => flows.has(k));
-
-function useItems(cards: ShowcaseCard[], registry: ModulesOut | undefined): Item[] {
-  const me = useSession().data;
-  const jeeta = (registry?.modules ?? [])
-    .filter((m) => m.blueprint.builtin && !m.required && moduleVisibleTo(m, me))
-    .map((m): Item => ({
-      id: m.blueprint.id, name: m.blueprint.name, seller: null, text: m.blueprint.description, takes: m.blueprint.consumes ?? [], gives: m.blueprint.produces ?? [],
-      pricing: { kind: 'free' }, here: m.installed, Icon: MODULE_ICONS[m.blueprint.id] ?? Layers, to: m.installed ? modulePath(m) : moduleSettingsPath(m.blueprint.id),
-    }));
-  const offers = cards.map((o): Item => ({
-    id: o.offer_id, name: o.title, seller: o.seller, text: o.summary, takes: o.consumes ?? [], gives: o.produces ?? [], pricing: o.pricing,
-    // It may have been taken out of the flow since.
-    here: !!o.taken?.runs && registry?.modules.find((m) => m.blueprint.id === o.taken?.module_id)?.installed !== false,
-    Icon: Store, offer: o,
-  }));
-  return [...offers, ...jeeta];
-}
-
-function Status({ item }: { item: Item }) {
-  const { t } = useTranslation();
-  const canDeal = useCanDeal();
-  const add = useDeal(() => installModule(item.id), () => t('showcase.added'));
-  const { offer } = item;
-  if (offer?.taken?.waits) return <Badge tone="warning">{t('showcase.waitsOwner')}</Badge>;
-  if (item.here && offer?.taken?.newer) return <Badge tone="warning"><RefreshCw className="h-3 w-3" aria-hidden="true" />{t('showcase.newer')}</Badge>;
-  if (item.here) return <span className="inline-flex h-8 items-center gap-1 text-caption font-medium text-muted-foreground"><Check className="h-4 w-4" aria-hidden="true" />{t('showcase.inFlow')}</span>;
-  if (offer?.quote && offer.quote.state !== 'open') return <Badge tone="warning">{t(`showcase.quoteState.${offer.quote.state}`)}</Badge>;
-  // What an offer costs, does and may touch is read before it is taken.
-  if (offer) return <span aria-hidden="true" className="inline-flex h-8 items-center gap-1 text-caption font-medium text-primary">{t('showcase.look')}<ArrowRight className="h-4 w-4" /></span>;
-  if (!canDeal) return null;
-  return <Button size="sm" className="relative" aria-label={`${t('showcase.add')}: ${item.name}`} loading={add.isPending} onClick={() => add.mutate(undefined)}><Plus className="h-4 w-4" aria-hidden="true" />{t('showcase.add')}</Button>;
-}
 
 /** How many kinds the card leaves out, and which. */
 function More({ of, first }: { of: string[]; first: number }) {
@@ -84,7 +23,7 @@ function More({ of, first }: { of: string[]; first: number }) {
   return <span title={rest.map(words.name).join(', ')} className="text-muted-foreground">+{rest.length}</span>;
 }
 
-function MarketCard({ item, flows, onOpen }: { item: Item; flows: Set<string>; onOpen: () => void }) {
+function MarketCard({ item, flows }: { item: Item; flows: Set<string> }) {
   const { t } = useTranslation();
   const words = useKindWords();
   const price = usePrice();
@@ -97,8 +36,8 @@ function MarketCard({ item, flows, onOpen }: { item: Item; flows: Set<string>; o
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
-          {item.to ? <Link to={item.to} className={name}>{item.name}</Link> : <button type="button" onClick={onOpen} className={name}>{item.name}</button>}
-          <p className="truncate text-caption text-muted-foreground">{item.seller ?? 'Jeeta'}</p>
+          <Link to={itemPage(item.id)} className={name}>{item.name}</Link>
+          <Maker item={item} />
         </div>
         <span className="shrink-0 text-caption font-medium">{pricing.kind === 'quote' ? t('showcase.byQuote') : price(pricing.kind === 'price' ? pricing.price_minor : 0, 'TRY')}</span>
       </div>
@@ -118,60 +57,73 @@ function MarketCard({ item, flows, onOpen }: { item: Item; flows: Set<string>; o
   );
 }
 
-const FILTERS = ['all', 'fits', 'jeeta', 'businesses', 'free'] as const;
+const FILTERS = ['all', 'fits', 'new', 'used', 'jeeta', 'businesses', 'free'] as const;
 type Filter = (typeof FILTERS)[number];
 
-/** Every module that can be added, Jeeta's own beside what businesses offer. */
-export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: string) => void }) {
+/**
+ * The store: its front, or once something is searched or `show` names a part of it, every module
+ * that can be added, Jeeta's own beside what businesses offer.
+ */
+export function Market({ data, show, onShow, onBuild }: { data: Showcase; show: string | null; onShow: (show: string | null) => void; onBuild: () => void }) {
   const { t } = useTranslation();
   const modules = useModules();
-  const items = useItems(data.offers, modules.data);
+  const items = useItems(data, modules.data);
   const flows = flowing(modules.data);
-  const [filter, setFilter] = useState<Filter>('all');
+  const numbers = useNumbers();
+  const wanted = numbers.data?.wanted ?? [];
   const [search, setSearch] = useState('');
   // The whole social media work in one choice, also for whoever started with another module.
   const agency = useAddAgency(modules.data?.modules ?? []);
   const canDeal = useCanDeal();
   const copy = useGuideWords();
+  const shelves = shelvesOf(items, flows);
+  const hasFront = [shelves.fits, shelves.used, shelves.fresh, wanted].some((s) => s.length > 0);
+  const asked = FILTERS.find((f) => f === show);
+  const start = !asked && !search.trim();
+  const front = hasFront && start;
+  const filter = asked ?? 'all';
   const passes: Record<Filter, (item: Item) => boolean> = {
-    all: () => true, fits: (m) => fits(m, flows), jeeta: (m) => !m.offer, businesses: (m) => !!m.offer, free: (m) => m.pricing.kind === 'free',
+    all: () => true, fits: (m) => fits(m, flows), new: isNew, used: (m) => !!m.businesses, jeeta: (m) => m.seller === null, businesses: (m) => m.seller !== null, free: (m) => m.pricing.kind === 'free',
   };
   // First what goes on from this flow, last what is in it already.
   const rank = (m: Item) => (m.here ? 2 : fits(m, flows) ? 0 : 1);
+  // What is counted is not known before the numbers are: neither the front nor what is asked of them.
+  const counting = !hasFront ? start : filter === 'used' || filter === 'new';
   const shown = items
     .filter((m) => passes[filter](m) && plain(`${m.name} ${m.text} ${m.seller ?? 'Jeeta'}`).includes(plain(search.trim())))
-    .sort((a, b) => rank(a) - rank(b));
+    .sort((a, b) => (filter === 'used' ? 0 : rank(a) - rank(b)) || byUse(a, b));
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input type="search" aria-label={t('showcase.search')} placeholder={t('showcase.search')} value={search} onChange={(e) => setSearch(e.target.value)} className="ps-9" />
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="flex w-full min-w-0 items-center gap-1 sm:w-96">
+          {hasFront && !front && <Button variant="ghost" size="sm" aria-label={t('showcase.toFront')} onClick={() => { setSearch(''); onShow(null); }}><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>}
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input type="search" aria-label={t('showcase.search')} placeholder={t('showcase.searchHint')} value={search} onChange={(e) => setSearch(e.target.value)} className="ps-9" />
+          </div>
         </div>
-        <div role="group" aria-label={t('showcase.filters')} className="flex min-w-0 gap-1.5 overflow-x-auto">
-          {FILTERS.map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn(filterChip(filter === f), 'shrink-0')}>{t(`showcase.filter.${f}`)}</button>)}
-        </div>
-        {agency.offered && canDeal && <Button variant="secondary" size="sm" className="sm:ms-auto" loading={agency.add.isPending} onClick={() => agency.add.mutate()}><Sparkles className="h-4 w-4" aria-hidden="true" />{copy.start.agency}</Button>}
+        {front ? <><Size items={items} /><Button variant="ghost" size="sm" onClick={() => onShow('all')}>{t('showcase.allModules')}</Button></> : (
+          <div role="group" aria-label={t('showcase.filters')} className="flex min-w-0 gap-1.5 overflow-x-auto">
+            {FILTERS.map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => onShow(f)} className={cn(filterChip(filter === f), 'shrink-0')}>{t(`showcase.filter.${f}`)}</button>)}
+          </div>
+        )}
+        {canDeal && start && (
+          <div className="flex flex-wrap gap-2 sm:ms-auto">
+            {agency.offered && <Button variant="secondary" loading={agency.add.isPending} onClick={() => agency.add.mutate()}><Sparkles className="h-4 w-4" aria-hidden="true" />{copy.start.agency}</Button>}
+            <Button onClick={onBuild}><Hammer className="h-4 w-4" aria-hidden="true" />{t('showcase.build')}</Button>
+          </div>
+        )}
       </div>
       <ErrorCallout error={agency.add.error} />
       {/* What businesses offer stays when Jeeta's own list cannot be read. */}
       <QueryState query={{ ...modules, data: modules.data ?? (items.length > 0 || undefined) }} keepOnError>
-        {shown.length === 0
-          ? <EmptyState icon={<Store className="h-8 w-8" />} title={t(filter === 'businesses' && data.offers.length === 0 ? 'showcase.emptyMarket' : 'showcase.nothingFound')} />
-          : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{shown.map((m) => <MarketCard key={m.offer ? `offer:${m.id}` : m.id} item={m} flows={flows} onOpen={() => onOpen(m.id)} />)}</ul>}
+        {front ? <Front shelves={shelves} wanted={wanted} onShow={onShow} />
+          : counting && numbers.isPending ? <QueryState query={numbers}>{null}</QueryState>
+          : counting && !start && numbers.isError ? <ErrorCallout error={numbers.error} />
+          : shown.length === 0
+            ? <EmptyState icon={<Store className="h-8 w-8" />} title={t(filter === 'businesses' && data.offers.length === 0 ? 'showcase.emptyMarket' : 'showcase.nothingFound')} />
+            : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{shown.map((m) => <MarketCard key={m.seller === null ? m.id : `offer:${m.id}`} item={m} flows={flows} />)}</ul>}
       </QueryState>
     </div>
   );
-}
-
-/** What can still be added: Jeeta's modules, what businesses offer, and the workspace's own that were taken out of the flow. */
-export function useAddable(): { items: Item[]; loading: boolean; error: unknown } {
-  const showcase = useShowcase();
-  const modules = useModules();
-  const items = useItems(showcase.data?.offers ?? [], modules.data);
-  const taken = new Set((showcase.data?.offers ?? []).map((o) => o.taken?.module_id));
-  const own = (modules.data?.modules ?? []).filter((m) => !m.blueprint.builtin && !m.installed && !taken.has(m.blueprint.id)).map(({ blueprint: b }): Item => ({
-    id: b.id, name: b.name, seller: null, text: b.description, takes: b.consumes ?? [], gives: b.produces ?? [], pricing: { kind: 'free' }, here: false, Icon: Layers,
-  }));
-  return { items: [...own, ...items.filter((m) => !m.here)], loading: showcase.isPending || modules.isPending, error: modules.error ?? showcase.error };
 }
