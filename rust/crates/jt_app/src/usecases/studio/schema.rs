@@ -401,7 +401,11 @@ fn posting(action: &str) -> Option<(Value, &'static [&'static str])> {
                 &["request_id", "request_key", "posts"],
             )
         }
-        "posts_list" => (json!({"from":instant,"until":instant}), &[]),
+        "posts_list" => (
+            json!({"from":instant,"until":instant,
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":30},"after":uuid()}),
+            &[],
+        ),
         "weekly_summary" => (json!({"week":date()}), &[]),
         _ => return None,
     })
