@@ -81,7 +81,7 @@ describe('Dosyalar', () => {
     const seen = material('m2', { title: 'Oven', share: null, tags: { ...material('m2').tags, depicts: ['face'] } });
     const { calls } = open('/materials?files=1', {
       ...files,
-      'GET /api/studio/materials?state=live': materialsPage(material('m1', { title: 'Shelf', share: null }), seen),
+      'GET /api/studio/materials?state=live&small=true': materialsPage(material('m1', { title: 'Shelf', share: null }), seen),
       'POST /api/studio/materials/m1/bind': material('m1', { revision: 3 }),
       'POST /api/studio/materials/m2/bind': { ...seen, revision: 3 },
       'PUT /api/studio/materials/m1/permission': material('m1', { revision: 4 }),
