@@ -283,7 +283,6 @@ function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boo
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
-  const { t } = useTranslation();
   const ideas = useIdeas();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
   const board = useBoard();
