@@ -118,7 +118,7 @@ pub(crate) struct StatusLabels {
 pub(crate) async fn status_labels(
     repos: &mut dyn crate::ports::TenantRepos,
 ) -> Result<StatusLabels, AppError> {
-    let overrides = repos.workspace_policy().get().await?.inbox.status_labels;
+    let overrides = repos.workspace_policy().read().await?.inbox.status_labels;
     let mut effective: std::collections::BTreeMap<String, String> = [
         ("new", "New"),
         ("contacted", "Contacted"),

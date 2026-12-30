@@ -645,7 +645,7 @@ async fn absent_agents(
 ) -> Result<(), AppError> {
     let fallback = r
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     let intervals = wake::intervals(r, fallback).await?;

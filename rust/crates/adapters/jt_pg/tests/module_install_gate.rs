@@ -109,6 +109,17 @@ async fn the_design_module_is_installed_only_where_a_workspace_installed_it() {
             .is_empty()
     );
 
+    // Several modules at once answer as each does alone; the knowledge base is never removed.
+    let asked = ["design", "ads", "outreach", "strategy", "no-such-module"];
+    let states = gate.module_states(b, &asked).await.unwrap();
+    assert_eq!(states.len(), asked.len());
+    for (module, state) in asked.iter().zip(states) {
+        let installed = gate.module_installed(b, module).await.unwrap();
+        assert_eq!(state.installed, installed, "{module}");
+        let missing = gate.missing_capabilities(b, module).await.unwrap();
+        assert_eq!(state.missing, missing, "{module}");
+    }
+
     // Removed again: not installed.
     set_registry(
         &db,

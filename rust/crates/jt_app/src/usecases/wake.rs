@@ -253,7 +253,7 @@ impl Offered {
     }
 
     /// Whether `module` is installed and offered to an agent with `connections` (as
-    /// `work::module_work_offered` decides for one connection).
+    /// `work::OfferedWork` decides for one connection).
     fn offers(&self, module: &str, connections: &[AgentConnectionRow]) -> bool {
         self.modules.get(module).is_some_and(|m| {
             m.installed
@@ -561,7 +561,7 @@ pub(crate) async fn reach(
     }
     let fallback = repos
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     let next_at = agents
@@ -602,7 +602,7 @@ pub(crate) async fn takers(
         .collect();
     let fallback = repos
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     Ok(needs
@@ -809,7 +809,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<WakesOut, AppError> {
 async fn list_in(repos: &mut dyn TenantRepos, ctx: &Ctx) -> Result<WakesOut, AppError> {
     let fallback = repos
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     let rows: BTreeMap<ApiKeyId, AgentWakeRow> = repos

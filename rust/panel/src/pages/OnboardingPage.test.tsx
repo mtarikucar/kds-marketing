@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { me, workspace, pendingOverdue, smsLine } from '@/test/fixtures';
 import { billing, entitlement, payment } from '@/test/billing';
@@ -26,6 +26,7 @@ it('first_run_resumes_after_reload_and_suspend', async () => {
   expect(await screen.findByText('Payment confirmed')).toBeInTheDocument();
   expect(screen.queryByRole('link',{name:'Connect an agent'})).not.toBeInTheDocument();
   await act(()=>second.router.navigate('/agents'));
+  await waitFor(()=>expect(screen.queryByText('Workspace is suspended')).not.toBeInTheDocument());
   expect(JSON.stringify(second.client.getQueryCache().getAll())).not.toContain(billing.payment_reference);
 });
 

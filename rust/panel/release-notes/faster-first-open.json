@@ -1,0 +1,4 @@
+{
+  "title": "The panel opens faster",
+  "body": "The panel used to download every page before showing the first one. Now it downloads the page you open and gets the others in the background, so signing in and opening a link take less waiting, most of all on a phone."
+}

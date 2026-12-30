@@ -26,6 +26,8 @@ const BUILTIN_PATHS: Record<string, string> = {
  * (owner request 2026-12-11); who sees them is decided by the posts page's permissions.
  */
 export const POSTS_PAGE_MODULES = ['content', 'social', 'materials'];
+/** The modules whose conversations the inbox shows: its own and `gate::ANSWERING`. */
+export const INBOX_MODULES = ['inbox', 'outreach', 'prospects'];
 /** Who sees Paylaşımlar: a member holding any of these. */
 const POSTS_PAGE_PERMISSIONS: Permission[] = ['content.work', 'content.manage', 'social.work', 'social.manage', 'materials.work'];
 export function modulePath(module: WorkspaceModule | Blueprint): string {

@@ -140,7 +140,7 @@ pub(crate) async fn pending_in(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
 ) -> Result<PendingStudioOut, AppError> {
-    let control = r.studio_control().lock_control().await?;
+    let control = r.studio_control().read_control().await?;
     // A week ahead, or a planned post's longest preparation lead when it is longer: a post is
     // pending from its preparation start (spec 2026-11-03 D28).
     let policy = r.studio_posts().posting_settings().await?.policy;

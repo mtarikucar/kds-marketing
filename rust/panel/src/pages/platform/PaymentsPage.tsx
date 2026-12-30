@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { confirmPayment, listPayments, listWorkspaces, reissueCode, revokeActivation } from '@/api/platform';
+import { PLATFORM_WORKSPACES_KEY, confirmPayment, listPayments, listWorkspaces, reissueCode, revokeActivation } from '@/api/platform';
 import type { ActivationDelivery, PlatformPayment, WorkspaceStatus } from '@/api/types';
 import { QueryState } from '@/components/QueryState';
 import { WorkspaceStatusBadge } from '@/components/StatusBadges';
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Textarea, PageHeader, toast } from '@/components/ui';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { errorMessage } from '@/lib/errors';
-import { PLATFORM_WORKSPACES_KEY } from './WorkspacesPage';
 export const PLATFORM_PAYMENTS_KEY = ['platform','payments'] as const;
 
 export function PaymentsPage() {

@@ -1,10 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import '@/i18n/config';
 import { forgetSigned } from '@/pages/posts/studio/signed';
 import { tourEnv } from '@/tour/TourProvider';
 import { forgetTours } from '@/tour/store';
+
+// Each page is a file of its own (`lazyPage`): the first test to open one waits for it to load.
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 const tourDefaults = { ...tourEnv };
 

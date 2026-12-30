@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,13 +6,15 @@ import { Layers, Plug } from 'lucide-react';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import { Button, EmptyState } from '@/components/ui';
+import { PageLoading, lazyPage } from '@/lib/lazyPage';
 import { moduleMissing, modulePath, useModules } from '@/lib/modules';
 import { requirementLabel } from '@/lib/requirements';
 import { can } from '@/lib/roles';
-import { ConnectStep } from '@/pages/guide/ConnectStep';
 import { Guided } from '@/pages/guide/Guided';
 import { fill, useGuideWords } from '@/pages/guide/words';
 import { OwnTabs } from '@/pages/own/OwnTabs';
+
+const ConnectStep = lazyPage(() => import('@/pages/guide/ConnectStep'), 'ConnectStep');
 
 /**
  * Navigation availability: the module must be installed and its capability requirements met
@@ -76,7 +78,7 @@ function ConnectFirst({ name, missing }: { name: string; missing: string[] }) {
   return (
     <section aria-label={title} className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 max-md:pt-14" data-testid="module-missing">
       <h1 className="text-h2">{title}</h1>
-      <ConnectStep account={missing.length === 1 ? missing[0] : missing.join('|')} done={() => client.invalidateQueries()} />
+      <Suspense fallback={<PageLoading />}><ConnectStep account={missing.length === 1 ? missing[0] : missing.join('|')} done={() => client.invalidateQueries()} /></Suspense>
     </section>
   );
 }
