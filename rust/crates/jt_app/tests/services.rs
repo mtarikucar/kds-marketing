@@ -445,9 +445,11 @@ async fn a_job_called_off_spends_nothing_more() {
     };
 
     let call = ask(&w, &w.owner, "bir").await.unwrap();
-    answer(&w, &me, word(call.id, Said::Accepted))
-        .await
-        .unwrap();
+    let at_work = AnswerInput {
+        note: Some("second shop".into()),
+        ..word(call.id, Said::Accepted)
+    };
+    answer(&w, &me, at_work).await.unwrap();
     let e = answer(&w, &other, word(call.id, Said::Accepted))
         .await
         .unwrap_err();
@@ -465,7 +467,11 @@ async fn a_job_called_off_spends_nothing_more() {
     let out = services::job_cancel(&w.deps, &w.owner, off(call.id))
         .await
         .unwrap();
-    assert_eq!(out.jobs[0].state, JobState::Cancelling);
+    assert_eq!(
+        (out.jobs[0].state, out.jobs[0].note.as_str()),
+        (JobState::Cancelling, ""),
+        "what it was doing is over"
+    );
     let e = flow_context::source_call(&w.deps, &me, spend())
         .await
         .unwrap_err();

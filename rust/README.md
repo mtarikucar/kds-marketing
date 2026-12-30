@@ -410,7 +410,7 @@ Ayrıntı ve sorun giderme: [`docs/marketing/mcp-oauth-connector.md`](../docs/ma
 
 ## MCP araçları
 
-Sunucu 391 araç tanımlar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
+Araçların sayısını `jt_mcp/tests/registry.rs` tutar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
 gösterir (ör. `team.manage` taşımayan bir anahtar ekibi değiştiren araçları görmez). Her açıklama
 risk etiketiyle biter (`[risk: READ]`, `WRITE`, `SPEND`, `DESTRUCTIVE`); geri dönüşü olmayan üç araç,
 `jeeta_strategy_archive` (strateji kapısını kapatır), `jeeta_capability_retire` (kabiliyeti kesin olarak

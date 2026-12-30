@@ -1497,6 +1497,8 @@ pub async fn job_cancel(deps: &Deps, ctx: &Ctx, input: CancelInput) -> Result<Jo
         }
         _ => return Err(over("closed")),
     };
+    // What it was doing is over. Whoever stops may still say how far it came.
+    row.note.clear();
     row.updated_at = ctx.now;
     move_on(repos.as_mut(), ctx, &row).await?;
     repos.commit().await?;
