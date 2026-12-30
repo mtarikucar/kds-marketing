@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use super::knowledge::conflict;
 use super::modules::{self, Blueprint, InstallInput};
+use super::showcase_records::{self, KeptRecords};
 use super::{Deps, flow, ledger_entry};
 use crate::catalog::{self, Risk};
 use crate::ctx::Ctx;
@@ -228,6 +229,8 @@ pub struct StateOut {
     pub versions: Vec<Version>,
     /// What the modules could not do lately.
     pub faults: Vec<Fault>,
+    /// What modules from the store keep here, also those not in use any more.
+    pub records: Vec<KeptRecords>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -694,12 +697,14 @@ pub async fn state(deps: &Deps, ctx: &Ctx) -> Result<StateOut, AppError> {
     let off =
         |m: &&ModuleInfo| !runs.iter().any(|r| r.key == m.key) && !stopped.contains_key(&m.key);
     let removed = held.modules.iter().filter(off);
+    let records = showcase_records::kept(deps, ctx, &history.proposals).await?;
     let (waiting, decided) = history
         .proposals
         .into_iter()
         .map(told)
         .partition(|p| p.proposal.status == Status::Waiting);
     Ok(StateOut {
+        records,
         may_decide: ctx.authority().is_owner,
         version: held.version,
         removed: removed.map(|m| m.key.clone()).collect(),
@@ -850,6 +855,21 @@ pub(super) async fn runs(
     Ok(source.apart == Some(offer.to_string()))
 }
 
+/// Whether the module `key` that `offer` brought still runs code here, but a person took it off the
+/// list of modules.
+pub(super) async fn off_the_list(
+    deps: &Deps,
+    ws: WorkspaceId,
+    offer: Uuid,
+    key: &str,
+) -> Result<bool, AppError> {
+    let mut repos = deps.uow.tenant(ws).await?;
+    let listed = modules::load(repos.as_mut()).await?.modules;
+    drop(repos);
+    let off = listed.iter().any(|m| m.blueprint.id == key && !m.installed);
+    Ok(off && runs(deps, ws, offer, key).await?)
+}
+
 /// The last proposal that brings `version` of `offer`.
 pub(super) async fn brought(
     deps: &Deps,
@@ -885,13 +905,47 @@ pub(super) async fn put_live(deps: &Deps, ctx: &Ctx, id: i64) -> Result<Proposal
 }
 
 /// Takes out for good what `offer` brought here, and what of it waits for the owner. Its records
-/// stay for the same offer.
+/// stay for the same offer, for `showcase_records::KEPT_FOR`.
 pub(super) async fn close(deps: &Deps, ctx: &Ctx, offer: Uuid) -> Result<(), AppError> {
     let ctx = &agreed(deps, ctx, &[]);
     let caller = caller(deps, ctx).await?;
     let why = "The module from the store has run out or was refunded";
-    let own = &deps.own_code;
-    if let Some(moved) = own.withdraw(&caller, &offer.to_string(), why).await? {
+    let moved = deps
+        .own_code
+        .withdraw(&caller, &offer.to_string(), why)
+        .await?;
+    withdrawn(deps, ctx, offer, moved).await
+}
+
+/// [`close`], and its records are deleted with every copy of them. `false`: it is in use again.
+pub(super) async fn erase(deps: &Deps, ctx: &Ctx, offer: Uuid) -> Result<bool, AppError> {
+    let ctx = &agreed(deps, ctx, &[]);
+    let caller = caller(deps, ctx).await?;
+    // Nobody puts it back on the list while it is deleted.
+    let mut list = deps.uow.tenant(ctx.workspace_id).await?;
+    list.workspace().lock().await?;
+    if showcase_records::in_use(deps, ctx.workspace_id)
+        .await?
+        .contains(&offer)
+    {
+        return Ok(false);
+    }
+    let days = showcase_records::KEPT_FOR.whole_days();
+    let why = format!("The module from the store was not in use for {days} days");
+    let erased = deps.own_code.erase(&caller, &offer.to_string(), &why).await;
+    drop(list);
+    withdrawn(deps, ctx, offer, erased?).await?;
+    note(deps, ctx, "code.erased", json!({ "offer": offer })).await?;
+    Ok(true)
+}
+
+async fn withdrawn(
+    deps: &Deps,
+    ctx: &Ctx,
+    offer: Uuid,
+    moved: Option<Moved>,
+) -> Result<(), AppError> {
+    if let Some(moved) = moved {
         list_follows(deps, ctx, &moved).await;
         let what = json!({"offer": offer, "version": moved.n});
         note(deps, ctx, "code.withdrawn", what).await?;
@@ -905,6 +959,8 @@ pub(super) struct Standing {
     pub(super) runs: bool,
     /// The version that runs; `None` when it was changed here since.
     pub(super) version: Option<i64>,
+    /// Whether it stands inside one of the list's modules instead of by itself.
+    pub(super) inside: bool,
     /// The proposal of it that waits for the owner.
     pub(super) waits: Option<i64>,
 }
@@ -921,6 +977,7 @@ pub(super) async fn from_offers(
         if let Some(offer) = source.apart {
             let one = all.entry(offer).or_default();
             one.runs = true;
+            one.inside = m.place.is_some();
             one.version = source.from.map(|o| o.version);
         }
     }

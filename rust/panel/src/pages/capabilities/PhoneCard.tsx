@@ -1,3 +1,4 @@
+import { saveFile } from '@/lib/save';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Smartphone } from 'lucide-react';
@@ -562,14 +563,7 @@ function PairByKey({ onClose }: { onClose: () => void }) {
  */
 /** Saves the configuration as `jeeta-device-bridge.toml` (the browser's downloads folder). */
 function saveConfig(config: string) {
-  const url = URL.createObjectURL(new Blob([config], { type: 'application/toml' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'jeeta-device-bridge.toml';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  saveFile('jeeta-device-bridge.toml', 'application/toml', config);
 }
 
 function InstallSteps({ plaintext }: { plaintext: string }) {

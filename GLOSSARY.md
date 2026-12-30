@@ -109,6 +109,10 @@ Alan işletmenin yeni sürümlerini kendiliğinden almadığı, **Vitrinden** ge
 artmayan yeni sürüm kendiliğinden gelir; artanı sahibin evetini bekler.
 _Avoid_: sabitlenen modül (o, menüde duran modüldür)
 
+**Kalan kayıtlar** (`kept records`):
+**Vitrinden** gelen bir **Modülün** işletmede tuttuğu kayıtlar. **Modül** kaldırılınca 30 gün daha durur, okunur ve
+yeniden alınırsa ona geri döner; sonra bütün kopyalarıyla silinir.
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol

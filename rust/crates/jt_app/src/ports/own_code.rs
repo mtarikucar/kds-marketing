@@ -470,6 +470,30 @@ pub enum Alone {
     On(String, Value),
 }
 
+/// Where a page of records begins: the table, how many of its rows come before, and how many rows
+/// it has at most.
+#[derive(Clone, Debug, Serialize)]
+pub struct PageFrom {
+    pub table: String,
+    pub after: u64,
+    pub limit: u64,
+}
+
+/// A page of the records of a module from the store.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Records {
+    /// Every table, with how many rows it has.
+    pub tables: Vec<Table>,
+    pub rows: Vec<Value>,
+    /// The `after` of the next page; `None` at the end.
+    pub next: Option<u64>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Table {
+    pub name: String,
+    pub rows: u64,
+}
+
 /// Where the modules' code and records are kept, and the closed box they run in. Every method acts
 /// in one workspace, one at a time there.
 #[async_trait]
@@ -514,6 +538,23 @@ pub trait OwnCode: Send + Sync {
     /// waits: no [`OwnCode::undo`] brings it back. `None` when nothing of it ran. Records stay, for
     /// the same offer.
     async fn withdraw(
+        &self,
+        caller: &Caller,
+        offer: &str,
+        why: &str,
+    ) -> Result<Option<Moved>, AppError>;
+    /// The offers whose records are kept here, in use or not.
+    async fn with_records(&self, ws: WorkspaceId) -> Result<Vec<String>, AppError>;
+    /// A page of the records `offer` keeps here; the tables alone without `from`.
+    async fn records(
+        &self,
+        ws: WorkspaceId,
+        offer: &str,
+        from: Option<PageFrom>,
+    ) -> Result<Records, AppError>;
+    /// [`OwnCode::withdraw`], and deletes the records and every copy of them. Refused while
+    /// `offer` is only about to come: its first version waits for the owner.
+    async fn erase(
         &self,
         caller: &Caller,
         offer: &str,
@@ -638,6 +679,20 @@ impl OwnCode for NoOwnCode {
     }
     async fn withdraw(&self, _: &Caller, _: &str, _: &str) -> Result<Option<Moved>, AppError> {
         Ok(None)
+    }
+    async fn with_records(&self, _: WorkspaceId) -> Result<Vec<String>, AppError> {
+        Ok(vec![])
+    }
+    async fn records(
+        &self,
+        _: WorkspaceId,
+        _: &str,
+        _: Option<PageFrom>,
+    ) -> Result<Records, AppError> {
+        closed()
+    }
+    async fn erase(&self, _: &Caller, _: &str, _: &str) -> Result<Option<Moved>, AppError> {
+        closed()
     }
     async fn screen(
         &self,

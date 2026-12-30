@@ -20,7 +20,7 @@ const proposal: OwnProposal = {
 };
 const state: OwnCodeState = {
   may_decide: true, version: 3, modules: [{ ...calendar, functions: [{ name: 'ekle', about: 'Teslim günü yazar' }], does: [] }], removed: [], stopped: {}, waiting: [proposal], decided: [],
-  versions: [{ n: 3, at: AT, by: 'Sahip', title: 'Teslim takvimi', reason: '' }, { n: 2, at: AT, by: 'Sahip', title: 'İlk ekran', reason: '' }], faults: [],
+  versions: [{ n: 3, at: AT, by: 'Sahip', title: 'Teslim takvimi', reason: '' }, { n: 2, at: AT, by: 'Sahip', title: 'İlk ekran', reason: '' }], faults: [], records: [],
 };
 const answers = { 'GET /api/auth/me': me, 'GET /api/code': own, 'GET /api/code/state': state };
 const waitingOwn = { name: /suggested/ };
@@ -227,5 +227,26 @@ describe('what the modules call for', () => {
     await userEvent.setup().click(screen.getByRole('link', { name: /A işi yarın/ }));
     await waitFor(() => expect(screen.queryByRole('link', { name: /A işi yarın/ })).toBeNull());
     expect(screen.getByText(/A işi yarın/)).toBeInTheDocument();
+  });
+
+  it('gives the records of a module from the store, also of one that is gone', async () => {
+    const [here, gone] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const page = (rows: unknown[], next: number | null) => ({ tables: [{ name: 'defter_not', rows: 2 }], rows, next });
+    mockFetch({ ...answers,
+      'GET /api/code/state': { ...state, records: [{ offer_id: here, title: 'Notebook', deleted_at: null }, { offer_id: gone, title: 'Old notes', deleted_at: AT }] },
+      [`GET /api/code/records/${gone}`]: page([], null),
+      [`GET /api/code/records/${gone}?table=defter_not&after=0&limit=1000`]: page([{ no: 1 }], 1),
+      [`GET /api/code/records/${gone}?table=defter_not&after=1&limit=1000`]: page([{ no: 2 }], null),
+    });
+    let saved: Blob | undefined;
+    Object.assign(URL, { createObjectURL: (b: Blob) => { saved = b; return 'blob:x'; }, revokeObjectURL: () => undefined });
+    const user = userEvent.setup();
+    renderAt('/own-modules');
+    expect(await screen.findByText('Notebook')).toBeInTheDocument();
+    expect(screen.getByText(/^Not in use\. Deleted on /)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Download: Old notes' }));
+    await waitFor(() => expect(saved).toBeDefined());
+    const text = await new Promise<string>((done) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.readAsText(saved!); });
+    expect(JSON.parse(text)).toEqual({ defter_not: [{ no: 1 }, { no: 2 }] });
   });
 });
