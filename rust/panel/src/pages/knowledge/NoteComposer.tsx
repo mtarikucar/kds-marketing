@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
   Input,
+  More,
   Textarea,
   toast,
 } from '@/components/ui';
@@ -134,9 +135,9 @@ function NoteRow({ note, cards, canWithdraw }: { note: NoteOut; cards: CardOut[]
               <>
                 {' · '}
                 {line.link.to.startsWith('#') ? (
-                  <a className="font-medium text-primary underline-offset-4 hover:underline" href={line.link.to}>{line.link.label}</a>
+                  <a className="underline underline-offset-4 hover:text-foreground" href={line.link.to}>{line.link.label}</a>
                 ) : (
-                  <Link className="font-medium text-primary underline-offset-4 hover:underline" to={line.link.to}>{line.link.label}</Link>
+                  <Link className="underline underline-offset-4 hover:text-foreground" to={line.link.to}>{line.link.label}</Link>
                 )}
               </>
             )}
@@ -253,6 +254,15 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
   };
   const listed = listedNotes(notes);
   if (!editable && listed.length === 0) return null;
+  const waiting = listed.filter((n) => n.status === 'open');
+  const closed = listed.filter((n) => n.status !== 'open');
+  const rows = (some: NoteOut[], label = t('knowledge.notes.title')) => (
+    <ul aria-label={label} className="flex flex-col">
+      {some.map((note) => (
+        <NoteRow key={note.id} note={note} cards={cards} canWithdraw={editable && (note.created_by === me || manager)} />
+      ))}
+    </ul>
+  );
 
   return (
     <section data-tour="knowledge-composer" aria-labelledby="knowledge-note-label" className="flex flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-3 sm:px-4">
@@ -270,7 +280,7 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
               placeholder={t('knowledge.composer.placeholder')}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKey}
-              className="min-h-10 flex-[1_1_16rem] resize-none py-2 [field-sizing:content] sm:max-h-40"
+              className="min-h-10 resize-none sm:flex-[1_1_16rem] py-2 [field-sizing:content] sm:max-h-40"
             />
             <div className="flex items-center gap-2">
               <DropdownMenu>
@@ -360,13 +370,9 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
         </form>
       )}
       {!editable && <h2 id="knowledge-note-label" className="text-sm font-semibold">{t('knowledge.notes.title')}</h2>}
-      {listed.length > 0 && (
-        <ul aria-label={t('knowledge.notes.title')} className="flex flex-col">
-          {listed.map((note) => (
-            <NoteRow key={note.id} note={note} cards={cards} canWithdraw={editable && (note.created_by === me || manager)} />
-          ))}
-        </ul>
-      )}
+      {!editable && rows(listed)}
+      {editable && waiting.length > 0 && rows(waiting, t('knowledge.notes.open'))}
+      {editable && closed.length > 0 && <More title={t('knowledge.notes.title')}>{rows(closed)}</More>}
     </section>
   );
 }

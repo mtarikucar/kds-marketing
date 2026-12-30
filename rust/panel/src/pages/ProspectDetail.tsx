@@ -832,10 +832,10 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
           {copy('back')}
         </Link>
         <div className="flex min-w-0 items-start gap-3">
-          <ScoreMark score={p.latest_score?.score} bucket={p.latest_score ? bucketOf(p.latest_score.score) : null} className="h-11 w-11 text-base" />
+          <ScoreMark score={p.latest_score?.score} bucket={p.latest_score ? bucketOf(p.latest_score.score) : null} className="h-14 w-14 text-xl" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="min-w-0 break-words font-display text-lg font-semibold leading-6">{p.business_name}</h2>
+              <h2 className="min-w-0 break-words font-display text-h2 font-semibold leading-8">{p.business_name}</h2>
               <ProspectStatusBadge status={p.status} />
             </div>
             <p className="text-sm text-muted-foreground">{[p.sector, place, audience].filter(Boolean).join(' · ')}</p>
@@ -877,7 +877,6 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
           <TimelineCard entries={entries} />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-          <WhyCard data={data} />
           <ScoreCard data={data} />
           {p.signals.length > 0 && (
             <Card title={t('leads.prospect.signals')}>
@@ -893,6 +892,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
               </ul>
             </Card>
           )}
+          <WhyCard data={data} />
           <Card title={copy('business')}>
             <Facts
               rows={[

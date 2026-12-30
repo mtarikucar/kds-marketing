@@ -65,6 +65,7 @@
     "clicks": "Clicks",
     "ctr": "Click-through rate",
     "moves": "What the agent changed",
+    "allMoves": "Show all {{count}} changes",
     "noMoves": "No changes yet.",
     "noDays": "No daily results yet.",
     "noPlan": "The agent will prepare this ad campaign’s plan.",
@@ -1937,10 +1938,7 @@
     "create": "Create a budget item",
     "columns": {
       "name": "Name",
-      "kind": "Kind",
-      "unit": "Unit",
       "cap": "Cap",
-      "period": "Period",
       "spent": "Spent this period",
       "remaining": "Remaining"
     },
@@ -4085,7 +4083,6 @@
         "name": "Campaign",
         "status": "Status",
         "steps": "Steps",
-        "revision": "Revision",
         "launched": "Launched"
       },
       "empty": "No campaigns",
@@ -4552,7 +4549,7 @@
       "resume": "Resume",
       "cancel": "Cancel",
       "done": "Done.",
-      "active": "Running enrollments: {{n}}",
+      "active": "People in it now: {{n}}",
       "waitingIys": "Business recipients wait for the İYS connection; the campaign goes on by itself once it is connected."
     },
     "enrollments": {
@@ -5389,6 +5386,7 @@
       }
     },
     "notes": {
+      "open": "Notes waiting",
       "title": "Latest notes",
       "waiting": "Waiting",
       "withdraw": "Take back",
@@ -6900,6 +6898,7 @@
     "newer": "New version",
     "version": "Version {{n}}",
     "steps": "What it does",
+    "allSteps": "Show all {{count}} steps",
     "takes": "Takes",
     "gives": "Gives",
     "needs": "Needs",

@@ -1,6 +1,6 @@
-import { BreakdownPeriod, ItemSpending, SpendingStops, useBudgetBreakdown } from './budget/BudgetBreakdown';
+import { BreakdownPeriod, ItemsSpending, SpendingStops, useBudgetBreakdown } from './budget/BudgetBreakdown';
 import { BudgetShares, WaitingExpenses } from './budget/Shares';
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Receipt } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -669,7 +669,6 @@ export function BudgetPage() {
       />
       <WaitingExpenses items={items.data ?? []} manage={canManage} />
       <BudgetShares items={items.data ?? []} onSet={canManage ? setCreating : undefined} />
-      <BreakdownPeriod view={breakdown} />
       <QueryState query={items}>
         {(items.data ?? []).length === 0 ? (
           <EmptyState title={t('budget.empty')} description={t('budget.emptyBody')} />
@@ -681,12 +680,9 @@ export function BudgetPage() {
               <THead>
                 <TR>
                   <TH>{t('budget.columns.name')}</TH>
-                  <TH>{t('budget.columns.kind')}</TH>
-                  <TH>{t('budget.columns.unit')}</TH>
-                  <TH className="text-end">{t('budget.columns.cap')}</TH>
-                  <TH>{t('budget.columns.period')}</TH>
-                  <TH className="text-end">{t('budget.columns.spent')}</TH>
                   <TH className="text-end">{t('budget.columns.remaining')}</TH>
+                  <TH className="text-end">{t('budget.columns.cap')}</TH>
+                  <TH className="text-end">{t('budget.columns.spent')}</TH>
                   <TH>
                     <span className="sr-only">{t('common.actions')}</span>
                   </TH>
@@ -698,13 +694,17 @@ export function BudgetPage() {
                   const over = entry.remaining < 0;
                   const retired = item.retired_at !== null;
                   return (
-                    <Fragment key={item.id}><TR
+                    <TR
+                      key={item.id}
                       data-retired={retired || undefined}
                       className={cn(retired && 'text-muted-foreground opacity-60')}
                     >
                       <TD className={cn('font-medium', retired ? 'text-muted-foreground' : 'text-foreground')}>
                         <span className="flex flex-col gap-0.5">
                           {item.name}
+                          <span className="text-caption font-normal text-muted-foreground">
+                            {t(`budget.kinds.${item.kind}`)} · {t(`budget.periods.${item.period}`)}
+                          </span>
                           {item.general && <span className="text-xs text-muted-foreground">{t('budgetSpending.general')}</span>}
                           {item.general && !retired && <RulesCeiling />}
                           {retired && (
@@ -714,17 +714,8 @@ export function BudgetPage() {
                           )}
                         </span>
                       </TD>
-                      <TD>{t(`budget.kinds.${item.kind}`)}</TD>
-                      <TD className="font-mono text-caption">{unitLabel(t, item.unit)}</TD>
-                      <TD className="whitespace-nowrap text-end tabular-nums">
-                        {formatAmount(t, item.cap, item.unit)}
-                      </TD>
-                      <TD>{t(`budget.periods.${item.period}`)}</TD>
-                      <TD className="whitespace-nowrap text-end tabular-nums">
-                        {formatAmount(t, entry.spent_in_period, item.unit)}
-                      </TD>
                       <TD
-                        className={cn('whitespace-nowrap text-end tabular-nums', over && 'font-medium text-danger')}
+                        className={cn('whitespace-nowrap text-end text-base font-semibold tabular-nums', over ? 'text-danger' : !retired && 'text-foreground')}
                         data-over-cap={over || undefined}
                       >
                         <span className="flex flex-col items-end gap-0.5">
@@ -736,6 +727,12 @@ export function BudgetPage() {
                           )}
                         </span>
                       </TD>
+                      <TD className="whitespace-nowrap text-end tabular-nums">
+                        {formatAmount(t, item.cap, item.unit)}
+                      </TD>
+                      <TD className="whitespace-nowrap text-end tabular-nums">
+                        {formatAmount(t, entry.spent_in_period, item.unit)}
+                      </TD>
                       <TD className="text-end">
                         <span className="flex justify-end gap-1">
                           <Button variant="ghost" size="sm" onClick={() => setSpendFor(entry)}>
@@ -744,10 +741,10 @@ export function BudgetPage() {
                           </Button>
                           {canManage && !retired && (
                             <>
-                              <Button variant="ghost" size="sm" onClick={() => setEditing(entry)}>
+                              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setEditing(entry)}>
                                 {t('budget.actions.edit')}
                               </Button>
-                              <Button variant="ghost" size="sm" onClick={() => setRetiring(entry)}>
+                              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setRetiring(entry)}>
                                 {t('budget.actions.retire')}
                               </Button>
                             </>
@@ -755,8 +752,6 @@ export function BudgetPage() {
                         </span>
                       </TD>
                     </TR>
-                    {breakdown.valid && breakdown.query.data && <TR><TD colSpan={8}><ItemSpending unit={item.unit} item={breakdown.query.data.items.find(b => b.item_id === item.id)} /></TD></TR>}
-                    </Fragment>
                   );
                 })}
               </TBody>
@@ -765,6 +760,9 @@ export function BudgetPage() {
           </div>
         )}
       </QueryState>
+      <BreakdownPeriod view={breakdown}>
+        {items.data && <ItemsSpending items={items.data} breakdown={breakdown.query.data} />}
+      </BreakdownPeriod>
       {breakdown.query.data && <SpendingStops stop={breakdown.query.data.stop} manage={canManage} />}
       {canManage && (
         <>

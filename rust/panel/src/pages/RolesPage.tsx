@@ -199,12 +199,12 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <>
-      <PageHeader embedded={embedded}
+      <PageHeader embedded={embedded} section="users-roles"
         title={t('roles.title')}
         description={t('roles.description')}
         actions={
           canManage ? (
-            <Button onClick={() => setEditing({ role: null })}>
+            <Button variant={embedded ? 'outline' : 'primary'} onClick={() => setEditing({ role: null })}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               {t('roles.create')}
             </Button>

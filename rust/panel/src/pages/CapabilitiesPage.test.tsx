@@ -81,9 +81,20 @@ describe('CapabilitiesPage', () => {
     await waitFor(() => expect(row('Atölye Instagram')).toBeInTheDocument());
     expect(row('Kampanya hattı')).toHaveTextContent(en.connections.standing.ok);
     expect(row('Atölye Instagram')).toHaveTextContent(en.connections.standing.pending);
-    expect(row('Atölye sayfası')).toHaveTextContent(en.connections.standing.attention);
+    // What is wrong is said in place of the plain "Needs you".
+    expect(row('Atölye sayfası')).toHaveTextContent(en.capabilities.connector.health.reconnect);
     expect(row('Eski hat')).toBeNull();
     expect(screen.getByRole('button', { name: en.connections.new })).toBeInTheDocument();
+  });
+
+  it('puts what needs the person first', async () => {
+    mockFetch(withConnectors);
+    renderAt('/capabilities');
+    await waitFor(() => expect(row(lostPage.capability.name)).toBeInTheDocument());
+    const asks = screen.getAllByRole('button').filter((b) => b.closest('[data-capability-id]')).map((b) => [en.connections.standing.attention, en.capabilities.connector.health.reconnect].some((w) => b.textContent!.includes(w)));
+    expect(asks).toContain(false);
+    expect(asks.indexOf(false)).toBeGreaterThan(asks.lastIndexOf(true));
+    expect(asks[0]).toBe(true);
   });
 
   it('keeps a removed connection out of the list until it is asked for', async () => {

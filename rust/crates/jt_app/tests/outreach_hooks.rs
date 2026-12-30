@@ -17,6 +17,7 @@ use jt_connector::{EventKind, InboundEvent, InboundEventId, Provider};
 use jt_inbox::{ConvState, JourneyEventKind, JourneyStatus, PersonId};
 use jt_outreach::{CampaignId, EnrollmentStatus, SendOutcome, StopReason};
 use jt_prospects::{CreateInput, EntityKind, FieldInput, SourceRefInput};
+use jt_tenancy::Permission;
 use jt_testkit::fakes::FIXED_NOW;
 use outreach_support::*;
 use serde_json::json;
@@ -166,6 +167,26 @@ async fn journey_of(w: &World, person: PersonId) -> jt_inbox::Journey {
 fn report_event(kind: &str, key: &str, payload: serde_json::Value) -> journeys::ReportInput {
     serde_json::from_value(json!({"kind": kind, "idempotency_key": key, "payload": payload}))
         .unwrap()
+}
+
+#[tokio::test]
+async fn enrollments_list_names_the_people_only_to_who_may_read_the_inbox() {
+    let o = outreach_world().await;
+    let ada = consented_as(&o.w, "Ada").await;
+    let c = two_steps_sent(&o, &[ada]).await;
+    let input = || serde_json::from_value(json!({})).unwrap();
+    let named = outreach::enrollments_list(&o.w.deps, &o.w.owner_ctx, c, input())
+        .await
+        .unwrap();
+    assert_eq!(named.items[0].row.person_id, ada);
+    assert_eq!(named.items[0].person_name.as_deref(), Some("Ada"));
+
+    let mut outside = o.w.owner_ctx.clone();
+    outside.permissions.remove(&Permission::InboxWork);
+    let unnamed = outreach::enrollments_list(&o.w.deps, &outside, c, input())
+        .await
+        .unwrap();
+    assert_eq!(unnamed.items[0].person_name, None);
 }
 
 #[tokio::test]

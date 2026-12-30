@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Progress } from '@/components/ui';
+import { Badge, LeadNumbers, Progress } from '@/components/ui';
 import { isApiError } from '@/api/client';
 import type { AdsPlatform, Campaign, CampaignDetail, Platform } from '@/api/ads';
 import { useSession } from '@/auth/useSession';
@@ -180,34 +180,49 @@ export function validEnd(start: string, end: string) {
   const run = Date.parse(end) - Date.parse(start);
   return run >= 24 * 60 * 60 * 1000 && run <= 90 * 24 * 60 * 60 * 1000;
 }
-export function CampaignNumbers({ campaign: c }: { campaign: Campaign }) {
+const STATE_TONE: Partial<Record<Campaign['state']['state'], 'success' | 'danger' | 'warning' | 'neutral'>> = {
+  live: 'success', held: 'danger', proposed: 'warning', paused: 'warning', ended: 'neutral', expired: 'neutral', declined: 'neutral',
+};
+export function CampaignState({ campaign: c }: { campaign: Campaign }) {
+  const { t } = useTranslation();
+  return <Badge tone={STATE_TONE[c.state.state] ?? 'info'}>{t(`adCampaigns.states.${c.state.state}`)}</Badge>;
+}
+/** What the campaign brought and what it cost: `lead` where it is the page's own subject, else a line of a list. */
+export function CampaignNumbers({ campaign: c, lead }: { campaign: Campaign; lead?: boolean }) {
   const { t } = useTranslation();
   const result = c.totals.results;
+  const measured = result !== null && c.totals.result_kind;
+  const count = (n: number | null) => (n === null ? '—' : formatNumber(n));
+  const results = measured ? t(`adCampaigns.${c.totals.result_kind!}`, { n: formatNumber(result) }) : t('adCampaigns.unmeasured');
+  const cost = result !== null && result > 0 ? formatMoney(c.totals.spent_minor / result, c.currency) : '—';
+  const bar = <Progress aria-label={t('adCampaigns.spentBudget')} className="mt-1.5 h-1.5" value={Math.round((Math.min(c.totals.spent_minor, c.budget_minor) / Math.max(1, c.budget_minor)) * 100)} />;
+  const money = <>{formatMoney(c.totals.spent_minor, c.currency)} / {formatMoney(c.budget_minor, c.currency)}</>;
+  if (lead) {
+    const { impressions, clicks } = c.totals;
+    return (
+      <LeadNumbers items={[
+        { label: t('adCampaigns.results'), value: results },
+        { label: t('adCampaigns.cost'), value: cost },
+        { label: t('adCampaigns.spentBudget'), value: money, under: bar },
+        { label: t('adCampaigns.impressions'), value: count(impressions) },
+        { label: t('adCampaigns.clicks'), value: count(clicks) },
+        { label: t('adCampaigns.ctr'), value: impressions && clicks !== null ? `${formatNumber(Math.round((clicks / impressions) * 10000) / 100)}%` : '—' },
+      ]} />
+    );
+  }
   return (
     <dl className="grid min-w-0 gap-3 sm:grid-cols-3">
       <div>
-        <dt className="text-xs text-muted-foreground">{t('adCampaigns.spentBudget')}</dt>
-        <dd className="text-sm tabular-nums">
-          {formatMoney(c.totals.spent_minor, c.currency)} /{' '}
-          {formatMoney(c.budget_minor, c.currency)}
-          <Progress aria-label={t("adCampaigns.spentBudget")} className="mt-1.5 h-1.5" value={Math.round((Math.min(c.totals.spent_minor, c.budget_minor) / Math.max(1, c.budget_minor)) * 100)} />
-        </dd>
-      </div>
-      <div>
         <dt className="text-xs text-muted-foreground">{t('adCampaigns.results')}</dt>
-        <dd>
-          {result !== null && c.totals.result_kind
-            ? t(`adCampaigns.${c.totals.result_kind}`, { n: formatNumber(result) })
-            : t('adCampaigns.unmeasured')}
-        </dd>
+        <dd className={measured ? 'font-medium' : 'text-sm text-muted-foreground'}>{results}</dd>
       </div>
       <div>
         <dt className="text-xs text-muted-foreground">{t('adCampaigns.cost')}</dt>
-        <dd className="tabular-nums">
-          {result !== null && result > 0
-            ? formatMoney(c.totals.spent_minor / result, c.currency)
-            : '—'}
-        </dd>
+        <dd className="text-sm tabular-nums">{cost}</dd>
+      </div>
+      <div>
+        <dt className="text-xs text-muted-foreground">{t('adCampaigns.spentBudget')}</dt>
+        <dd className="text-sm tabular-nums">{money}{bar}</dd>
       </div>
     </dl>
   );

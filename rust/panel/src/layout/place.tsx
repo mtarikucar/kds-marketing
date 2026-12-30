@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { createContext, useContext } from 'react';
 import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, Phone, Plug, Send, ShoppingBag, Store, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
@@ -62,7 +63,7 @@ export function PlaceSummary({ children }: { children?: React.ReactNode }) {
 
 /** On an inner page the line under the title is the way back up. */
 export function PlaceUp({ up }: { up: Pick<Neighbour, 'name' | 'to'> }) {
-  return <Link to={up.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-primary hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
+  return <Link to={up.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-muted-foreground hover:text-foreground hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
 }
 
 /** What comes in with nobody writing it yet, or goes out with nobody taking it. */
@@ -71,18 +72,26 @@ function OpenEnds({ kinds }: { kinds: string[] }) {
   return <>{kinds.slice(0, 2).map(k => <span key={k} title={words.hint(k) || undefined} className="text-caption leading-5 text-muted-foreground">{words.name(k)}</span>)}</>;
 }
 
+/** How many neighbours are named on each side; the rest are counted. */
+const NEAR = 2;
+
 /** Where the page stands in the work: what comes in from which module, and where it goes on. */
 export function PlaceTrail() {
   const { t } = useTranslation();
   const place = usePlace();
   if (!place || (!place.module && !place.from.length && !place.next.length)) return null;
+  // Side information: quiet beside the page's own name and its action, and never long enough to push them down.
   const side = (label: string, list: Neighbour[], open: string[] | undefined, which: 'input' | 'output') => (place.module || list.length > 0) && <div className="min-w-0 border-s border-border ps-4">
     <p className="text-xs leading-4 text-muted-foreground">{label}</p>
-    <p className="flex items-center gap-x-3 whitespace-nowrap">{list.map(n => {
+    <p className="flex items-center gap-x-3 whitespace-nowrap">{list.slice(0, NEAR).map(n => {
       const Icon = MODULE_ICONS[n.id] ?? Layers;
-      return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-primary hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
+      return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption leading-5 text-muted-foreground hover:text-foreground hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
     })}
-    {place.module && <><OpenEnds kinds={open ?? []} /><AddPort moduleId={place.module} side={which} /></>}</p>
+    {list.length > NEAR && <DropdownMenu>
+      <DropdownMenuTrigger aria-label={list.slice(NEAR).map(n => n.name).join(', ')} className="rounded text-caption leading-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+{list.length - NEAR}</DropdownMenuTrigger>
+      <DropdownMenuContent>{list.slice(NEAR).map(n => <DropdownMenuItem key={n.id} asChild><Link to={n.to}>{n.name}</Link></DropdownMenuItem>)}</DropdownMenuContent>
+    </DropdownMenu>}
+    {place.module && <><OpenEnds kinds={(open ?? []).slice(0, Math.max(0, NEAR - list.length))} /><AddPort moduleId={place.module} side={which} /></>}</p>
   </div>;
   return <nav aria-label={t('place.trail')} className="hidden shrink-0 gap-5 xl:flex">
     {side(t('place.from'), place.from, place.unfed, 'input')}

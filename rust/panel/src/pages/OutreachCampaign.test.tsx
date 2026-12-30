@@ -158,7 +158,7 @@ describe('OutreachCampaign', () => {
 
   it('enrollment_stop_per_row', async () => {
     const user = userEvent.setup();
-    const [a, b] = [enrollment(1), enrollment(2)];
+    const [a, b] = [{ ...enrollment(1), person_name: 'Ada' }, enrollment(2)];
     const calls = mockFetch(
       answers({
         [`GET /api/outreach/campaigns/${CAMPAIGN_ID}`]: campaignOut({ status: 'running', launched_at: '2026-11-04T09:00:00Z' }, { active_enrollments: 2 }),
@@ -168,6 +168,9 @@ describe('OutreachCampaign', () => {
     );
     renderAt(`/outreach/${CAMPAIGN_ID}`);
     const [first, second] = await screen.findAllByTestId('enrollment', undefined, LOADED);
+    // Each row is a person: by name where it is known.
+    expect(within(first).getByRole('link', { name: 'Ada' })).toBeInTheDocument();
+    expect(within(second).getByRole('link', { name: en.leads.enrollments.openPerson })).toBeInTheDocument();
     const stopFirst = within(first).getByRole('button', { name: en.leads.enrollments.stop });
     const stopSecond = within(second).getByRole('button', { name: en.leads.enrollments.stop });
     await user.click(stopFirst);

@@ -163,7 +163,10 @@ describe('the modules of the content chain', () => {
     expect(await screen.findByText('Yılbaşı kurumsal hediye')).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Idea › Production › Post › Result' })).toBeInTheDocument();
     expect(screen.getByText('reach 4120')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Idea' })).toBeInTheDocument();
+    // What waits for the person stands first, apart from what is decided.
+    const [waits, decided] = screen.getAllByRole('region', { name: /Waits for your decision|Decided/ });
+    expect(within(waits).getByText('Evcil hayvan figürü')).toBeInTheDocument();
+    expect(within(decided).getByText('Yılbaşı kurumsal hediye')).toBeInTheDocument();
     expect(await screen.findByText('Reel öne çıktı')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/ideas/i2/decide')?.body).toEqual({ status: 'accepted' }));

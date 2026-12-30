@@ -13,7 +13,7 @@ export function ScoreMark({ score, bucket, className }: { score: number | undefi
       title={score === undefined ? copy('noScore') : copy('score', { score })}
       className={cn(
         'flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-sm font-semibold tabular-nums',
-        bucket === '75-100' ? 'bg-success-subtle text-success' : 'bg-surface-muted',
+        bucket === '75-100' ? 'bg-success-subtle text-success' : score !== undefined && 'bg-surface-muted',
         bucket === '50-74' ? 'text-foreground' : bucket !== '75-100' && 'text-muted-foreground',
         className,
       )}

@@ -20,7 +20,7 @@ import {
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, Field, IconButton, Input, PageHeader, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, ConfirmDialog, Field, IconButton, Input, Lead, More, PageHeader, Textarea, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
@@ -30,6 +30,9 @@ import { CallReview } from './calls/CallReview';
 import { POLICY_KEY } from './calls/CallsDesk';
 import { DialCard } from './calls/DialCard';
 import { selectClass } from './InboxShared';
+
+/** The hour of a turn: its day is the call's, said once above. */
+const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(iso));
 
 /** Who a turn is: the counterpart, the agent, the script, or the line itself. */
 function speaker(turn: CallTurn): 'counterpart' | 'agent' | 'script' | 'rep' | 'line' {
@@ -61,9 +64,9 @@ function Timeline({ turns }: { turns: CallTurn[] }) {
             data-speaker={who}
             className={`max-w-[94%] ${who === 'counterpart' ? 'self-start' : who === 'line' ? 'self-center' : 'self-end'}`}
           >
-            <div className={`text-sm ${who === 'counterpart' ? 'border-l-2 border-brand-accent py-1 pl-4' : who === 'line' ? 'py-2 text-center' : 'rounded-md bg-surface-muted px-4 py-3'}`}>
-              <span className="mb-2 block text-xs text-muted-foreground">
-                {t(`calls.detail.speakers.${who}`)} · {formatDateTime(turn.at)}
+            <div className={`text-sm ${who === 'counterpart' ? 'border-l-2 border-border-strong py-1 pl-4' : who === 'line' ? 'py-2 text-center' : 'rounded-md bg-surface-muted px-4 py-3'}`}>
+              <span className="mb-1 block text-xs text-muted-foreground">
+                {t(`calls.detail.speakers.${who}`)} · <time dateTime={turn.at} title={formatDateTime(turn.at)}>{clock(turn.at)}</time>
                 {turn.meta.latency_ms !== undefined &&
                   ` · ${t('calls.detail.latency', { s: (turn.meta.latency_ms / 1000).toFixed(1) })}`}
               </span>
@@ -89,8 +92,7 @@ function Latency({ latency }: { latency: LatencySummary }) {
   ];
   const ms = (v: number | null) => (v === null ? '—' : String(v));
   return (
-    <section className="mt-6 border-t border-border pt-4" aria-label={t('calls.detail.latencyTitle')}>
-      <h3 className="mb-3 text-sm font-medium">{t('calls.detail.latencyTitle')}</h3>
+    <section aria-label={t('calls.detail.latencyTitle')}>
       <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3 text-sm">
         {rows.map(([key, p]) => (
           <Fragment key={key}>
@@ -148,7 +150,7 @@ function EndForm({ call }: { call: CallView }) {
     else next[key] = value;
     setFields(next);
   };
-  const chip = (on: boolean) => `flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${on ? 'border-brand-accent bg-surface-muted' : 'border-border'}`;
+  const chip = (on: boolean) => `flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${on ? 'border-primary bg-surface-muted' : 'border-border'}`;
   return (
     <form className="flex flex-col gap-3" onSubmit={submit} aria-label={t('calls.detail.endTitle')}>
       <fieldset className="flex flex-wrap gap-3">
@@ -303,27 +305,49 @@ export function CallDetail() {
   const card = policy.data?.desk.scorecard ?? [];
   const resultLabel = c?.result ? policy.data?.desk.outcomes.find((o) => o.key === c.result)?.label ?? c.result : undefined;
   const scenarioName = policy.data?.desk.scenarios.find((s) => s.key === c?.scenario?.key)?.name;
+  // Whether there is more to say of the call than its lead does.
+  const about = !!(c && (c.scenario || c.topic || c.incall?.csat || c.end_cause));
   return (
     <>
       <PageHeader title={t('calls.detail.title')} />
       <QueryState query={call}>
         {c && call.data && (
-          <div className="grid min-w-0 items-start border-y border-border bg-surface-muted lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.5fr)]">
-            <Card className="rounded-none border-0 border-b bg-transparent lg:border-b-0 lg:border-r">
-              <CardHeader className="flex-row flex-wrap items-center gap-3">
-                <CardTitle className="min-w-0 flex-1 break-words text-xl font-normal tabular-nums">{c.counterpart_e164 ?? c.counterpart}</CardTitle>
-                <Badge tone={c.state === 'ended' ? 'neutral' : 'primary'}>{t(`calls.states.${c.state}`)}</Badge>
+          <div className="flex min-w-0 flex-col gap-6">
+            <Lead
+              title={<span className="tabular-nums">{c.counterpart_e164 ?? c.counterpart}</span>}
+              state={<Badge tone={c.outcome === 'connected' ? 'success' : c.state === 'ended' ? 'neutral' : 'primary'}>{c.outcome ? resultLabel ?? t(`calls.outcomes.${c.outcome}`) : t(`calls.states.${c.state}`)}</Badge>}
+              line={[t(`calls.purposes.${c.purpose}`), formatDateTime(c.started_at), duration(c.duration_s)].join(' · ')}
+            >
+              {c.summary && <p className="max-w-3xl whitespace-pre-wrap text-base leading-7 [overflow-wrap:anywhere]">{c.summary}</p>}
+              {c.state === 'planned' && (
+                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
+                  <p className="font-medium text-warning">{t('calls.detail.awaiting')}</p>
+                  <Approval id={c.id} />
+                </div>
+              )}
+            </Lead>
+            <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_1fr]">
+            <Card className="lg:row-span-4">
+              <CardHeader>
+                <CardTitle className="text-base font-semibold">{t(call.data.dial ? 'calls.dial.title' : 'calls.detail.turns')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <dl className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)] gap-x-4 gap-y-4 border-t border-border pt-5 text-sm">
-                  <dt className="text-muted-foreground">{t('calls.columns.purpose')}</dt>
-                  <dd>{t(`calls.purposes.${c.purpose}`)}</dd>
-                  <dt className="text-muted-foreground">{t('calls.columns.started')}</dt>
-                  <dd>{formatDateTime(c.started_at)}</dd>
-                  <dt className="text-muted-foreground">{t('calls.columns.duration')}</dt>
-                  <dd>{duration(c.duration_s)}</dd>
-                  <dt className="text-muted-foreground">{t('calls.columns.outcome')}</dt>
-                  <dd>{c.outcome ? resultLabel ?? t(`calls.outcomes.${c.outcome}`) : '—'}</dd>
+                {call.data.dial ? <DialCard number={call.data.dial} /> : <Timeline turns={call.data.turns} />}
+              </CardContent>
+            </Card>
+            {(canManage || byHand) && !c.outcome && c.state !== 'planned' && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base font-semibold">{t(byHand ? 'calls.dial.how' : 'calls.detail.endTitle')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <EndForm call={c} />
+                </CardContent>
+              </Card>
+            )}
+            {(about || (canManage && c.recording_stored) || (c.latency && c.latency.turns > 0)) && <Card>
+              <CardContent className="pt-5">
+                {about && <dl className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
                   {c.scenario && (
                     <>
                       <dt className="text-muted-foreground">{t('calls.desk.scenario')}</dt>
@@ -366,55 +390,22 @@ export function CallDetail() {
                       </dd>
                     </>
                   )}
-                  {c.summary && (
-                    <>
-                      <dt className="text-muted-foreground">{t('calls.detail.summary')}</dt>
-                      <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.summary}</dd>
-                    </>
-                  )}
-                </dl>
-                {canManage && c.recording_stored && <Recording callId={c.id} />}
-                {c.latency && c.latency.turns > 0 && <Latency latency={c.latency} />}
+                </dl>}
+                {canManage && c.recording_stored && <div className={cn(!about && '[&>div]:mt-0 [&>div]:border-t-0 [&>div]:pt-0')}><Recording callId={c.id} /></div>}
+                {c.latency && c.latency.turns > 0 && <More open={c.latency.alerts.length > 0} title={t('calls.detail.latencyTitle')} className="mt-4 border-t border-border pt-2"><Latency latency={c.latency} /></More>}
               </CardContent>
-            </Card>
-            <Card className="rounded-none border-0 lg:row-span-2">
-              <CardHeader className="mb-5 border-b border-border">
-                <CardTitle>{t(call.data.dial ? 'calls.dial.title' : 'calls.detail.turns')}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {call.data.dial ? <DialCard number={call.data.dial} /> : <Timeline turns={call.data.turns} />}
-              </CardContent>
-            </Card>
-            {c.state === 'planned' && (
-              <Card className="rounded-none border-0 border-t bg-transparent">
-                <CardHeader>
-                  <CardTitle>{t('calls.detail.awaiting')}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Approval id={c.id} />
-                </CardContent>
-              </Card>
-            )}
+            </Card>}
             {(c.review || (canManage && c.state === 'ended' && c.answered_at && card.length > 0)) && (
-              <Card className="rounded-none border-0 border-t bg-transparent">
+              <Card>
                 <CardHeader>
-                  <CardTitle>{t('calls.review.title')}</CardTitle>
+                  <CardTitle className="text-base font-semibold">{t('calls.review.title')}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <CallReview callId={c.id} card={card} review={c.review} target={policy.data?.targets?.quality ?? 80} canReview={canManage} />
                 </CardContent>
               </Card>
             )}
-            {(canManage || byHand) && !c.outcome && c.state !== 'planned' && (
-              <Card className="rounded-none border-0 border-t bg-transparent">
-                <CardHeader>
-                  <CardTitle>{t(byHand ? 'calls.dial.how' : 'calls.detail.endTitle')}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <EndForm call={c} />
-                </CardContent>
-              </Card>
-            )}
+            </div>
           </div>
         )}
       </QueryState>

@@ -491,6 +491,16 @@ pub async fn people_identities_and_tombstones(uow: Arc<dyn UnitOfWork>) {
             .is_empty()
     );
     t.commit().await.unwrap();
+    // Names of several at once: only of those asked for, and only the workspace's own.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let mut names = t.people().names(&[b.id, a.id]).await.unwrap();
+    names.sort_by(|x, y| x.1.cmp(&y.1));
+    assert_eq!(names, vec![(a.id, "Ada %".into()), (b.id, "Bora".into())]);
+    assert!(t.people().names(&[]).await.unwrap().is_empty());
+    drop(t);
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(t.people().names(&[a.id]).await.unwrap().is_empty());
+    drop(t);
     let mut t = f.uow.tenant(f.ws).await.unwrap();
     let mut dup = identity.clone();
     dup.id = IdentityId::new_v7();

@@ -197,7 +197,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "outreach.enrollments_list",
             description: "Read a campaign's enrollments (campaign_id) by id: status (active, \
                           completed, stopped, skipped), limit 1 to 200 (50), after (the previous \
-                          page's next). Each names the person, its next step and send time, the \
+                          page's next). Each names the person (person_id, and person_name \
+                          where the inbox may be read), its next step and send time, the \
                           stop or skip reason, the basis and the personalization. Answers \
                           {items, next}. [risk: READ]",
             permissions: &[Permission::OutreachWork],

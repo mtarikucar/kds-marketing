@@ -38,7 +38,7 @@ export function ShowcasePage() {
     <div className="flex min-w-0 flex-col gap-6">
       <TourHere tour="showcase" {...pageShown(showcase)} />
       <PageHeader title={t('showcase.title')} />
-      <div data-tour="showcase-tabs" role="group" aria-label={t('showcase.tabs')} className="flex gap-5 overflow-x-auto border-b border-border">
+      <div data-tour="showcase-tabs" role="group" aria-label={t('showcase.tabs')} className="flex gap-5 strip border-b border-border">
         {tabs.map((x) => (
           <button key={x} type="button" aria-pressed={tab === x} onClick={() => go({ tab: x })} className={lineTab(tab === x)}>
             {t(`showcase.${x}`)}{x === 'quotes' && waiting > 0 && <span className="text-xs font-medium tabular-nums text-warning">{waiting}</span>}

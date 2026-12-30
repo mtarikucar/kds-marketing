@@ -45,7 +45,8 @@ pub use enroll::{
     EnrollInput, EnrollOut, PersonalizeInput, PersonalizeItem, PersonalizeOut, enroll, personalize,
 };
 pub use enrollments::{
-    EnrollmentListInput, EnrollmentListOut, StopInput, enrollments_list, enrollments_stop,
+    EnrollmentItem, EnrollmentListInput, EnrollmentListOut, StopInput, enrollments_list,
+    enrollments_stop,
 };
 pub use reach::Reach;
 pub use settings::{LegalAckInput, SettingsInput, SettingsOut, settings_get, settings_set};

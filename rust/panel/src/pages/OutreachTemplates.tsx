@@ -243,7 +243,7 @@ export function OutreachTemplates() {
             <CardTitle className="text-base">{t('leads.templates.list')}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            <Button size="sm" onClick={() => setSelected('new')}>
+            <Button size="sm" variant="outline" onClick={() => setSelected('new')}>
               {t('leads.templates.new')}
             </Button>
             <label className="flex items-center gap-2 text-sm">

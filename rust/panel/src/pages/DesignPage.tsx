@@ -363,7 +363,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
           <section aria-label={design.name} className="flex min-w-0 flex-col gap-4">
             <header className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+                <h2 className="flex flex-wrap items-center gap-2 font-display text-h2 font-semibold">
                   <span className="break-words">{design.name}</span>
                   <StatusBadge design={design} copy={copy} />
                 </h2>
@@ -408,6 +408,9 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
               <div className="flex min-w-0 flex-col gap-4">
                 <WorkOrderCard version={version} copy={copy} />
                 {version.open_items.length > 0 && <OpenItems items={version.open_items} copy={copy} />}
+                {!version.work_order && (latest
+                  ? <SendForm key={version.version} design={design} version={version} copy={copy} onDone={refresh} />
+                  : <p className="text-sm text-muted-foreground">{copy('sendOldVersion')}</p>)}
                 <Section title={copy('request')} aside={<span className="text-xs text-muted-foreground">{copy('version', { n: version.version })} · {formatDateTime(version.created_at)}</span>}>
                   <p className="whitespace-pre-wrap break-words">{design.request || <span className="text-muted-foreground">{copy('noRequest')}</span>}</p>
                 </Section>
@@ -418,9 +421,6 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
                     <ul className="list-disc space-y-1 ps-5">{version.record.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
                   </Section>
                 )}
-                {!version.work_order && (latest
-                  ? <SendForm key={version.version} design={design} version={version} copy={copy} onDone={refresh} />
-                  : <p className="text-sm text-muted-foreground">{copy('sendOldVersion')}</p>)}
               </div>
             </div>
           </section>

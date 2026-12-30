@@ -24,7 +24,7 @@ export function OwnTabs({ moduleId, children }: { moduleId: string; children: Re
   const go = (to: string | null) => setParams(to ? { [VIEW]: to } : {});
   return (
     <>
-      {screens.length > 0 && <div role="group" data-page-header="" aria-label={copy.views} className={cn('flex shrink-0 gap-5 overflow-x-auto border-b border-border bg-surface px-4 max-md:pl-14 md:px-6', framed && '-mx-4 -mb-5 md:-mx-6')}>
+      {screens.length > 0 && <div role="group" data-page-header="" aria-label={copy.views} className={cn('flex shrink-0 gap-5 strip border-b border-border bg-surface px-4 max-md:pl-14 md:px-6', framed && '-mx-4 -mb-5 md:-mx-6')}>
         <button type="button" aria-pressed={!at} onClick={() => go(null)} className={cn(lineTab(!at), 'h-11 max-md:h-16')}>{name}</button>
         {screens.map((s) => (
           <button key={`${s.module}.${s.name}`} type="button" aria-pressed={s === at} onClick={() => go(`${s.module}.${s.name}`)} className={cn(lineTab(s === at), 'h-11 max-md:h-16')}>{s.title}</button>

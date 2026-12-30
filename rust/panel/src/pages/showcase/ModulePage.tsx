@@ -6,13 +6,13 @@ import { ArrowRight, Check, Share2, Store } from 'lucide-react';
 import { getOffer } from '@/api/showcase';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, EmptyState, PageHeader, toast } from '@/components/ui';
+import { Button, EmptyState, Lead, LeadNumbers, PageHeader, cn, toast } from '@/components/ui';
 import { copyText } from '@/lib/clipboard';
 import { moduleMissing, useModules } from '@/lib/modules';
 import { Place, Row, Sign, list, tile } from './Front';
 import { Needs, NextStep, OfferMore, oneButton } from './Offer';
 import { Maker, Status, between, byUse, itemPage, useItems, type Item } from './items';
-import { Kinds, Steps, useCanDeal, usePrice, useShowcase } from './shared';
+import { Kinds, Steps, capital, useCanDeal, usePrice, useShowcase } from './shared';
 
 /** Copies the address of a module's page; whoever opens it signs in first and lands on it. */
 export function Share({ id, name, small }: { id: string; name: string; small?: boolean }) {
@@ -39,16 +39,7 @@ function Facts({ item, next }: { item: Item; next: number }) {
     [pricing.kind === 'quote' ? t('showcase.byQuote') : price(pricing.kind === 'price' ? pricing.price_minor : 0, 'TRY'), t('showcase.facts.price')],
     ...(offer ? [[offer.version, t('showcase.facts.version')] as [number, string]] : []),
   ];
-  return (
-    <dl className="flex flex-wrap gap-x-6 gap-y-4">
-      {facts.map(([value, label]) => (
-        <div key={label} className="flex flex-col-reverse border-border sm:pe-6 sm:[&:not(:last-child)]:border-e">
-          <dt className="text-caption text-muted-foreground">{label}</dt>
-          <dd className="text-h3 font-semibold tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <LeadNumbers items={facts.map(([value, label]) => ({ label: capital(label), value }))} />;
 }
 
 function Beside({ title, items }: { title: string; items: Item[] }) {
@@ -66,18 +57,16 @@ function Shape({ item, items, action, step, steps, more, needs }: { item: Item; 
   return (
     <>
       <PageHeader up={{ name: t('showcase.title'), to: '/showcase' }} title={item.name} actions={<><Share id={item.id} name={item.name} />{action}</>} />
-      <div className="flex min-w-0 items-center gap-4">
-        <span className={tile}><Sign item={item} className="h-5 w-5" /></span>
-        <div className="min-w-0"><p className="break-words text-sm">{item.text}</p><Maker item={{ ...item, businesses: undefined }} /></div>
-      </div>
-      <Facts item={item} next={next.length} />
-      <div className="sm:hidden"><Place item={item} /></div>
-      <div className="max-sm:hidden"><Place item={item} wide /></div>
+      <Lead mark={<span className={cn(tile, 'h-14 w-14 rounded-2xl')}><Sign item={item} className="h-7 w-7" /></span>} title={item.text || item.name} line={<Maker item={{ ...item, businesses: undefined }} />}>
+        <Facts item={item} next={next.length} />
+        <div className="sm:hidden"><Place item={item} /></div>
+        <div className="max-sm:hidden"><Place item={item} wide /></div>
+      </Lead>
       {/* On a phone the next step comes before the long read, and the other modules after it. */}
       <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-rows-[auto_1fr] lg:gap-x-12">
         {step && <section aria-label={t('showcase.nextStep')} className="min-w-0 rounded-xl border border-border bg-surface p-4 lg:col-start-2">{step}</section>}
         <div className="flex min-w-0 flex-col gap-8 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          {steps.length > 0 && <section><h2 className="mb-1 text-base font-semibold">{t('showcase.steps')}</h2><Steps steps={steps} /></section>}
+          {steps.length > 0 && <section><h2 className="mb-3 text-base font-semibold">{t('showcase.steps')}</h2><Steps steps={steps} /></section>}
           {more}
           <Kinds consumes={item.takes} produces={item.gives} />
           {needs}
@@ -109,7 +98,7 @@ function KnownPage({ item, items }: { item: Item; items: Item[] }) {
   const modules = useModules().data;
   const blueprint = modules?.modules.find((m) => m.blueprint.id === (item.mine ?? item.id))?.blueprint;
   // Its maker reads the page as the others do, and goes on from their own modules.
-  const action = item.mine ? <Button asChild variant="outline"><Link to="/showcase?tab=own">{t('showcase.own')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : item.opens ? <Button asChild variant="outline"><Link to={item.opens}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : <Status item={item} />;
+  const action = item.mine ? <Button asChild variant="outline"><Link to="/showcase?tab=own">{t('showcase.own')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : item.opens ? <Button asChild><Link to={item.opens}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : <Status item={item} />;
   return <Shape item={item} items={items} action={action} steps={blueprint?.workflow ?? []} needs={<Needs requirements={blueprint?.requirements ?? []} missing={moduleMissing(modules, item.mine ?? item.id)} />} />;
 }
 

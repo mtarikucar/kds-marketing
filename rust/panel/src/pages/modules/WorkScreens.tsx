@@ -37,7 +37,7 @@ const WORDS = {
     list: 'Ideas', empty: 'No idea yet. The planner writes new ones each week, or add your own on the right.',
     organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base and past results.',
     noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Add the idea', sent: 'The idea was added.',
-    toStudio: 'Open in the Studio', decide: 'Waits for your decision',
+    toStudio: 'Open in the Studio', decide: 'Waits for your decision', decided: 'Decided',
     status: { new: 'New', accepted: 'Accepted', in_production: 'In production', parked: 'Parked', rejected: 'Rejected' },
     all: 'All', accept: 'Accept', park: 'Park', reject: 'Reject', back: 'Bring back', start: 'Start production',
     steps: { idea: 'Idea', production: 'Production', posted: 'Post', measured: 'Result' },
@@ -207,26 +207,27 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   return (
     <li className={cn('flex flex-col rounded-lg border border-border bg-surface shadow-xs', idea.status === 'rejected' && 'opacity-60')}>
       <div className="flex flex-1 flex-col gap-2 p-4">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <p className="text-base font-semibold leading-6 [overflow-wrap:anywhere]">{idea.title}</p>
+      {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs">
         {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
         {idea.channel && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{platformName(idea.channel)}</span>}
         {belongs && <span className="min-w-0 truncate rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">{belongs}</span>}
         <span className="ml-auto text-muted-foreground">{copy.ideas.by[idea.created_by.kind]} · {dateWords(idea.created_at)}</span>
       </div>
-      <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
-      {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
       {idea.basis && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{boardWords().basis}:</span> {idea.basis}</p>}
-      <TraceStrip idea={idea} />
+      {idea.trace.stage !== 'idea' && <TraceStrip idea={idea} />}
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
-      <div className={cn('flex min-h-12 flex-wrap items-center gap-x-1 gap-y-1 rounded-b-lg border-t px-4 py-2', idea.status === 'new' ? 'border-warning/20 bg-warning-subtle' : 'border-border')}>
-        <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{idea.status === 'new' ? copy.ideas.decide : copy.ideas.status[idea.status]}</span>
+      {(idea.status !== 'new' || (canWork && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
+        {/* What waits stands together under one heading that says so, not on every card. */}
+        {idea.status !== 'new' && <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{copy.ideas.status[idea.status]}</span>}
         {canWork && actions.length > 0 && (
-        <div className="flex flex-wrap justify-end gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-1">
           {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'outline' : 'ghost'} disabled={busy} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
         </div>
         )}
-      </div>
+      </div>}
       {asking && <ReasonDialog title={idea.title} action={asking === 'parked' ? copy.ideas.park : copy.ideas.reject} onClose={() => setAsking(null)} onSend={(reason) => decide.mutate({ to: asking, reason })} />}
     </li>
   );
@@ -306,7 +307,14 @@ export function IdeasScreen() {
           )}
           <QueryState query={ideas}>
             {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
-              <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
+              <div className="flex flex-col gap-6">
+                {([[copy.ideas.decide, list.filter((i) => i.status === 'new'), true], [copy.ideas.decided, list.filter((i) => i.status !== 'new'), false]] as const).map(([label, some, mine]) => some.length > 0 && (
+                  <section key={label} aria-label={label}>
+                    <h3 className={cn('mb-2 flex items-center gap-2 text-sm font-medium', mine ? 'text-warning' : 'text-muted-foreground')}>{mine && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />}{label} <span className="tabular-nums">{some.length}</span></h3>
+                    <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{some.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
+                  </section>
+                ))}
+              </div>
             )}
           </QueryState>
         </section>
@@ -385,6 +393,11 @@ function money(minor: number | undefined, currency: string | undefined): string 
 
 const WINDOWS = [7, 30, 90] as const;
 
+/** Nothing to say: it stands back, so the numbers that are there are read. */
+function None() {
+  return <span className="font-normal text-muted-foreground/60">—</span>;
+}
+
 /** Every source side by side by what it brought, measured by the workspace's goal. */
 function SourcesCompare() {
   const copy = useCopy();
@@ -433,19 +446,19 @@ function SourcesCompare() {
         <td className="min-w-[17rem] py-2 pr-3">
           <div className="flex items-center gap-2">
             {leader && <Trophy aria-label={copy.results.leader} className="h-4 w-4 shrink-0 text-success" />}
-            <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium">{copy.results.kinds[r.kind] ?? r.kind}</span>
-            {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 hover:underline [overflow-wrap:anywhere]">{r.label || r.source}</a>
-              : <span className="min-w-0 [overflow-wrap:anywhere]">{r.kind === 'channel' ? platformName(r.label) : r.label || r.source}</span>}
+            <span className="shrink-0 text-xs text-muted-foreground">{copy.results.kinds[r.kind] ?? r.kind}</span>
+            {r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 font-medium hover:underline [overflow-wrap:anywhere]">{r.label || r.source}</a>
+              : <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{r.kind === 'channel' ? platformName(r.label) : r.label || r.source}</span>}
             {r.published_at && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{dateWords(r.published_at)}</span>}
           </div>
           <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough || !valued ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((weight(r) / top) * 100)}%` }} /></div>
         </td>
-        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums"><span className="font-medium">{r.reach ?? '—'}</span>{against(r.post?.against_own)}</td>}
-        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.engagements ?? '—'}</td>}
-        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.comments ?? '—'}</td>}
-        {cols.rates && <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{r.post?.engagement_rate == null ? '—' : [r.post.engagement_rate, r.post.save_rate, r.post.share_rate].filter((v): v is number => v != null).map((v) => percentWords(v)).join(' · ')}</td>}
+        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums"><span className="font-medium">{r.reach ?? <None />}</span>{against(r.post?.against_own)}</td>}
+        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.engagements ?? <None />}</td>}
+        {cols.seen && <td className="py-2 pr-3 text-right tabular-nums">{r.comments ?? <None />}</td>}
+        {cols.rates && <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{r.post?.engagement_rate == null ? <None /> : [r.post.engagement_rate, r.post.save_rate, r.post.share_rate].filter((v): v is number => v != null).map((v) => percentWords(v)).join(' · ')}</td>}
         {cols.spent && <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency)}</td>}
-        {cols.results && <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>}
+        {cols.results && <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? <None />}</td>}
         {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">
           <span className="inline-flex items-center justify-end gap-1.5">
             {!!r.sales_reported && <span title={copy.results.reported} aria-label={`${copy.results.reported}: ${r.sales_reported}`} className="inline-flex items-center gap-0.5 text-[11px] text-success"><Send className="h-3 w-3" />{r.sales_reported}</span>}

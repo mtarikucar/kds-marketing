@@ -52,6 +52,19 @@ impl PersonRepo for PgTenantRepos {
             Person
         )
     }
+    async fn names(&mut self, ids: &[PersonId]) -> Result<Vec<(PersonId, String)>, AppError> {
+        let ids: Vec<uuid::Uuid> = ids.iter().map(PersonId::as_uuid).collect();
+        let rows: Vec<(uuid::Uuid, String)> = sqlx::query_as(
+            "select id, display_name from people \
+             where workspace_id = $1 and id = any($2) and erased_at is null and display_name <> ''",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read people's names"))?;
+        Ok(rows.into_iter().map(|(id, n)| (PersonId(id), n)).collect())
+    }
     async fn lock(&mut self, id: PersonId) -> Result<Option<Person>, AppError> {
         one!(
             sqlx::query_scalar(

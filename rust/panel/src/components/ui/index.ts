@@ -145,6 +145,7 @@ export {
   type TDProps,
 } from './Table';
 export { DataTable, type DataTableProps } from './DataTable';
+export { Lead, LeadNumbers, More, type LeadNumber } from './Lead';
 export { PageHeader, PageFrameContext, type PageHeaderProps } from './PageHeader';
 export { FilterBar, type FilterBarProps, type FilterBarSearchProps } from './FilterBar';
 export { Disclosure, type DisclosureProps } from './Disclosure';

@@ -1,3 +1,5 @@
+import { ConnectorHealthBadge } from '@/components/ConnectorHealthBadge';
+import { healthView } from '@/lib/connectors';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -8,7 +10,6 @@ import { listCapabilities, listGroups } from '@/api/capabilities';
 import { connectorHealth } from '@/api/connectors';
 import type { CapabilityOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
-import { ConnectorHealthBadge } from '@/components/ConnectorHealthBadge';
 import { QueryState } from '@/components/QueryState';
 import {
   Button,
@@ -103,6 +104,12 @@ export function CapabilitiesPage() {
   const groups = useQuery({ queryKey: GROUPS_KEY, queryFn: listGroups });
   const health = useQuery({ queryKey: CONNECTOR_HEALTH_KEY, queryFn: connectorHealth, enabled: canProbe });
   const healthOf = (id: string) => health.data?.find((h) => h.capability_id === id);
+  // A sign-in that ran out or a failed check says more than where the connection stands.
+  const warned = (item: CapabilityOut) => {
+    const h = healthOf(item.capability.id);
+    return h && item.capability.reach === 'connector' && item.effective_status !== 'retired' && !['ok', 'never'].includes(healthView(h).kind) ? h : null;
+  };
+  const asks = (item: CapabilityOut) => Number(standingOf(item, healthOf(item.capability.id)) === 'attention' || !!warned(item));
   const usedBy = (item: CapabilityOut) => installedModules.filter((module) => module.config.capability_ids.includes(item.capability.id));
 
   const needle = plain(search.trim());
@@ -118,14 +125,16 @@ export function CapabilitiesPage() {
       if (status === 'retired' ? item.effective_status !== 'retired' : item.effective_status === 'retired') return false;
       return !needle || [item.capability.name, item.capability.external_id ?? '', item.capability.key_detail ?? '', item.capability.description ?? '', kindLabel(t, item.capability.kind_key)]
         .some((value) => plain(value).includes(needle));
-    });
+    })
+    // What needs the person comes first; the rest keep their order.
+    .sort((a, b) => asks(b) - asks(a));
   const pageCount = Math.max(1, Math.ceil(items.length / PER_PAGE));
   const activePage = Math.min(page, pageCount);
   const visibleItems = items.slice((activePage - 1) * PER_PAGE, activePage * PER_PAGE);
   const firstConnection = listed.isSuccess && listed.data.every((c) => c.effective_status === 'retired');
   const hasMailbox = !!listed.data?.some((c) => c.capability.kind_key === 'mailbox' && c.effective_status !== 'retired') && can(session.data, 'inbox.work');
   const filtered = goal !== 'all' || status !== 'all' || moduleFilter !== 'all' || !!search;
-  const select = 'h-10 min-w-0 rounded-md border border-input bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  const select = 'h-10 min-w-0 max-sm:flex-1 max-sm:basis-24 rounded-md border border-input bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const goalLabel = (value: CapabilityGoal) => value === 'custom' ? copy('customGoal') : value === 'all' ? copy('allAbilities') : t(`capabilities.workbench.goals.${value}.label`);
 
   return (
@@ -149,7 +158,7 @@ export function CapabilitiesPage() {
         </TabsList>
         <TabsContent value="connections" className="space-y-4">
           <section data-tour="capabilities-inventory" id="capability-inventory" className="space-y-4">
-            {!firstConnection && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            {!firstConnection && <div className="flex flex-wrap items-center gap-2">
               <Input aria-label={t('capabilities.workbench.search')} placeholder={t('capabilities.workbench.searchPlaceholder')} value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="sm:max-w-xs" />
               <select data-tour="capabilities-goal" aria-label={t('capabilities.workbench.purposeLabel')} value={goal} onChange={(e) => chooseGoal(e.target.value as CapabilityGoal)} className={select}>
@@ -178,6 +187,7 @@ export function CapabilitiesPage() {
                   {visibleItems.map((item) => {
                     const c = item.capability;
                     const h = healthOf(c.id);
+                    const bad = warned(item);
                     const users = usedBy(item);
                     return <li key={c.id} data-capability-id={c.id}>
                       <button type="button" onClick={() => open(c.id)}
@@ -190,8 +200,7 @@ export function CapabilitiesPage() {
                             {users.length > 0 && <> · {users.map((m) => m.blueprint.name).join(', ')}</>}
                           </span>
                         </span>
-                        {h && c.reach === 'connector' && c.status !== 'retired' && <span className="hidden sm:inline-flex"><ConnectorHealthBadge health={h} /></span>}
-                        <StandingMark standing={standingOf(item, h)} className="shrink-0" />
+                        {bad ? <span className="min-w-0 max-w-[50%] shrink-0"><ConnectorHealthBadge health={bad} /></span> : <StandingMark standing={standingOf(item, h)} className="shrink-0" />}
                         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       </button>
                     </li>;

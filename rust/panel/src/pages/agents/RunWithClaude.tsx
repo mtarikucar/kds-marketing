@@ -34,9 +34,9 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
   );
 }
 
-function Open({ href, label }: { href: string; label: string }) {
+function Open({ href, label, next }: { href: string; label: string; next: boolean }) {
   return (
-    <Button asChild size="sm">
+    <Button asChild size="sm" variant={next ? 'primary' : 'outline'}>
       <a href={href} target="_blank" rel="noreferrer">{label}<ExternalLink className="h-4 w-4" aria-hidden="true" /></a>
     </Button>
   );
@@ -56,11 +56,11 @@ export function RunWithClaude({ connected }: { connected: boolean }) {
       <ol className="space-y-5">
         <Step n={1} done={connected} title={copy('runConnect')}>
           <CopyField label={copy('mcpUrl')} value={url} />
-          <Open href={CONNECTORS} label={copy('runOpenConnectors')} />
+          <Open href={CONNECTORS} label={copy('runOpenConnectors')} next={!connected} />
         </Step>
         <Step n={2} done={false} title={copy('runTask')}>
           <CopyField label={copy('jobText')} value={JOB_TEXT} multiline />
-          <Open href={TASKS} label={copy('runOpenTasks')} />
+          <Open href={TASKS} label={copy('runOpenTasks')} next={connected} />
         </Step>
       </ol>
     </section>

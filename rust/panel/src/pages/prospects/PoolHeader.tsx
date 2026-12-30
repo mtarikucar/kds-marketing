@@ -65,7 +65,7 @@ export function PoolHeader({ actions, className, framed = false }: { actions?: R
         <PlaceTrail />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
-      <div className="flex min-w-0 items-end gap-x-5 overflow-x-auto border-b border-border px-4 md:px-6">
+      <div className="flex min-w-0 items-end gap-x-5 strip border-b border-border px-4 md:px-6">
         <nav aria-label={copy('navLabel')} className="flex gap-5">
           <Link to="/prospects" aria-current={onTasks ? undefined : 'page'} className={lineTab(!onTasks)}>
             {copy('navProspects')}
