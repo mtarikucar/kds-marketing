@@ -818,6 +818,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("showcase.quote_open", Exempt, "jeeta_showcase_quote_open", ("POST", "/api/showcase/quotes/{quote_id}/open"), Write),
     twin("showcase.reviews", Exempt, "jeeta_showcase_reviews", ("GET", "/api/showcase/reviews"), Read),
     twin("showcase.review", Exempt, "jeeta_showcase_review", ("POST", "/api/showcase/offers/{offer_id}/review"), Write),
+    twin("showcase.stop", Exempt, "jeeta_showcase_stop", ("POST", "/api/showcase/offers/{offer_id}/stop"), Write),
     // The design module (`usecases::design`): the parts an agent builds with a CAD engine of its
     // own, kept with their checks and files. No approved strategy is needed: a workshop designs
     // parts whether or not it markets them. A file's bytes are read by a person in the panel only.

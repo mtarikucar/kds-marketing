@@ -584,6 +584,7 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
         tests: TESTS.into(),
         from: None,
         apart: None,
+        base: None,
     };
     let info = room.examine(&code(CODE)).unwrap();
     assert_eq!(info.title, "Kalıp takibi");
@@ -899,4 +900,75 @@ fn the_owner_reads_what_a_change_does_by_itself() {
         changes(&inner),
         ["Nothing you see changes, only how it works inside"]
     );
+}
+
+#[test]
+fn a_module_of_another_business_runs_so_much_a_day() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&[]);
+    let put = |key: &str, code: Option<String>, offer: Option<&str>| {
+        let change = Change {
+            key: key.into(),
+            tests: code
+                .as_ref()
+                .map_or(String::new(), |_| NOTED.replace("KEY", key)),
+            code,
+            from: offer.map(|offer| Origin {
+                offer: offer.into(),
+                version: 3,
+                seller: "Satan".into(),
+            }),
+        };
+        let p = room.propose(change, "neden", None, by(&me)).unwrap();
+        assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
+        room.accept(p.id, by(&me)).unwrap();
+    };
+    put("bizim", Some(notes("alinan").replace("KEY", "bizim")), None);
+    put(
+        "alinan",
+        Some(notes("bizim").replace("KEY", "alinan")),
+        Some("o1"),
+    );
+    let ask = |room: &Room, key: &str| room.run(key, "oku", &json!({}), by(&me));
+
+    assert!(room.used("2026-01-01").unwrap().is_empty());
+    assert!(ask(&room, "alinan").is_ok() && ask(&room, "bizim").is_ok());
+    let after = room.used("2026-01-01").unwrap();
+    // The business's own is not counted.
+    assert_eq!(
+        (after.len(), after[0].offer.as_str(), after[0].version),
+        (1, "o1", 3)
+    );
+    assert_eq!(after[0].runs, 1);
+
+    let state = rusqlite::Connection::open(temp.0.join("state.sqlite")).unwrap();
+    state.execute("update used set runs=20000", []).unwrap();
+    let e = ask(&room, "alinan").unwrap_err().message;
+    assert!(e.contains("runs again tomorrow"), "{e}");
+    assert!(ask(&room, "bizim").is_ok());
+    assert!(room.rests("alinan").unwrap() && !room.rests("bizim").unwrap());
+    let mut tomorrow = temp.room();
+    tomorrow.now = tomorrow_of(NOW);
+    assert!(ask(&tomorrow, "alinan").is_ok());
+    // Changed here, it is still what was taken; it can be changed and closed all the same.
+    let changed = notes("bizim").replace("KEY", "alinan");
+    put(
+        "alinan",
+        Some(changed.replace("Not tutar", "Notları tutar")),
+        None,
+    );
+    let source = room.source("alinan", None).unwrap();
+    assert_eq!((source.from.is_none(), source.base), (true, Some(3)));
+    // Its trials do not count.
+    let runs = |room: &Room| room.used("2026-01-01").unwrap()[0].runs;
+    assert_eq!(runs(&room), 20_000);
+    state.execute("update used set runs=20000", []).unwrap();
+    put("alinan", None, None);
+}
+
+fn tomorrow_of(now: &str) -> String {
+    let format = &time::format_description::well_known::Rfc3339;
+    let day = time::OffsetDateTime::parse(now, format).unwrap() + time::Duration::DAY;
+    day.format(format).unwrap()
 }

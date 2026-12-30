@@ -73,3 +73,12 @@ async fn an_order_is_moved_on_by_the_platform_alone() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_stopped_version_is_known_where_it_is() {
+    let db = TestDb::new().await;
+    showcase_contract::a_stopped_version_is_known_where_it_is(Arc::new(PgUnitOfWork::new(
+        db.pool.clone(),
+    )))
+    .await;
+}

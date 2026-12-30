@@ -1,0 +1,4 @@
+{
+  "title": "Unsafe store modules can be stopped at once",
+  "body": "If a module from the store turns out to be unsafe, Jeeta can now stop it in every business in one step. You see why under Your own modules, and your records stay. A store module also has a daily limit, so one that runs wild cannot slow your work."
+}
