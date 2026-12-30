@@ -6,7 +6,7 @@ use std::sync::Arc;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::showcase::{
     Offer, OfferVersion, Order, OrderState, Package, PayoutAccount, Pricing, Quote, QuoteState,
-    Stop, Taking, TransferState, VersionState,
+    SellerCheck, Stop, Taking, TransferState, VersionState,
 };
 use jt_app::usecases::modules::Blueprint;
 use jt_tenancy::WorkspaceId;
@@ -447,4 +447,34 @@ pub async fn a_stopped_version_is_known_where_it_is(uow: Arc<dyn UnitOfWork>) {
     p.showcase_unstop(o.id, 1).await.unwrap();
     p.commit().await.unwrap();
     assert!(read(f.ws).await.is_empty() && read(f.other).await.is_empty());
+}
+
+/// The platform alone notes who a seller is, for the owners it has then.
+pub async fn a_seller_is_known_by_its_owners(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let mut p = f.uow.platform().await.unwrap();
+    let seller = p.showcase_seller(f.ws).await.unwrap();
+    assert!(!seller.is_known() && seller.check.is_none());
+    let owners: Vec<_> = seller.owners.iter().map(|o| o.user_id).collect();
+    let mut check = SellerCheck {
+        who: "Ada".into(),
+        owners,
+        by_user: Uuid::now_v7().into(),
+        at: FIXED_NOW,
+    };
+    p.showcase_check_seller(f.ws, Some(&check)).await.unwrap();
+    check.who = "Ada Acar".into();
+    p.showcase_check_seller(f.ws, Some(&check)).await.unwrap();
+    p.commit().await.unwrap();
+
+    let mut p = f.uow.platform().await.unwrap();
+    let known = p.showcase_seller(f.ws).await.unwrap();
+    assert_eq!(known.check.as_ref(), Some(&check));
+    assert_eq!(known.is_known(), !known.owners.is_empty());
+    let other = p.showcase_seller(f.other).await.unwrap();
+    assert!(other.check.is_none());
+    p.showcase_check_seller(f.ws, None).await.unwrap();
+    p.commit().await.unwrap();
+    let mut p = f.uow.platform().await.unwrap();
+    assert!(p.showcase_seller(f.ws).await.unwrap().check.is_none());
 }

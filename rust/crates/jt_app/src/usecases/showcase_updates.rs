@@ -17,7 +17,7 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::own_code::{Code, ModuleInfo, Status, WAITING};
-use crate::ports::showcase::Taking;
+use crate::ports::showcase::{PackedCode, Taking};
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,6 +91,10 @@ async fn bring_up_to_date(deps: &Deps, ctx: &Ctx, taking: Taking) -> Result<bool
     let Some(packed) = version.package.code.clone() else {
         return Ok(false);
     };
+    // The business behind it changed hands: nothing comes by itself until the reviewer knows them.
+    if !showcase::seller(deps, offer.workspace_id).await?.is_known() {
+        return Ok(false);
+    }
     let held = deps.own_code.held(ws).await?.modules;
     let Some(old) = held.into_iter().find(|m| m.key == key) else {
         return Ok(false);
@@ -100,15 +104,7 @@ async fn bring_up_to_date(deps: &Deps, ctx: &Ctx, taking: Taking) -> Result<bool
     if !unchanged || !may_ask(deps, ws, &key, id, n, taking.version).await? {
         return Ok(false);
     }
-    let new = Code {
-        key: key.clone(),
-        code: packed.code,
-        tests: packed.tests,
-        from: None,
-        apart: None,
-        base: None,
-    };
-    let no_more = may_do_no_more(&deps.own_code.examine(&new).await?, &old);
+    let no_more = may_do_no_more(&examine(deps, &key, &packed).await?, &old);
     let ctx = &own_code::agreed(deps, ctx, &packed.uses);
     let Some(proposal) = showcase::before_owner(deps, ctx, &offer, &version).await? else {
         return Ok(false);
@@ -172,6 +168,34 @@ async fn may_ask(
     let all = deps.own_code.history(ws).await?.proposals;
     let mut waiting = all.iter().filter(|p| p.status == Status::Waiting);
     Ok(waiting.clone().count() < WAITING && !waiting.any(|p| p.module == key))
+}
+
+/// What a packed module says of itself.
+async fn examine(deps: &Deps, key: &str, packed: &PackedCode) -> Result<ModuleInfo, AppError> {
+    let code = Code {
+        key: key.to_owned(),
+        code: packed.code.clone(),
+        tests: packed.tests.clone(),
+        from: None,
+        apart: None,
+        base: None,
+        stays: packed.health_records,
+    };
+    deps.own_code.examine(&code).await
+}
+
+/// Whether `new` would wait for the owner where `old` runs.
+pub(super) async fn may_do_more(
+    deps: &Deps,
+    key: &str,
+    new: &PackedCode,
+    old: &PackedCode,
+) -> Result<bool, AppError> {
+    let (new, old) = (
+        examine(deps, key, new).await?,
+        examine(deps, key, old).await?,
+    );
+    Ok(!may_do_no_more(&new, &old))
 }
 
 /// Whether `new` asks for no tool, hears, gives, does and watches nothing that `old` does not, and

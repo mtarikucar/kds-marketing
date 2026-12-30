@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, ShowcaseRepo, Stop,
-    Taking, Use, VersionState,
+    Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, SellerCheck,
+    ShowcaseRepo, Stop, Taking, Use, VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use std::cmp::Reverse;
@@ -24,6 +24,7 @@ pub struct MemShowcase {
     pub payouts: Vec<PayoutAccount>,
     pub orders: Vec<Order>,
     pub stops: Vec<Stop>,
+    pub checks: Vec<(WorkspaceId, SellerCheck)>,
 }
 
 impl MemShowcase {

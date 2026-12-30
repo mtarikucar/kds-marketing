@@ -11,12 +11,16 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::auth::{self, RegisterInput};
 use jt_app::usecases::modules::{self, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposeInput};
-use jt_app::usecases::showcase::{self, OfferInput, ReviewInput, StopInput, TRIAL, TakeInput};
+use jt_app::usecases::showcase::{
+    self, CheckSellerInput, OfferInput, ReviewInput, StopInput, TRIAL, TakeInput,
+};
 use jt_app::usecases::showcase_records::{self, KEPT_FOR, PageInput};
 use jt_app::usecases::showcase_sales::{
     self, BuyInput, DELIVER_WITHIN, HOLD, PayoutInput, RefundInput,
 };
+use jt_app::usecases::showcase_scan::Why;
 use jt_app::usecases::showcase_updates::{self, KeepInput};
+use jt_app::usecases::team::{self, AcceptInput, InviteInput};
 use jt_ledger::Actor;
 use jt_mcp::McpState;
 use jt_own_code::{FileOwnCode, closed::Closed};
@@ -171,6 +175,7 @@ impl World {
             pricing,
             note: String::new(),
             code_is_read,
+            health_records: Some(false),
         }
     }
     async fn listed(&self, pricing: Pricing) -> Uuid {
@@ -180,6 +185,7 @@ impl World {
         let o = showcase::offer(&self.deps, &self.seller, input)
             .await
             .unwrap();
+        self.known(o.offer_id, true).await;
         let yes = ReviewInput {
             version: o.latest_version,
             list: true,
@@ -189,6 +195,19 @@ impl World {
             .await
             .unwrap();
         o.offer_id
+    }
+    /// The reviewer knows who sells `offer`, or no more.
+    async fn known(&self, offer: Uuid, known: bool) {
+        let who = known.then(|| "Ada Acar, seen on her trade register".to_owned());
+        let mut platform = self.deps.uow.platform().await.unwrap();
+        let seller = platform.showcase_seller(self.seller.workspace_id);
+        let owners = seller.await.unwrap().owners;
+        drop(platform);
+        let owners = owners.into_iter().map(|o| o.email).collect();
+        let input = CheckSellerInput { known, who, owners };
+        showcase::check_seller(&self.deps, &self.seller, offer, input)
+            .await
+            .unwrap();
     }
     async fn run(&self, ctx: &Ctx, name: &str, input: Value) -> Result<Value, AppError> {
         let ran = own_code::run(&self.deps, ctx, None, KEY, name, input).await?;
@@ -893,4 +912,126 @@ async fn a_removed_modules_unanswered_version_goes_with_its_records() {
     assert_eq!(w.clear_up(FIXED_NOW).await, 0);
     assert_eq!(w.clear_up(FIXED_NOW + KEPT_FOR).await, 1);
     assert!(w.page(offer, None, 0).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_with_code_is_listed_once_its_seller_is_known() {
+    let w = world("seller").await;
+    let send = || showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true));
+    let unsaid = OfferInput {
+        health_records: None,
+        ..w.offering(Pricing::Free, true)
+    };
+    let unsaid = showcase::offer(&w.deps, &w.seller, unsaid).await;
+    refused(unsaid, "health_records");
+    let offer = send().await.unwrap().offer_id;
+    let yes = || ReviewInput {
+        version: 1,
+        list: true,
+        reason: None,
+    };
+    let list = || showcase::review(&w.deps, &w.seller, offer, yes());
+    refused(list().await, "seller_unknown");
+    let shown = showcase::list(&w.deps, &w.seller).await.unwrap();
+    assert!(!shown.seller_known);
+
+    let who = |who: Option<&str>| CheckSellerInput {
+        known: true,
+        who: who.map(str::to_owned),
+        owners: vec!["acme@example.test".into()],
+    };
+    let check = |ctx, input| showcase::check_seller(&w.deps, ctx, offer, input);
+    refused(check(&w.buyer, who(Some("me"))).await, "not_a_reviewer");
+    assert!(check(&w.seller, who(None)).await.is_err());
+    let another = CheckSellerInput {
+        owners: vec!["ada@example.test".into()],
+        ..who(Some("Ada Acar"))
+    };
+    refused(check(&w.seller, another).await, "owners_changed");
+    let after = check(&w.seller, who(Some("Ada Acar"))).await.unwrap();
+    let seller = after.waiting[0].seller_is.as_ref().unwrap();
+    assert!(seller.known && seller.checked_at == Some(FIXED_NOW));
+    assert_eq!(seller.who.as_deref(), Some("Ada Acar"));
+    assert_eq!(seller.owners, ["acme@example.test"]);
+    list().await.unwrap();
+
+    // Sent again with nothing new it is listed at once, but not from a seller nobody knows.
+    let state = send().await.unwrap().state;
+    assert_eq!(state, jt_app::ports::showcase::VersionState::Listed);
+    w.known(offer, false).await;
+    let state = send().await.unwrap().state;
+    assert_eq!(state, jt_app::ports::showcase::VersionState::Pending);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_arrives_by_itself_from_a_business_that_changed_hands() {
+    let mut w = world("hands").await;
+    let offer = w.taken().await;
+    let new = InviteInput {
+        email: "new@example.test".into(),
+        role_key: "owner".into(),
+    };
+    let new = team::invite(&w.deps, &w.seller, new).await.unwrap();
+    w.seller.now += time::Duration::minutes(5);
+    w.build("Defter 2", "null").await;
+    w.listed(Pricing::Free).await;
+    let new = AcceptInput {
+        token: new.invite_token,
+        password: Some("correct horse battery".into()),
+        display_name: Some("Yeni".into()),
+        principal: None,
+    };
+    team::accept_invite(&w.deps, new).await.unwrap();
+    assert_eq!(w.arrive().await, 0);
+    let here = w.here(offer).await;
+    assert_eq!((here.version, here.newer), (1, true));
+    // The reviewer sees who it was and that somebody else owns it as well.
+    let seen = showcase::reviews(&w.deps, &w.seller).await.unwrap();
+    let seller = seen.listed[0].seller_is.as_ref().unwrap();
+    assert!(!seller.known && seller.who.is_some() && seller.owners.len() == 2);
+    w.known(offer, true).await;
+    assert_eq!(w.arrive().await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reviewer_sees_what_is_new_and_what_to_look_at_twice() {
+    let mut w = world("news").await;
+    showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true))
+        .await
+        .unwrap();
+    let first = async |w: &World| {
+        let seen = showcase::reviews(&w.deps, &w.seller).await.unwrap();
+        seen.waiting.into_iter().next()
+    };
+    let seen = first(&w).await.unwrap();
+    assert!(seen.news.is_none() && seen.findings.is_empty());
+    w.listed(Pricing::Free).await;
+    w.seller.now += time::Duration::minutes(5);
+    let more = code("Defter 2", "null")
+        .replace(
+            r#"["jeeta_flow_records"]"#,
+            r#"["jeeta_flow_records", "jeeta_flow_graph"]"#,
+        )
+        .replace(
+            "run(ctx, g) {",
+            "run(ctx, g) { const site = 'https://a.example';",
+        );
+    w.build_at(&w.seller, KEY, more).await;
+    let next = OfferInput {
+        health_records: Some(true),
+        ..w.offering(Pricing::Free, true)
+    };
+    showcase::offer(&w.deps, &w.seller, next).await.unwrap();
+    let seen = first(&w).await.unwrap();
+    assert!(seen.health_records);
+    let whys: Vec<_> = seen.findings.iter().map(|f| f.why).collect();
+    assert_eq!(whys, [Why::Address]);
+    let news = seen.news.unwrap();
+    assert!(news.may_do_more);
+    let tools: Vec<_> = news.touches.iter().map(|t| t.tool.as_str()).collect();
+    assert_eq!((news.since, tools), (2, vec!["jeeta_flow_graph"]));
+    assert!(news.code.contains("+") && news.code.contains("-") && news.tests.is_empty());
+    // It cannot go on as one that keeps none.
+    let none = showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true)).await;
+    refused(none, "keeps_health_records");
 }

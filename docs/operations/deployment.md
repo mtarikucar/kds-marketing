@@ -483,6 +483,24 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: sellers the reviewer knows 0106 (going back to the release before it)
+
+`0106_seller_checks` adds one table, whose identity the store's reviewer checked. The release before
+refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0106_seller_checks.down.sql
+delete from _sqlx_migrations where version = 106;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 105 applied. The
+checks are gone; the reviewer gives them again after going forward.
+
 ### Release note: end of records 0105 (going back to the release before it)
 
 `0105_records_end` adds one column, since when a module from the store is not in use. The release before

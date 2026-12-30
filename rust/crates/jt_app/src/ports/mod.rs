@@ -2268,6 +2268,14 @@ pub trait PlatformRepos: Send + Sync {
     async fn showcase_stop(&mut self, stop: &showcase::Stop) -> Result<(), AppError>;
     /// Lets a stopped version run again.
     async fn showcase_unstop(&mut self, offer: Uuid, version: i32) -> Result<(), AppError>;
+    /// Who owns `ws`, and what the reviewer checked of it.
+    async fn showcase_seller(&mut self, ws: WorkspaceId) -> Result<showcase::Seller, AppError>;
+    /// Notes the reviewer's check of `ws`, or takes it back.
+    async fn showcase_check_seller(
+        &mut self,
+        ws: WorkspaceId,
+        check: Option<&showcase::SellerCheck>,
+    ) -> Result<(), AppError>;
     /// Who is paid for what `ws` sells.
     async fn showcase_payout(
         &mut self,

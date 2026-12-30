@@ -58,6 +58,9 @@ pub struct Origin {
     pub version: i64,
     /// The name the owner sees.
     pub seller: String,
+    /// The seller says it keeps records of people's health ([`Code::stays`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub health_records: bool,
 }
 
 /// A module's code and its tests, as the agent wrote them.
@@ -77,6 +80,10 @@ pub struct Code {
     /// The version of that offer it is, or was made from here.
     #[serde(default)]
     pub base: Option<i64>,
+    /// It keeps records of people's health, which may not leave Jeeta's own server: neither it nor
+    /// any version that follows it runs anywhere else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stays: bool,
 }
 
 /// One change to a module's tables. A step that ran never runs again and never changes.

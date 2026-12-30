@@ -44,6 +44,7 @@ fn offering(pricing: Pricing) -> OfferInput {
         pricing,
         note: String::new(),
         code_is_read: false,
+        health_records: None,
     }
 }
 

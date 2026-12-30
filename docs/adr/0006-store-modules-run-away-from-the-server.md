@@ -21,6 +21,12 @@ what came from the Store now runs at Cloudflare instead (`cloud/modules`), away 
 - **When the place does not answer, the module runs in the box on the server.** That is safe because a run
   changes nothing by itself; it begins anew, and asks again. Code that is late or uses up its memory is stopped
   and never brought to the server, or a module could choose where it runs. It is also how Jeeta leaves Cloudflare, should it have to.
+- **A module that keeps records of people's health never runs there**; Cloudflare's terms do not allow them. The seller says whether a
+  module keeps any, the reviewer and the buyer read it, and such a module runs in the box on the server. What a
+  business once had with such a version stays on the server, also when a later version says it keeps none.
+- **Jeeta answers for what runs there**, so the reviewer says who a seller is before a module with code is
+  listed, and again when the business has a new owner. A machine marks lines worth a second look and shows what
+  changed; it refuses nothing, for the box holds whatever the code says.
 - A business's own modules stay in the box on the server: their code and records are of one hand.
 
 We did not use Dynamic Workers, Cloudflare's own way to run code it is handed. The code would run in their

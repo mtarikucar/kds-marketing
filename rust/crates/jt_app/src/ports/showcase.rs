@@ -72,6 +72,9 @@ pub struct PackedCode {
     pub does: Vec<String>,
     /// The titles of its screens.
     pub screens: Vec<String>,
+    /// The seller says that it keeps records of people's health: it runs on Jeeta's own server only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub health_records: bool,
 }
 
 /// A module on offer.
@@ -192,6 +195,40 @@ pub struct Taking {
     pub taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+/// Who stands behind a business that sells, and what the reviewer checked of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seller {
+    /// Its owners today.
+    pub owners: Vec<SellerOwner>,
+    pub check: Option<SellerCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SellerOwner {
+    pub user_id: UserId,
+    pub email: String,
+}
+
+/// The reviewer's word that they know who a seller is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SellerCheck {
+    /// Who it is and how that was seen, in the reviewer's words.
+    pub who: String,
+    /// The owners it was given for.
+    pub owners: Vec<UserId>,
+    pub by_user: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+impl Seller {
+    /// Whether the reviewer knows who everybody is that owns it now.
+    pub fn is_known(&self) -> bool {
+        let known = |c: &SellerCheck| self.owners.iter().all(|o| c.owners.contains(&o.user_id));
+        !self.owners.is_empty() && self.check.as_ref().is_some_and(known)
+    }
 }
 
 /// A version that runs nowhere any more: the showcase's reviewer stopped it.
