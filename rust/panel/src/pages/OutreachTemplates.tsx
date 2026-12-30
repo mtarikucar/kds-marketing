@@ -1,4 +1,4 @@
-import { KeepForm } from '@/lib/keepForm';
+import { KeepForm, leaveThen } from '@/lib/keepForm';
 import { useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -246,7 +246,7 @@ export function OutreachTemplates() {
             <CardTitle className="text-base">{t('leads.templates.list')}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            <Button size="sm" variant="outline" onClick={() => setSelected('new')}>
+            <Button size="sm" variant="outline" onClick={() => leaveThen(() => setSelected('new'))}>
               {t('leads.templates.new')}
             </Button>
             <label className="flex items-center gap-2 text-sm">
@@ -264,7 +264,7 @@ export function OutreachTemplates() {
                         type="button"
                         aria-current={selected === template.id ? 'true' : undefined}
                         className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 touch:min-h-11 text-start text-sm hover:bg-surface-muted aria-[current]:bg-primary/10 aria-[current]:font-medium aria-[current]:text-primary"
-                        onClick={() => setSelected(template.id)}
+                        onClick={() => leaveThen(() => setSelected(template.id))}
                       >
                         <span className="truncate">{template.name}</span>
                         <span className="flex gap-1">

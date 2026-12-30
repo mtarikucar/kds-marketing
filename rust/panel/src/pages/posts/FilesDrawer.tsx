@@ -1,3 +1,4 @@
+import { leaveThen } from '@/lib/keepForm';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -217,7 +218,7 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
       <Frame inline={inline} onClose={close}>
           {place.file ? (
             <div className="space-y-3">
-              <button type="button" className="inline-flex min-h-9 items-center gap-1 text-sm text-muted-foreground" onClick={() => open(undefined)}>
+              <button type="button" className="inline-flex min-h-9 items-center gap-1 text-sm text-muted-foreground" onClick={() => leaveThen(() => open(undefined))}>
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
                 {t('postsPage.files.title')}
               </button>
@@ -226,9 +227,9 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
               <MaterialEditor
                 key={place.file}
                 id={place.file}
-                onOpenOlay={(olay) => go({ ...place, file: undefined, category: olay }, {})}
-                onOpenSlot={(slot) => go({ slot }, {})}
-                onOpenMaterial={(file) => open(file)}
+                onOpenOlay={(olay) => leaveThen(() => go({ ...place, file: undefined, category: olay }, {}))}
+                onOpenSlot={(slot) => leaveThen(() => go({ slot }, {}))}
+                onOpenMaterial={(file) => leaveThen(() => open(file))}
               />
             </div>
           ) : (

@@ -1,4 +1,4 @@
-import { useAskBeforeLeaving } from '@/lib/keepForm';
+import { useCountUnsaved } from '@/components/ui/typed';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -73,7 +73,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
   useEffect(() => {
     if (!dirty && !same(stored, baseline) && same(stored, client.getQueryData(POLICY_KEY))) reset(stored);
   }, [stored, baseline, dirty, client]);
-  useAskBeforeLeaving(() => dirty);
+  useCountUnsaved(() => dirty);
   const save = useMutation({
     mutationFn: () => setCallPolicy(payload(policy, numbers)),
     onSuccess: async () => {

@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -271,7 +272,7 @@ function CardEditor({
   const priced = !!card?.key && PRICE_KEYS.includes(card.key);
 
   return (
-    <form aria-label={label} className="flex flex-col gap-3" onSubmit={submit} noValidate>
+    <KeepForm aria-label={label} className="flex flex-col gap-3" onSubmit={submit} noValidate>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="knowledge-card-title" className="text-caption text-muted-foreground">{t('knowledge.cards.titleField')}</label>
         <Input id="knowledge-card-title" ref={titleRef} value={title} maxLength={LIMITS.cardTitle} aria-invalid={noTitle || undefined} aria-describedby={noTitle ? 'knowledge-card-title-error' : undefined} onChange={(e) => { setTitle(e.target.value); setNoTitle(false); }} className="font-semibold" />
@@ -353,7 +354,7 @@ function CardEditor({
           </span>
         )}
       </div>
-    </form>
+    </KeepForm>
   );
 }
 

@@ -703,7 +703,8 @@ export function OlayFields({
   const { t } = useTranslation();
   const set = (patch: Partial<OlayDraft>) => onChange({ ...value, ...patch });
   const wrong = (at: NonNullable<typeof problem>) => problem === at && t(`content.olay.problem.${at}`);
-  const lateEnd = !!value.starts_on && problem === 'dates';
+  const lateEnd = problem === 'dates' && !!value.starts_on && !!value.ends_on && value.ends_on < value.starts_on;
+  const noStart = problem === 'dates' && !value.starts_on;
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <Labelled label={t('materials.olay.kind')}>
@@ -728,9 +729,9 @@ export function OlayFields({
           onChange={(e) => set({ title: e.target.value })}
         />
       </Labelled>
-      <Labelled label={t('materials.olay.startsOn')} error={!lateEnd && wrong('dates')}>
+      <Labelled label={t('materials.olay.startsOn')} error={noStart && wrong('dates')}>
         <input
-          aria-invalid={(problem === 'dates' && !lateEnd) || undefined}
+          aria-invalid={noStart || undefined}
           className={fieldClass}
           type="date"
           value={value.starts_on}

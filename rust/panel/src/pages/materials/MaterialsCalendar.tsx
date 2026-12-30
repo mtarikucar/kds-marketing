@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -49,7 +50,7 @@ function EntryForm({
   const wrong = (at: NonNullable<typeof problem>) =>
     problem === at && <span role="alert" className="text-xs text-danger">{t(`materials.calendar.problem.${at}`)}</span>;
   return (
-    <form
+    <KeepForm
       aria-label={isNew ? t('materials.calendar.add') : entry.name}
       className="grid grid-cols-1 gap-3 rounded-md border border-border p-3 sm:grid-cols-2"
       noValidate
@@ -149,7 +150,7 @@ function EntryForm({
       <div className="sm:col-span-2">
         <MaterialsError error={save.error} />
       </div>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -221,11 +222,11 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
   const [aiStandalone, setAiStandalone] = useState(policy.ai_standalone);
   const [invalid, setInvalid] = useState(false);
   const save = useMaterialsMutation((p: m.MaterialPolicy) => m.materialPolicySet(p), undefined, t('said.saved'));
-  const field = (label: string, help: string, value: string, set: (v: string) => void) => (
+  const field = (label: string, help: string, max: number, value: string, set: (v: string) => void) => (
     <label className="flex flex-col gap-1 text-sm">
       <span>{label}</span>
       <input
-        aria-invalid={(invalid && typeof days(value, value === lead ? 90 : 365) !== 'number') || undefined}
+        aria-invalid={(invalid && typeof days(value, max) !== 'number') || undefined}
         className={fieldClass}
         inputMode="numeric"
         value={value}
@@ -236,7 +237,7 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
     </label>
   );
   return (
-    <form
+    <KeepForm
       className={cardClass}
       noValidate
       onSubmit={(e) => {
@@ -250,9 +251,9 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
     >
       <h4 className="font-semibold">{t('materials.policy.title')}</h4>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {field(t('materials.policy.lead'), t('materials.policy.leadHelp'), lead, setLead)}
-        {field(t('materials.policy.reuse'), t('materials.policy.reuseHelp'), reuse, setReuse)}
-        {field(t('materials.policy.recap'), t('materials.policy.recapHelp'), recap, setRecap)}
+        {field(t('materials.policy.lead'), t('materials.policy.leadHelp'), 90, lead, setLead)}
+        {field(t('materials.policy.reuse'), t('materials.policy.reuseHelp'), 365, reuse, setReuse)}
+        {field(t('materials.policy.recap'), t('materials.policy.recapHelp'), 365, recap, setRecap)}
       </div>
       <label className="flex items-start gap-3 text-sm">
         <input
@@ -280,7 +281,7 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
         <p className="text-sm text-muted-foreground">{t('materials.calendar.managerOnly')}</p>
       )}
       <MaterialsError error={save.error} />
-    </form>
+    </KeepForm>
   );
 }
 

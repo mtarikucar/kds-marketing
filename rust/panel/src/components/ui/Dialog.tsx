@@ -57,7 +57,7 @@ export function DiscardDialog({ open, onKeep, onDiscard }: { open: boolean; onKe
  * typed in it, and asks. Its own Cancel is a decision already and does not ask.
  */
 export function useKeepOpen() {
-  const typed = useTyped<HTMLDivElement>();
+  const typed = useTyped();
   const close = useRef<HTMLButtonElement>(null);
   const leaving = useRef(false);
   const [asking, setAsking] = useState(false);

@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -267,7 +268,7 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
   return (
     <section data-tour="knowledge-composer" aria-labelledby="knowledge-note-label" className="flex flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-3 sm:px-4">
       {editable && (
-        <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
+        <KeepForm className="flex flex-col gap-2" onSubmit={submit} noValidate>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <label id="knowledge-note-label" htmlFor="knowledge-note" className="text-sm font-semibold sm:ps-1">
               {t('knowledge.composer.label')}
@@ -367,7 +368,7 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
           {refused && <p role="alert" className="text-caption text-danger">{refused}</p>}
           {send.error && <p role="alert" className="text-sm text-danger">{knowledgeError(t, send.error)}</p>}
           <AgentStop reach={reach} />
-        </form>
+        </KeepForm>
       )}
       {!editable && <h2 id="knowledge-note-label" className="text-sm font-semibold">{t('knowledge.notes.title')}</h2>}
       {!editable && rows(listed)}

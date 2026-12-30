@@ -1,3 +1,4 @@
+import { cn } from '@/components/ui/cn';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -83,7 +84,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
           <label className="block">
             <span className="sr-only">{t('postsPage.redo.title')}</span>
             <textarea
-              className={`${fieldClass} min-h-24`}
+              className={cn(fieldClass, 'min-h-24 touch:min-h-24')}
               required
               maxLength={2000}
               autoFocus

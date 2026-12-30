@@ -1,3 +1,4 @@
+import { anyUnsaved } from '@/components/ui/typed';
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -41,8 +42,8 @@ export function useFreshBuild() {
     };
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
-      if (stale.current) window.location.reload();
-      else void check().then(() => { if (stale.current && document.visibilityState === 'visible' && !document.hasFocus()) window.location.reload(); });
+      if (stale.current && !anyUnsaved()) window.location.reload();
+      else void check().then(() => { if (stale.current && document.visibilityState === 'visible' && !document.hasFocus() && !anyUnsaved()) window.location.reload(); });
     };
     const timer = window.setInterval(() => void check(), EVERY_MS);
     document.addEventListener('visibilitychange', onVisible);

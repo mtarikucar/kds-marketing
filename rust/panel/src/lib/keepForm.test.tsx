@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, Outlet, RouterProvider, createMemoryRouter } from 'react-router-dom';
@@ -7,18 +8,36 @@ import { Dialog, DialogContent, DialogTitle, Sheet, SheetContent, SheetTitle } f
 import en from '@/i18n/en.json';
 import { PROVIDER_FUTURE, ROUTER_FUTURE } from '@/App';
 import { goToFirstInvalid } from './firstInvalid';
-import { KeepForm, LeaveGuard } from './keepForm';
+import { KeepForm, LeaveGuard, leaveThen } from './keepForm';
 
-function open() {
+/** Two forms on one page; the first is saved by a request that empties it, or that is refused. */
+function Page({ refused }: { refused: boolean }) {
+  const [name, setName] = useState('Ada');
+  const [shown, setShown] = useState('first');
+  const save = useMutation({ mutationFn: async () => { if (refused) throw new Error('refused'); }, onSuccess: () => setName('') });
+  return (
+    <>
+      <KeepForm onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button>Save</button>
+      </KeepForm>
+      <KeepForm onSubmit={(e) => e.preventDefault()}><input aria-label="Note" /></KeepForm>
+      <button onClick={() => leaveThen(() => setShown('second'))}>Next record</button>
+      <p>{shown} record, {save.status}</p>
+    </>
+  );
+}
+
+function open({ refused = false } = {}) {
   const router = createMemoryRouter([{
     element: <><LeaveGuard /><Link to="/other">Other</Link><Link to="/login">Sign in</Link><Outlet /></>,
     children: [
-      { path: '/', element: <KeepForm onSubmit={(e) => e.preventDefault()}><input aria-label="Name" defaultValue="Ada" /><button>Save</button></KeepForm> },
+      { path: '/', element: <Page refused={refused} /> },
       { path: '/other', element: <p>Other page</p> },
       { path: '/login', element: <p>Sign in page</p> },
     ],
   }], { future: ROUTER_FUTURE });
-  render(<RouterProvider router={router} future={PROVIDER_FUTURE} />);
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} future={PROVIDER_FUTURE} /></QueryClientProvider>);
   return userEvent.setup();
 }
 
@@ -34,12 +53,41 @@ describe('a form on a page', () => {
     expect(await screen.findByText('Other page')).toBeInTheDocument();
   });
 
-  it('does not ask when nothing changed, once saved, or when the session ends', async () => {
+  it('does not ask once the words are saved, even when the save empties the field', async () => {
     const user = open();
     await user.type(screen.getByLabelText('Name'), ' L');
     await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/success/);
     await user.click(screen.getByRole('link', { name: 'Other' }));
     expect(await screen.findByText('Other page')).toBeInTheDocument();
+  });
+
+  it('still asks after a refused save', async () => {
+    const user = open({ refused: true });
+    await user.type(screen.getByLabelText('Name'), ' L');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/error/);
+    await user.click(screen.getByRole('link', { name: 'Other' }));
+    expect(await screen.findByRole('button', { name: en.kit.discard.keep })).toBeInTheDocument();
+  });
+
+  it('asks for the form beside the one that was saved', async () => {
+    const user = open();
+    await user.type(screen.getByLabelText('Note'), 'call back');
+    await user.type(screen.getByLabelText('Name'), ' L');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/success/);
+    await user.click(screen.getByRole('link', { name: 'Other' }));
+    expect(await screen.findByRole('button', { name: en.kit.discard.keep })).toBeInTheDocument();
+  });
+
+  it('asks before another record is opened on the same page', async () => {
+    const user = open();
+    await user.type(screen.getByLabelText('Note'), 'call back');
+    await user.click(screen.getByRole('button', { name: 'Next record' }));
+    expect(screen.getByText(/first record/)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: en.kit.discard.drop }));
+    expect(await screen.findByText(/second record/)).toBeInTheDocument();
   });
 
   it('lets an ended session go to the sign-in page', async () => {

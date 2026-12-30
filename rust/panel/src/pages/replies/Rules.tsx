@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
@@ -31,7 +32,7 @@ function GuardForm({ guard, manage }: { guard: Guard; manage: boolean }) {
   const [rest, setRest] = useState(guard);
   const save = useSettings();
   return (
-    <form className="space-y-4 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate({ guard: { ...rest, words: words.split('\n').map((x) => x.trim()).filter(Boolean) } }); }}>
+    <KeepForm className="space-y-4 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate({ guard: { ...rest, words: words.split('\n').map((x) => x.trim()).filter(Boolean) } }); }}>
       <fieldset disabled={!manage} className="space-y-4">
         <Field label={w.rules.words}>{({ id }) => <Textarea id={id} rows={4} placeholder={w.rules.wordsHint} value={words} onChange={(e) => setWords(e.target.value)} />}</Field>
         <label className="flex min-h-11 items-center gap-3"><Switch checked={rest.links} disabled={!manage} onCheckedChange={(links) => setRest({ ...rest, links })} aria-label={w.rules.links} />{w.rules.links}</label>
@@ -46,7 +47,7 @@ function GuardForm({ guard, manage }: { guard: Guard; manage: boolean }) {
       </fieldset>
       <ErrorCallout error={save.error} />
       {manage && <Button type="submit" size="sm" loading={save.isPending}>{save.isSuccess ? w.saved : w.save}</Button>}
-    </form>
+    </KeepForm>
   );
 }
 
@@ -76,7 +77,7 @@ function RuleEditor({ rule, all, onRemoved, onClose }: { rule: CommentRule | nul
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent aria-describedby={undefined} dismissible={!busy}>
-        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <KeepForm className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <DialogHeader className="pr-7"><DialogTitle>{rule ? rule.key : w.rules.addRule}</DialogTitle></DialogHeader>
           <Field label={w.rules.name}>{({ id }) => <Input id={id} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
           <Field label={w.rules.keywords}>{({ id }) => <Input id={id} value={keywords} onChange={(e) => setKeywords(e.target.value)} />}</Field>
@@ -89,7 +90,7 @@ function RuleEditor({ rule, all, onRemoved, onClose }: { rule: CommentRule | nul
             <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{w.cancel}</Button>
             <Button type="submit" loading={save.isPending} disabled={!ready}>{w.save}</Button>
           </DialogFooter>
-        </form>
+        </KeepForm>
       </DialogContent>
     </Dialog>
   );
@@ -135,7 +136,7 @@ function Places({ settings, manage }: { settings: CommunitySettings; manage: boo
   const save = useSettings();
   const ready = list.every((p) => p.platform.trim() && /^https?:\/\/\S+$/.test(p.url.trim())) && !save.isPending;
   return (
-    <form className="space-y-3 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate({ review_places: list.map((p) => ({ platform: p.platform.trim(), url: p.url.trim() })) }); }}>
+    <KeepForm className="space-y-3 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate({ review_places: list.map((p) => ({ platform: p.platform.trim(), url: p.url.trim() })) }); }}>
       {list.length === 0 && <p className="text-muted-foreground">{w.rules.noPlaces}</p>}
       {list.map((p, n) => (
         <div key={n} className="flex items-center gap-2">
@@ -151,7 +152,7 @@ function Places({ settings, manage }: { settings: CommunitySettings; manage: boo
           <Button type="button" size="sm" variant="outline" disabled={list.length >= 20} onClick={() => setList([...list, { platform: '', url: '' }])}><Plus className="h-4 w-4" aria-hidden="true" />{w.add}</Button>
         </div>
       )}
-    </form>
+    </KeepForm>
   );
 }
 
@@ -163,14 +164,14 @@ function Pace({ settings, manage }: { settings: CommunitySettings; manage: boole
   const whole = (text: string, max: number) => /^\d+$/.test(text) && Number(text) <= max;
   const ready = whole(engage, 20) && whole(follow, 7) && !save.isPending;
   return (
-    <form className="space-y-3 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate({ engage_per_day: Number(engage), follow_up_days: Number(follow) }); }}>
+    <KeepForm className="space-y-3 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate({ engage_per_day: Number(engage), follow_up_days: Number(follow) }); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={w.rules.engage} hint={w.rules.off}>{({ id }) => <Input id={id} type="number" min={0} max={20} disabled={!manage} value={engage} onChange={(e) => setEngage(e.target.value)} />}</Field>
         <Field label={w.rules.follow} hint={w.rules.off}>{({ id }) => <Input id={id} type="number" min={0} max={7} disabled={!manage} value={follow} onChange={(e) => setFollow(e.target.value)} />}</Field>
       </div>
       <ErrorCallout error={save.error} />
       {manage && <Button type="submit" size="sm" loading={save.isPending} disabled={!ready}>{save.isSuccess ? w.saved : w.save}</Button>}
-    </form>
+    </KeepForm>
   );
 }
 
