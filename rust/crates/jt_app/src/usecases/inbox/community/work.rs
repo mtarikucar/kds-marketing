@@ -2,6 +2,7 @@
 //! to be read, answered or prepared now, to a person what only a person ends or approves. Read,
 //! never stored: an item goes away by itself once its look is taken or its record moves on.
 
+use crate::usecases::inbox::reply_state::{Capabilities, at_a_glance};
 use jt_inbox::{ConvState, ConversationId};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -76,6 +77,9 @@ pub struct CommunityWork {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<ConversationId>,
     pub count: u32,
+    /// Why the conversation takes no message now (`super::reply_state`); absent when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
 impl CommunityWork {
@@ -85,6 +89,7 @@ impl CommunityWork {
             record_id: None,
             conversation_id: None,
             count: u32::try_from(count).unwrap_or(u32::MAX),
+            closed: None,
         }
     }
     fn of(task: CommunityTask, row: &CommunityRecord) -> Self {
@@ -93,6 +98,7 @@ impl CommunityWork {
             record_id: Some(row.id),
             conversation_id: row.conversation_id,
             count: 1,
+            closed: None,
         }
     }
 }
@@ -188,8 +194,8 @@ impl CommunityTask {
             FollowUp => {
                 "The customer has not answered our last message. Read jeeta_inbox_context; when a \
                  reminder makes sense, send one short, friendly question with jeeta_inbox_reply. \
-                 When the channel no longer takes a message, open a hand job (kind: hand, job: \
-                 other) instead. Either way record it with jeeta_inbox_community_check (what: \
+                 When closed is set the channel takes no message: use a way reply.ways of \
+                 jeeta_inbox_context names, or open a hand job (kind: hand, job: other). Either way record it with jeeta_inbox_community_check (what: \
                  follow_up, conversation_id): each silence is reminded of once."
             }
             Loyal => {
@@ -363,7 +369,7 @@ pub(crate) async fn pending_in(
         }
     }
     if s.follow_up_days > 0 {
-        out.extend(silent(r, now, s.follow_up_days).await?);
+        out.extend(silent(r, ctx, now, s.follow_up_days).await?);
     }
     if comments_on
         && now.day() <= 7
@@ -407,9 +413,11 @@ async fn fresh_post(
 /// each silence once.
 async fn silent(
     r: &mut dyn TenantRepos,
+    ctx: &Ctx,
     now: OffsetDateTime,
     days: u8,
 ) -> Result<Vec<CommunityWork>, AppError> {
+    let mut capabilities = Capabilities::default();
     let mut out = Vec::new();
     for c in all_conversations(r).await? {
         let (Some(theirs), Some(ours)) = (c.last_inbound_at, c.last_outbound_at) else {
@@ -430,11 +438,15 @@ async fn silent(
                 .await?
                 .is_none()
         {
+            let closed = at_a_glance(r, ctx, &mut capabilities, &c)
+                .await?
+                .and_then(|state| state.reason);
             out.push(CommunityWork {
                 task: CommunityTask::FollowUp,
                 record_id: None,
                 conversation_id: Some(c.id),
                 count: 1,
+                closed,
             });
             if out.len() == MAX_OFFERED {
                 break;

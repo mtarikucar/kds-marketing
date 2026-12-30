@@ -974,6 +974,7 @@ async fn work_pending_is_derived_and_preserves_status_gating() {
         == WorkKind::ReplyDue {
             conversation_id: id,
             comment: false,
+            closed: None,
         }
         && i.priority == 2));
     assert!(

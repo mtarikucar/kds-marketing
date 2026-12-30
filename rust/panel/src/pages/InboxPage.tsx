@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, ChevronDown, CornerUpLeft, PanelRight, GitMerge, Search, Settings } from 'lucide-react';
+import { BarChart3, ChevronDown, CornerUpLeft, PanelRight, GitMerge, Search, Settings, Lock } from 'lucide-react';
 import type { InboxPlatform } from '@/api/types';
 import * as api from '@/api/inbox';
 import type { InboxConversationRow, InboxPageOut } from '@/api/types';
@@ -108,6 +108,7 @@ function RowMarks({ row, complaint }: { row: InboxConversationRow; complaint: bo
   if (complaint) marks.push(<ComplaintMark key="complaint" />);
   if (row.owner_items) marks.push(<Badge key="you" size="sm" tone="warning" data-testid="needs-you">{t('inbox.needsYou')}</Badge>);
   if (row.state === 'ours') marks.push(<Mark key="ours" tone="strong" testId="mark-ours">{t('inbox.mark.ours')}</Mark>);
+  if (row.state === 'ours' && row.reply && !row.reply.open) marks.push(<Mark key="locked" testId="mark-cannot-reply"><Lock className="h-3 w-3" aria-hidden="true" />{t('inbox.mark.cannotReply')}</Mark>);
   if (typeof row.executor === 'object' && row.executor.human.user_id === null && row.state !== 'closed') {
     marks.push(<Mark key="unassigned" testId="mark-unassigned">{t('inbox.mark.unassigned')}</Mark>);
   }

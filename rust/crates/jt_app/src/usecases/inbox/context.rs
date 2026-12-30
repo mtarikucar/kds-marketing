@@ -106,6 +106,10 @@ pub struct ContextOut {
     pub knowledge: Option<crate::usecases::knowledge::read::KnowledgeBrief>,
     /// The prospect this person was promoted from: why this business was chosen.
     pub prospect: Option<crate::usecases::prospects::ProspectSummary>,
+    /// Whether an answer can go now, and what still works when it cannot, as
+    /// `inbox.conversations.get` says it; absent for a comment conversation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<super::reply_state::ReplyState>,
     /// For a comment conversation (spec §6.8); absent for a direct one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public: Option<PublicContext>,
@@ -560,6 +564,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
     let labels = super::dictionaries::status_labels(r.as_mut()).await?;
     let prospect = crate::usecases::prospects::promote::summary_for(r.as_mut(), person.id).await?;
     let public = public_context(r.as_mut(), &conversation).await?;
+    let reply = super::reply_state::of(deps, r.as_mut(), ctx, &conversation).await?;
     Ok(ContextOut {
         status_labels: labels.effective,
         status_label_overrides: labels.overrides,
@@ -572,6 +577,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
         prohibitions,
         knowledge,
         prospect,
+        reply,
         public,
     })
 }

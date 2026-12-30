@@ -322,6 +322,75 @@ describe('Inbox', () => {
     expect(screen.getByLabelText('Your reply')).toBeDisabled();
   });
 
+  describe('a conversation whose reply window has closed', () => {
+    const until = '2026-10-24T10:00:00Z';
+    const phone = { way: 'phone', tool: 'jeeta_devices_chat_send', app: 'whatsapp', to: '+905321234567', phone: 'phone-1' };
+    const closedWith = (ways?: unknown[]) => ({
+      ...inboxAnswers,
+      'GET /api/inbox/conversations/conv-1': {
+        ...conversation,
+        reply: { open: false, reason: 'reply_window_closed', until, ...(ways ? { ways } : {}) },
+      },
+    });
+
+    it('says so before anything is typed, and leaves no field to type in without a way', async () => {
+      mockFetch(closedWith());
+      renderAt('/inbox/conv-1');
+      expect(await screen.findByTestId('reply-closed')).toHaveTextContent(/Closed .*24.*opens when they write/);
+      expect(screen.queryByLabelText('Your reply')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Send reply' })).not.toBeInTheDocument();
+    });
+
+    it('sends from the workspace phone, and links the conversation that is still open', async () => {
+      const calls = await openConversation({
+        ...closedWith([phone, { way: 'conversation', conversation_id: 'conv-2', channel: 'email' }]),
+        'POST /api/devices/chat-send': { phone: 'phone-1', app: 'whatsapp', steps: [] },
+        'POST /api/inbox/journeys/journey-1/notes': {},
+      });
+      expect(screen.getByRole('link', { name: 'Reply on Email' })).toHaveAttribute('href', '/inbox/conv-2');
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText('Your reply'), 'Merhaba');
+      await user.click(screen.getByRole('button', { name: 'Send from phone' }));
+      await waitFor(() => expect(screen.getByLabelText('Your reply')).toHaveValue(''));
+      expect(calls.find((c) => c.path === '/api/devices/chat-send')?.body).toEqual({ app: 'whatsapp', to: phone.to, text: 'Merhaba', phone: 'phone-1' });
+      expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/reply'))).toBe(false);
+    });
+
+    it('keeps the text when the phone could not send it', async () => {
+      await openConversation({
+        ...closedWith([phone]),
+        'POST /api/devices/chat-send': withStatus(409, { code: 'CONFLICT', message: 'internal', details: { reason: 'phone_send_failed', step: 'press_send' } }),
+      });
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText('Your reply'), 'Merhaba');
+      await user.click(screen.getByRole('button', { name: 'Send from phone' }));
+      expect(await screen.findByText(/The phone could not send it/)).toBeVisible();
+      expect(screen.getByLabelText('Your reply')).toHaveValue('Merhaba');
+    });
+
+    it('offers no send on a held draft, and puts its words in the composer instead', async () => {
+      const listed = inboxAnswers['GET /api/inbox/conversations/conv-1/messages'] as { items: object[] };
+      const draft = { ...listed.items[0], id: 'message-2', direction: 'outbound', author: 'system', body: 'Hazır metin', status: 'queued', held: 'outbox-1' };
+      await openConversation({
+        ...closedWith([phone]),
+        'GET /api/inbox/conversations/conv-1/messages': { items: [...listed.items, draft], next_cursor: null },
+      });
+      const held = await screen.findByTestId('held-in-thread');
+      expect(within(held).getAllByRole('button').map((b) => b.textContent)).toEqual(['Use as my text', 'Discard']);
+      await userEvent.click(within(held).getByRole('button', { name: 'Use as my text' }));
+      expect(screen.getByLabelText('Your reply')).toHaveValue('Hazır metin');
+    });
+
+    it('is marked in the list while the customer waits', async () => {
+      mockFetch({
+        ...inboxAnswers,
+        'GET /api/inbox/conversations': { items: [{ ...conversation, reply: { open: false, reason: 'reply_window_closed', until } }], next_cursor: null },
+      });
+      renderAt('/inbox');
+      expect(await screen.findByTestId('mark-cannot-reply')).toHaveTextContent('Reply closed');
+    });
+  });
+
   it.each([true, false])('Lost inbound reopening obeys manager permission (%s)', async (manage) => {
     const lost = { ...journey, status: 'lost' };
     const calls = await openConversation({

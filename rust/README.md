@@ -2635,7 +2635,13 @@ Reply uses a durable outbox: commit queued intent after the first fence, recheck
 immediately before sending and persist the fence snapshot, release all locks for provider I/O,
 then atomically persist the receipt/message/event/effects. Both fences check loss, erased or
 merged person, live capability, executor generation and agent ownership; reply intent also
-requires inbound in the same conversation within 24 hours. Lost/takeover before sending refuses.
+requires inbound in the same conversation, within the channel's reply window
+(`jt_inbox::reply_window`: 24 hours on WhatsApp, Instagram, Messenger, SMS and web chat; none on
+email and Telegram; TikTok's own message limits). Lost/takeover before sending refuses.
+The same rules are readable before anybody writes: `inbox.conversations.get` and `inbox.context`
+carry `reply` (`open`, `reason`, `until`, and `ways` that still reach the customer, among them the
+workspace's own phone), `inbox.conversations.list` its short form, and the work list's
+`reply_due`, `approve_reply` and `follow_up` items `closed` (`usecases/inbox/reply_state.rs`).
 Uncertain provider acceptance stays Unknown and is never blindly retried. A successful send
 racing terminal closure remains Sent and records `inbox.sent_after_terminal`; it does not reopen
 the journey. Optional `request_key` reuses responses for 24 hours within a workspace.
@@ -2735,7 +2741,7 @@ normalized email identities, including MIME senders with display names.
 `inbox.reply` / `POST /api/inbox/conversations/{id}/reply` / `jeeta_inbox_reply` accept optional
 `subject`, `in_reply_to`, `references` and `request_key`. Email replies persist the full typed
 mail and stable `<outbox-uuid@public-base-host>` Message-ID before sending through MailSender;
-they require the configured public base URL, the same 24-hour inbound window and both normal
+they require the configured public base URL, an inbound message (of any age) and both normal
 outbox fences. If omitted, threading uses the latest inbound Message-ID; the default subject is
 `Re:`. Account/host or recipient changes refuse a queued email instead of sending stale bindings.
 
@@ -2782,7 +2788,7 @@ the mail reads "Re:", and on every other channel it is refused (`VALIDATION`, `f
 It creates an outbound conversation without manufacturing inbound activity. Both enqueue and
 provider fences read current consent and suppression; missing permission or suppression returns
 FORBIDDEN `IZIN_YOK`, ledgered without message/identity text. Reply intent keeps its same-conversation
-24-hour inbound window. Commercial sends require consent, or the business-recipient basis on a
+reply window (`jt_inbox::reply_window`). Commercial sends require consent, or the business-recipient basis on a
 channel the owner opened (see "Email outreach" below); WhatsApp, Messenger and Instagram
 also require an open provider 24-hour window at enqueue and send time, otherwise returning
 VALIDATION `provider_window_closed`, whatever the basis. Templates and message-tag sends are
@@ -3090,7 +3096,7 @@ MCP surfaces simply hid what it had brought in.
   - a **metered** send (an SMS line, or any line with a budget item or a spend cap): its spend is
     reserved in the approved strategy's budget frame.
 
-  A reply-intent message stays bound to the 24-hour reply window as before; a commercial reply
+  A reply-intent message stays bound to its channel's reply window (`jt_inbox::reply_window`); a commercial reply
   within seven days of the customer's last message, in a conversation that is not closed, needs no
   strategy.
 - **New rows** (for example `inbox.public.*`) default to `Gated`. A row is exempt only once it is
