@@ -86,6 +86,7 @@ export function OpenCampaignDialog({
       onClose();
       navigate(`/ads?campaign=${encodeURIComponent(c.id)}`);
     },
+    t('said.campaignOpened'),
   );
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>

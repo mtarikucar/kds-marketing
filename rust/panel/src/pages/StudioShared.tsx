@@ -6,6 +6,8 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/useSession';
 import { isApiError } from '@/api/client';
+import { QueryStateBoundary } from '@/components/ui';
+import { say, wordsOf, type Said } from '@/lib/said';
 import type en from '@/i18n/en.json';
 /** A Studio label: a `studio.*` key whose value is a sentence (not a nested group). */
 export type StudioKey = {
@@ -40,13 +42,15 @@ export function useStudioKey() {
 export function useStudioMutation<T = void>(
   fn: (value: T) => Promise<unknown>,
   onSuccess?: () => void,
+  said?: Said<T>,
 ) {
   const client = useQueryClient();
   const key = useStudioKey();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async () => {
+    onSuccess: async (result, value) => {
       onSuccess?.();
+      say(wordsOf(said, result, value));
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['work'] }),
@@ -107,9 +111,8 @@ export function StudioError({ error, onRetry }: { error: unknown; onRetry?: () =
 }
 
 export function StudioReadStatus({ query }: { query: { isLoading: boolean; error: unknown; refetch: () => unknown } }) {
-  const { t } = useTranslation();
   return query.isLoading
-    ? <p role="status" className="py-4 text-sm text-muted-foreground">{t('common.loading')}</p>
+    ? <QueryStateBoundary isLoading />
     : <StudioError error={query.error} onRetry={query.refetch} />;
 }
 export function Reason({ reason }: { reason: string }) {

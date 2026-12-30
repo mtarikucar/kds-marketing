@@ -42,6 +42,7 @@ function CaptionRelease({ slot }: { slot: api.Slot }) {
   const release = useMaterialsMutation(
     (c: m.MaterialCheck) => m.materialCheckRelease(slot.id, slot.revision, c.digest),
     () => setOpen(false),
+    t('said.released'),
   );
   if (!check) return <MaterialsReadStatus query={detail} />;
   if (check.released || check.hard.length > 0 || check.findings.length === 0) return null;

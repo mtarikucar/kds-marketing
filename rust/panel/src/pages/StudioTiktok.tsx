@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { QueryStateBoundary } from '@/components/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ImageOff } from 'lucide-react';
@@ -406,7 +407,7 @@ export function TiktokPostingScreen({ slot }: { slot: api.Slot }) {
   const post = useStudioMutation(() => api.tiktokPost(slot.id, slot.revision, choice));
   const screenName = t('studio.tiktok.screen');
   if (posting.isPending) {
-    return <p role="status" className="py-4 text-sm text-muted-foreground">{t('studio.tiktok.loading')}</p>;
+    return <QueryStateBoundary isLoading />;
   }
   if (!data) return (
     <div className="space-y-3">

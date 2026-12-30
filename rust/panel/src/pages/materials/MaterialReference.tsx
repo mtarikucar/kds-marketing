@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pin } from 'lucide-react';
 import * as m from '@/api/materials';
 import { Badge, Button, Input } from '@/components/ui';
@@ -9,8 +10,9 @@ const COPY = { title: 'Fixed example', name: 'The product or character in this p
 /** Marks a picture as the one every new picture of its product or character is made from. */
 export function MaterialReference({ material }: { material: m.Material }) {
   const copy = COPY;
+  const { t } = useTranslation();
   const [name, setName] = useState(material.reference ?? '');
-  const save = useMaterialsMutation((reference: string | null) => m.materialTag(material.id, material.revision, { reference }));
+  const save = useMaterialsMutation((reference: string | null) => m.materialTag(material.id, material.revision, { reference }), undefined, t('said.saved'));
   const text = name.trim();
   return (
     <form aria-label={copy.title} className={cardClass} onSubmit={(e) => { e.preventDefault(); if (text && text !== material.reference && !save.isPending) save.mutate(text); }}>

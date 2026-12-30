@@ -8,6 +8,7 @@ import {
 } from '@/api/sales';
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
+import { say } from '@/lib/said';
 import {
   Badge, Button, EmptyState, Input, PageHeader, Progress, SegmentedControl, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -115,8 +116,8 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
   const { order } = item;
   const next = stages.find((s) => s.key === item.next);
   const move = useMutation({
-    mutationFn: () => moveOrder(order.id, item.next as string),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['sales-orders'] }),
+    mutationFn: (to: ListedStage) => moveOrder(order.id, to.key),
+    onSuccess: (_, to) => { say(t('said.movedTo', { stage: to.label })); return client.invalidateQueries({ queryKey: ['sales-orders'] }); },
     onError: refused,
   });
   const share = order.amount_minor > 0 ? Math.round((order.paid_minor / order.amount_minor) * 100) : 0;
@@ -141,7 +142,7 @@ export function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: Li
         {next && !item.blocked_by && (
           <div className="p-2"><Button
             size="sm" variant="outline" className="h-8 w-full justify-center px-2 text-caption text-primary" disabled={!!item.blocked_by || move.isPending}
-            aria-label={t('sales.moveTo', { stage: next.label })} onClick={() => move.mutate()}
+            aria-label={t('sales.moveTo', { stage: next.label })} onClick={() => move.mutate(next)}
           >
             {t('sales.toStage', { stage: next.label })}<ArrowRight aria-hidden="true" className="ms-1 h-3.5 w-3.5" />
           </Button></div>
@@ -163,28 +164,29 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
   const done = () => client.invalidateQueries({ queryKey: ['sales-orders'] });
   const pay = useMutation({
     mutationFn: ({ id, minor }: { id: string; minor: number }) => payOrder(id, minor),
-    onSuccess: () => { setAmount(''); return done(); },
+    onSuccess: () => { setAmount(''); say(t('said.paymentRecorded')); return done(); },
     onError: refused,
   });
   const cancel = useMutation({
     mutationFn: ({ id, note }: { id: string; note: string }) => cancelOrder(id, note),
-    onSuccess: () => { setReason(''); onClose(); return done(); },
+    onSuccess: () => { setReason(''); onClose(); say(t('said.orderCancelled')); return done(); },
     onError: refused,
   });
   const heard = useMutation({
     mutationFn: ({ id, from }: { id: string; from: HeardFrom }) => setHeardFrom(id, from),
-    onSuccess: done,
+    onSuccess: () => { say(t('said.saved')); return done(); },
     onError: refused,
   });
   const answer = useMutation({
     mutationFn: ({ id, a }: { id: string; a: ApprovalAnswer }) => answerApproval(id, a),
-    onSuccess: done,
+    onSuccess: () => { say(t('said.answerRecorded')); return done(); },
     onError: refused,
   });
   // Nothing waits for an answer in Jeeta, yet the stage needs one: the customer saw it elsewhere.
   const byHand = !!item && item.blocked_by === 'needs_approval' && !item.approvals.some((a) => !a.answer);
   const said = useMutation({
     mutationFn: (a: ApprovalAnswer) => recordCustomerAnswer(item!.order.id, `v${item!.approvals.length + 1}`, a),
+    onSuccess: () => say(t('said.answerRecorded')),
     // Asked but not answered still changed the order's approvals.
     onSettled: done,
     onError: refused,
@@ -356,19 +358,16 @@ export function OrderForm({ onOpened }: { onOpened: (id: string) => unknown }) {
   );
 }
 
-function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
+/** The form in a sheet the page holds, so a first order arriving meanwhile never takes away what is typed. */
+function NewOrderSheet({ open, onOpenChange, onOpened }: { open: boolean; onOpenChange: (open: boolean) => void; onOpened: (id: string) => void }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <Button size="sm" onClick={() => setOpen(true)}><Plus aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.new.open')}</Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
-          <SheetHeader><SheetTitle>{t('sales.new.open')}</SheetTitle></SheetHeader>
-          <OrderForm onOpened={(id) => { setOpen(false); onOpened(id); }} />
-        </SheetContent>
-      </Sheet>
-    </>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+        <SheetHeader><SheetTitle>{t('sales.new.open')}</SheetTitle></SheetHeader>
+        <OrderForm onOpened={(id) => { onOpenChange(false); onOpened(id); }} />
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -385,6 +384,9 @@ export function SalesPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: REFRESH_MS });
   const data = query.data;
+  const [adding, setAdding] = useState(false);
+  const none = !all && data?.items.length === 0;
+  const newOrder = <Button size="sm" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.new.open')}</Button>;
   const after = data?.stages.stages.filter((s) => !s.inbox) ?? [];
   const live = data?.items.filter((i) => !i.order.cancelled) ?? [];
   const opened = data?.items.find((i) => i.order.id === openId) ?? null;
@@ -396,7 +398,7 @@ export function SalesPage() {
         actions={data?.stages.set && (
           <div className="flex items-center gap-2">
           <SegmentedControl className="max-sm:hidden" aria-label={t('sales.title')} value={all ? 'closed' : 'open'} onChange={(v) => setAll(v === 'closed')} options={[{ value: 'open', label: t('sales.open') }, { value: 'closed', label: t('sales.closed') }]} />
-          <NewOrder onOpened={setOpenId} />
+          {!none && newOrder}
           </div>
         )}
       />
@@ -407,7 +409,8 @@ export function SalesPage() {
         {data && !data.stages.set && <Templates stages={data.stages} />}
         {data?.stages.set && (
           data.items.length === 0
-            ? <EmptyState title={t('sales.empty')} />
+            // The first step stands once: here, and in the header from the first order on.
+            ? <EmptyState title={t('sales.empty')} description={none ? t('sales.emptyBody') : undefined} action={none && newOrder} />
             : (
               <div className="-mx-1 grid auto-cols-[minmax(13rem,1fr)] max-sm:auto-cols-[82%] grid-flow-col gap-3 overflow-x-auto px-1 pb-2" data-testid="sales-board">
                 {after.map((stage) => {
@@ -440,6 +443,7 @@ export function SalesPage() {
             )
         )}
       </QueryState>
+      <NewOrderSheet open={adding} onOpenChange={setAdding} onOpened={setOpenId} />
       <OrderSheet item={opened} stages={data?.stages.stages ?? []} onClose={() => setOpenId(null)} />
     </div>
   );

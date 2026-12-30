@@ -4282,7 +4282,10 @@
         "empty": "No assignments",
         "slaDue": "First contact due {{at}}",
         "acted": "Acted on {{at}}",
-        "superseded": "Replaced by a later decision"
+        "superseded": "Replaced by a later decision",
+        "emptyBody": "Each prospect handed to someone shows up here.",
+        "everyone": "Show everyone",
+        "toProspects": "Open prospects"
       },
       "workbench": {
         "sections": "Distribution sections",
@@ -4446,7 +4449,8 @@
       "next": "Next send",
       "basis": "Basis",
       "stop": "Stop",
-      "stopped": "The campaign stopped for this recipient."
+      "stopped": "The campaign stopped for this recipient.",
+      "emptyBody": "They show up here as the campaign reaches them."
     },
     "templates": {
       "title": "Templates",
@@ -4503,7 +4507,8 @@
         "company": "[company name]",
         "address": "[address]",
         "privacy": "[privacy notice link]"
-      }
+      },
+      "emptyBody": "Write the first one, then use it in a campaign."
     },
     "settings": {
       "title": "Email settings",
@@ -6457,7 +6462,8 @@
     "paidShare": "{{share}}% paid",
     "enterPayment": "Enter payment",
     "enterAnswer": "Enter answer",
-    "toStage": "Move to {{stage}}"
+    "toStage": "Move to {{stage}}",
+    "emptyBody": "Each sale stands here from its first stage to delivery."
   },
   "peoplePicker": {
     "search": "Search people",
@@ -6835,5 +6841,31 @@
     "waitsFor_other": "{{count}} businesses wait for it in {{names}}",
     "buildIt": "Build it",
     "agentAskFor": "Make me a Jeeta module that gives “{{kind}}” ({{key}}). Read jeeta_modules_guide first, ask me what you need to know, then build it."
+  },
+  "said": {
+    "saved": "Saved",
+    "undo": "Undo",
+    "confirmed": "Confirmed",
+    "released": "The text goes out as it is",
+    "fileDeleted": "File deleted",
+    "filed": "File put in its category",
+    "campaign": {
+      "approve": "Approved",
+      "decline": "Declined",
+      "now": "Ad campaign now: {{state}}"
+    },
+    "campaignOpened": "Ad campaign opened",
+    "movedTo": "Moved to {{stage}}",
+    "paymentRecorded": "Payment recorded",
+    "orderCancelled": "Order cancelled",
+    "answerRecorded": "Answer recorded",
+    "keysClosed_one": "{{count}} connection closed",
+    "keysClosed_other": "{{count}} connections closed",
+    "requestOpened": "Request opened",
+    "removed": "Removed: {{name}}",
+    "putBack": "Back in its place: {{name}}",
+    "requestClosed": "Request closed",
+    "personErased": "The person's data is erased",
+    "pastErased": "The people past that time are deleted"
   }
 }

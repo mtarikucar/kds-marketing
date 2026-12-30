@@ -337,6 +337,12 @@ export function CallsPage() {
     setQueue('all');
     setSearch('');
   };
+  // The first step stands once, where the first one will be; the header takes it over from then on.
+  // While it is not known which, neither shows it: a button must not move from under the pointer.
+  const none = calls.data !== undefined && read.length === 0;
+  /** Dials, or first leads to a line of the person's own. */
+  const place = () => (line.data && !mine ? setSetup(true) : setPlacing(true));
+  const placeCall = <Button data-tour="calls-place" onClick={place}><Phone className="h-4 w-4" aria-hidden="true" />{t('calls.place.open')}</Button>;
   const directionOnly = direction !== 'all' && queue === 'all' && !query;
   if (session.isPending) return <QueryState query={session} />;
   if (canCall && line.data && settingUp) {
@@ -356,11 +362,8 @@ export function CallsPage() {
         title={t('calls.title')}
         description={t('calls.description')}
         actions={
-          canCall && selectedView === 'calls' ? (
-            <Button data-tour="calls-place" onClick={() => (line.data && !mine ? setSetup(true) : setPlacing(true))}>
-              <Phone className="h-4 w-4" aria-hidden="true" />
-              {t('calls.place.open')}
-            </Button>
+          canCall && selectedView === 'calls' && !calls.isPending && !none ? (
+            placeCall
           ) : null
         }
       />
@@ -379,8 +382,9 @@ export function CallsPage() {
         <Callout tone="info">{t('calls.noPermission')}</Callout>
       ) : (
         <QueryState query={calls} keepOnError>
-          {read.length === 0 ? (
-            <EmptyState className="rounded-none border-x-0" title={t('calls.empty')} description={t('calls.emptyBody')} />
+          {none ? (
+            <EmptyState className="rounded-none border-x-0" title={t('calls.empty')} description={t('calls.emptyBody')}
+              action={placeCall} />
           ) : (
             <section data-tour="calls-list" className="min-w-0 border-b border-border bg-surface">
               <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border px-5 py-2" role="group" aria-label={t('calls.workbench.queues')}>

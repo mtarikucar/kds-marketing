@@ -28,6 +28,12 @@ describe('QueryState', () => {
     expect(screen.getByRole('link', { name: en.gates.inactiveLink })).toHaveAttribute('href', '/billing');
   });
 
+  it('says it is loading once, with the shape of what comes instead of a spinner', () => {
+    const { container } = render(<MemoryRouter><QueryState query={{ ...failed('INTERNAL'), isLoading: true, isError: false, error: null }} /></MemoryRouter>);
+    expect(screen.getAllByRole('status', { name: en.kit.loading })).toHaveLength(1);
+    expect(container.querySelector('svg')).toBeNull();
+  });
+
   it('keeps the error and retry for a real failure', () => {
     render(<MemoryRouter><QueryState query={failed('INTERNAL')} /></MemoryRouter>);
     expect(screen.getByRole('alert')).toBeInTheDocument();

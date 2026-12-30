@@ -18,7 +18,7 @@ import {
 /** An owner or manager confirms a proposed olay: from then on its materials may be used (D3). */
 export function ConfirmOlay({ olay }: { olay: m.Olay }) {
   const { t } = useTranslation();
-  const confirm = useMaterialsMutation(() => m.olayConfirm(olay.id, olay.revision));
+  const confirm = useMaterialsMutation(() => m.olayConfirm(olay.id, olay.revision), undefined, t('said.confirmed'));
   return (
     <div className="space-y-1">
       <Button loading={confirm.isPending} onClick={() => { if (!confirm.isPending) confirm.mutate(undefined); }}>
@@ -66,6 +66,7 @@ export function OlayDialog({
       onSaved?.(saved);
       onClose();
     },
+    t('said.saved'),
   );
   const title = t(olay ? 'materials.olay.edit' : 'materials.olay.new');
   return (

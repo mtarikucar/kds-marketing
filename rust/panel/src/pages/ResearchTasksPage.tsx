@@ -78,7 +78,7 @@ export function ResearchTasksPage() {
     <>
       <PoolHeader
         framed
-        actions={
+        actions={!openTasks.isPending && !allTasks.isPending && !(nothingAtAll && !composing) &&
           <Button aria-expanded={composing} aria-controls="research-composer" onClick={() => setComposing((v) => !v)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             {copy('newTask')}
@@ -102,7 +102,8 @@ export function ResearchTasksPage() {
       )}
       {agentLine.line}
       {nothingAtAll ? (
-        <EmptyState title={copy('emptyTitle')} description={copy('emptyBody')} />
+        <EmptyState title={copy('emptyTitle')} description={copy('emptyBody')}
+          action={composing ? undefined : <Button onClick={() => setComposing(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('newTask')}</Button>} />
       ) : (
         <section aria-label={copy('listLabel')} className="min-w-0 space-y-3">
           <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-1.5">

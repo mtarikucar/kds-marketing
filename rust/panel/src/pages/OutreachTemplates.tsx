@@ -254,7 +254,7 @@ export function OutreachTemplates() {
             </label>
             <QueryState query={templates} keepOnError>
               {items.length === 0 ? (
-                <EmptyState title={t('leads.templates.empty')} />
+                <EmptyState className="px-3 py-6" title={t('leads.templates.empty')} description={t('leads.templates.emptyBody')} />
               ) : (
                 <ul className="flex flex-col gap-1" aria-label={t('leads.templates.list')}>
                   {items.map(({ template }) => (
