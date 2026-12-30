@@ -17,6 +17,7 @@ import { ShootDay } from './ShootDay';
 import { ShootLinkButton } from './ShootLink';
 import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { formatName, statusLine } from './words';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 const COPY = {
   state: { shoot: 'To shoot', checking: 'Checking the file', ready: 'Material ready', planned: 'Planned', making: 'Being made', late: 'Day has passed' },
@@ -53,7 +54,7 @@ export function usePlan(needs: PostRow[]) {
     queryKey: ['ideas', workspace, 'plan'],
     queryFn: () => listIdeas(['new', 'accepted', 'in_production'], 200),
     enabled: !!workspace && !!installed && reads,
-    refetchInterval: 30_000,
+    refetchInterval: SCREEN_REFRESH_MS,
   });
   const shoots = useQuery({
     queryKey: ['ideas', workspace, 'shoots', needs.map((n) => n.id).join()],

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { board, campaignForm } from '@/test/board';
@@ -86,6 +86,25 @@ describe('what the ideas are planned from', () => {
     expect(screen.getByText('To be checked')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'I did it' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ id: 'p1', data: { parts: { name: { done: true } } } }));
+  });
+
+  it('asks_for_a_files_address_only_when_it_is_opened', async () => {
+    const tab = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    const records = board.records.map((r) => (r.id === 'h1' ? { ...r, data: { ...r.data, material_ids: ['m1'] } } : r));
+    const calls = mockFetch({
+      'GET /api/auth/me': as('content.manage', 'flow.work'), ...answers, 'GET /api/ideas/board': { ...board, records },
+      'GET /api/studio/materials/m1/preview': { url: 'https://files.example.com/m1', expires_at: '2026-12-30T12:00:00Z' },
+    });
+    const asked = () => calls.filter((c) => c.path === '/api/studio/materials/m1/preview').length;
+    renderAt('/ideas?tab=channels');
+    await screen.findByText('Kedi figürü Shorts', undefined, LOADED);
+    expect(asked()).toBe(0);
+    await userEvent.click(within(card('Kedi figürü Shorts')).getByRole('button', { name: /File 1/ }));
+    await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith('https://files.example.com/m1'));
+    expect(asked()).toBe(1);
+    expect(tab.opener).toBeNull();
+    open.mockRestore();
   });
 
   it('is_only_read_by_who_does_not_plan_content', async () => {

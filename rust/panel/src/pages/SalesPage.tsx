@@ -16,9 +16,9 @@ import {
 import { errorMessage } from '@/lib/errors';
 import { AskCustomers, OrderThanks, ReviewList } from './sales/OrderThanks';
 import { formatDateTime, formatMoney, minorDigits, parseMinor } from '@/lib/format';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 /** How often the board reads again: an order an agent moves shows up without a reload. */
-const REFRESH_MS = 15_000;
 export const ordersKey = (all: boolean) => ['sales-orders', all] as const;
 
 const BLOCKER_ICON: Record<Blocker, typeof Wallet> = {
@@ -382,7 +382,7 @@ export function SalesPage() {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: REFRESH_MS });
+  const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: SCREEN_REFRESH_MS });
   const data = query.data;
   const [adding, setAdding] = useState(false);
   const none = !all && data?.items.length === 0;

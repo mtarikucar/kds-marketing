@@ -422,11 +422,11 @@ pub async fn access_log(
     .to_owned();
     let started = Instant::now();
     let resp = next.run(req).await;
-    signals.http(
-        &route,
-        resp.status().as_u16(),
-        started.elapsed().as_secs_f64(),
-    );
+    let took = started.elapsed();
+    signals.http(&route, resp.status().as_u16(), took.as_secs_f64());
+    if is_slow_read(&method, &route, took) && SLOW_READS.due(&route, Instant::now()) {
+        report_slow_read(&route, took);
+    }
     tracing::info!(
         target: "jeeta::access",
         %method,
@@ -436,6 +436,53 @@ pub async fn access_log(
         "request"
     );
     resp
+}
+
+/// A screen's read that takes this long is reported.
+const SLOW_READ: Duration = Duration::from_secs(2);
+/// One route is reported at most once in this time.
+const SLOW_READ_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Reads that wait on purpose for something to happen, so their time says nothing.
+const WAITS: &[&str] = &["/api/voice/bridge/commands", "/api/devices/bridge/commands"];
+
+static SLOW_READS: SlowReads = SlowReads(std::sync::Mutex::new(std::collections::BTreeMap::new()));
+
+/// When each route was last reported as slow.
+struct SlowReads(std::sync::Mutex<std::collections::BTreeMap<String, Instant>>);
+
+impl SlowReads {
+    /// Whether `route` may be reported at `now`; the answer yes counts as the report.
+    fn due(&self, route: &str, now: Instant) -> bool {
+        let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = last.get(route)
+            && now.duration_since(*at) < SLOW_READ_EVERY
+        {
+            return false;
+        }
+        last.insert(route.to_owned(), now);
+        true
+    }
+}
+
+fn is_slow_read(method: &axum::http::Method, route: &str, took: Duration) -> bool {
+    took >= SLOW_READ
+        && *method == axum::http::Method::GET
+        && route.starts_with("/api/")
+        && !WAITS.contains(&route)
+}
+
+/// Tells Sentry which screen read was slow: the route template and the time, nothing of the
+/// request. Each route is one issue there.
+fn report_slow_read(route: &str, took: Duration) {
+    let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    tracing::warn!(route, ms, "slow read");
+    sentry::with_scope(
+        |scope| {
+            scope.set_fingerprint(Some(&["slow-read", route]));
+            scope.set_extra("ms", ms.into());
+        },
+        || sentry::capture_message(&format!("slow read: {route}"), sentry::Level::Warning),
+    );
 }
 
 /// What the access log shows as a request's route: its template (`/api/team/{membership_id}`),
@@ -498,4 +545,31 @@ pub fn disk_state(available: u64, total: u64) -> HealthState {
 static PROCESS_STARTED: std::sync::OnceLock<OffsetDateTime> = std::sync::OnceLock::new();
 pub fn process_started_at() -> OffsetDateTime {
     *PROCESS_STARTED.get_or_init(OffsetDateTime::now_utc)
+}
+
+#[cfg(test)]
+mod slow_reads {
+    use axum::http::Method;
+
+    use super::*;
+
+    #[test]
+    fn only_a_screens_slow_read_counts() {
+        let slow = SLOW_READ;
+        assert!(is_slow_read(&Method::GET, "/api/ideas", slow));
+        assert!(!is_slow_read(&Method::GET, "/api/ideas", slow / 2));
+        assert!(!is_slow_read(&Method::POST, "/api/ideas", slow));
+        assert!(!is_slow_read(&Method::GET, "-", slow));
+        assert!(!is_slow_read(&Method::GET, WAITS[0], slow));
+    }
+
+    #[test]
+    fn a_route_is_reported_once_an_hour() {
+        let seen = SlowReads(Default::default());
+        let start = Instant::now();
+        assert!(seen.due("/api/ideas", start));
+        assert!(!seen.due("/api/ideas", start + Duration::from_secs(60)));
+        assert!(seen.due("/api/calls", start));
+        assert!(seen.due("/api/ideas", start + SLOW_READ_EVERY));
+    }
 }

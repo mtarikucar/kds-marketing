@@ -16,11 +16,11 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { useTabTitle } from '@/lib/tabTitle';
 import { useDesignCopy, type DesignCopy, type DesignCopyKey } from './design/copy';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 const Viewer = lazy(() => import('./design/Viewer'));
 
 /** How often the page reads again: a part an agent saves shows up without a reload. */
-const REFRESH_MS = 15_000;
 
 const PROCESS: Record<DesignProcess, DesignCopyKey> = {
   sheet: 'processSheet', cnc: 'processCnc', printing: 'processPrinting', none: 'processNone',
@@ -350,7 +350,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
   const query = useQuery({
     queryKey: ['designs', workspaceId, 'get', partKey, picked],
     queryFn: () => getDesign(partKey, picked),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: SCREEN_REFRESH_MS,
     placeholderData: keepPreviousData,
   });
   useTabTitle(query.data?.design.name, { record: true });
@@ -444,7 +444,7 @@ export function DesignPage() {
   const copy = useDesignCopy();
   const workspaceId = useSession().data?.current_workspace;
   const { key: routeKey } = useParams();
-  const list = useQuery({ queryKey: ['designs', workspaceId, 'list'], queryFn: listDesigns, refetchInterval: REFRESH_MS });
+  const list = useQuery({ queryKey: ['designs', workspaceId, 'list'], queryFn: listDesigns, refetchInterval: SCREEN_REFRESH_MS });
   const items = list.data?.items ?? [];
   const drawn = useShown(items, 50);
   const selected = routeKey ?? items[0]?.key;

@@ -137,6 +137,8 @@ export interface Cover {
   material_id: Uuid;
   mime: string;
   preview_url: string | null;
+  /** A small copy of the picture, for a list. */
+  small_url?: string | null;
   preview_expires_at: Rfc3339 | null;
   ai_generated: boolean;
 }

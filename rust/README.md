@@ -4439,6 +4439,11 @@ fixed error categories, never arbitrary error chains, input bodies or URLs.
 Domain audit entries remain separate from operational logs; journald retention
 remains 30 days / 1 GiB as configured by deployment.
 
+Slowness is reported: a statement of 250 ms or more is logged as a warning (its text, never the
+values bound), and a `GET /api/…` that takes two seconds or more is a warning in the log and an
+issue in Sentry named by its route template, at most once an hour per route. Text answers of 1 KiB
+or more leave gzipped to a client that takes it (`bin/jeeta/src/compress.rs`).
+
 Fast verification (includes all ten named acceptance tests, metadata Pg/fake parity,
 operator session isolation, exact catalog/gate/twin assertions and subprocess stderr
 canaries with separate ledger assertions):

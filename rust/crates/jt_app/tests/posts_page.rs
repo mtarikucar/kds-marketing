@@ -411,6 +411,11 @@ async fn a_photo_with_the_request_is_shared_by_rule_and_the_content_goes_on() {
         "{:?}",
         r.sub_state
     );
+    // The list shows its small copy, under the same permission as the file itself.
+    let small = |page: &PostsOut| row(page, &out.row.id).cover.as_ref()?.small_url.clone();
+    assert!(small(&page).is_some_and(|url| url.contains("purpose=small")));
+    let viewer = member(&w, &[Permission::ContentWork]);
+    assert_eq!(small(&read(&w, &viewer, json!({})).await), None);
     // Checked, nobody found: shared by rule, with no person's name on it.
     analysed(&w, m.id, &[], true).await;
     let m = stored_material(&w, m.id);

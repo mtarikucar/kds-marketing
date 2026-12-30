@@ -16,6 +16,7 @@ import { FormField } from '@/pages/modules/FormField';
 import { KindPicker } from './KindPicker';
 import { RecordForm } from './RecordForm';
 import { useFlowCopy } from './copy';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 export const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
 const selectClass = controlClass;
@@ -76,7 +77,7 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
   const graph = useFlowGraph().data;
   const nameOf = (id: string) => isGiven(id) ? copy('byHand') : registry.data?.catalog.find(b => b.id === id)?.name ?? portNode(graph, id)?.name ?? (isOutside(id) ? copy('goneOutside') : id);
   const id = module.blueprint.id;
-  const records = useQuery({ queryKey: recordsKey(workspaceId, id, view), queryFn: () => getFlowRecords(id, view), enabled: !!workspaceId && views.length > 0, refetchInterval: 30_000 });
+  const records = useQuery({ queryKey: recordsKey(workspaceId, id, view), queryFn: () => getFlowRecords(id, view), enabled: !!workspaceId && views.length > 0, refetchInterval: SCREEN_REFRESH_MS });
   const empty = view === 'inbox' ? copy('emptyInbox') : view === 'received' ? copy('emptyReceived') : copy('emptyProduced');
   const label = (v: RecordsView) => v === 'inbox' ? copy('inbox') : v === 'received' ? copy('received') : copy('producedTab');
   return <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">

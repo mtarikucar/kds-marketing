@@ -45,7 +45,7 @@ function Item({ cover, title, index, count, onOpen }: { cover: Cover; title: str
           aria-label={label ? `${label} · ${t('postsPage.media.full')}` : t('postsPage.media.full')}
           onClick={() => onOpen(index)}
         >
-          <img src={url} alt={title} className="block max-h-[70vh] w-full rounded-lg bg-surface-muted object-contain" onError={() => setFailedUrl(url)} />
+          <img src={url} alt={title} className="block max-h-[70vh] w-full rounded-lg bg-surface-muted object-contain" loading="lazy" decoding="async" onError={() => setFailedUrl(url)} />
           <span aria-hidden="true" className="absolute end-2 top-2 rounded-md bg-black/55 p-1 text-white opacity-80 group-hover:opacity-100">
             <Maximize2 className="h-3.5 w-3.5" />
           </span>

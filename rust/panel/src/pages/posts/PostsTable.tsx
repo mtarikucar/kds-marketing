@@ -71,15 +71,17 @@ function FormatIcon({ format, className }: { format: PostRow['format']; classNam
  * else the format's icon; a preview that fails to load shows the icon too (§2.10).
  */
 export function Thumb({ cover, format, seconds, size = 'h-12 w-12' }: { cover: Cover | null; format: PostRow['format']; seconds?: number | null; size?: string }) {
-  const [failed, setFailed] = useState(false);
-  const url = !failed ? cover?.preview_url : null;
+  const [failed, setFailed] = useState<string[]>([]);
+  // The small copy, and the file as it is where there is none or it cannot be read.
+  const url = [cover?.small_url, cover?.preview_url].find((u) => !!u && !failed.includes(u));
+  const fail = () => url && setFailed((all) => [...all, url]);
   const video = !!cover?.mime.startsWith('video/');
   return (
     <span className={cn(size, 'relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-muted')}>
-      {url && !video && <img src={url} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />}
+      {url && !video && <img src={url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" onError={fail} />}
       {url && video && (
         <>
-          <video src={`${url}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+          <video src={`${url}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" className="h-full w-full object-cover" onError={fail} />
           <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-black/55 text-xs leading-tight text-white">
             <Play aria-hidden="true" className="h-2.5 w-2.5 fill-current" />
             {seconds != null && <span>{`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>}

@@ -52,7 +52,7 @@ export function Poster({ media, atMs = 0, className }: { media: MediaRef | undef
       {media.mime.startsWith('video/') ? (
         <video aria-hidden="true" src={`${media.url}#t=${(atMs / 1000).toFixed(1)}`} preload="metadata" muted playsInline className="h-full w-full object-cover" onError={setFailed} />
       ) : (
-        <img alt="" src={media.url} className="h-full w-full object-cover" onError={setFailed} />
+        <img alt="" src={media.url} className="h-full w-full object-cover" loading="lazy" decoding="async" onError={setFailed} />
       )}
     </span>
   );

@@ -12,6 +12,7 @@ import { FormField } from '@/pages/modules/FormField';
 import { useFlowCopy } from './copy';
 import { Pieces, reachOf, wentAlong } from './Pieces';
 import { BOX_H, BOX_W, viewPlan, type ViewLink } from './viewLayout';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 /** A view's name in the address: a found one goes by its first module, so a saved one may share its name. */
 export const viewKey = (v: FlowView) => (v.saved ? v.name : `~${v.module_ids[0] ?? ''}`);
@@ -84,7 +85,7 @@ export function ViewForm({ view, views, modules, onClose, onSaved }: { /** None:
 /** What is in the modules of a view now, and the one `record` belongs to: in the list, or asked for by itself. */
 function usePieces(modules: string[], record: string | null) {
   const workspaceId = useSession().data?.current_workspace;
-  const key = ['flow-pieces', workspaceId] as const, enabled = !!workspaceId, refetchInterval = 30_000;
+  const key = ['flow-pieces', workspaceId] as const, enabled = !!workspaceId, refetchInterval = SCREEN_REFRESH_MS;
   const all = useQuery({ queryKey: [...key, modules], queryFn: () => getFlowPieces({ modules }), enabled: enabled && modules.length > 0, refetchInterval });
   const pieces = all.data?.pieces;
   const listed = pieces?.find(p => p.steps.some(s => s.record_id === record));

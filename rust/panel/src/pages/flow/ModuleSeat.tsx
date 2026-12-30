@@ -11,6 +11,7 @@ import { isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { useModules } from '@/lib/modules';
 import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 /**
  * A module's seat on its own screen: who sits there, what it is fed, what it gives, through what
@@ -24,7 +25,7 @@ export function ModuleSeat({ moduleId }: { moduleId: string }) {
   const registry = useModules();
   const graph = useFlowGraph().data;
   const nameOf = (id: string) => registry.data?.catalog.find(b => b.id === id)?.name ?? portNode(graph, id)?.name ?? (isOutside(id) ? copy('goneOutside') : id);
-  const seat = useQuery({ queryKey: ['module-seat', workspaceId, moduleId], queryFn: () => getModuleSeat(moduleId), enabled: !!workspaceId, refetchInterval: 30_000 });
+  const seat = useQuery({ queryKey: ['module-seat', workspaceId, moduleId], queryFn: () => getModuleSeat(moduleId), enabled: !!workspaceId, refetchInterval: SCREEN_REFRESH_MS });
   const chip = 'inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-sm';
   return <section aria-label={copy('seatLabel')} className="flex flex-col gap-3">
     <QueryState query={seat}>{seat.data && <>

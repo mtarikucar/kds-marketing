@@ -474,6 +474,7 @@ fn app_with_probes(
         // The panel's router sets them on its own responses already (idempotently); this
         // covers the MCP endpoint and the webhook gate too.
         .layer(middleware::from_fn(jt_panel_http::security_headers))
+        .layer(crate::compress::layer())
         .layer(middleware::from_fn(net::peer_address))
         .layer(middleware::from_fn_with_state(
             signals,

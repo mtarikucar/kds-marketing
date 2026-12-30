@@ -446,7 +446,7 @@ async fn preview(d: &Deps, ctx: &Ctx, material: &Material) -> Result<MaterialPre
 /// The address of `material`'s small copy, signed for at least an hour; `None` for what has none.
 /// It ends on a whole hour, so the same address comes back within one and a browser that has the
 /// picture does not fetch it again.
-pub(super) async fn small_url(
+pub(crate) async fn small_url(
     d: &Deps,
     ctx: &Ctx,
     material: &Material,

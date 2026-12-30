@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getFlowGraph, type FlowNode, type GraphOut } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 export const FLOW_KINDS = [
   'knowledge', 'trend', 'idea', 'olay', 'material', 'content_package', 'post_draft', 'post', 'result', 'engagement', 'reply', 'lead', 'person', 'sale', 'design', 'learning', 'brief', 'order',
@@ -70,7 +71,7 @@ export function formatLine(fields: { name: string; required?: boolean }[] | unde
 export const flowKey = (workspaceId: string | null | undefined) => ['flow-graph', workspaceId] as const;
 export function useFlowGraph() {
   const workspaceId = useSession().data?.current_workspace;
-  return useQuery({ queryKey: flowKey(workspaceId), queryFn: getFlowGraph, enabled: !!workspaceId, refetchInterval: 30_000 });
+  return useQuery({ queryKey: flowKey(workspaceId), queryFn: getFlowGraph, enabled: !!workspaceId, refetchInterval: SCREEN_REFRESH_MS });
 }
 
 /** The box the map draws an outside node (`agent-<key id>`, `src-<capability id>`) as; a module's id is its own box. */

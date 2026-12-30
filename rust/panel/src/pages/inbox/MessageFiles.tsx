@@ -486,6 +486,8 @@ function Photo({
             alt={name}
             width={file.width ?? undefined}
             height={file.height ?? undefined}
+            loading="lazy"
+            decoding="async"
             onError={() => setBroken(true)}
             className={size}
           />

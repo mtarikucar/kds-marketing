@@ -532,6 +532,7 @@ export function TiktokPostingScreen({ slot }: { slot: api.Slot }) {
               key={i}
               src={m.url}
               alt={t('studio.tiktok.photo', { n: i + 1 })}
+              loading="lazy"
               referrerPolicy="no-referrer"
               className="h-24 w-24 rounded-md border border-border object-cover"
             />
