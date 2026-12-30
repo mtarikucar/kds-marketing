@@ -5,7 +5,7 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
-use jt_app::usecases::{flow, flow_pieces, flow_views, services, topics};
+use jt_app::usecases::{flow, flow_live, flow_pieces, flow_views, services, topics};
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
 use serde_json::Value;
@@ -211,6 +211,24 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::WorkspaceRead],
             schema: pieces_schema,
             run: pieces,
+        },
+        ToolDef {
+            use_case: "flow.live",
+            description: "Follow the flow as it runs, like listening to topics: call it again \
+                          for what is new. topics [{topic, writers [{module_id, written (last 7 \
+                          days)}], listeners [{module_id, waiting}], last_at, last_hour, \
+                          last_days, waiting}], the one written to last first; events [{at, \
+                          happened: written, given, used or skipped, topic, record_id, title, \
+                          link, module_id (who did it), from (who wrote what was taken), \
+                          note}], the newest first, over 7 days; agents [{agent, name, \
+                          module_id, calls, last_at}] at work in the last hour; jobs, the open \
+                          ones and those that ended in the last hour, as jeeta_flow_jobs shows them. topic keeps to one topic and \
+                          what passes on it, module_id to one module's topics, events, agents \
+                          and jobs; limit is of events: 1 to 200, 50 when left out. [risk: \
+                          READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: live_schema,
+            run: live,
         },
         ToolDef {
             use_case: "flow.view_save",
@@ -561,6 +579,18 @@ fn pieces_schema() -> Schema {
     })
 }
 
+fn live_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "topic": { "type": "string", "pattern": "^[a-z][a-z_]{1,31}$" },
+            "module_id": module_id(),
+            "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        },
+        "additionalProperties": false,
+    })
+}
+
 fn view_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -696,6 +726,9 @@ fn port_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&topics::port_set(d, c, args(v)?).await?) })
 }
 
+fn live<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&flow_live::live(d, c, args(v)?).await?) })
+}
 fn pieces<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&flow_pieces::pieces(d, c, args(v)?).await?) })
 }
