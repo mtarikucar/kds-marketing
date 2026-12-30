@@ -267,7 +267,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 "by",
                 Text,
                 o,
-                "who wrote it: person, agent, automatic or campaign",
+                "who wrote it: person, agent, automatic, campaign, or business when it is not known who",
             ),
             f("campaign_id", Text, o, "the campaign it belongs to"),
         ],

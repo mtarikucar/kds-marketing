@@ -701,6 +701,12 @@ async fn own_comment_marks_the_parent_answered_elsewhere() {
         (Direction::Outbound, &Author::System, "DM attık")
     );
     assert_eq!(message.external_id.as_deref(), Some("2"));
+    let replies: Vec<_> = (s.flow.records.iter())
+        .filter(|(_, r)| r.kind == "reply")
+        .collect();
+    assert_eq!(replies.len(), 1, "it went out to the customer");
+    assert_eq!(replies[0].1.data["message_id"], json!(answer));
+    assert_eq!(replies[0].1.data["by"], "business");
     assert_eq!(
         conversation(&s, parent.conversation_id).state,
         ConvState::Theirs
@@ -912,6 +918,12 @@ async fn open_comment_then_answered_elsewhere_by_its_provider_state() {
             "Evet, S beden stokta."
         )
     );
+    let replies: Vec<_> = (s.flow.records.iter())
+        .filter(|(_, r)| r.kind == "reply")
+        .collect();
+    assert_eq!(replies.len(), 1, "it went out to the customer");
+    assert_eq!(replies[0].1.data["message_id"], json!(answer));
+    assert_eq!(replies[0].1.data["by"], "business");
     assert_eq!(
         conversation(&s, item.conversation_id).state,
         ConvState::Theirs
@@ -1537,6 +1549,20 @@ async fn erase_commenter_scrubs_messages_and_payloads() {
     let kept = payload_of(&s, "comment:2");
     assert_eq!(kept["public"]["text"], "Fiyatı nedir?");
     assert_eq!(kept["provider_item"]["userName"], "Ayşe Kaya");
+}
+
+/// The business answering, on the platform, the old comment of somebody erased says nothing more
+/// about them on the module graph.
+#[tokio::test]
+async fn an_answer_to_an_erased_commenter_stays_off_the_graph() {
+    let r = rig().await;
+    let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+    deliver(&r, &ig, "comment:1", comment("1", Some(FAN))).await;
+    let person = person_of(&r.w.uow.snapshot(), "1");
+    erase(&r, person).await;
+    deliver(&r, &ig, "comment:2", own_reply("2", "1", "DM attık")).await;
+    let records = r.w.uow.snapshot().flow.records;
+    assert!(records.iter().all(|(_, r)| r.kind != "reply"));
 }
 
 #[tokio::test]

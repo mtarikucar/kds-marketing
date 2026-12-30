@@ -9850,6 +9850,34 @@ async fn an_approved_automatic_reply_opens_no_silence() {
     );
 }
 
+/// How many answers the module graph says went out to a customer.
+fn replies_on_the_graph(t: &T) -> usize {
+    let records = t.w.uow.snapshot().flow.records;
+    records.iter().filter(|(_, r)| r.kind == "reply").count()
+}
+
+/// A send of Jeeta's that failed never reached the customer; the owner sending the same words
+/// from the Instagram app did, and the module graph says so.
+#[tokio::test]
+async fn the_same_words_from_the_app_after_a_failed_send_are_on_the_graph() {
+    let (t, ig) = studio().await;
+    quiet(&t, Some(30)).await;
+    customer_writes(&t, ig, "F-1", 0, "Merhaba").await;
+    t.model.answer(reply("Buyurun, dinliyorum."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    t.w.uow.edit(|s| {
+        for m in s.inbox.messages.iter_mut() {
+            if m.direction == Direction::Outbound {
+                m.status = jt_inbox::MsgStatus::Failed;
+            }
+        }
+        s.flow.records.clear();
+    });
+    from_the_instagram_app(&t, ig, "F-OWNER", 120, "Buyurun, dinliyorum.").await;
+    assert_eq!(replies_on_the_graph(&t), 1);
+}
+
 /// On Instagram an echo opens the silence only when a person wrote it, by the one rule: a late
 /// echo of the assistant's own message (unbound, the same words within ten minutes) is the
 /// business's, an instant answer (within five seconds of the customer's message) an
@@ -9867,6 +9895,7 @@ async fn an_instagram_echo_opens_the_silence_only_when_a_person_wrote_it() {
     assert_eq!(texts_sent(&t), [answer]);
     // Its echo, seven minutes later, under an id of its own: the send was already bound.
     from_the_instagram_app(&t, ig, "E-LATE-OWN", 420, answer).await;
+    assert_eq!(replies_on_the_graph(&t), 1, "the send itself, once");
     // The customer writes; an instant answer comes two seconds later.
     customer_writes(&t, ig, "E-2", 500, "Gerçekçi").await;
     assert_eq!(

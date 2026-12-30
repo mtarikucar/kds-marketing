@@ -4206,6 +4206,14 @@ async fn an_echo_with_a_link_preview_binds_to_the_send_it_echoes() {
     assert!(jt_testkit::fakes::media_of(&s, w.ws).is_empty());
 }
 
+/// Who wrote each answer the module graph says went out to a customer.
+fn said_on_the_graph(s: &jt_testkit::fakes::MemState) -> Vec<&str> {
+    (s.flow.records.iter())
+        .filter(|(_, r)| r.kind == "reply")
+        .map(|(_, r)| r.data["by"].as_str().unwrap())
+        .collect()
+}
+
 /// What the business sent from the Messenger app answers nothing, as before: an echo is no proof
 /// that a person wrote, and what Messenger's echoes look like is not known yet. Neither one that
 /// names the app that sent it (`app_id`) nor one that does not, a minute after the customer's
@@ -4261,6 +4269,7 @@ async fn a_messenger_echo_answers_nothing() {
             .find(|m| m.direction == Direction::Outbound)
             .unwrap();
         assert_eq!(echo.author, Author::System);
+        assert_eq!(said_on_the_graph(&s), ["business"], "app_id {app_id}");
         assert!(
             s.inbound_events
                 .iter()
@@ -4310,6 +4319,11 @@ async fn an_instagram_echo_answers_the_customer_only_when_a_person_wrote_it() {
         assert_eq!(run(&w).await.failed, 0);
         let s = w.uow.snapshot();
         let case = format!("{gap} s, app_id {app_id}");
+        assert_eq!(
+            said_on_the_graph(&s),
+            [if persons { "person" } else { "automatic" }],
+            "{case}"
+        );
         assert_eq!(
             s.inbox.conversations[0].state,
             if persons {

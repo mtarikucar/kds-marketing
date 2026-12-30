@@ -1,4 +1,5 @@
 //! Trusted system consumer. Claims, facts and completion share one tenant transaction.
+use super::presence::{Around, Writer};
 use super::{journeys, people, record};
 use crate::{
     ctx::Ctx,
@@ -1909,25 +1910,29 @@ async fn echo(
         r.inbound_events().mask_unsent(event.id).await?;
         return Ok("unsent");
     }
-    // A person answered from the Instagram or TikTok app (by `presence`'s rule: never an
-    // automation's answer, nor a late echo of a send of Jeeta's): the conversation is theirs, as
-    // from the phone. A Messenger echo changes nothing, as before.
-    if let Some(message_id) = inserted
-        && matches!(channel, Channel::InstagramDm | Channel::TiktokDm)
-    {
-        super::asked::close_answered(ctx, r, conv.id).await?;
+    if let Some(message_id) = inserted {
         let at = activity_at(event);
-        let answered = conv.state == ConvState::Ours
-            && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
-        if answered {
-            let around = super::presence::Around::read(r, &conv, at).await?;
-            let persons = around
-                .messages()
-                .iter()
-                .find(|m| m.id == message_id)
-                .and_then(|m| around.writer(m))
-                == Some(super::presence::Writer::Person);
-            if persons {
+        let around = Around::read(r, &conv, at).await?;
+        let filed = around.messages().iter().find(|m| m.id == message_id);
+        let writer = filed.and_then(|m| around.writer(m));
+        // It went out to the customer like any other answer; a late echo of a send of Jeeta's
+        // did so already.
+        if let Some(m) = filed.filter(|m| !around.echoes_own_send(m)) {
+            let by = match writer {
+                Some(Writer::Person) => "person",
+                Some(Writer::Automation) => "automatic",
+                _ => "business",
+            };
+            super::replies::put_reply_by(ctx, r, &conv, m, by, None).await?;
+        }
+        // A person answered from the Instagram or TikTok app (by `presence`'s rule: never an
+        // automation's answer, nor a late echo of a send of Jeeta's): the conversation is theirs,
+        // as from the phone. A Messenger echo changes nothing, as before.
+        if matches!(channel, Channel::InstagramDm | Channel::TiktokDm) {
+            super::asked::close_answered(ctx, r, conv.id).await?;
+            let answered = conv.state == ConvState::Ours
+                && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
+            if answered && writer == Some(Writer::Person) {
                 r.conversations()
                     .update_state(conv.id, ConvState::Theirs, Some(at))
                     .await?;
@@ -2651,28 +2656,27 @@ async fn sent_elsewhere(
     {
         return Ok("own_copy");
     }
-    let inserted = r
-        .messages()
-        .insert_if_new(Message {
-            id: MessageId::from(deps.ids.uuid()),
-            workspace_id: ctx.workspace_id,
-            conversation_id: conv.id,
-            direction: Direction::Outbound,
-            author: if auto.is_some() {
-                Author::System
-            } else {
-                Author::BusinessApp
-            },
-            body: content.body,
-            external_id: Some(content.external_id),
-            status: MsgStatus::Sent,
-            cost_minor: None,
-            at,
-        })
-        .await?;
-    let Some(message_id) = inserted else {
+    let mut message = Message {
+        id: MessageId::from(deps.ids.uuid()),
+        workspace_id: ctx.workspace_id,
+        conversation_id: conv.id,
+        direction: Direction::Outbound,
+        author: if auto.is_some() {
+            Author::System
+        } else {
+            Author::BusinessApp
+        },
+        body: content.body,
+        external_id: Some(content.external_id),
+        status: MsgStatus::Sent,
+        cost_minor: None,
+        at,
+    };
+    let Some(message_id) = r.messages().insert_if_new(message.clone()).await? else {
         return Ok("duplicate");
     };
+    message.id = message_id;
+    super::replies::put_reply(ctx, r, &conv, &message, &Value::Null).await?;
     r.mail_files()
         .link_event_to_message(cap.id, &event.external_id, message_id, person.id)
         .await?;
