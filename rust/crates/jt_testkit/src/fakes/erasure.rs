@@ -1,6 +1,6 @@
 //! Buffered fake implementation of the complete erasure inventory.
 use super::state::MemState;
-use jt_app::usecases::inbox::erasure::mask_personal;
+use jt_app::usecases::inbox::erasure::{FLOW_ERASED_TITLE, FLOW_WORDS_KEPT, mask_personal};
 use jt_inbox::*;
 use jt_tenancy::WorkspaceId;
 use serde_json::json;
@@ -129,6 +129,30 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
             e.raw = None;
             mask_personal(&mut e.event.payload);
             e.event.payload["person_id"] = json!(person);
+        }
+    }
+    let mut said = Vec::new();
+    for (w, r) in &mut s.flow.records {
+        let of = |v: &serde_json::Value| convs.iter().any(|c| *v == json!(c));
+        if *w != ws || (r.data["person_id"] != json!(person) && !of(&r.data["conversation_id"])) {
+            continue;
+        }
+        said.push(r.id);
+        r.title = FLOW_ERASED_TITLE.to_owned();
+        r.summary.clear();
+        r.link = r.link.take().filter(|l| l.starts_with('/'));
+        if let Some(data) = r.data.as_object_mut() {
+            data.retain(|k, v| {
+                v.is_number()
+                    || v.is_boolean()
+                    || (v.is_string()
+                        && (k.ends_with("_id") || FLOW_WORDS_KEPT.contains(&k.as_str())))
+            });
+        }
+    }
+    for (w, c) in &mut s.flow.receipts {
+        if *w == ws && said.contains(&c.record_id) {
+            c.note.clear();
         }
     }
     for p in &mut s.probe_runs {

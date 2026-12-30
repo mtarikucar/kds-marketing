@@ -70,6 +70,12 @@ async fn outbox_rebinds_its_generation() {
 }
 
 #[tokio::test]
+async fn erasure_clears_the_graphs_records() {
+    let db = TestDb::new().await;
+    jt_testkit::inbox_contract::erasure_clears_the_graphs_records(uow(&db)).await;
+}
+
+#[tokio::test]
 async fn erasure_refuses_held_replies() {
     let db = TestDb::new().await;
     jt_testkit::inbox_contract::erasure_refuses_held_replies(uow(&db)).await;
