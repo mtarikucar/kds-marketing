@@ -299,7 +299,7 @@ async fn by_itself_it_works_on_new_records_and_never_writes_to_a_customer() {
     let faults = own_code::state(&w.deps, &w.agent).await.unwrap().faults;
     assert_eq!(faults.len(), 1);
     assert!(
-        faults[0].error.contains("what can reach a customer"),
+        faults[0].error.contains("that can reach a customer"),
         "{faults:?}"
     );
 }
@@ -430,7 +430,7 @@ async fn it_does_not_go_live_on_the_page_of_a_module_that_is_not_open() {
     let proposal = propose(&w, Some(&code)).await.proposal;
     assert_eq!(proposal.status, Status::Waiting);
     let warned = proposal.report.warnings.last().unwrap();
-    assert!(warned.contains("modülünü açın"), "{warned}");
+    assert!(warned.contains("module first"), "{warned}");
     let e = own_code::decide(&w.deps, &w.owner, proposal.id, yes())
         .await
         .unwrap_err();
