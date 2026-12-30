@@ -27,6 +27,10 @@ pub struct PendingOut {
     /// The held replies waiting for a human (spec §3.7), oldest first: listed to human callers
     /// only, whoever holds the conversation.
     pub approvals: Vec<Approval>,
+    /// Of `ours` and `approvals`, the direct conversations that take no answer now, each with the
+    /// reason a reply would be refused with (`super::reply_state`).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed: std::collections::BTreeMap<ConversationId, String>,
 }
 
 /// An owed public item (spec §3.11).
@@ -106,6 +110,10 @@ pub struct ContextOut {
     pub knowledge: Option<crate::usecases::knowledge::read::KnowledgeBrief>,
     /// The prospect this person was promoted from: why this business was chosen.
     pub prospect: Option<crate::usecases::prospects::ProspectSummary>,
+    /// Whether an answer can go now, and what still works when it cannot, as
+    /// `inbox.conversations.get` says it; absent for a comment conversation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<super::reply_state::ReplyState>,
     /// For a comment conversation (spec §6.8); absent for a direct one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public: Option<PublicContext>,
@@ -331,6 +339,7 @@ pub(crate) async fn pending_in(
         tasks_due: vec![],
         public_due: vec![],
         approvals: vec![],
+        closed: Default::default(),
     };
     let people_with_conversations: std::collections::BTreeSet<_> =
         conversations.iter().map(|c| c.person_id).collect();
@@ -443,6 +452,22 @@ pub(crate) async fn pending_in(
                 item_id,
                 deadline,
             });
+        }
+    }
+    let mut capabilities = super::reply_state::Capabilities::default();
+    for c in &out.ours {
+        let state = super::reply_state::at_a_glance(r, ctx, &mut capabilities, c).await?;
+        if let Some(reason) = state.and_then(|state| state.reason) {
+            out.closed.insert(c.id, reason);
+        }
+    }
+    // The few held replies are judged by the whole fence, which also reads the person.
+    for id in out.approvals.iter().map(|a| a.conversation_id) {
+        let Some(c) = r.conversations().get(id).await? else {
+            continue;
+        };
+        if let Some(reason) = super::reply_state::reason(deps, r, ctx, &c).await? {
+            out.closed.insert(id, reason);
         }
     }
     Ok(out)
@@ -560,6 +585,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
     let labels = super::dictionaries::status_labels(r.as_mut()).await?;
     let prospect = crate::usecases::prospects::promote::summary_for(r.as_mut(), person.id).await?;
     let public = public_context(r.as_mut(), &conversation).await?;
+    let reply = super::reply_state::of(deps, r.as_mut(), ctx, &conversation).await?;
     Ok(ContextOut {
         status_labels: labels.effective,
         status_label_overrides: labels.overrides,
@@ -572,6 +598,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
         prohibitions,
         knowledge,
         prospect,
+        reply,
         public,
     })
 }

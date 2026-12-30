@@ -25,6 +25,7 @@ mod presence;
 pub mod public;
 pub mod quotes;
 pub mod replies;
+pub mod reply_state;
 pub mod story;
 pub mod tasks;
 pub mod telegram;

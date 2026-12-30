@@ -20,6 +20,7 @@ members = [
     "crates/adapters/jt_panel_http",
     "crates/adapters/jt_mcp",
     "crates/adapters/jt_outbound",
+    "crates/adapters/jt_own_box",
     "crates/adapters/jt_own_code",
     "crates/adapters/jt_seal",
     "crates/adapters/jt_meta",
@@ -72,6 +73,7 @@ jt_pg = { path = "crates/adapters/jt_pg" }
 jt_panel_http = { path = "crates/adapters/jt_panel_http" }
 jt_mcp = { path = "crates/adapters/jt_mcp" }
 jt_outbound = { path = "crates/adapters/jt_outbound" }
+jt_own_box = { path = "crates/adapters/jt_own_box" }
 jt_own_code = { path = "crates/adapters/jt_own_code" }
 jt_seal = { path = "crates/adapters/jt_seal" }
 jt_meta = { path = "crates/adapters/jt_meta" }

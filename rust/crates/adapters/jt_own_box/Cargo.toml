@@ -1,0 +1,25 @@
+[package]
+name = "jt_own_box"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The box as WebAssembly, for Cloudflare (`cloud/modules`). In the server it is `jeeta own-box`.
+[[bin]]
+name = "module-box"
+path = "src/bin/module-box.rs"
+
+# Nothing of Jeeta: what is in here is what stands around a stranger's code.
+[dependencies]
+rquickjs.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+seccompiler.workspace = true
+
+[lints]
+workspace = true

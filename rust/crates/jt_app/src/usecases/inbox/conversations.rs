@@ -1,5 +1,6 @@
 //! Conversation reads, executor handovers and snooze actions shared by both surfaces.
 use super::record;
+use super::reply_state::{self, Capabilities, ReplyState};
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -137,6 +138,10 @@ pub struct ConversationView {
     /// Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_refused: Option<&'static str>,
+    /// Whether an answer can go now, and what still works when it cannot
+    /// ([`super::reply_state`]); left out on a public conversation, answered item by item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<ReplyState>,
 }
 
 /// The number of characters a preview's text keeps at most, an ellipsis included.
@@ -289,6 +294,7 @@ pub(crate) async fn view(
         owner_items,
         preview: None,
         files_refused: None,
+        reply: None,
         conversation,
     })
 }
@@ -385,14 +391,17 @@ pub async fn list(
     let ids: Vec<ConversationId> = items.iter().map(|c| c.id).collect();
     let owner_items = r.auto_reply().owner_items_open_counts(&ids).await?;
     let latest = r.messages().latest_for(&ids).await?;
+    let mut capabilities = Capabilities::default();
     let mut views = Vec::with_capacity(items.len());
     for c in items {
+        let reply = reply_state::at_a_glance(r.as_mut(), ctx, &mut capabilities, &c).await?;
         let preview = latest
             .iter()
             .find(|m| m.conversation_id == c.id)
             .map(Preview::of);
         let mut view = view(r.as_mut(), c, &held, &owner_items).await?;
         view.preview = preview;
+        view.reply = reply;
         views.push(view);
     }
     Ok(Page {
@@ -415,7 +424,9 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conversat
         .await?;
     let refused = conversation.kind_key == super::tiktok::KIND
         && super::tiktok::media_refused(r.as_mut(), &conversation).await?;
+    let reply = reply_state::of(deps, r.as_mut(), ctx, &conversation).await?;
     let mut out = view(r.as_mut(), conversation, &held, &owner_items).await?;
+    out.reply = reply;
     if refused {
         out.files_refused = Some("tiktok_media_unavailable");
     }

@@ -1241,7 +1241,22 @@ export interface InboxConversationRow {
    * images in it (its capability check; a regional limit). Absent when files may go.
    */
   files_refused?: 'tiktok_media_unavailable';
+  /** Whether an answer can go now; absent on a public conversation, answered item by item. */
+  reply?: ReplyState;
 }
+/** `jt_app::usecases::inbox::reply_state::ReplyState`. */
+export interface ReplyState {
+  open: boolean;
+  /** The reason a reply would be refused with now; absent when it would go. */
+  reason?: string;
+  /** When the channel's window closes, or closed; absent where time closes nothing. */
+  until?: Rfc3339;
+  /** What still reaches the customer (inbox.conversations.get only), the best first. */
+  ways?: ReplyWay[];
+}
+export type ReplyWay =
+  | { way: 'phone'; tool: string; app: 'whatsapp'; to: string; phone: Uuid }
+  | { way: 'conversation'; conversation_id: Uuid; channel: string };
 export interface InboxMessage {
   id: Uuid;
   workspace_id: Uuid;
@@ -1559,6 +1574,8 @@ export interface InboxPendingOut {
   public_due?: PublicDue[];
   /** Held replies; listed to human callers only. */
   approvals?: HeldReply[];
+  /** Of `ours` and `approvals`, the conversations that take no answer now, each with the reason. */
+  closed?: Record<Uuid, string>;
 }
 export interface InboxReplyOut {
   message_id: Uuid;

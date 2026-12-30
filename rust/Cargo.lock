@@ -1822,6 +1822,7 @@ dependencies = [
  "jt_meta",
  "jt_netgsm",
  "jt_outbound",
+ "jt_own_box",
  "jt_own_code",
  "jt_panel_http",
  "jt_paytr",
@@ -2341,22 +2342,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "jt_own_code"
+name = "jt_own_box"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "jt_app",
- "jt_tenancy",
- "regex",
  "rquickjs",
  "rusqlite",
  "rustix",
  "seccompiler",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "jt_own_code"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "jt_app",
+ "jt_outbound",
+ "jt_own_box",
+ "jt_tenancy",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
  "time",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 

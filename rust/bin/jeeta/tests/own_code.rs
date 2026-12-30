@@ -60,7 +60,7 @@ async fn world(name: &str) -> World {
         args: vec!["own-box".into()],
     };
     d.jeeta_tools = Arc::new(McpState::new(d.clone(), Arc::new(NoStrategyYet)));
-    d.own_code = Arc::new(FileOwnCode::new(dir.clone(), cage).unwrap());
+    d.own_code = Arc::new(FileOwnCode::new(dir.clone(), cage.into()).unwrap());
 
     let trends = Blueprint {
         id: "trend-watch".into(),
@@ -480,7 +480,7 @@ async fn what_a_stopped_server_left_is_told_to_the_module() {
         program: env!("CARGO_BIN_EXE_jeeta").into(),
         args: vec!["own-box".into()],
     };
-    w.deps.own_code = Arc::new(FileOwnCode::new(w.dir.clone(), cage).unwrap());
+    w.deps.own_code = Arc::new(FileOwnCode::new(w.dir.clone(), cage.into()).unwrap());
     tick(w.deps.clone()).await;
     let told = json!([{"durum": "NOT_BEGUN"}, {"durum": "UNKNOWN_OUTCOME"}]);
     assert_eq!(jobs_of(&w).await, told);
@@ -509,7 +509,7 @@ async fn a_restored_backup_goes_on_where_it_was() {
         program: env!("CARGO_BIN_EXE_jeeta").into(),
         args: vec!["own-box".into()],
     };
-    w.deps.own_code = Arc::new(FileOwnCode::new(w.dir.clone(), cage).unwrap());
+    w.deps.own_code = Arc::new(FileOwnCode::new(w.dir.clone(), cage.into()).unwrap());
 
     assert_eq!(jobs_of(&w).await, before);
     run(&w, "ekle", json!({})).await.unwrap();

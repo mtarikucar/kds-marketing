@@ -134,6 +134,14 @@ fn refused(reason: impl Into<String>) -> AppError {
         details: json!({"reason":reason}),
     }
 }
+/// Who writes what the caller sends.
+fn caller(ctx: &Ctx) -> Author {
+    match &ctx.actor {
+        Actor::Human { user_id } => Author::Human(*user_id),
+        Actor::Agent { .. } => Author::Agent,
+        Actor::System { .. } => Author::System,
+    }
+}
 fn fresh(deps: &Deps, ctx: &Ctx) -> Ctx {
     Ctx {
         now: deps.clock.now().max(ctx.now),
@@ -572,12 +580,11 @@ pub(crate) async fn enqueue_in(
     }
     let visibility = input.visibility.unwrap_or_default();
     let j = lock_current_journey(r, c.person_id).await?;
-    let author = match (ctx.actor.clone(), auto) {
-        // An automatic reply is the agent's: a person's hold stops it as it stops an agent's.
-        (_, Some(_)) => Author::Agent,
-        (Actor::Human { user_id }, None) => Author::Human(user_id),
-        (Actor::Agent { .. }, None) => Author::Agent,
-        (Actor::System { .. }, None) => Author::System,
+    // An automatic reply is the agent's: a person's hold stops it as it stops an agent's.
+    let author = if auto.is_some() {
+        Author::Agent
+    } else {
+        caller(ctx)
     };
     // An agent's own message to a customer keeps the automatic replies' rules on money and links
     // (a person's does not: they answer for what they write).
@@ -1449,12 +1456,9 @@ async fn fence(
     if outreach && j.is_some_and(|j| j.status == JourneyStatus::Won) {
         return Err(refused("journey_won"));
     }
-    // A public item's own rules replace the direct-message window (spec §3.6).
-    let window_open = channel.is_public()
-        || c.last_inbound_at.is_some_and(|at| {
-            at <= ctx.now + Duration::minutes(5) && ctx.now - at <= Duration::hours(24)
-        });
-    if !window_open {
+    // The channel's own window (`jt_inbox::reply_window`); the conversation shows it beforehand
+    // (`super::reply_state`).
+    if !reply_window_open(channel, c.last_inbound_at, ctx.now) {
         if intent == SendIntent::Commercial
             && matches!(
                 channel,
@@ -1495,6 +1499,41 @@ async fn fence(
         SendIntent::Commercial => basis.ok(),
         SendIntent::Reply => None,
     })
+}
+
+/// The very fences a plain answer in direct conversation `c` passes ([`fence_all`],
+/// [`recipient`]), run without sending anything: its refusal is the one a reply would get now.
+pub(crate) async fn check_reply(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    c: &Conversation,
+    cap: &Capability,
+) -> Result<(), AppError> {
+    let j = super::active_or_latest_journey(r, c.person_id).await?;
+    fence_all(
+        deps,
+        r,
+        ctx,
+        Fencing {
+            c,
+            j: j.as_ref(),
+            cap,
+            generation: c.executor_generation,
+            author: caller(ctx),
+            intent: SendIntent::Reply,
+            text: "",
+            public: None,
+            count_cap: false,
+            except: None,
+            adding: 1,
+            gate: gate_of(Some("inbox.reply")),
+            outreach: false,
+            test: false,
+        },
+    )
+    .await?;
+    recipient(r, c, cap).await.map(|_| ())
 }
 
 /// The footer's sender identity a commercial email needs (spec 2026-10-30-leads-pool-outreach-
