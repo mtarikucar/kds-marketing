@@ -4,7 +4,7 @@
 //!
 //! `state.sqlite` is ours and never leaves this process. The others are written by a business's
 //! code, so they are only moved here, as bytes; opening one is the closed box's work
-//! ([`crate::closed`]). Everything is synchronous and runs with the workspace to itself (`lib.rs`).
+//! ([`crate::boxes`]). Everything is synchronous and runs with the workspace to itself (`lib.rs`).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -17,14 +17,17 @@ use jt_app::ports::own_code::{
     Version, WRITES,
 };
 use jt_app::usecases::own_code::{PRESSED, reach};
+use jt_own_box::Module;
+use jt_own_box::job::{Job, Prepared, Tested, Work};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use time::format_description::well_known::Rfc3339;
 
 use crate::bad::{Bad, Kind, Res};
-use crate::closed::{Closed, nobody};
-use crate::job::{Job, Prepared, Tested, Work};
+use crate::boxes::Boxes;
+use crate::closed::nobody;
 use crate::{manifest, rules};
 
 const STATE: &str = "
@@ -72,6 +75,14 @@ fn told<T: serde::de::DeserializeOwned>(out: Value) -> Res<T> {
     serde_json::from_value(out)
         .map_err(|e| format!("The code gave an unexpected answer: {e}").into())
 }
+fn boxed(modules: &[Code]) -> Vec<Module> {
+    let of = |m: &Code| Module {
+        key: m.key.clone(),
+        code: m.code.clone(),
+        tests: m.tests.clone(),
+    };
+    modules.iter().map(of).collect()
+}
 fn missing(what: impl Into<String>) -> Bad {
     Bad::new(Kind::Missing, what)
 }
@@ -86,6 +97,9 @@ pub struct Set {
     pub n: i64,
     pub modules: Vec<Code>,
     pub manifest: Vec<ModuleInfo>,
+    /// Whose box they run in ([`Code::apart`]), also when no module is left in it. Set for a set
+    /// that runs ([`Set::beside`]), never for a whole version.
+    apart: Option<String>,
 }
 
 impl Set {
@@ -105,6 +119,7 @@ impl Set {
             n: self.n,
             modules: modules.cloned().collect(),
             manifest: manifest.cloned().collect(),
+            apart: apart.map(str::to_owned),
         }
     }
     /// This version without what `offer` brought.
@@ -119,6 +134,7 @@ impl Set {
             n: self.n,
             modules: modules.cloned().collect(),
             manifest: manifest.cloned().collect(),
+            apart: None,
         }
     }
     /// What runs when `key` does: the modules in its box, and the file of their records.
@@ -127,6 +143,13 @@ impl Set {
         let apart = self.code(key).and_then(|m| m.apart.as_deref());
         Ok((self.beside(apart), records(apart)))
     }
+}
+
+/// The name of the box `offer` runs in for the business of `dir`; it says nothing of either.
+fn place(dir: &Path, offer: &str) -> String {
+    let ws = dir.file_name().unwrap_or_default().to_string_lossy();
+    let hash = Sha256::digest(format!("{ws}/{offer}"));
+    hash.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
 /// The file of what the modules of `apart` keep. It stays when the module closes, for the same
@@ -171,7 +194,7 @@ pub struct For<'a> {
 pub struct Room {
     dir: PathBuf,
     state: Connection,
-    cage: Closed,
+    boxes: Boxes,
     pub now: String,
     /// This run of the server.
     boot: String,
@@ -179,14 +202,14 @@ pub struct Room {
 }
 
 impl Room {
-    pub fn open(dir: &Path, cage: Closed, now: String, boot: String) -> Res<Room> {
+    pub fn open(dir: &Path, boxes: Boxes, now: String, boot: String) -> Res<Room> {
         file(std::fs::create_dir_all(dir.join("kept")))?;
         let state = sql(Connection::open(dir.join("state.sqlite")))?;
         sql(state.execute_batch(STATE))?;
         Ok(Room {
             dir: dir.to_owned(),
             state,
-            cage,
+            boxes,
             now,
             boot,
             begun: Instant::now(),
@@ -194,20 +217,21 @@ impl Room {
     }
 
     /// A room of nobody, that keeps nothing: only for [`Room::examine`].
-    pub fn bare(cage: Closed) -> Res<Room> {
+    pub fn bare(boxes: Boxes) -> Res<Room> {
         Ok(Room {
             dir: PathBuf::new(),
             state: sql(Connection::open_in_memory())?,
-            cage,
+            boxes,
             now: "2026-01-01T09:00:00Z".into(),
             boot: String::new(),
             begun: Instant::now(),
         })
     }
 
-    /// Hands the box one job over `data`.
+    /// Hands a box of the modules of `apart` one job over `data`.
     fn hand(
         &self,
+        apart: Option<&str>,
         job: Job,
         data: &[u8],
         answer: crate::closed::Answer<'_>,
@@ -215,7 +239,8 @@ impl Room {
         if self.begun.elapsed() > VISIT {
             return Err("All of it together took too long and was stopped".into());
         }
-        self.cage.run(job, data, answer)
+        let place = apart.map(|offer| place(&self.dir, offer));
+        self.boxes.run(place.as_deref(), job, data, answer)
     }
 
     /// Everything `work` writes in `state.sqlite`, or nothing of it.
@@ -429,6 +454,7 @@ impl Room {
                         n,
                         modules,
                         manifest,
+                        apart: None,
                     },
                     back,
                 ))
@@ -637,7 +663,7 @@ impl Room {
     ) -> Res<Value> {
         let job = Job {
             data: 0,
-            modules: set.modules.clone(),
+            modules: boxed(&set.modules),
             work: Work::Op {
                 op: op.into(),
                 args,
@@ -652,7 +678,7 @@ impl Room {
             }
             ask(tool, args)
         };
-        let (out, changed) = self.hand(job, data, &mut answer)?;
+        let (out, changed) = self.hand(set.apart.as_deref(), job, data, &mut answer)?;
         if let Some(new) = changed.filter(|_| keep) {
             *data = new;
         }
@@ -839,12 +865,8 @@ impl Room {
 
     // ---- changing ----
 
-    fn describe(&self, modules: Vec<Code>) -> Res<Set> {
-        let set = Set {
-            n: 0,
-            modules,
-            manifest: vec![],
-        };
+    /// `set` with what its modules say of themselves.
+    fn describe(&self, set: Set) -> Res<Set> {
         let codes: Map<String, Value> = set
             .modules
             .iter()
@@ -855,11 +877,15 @@ impl Room {
         Ok(Set { manifest, ..set })
     }
 
-    /// Runs the steps of `manifest` that `data` has not had.
-    fn prepare(&self, manifest: &[ModuleInfo], data: &mut Vec<u8>) -> Res<Prepared> {
-        let steps = manifest
-            .iter()
-            .map(|m| (m.key.clone(), m.migrations.clone()));
+    /// Runs the steps of the modules of `set` that `data` has not had.
+    fn prepare(&self, set: &Set, data: &mut Vec<u8>) -> Res<Prepared> {
+        let steps = set.manifest.iter().map(|m| {
+            let steps = m.migrations.iter().map(|s| jt_own_box::Step {
+                id: s.id.clone(),
+                sql: s.sql.clone(),
+            });
+            (m.key.clone(), steps.collect())
+        });
         let job = Job {
             data: 0,
             modules: vec![],
@@ -867,23 +893,23 @@ impl Room {
                 steps: steps.collect(),
             },
         };
-        let (out, changed) = self.hand(job, data, &mut nobody)?;
+        let (out, changed) = self.hand(set.apart.as_deref(), job, data, &mut nobody)?;
         if let Some(new) = changed {
             *data = new;
         }
         told(out)
     }
 
-    /// Every test of `modules` over `data`; at least one must be of `needs`.
-    fn tests(&self, modules: &[Code], data: &[u8], needs: Option<&str>) -> Res<String> {
+    /// Every test of `set` over `data`; at least one must be of `needs`.
+    fn tests(&self, set: &Set, data: &[u8], needs: Option<&str>) -> Res<String> {
         let job = Job {
             data: 0,
-            modules: modules.to_vec(),
+            modules: boxed(&set.modules),
             work: Work::Tests {
                 now: self.now.clone(),
             },
         };
-        let out: Tested = told(self.hand(job, data, &mut nobody)?.0)?;
+        let out: Tested = told(self.hand(set.apart.as_deref(), job, data, &mut nobody)?.0)?;
         if needs.is_some_and(|key| !out.of.iter().any(|m| m == key)) {
             return Err("The module needs at least one test".into());
         }
@@ -894,17 +920,22 @@ impl Room {
         }
     }
 
-    /// Opens a module by itself, with no records and no Jeeta, and runs its tests.
+    /// Opens a module by itself, with no records and no Jeeta, and runs its tests: where whoever
+    /// takes it will run it, in a place of its own.
     pub fn examine(&self, code: &Code) -> Res<ModuleInfo> {
         manifest::key_ok(&code.key)?;
         fits(&code.code, &code.tests)?;
-        let mut set = self.describe(vec![code.clone()])?;
-        let info = set.manifest.pop().ok_or("The module could not be opened")?;
-        manifest::check(&info)?;
+        let mut set = self.describe(Set {
+            modules: vec![code.clone()],
+            apart: Some(format!("examined:{}", code.code)),
+            ..Set::default()
+        })?;
+        let info = set.manifest.first();
+        manifest::check(info.ok_or("The module could not be opened")?)?;
         let mut blank = Vec::new();
-        self.prepare(std::slice::from_ref(&info), &mut blank)?;
-        self.tests(&set.modules, &blank, Some(&code.key))?;
-        Ok(info)
+        self.prepare(&set, &mut blank)?;
+        self.tests(&set, &blank, Some(&code.key))?;
+        Ok(set.manifest.remove(0))
     }
 
     /// Tries `change` on a copy of everything it could touch; nothing of the workspace's own is
@@ -963,17 +994,17 @@ impl Room {
             }
         };
         step("The code opens", &mut || {
-            set = self.describe(set.modules.clone())?;
+            set = self.describe(set.clone())?;
             set.manifest.iter().try_for_each(manifest::check)?;
             Ok(format!("{} modules opened together", set.manifest.len()))
         });
         step("All tests", &mut || {
-            self.prepare(&set.manifest, &mut blank)?;
+            self.prepare(&set, &mut blank)?;
             let needs = change.code.is_some().then_some(key);
-            self.tests(&set.modules, &blank, needs)
+            self.tests(&set, &blank, needs)
         });
         step("On a copy of the records", &mut || {
-            unharmed(&self.prepare(&set.manifest, &mut trial)?)
+            unharmed(&self.prepare(&set, &mut trial)?)
         });
         let new = set.info(key).ok();
         step("Reading with real data", &mut || {
@@ -1053,9 +1084,9 @@ impl Room {
             step("A trial of undoing it", &mut || {
                 // The old code must live with the records as the change leaves them.
                 let mut both = Vec::new();
-                self.prepare(&live.manifest, &mut both)?;
-                self.prepare(&set.manifest, &mut both)?;
-                self.tests(&live.modules, &both, None)
+                self.prepare(live, &mut both)?;
+                self.prepare(&set, &mut both)?;
+                self.tests(live, &both, None)
                     .map(|_| "The old version works with the new records".into())
             });
         }
@@ -1196,7 +1227,7 @@ impl Room {
         let file = records(apart.as_deref());
         let old = self.load(&file)?;
         let mut data = old.clone();
-        self.prepare(&to.beside(apart.as_deref()).manifest, &mut data)?;
+        self.prepare(&to.beside(apart.as_deref()), &mut data)?;
         self.save(&kept(n), &old)?;
         let moved = Moved {
             n,
@@ -1303,7 +1334,7 @@ impl Room {
         let mut data = self.load(&copy)?;
         if data.is_empty() {
             data = self.load(&file)?;
-            self.prepare(&set.manifest, &mut data)?;
+            self.prepare(&set, &mut data)?;
             for d in &info.does {
                 let op = self.does(module, &d.name, who.person);
                 self.operate(&set, &mut data, op, true, who.ask)?;
@@ -1312,7 +1343,7 @@ impl Room {
         }
         if info.function(name).is_none() && info.does.iter().any(|d| d.name == name) {
             let mut fresh = self.load(&file)?;
-            self.prepare(&set.manifest, &mut fresh)?;
+            self.prepare(&set, &mut fresh)?;
             let op = self.does(module, name, who.person);
             return told(self.operate(&set, &mut fresh, op, false, who.ask)?);
         }

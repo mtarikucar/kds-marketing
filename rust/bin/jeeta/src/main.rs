@@ -79,7 +79,7 @@ fn main() -> ExitCode {
     // The closed box a business's own code runs in, started by the server for one job: nothing of
     // the server's own (its configuration, its logs) may be there.
     if args.first().is_some_and(|arg| arg == "own-box") {
-        return jt_own_code::inside::main();
+        return jt_own_box::inside::main();
     }
     if args.first().is_some_and(|arg| arg == "import-v1-leads") {
         return v1_import::run(&args[1..]);

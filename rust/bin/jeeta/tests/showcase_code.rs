@@ -79,7 +79,7 @@ async fn world(name: &str) -> World {
         ..FakeAppConfig::default()
     });
     d.jeeta_tools = Arc::new(McpState::new(d.clone(), Arc::new(NoStrategyYet)));
-    d.own_code = Arc::new(FileOwnCode::new(dir.clone(), cage).unwrap());
+    d.own_code = Arc::new(FileOwnCode::new(dir.clone(), cage.into()).unwrap());
     let (seller, buyer) = (register(&d, "acme").await, register(&d, "beta").await);
     let w = World {
         deps: d,

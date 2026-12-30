@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use jt_app::ports::own_code::{Code, Step};
+use crate::{Module, Step};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -23,7 +23,7 @@ pub const ASKING: Duration = Duration::from_secs(60);
 pub struct Job {
     /// How many bytes of records follow; none for records nobody has written yet.
     pub data: usize,
-    pub modules: Vec<Code>,
+    pub modules: Vec<Module>,
     pub work: Work,
 }
 
@@ -38,6 +38,17 @@ pub enum Work {
     Prepare { steps: Vec<(String, Vec<Step>)> },
     /// Whether the box is closed; the reason when it is not.
     Check,
+}
+
+impl Work {
+    /// How long the box may take over it before it is ended from outside: loading and closing in
+    /// take a moment beside the code's own time.
+    pub fn most(&self) -> Duration {
+        match self {
+            Work::Op { .. } | Work::Check => TIME * 2,
+            Work::Tests { .. } | Work::Prepare { .. } => JOB,
+        }
+    }
 }
 
 /// One table: its name, its columns and how many rows it has.

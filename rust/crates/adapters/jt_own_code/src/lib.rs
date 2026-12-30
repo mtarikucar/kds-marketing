@@ -1,13 +1,12 @@
 //! A business's own modules ([`jt_app::ports::own_code`]): kept in files, one directory per
 //! workspace ([`room`]), tried on a copy before the owner says yes, and run in a process that has
-//! closed itself in ([`inside`], started by [`closed`]). ADR 0004 says why.
+//! closed itself in (`jt_own_box`, started by [`closed`]) or, for what came from the showcase, in
+//! the same box at Cloudflare ([`away`]). ADR 0004 and ADR 0006 say why.
 
+pub mod away;
 mod bad;
-mod cage;
+pub mod boxes;
 pub mod closed;
-mod engine;
-pub mod inside;
-mod job;
 mod manifest;
 pub mod room;
 mod rules;
@@ -30,7 +29,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 
 pub use bad::{Bad, Kind, Res};
-use closed::Closed;
+use boxes::Boxes;
 use room::{For, Room};
 
 const GUIDE: &str = include_str!("guide.md");
@@ -42,7 +41,7 @@ const LINE: usize = 20;
 /// The modules of every workspace, under one directory.
 pub struct FileOwnCode {
     dir: PathBuf,
-    closed: Closed,
+    boxes: Boxes,
     /// This run of the server: what an earlier one began and did not end was cut off.
     boot: String,
     turns: Arc<Semaphore>,
@@ -63,19 +62,19 @@ fn text(at: OffsetDateTime) -> String {
 impl FileOwnCode {
     /// Keeps the modules in `dir`. Fails when the box does not close on this machine: then no
     /// business's code runs here.
-    pub fn new(dir: PathBuf, closed: Closed) -> Result<FileOwnCode, String> {
+    pub fn new(dir: PathBuf, boxes: Boxes) -> Result<FileOwnCode, String> {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let check = job::Job {
+        let check = jt_own_box::job::Job {
             data: 0,
             modules: vec![],
-            work: job::Work::Check,
+            work: jt_own_box::job::Work::Check,
         };
-        closed
-            .run(check, &[], &mut closed::nobody)
+        boxes
+            .run(None, check, &[], &mut closed::nobody)
             .map_err(|e| e.message)?;
         Ok(FileOwnCode {
             dir,
-            closed,
+            boxes,
             boot: format!(
                 "{}-{}",
                 std::process::id(),
@@ -92,9 +91,9 @@ impl FileOwnCode {
         ws: WorkspaceId,
         now: OffsetDateTime,
     ) -> impl FnOnce() -> Res<Room> + Send + 'static {
-        let (dir, closed) = (self.dir.join(ws.to_string()), self.closed.clone());
+        let (dir, boxes) = (self.dir.join(ws.to_string()), self.boxes.clone());
         let (now, boot) = (text(now), self.boot.clone());
-        move || Room::open(&dir, closed, now, boot)
+        move || Room::open(&dir, boxes, now, boot)
     }
 
     /// Runs `work` in the workspace's room, alone, off the async threads. A person whose
@@ -232,10 +231,10 @@ impl OwnCode for FileOwnCode {
     async fn examine(&self, code: &Code) -> Result<ModuleInfo, AppError> {
         let turn = Arc::clone(&self.turns);
         let turn = turn.acquire_owned().await.map_err(|_| stopped())?;
-        let (closed, code) = (self.closed.clone(), code.clone());
+        let (boxes, code) = (self.boxes.clone(), code.clone());
         off(move || {
             let _turn = turn;
-            Room::bare(closed)?.examine(&code)
+            Room::bare(boxes)?.examine(&code)
         })
         .await
     }

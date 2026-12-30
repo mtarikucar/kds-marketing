@@ -258,7 +258,7 @@ pub(crate) async fn boot(
     rebuild_tenant_hosts(&egress, deps.uow.as_ref())
         .await
         .context("cannot rebuild the egress tenant tier from the capability records")?;
-    deps.own_code = own_code(dir.join("own-modules")).await;
+    deps.own_code = own_code(dir.join("own-modules"), &egress, config.modules_key.clone()).await;
     // The tools as a business's own code asks for them; over ports without that code, which no
     // module may ask for.
     let tools = Deps {
@@ -272,10 +272,17 @@ pub(crate) async fn boot(
 
 /// The businesses' own modules in `dir`, beside the uploaded files and so in the same backup. When
 /// the box does not close on this machine, no business's code runs and everything else does.
-async fn own_code(dir: std::path::PathBuf) -> Arc<dyn OwnCode> {
+/// `key`: what came from the showcase runs at Cloudflare.
+async fn own_code(
+    dir: std::path::PathBuf,
+    egress: &Arc<Egress>,
+    key: Option<String>,
+) -> Arc<dyn OwnCode> {
+    let handle = tokio::runtime::Handle::current();
+    let away = key.map(|key| jt_own_code::away::Away::new(egress.clone(), key, handle));
     let opened = tokio::task::spawn_blocking(move || {
         let cage = jt_own_code::closed::Closed::this_program().map_err(|e| e.to_string())?;
-        jt_own_code::FileOwnCode::new(dir, cage)
+        jt_own_code::FileOwnCode::new(dir, jt_own_code::boxes::Boxes::new(cage, away))
     });
     match opened.await {
         Ok(Ok(own)) => Arc::new(own),
