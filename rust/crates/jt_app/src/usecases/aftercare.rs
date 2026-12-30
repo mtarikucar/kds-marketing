@@ -48,6 +48,22 @@ pub struct Due {
     pub answered: bool,
 }
 
+/// When and in which conversation the customer of `journey` wrote last.
+pub(super) async fn last_written(
+    r: &mut dyn TenantRepos,
+    journey: jt_inbox::JourneyId,
+) -> Result<Option<(OffsetDateTime, jt_inbox::ConversationId)>, AppError> {
+    let Some(journey) = r.journeys().get(journey).await? else {
+        return Ok(None);
+    };
+    Ok(r.conversations()
+        .list(Some(journey.person_id), 50)
+        .await?
+        .into_iter()
+        .filter_map(|c| Some((c.last_inbound_at?, c.id)))
+        .max_by_key(|(at, _)| *at))
+}
+
 /// The orders to ask about now, and those whose customer has answered.
 pub(crate) async fn due(
     r: &mut dyn TenantRepos,
@@ -73,18 +89,8 @@ pub(crate) async fn due(
             Some(t) if t.state == ThanksState::Asked => Some(t.asked_at),
             _ => continue,
         };
-        let Some(journey) = r.journeys().get(order.journey_id).await? else {
-            continue;
-        };
         // Where they wrote last is where they are asked.
-        let last = r
-            .conversations()
-            .list(Some(journey.person_id), 50)
-            .await?
-            .into_iter()
-            .filter_map(|c| Some((c.last_inbound_at?, c.id)))
-            .max_by_key(|(at, _)| *at);
-        let Some((wrote, conversation_id)) = last else {
+        let Some((wrote, conversation_id)) = last_written(r, order.journey_id).await? else {
             continue;
         };
         if asked.is_some_and(|at| wrote <= at) {

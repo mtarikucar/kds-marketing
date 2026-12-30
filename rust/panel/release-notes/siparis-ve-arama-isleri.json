@@ -1,0 +1,4 @@
+{
+  "title": "Agents pick up orders and calls",
+  "body": "Orders that can go on, orders nobody touched for three days and people waiting to be called now appear in your agents' work list. An agent moves an order only when its next step really happened, and asks you with a task when it cannot tell. Calls are offered only while a voice bridge is connected."
+}

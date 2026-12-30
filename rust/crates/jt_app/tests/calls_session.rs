@@ -1961,3 +1961,72 @@ async fn an_agents_call_is_held_only_in_a_language_the_policy_and_the_bridge_spe
         .unwrap();
     assert_eq!(out.call["state"], "dialing");
 }
+
+/// What an agent is told of the people waiting to be called.
+async fn calls_due(r: &Rig, ctx: &Ctx, now: OffsetDateTime) -> Option<Value> {
+    let out = jt_app::usecases::work::pending(&r.w.deps, &at(ctx, now))
+        .await
+        .unwrap();
+    let items = serde_json::to_value(out.items).unwrap();
+    let mut items = items.as_array().unwrap().iter();
+    items.find(|i| i["kind"] == "calls_due").cloned()
+}
+
+#[tokio::test]
+async fn an_agent_is_told_who_waits_to_be_called_while_the_bridge_can_carry_its_call() {
+    use jt_app::usecases::calls::queue;
+    let r = rig().await;
+    r.w.install_module("calls").await;
+    let (deps, owner) = (&r.w.deps, &r.w.owner_ctx);
+    let queue_set = async |body: Value| {
+        queue::queue_set(deps, owner, serde_json::from_value(body).unwrap())
+            .await
+            .unwrap()
+    };
+    queue_set(json!({"key": "renewals", "name": "Renewals", "purpose": "commercial"})).await;
+    assert_eq!(calls_due(&r, &r.agent, FIXED_NOW).await, None);
+    let add = json!({"queue": "renewals", "person_ids": [r.person], "due_at": stamp(20)});
+    queue::queue_add(deps, owner, serde_json::from_value(add).unwrap())
+        .await
+        .unwrap();
+
+    // Not due yet, then due; a person's list does not carry it.
+    assert_eq!(calls_due(&r, &r.agent, later(10)).await, None);
+    let due = calls_due(&r, &r.agent, later(20)).await.unwrap();
+    assert_eq!(due["count"], 1);
+    assert_eq!(due["queues"], json!(["renewals"]));
+    assert_eq!(calls_due(&r, owner, later(20)).await, None);
+    // The bridge stopped reporting: nobody could carry the call.
+    assert_eq!(calls_due(&r, &r.agent, later(120)).await, None);
+
+    // Another agent holds it.
+    let other = r.w.agent(&[]).await;
+    queue::next(deps, &at(&other, later(21)), Default::default())
+        .await
+        .unwrap()
+        .item
+        .unwrap();
+    assert_eq!(calls_due(&r, &r.agent, later(22)).await, None);
+
+    // An agent off duty is not asked again.
+    let person = json!({"display_name": "Grace", "source": "form",
+        "identities": [{"channel": "phone", "value": "05321234568"}]});
+    let second = people::create(deps, owner, serde_json::from_value(person).unwrap())
+        .await
+        .unwrap()
+        .person
+        .id;
+    let add = json!({"queue": "renewals", "person_ids": [second]});
+    queue::queue_add(deps, owner, serde_json::from_value(add).unwrap())
+        .await
+        .unwrap();
+    assert!(calls_due(&r, &r.agent, later(22)).await.is_some());
+    let off = serde_json::from_value(json!({"state": "offline"})).unwrap();
+    queue::worker_set(deps, &r.agent, off).await.unwrap();
+    assert_eq!(calls_due(&r, &r.agent, later(22)).await, None);
+
+    // The bridge's one line carries a call: nobody else could place theirs.
+    assert!(calls_due(&r, &other, later(22)).await.is_some());
+    r.place_at(22, plan()).await;
+    assert_eq!(calls_due(&r, &other, later(23)).await, None);
+}

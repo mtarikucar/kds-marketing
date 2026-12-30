@@ -16,6 +16,7 @@ const OWNERS: &[(&str, &[&str])] = &[
     ("calls.rs", &["calls"]),
     ("sales.rs", &["sales"]),
     ("aftercare.rs", &["sales"]),
+    ("order_work.rs", &["sales"]),
     ("design.rs", &["design"]),
     ("ads/", &["ads"]),
     ("social/", &["social"]),

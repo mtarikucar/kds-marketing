@@ -210,7 +210,9 @@ pub struct StagesOut {
     pub templates: Vec<Template>,
 }
 
-async fn after_sale(repos: &mut dyn TenantRepos) -> Result<Option<Vec<StageRow>>, AppError> {
+pub(super) async fn after_sale(
+    repos: &mut dyn TenantRepos,
+) -> Result<Option<Vec<StageRow>>, AppError> {
     repos.sales().stages().await
 }
 
@@ -449,7 +451,11 @@ fn latest_answer(approvals: &[ApprovalRow]) -> Option<ApprovalAnswer> {
 }
 
 /// What keeps `order` from leaving its stage, as a refusal's reason.
-fn blocker(order: &OrderRow, here: &StageRow, approvals: &[ApprovalRow]) -> Option<&'static str> {
+pub(super) fn blocker(
+    order: &OrderRow,
+    here: &StageRow,
+    approvals: &[ApprovalRow],
+) -> Option<&'static str> {
     if here.needs_approval && latest_answer(approvals) != Some(ApprovalAnswer::Approved) {
         Some("needs_approval")
     } else if here.needs_payment && order.paid_minor <= 0 {

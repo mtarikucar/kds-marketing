@@ -91,6 +91,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           with your own tools and record them; to a key with prospects.work), \
                           prospects_to_score with count (new prospects to score under the \
                           frame's rubric), \
+                          sales_order with order_id, stage, next, blocked_by and settled (to an \
+                          agent with inbox.work: an order that can go on, or that nobody touched \
+                          for days: jeeta_sales_order_get, jeeta_sales_order_move), \
+                          calls_due with count and queues (to an agent with calls.work, while a \
+                          voice bridge can carry its calls: jeeta_calls_next), \
                           community with task, record_id, conversation_id and count (comments, \
                           complaints, a crisis and looks that are due, as the hint says)), a priority \
                           (1 is the most urgent) and a hint saying what to do. No item asks you \

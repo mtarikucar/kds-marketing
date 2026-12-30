@@ -223,6 +223,8 @@ pub trait SalesRepo: Send + Sync {
     async fn save_order(&mut self, row: &OrderRow) -> Result<(), AppError>;
     /// At most `limit` orders, the one changed last first: open ones only when `open`.
     async fn orders(&mut self, open: bool, limit: u32) -> Result<Vec<OrderRow>, AppError>;
+    /// The open orders, the longest untouched first.
+    async fn quietest_orders(&mut self, limit: u32) -> Result<Vec<OrderRow>, AppError>;
     async fn orders_for_journey(&mut self, journey: JourneyId) -> Result<Vec<OrderRow>, AppError>;
     async fn insert_approval(&mut self, row: &ApprovalRow) -> Result<(), AppError>;
     async fn approval(&mut self, id: Uuid) -> Result<Option<ApprovalRow>, AppError>;

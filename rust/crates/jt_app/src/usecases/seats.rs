@@ -334,6 +334,10 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_approvals_*",
             "jeeta_inbox_people_search",
             "jeeta_inbox_people_get",
+            // What an order's customer wrote, and the owner asked where it stands.
+            "jeeta_inbox_messages_list",
+            "jeeta_inbox_tasks_create",
+            "jeeta_inbox_tasks_list",
         ],
     ),
 ];
@@ -652,7 +656,8 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         }
         // Whoever writes to customers asks them; the sales module alone does it itself.
         WorkKind::SalesThanks { .. } if has("inbox") => vec!["inbox"],
-        WorkKind::SalesThanks { .. } => vec![modules::SALES],
+        WorkKind::SalesThanks { .. } | WorkKind::SalesOrder(_) => vec![modules::SALES],
+        WorkKind::CallsDue { .. } => vec!["calls"],
         WorkKind::ReplyDue { .. }
         | WorkKind::ReopenQuestion { .. }
         | WorkKind::MergeSuggested { .. }

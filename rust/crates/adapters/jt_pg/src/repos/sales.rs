@@ -148,6 +148,15 @@ impl SalesRepo for PgTenantRepos {
             .map_err(|e| map_sqlx(e, "list orders"))?;
         rows.into_iter().map(decode).collect()
     }
+    async fn quietest_orders(&mut self, limit: u32) -> Result<Vec<OrderRow>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(o) from sales_orders o where workspace_id=$1 and closed_at is null order by updated_at, id limit $2")
+            .bind(self.workspace_id().as_uuid())
+            .bind(i64::from(limit.min(MAX_ORDER_PAGE)))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list the quietest orders"))?;
+        rows.into_iter().map(decode).collect()
+    }
     async fn orders_for_journey(&mut self, journey: JourneyId) -> Result<Vec<OrderRow>, AppError> {
         let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(o) from sales_orders o where workspace_id=$1 and journey_id=$2 order by created_at, id")
             .bind(self.workspace_id().as_uuid())

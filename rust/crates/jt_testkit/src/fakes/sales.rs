@@ -132,6 +132,16 @@ impl SalesRepo for MemTenant {
         rows.truncate(limit.min(MAX_ORDER_PAGE) as usize);
         Ok(rows)
     }
+    async fn quietest_orders(&mut self, limit: u32) -> Result<Vec<OrderRow>, AppError> {
+        let mut rows: Vec<OrderRow> = self
+            .sales_orders()
+            .filter(|o| o.closed_at.is_none())
+            .cloned()
+            .collect();
+        rows.sort_by_key(|o| (o.updated_at, o.id));
+        rows.truncate(limit.min(MAX_ORDER_PAGE) as usize);
+        Ok(rows)
+    }
     async fn orders_for_journey(&mut self, journey: JourneyId) -> Result<Vec<OrderRow>, AppError> {
         let mut rows: Vec<OrderRow> = self
             .sales_orders()

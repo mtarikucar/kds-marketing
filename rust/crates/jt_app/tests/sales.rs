@@ -7,6 +7,7 @@ use jt_app::{
     usecases::{flow, inbox::people, modules, sales},
 };
 use jt_inbox::{JourneyId, JourneyStatus};
+use jt_testkit::fakes::FIXED_NOW;
 use serde_json::{Value, json};
 use support::*;
 
@@ -500,4 +501,133 @@ async fn a_done_orders_customer_is_asked_once_and_answers_with_a_yes() {
     .unwrap();
     assert_eq!(given.review.as_deref(), Some("Harika oldu"));
     assert!(given.until.is_some());
+}
+
+/// The orders `ctx` is offered in its pending work.
+async fn offered(w: &World, ctx: &jt_app::ctx::Ctx, now: time::OffsetDateTime) -> Vec<Value> {
+    let out = jt_app::usecases::work::pending(&w.deps, &at(ctx, now))
+        .await
+        .unwrap();
+    let items = serde_json::to_value(out.items).unwrap();
+    let items = items.as_array().unwrap().iter();
+    items
+        .filter(|i| i["kind"] == "sales_order")
+        .cloned()
+        .collect()
+}
+
+/// An agent sees an order once what held it is settled or nobody touched it for three days, and
+/// not while it is only being made or the owner was asked about it.
+#[tokio::test]
+async fn an_agent_is_offered_the_orders_that_can_go_on_or_were_left_lying() {
+    use jt_app::usecases::inbox::tasks;
+    let (w, journey) = setup().await;
+    jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    custom_product(&w).await;
+    w.install_module(modules::SALES).await;
+    let agent = w.agent(&["workspace.read", "inbox.work"]).await;
+    let id = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap()
+        .order
+        .id;
+    let owner = |hours: i64| at(&w.owner_ctx, FIXED_NOW + time::Duration::hours(hours));
+    let seen =
+        async |hours: i64| offered(&w, &agent, FIXED_NOW + time::Duration::hours(hours)).await;
+
+    // It waits for its deposit: nothing to do yet, and after three days somebody looks.
+    assert!(seen(1).await.is_empty());
+    let held = seen(72).await;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0]["order_id"], json!(id));
+    assert_eq!(held[0]["blocked_by"], "needs_payment");
+    assert_eq!(held[0]["settled"], false);
+
+    assert_eq!(held[0]["journey_id"], json!(journey));
+
+    // The owner is asked about it, due far ahead: it rests, until the money comes.
+    let asked = owner(1).now.unix_timestamp() as u64;
+    let id_then = uuid::Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, asked, 0));
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.tasks()
+        .insert(jt_inbox::Task {
+            id: jt_inbox::TaskId::from(id_then),
+            workspace_id: w.ws,
+            journey_id: journey,
+            title: "The deposit has not come".into(),
+            due_at: owner(24 * 21).now,
+            assignee: None,
+            status: jt_inbox::TaskStatus::Open,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    assert!(seen(72).await.is_empty());
+
+    // Paid: it can go on now.
+    sales::order_pay(
+        &w.deps,
+        &owner(2),
+        id,
+        input(json!({"amount_minor": 300_000})),
+    )
+    .await
+    .unwrap();
+    let ready = seen(3).await;
+    assert_eq!(ready[0]["settled"], true);
+    assert_eq!(ready[0]["blocked_by"], Value::Null);
+    assert_eq!(ready[0]["next"], "proof");
+    // A person's list does not carry it: they have the orders' page.
+    assert!(offered(&w, &w.owner_ctx, owner(3).now).await.is_empty());
+
+    // Moved on it waits for the customer's approval, and goes on once they gave it.
+    let mv = |to: &str| input::<sales::OrderMoveInput>(json!({"to": to}));
+    sales::order_move(&w.deps, &owner(4), id, mv("proof"))
+        .await
+        .unwrap();
+    assert!(seen(5).await.is_empty());
+    let ask = sales::approval_ask(
+        &w.deps,
+        &owner(6),
+        input(json!({"subject_kind": "order", "subject_id": id.to_string(), "version": "v1"})),
+    )
+    .await
+    .unwrap();
+    sales::approval_answer(
+        &w.deps,
+        &owner(7),
+        ask.id,
+        input(json!({"answer": "approved", "by": "customer"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(seen(8).await[0]["next"], "production");
+
+    // In production it is being made: left alone for three days, then asked about once.
+    sales::order_move(&w.deps, &owner(9), id, mv("production"))
+        .await
+        .unwrap();
+    assert!(seen(9 + 71).await.is_empty());
+    let quiet = seen(9 + 72).await;
+    assert_eq!(quiet[0]["settled"], false);
+    assert_eq!(quiet[0]["next"], "shipping");
+    let due = (FIXED_NOW + time::Duration::hours(100))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    tasks::create(
+        &w.deps,
+        &at(&agent, owner(82).now),
+        journey,
+        input(json!({"title": "Is this order ready to ship?", "due_at": due})),
+    )
+    .await
+    .unwrap();
+    assert!(seen(83).await.is_empty());
+    assert!(seen(24 * 30).await.is_empty());
+
+    // Without the sales module its orders are nobody's work.
+    modules::remove(&w.deps, &w.owner_ctx, modules::SALES)
+        .await
+        .unwrap();
+    assert!(seen(83).await.is_empty());
 }
