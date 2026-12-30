@@ -191,6 +191,9 @@ pub const PAYTR_MERCHANT_KEY: &str = "JEETA_PAYTR_MERCHANT_KEY";
 pub const PAYTR_MERCHANT_SALT: &str = "JEETA_PAYTR_MERCHANT_SALT";
 /// Whether payments are PayTR's test payments (`1` or `true`), in which no money moves.
 pub const PAYTR_TEST: &str = "JEETA_PAYTR_TEST";
+/// The secret this server shares with the Worker Store modules run in (`cloud/modules`); without
+/// it they run in the closed box on this server.
+pub const MODULES_KEY: &str = "JEETA_MODULES_KEY";
 /// The model the automatic replies ask; [`jt_claude::DEFAULT_MODEL`] when unset. Only a model
 /// `jt_claude` has prices for is taken (the cost is recorded and capped per workspace).
 pub const AUTOREPLY_MODEL: &str = "JEETA_AUTOREPLY_MODEL";
@@ -276,6 +279,7 @@ const VARS: &[&str] = &[
     PAYTR_MERCHANT_KEY,
     PAYTR_MERCHANT_SALT,
     PAYTR_TEST,
+    MODULES_KEY,
     AUTOREPLY_MODEL,
     ACCOUNT_MAIL_HOST,
     ACCOUNT_MAIL_PORT,
@@ -538,6 +542,8 @@ pub struct Config {
     pub auto_reply: Option<AutoReplyModel>,
     /// The platform's PayTR store; none without [`PAYTR_MERCHANT_ID`].
     pub paytr: Option<jt_paytr::Store>,
+    /// [`MODULES_KEY`].
+    pub modules_key: Option<String>,
 }
 
 /// The model of the inbox's automatic replies: the platform's key and the model's id. `Debug`
@@ -572,6 +578,7 @@ impl fmt::Debug for Config {
                 &self.auto_reply.as_ref().map(|a| a.model.as_str()),
             )
             .field("paytr", &self.paytr)
+            .field("modules_key", &self.modules_key.is_some())
             .finish()
     }
 }
@@ -815,6 +822,7 @@ impl Config {
             apps,
             auto_reply,
             paytr,
+            modules_key: get(MODULES_KEY).map(|v| v.trim().to_owned()),
         })
     }
 }

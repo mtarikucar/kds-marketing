@@ -1927,6 +1927,7 @@ async fn echo(
     if let Some(message_id) = inserted
         && matches!(channel, Channel::InstagramDm | Channel::TiktokDm)
     {
+        super::asked::close_answered(ctx, r, conv.id).await?;
         let at = activity_at(event);
         let answered = conv.state == ConvState::Ours
             && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
@@ -2696,6 +2697,7 @@ async fn sent_elsewhere(
             .await?;
         settle_answered(ctx, r, cap, conv.id, at).await?;
     }
+    super::asked::close_answered(ctx, r, conv.id).await?;
     Ok("consumed")
 }
 
@@ -3212,6 +3214,7 @@ async fn app_echo(
             .await?;
         settle_answered(ctx, r, cap, conv.id, at).await?;
     }
+    super::asked::close_answered(ctx, r, conv.id).await?;
     Ok("consumed")
 }
 

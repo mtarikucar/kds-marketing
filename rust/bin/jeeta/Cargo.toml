@@ -18,6 +18,7 @@ jt_files.workspace = true
 jt_render.workspace = true
 jt_documents.workspace = true
 # Keeps and runs the businesses' own modules, and is the closed box they run in.
+jt_own_box.workspace = true
 jt_own_code.workspace = true
 jt_pg.workspace = true
 jt_panel_http.workspace = true

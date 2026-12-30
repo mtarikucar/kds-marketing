@@ -22,7 +22,7 @@ impl Temp {
             program: env!("CARGO_BIN_EXE_own-box").into(),
             args: vec![],
         };
-        Room::open(&self.0, cage, NOW.into(), "1".into()).unwrap()
+        Room::open(&self.0, cage.into(), NOW.into(), "1".into()).unwrap()
     }
 }
 impl Drop for Temp {
@@ -811,7 +811,7 @@ fn a_box_gone_wrong_does_not_hold_the_server() {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
         };
-        let room = Room::open(&temp.0, cage, NOW.into(), "1".into()).unwrap();
+        let room = Room::open(&temp.0, cage.into(), NOW.into(), "1".into()).unwrap();
         let begun = Instant::now();
         let e = refused(&room, CODE, TESTS);
         assert!(e.contains(says), "{script}: {e}");
@@ -854,7 +854,7 @@ fn what_was_asked_of_jeeta_is_kept_until_it_is_ended() {
         program: env!("CARGO_BIN_EXE_own-box").into(),
         args: vec![],
     };
-    let next = Room::open(&temp.0, cage, NOW.into(), "2".into()).unwrap();
+    let next = Room::open(&temp.0, cage.into(), NOW.into(), "2".into()).unwrap();
     let left = next.left().unwrap();
     let found: Vec<_> = left.writes.iter().map(|(w, b)| (w.id, *b)).collect();
     assert_eq!(found, [(begun, true), (waits, false)]);

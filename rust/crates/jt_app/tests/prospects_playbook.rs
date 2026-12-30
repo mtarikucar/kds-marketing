@@ -4,6 +4,7 @@
 mod support;
 
 use jt_app::ports::UnitOfWork;
+use jt_app::usecases::flow;
 use jt_app::usecases::jobs::run_research_plan;
 use jt_app::usecases::prospects;
 use jt_app::usecases::work::{self, WorkKind};
@@ -431,4 +432,17 @@ async fn prospects_to_promote_counts_qualified() {
         "{}",
         item.hint
     );
+    // The map keeps it apart from what waits for somebody, in the pool it lies in.
+    let graph = flow::graph(&w.deps, &w.owner_ctx).await.unwrap();
+    let leads = |id: &str| -> Vec<(work::WaitsFor, u64)> {
+        let node = graph.nodes.iter().find(|n| n.id == id).unwrap();
+        let leads = node.waits.iter().filter(|w| w.unit == "lead");
+        leads.map(|w| (w.who, w.count)).collect()
+    };
+    assert_eq!(
+        leads("prospects"),
+        [(work::WaitsFor::Agent, 1), (work::WaitsFor::List, 1)],
+        "one to score, one to draw from"
+    );
+    assert_eq!(leads("inbox"), []);
 }
