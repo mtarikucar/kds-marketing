@@ -60,7 +60,7 @@ import {
   TR,
   Table,
   cn,
-  toast,
+  toast, SideScroll
 } from '@/components/ui';
 import { formatAmount, sourceLabel, unitLabel } from '@/lib/budget';
 import { unitKindsFor } from '@/lib/capabilities';
@@ -581,7 +581,7 @@ function SpendSheet({ entry, onClose }: { entry: BudgetItemOut | null; onClose: 
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('budget.spendSheet.empty')}</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-border">
+            <SideScroll label={t('budget.spendSheet.title', { name: item.name })} className="rounded-lg border border-border">
               <Table>
                 <THead>
                   <TR>
@@ -606,7 +606,7 @@ function SpendSheet({ entry, onClose }: { entry: BudgetItemOut | null; onClose: 
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </SideScroll>
           )}
           {spend.hasNextPage && (
             <Button
@@ -677,7 +677,7 @@ export function BudgetPage() {
         ) : (
           <div data-tour="budget-items" className="min-w-0 space-y-2">
             <p className="text-caption text-muted-foreground md:hidden">{t('budget.workbench.scrollHint')}</p>
-            <div role="region" aria-label={t('budget.title')} tabIndex={0} className="table-scroll relative w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <SideScroll label={t('budget.title')} className="table-scroll relative w-full min-w-0 rounded-lg border border-border bg-surface">
             <Table>
               <THead>
                 <TR>
@@ -758,7 +758,7 @@ export function BudgetPage() {
                 })}
               </TBody>
             </Table>
-            </div>
+            </SideScroll>
           </div>
         )}
       </QueryState>

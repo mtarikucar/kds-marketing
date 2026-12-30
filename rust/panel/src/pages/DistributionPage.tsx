@@ -37,7 +37,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  toast,
+  toast, SideScroll
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatHour, weekdayName } from '@/lib/format';
@@ -478,7 +478,7 @@ function RepsCard({ data }: { data: DistributionOut }) {
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         <p className="text-caption text-muted-foreground sm:hidden">{t('leads.distribution.reps.scrollHint')}</p>
-        <div className="relative w-full min-w-0 overflow-x-auto">
+        <SideScroll label={t('leads.distribution.reps.title')} className="relative w-full min-w-0">
           <table className="w-full min-w-[48rem] text-left text-sm" aria-label={t('leads.distribution.reps.title')}>
             <thead className="text-caption text-muted-foreground">
               <tr>
@@ -532,7 +532,7 @@ function RepsCard({ data }: { data: DistributionOut }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </SideScroll>
         {current && <RepEditor key={current.user_id} rep={current} onClose={() => setEditing(null)} />}
       </CardContent>
     </Card>

@@ -28,7 +28,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { logout } from '@/api/auth';
-import type { MeOut } from '@/api/types';
+import type { MeOut, Permission } from '@/api/types';
 import { LeaveGuard } from '@/lib/keepForm';
 import { useSession } from '@/auth/useSession';
 import { useSwitchWorkspace } from '@/auth/useSwitchWorkspace';
@@ -56,14 +56,16 @@ import {
   toast,
   PageFrameContext,
 } from '@/components/ui';
-import { currentMembership } from '@/lib/roles';
+import { can, currentMembership } from '@/lib/roles';
 import { ownAt, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
 import { useOwnWords } from '@/pages/own/words';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
+import { Jump, JumpButton, type JumpTo } from './Jump';
 import { MODULE_ICONS, PlaceContext, elsewhereWords, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
 import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo, usePinned } from '@/lib/modules';
+import type { WorkspaceModule } from '@/api/modules';
 import { PageLoading } from '@/lib/lazyPage';
 import { useFlowGraph } from '@/lib/flow';
 import { pinModules } from '@/api/modules';
@@ -172,10 +174,10 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       </NavLink>
     );
   };
-  const items = (modules.data?.modules ?? []).filter(m => m.installed && !m.required && moduleVisibleTo(m, me)).map(m => ({
+  const items = openTo(modules.data?.modules ?? [], me).map(m => ({
     to: modulePath(m),
     label: m.blueprint.name,
-    Icon: (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
+    Icon: iconOf(m),
     // Aramalar leads to its own line, and the inbox opens without an account: nothing is shut.
     locked: !['calls', 'inbox'].includes(m.blueprint.id) && !moduleReady(modules.data, m.blueprint.id),
     way: wayOf(m.blueprint.id),
@@ -341,6 +343,37 @@ function placeOf(pathname: string, t: TFunction, g: ReturnType<typeof useFlowGra
   };
 }
 
+const iconOf = (m: WorkspaceModule) => (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers;
+/** The installed modules the person may open. */
+const openTo = (modules: WorkspaceModule[], me: MeOut | undefined) => modules.filter((m) => m.installed && !m.required && moduleVisibleTo(m, me));
+
+/** Every page the person can go to: the menu's, and those a page or a module leads to. */
+function usePages(): JumpTo[] {
+  const { t } = useTranslation();
+  const me = useSession().data;
+  const modules = useModules().data?.modules ?? [];
+  const ownWords = useOwnWords();
+  const mine = openTo(modules, me);
+  /** A page inside a module, beside the module's name. */
+  const within = (id: string, pages: [to: string, label: string, needs?: Permission][]): JumpTo[] => mine.filter((m) => m.blueprint.id === id).flatMap((m) =>
+    pages.filter(([, , needs]) => !needs || can(me, needs)).map(([to, label]) => ({ to, label, note: m.blueprint.name, Icon: iconOf(m) })));
+  const pages: JumpTo[] = [
+    { to: '/', label: t('nav.flow'), Icon: Workflow },
+    { to: '/showcase', label: t('nav.showcase'), Icon: Store },
+    { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen },
+    ...mine.map((m) => ({ to: modulePath(m), label: m.blueprint.name, Icon: iconOf(m) })),
+    ...SETTINGS.map(([to, label, Icon]) => ({ to, label: t(label), Icon })),
+    ...within('inbox', [['/inbox/setup', t('postsPage.header.settings'), 'inbox.work'], ['/inbox/merges', t('inbox.merges.title'), 'inbox.manage']]),
+    ...within('prospects', [['/prospects/tasks', t('leads.prospects.tasksLink')]]),
+    // Campaigns' own pages are entered through Campaigns only (pages/email/noCampaignLinks.test.ts).
+    { to: '/settings/email', label: t('email.title'), Icon: Plug },
+    { to: '/team/distribution', label: t('leads.distribution.title'), note: t('nav.users'), Icon: Users },
+    { to: '/own-modules', label: ownWords.title, Icon: Layers },
+    { to: '/billing', label: t('billing.title'), Icon: Wallet },
+  ];
+  return pages.filter((page, i) => pages.findIndex((p) => p.to === page.to) === i);
+}
+
 export function Shell() {
   const { t } = useTranslation();
   const graph = useFlowGraph();
@@ -349,6 +382,8 @@ export function Shell() {
   const news = useReleaseNews(!!session.data);
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [jumping, setJumping] = useState(false);
+  const pages = usePages();
   // On a wide screen the side menu can be narrowed to its icons; the choice is kept on this browser.
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const toggleSidebar = () => setCollapsed((value) => {
@@ -380,10 +415,11 @@ export function Shell() {
   return (
     <TourProvider person={me.user_id}>
       <LeaveGuard />
+      {current && <Jump pages={pages} people={can(me, 'inbox.work')} prospects={pages.some((p) => p.to === '/prospects')} open={jumping} onOpenChange={setJumping} />}
       <div className="flex min-h-screen bg-background">
-        <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
+        <aside data-testid="sidebar" aria-label={t('nav.side')} data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
           <Brand className={collapsed ? 'h-14 justify-center px-0 [&>span]:sr-only' : 'h-14 px-5'} />
-          <div className={collapsed ? 'px-2' : 'px-2.5'}><Businesses me={me} collapsed={collapsed} /></div>
+          <div className={collapsed ? 'px-2' : 'px-2.5'}><Businesses me={me} collapsed={collapsed} />{current && <JumpButton collapsed={collapsed} onOpen={() => setJumping(true)} />}</div>
           <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 pt-2', collapsed ? 'px-2' : 'px-2.5')}>
             <NavItems collapsed={collapsed} />
           </nav>
@@ -418,6 +454,7 @@ export function Shell() {
               <SheetContent side="left" className="max-w-[288px] bg-surface" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
                 <Businesses me={me} />
+                {current && <JumpButton onOpen={() => { setMenuOpen(false); window.setTimeout(() => setJumping(true), 0); }} />}
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
                 <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
                 <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>

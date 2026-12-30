@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from './cn';
+import { SideScroll } from './SideScroll';
 import { Skeleton } from './Skeleton';
 import { EmptyState } from './EmptyState';
 import { Table, THead, TBody, TR, TH, TD } from './Table';
@@ -17,6 +18,8 @@ import { Table, THead, TBody, TR, TH, TD } from './Table';
 export interface DataTableProps<T> {
   columns: ColumnDef<T, unknown>[];
   data: T[];
+  /** What the table lists, for whoever reaches it by keyboard while it scrolls sideways. */
+  label: string;
   isLoading?: boolean;
   emptyState?: React.ReactNode;
   onRowClick?: (row: T) => void;
@@ -44,6 +47,7 @@ export interface DataTableProps<T> {
 export function DataTable<T>({
   columns,
   data,
+  label,
   isLoading = false,
   emptyState,
   onRowClick,
@@ -79,7 +83,7 @@ export function DataTable<T>({
   const showEmpty = !isLoading && data.length === 0;
 
   return (
-    <div className={cn('table-scroll relative w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-surface', className)}>
+    <SideScroll label={label} className={cn('table-scroll relative w-full min-w-0 rounded-lg border border-border bg-surface', className)}>
       <Table className="dt-responsive">
         <THead>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -180,6 +184,6 @@ export function DataTable<T>({
           {emptyState ?? <EmptyState className="rounded-none border-0" title="No data" description="There is nothing to show yet." />}
         </div>
       )}
-    </div>
+    </SideScroll>
   );
 }

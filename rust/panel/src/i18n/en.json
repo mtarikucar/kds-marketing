@@ -591,7 +591,19 @@
     "flow": "Flow",
     "setup": "Setup",
     "showcase": "Store",
-    "settings": "Settings"
+    "settings": "Settings",
+    "side": "Side menu"
+  },
+  "jump": {
+    "title": "Go to",
+    "placeholder": "A page, a person or a prospect",
+    "pages": "Pages",
+    "people": "People",
+    "prospects": "Prospects",
+    "none": "Nothing has this name.",
+    "failed": "People and prospects could not be searched.",
+    "found_one": "{{count}} result",
+    "found_other": "{{count}} results"
   },
   "release": {
     "version": "Version {{version}}",

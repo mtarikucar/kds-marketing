@@ -271,6 +271,7 @@ export function ProspectsPage() {
   return (
     <div className="flex min-w-0 flex-col lg:h-dvh lg:min-h-[36rem]">
       <TourHere tour="prospects" {...pageShown(list)} />
+      {prospectId && <h1 className="sr-only lg:hidden">{t('leads.prospects.title')}</h1>}
       <PoolHeader
         className={cn(prospectId && 'hidden lg:block')}
         actions={

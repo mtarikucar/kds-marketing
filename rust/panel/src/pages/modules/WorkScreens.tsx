@@ -13,7 +13,7 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, useShown, writeEach } from '@/components/ui';
+import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, useShown, writeEach, SideScroll, TabsContent } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
@@ -359,7 +359,7 @@ export function IdeasScreen() {
             </TabsTrigger>
           ))}
         </TabsList>
-      </Tabs>
+      <TabsContent value={tab} className="mt-0">
       {tab !== 'ideas' ? <BoardSection tab={tab} canWork={canWork} /> : (
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {first && first.days.length > 0 && <div className="lg:col-span-2"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
@@ -412,6 +412,8 @@ export function IdeasScreen() {
         </aside>
       </div>
       )}
+      </TabsContent>
+      </Tabs>
       {place.settings && <SettingsSheet place={place} go={go} brake={first?.brake ?? null} scope="ideas" />}
     </Frame>
   );
@@ -564,11 +566,11 @@ function SourcesCompare() {
       <QueryState query={compare}>
         {!c || c.sources.length === 0 ? <p className="text-sm text-muted-foreground">{copy.results.noSources}</p> : (
           <>
-            <div className="overflow-x-auto">
+            <SideScroll label={copy.results.sources}>
               <table className="w-full min-w-[560px] text-sm">
                 <thead>
                   <tr className="text-xs text-muted-foreground">
-                    <th scope="col" className="pb-2 text-left font-medium" />
+                    <th scope="col" className="pb-2 text-left font-medium"><span className="sr-only">{copy.results.sources}</span></th>
                     {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
                     {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
                     {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
@@ -582,7 +584,7 @@ function SourcesCompare() {
                 </thead>
                 <tbody>{table.shown.map(row)}</tbody>
               </table>
-            </div>
+            </SideScroll>
             <LoadMore query={table.query} shown={table.shown.length} total={c.sources.length} />
             {legend && <p className="mt-2 text-xs text-muted-foreground">{legend}</p>}
             {c.totals.untraced_sales > 0 && <p className="mt-2 text-xs text-muted-foreground">{c.totals.untraced_sales} {copy.results.untraced}</p>}

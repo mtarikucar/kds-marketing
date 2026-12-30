@@ -213,6 +213,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean } = {}) {
       />
       <QueryState query={roles}>
         <DataTable
+          label={t('nav.roles')}
           columns={columns}
           data={roles.data ?? []}
           emptyState={<EmptyState className="rounded-none border-0" title={t('roles.empty')} />}

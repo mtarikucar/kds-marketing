@@ -301,6 +301,7 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
       <TeamTabs />
       <QueryState query={team}>
         <DataTable
+          label={t('nav.users')}
           columns={columns}
           data={team.data ?? []}
           emptyState={

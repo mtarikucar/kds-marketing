@@ -44,7 +44,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  toast,
+  toast, SideScroll
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
@@ -423,7 +423,7 @@ export function CallsPage() {
                 action={<Button variant="outline" onClick={clearFilters}>{t('calls.showAll')}</Button>} />
             ) : (
             <>
-            <div className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" tabIndex={0} role="region" aria-label={t('calls.title')}>
+            <SideScroll label={t('calls.title')}>
             <Table aria-label={t('calls.title')}>
               <THead>
                 <TR>
@@ -443,7 +443,7 @@ export function CallsPage() {
                 ))}
               </TBody>
             </Table>
-            </div>
+            </SideScroll>
             </>
             )}
             <LoadMore query={calls} shown={read.length} className="mt-0 border-t border-border px-5 py-3" />

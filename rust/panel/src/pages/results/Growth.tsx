@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FormatRow, Growth, Week } from '@/api/results';
-import { cn } from '@/components/ui';
+import { cn, SideScroll } from '@/components/ui';
 import { formatName, platformName } from '@/pages/posts/words';
 import { sparkBand } from '@/pages/social/AccountHeader';
 import { countWords, percentWords, words as wordsIn } from './words';
@@ -71,7 +71,7 @@ function Account({ account }: { account: Growth }) {
         )}
       </div>
       {account.weeks.length > 1 ? <FollowerLine weeks={account.weeks} /> : <p className="text-xs text-muted-foreground">{copy.first}</p>}
-      <div className="mt-2 overflow-x-auto">
+      <SideScroll label={account.name || platformName(account.channel)} className="mt-2">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">
@@ -91,7 +91,7 @@ function Account({ account }: { account: Growth }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </SideScroll>
     </li>
   );
 }
@@ -118,11 +118,11 @@ export function Formats({ rows }: { rows: FormatRow[] }) {
   return (
     <section aria-labelledby="results-formats" className="min-w-0 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <h2 id="results-formats" className="mb-3 text-sm font-semibold">{copy.formats}</h2>
-      <div className="overflow-x-auto">
+      <SideScroll label={copy.formats}>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">
-              <th scope="col" className="pb-1 text-left font-medium" />
+              <th scope="col" className="pb-1 text-left font-medium"><span className="sr-only">{copy.formats}</span></th>
               {[copy.posts, w.sums.reach, copy.engagement, copy.saves, copy.shares].map((h) => <th scope="col" key={h} className="pb-1 pl-3 text-right font-medium">{h}</th>)}
             </tr>
           </thead>
@@ -139,7 +139,7 @@ export function Formats({ rows }: { rows: FormatRow[] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </SideScroll>
     </section>
   );
 }

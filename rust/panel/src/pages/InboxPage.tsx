@@ -436,6 +436,7 @@ export function InboxPage() {
           <NewPerson bare asksConsent onAdded={(person) => { setAdding(false); navigate(personLink(person.id)); }} />
         </DialogContent>
       </Dialog>
+      {hasSelection && <h1 className="sr-only lg:hidden">{t('inbox.title')}</h1>}
       <header className={cn('flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface py-2.5 pl-14 pr-4 md:px-6', hasSelection && 'max-lg:hidden')}>
         <PlaceMark />
         <div className="min-w-0 flex-1">

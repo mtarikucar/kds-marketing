@@ -375,9 +375,12 @@ export function useMaterialPicture(material: m.Material, whole = false) {
 export function MaterialPreview({
   material,
   controls = false,
+  named = false,
 }: {
   material: m.Material;
   controls?: boolean;
+  /** The file's name stands beside the picture, so the picture does not say it again. */
+  named?: boolean;
 }) {
   const { t } = useTranslation();
   const picture = useMaterialPicture(material, controls);
@@ -388,7 +391,7 @@ export function MaterialPreview({
         mime={material.mime}
         url={picture.url}
         onFail={picture.onFail}
-        alt={materialLabel(t, material)}
+        alt={named ? '' : materialLabel(t, material)}
       />
       {picture.error && (
         <span className="text-xs text-muted-foreground">
