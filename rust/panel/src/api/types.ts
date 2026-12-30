@@ -1629,6 +1629,8 @@ export interface InboxPendingOut {
   public_due?: PublicDue[];
   /** Held replies; listed to human callers only. */
   approvals?: HeldReply[];
+  /** Of `ours` and `approvals`, the conversations that take no answer now, each with the reason. */
+  closed?: Record<Uuid, string>;
 }
 export interface InboxReplyOut {
   message_id: Uuid;

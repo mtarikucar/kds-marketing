@@ -2566,7 +2566,8 @@ an active workspace and `inbox.work`. Pending queues follow the executor (unassi
 queues are visible to all holders). Context includes at most ten recent conversations for the
 same person, the last three messages each, ten journey events, open tasks, and live strategy
 identity/segments/channel hypotheses plus prohibitions. No strategy produces null guidance.
-`work.pending` derives ReplyDue/ReopenQuestion (priority 2) and MergeSuggested/TaskDue (3), after
+`work.pending` derives ReplyDue/ReopenQuestion (priority 2; a ReplyDue whose channel takes no
+answer now carries `closed` and stands at 3) and MergeSuggested/TaskDue (3), after
 strategy work, and preserves workspace status filtering.
 
 `response_sla` and `snooze_wake` run every minute under separate advisory locks. SLA hands stale

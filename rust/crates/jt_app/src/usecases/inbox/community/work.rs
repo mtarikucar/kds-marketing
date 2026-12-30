@@ -77,7 +77,7 @@ pub struct CommunityWork {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<ConversationId>,
     pub count: u32,
-    /// Why the conversation takes no message now (`super::reply_state`); absent when it does.
+    /// Why the conversation takes no message now (`inbox::reply_state`); absent when it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed: Option<String>,
 }
@@ -143,7 +143,8 @@ impl CommunityTask {
                  jeeta_inbox_context, then answer with jeeta_inbox_reply: under the comment one \
                  calm sentence that asks them to go on in private, the matter itself in a private \
                  message. Promise nothing the knowledge base does not say, and ask for no contact \
-                 data in public. A person ends the case."
+                 data in public. When closed is set the conversation takes no message: use a way \
+                 that reply.ways of jeeta_inbox_context names. A person ends the case."
             }
             CrisisWatch => {
                 "A crisis is open. Read jeeta_inbox_community_get, look at the new comments and \
@@ -194,8 +195,9 @@ impl CommunityTask {
             FollowUp => {
                 "The customer has not answered our last message. Read jeeta_inbox_context; when a \
                  reminder makes sense, send one short, friendly question with jeeta_inbox_reply. \
-                 When closed is set the channel takes no message: use a way reply.ways of \
-                 jeeta_inbox_context names, or open a hand job (kind: hand, job: other). Either way record it with jeeta_inbox_community_check (what: \
+                 When closed is set the channel takes no message: use a way that \
+                 reply.ways of jeeta_inbox_context names, or open a hand job (kind: hand, job: \
+                 other). Either way record it with jeeta_inbox_community_check (what: \
                  follow_up, conversation_id): each silence is reminded of once."
             }
             Loyal => {
@@ -369,7 +371,7 @@ pub(crate) async fn pending_in(
         }
     }
     if s.follow_up_days > 0 {
-        out.extend(silent(r, ctx, now, s.follow_up_days).await?);
+        out.extend(silent(r, now, s.follow_up_days).await?);
     }
     if comments_on
         && now.day() <= 7
@@ -379,6 +381,20 @@ pub(crate) async fn pending_in(
             .is_none()
     {
         out.push(CommunityWork::many(CommunityTask::Loyal, 1));
+    }
+    // A message to write in a conversation that takes none now says so beforehand.
+    let mut capabilities = Capabilities::default();
+    for w in &mut out {
+        let (CommunityTask::CaseReply | CommunityTask::FollowUp, Some(id)) =
+            (w.task, w.conversation_id)
+        else {
+            continue;
+        };
+        if let Some(c) = r.conversations().get(id).await? {
+            w.closed = at_a_glance(r, ctx, &mut capabilities, &c)
+                .await?
+                .and_then(|state| state.reason);
+        }
     }
     Ok(out)
 }
@@ -413,11 +429,9 @@ async fn fresh_post(
 /// each silence once.
 async fn silent(
     r: &mut dyn TenantRepos,
-    ctx: &Ctx,
     now: OffsetDateTime,
     days: u8,
 ) -> Result<Vec<CommunityWork>, AppError> {
-    let mut capabilities = Capabilities::default();
     let mut out = Vec::new();
     for c in all_conversations(r).await? {
         let (Some(theirs), Some(ours)) = (c.last_inbound_at, c.last_outbound_at) else {
@@ -438,15 +452,12 @@ async fn silent(
                 .await?
                 .is_none()
         {
-            let closed = at_a_glance(r, ctx, &mut capabilities, &c)
-                .await?
-                .and_then(|state| state.reason);
             out.push(CommunityWork {
                 task: CommunityTask::FollowUp,
                 record_id: None,
                 conversation_id: Some(c.id),
                 count: 1,
-                closed,
+                closed: None,
             });
             if out.len() == MAX_OFFERED {
                 break;

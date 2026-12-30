@@ -2255,11 +2255,15 @@
     "replyState": {
       "closed": "Closed {{time}} · opens when they write",
       "never": "Opens when they write",
+      "reason": {
+        "tiktok_message_limit": "TikTok's message limit is reached · opens when they write",
+        "tiktok_no_customer_message": "Opens when they write"
+      },
       "replyOn": "Reply on {{channel}}",
       "sendFromPhone": "Send from phone",
       "sentFromPhone": "Sent from your phone",
       "noWhatsapp": "This number has no WhatsApp. Nothing was sent.",
-      "phoneFailed": "The phone could not send it. Check the chat on the phone before you try again.",
+      "phoneFailed": "The phone did not confirm the send. Check the chat on the phone before you try again.",
       "useDraft": "Use as my text"
     },
     "actor": {

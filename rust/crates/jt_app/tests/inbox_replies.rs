@@ -2281,3 +2281,21 @@ async fn the_work_list_says_which_conversation_takes_no_answer() {
     );
     assert!(of(id).3.contains("reply.ways"));
 }
+
+/// What an agent reads as its inbox's work names the closed ones too.
+#[tokio::test]
+async fn the_inbox_queue_names_the_conversations_that_take_no_answer() {
+    let (w, id, _) = setup().await;
+    let mail = another(&w, "mailbox", w.owner_ctx.now).await;
+    let agent = w.agent(&["inbox.work"]).await;
+    let late = at(&agent, w.owner_ctx.now + time::Duration::days(3));
+    let out = jt_app::usecases::inbox::context::pending(&w.deps, &late)
+        .await
+        .unwrap();
+    assert_eq!(out.ours.len(), 2);
+    assert_eq!(
+        out.closed.get(&id).map(String::as_str),
+        Some("reply_window_closed")
+    );
+    assert!(!out.closed.contains_key(&mail));
+}

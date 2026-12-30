@@ -1133,3 +1133,30 @@ async fn the_hourly_renewal_renews_a_tiktok_messaging_token_and_seals_the_new_on
     assert_eq!(capability.status, StoredStatus::Unreachable);
     assert_eq!(capability.connector_public["reconnect_required"], true);
 }
+
+/// TikTok's own limits decide, not Meta's day: thirty hours on, an answer still goes, and the
+/// conversation said so beforehand.
+#[tokio::test]
+async fn an_answer_goes_after_a_day_within_tiktoks_limits() {
+    let t = setup().await;
+    read(
+        &t,
+        vec![text("m-1", "Merhaba", FIXED_NOW - Duration::hours(30))],
+    )
+    .await;
+    let c = conversation(&t);
+    let seen = jt_app::usecases::inbox::conversations::get(&t.w.deps, &t.w.owner_ctx, c)
+        .await
+        .unwrap()
+        .reply
+        .unwrap();
+    assert!(seen.open && seen.until.is_none(), "{seen:?}");
+    t.tt.push_send_text(Ok(SendReceipt {
+        provider_id: "m-late".into(),
+        cost_minor: None,
+    }));
+    let out = replies::reply(&t.w.deps, &t.w.owner_ctx, c, reply("Geç oldu, buyurun"))
+        .await
+        .unwrap();
+    assert_eq!(out.state, "sent");
+}

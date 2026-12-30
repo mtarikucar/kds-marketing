@@ -26,7 +26,7 @@ export function ReplyClosed({ state }: { state: ReplyState }) {
   const { search } = useLocation();
   const text =
     state.reason !== 'reply_window_closed'
-      ? t(`inbox.fence.${state.reason}`, { defaultValue: t('inbox.fence.capability_down') })
+      ? t(`inbox.replyState.reason.${state.reason}`, { defaultValue: t(`inbox.fence.${state.reason}`, { defaultValue: t('inbox.fence.capability_down') }) })
       : state.until
         ? t('inbox.replyState.closed', { time: formatDateTime(state.until) })
         : t('inbox.replyState.never');
@@ -72,6 +72,9 @@ export function PhoneSendError({ error }: { error: unknown }) {
   const { t } = useTranslation();
   const reason = isApiError(error) ? error.details.reason : null;
   if (reason === 'not_on_whatsapp') return <Callout tone="warning">{t('inbox.replyState.noWhatsapp')}</Callout>;
-  if (reason === 'phone_send_failed') return <Callout tone="warning">{t('inbox.replyState.phoneFailed')}</Callout>;
-  return <ErrorCallout error={error} />;
+  // Refused before the phone did anything: the plain error. Whatever else happened, the message
+  // may be out, so the chat is looked at before a second try.
+  if (!error || (isApiError(error) && (error.code === 'VALIDATION' || error.code === 'FORBIDDEN' || reason === 'device_offline')))
+    return <ErrorCallout error={error} />;
+  return <Callout tone="warning">{t('inbox.replyState.phoneFailed')}</Callout>;
 }

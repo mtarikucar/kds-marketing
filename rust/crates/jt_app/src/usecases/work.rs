@@ -745,18 +745,20 @@ pub struct AgentState {
 // Use cases
 // ---------------------------------------------------------------------------------------------
 
-/// What is pending for the workspace at `ctx.now`, as the caller sees it (each item only to a
-/// caller who can clear it). Needs `workspace.read`.
 /// What to do about a conversation whose channel takes no answer now (`closed`).
 const CLOSED_HINT: &str = "The channel takes no answer now (closed says why), so \
      jeeta_inbox_reply would be refused. Read jeeta_inbox_context: reply.ways names what still \
      reaches the customer (the workspace's phone with jeeta_devices_chat_send, another \
-     conversation). With no way left, leave it: it opens again when they write.";
+     conversation). After a phone send, unless the message shows in the conversation, note it with \
+     jeeta_inbox_notes_add and close it with jeeta_inbox_close, so it is not sent twice. With no \
+     way left, leave it: it opens again when they write.";
 /// The same, for a reply held for approval.
 const CLOSED_DRAFT_HINT: &str = "The channel takes no answer now (closed says why), so approving \
      the held reply would be refused. jeeta_inbox_conversations_get names in reply.ways what \
      still reaches the customer; send it there, then discard the draft.";
 
+/// What is pending for the workspace at `ctx.now`, as the caller sees it (each item only to a
+/// caller who can clear it). Needs `workspace.read`.
 pub async fn pending(deps: &Deps, ctx: &Ctx) -> Result<PendingOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     pending_as_seen(deps, ctx, None).await
@@ -824,19 +826,6 @@ async fn pending_as_seen(
         Some(super::inbox::context::pending_in(deps, repos.as_mut(), ctx).await?)
     } else {
         None
-    };
-    // The replies offered whose channel takes none now, said before anybody writes one.
-    let closed = match &inbox {
-        Some(p) => {
-            let ids: std::collections::BTreeSet<_> = p
-                .ours
-                .iter()
-                .map(|c| c.id)
-                .chain(p.approvals.iter().map(|a| a.conversation_id))
-                .collect();
-            super::inbox::reply_state::closed(repos.as_mut(), ctx, ids).await?
-        }
-        None => Default::default(),
     };
     let community = if ctx.permissions.contains(&Permission::InboxWork)
         && status_exemption("inbox.pending").allows(status)
@@ -1448,7 +1437,7 @@ async fn pending_as_seen(
     let mut items = knowledge_items;
     if let Some(p) = inbox {
         items.extend(p.ours.into_iter().map(|c| {
-            let closed = closed.get(&c.id).cloned();
+            let closed = p.closed.get(&c.id).cloned();
             WorkItem {
                 // One nobody can answer on its channel stands behind those that can be.
                 priority: if closed.is_some() { 3 } else { 2 },
@@ -1505,7 +1494,7 @@ async fn pending_as_seen(
                 }),
         );
         items.extend(p.approvals.into_iter().filter(|_| comments_on).map(|a| {
-            let closed = closed.get(&a.conversation_id).cloned();
+            let closed = p.closed.get(&a.conversation_id).cloned();
             WorkItem {
                 priority: if a
                     .deadline

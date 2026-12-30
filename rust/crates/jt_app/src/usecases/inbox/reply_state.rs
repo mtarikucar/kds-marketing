@@ -13,8 +13,8 @@ use std::collections::HashMap;
 
 use jt_capability::{Capability, CapabilityId, EffectiveStatus, effective_status};
 use jt_inbox::{
-    Channel, Conversation, ConversationId, Executor, IdentityChannel, conversation_channel,
-    reply_window, reply_window_open,
+    Channel, Conversation, ConversationId, Executor, IdentityChannel, JourneyStatus,
+    conversation_channel, reply_window, reply_window_open,
 };
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -142,19 +142,54 @@ pub(crate) async fn of(
     let Some(channel) = private_channel(c) else {
         return Ok(None);
     };
-    let reason = match r.capabilities().find(c.capability_id).await? {
-        Some(cap) => refusal(replies::check_reply(deps, r, ctx, c, &cap).await)?,
-        None => Some("capability_down".to_owned()),
-    };
-    let mut state = state(c, channel, reason);
+    let mut state = state(c, channel, reason(deps, r, ctx, c).await?);
     if state
         .reason
         .as_deref()
         .is_some_and(|reason| CHANNEL_CLOSED.contains(&reason))
+        && may_be_written_to(r, ctx, c).await?
     {
         state.ways = ways(r, ctx, c).await?;
     }
     Ok(Some(state))
+}
+
+/// The reason a reply in `c` would be refused with now, by the fences it passes; `None` when it
+/// would go, and for a public conversation.
+pub(crate) async fn reason(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    c: &Conversation,
+) -> Result<Option<String>, AppError> {
+    if private_channel(c).is_none() {
+        return Ok(None);
+    }
+    match r.capabilities().find(c.capability_id).await? {
+        Some(cap) => refusal(replies::check_reply(deps, r, ctx, c, &cap).await),
+        None => Ok(Some("capability_down".to_owned())),
+    }
+}
+
+/// Whether the caller may write to `c`'s customer on any channel. TikTok's limits are refused
+/// before the person is looked at, so a closed channel alone does not say so.
+async fn may_be_written_to(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    c: &Conversation,
+) -> Result<bool, AppError> {
+    if matches!(ctx.actor, Actor::Agent { .. }) && c.executor != Executor::Agent {
+        return Ok(false);
+    }
+    let gone = r
+        .people()
+        .get(c.person_id)
+        .await?
+        .is_none_or(|p| p.erased_at.is_some() || p.merged_into.is_some());
+    let lost = super::active_or_latest_journey(r, c.person_id)
+        .await?
+        .is_some_and(|j| j.status == JourneyStatus::Lost);
+    Ok(!gone && !lost)
 }
 
 fn private_channel(c: &Conversation) -> Option<Channel> {
@@ -183,29 +218,6 @@ fn refusal(outcome: Result<(), AppError>) -> Result<Option<String>, AppError> {
             None => Err(e),
         },
     }
-}
-
-/// Of `ids`, the direct conversations that take no answer now, each with the reason
-/// ([`at_a_glance`]): what the work list says of the replies it offers.
-pub(crate) async fn closed(
-    r: &mut dyn TenantRepos,
-    ctx: &Ctx,
-    ids: impl IntoIterator<Item = ConversationId>,
-) -> Result<HashMap<ConversationId, String>, AppError> {
-    let mut capabilities = Capabilities::default();
-    let mut out = HashMap::new();
-    for id in ids {
-        let Some(c) = r.conversations().get(id).await? else {
-            continue;
-        };
-        if let Some(reason) = at_a_glance(r, ctx, &mut capabilities, &c)
-            .await?
-            .and_then(|state| state.reason)
-        {
-            out.insert(id, reason);
-        }
-    }
-    Ok(out)
 }
 
 /// The other conversations of `c`'s person that take an answer now, latest first and one a

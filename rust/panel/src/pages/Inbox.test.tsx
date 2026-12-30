@@ -364,7 +364,7 @@ describe('Inbox', () => {
       const user = userEvent.setup();
       await user.type(screen.getByLabelText('Your reply'), 'Merhaba');
       await user.click(screen.getByRole('button', { name: 'Send from phone' }));
-      expect(await screen.findByText(/The phone could not send it/)).toBeVisible();
+      expect(await screen.findByText(/The phone did not confirm the send/)).toBeVisible();
       expect(screen.getByLabelText('Your reply')).toHaveValue('Merhaba');
     });
 
