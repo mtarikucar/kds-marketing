@@ -1,8 +1,9 @@
 /*
  * An email's stored text carries the whole mail: what its writer wrote now and, below it, the
  * emails it answers, as each mail program quotes them. The thread shows those emails as messages
- * of their own, so a mail is read here into the new words and the quoted ones. Nothing is dropped:
- * what is not recognised stays in the text. Agents read the stored text itself, whole.
+ * of their own, so a mail is read here into the new words and the quoted ones. No word is dropped:
+ * what is not recognised stays in the text. Answers written inside an earlier email that carries no
+ * marks cannot be told from it, and open with it. Agents read the stored text itself, whole.
  */
 
 export type MailPart =
@@ -11,21 +12,21 @@ export type MailPart =
   | { kind: 'quote'; head: string; body: string; folded: boolean };
 
 /** "On … wrote:" in the languages mail programs use, each accented letter as any letter. */
-const WROTE = /\b(?:wrote|writes|yazd.|schrieb\b.*|a .crit|escribi.|ha scritto|schreef\b.*|escreveu)\s*:$/i;
+const WROTE = /\b(?:wrote|writes|yazd.(?:\s*\([^)]*\))?|schrieb\b.*|a .crit|escribi.|ha scritto|schreef\b.*|escreveu)\s*:$/i;
 const OPENS = /^(?:on|am|le|el|il|op|em)\s/i;
-/** An address or a time of day: what a line naming an earlier email always has. */
-const NAMES_A_MAIL = /@|\d{1,2}[:.]\d{2}/;
+/** An address, or a day and its year: what a line naming an earlier email has. */
+const ADDRESS_OR_DATE = /@|\b\d{4}\b/;
 /** The header block Outlook puts above the email it answers. */
 const FROM = /^\*?(?:from|kimden|g.nderen|von|de|da|van)\s*:/i;
-const SENT = /^\*?(?:sent|date|g.nderil\S*|tarih|gesendet|datum|envoy.|enviad[oa]( el)?|inviato|data|fecha|verzonden)\s*:/i;
-const HEADER = /^\*?(?:to|kime|an|.|para|a|aan|cc|bilgi|subject|konu|betreff|objet|asunto|assunto|oggetto|onderwerp)\s*:/i;
+const SENT = /^\*?(?:sent|date|g.nder(?:il|im|me)\S*(?: tarihi)?|tarih|gesendet|datum|envoy.|enviad[oa]( el)?|inviato|data|fecha|verzonden)\s*:/i;
+const HEADER = /^\*?(?:to|kime|an|.|para|a|aan|cc|bilgi)\s*:/i;
 const SUBJECT = /^\*?(?:subject|konu|betreff|objet|asunto|assunto|oggetto|onderwerp)\s*:/i;
 const RULE = /^(?:_{5,}|-{2,}\s*(?:original message|.zg.n .leti|orijinal mesaj|urspr.ngliche nachricht)\s*-{2,})$/i;
 /** What is forwarded was never in this conversation: it is the message, not its history. */
-const FORWARDED_SUBJECT = /^\s*(?:fwd?|.lt|wg|tr|rv|enc)\s*:/i;
-const FORWARDED = /^(?:-{2,}\s*forwarded message|begin forwarded message:)/i;
+const FORWARDED_SUBJECT = /^\s*(?:\[[^\]]*\]\s*)*(?:fwd?|.lt|wg|tr|rv|enc)\s*:/i;
+const FORWARDED = /^[>\s]*(?:-{2,}\s*forwarded message|begin forwarded message:|.letilen ileti ba.lang.c.\s*:)/i;
 
-/** The most of a quote shown in place when an answer follows it. */
+/** The most of a quote shown in place: one with an answer under it, or one that names no email. */
 const SHORT_QUOTE = 400;
 
 const isQuoted = (line: string | undefined) => !!line && line.startsWith('>');
@@ -45,12 +46,12 @@ function attribution(lines: string[], end: number, quoteFollows: boolean): numbe
   }
   while (
     !opened && start > 0 && end - start < 3 && lines[start - 1]!.trim() &&
-    (!NAMES_A_MAIL.test(joined(start)) || lines[start - 1]!.trimEnd().endsWith('<'))
+    (!ADDRESS_OR_DATE.test(joined(start)) || lines[start - 1]!.trimEnd().endsWith('<') || (!joined(start).includes('@') && lines[start - 1]!.includes('@')))
   ) start--;
   const line = joined(start);
-  if (quoteFollows) return NAMES_A_MAIL.test(line) ? start : null;
-  // With no marked quote below it, the line itself has to say more: an address, or a full date.
-  return WROTE.test(line) && (line.includes('@') || (opened && /\d{4}/.test(line))) ? start : null;
+  if (quoteFollows) return ADDRESS_OR_DATE.test(line) ? start : null;
+  // With no marked quote below it, the line itself has to say that somebody wrote.
+  return WROTE.test(line) && (line.includes('@') || (opened && ADDRESS_OR_DATE.test(line))) ? start : null;
 }
 
 /** The line after an Outlook header block that starts on `at`, if one does. */
@@ -62,7 +63,7 @@ function headerBlock(lines: string[], at: number): number | null {
   for (; end < lines.length && end < at + 10; end++) {
     const line = lines[end]!.trim();
     if (SENT.test(line)) sent = true;
-    else if (HEADER.test(line)) named = true;
+    else if (HEADER.test(line) || SUBJECT.test(line)) named = true;
     // A long list of addresses goes on to the next line; the block ends at the first empty one after it.
     else if (!line && sent && named) break;
     else if (line && sent && named && !line.includes('@')) break;
@@ -73,7 +74,8 @@ function headerBlock(lines: string[], at: number): number | null {
 
 /** An email's text in order: its own words, and the earlier emails it quotes. */
 export function readMail(body: string, subject?: string | null): MailPart[] {
-  const text = body.replace(/\r\n?/g, '\n');
+  // An address whose ">" went to the next line would read as a quote's mark.
+  const text = body.replace(/\r\n?/g, '\n').replace(/(<[^\s<>]+@[^\s<>]+)\n>/g, '$1>');
   const whole: MailPart[] = [{ kind: 'text', text }];
   if (subject && FORWARDED_SUBJECT.test(subject)) return whole;
   const lines = text.split('\n');
@@ -115,7 +117,7 @@ export function readMail(body: string, subject?: string | null): MailPart[] {
         own.push(line);
         continue;
       }
-      quote(lines.slice(at, end).map((l) => `${l.trim()}\n`), lines.slice(end));
+      quote(lines.slice(i, end).map((l) => `${l.trim()}\n`), lines.slice(end));
       break;
     }
   }
@@ -123,29 +125,35 @@ export function readMail(body: string, subject?: string | null): MailPart[] {
   const kept = parts.filter((p) => p.kind === 'quote' || p.text.trim());
   // No words of its own: what it quotes is all it says.
   if (!kept.some((p) => p.kind === 'text')) return whole;
-  // An answer written below a short quote reads only with the quote in sight.
-  return kept.map((p, n) => (p.kind === 'quote' && n < kept.length - 1 && p.body.length <= SHORT_QUOTE ? { ...p, folded: false } : p));
+  // An answer below a short quote reads only with the quote in sight; one naming no email may be the writer's own list.
+  return kept.map((p, n) => (p.kind === 'quote' && (n < kept.length - 1 || !p.head) && p.body.length <= SHORT_QUOTE ? { ...p, folded: false } : p));
 }
 
-const NEW_LINE_STARTS = /^\s*(?:[-*•–]\s|\d+[.)]\s|>)/;
+/** Whether an email was written as plain text: what is kept of an HTML one has no empty line. */
+export const isPlain = (body: string) => /\n[ \t]*\r?\n/.test(body);
+
+const NEW_LINE_STARTS = /^\s*(?:[-*•–]\s|\d+[.)]\s|>|https?:)/;
+const SENTENCE_ENDS = /[.!?:;]$/;
 
 /**
  * Plain text email breaks its lines at about 76 characters; a bubble has a width of its own, so
  * those breaks go and the writer's own stay. A break is the program's when the next word would not
- * have fitted on the line. Pictures shown as files and an address repeated as its own link go too.
+ * have fitted on the line and no sentence ended there. Only a mail with empty lines (`plain`) is
+ * read so: one kept from its HTML has none, and every break in it is the writer's. Marks of
+ * pictures (shown as files) and an address repeated as its own link go too.
  */
-export function tidyMail(text: string): string {
+export function tidyMail(text: string, plain: boolean): string {
   const lines = text
     .replace(/\[cid:[^\]\s]+\]/gi, '')
     .replace(/([^\s<>()]+@[^\s<>()]+)<mailto:([^>\s]+)>/gi, (all, shown: string, link: string) => (shown.toLowerCase() === link.toLowerCase() ? shown : all))
     .split('\n')
     .map((l) => l.trimEnd());
-  const wrapped = lines.every((l) => l.length <= 80 || !l.trim().includes(' '));
+  const wrapped = plain && lines.every((l) => l.length <= 80 || !l.trim().includes(' '));
   const out: string[] = [];
   let last = '';
   for (const line of lines) {
     const word = line.trim().split(' ')[0]!;
-    if (wrapped && out.length && word && last.length >= 40 && last.length + 1 + word.length > 70 && !NEW_LINE_STARTS.test(line))
+    if (wrapped && out.length && word && last.length >= 40 && !SENTENCE_ENDS.test(last) && last.length + 1 + word.length > 70 && !NEW_LINE_STARTS.test(line))
       out[out.length - 1] += ` ${line.trim()}`;
     else out.push(line);
     last = line;

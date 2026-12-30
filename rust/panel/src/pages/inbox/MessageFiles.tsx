@@ -253,6 +253,8 @@ function PlaceText({ rest, place }: { rest: string; place: string }) {
   );
 }
 
+const GONE = new Set<InboxMessage['status']>(['received', 'sent', 'delivered']);
+
 /**
  * The words of a message in the thread: a quiet label where the marker line says what came (a
  * story mention, a shared post, a place, a reaction, a deleted message, a file that was not
@@ -288,8 +290,8 @@ export function MessageText({ message }: { message: InboxMessage }) {
         <SharedText rest={rest} />
       ) : (
         text.trim() !== '' &&
-        // A reply held for approval is shown exactly as it would go.
-        (message.mail && !message.held ? (
+        // An email not gone yet (held for approval, queued) is shown exactly as it would go.
+        (message.mail && !message.held && GONE.has(message.status) ? (
           <MailText body={text} subject={message.mail.subject} />
         ) : (
           <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</p>
