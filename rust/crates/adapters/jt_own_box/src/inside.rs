@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::engine::{Reader, Records, no_reader, operate};
 use crate::job::{JOB, Job, MAX_LINE, Prepared, Say, Tested, Work};
-use crate::{cage, job};
+use crate::{Module, cage, job};
 
 type Input = Rc<RefCell<BufReader<io::Stdin>>>;
 
@@ -122,11 +122,7 @@ fn work(input: &Input) -> Result<(Value, Option<Vec<u8>>), String> {
     Ok((out, data))
 }
 
-fn tests(
-    records: &Records,
-    modules: &[jt_app::ports::own_code::Code],
-    now: &str,
-) -> Result<Tested, String> {
+fn tests(records: &Records, modules: &[Module], now: &str) -> Result<Tested, String> {
     let begun = Instant::now();
     let list = operate(records, modules, true, "tests", &json!({}), &no_reader())?;
     let mut out = Tested::default();

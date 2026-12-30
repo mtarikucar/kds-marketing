@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use jt_app::ports::own_code::{Code, Step};
+use crate::{AT, Module as Boxed, Step};
 use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx as Js, Function, Module, Runtime};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -22,11 +22,15 @@ use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 
 use crate::job::{ASKS, MAX_DATA, TIME, Table};
-use jt_app::ports::own_code::AT;
 
 const RUNNER: &str = include_str!("runner.js");
 const MEMORY: usize = 64 << 20;
-const STACK: usize = 1 << 20;
+/// As WebAssembly every call also stands on the stack of the engine outside, which is smaller.
+const STACK: usize = if cfg!(target_os = "wasi") {
+    96 << 10
+} else {
+    1 << 20
+};
 /// What SQLite may take: the records twice over, for while they grow.
 const HEAP: usize = 3 * MAX_DATA;
 const PAGE: usize = 4096;
@@ -373,7 +377,7 @@ fn query(conn: &Connection, mode: &str, text: &str, args: &str) -> Result<Value,
 }
 
 /// Every module of the workspace as one piece of source: the list the runner walks.
-fn sources(modules: &[Code], with_tests: bool) -> (Vec<(String, String)>, String) {
+fn sources(modules: &[Boxed], with_tests: bool) -> (Vec<(String, String)>, String) {
     let mut files = Vec::new();
     let (mut head, mut list, mut tests) = (String::new(), String::new(), String::new());
     for (i, m) in modules.iter().enumerate() {
@@ -399,7 +403,7 @@ fn sources(modules: &[Code], with_tests: bool) -> (Vec<(String, String)>, String
 /// the caller's transaction.
 pub fn operate(
     records: &Records,
-    modules: &[Code],
+    modules: &[Boxed],
     with_tests: bool,
     op: &str,
     args: &Value,
@@ -442,7 +446,7 @@ pub fn operate(
 #[allow(clippy::too_many_arguments)]
 fn engine(
     conn: &Rc<RefCell<Connection>>,
-    modules: &[Code],
+    modules: &[Boxed],
     with_tests: bool,
     op: &str,
     args: &Value,

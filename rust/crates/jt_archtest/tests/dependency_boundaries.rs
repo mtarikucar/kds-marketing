@@ -371,6 +371,8 @@ fn only_outbound_uses_reqwest_and_only_pg_uses_sqlx() {
         "jt_telegram",
         "jt_verimor",
         "jt_paytr",
+        "jt_own_box",
+        "jt_own_code",
         "jt_linkedin",
         "jt_google",
         "jt_wake",

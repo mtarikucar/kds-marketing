@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use jt_app::ports::own_code::{Code, Step};
+use crate::{Module, Step};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -23,7 +23,7 @@ pub const ASKING: Duration = Duration::from_secs(60);
 pub struct Job {
     /// How many bytes of records follow; none for records nobody has written yet.
     pub data: usize,
-    pub modules: Vec<Code>,
+    pub modules: Vec<Module>,
     pub work: Work,
 }
 
