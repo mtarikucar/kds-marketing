@@ -93,11 +93,11 @@ export function Hub({ node, Icon, manage, ins, outs, ways, onAdded, workers, acc
               return <li key={id} className="flex min-h-6 items-center gap-2"><W className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 truncate">{name}</span>
                 {seat && <Armchair className="h-3.5 w-3.5 shrink-0 text-primary" aria-label={copy('seatLabel')} />}
                 <span className={cn('ms-auto shrink-0 text-xs', now ? 'font-medium text-primary' : 'text-muted-foreground')}>{now ? copy('working') : at ? formatRelative(at) : ready ? copy('ready') : copy('notYet')}</span>
-                {seat?.leave && manage && <button type="button" aria-label={copy('standUp', name)} title={copy('standUp', name)} onClick={seat.leave} className="rounded text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+                {seat?.leave && manage && <button type="button" aria-label={copy('standUp', name)} title={copy('standUp', name)} onClick={seat.leave} className="tap rounded text-muted-foreground hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
               </li>;
             })}
             {here.length === 0 && <li className="text-muted-foreground">{copy('nobodyHere')}</li>}
-            {!everyone && here.length > FEW && <li><button type="button" onClick={() => setEveryone(true)} className="text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{copy('moreWork', here.length - FEW)}</button></li>}
+            {!everyone && here.length > FEW && <li><button type="button" onClick={() => setEveryone(true)} className="tap text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{copy('moreWork', here.length - FEW)}</button></li>}
           </ul>
         </div>
         <ul aria-label={copy('whatWaits')} className="flex gap-2">

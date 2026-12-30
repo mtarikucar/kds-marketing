@@ -510,7 +510,7 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
                 <li key={q.key} className={`flex flex-col gap-2 rounded-md border border-border px-4 py-3 ${q.active ? '' : 'opacity-60'}`}>
                   <span className="flex items-center gap-2">
                     {canManage ? (
-                      <button type="button" className="min-w-0 flex-1 truncate rounded-sm text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setEditing(q)}>
+                      <button type="button" className="min-h-6 min-w-0 flex-1 truncate touch:min-h-11 rounded-sm text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setEditing(q)}>
                         {q.name}
                       </button>
                     ) : (

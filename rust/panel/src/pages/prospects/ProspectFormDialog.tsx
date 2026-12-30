@@ -176,7 +176,7 @@ export function ProspectFormDialog({
         <form className="flex min-h-0 flex-col gap-4" onSubmit={submit} noValidate aria-label={copy(prospect ? 'editDetails' : 'addTitle')}>
           <div className="flex max-h-[60vh] flex-col gap-5 overflow-y-auto pe-1">
             <fieldset className="grid gap-3 sm:grid-cols-2">
-              <legend className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{copy('business')}</legend>
+              <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{copy('business')}</legend>
               {!prospect && (
                 <>
                   {text('business_name', copy('fName'), { required: true, autoFocus: true })}
@@ -224,7 +224,7 @@ export function ProspectFormDialog({
             </fieldset>
 
             <fieldset className="grid gap-3 sm:grid-cols-2">
-              <legend className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{copy('contact')}</legend>
+              <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{copy('contact')}</legend>
               {CONTACT_FIELDS.map((k) => {
                 const hint = CONTACT_HINT[k];
                 return (

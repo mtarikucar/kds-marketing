@@ -1147,6 +1147,10 @@
       }
     }
   },
+  "pageCrash": {
+    "title": "This page stopped working",
+    "body": "What you had saved is safe. Try again; if it happens once more, the other pages still work."
+  },
   "notFound": {
     "title": "Page not found",
     "body": "The page you are looking for does not exist or has moved.",

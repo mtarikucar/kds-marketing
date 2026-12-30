@@ -55,7 +55,7 @@ function Wire({ kind }: { kind: string }) {
   const words = useKindWords();
   return (
     <span className="flex min-w-10 flex-1 flex-col items-center">
-      <span className="max-w-full truncate text-[11px] leading-3 text-muted-foreground">{words.name(kind)}</span>
+      <span className="max-w-full truncate text-xs leading-3 text-muted-foreground">{words.name(kind)}</span>
       <span aria-hidden="true" className="relative h-px w-full bg-primary/50"><ArrowRight className="absolute -end-1 -top-1.5 h-3 w-3 text-primary/70" /></span>
       <span className="h-3" />
     </span>
@@ -102,7 +102,7 @@ function Shelf({ title, onAll, children }: { title: string; /** Absent when noth
     <section aria-label={title} className="min-w-0">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="text-base font-semibold">{title}</h2>
-        {onAll && <button type="button" onClick={onAll} aria-label={`${t('showcase.seeAll')}: ${title}`} className="shrink-0 rounded text-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('showcase.seeAll')}</button>}
+        {onAll && <button type="button" onClick={onAll} aria-label={`${t('showcase.seeAll')}: ${title}`} className="tap shrink-0 rounded text-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('showcase.seeAll')}</button>}
       </div>
       {children}
     </section>

@@ -51,7 +51,7 @@ function Item({ cover, title, index, count, onOpen }: { cover: Cover; title: str
           </span>
         </button>
       )}
-      {label && <span aria-hidden="true" className="absolute start-2 top-2 rounded-md bg-black/55 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-white">{index + 1}/{count}</span>}
+      {label && <span aria-hidden="true" className="absolute start-2 top-2 rounded-md bg-black/55 px-1.5 py-0.5 text-xs font-semibold text-white">{index + 1}/{count}</span>}
     </figure>
   );
 }

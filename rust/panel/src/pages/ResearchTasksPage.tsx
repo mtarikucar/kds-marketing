@@ -40,7 +40,7 @@ function useAgentLine(open: ListedTask[], userId: string | undefined): { line: R
     line: (
       <p role="status" className="flex items-center gap-2 border-s-2 border-warning bg-warning-subtle px-4 py-2 text-sm">
         <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
-        <Link className="min-w-0 underline underline-offset-4" to="/agents">{text}</Link>
+        <Link className="tap min-w-0 underline underline-offset-4" to="/agents">{text}</Link>
       </p>
     ),
     shown: true,

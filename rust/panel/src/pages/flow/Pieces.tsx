@@ -40,6 +40,6 @@ export function Pieces({ pieces, picked, error, nameOf, onPick }: { /** None whi
           {open && <Link to={open} aria-label={copy('openPiece', p.title)} title={copy('openPiece', p.title)} className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>}
         </li>;
       })}</ul>}
-    {!all && pieces && pieces.length > shown.length && <button type="button" onClick={() => setAll(true)} className="min-h-10 self-start text-sm text-primary hover:underline md:min-h-8">{copy('moreWork', pieces.length - shown.length)}</button>}
+    {!all && pieces && pieces.length > shown.length && <button type="button" onClick={() => setAll(true)} className="tap min-h-10 self-start text-sm text-primary hover:underline md:min-h-8">{copy('moreWork', pieces.length - shown.length)}</button>}
   </section>;
 }

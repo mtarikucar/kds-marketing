@@ -24,6 +24,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, ConfirmDia
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
+import { useTabTitle } from '@/lib/tabTitle';
 import { CALLS_KEY, duration } from './CallsPage';
 import { failureText } from './calls/callFailure';
 import { CallReview } from './calls/CallReview';
@@ -299,6 +300,7 @@ export function CallDetail() {
   const canManage = can(session.data, 'calls.manage');
   const call = useQuery({ queryKey: [...CALLS_KEY, callId], queryFn: () => getCall(callId) });
   const c = call.data?.call;
+  useTabTitle(c && (c.counterpart_e164 ?? c.counterpart), { record: true });
   // Nobody but the person who dialled by hand knows how that call went.
   const byHand = c?.mode.kind === 'human' && !c.mode.rep_extension;
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: !!(c?.result || c?.scenario || (canManage && c?.state === 'ended')) });

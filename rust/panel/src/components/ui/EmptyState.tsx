@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
+import { useTabTitle } from '@/lib/tabTitle';
 
 export interface EmptyStateProps {
   icon?: ReactNode;
@@ -7,7 +8,7 @@ export interface EmptyStateProps {
   description?: ReactNode;
   action?: ReactNode;
   className?: string;
-  /** Standalone error pages can supply the page's primary heading. */
+  /** Standalone error pages can supply the page's primary heading, which then names the browser tab too. */
   headingLevel?: 'h1' | 'h2' | 'p';
   /** Forwarded to the wrapper so callers can target the state in E2E. */
   'data-testid'?: string;
@@ -22,6 +23,7 @@ export function EmptyState({
   headingLevel: Heading = 'p',
   'data-testid': testId,
 }: EmptyStateProps) {
+  useTabTitle(Heading === 'h1' ? title : null);
   return (
     <div
       data-testid={testId}

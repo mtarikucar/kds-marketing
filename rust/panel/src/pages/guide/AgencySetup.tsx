@@ -7,6 +7,7 @@ import { guideOf, useGuide } from '@/lib/guide';
 import { useModules } from '@/lib/modules';
 import { useAgentWakes } from '@/lib/wake';
 import { useGuideWords, type GuideWords } from './words';
+import { useTabTitle } from '@/lib/tabTitle';
 
 /** The modules that together run a business's social media, from the idea to what a post did. */
 export const AGENCY = ['materials', 'ideas', 'content', 'social', 'results'] as const;
@@ -56,6 +57,7 @@ export function useAgencySteps(): AgencyStep[] | null {
 
 export function AgencySetup({ steps, onMap }: { steps: AgencyStep[]; onMap: () => void }) {
   const copy = useGuideWords().agency;
+  useTabTitle(copy.title);
   const next = steps.find((s) => !s.done)?.key;
   return (
     <section aria-labelledby="agency-title" className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-10">

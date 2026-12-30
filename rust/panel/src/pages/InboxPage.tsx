@@ -28,6 +28,7 @@ import { AddMenu, ComplaintMark, complaintsByConversation, oneList, openRecords,
 import { useCommunity } from './replies/shared';
 import { useWords } from './replies/words';
 import { TourHere, pageShown } from '@/tour/TourProvider';
+import { useTabTitle } from '@/lib/tabTitle';
 
 /** How often the head of the open list (its first page) is read again while the page is visible: a new message moves its conversation up. */
 const LIST_REFRESH_MS = 30_000;
@@ -231,7 +232,7 @@ function PlatformFilter({
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="truncate">{platformName(t, value)}</span>
-              {disconnected && <span className="ms-auto ps-3 text-[11px]"><span className="sr-only"> (</span>{t('inbox.platformNotConnected')}<span className="sr-only">)</span></span>}
+              {disconnected && <span className="ms-auto ps-3 text-xs"><span className="sr-only"> (</span>{t('inbox.platformNotConnected')}<span className="sr-only">)</span></span>}
             </DropdownMenuCheckboxItem>
           );
         })}
@@ -249,6 +250,7 @@ function PlatformFilter({
 
 export function InboxPage() {
   const { t } = useTranslation();
+  useTabTitle(t('inbox.title'));
   const session = useSession();
   const allowed = can(session.data, 'inbox.work');
   const manage = can(session.data, 'inbox.manage');
@@ -471,7 +473,7 @@ export function InboxPage() {
                   ...(approvals.length > 0 || approvalsOpen ? [{ key: 'approvals', label: t('inbox.public.approvals'), on: approvalsOpen, run: () => setApprovalsOpen(true), count: approvals.length }] : []),
                 ].map((tab: { key: string; label: string; on: boolean; run: () => void; count?: number }) => (
                   <button key={tab.key} type="button" aria-label={tab.count ? `${tab.label}: ${tab.count}` : undefined} aria-pressed={tab.on} onClick={tab.run} data-testid={tab.key === 'approvals' ? 'approvals-control' : undefined}
-                    className={cn('-mb-px flex h-9 items-center gap-1.5 whitespace-nowrap border-b-2 text-caption font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab.on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+                    className={cn('-mb-px flex h-9 min-w-6 items-center justify-center gap-1.5 touch:min-h-11 whitespace-nowrap border-b-2 text-caption font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab.on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
                     {tab.label}
                     {!!tab.count && <span className="rounded-full bg-warning-subtle px-1.5 text-xs font-medium tabular-nums text-warning">{tab.count}</span>}
                   </button>

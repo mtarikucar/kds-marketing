@@ -84,7 +84,7 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{copy('tabBody')}</p><Button asChild variant="ghost" size="sm"><Link to={`/?module=${encodeURIComponent(id)}`}><Workflow className="h-4 w-4" aria-hidden="true" />{copy('viewOnMap')}</Link></Button></div>
       {!consumes.length && <Callout tone="info">{copy('noConsumes')}</Callout>}
       {views.length > 0 && <>
-        <div role="group" aria-label={copy('tab')} className="flex gap-4 border-b border-border">{views.map(v => <button type="button" key={v} aria-pressed={view === v} onClick={() => setView(v)} className={cn('min-h-10 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', view === v ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{label(v)}</button>)}</div>
+        <div role="group" aria-label={copy('tab')} className="flex gap-4 border-b border-border">{views.map(v => <button type="button" key={v} aria-pressed={view === v} onClick={() => setView(v)} className={cn('min-h-10 touch:min-h-11 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', view === v ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{label(v)}</button>)}</div>
         <QueryState query={records}>{records.data && (records.data.records.length
           ? <ul className="divide-y divide-border">{records.data.records.map(r => <RecordRow key={r.id} record={r} view={view} moduleId={id} canWork={canWork} nameOf={nameOf} />)}</ul>
           : <p className="py-6 text-sm text-muted-foreground">{empty}</p>)}</QueryState>

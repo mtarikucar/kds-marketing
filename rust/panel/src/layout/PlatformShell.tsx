@@ -25,9 +25,9 @@ export function PlatformShell() {
       <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
         <div className="mx-auto flex w-full max-w-[1536px] flex-col gap-6">
           <nav className="flex flex-wrap gap-1 border-b border-border" aria-label={t('platform.console')}>
-            <NavLink className={({ isActive }) => `border-b-2 px-3 py-2 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/workspaces">{t('platform.workspaces.title')}</NavLink>
-            <NavLink className={({ isActive }) => `border-b-2 px-3 py-2 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/payments">{t('platform.payments.title')}</NavLink>
-            <NavLink className={({ isActive }) => `border-b-2 px-3 py-2 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/health">{t('platform.health.title')}</NavLink>
+            <NavLink className={({ isActive }) => `inline-flex items-center border-b-2 px-3 py-2 touch:min-h-11 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/workspaces">{t('platform.workspaces.title')}</NavLink>
+            <NavLink className={({ isActive }) => `inline-flex items-center border-b-2 px-3 py-2 touch:min-h-11 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/payments">{t('platform.payments.title')}</NavLink>
+            <NavLink className={({ isActive }) => `inline-flex items-center border-b-2 px-3 py-2 touch:min-h-11 text-sm font-medium ${isActive ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} to="/platform/health">{t('platform.health.title')}</NavLink>
           </nav>
           <Suspense fallback={<PageLoading />}><Outlet key={location.key} /></Suspense>
         </div>

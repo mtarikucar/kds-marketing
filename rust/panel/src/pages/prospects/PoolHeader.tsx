@@ -6,6 +6,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { poolReport } from '@/api/prospects';
 import { cn, lineTab } from '@/components/ui';
 import { PlaceMark, PlaceSummary, PlaceTrail } from '@/layout/place';
+import { useTabTitle } from '@/lib/tabTitle';
 import { useLeadsKey } from '../LeadsShared';
 import { useTaskCopy } from '../research/copy';
 import { usePoolCopy, type PoolCopyKey } from './copy';
@@ -54,6 +55,7 @@ export function PoolHeader({ actions, className, framed = false }: { actions?: R
   const copy = useTaskCopy();
   const { pathname } = useLocation();
   const onTasks = pathname === '/prospects/tasks';
+  useTabTitle(onTasks ? copy('navTasks') : t('leads.prospects.title'));
   return (
     <header data-page-header="" className={cn('min-w-0 shrink-0 bg-surface', framed && '-mx-4 md:-mx-6', className)}>
       <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 py-2.5 pl-14 pr-4 md:px-6">

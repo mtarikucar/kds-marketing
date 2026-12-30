@@ -45,7 +45,7 @@ export function FeedGrid({ rows, planned, onSelect, onIdea }: { rows: PostRow[];
                   <span>{formatName(t, c.plan.idea.format)}</span>
                 </span>
               )}
-              {!out && <span className={cn('absolute start-1 top-1 rounded bg-background/90 px-1.5 py-0.5 text-[0.6875rem] font-semibold')}>{day}</span>}
+              {!out && <span className={cn('absolute start-1 top-1 rounded bg-background/90 px-1.5 py-0.5 text-xs font-semibold')}>{day}</span>}
             </button>
           </li>
         );

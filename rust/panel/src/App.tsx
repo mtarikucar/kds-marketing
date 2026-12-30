@@ -3,6 +3,7 @@ import { OwnTabs } from '@/pages/own/OwnTabs';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { lazyPage } from '@/lib/lazyPage';
 import { AppRoot } from '@/layout/AppRoot';
+import { PageCrash } from '@/layout/PageCrash';
 import { PlatformShell } from '@/layout/PlatformShell';
 import { PublicLayout } from '@/layout/PublicLayout';
 import { Shell } from '@/layout/Shell';
@@ -77,14 +78,18 @@ export const ROUTER_FUTURE = {
 /** Passed to `<RouterProvider future>`. */
 export const PROVIDER_FUTURE = { v7_startTransition: true } as const;
 
+/** Pages of one shell: one that breaks says so in its own place, and the menu around it stays. */
+const pagesOf = (pages: RouteObject[], home = '/'): RouteObject[] => [{ errorElement: <PageCrash home={home} />, children: pages }];
+
 /** Every page of the panel. The server answers each of these paths with `index.html`. */
 export const routes: RouteObject[] = [
   {
     element: <AppRoot />,
+    errorElement: <PageCrash />,
     children: [
       {
         element: <PublicLayout />,
-        children: [
+        children: pagesOf([
           { path: '/login', element: <LoginPage /> },
           { path: '/register', element: <RegisterPage /> },
           { path: '/forgot-password', element: <ForgotPasswordPage /> },
@@ -97,7 +102,7 @@ export const routes: RouteObject[] = [
           // Claude connector); the server sends the browser here, not to an API path.
           { path: '/oauth/consent', element: <OAuthConsentPage /> },
           { path: '/platform/login', element: <PlatformLoginPage /> },
-        ],
+        ]),
       },
       // What has to be shot, for whoever holds the owner's link: no account, no shell.
       { path: '/cek/:token', element: <ShootPage /> },
@@ -109,17 +114,17 @@ export const routes: RouteObject[] = [
       {
         path: '/platform',
         element: <PlatformShell />,
-        children: [
+        children: pagesOf([
           { index: true, element: <Navigate to="/platform/workspaces" replace /> },
           { path: 'workspaces', element: <WorkspacesPage /> },
           { path: 'payments', element: <PaymentsPage /> },
           { path: 'health', element: <HealthPage /> },
-        ],
+        ], '/platform'),
       },
       {
         path: '/',
         element: <Shell />,
-        children: [
+        children: pagesOf([
           // Akış is the home page (owner request 2026-12-11); the old summary is Özet.
           // A workspace with no module yet is asked what it is for.
           { index: true, element: <StartOr><FlowPage /></StartOr> },
@@ -193,7 +198,7 @@ export const routes: RouteObject[] = [
           { path: 'ads', element: <ModuleGate moduleId="ads"><AdsPage /></ModuleGate> },
           { path: 'materials', element: <ModuleGate moduleId="materials" instead={['content', 'social']}><ModulePosts id="materials" scope="materials" /></ModuleGate> },
           { path: 'studio', element: <LegacyRedirect page="studio" /> },
-        ],
+        ]),
       },
       { path: '*', element: <NotFoundPage /> },
     ],
