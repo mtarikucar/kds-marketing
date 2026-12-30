@@ -5,8 +5,8 @@
 //! fence (`replies`); this module reads the same rules beforehand, so a person sees a closed
 //! conversation before typing and an agent before composing, with what still works ([`ReplyWay`]).
 //!
-//! [`of`] runs the reply's own fences and names the ways: one conversation at a time.
-//! [`at_a_glance`] is for lists: the caller's hold, the platform's limits, the connection and the
+//! `of` runs the reply's own fences and names the ways: one conversation at a time.
+//! `at_a_glance` is for lists: the caller's hold, the platform's limits, the connection and the
 //! window, without reading the person or their history, and without ways.
 
 use std::collections::HashMap;
