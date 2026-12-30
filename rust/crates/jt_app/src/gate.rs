@@ -33,6 +33,31 @@ pub trait StrategyGate: Send + Sync {
     async fn module_installed(&self, _ws: WorkspaceId, _module: &str) -> Result<bool, AppError> {
         Ok(true)
     }
+
+    /// [`Self::module_installed`] (of a module whose removal stops it; any other stands) and
+    /// [`Self::missing_capabilities`] of each of `modules`, in their order. The binary's gate reads
+    /// them at once: every call of a module's use case asks.
+    async fn module_states(
+        &self,
+        ws: WorkspaceId,
+        modules: &[&str],
+    ) -> Result<Vec<ModuleState>, AppError> {
+        let mut out = Vec::with_capacity(modules.len());
+        for module in modules {
+            out.push(ModuleState {
+                installed: !stops_when_removed(module) || self.module_installed(ws, module).await?,
+                missing: self.missing_capabilities(ws, module).await?,
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// What the gate asks about a module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleState {
+    pub installed: bool,
+    pub missing: Vec<String>,
 }
 
 /// Use cases that stay open while their module is locked or removed: legal duties (erasure, consent and
@@ -425,21 +450,15 @@ pub async fn check_gate(
         return Ok(());
     };
     let mut unmet = None;
-    for module in &modules {
-        if stops_when_removed(module)
-            && !SHARED_SETTINGS.contains(&uc.id)
-            && !gate.module_installed(ws, module).await?
-        {
+    let states = gate.module_states(ws, &modules).await?;
+    for (module, state) in modules.iter().zip(states) {
+        if !state.installed && !SHARED_SETTINGS.contains(&uc.id) {
             continue;
         }
-        if SETUP.contains(&uc.id) || NEEDS_NO_ACCOUNT.contains(&uc.id) {
+        if state.missing.is_empty() || SETUP.contains(&uc.id) || NEEDS_NO_ACCOUNT.contains(&uc.id) {
             return Ok(());
         }
-        let missing = gate.missing_capabilities(ws, module).await?;
-        if missing.is_empty() {
-            return Ok(());
-        }
-        unmet.get_or_insert((*module, missing));
+        unmet.get_or_insert((*module, state.missing));
     }
     Err(match unmet {
         Some((module, missing)) => AppError::capability_required(module, missing),

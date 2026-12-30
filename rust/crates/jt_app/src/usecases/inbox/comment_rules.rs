@@ -229,7 +229,7 @@ fn owed(item: &PublicItem, now: OffsetDateTime) -> bool {
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<RulesOut, AppError> {
     ctx.require_any(&[Permission::InboxWork, Permission::InboxManage])?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-    let rules = r.workspace_policy().get().await?.inbox.comment_rules;
+    let rules = r.workspace_policy().read().await?.inbox.comment_rules;
     let mut funnels = vec![RuleFunnel::default(); rules.len()];
     for m in matched(r.as_mut(), &rules, ctx.now).await? {
         let f = &mut funnels[m.rule];
@@ -326,7 +326,7 @@ fn due_out(rule: &CommentRule, m: Matched) -> Option<DueOut> {
 pub async fn due(deps: &Deps, ctx: &Ctx) -> Result<DueList, AppError> {
     ctx.require(Permission::InboxWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-    let rules = r.workspace_policy().get().await?.inbox.comment_rules;
+    let rules = r.workspace_policy().read().await?.inbox.comment_rules;
     let mut due: Vec<DueOut> = matched(r.as_mut(), &rules, ctx.now)
         .await?
         .into_iter()

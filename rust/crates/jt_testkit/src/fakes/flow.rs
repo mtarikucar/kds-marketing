@@ -183,23 +183,31 @@ impl FlowRepo for MemTenant {
         Ok(rows)
     }
 
-    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError> {
-        let mut out: Vec<WaitingCount> = Vec::new();
-        for r in self.flow_waiting(to) {
-            match out
-                .iter_mut()
-                .find(|c| c.producer == r.producer && c.kind == r.kind)
-            {
-                Some(c) => c.count += 1,
-                None => out.push(WaitingCount {
-                    producer: r.producer,
-                    kind: r.kind,
-                    count: 1,
-                }),
-            }
-        }
-        out.sort_by(|a, b| a.producer.cmp(&b.producer).then(a.kind.cmp(&b.kind)));
-        Ok(out)
+    async fn waiting_counts_each(
+        &mut self,
+        to: &[Listening<'_>],
+    ) -> Result<Vec<Vec<WaitingCount>>, AppError> {
+        Ok(to
+            .iter()
+            .map(|to| {
+                let mut out: Vec<WaitingCount> = Vec::new();
+                for r in self.flow_waiting(to.clone()) {
+                    match out
+                        .iter_mut()
+                        .find(|c| c.producer == r.producer && c.kind == r.kind)
+                    {
+                        Some(c) => c.count += 1,
+                        None => out.push(WaitingCount {
+                            producer: r.producer,
+                            kind: r.kind,
+                            count: 1,
+                        }),
+                    }
+                }
+                out.sort_by(|a, b| a.producer.cmp(&b.producer).then(a.kind.cmp(&b.kind)));
+                out
+            })
+            .collect())
     }
 
     async fn produced_counts(

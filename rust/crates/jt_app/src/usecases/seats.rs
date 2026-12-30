@@ -494,7 +494,7 @@ pub(crate) async fn release_absent<'a>(
     }
     let fallback = repos
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     let intervals = super::wake::intervals(repos, fallback).await?;
