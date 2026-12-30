@@ -47,4 +47,16 @@ describe('a page in a file of its own', () => {
     expect(here).toHaveBeenCalledTimes(1);
     expect(there).not.toHaveBeenCalled();
   });
+
+  it('is fetched ahead too, also in a browser without idle callbacks', async () => {
+    vi.resetModules();
+    const fresh = await import('./lazyPage');
+    const [one, two] = [vi.fn(() => Promise.resolve({ Hello })), vi.fn(() => Promise.resolve({ Hello }))];
+    fresh.lazyPage(one, 'Hello');
+    fresh.lazyPage(two, 'Hello');
+    expect('requestIdleCallback' in window).toBe(false);
+    fresh.fetchRestWhenIdle();
+    await waitFor(() => expect(two).toHaveBeenCalledTimes(1));
+    expect(one).toHaveBeenCalledTimes(1);
+  });
 });

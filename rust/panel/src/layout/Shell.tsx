@@ -429,7 +429,9 @@ export function Shell() {
                 // Keyed by workspace: a switch mounts every page afresh, so no local state (an open
                 // editor, a half-typed form) carries over and is saved into the other workspace.
                 <PlaceContext.Provider value={place}><PageFrameContext.Provider value={!isFullBleed(pathname)}>
-                  <Suspense fallback={<PageLoading />}><Outlet key={me.current_workspace ?? 'none'} /></Suspense>
+                  {/* Keyed by the page's own part of the address: a page still on its way shows as such at once,
+                      instead of leaving the old one up as if the click did nothing. */}
+                  <Suspense key={pathname.split('/')[1]} fallback={<PageLoading />}><Outlet key={me.current_workspace ?? 'none'} /></Suspense>
                 </PageFrameContext.Provider></PlaceContext.Provider>
               ) : me.memberships.length > 0 ? (
                 <EmptyState

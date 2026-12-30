@@ -338,7 +338,8 @@ impl FlowRepo for PgTenantRepos {
                 }))
             })
             .collect::<Result<Vec<Value>, AppError>>()?;
-        // `HEARD` and `UNMARKED` for every consumer at once: `$2`, `$3` and `$4` are its own.
+        // `HEARD` and `UNMARKED` for every consumer at once: their `$2`, `$3` and `$4`, the only
+        // parameters they have beside `$1`, come from its row of `a`.
         let own = |sql: &str| {
             sql.replace("$4", "a.feeds")
                 .replace("$3", "a.given")

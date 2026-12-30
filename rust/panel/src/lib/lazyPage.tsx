@@ -2,6 +2,7 @@ import { lazy, type ComponentType, type LazyExoticComponent, type ReactNode } fr
 import { useTranslation } from 'react-i18next';
 import type { RouteMatch, RouteObject } from 'react-router-dom';
 import { QueryStateBoundary } from '@/components/ui';
+import { runningEntry } from '@/lib/freshBuild';
 
 type Load = () => Promise<unknown>;
 /** The page itself, as a component with its own props. */
@@ -9,14 +10,13 @@ type PageOf<C> = C extends (props: infer P) => ReactNode ? ComponentType<P> : ne
 const loads = new Map<unknown, Load>();
 
 const RELOADED_KEY = 'jeeta.page.reloaded';
-const RELOAD_AGAIN_MS = 30_000;
 
-/** Whether to reload for a page file that did not arrive: not twice in a row, so it cannot loop. */
+/** Whether to reload for a page file that did not arrive: once for each build, so it cannot loop. */
 function mayReload(): boolean {
   try {
-    const last = Number(window.sessionStorage.getItem(RELOADED_KEY)) || 0;
-    if (Date.now() - last < RELOAD_AGAIN_MS) return false;
-    window.sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+    const build = runningEntry() ?? 'dev';
+    if (window.sessionStorage.getItem(RELOADED_KEY) === build) return false;
+    window.sessionStorage.setItem(RELOADED_KEY, build);
     return true;
   } catch { return false; }
 }
@@ -26,7 +26,7 @@ function PageNotLoaded() {
   return <QueryStateBoundary isLoading={false} isError errorMessage={t('common.pageNotLoaded')} retryLabel={t('common.retry')} onRetry={() => window.location.reload()} />;
 }
 
-/** While a page's file is on its way, on a first load; later moves keep the old page until it is here. */
+/** While a page's file is on its way. */
 export function PageLoading() {
   return <QueryStateBoundary isLoading isError={false} />;
 }
@@ -69,12 +69,14 @@ export function fetchPagesOf(matches: RouteMatch<string, RouteObject>[] | null) 
  */
 export function fetchRestWhenIdle() {
   const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-  if (saveData || !('requestIdleCallback' in window)) return;
+  if (saveData) return;
+  // Safari has no idle callback.
+  const whenIdle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run); else setTimeout(run, 200); };
   const rest = [...loads.values()];
   const next = () => {
     const load = rest.shift();
     // The first failure ends it: the page itself deals with a missing file when it is opened.
-    if (load) window.requestIdleCallback(() => void load().then(next, () => undefined));
+    if (load) whenIdle(() => void load().then(next, () => undefined));
   };
   next();
 }

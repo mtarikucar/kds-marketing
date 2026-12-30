@@ -742,7 +742,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         0
     };
     drop(repos);
-    let pending = super::work::pending_beside(deps, ctx, &waiting).await?;
+    let pending = super::work::pending_with_counts(deps, ctx, &waiting).await?;
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
     let builtin: BTreeSet<&str> = listed

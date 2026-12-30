@@ -749,7 +749,7 @@ pub async fn pending(deps: &Deps, ctx: &Ctx) -> Result<PendingOut, AppError> {
 
 /// [`pending`] for the map, which has counted what waits between modules (`flow::inbox_counts`)
 /// for itself: counted once.
-pub(crate) async fn pending_beside(
+pub(crate) async fn pending_with_counts(
     deps: &Deps,
     ctx: &Ctx,
     inbox_counts: &[(String, Vec<WaitingCount>)],
@@ -1355,10 +1355,10 @@ async fn pending_as_seen(
         });
     }
     let mut offered = std::collections::BTreeMap::new();
-    let offers = OfferedWork::read(repos.as_mut(), ctx).await?;
-    let installed = super::seats::installed_ids(repos.as_mut()).await?;
+    let work = OfferedWork::read(repos.as_mut(), ctx).await?;
+    let installed = work.installed();
     for module in ["content", "social", "ads", "materials", "ideas", "results"] {
-        offered.insert(module, offers.offers(module));
+        offered.insert(module, work.offers(module));
     }
     // A module's records in the graph: offered to a caller who can mark them, for a module whose
     // work is offered to it (an agent assigned elsewhere does not see another module's).
@@ -1370,7 +1370,7 @@ async fn pending_as_seen(
         };
         for (module_id, waiting) in counted {
             let count: u64 = waiting.iter().map(|w| w.count).sum();
-            if count == 0 || !offers.offers(&module_id) {
+            if count == 0 || !work.offers(&module_id) {
                 continue;
             }
             let mut kinds: Vec<String> = waiting.into_iter().map(|w| w.kind).collect();
@@ -1394,7 +1394,7 @@ async fn pending_as_seen(
         for (module_id, services, count) in
             super::services::waiting(repos.as_mut(), ctx.now).await?
         {
-            if !offers.offers(&module_id) {
+            if !work.offers(&module_id) {
                 continue;
             }
             flow_items.push(WorkItem {
@@ -2721,9 +2721,14 @@ impl OfferedWork {
         super::seats::release_absent(r, &mut modules, ctx.now).await?;
         Ok(OfferedWork {
             agent: Some((connection, key)),
-            own: super::outside::own(r, ctx).await?,
+            own: key.map(|k| super::outside::Who::Agent(k).node()),
             modules,
         })
+    }
+
+    fn installed(&self) -> Vec<String> {
+        let installed = self.modules.iter().filter(|m| m.installed);
+        installed.map(|m| m.blueprint.id.clone()).collect()
     }
 
     fn offers(&self, module: &str) -> bool {

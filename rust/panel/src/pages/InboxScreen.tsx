@@ -1,7 +1,6 @@
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ModuleGate } from '@/layout/ModuleGate';
-import { useModules } from '@/lib/modules';
-import { INBOX_MODULES } from '@/lib/modules';
+import { INBOX_MODULES, useModules } from '@/lib/modules';
 import { InboxPage } from './InboxPage';
 
 /**
