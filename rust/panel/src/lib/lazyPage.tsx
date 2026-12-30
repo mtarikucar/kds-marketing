@@ -26,7 +26,7 @@ function PageNotLoaded() {
   return <QueryStateBoundary isLoading={false} isError errorMessage={t('common.pageNotLoaded')} retryLabel={t('common.retry')} onRetry={() => window.location.reload()} />;
 }
 
-/** While a page's file is on its way. */
+/** While a page's file is on its way, on a first load; later moves keep the old page until it is here. */
 export function PageLoading() {
   return <QueryStateBoundary isLoading isError={false} />;
 }
