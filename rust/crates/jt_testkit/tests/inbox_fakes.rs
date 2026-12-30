@@ -125,6 +125,12 @@ async fn outbox_rebinds_its_generation() {
 }
 
 #[tokio::test]
+async fn erasure_clears_the_graphs_records() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::erasure_clears_the_graphs_records(uow).await;
+}
+
+#[tokio::test]
 async fn erasure_refuses_held_replies() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::inbox_contract::erasure_refuses_held_replies(uow).await;

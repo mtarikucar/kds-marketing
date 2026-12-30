@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use jt_app::{
     error::AppError,
     ports::inbox::{ErasureLog, ErasureRepo},
+    usecases::inbox::erasure::{FLOW_ERASED_TITLE, FLOW_WORDS_KEPT},
 };
 use jt_inbox::{IdentityChannel, PersonId};
 #[async_trait]
@@ -146,6 +147,13 @@ impl PgTenantRepos {
         // positive costs only a debugging copy.
         sqlx::query("update inbound_events e set raw=null where e.workspace_id=$1 and e.raw is not null and exists (select 1 from identities i where i.workspace_id=$1 and i.person_id=$2 and octet_length(ltrim(i.value_normalized,'+'))>=$3 and position(convert_to(ltrim(i.value_normalized,'+'),'UTF8') in e.raw)>0)")
             .bind(ws.as_uuid()).bind(person.as_uuid()).bind(jt_app::usecases::inbox::erasure::RAW_IDENTITY_MIN as i32).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"erase raw bodies naming the person"))?;
+        // The module graph's records about the person, and what their readers noted: the record, its
+        // ids and its numbers stay, for the modules that worked from it.
+        let about = "(r.data->>'person_id'=$2::uuid::text or r.data->>'conversation_id' in (select id::text from conversations where workspace_id=$1 and person_id=$2))";
+        sqlx::query(&format!("update flow_receipts c set note='' from flow_records r where c.workspace_id=$1 and r.workspace_id=$1 and r.id=c.record_id and {about}"))
+            .bind(ws.as_uuid()).bind(person.as_uuid()).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"erase record notes"))?;
+        sqlx::query(&format!("update flow_records r set title=$3,summary='',link=case when link like '/%' then link end,data=(select coalesce(jsonb_object_agg(d.key,d.value),'{{}}'::jsonb) from jsonb_each(r.data) d where jsonb_typeof(d.value) in ('number','boolean') or (jsonb_typeof(d.value)='string' and (right(d.key,3)='_id' or d.key=any($4)))) where r.workspace_id=$1 and {about}"))
+            .bind(ws.as_uuid()).bind(person.as_uuid()).bind(FLOW_ERASED_TITLE).bind(FLOW_WORDS_KEPT.as_slice()).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"erase records about the person"))?;
         for statement in [
             "update inbound_events set raw=null,payload=inbox_mask_personal(payload)||jsonb_build_object('person_id',$2::uuid::text) where workspace_id=$1 and inbox_event_person(workspace_id,capability_id,payload,$2)",
             "update probe_runs set facts=jsonb_build_object('person_id',$2::uuid::text) where workspace_id=$1 and facts->>'person_id'=$2::uuid::text",

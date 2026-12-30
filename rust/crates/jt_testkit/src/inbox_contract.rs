@@ -3362,6 +3362,102 @@ pub async fn erasure_refuses_held_replies(uow: Arc<dyn UnitOfWork>) {
     }
 }
 
+/// Erasing a person clears the module graph's records about them, by the person or by their
+/// conversation, and what readers noted on them: the ids, the numbers and what each record was
+/// stay. Somebody else's record is untouched.
+pub async fn erasure_clears_the_graphs_records(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::ports::flow::{FlowReceiptRow, FlowRecordRow, ReceiptOutcome};
+    use jt_app::usecases::inbox::erasure;
+    let f = Fixture::new(uow.clone()).await;
+    let cap = f.account("instagram", "ig-1").await;
+    let p = f.insert_person("Ada Yıldız").await;
+    let other = f.insert_person("Can Kaya").await;
+    let c = f.public_conversation(p.id, cap).await;
+    let actor = jt_ledger::Actor::Human { user_id: f.user };
+    let record = |link: &str, data: serde_json::Value| {
+        let id = Uuid::now_v7();
+        FlowRecordRow {
+            id,
+            kind: "reply".into(),
+            producer: "inbox".into(),
+            title: "Reply: Ada Yıldız".into(),
+            summary: "Merhaba Ada".into(),
+            link: Some(link.into()),
+            data,
+            inputs: vec![],
+            request_key: id.to_string(),
+            created_by: actor.clone(),
+            created_at: FIXED_NOW,
+        }
+    };
+    let by_person = record(
+        "https://example.invalid/ada",
+        json!({
+            "person_id": p.id, "channel": "instagram", "amount_minor": 1500, "name": "Ada",
+            "instagram": "@ada", "tags": ["Ada"]
+        }),
+    );
+    let by_conversation = record("/inbox/1", json!({"conversation_id": c.id, "text": "Ada"}));
+    let kept = record("/inbox/2", json!({"person_id": other.id, "name": "Can"}));
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    for r in [&by_person, &by_conversation, &kept] {
+        t.flow().insert_record(r).await.unwrap();
+        t.flow()
+            .insert_receipt(&FlowReceiptRow {
+                record_id: r.id,
+                consumer: "content".into(),
+                outcome: ReceiptOutcome::Used,
+                note: "Ada ile konuşuldu".into(),
+                acked_by: actor.clone(),
+                acked_at: FIXED_NOW,
+            })
+            .await
+            .unwrap();
+    }
+    t.commit().await.unwrap();
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: actor.clone(),
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: FIXED_NOW + Duration::hours(1),
+        agent_connection_id: None,
+    };
+    erasure::erase(
+        &deps(uow.clone()),
+        &ctx,
+        p.id,
+        erasure::EraseInput { confirm: true },
+    )
+    .await
+    .unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    for (row, link, data) in [
+        (
+            &by_person,
+            None,
+            json!({"person_id": p.id, "channel": "instagram", "amount_minor": 1500}),
+        ),
+        (
+            &by_conversation,
+            Some("/inbox/1"),
+            json!({"conversation_id": c.id}),
+        ),
+    ] {
+        let now = t.flow().find_record(row.id).await.unwrap().unwrap();
+        assert_eq!(
+            (now.title.as_str(), now.summary.as_str()),
+            (erasure::FLOW_ERASED_TITLE, "")
+        );
+        assert_eq!((now.link.as_deref(), now.data), (link, data));
+        assert_eq!(t.flow().receipts(row.id).await.unwrap()[0].note, "");
+    }
+    let now = t.flow().find_record(kept.id).await.unwrap().unwrap();
+    assert_eq!((now.title, now.data), (kept.title, kept.data));
+    let receipts = t.flow().receipts(kept.id).await.unwrap();
+    assert_eq!(receipts[0].note, "Ada ile konuşuldu");
+}
+
 /// Erasing a person removes the raw body of the delivery their event came in, though the body is
 /// kept beside the delivery's first event (another person's) and their own event, a sibling of
 /// the same provider and receive time, holds none; the first event keeps its payload, and another
