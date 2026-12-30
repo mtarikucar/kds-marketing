@@ -8,6 +8,7 @@ import { listTeam } from '@/api/team';
 import type { InboxAuthor } from '@/api/types';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
+import { say, wordsOf, type Said } from '@/lib/said';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui';
 
 export const selectClass = 'w-full min-w-0 rounded-md border border-input bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -60,13 +61,15 @@ export function useInboxKey() {
 export function useInboxMutation<T = void>(
   mutationFn: (input: T) => Promise<unknown>,
   onSuccess?: () => void,
+  said?: Said<T>,
 ) {
   const client = useQueryClient();
   const key = useInboxKey();
   return useMutation({
     mutationFn,
-    onSuccess: async () => {
+    onSuccess: async (result, value) => {
       onSuccess?.();
+      say(wordsOf(said, result, value));
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['work', 'pending'] }),

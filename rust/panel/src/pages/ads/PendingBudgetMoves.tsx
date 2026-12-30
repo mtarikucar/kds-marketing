@@ -5,7 +5,7 @@ import { Reason, StudioError, useStudioMutation } from '../StudioShared';
 
 export function PendingBudgetMoves({ data, manage }: { data: api.Overview; manage: boolean }) {
   const { t } = useTranslation();
-  const approve = useStudioMutation(({ target, revision }: { target: api.Target; revision: number }) => api.approve(target, revision));
+  const approve = useStudioMutation(({ target, revision }: { target: api.Target; revision: number }) => api.approve(target, revision), undefined, t('said.campaign.approve'));
   return <div className="space-y-4">
       {data?.today.budget_moves.map((m) => (
         <div key={m.id} className="space-y-4 border-b border-border pb-6">

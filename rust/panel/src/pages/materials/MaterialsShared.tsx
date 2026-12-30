@@ -7,9 +7,10 @@ import { isApiError } from '@/api/client';
 import * as m from '@/api/materials';
 import type { Permission } from '@/api/types';
 import { useSession } from '@/auth/useSession';
-import { Badge } from '@/components/ui';
+import { Badge, QueryStateBoundary } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { can, isOwnerOrManager } from '@/lib/roles';
+import { say, wordsOf, type Said } from '@/lib/said';
 import { useStudioKey } from '../StudioShared';
 
 /** Inputs and buttons a thumb can hit on a phone (44 px). */
@@ -43,6 +44,7 @@ export function useDecider(permission: Permission = 'materials.work'): boolean {
 export function useMaterialsMutation<T, R>(
   fn: (value: T) => Promise<R>,
   onSuccess?: (result: R, value: T) => void,
+  said?: Said<T, R>,
 ) {
   const client = useQueryClient();
   const key = useStudioKey();
@@ -50,6 +52,7 @@ export function useMaterialsMutation<T, R>(
     mutationFn: fn,
     onSuccess: async (result, value) => {
       onSuccess?.(result, value);
+      say(wordsOf(said, result, value));
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['work'] }),
@@ -225,11 +228,8 @@ export function MaterialsReadStatus({
 }: {
   query: { isLoading: boolean; error: unknown; refetch: () => unknown };
 }) {
-  const { t } = useTranslation();
   return query.isLoading ? (
-    <p role="status" className="py-4 text-sm text-muted-foreground">
-      {t('common.loading')}
-    </p>
+    <QueryStateBoundary isLoading />
   ) : (
     <MaterialsError error={query.error} onRetry={query.refetch} />
   );

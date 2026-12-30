@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { backfill, getDistribution, listAssignments, setRep, setRules } from '@/api/distribution';
 import {
   LEAD_SOURCE_KINDS,
@@ -611,7 +612,8 @@ function AssignmentLog({ data }: { data: DistributionOut }) {
         </label>
         <QueryState query={log}>
           {items.length === 0 ? (
-            <EmptyState title={t('leads.distribution.log.empty')} />
+            <EmptyState title={t('leads.distribution.log.empty')} description={member ? undefined : t('leads.distribution.log.emptyBody')}
+              action={member ? <Button variant="outline" onClick={() => setMember('')}>{t('leads.distribution.log.everyone')}</Button> : <Button asChild variant="outline"><Link to="/prospects">{t('leads.distribution.log.toProspects')}</Link></Button>} />
           ) : (
             <ol className="flex flex-col divide-y divide-border text-sm" aria-label={t('leads.distribution.log.title')}>
               {items.map((a) => (
