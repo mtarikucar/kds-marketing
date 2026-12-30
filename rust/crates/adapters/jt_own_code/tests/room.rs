@@ -392,7 +392,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
     // One that would write to a customer with nobody there.
     let writes = BY_ITSELF.replace("jeeta_inbox_notes_add", "jeeta_inbox_reply");
     let why = refused(&Temp::new().room(), &writes, calm);
-    assert!(why.contains("what can reach a customer"), "{why}");
+    assert!(why.contains("that can reach a customer"), "{why}");
 }
 
 #[test]
