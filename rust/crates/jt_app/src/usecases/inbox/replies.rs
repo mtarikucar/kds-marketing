@@ -308,7 +308,7 @@ async fn enqueue_target(
                 return Ok(Enqueued::Existing(serde_json::from_value(out)?));
             }
         }
-        template.resolved = Some(templates::resolve(deps, ctx, &target, template).await?);
+        template.resolved = Some(Box::pin(templates::resolve(deps, ctx, &target, template)).await?);
     }
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     r.people().lock_workspace().await?;
@@ -2302,7 +2302,9 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
         crate::usecases::connector::refresh_tenant_hosts(deps, ctx.workspace_id).await?;
     }
     let ctx = fresh(deps, ctx);
-    let p = match claim(deps, &ctx, id).await? {
+    // On the heap: sending ends the automatic replies' long chain of calls, and what a claim
+    // holds would otherwise lie on every caller's stack.
+    let p = match Box::pin(claim(deps, &ctx, id)).await? {
         Claim::Done(out) => return Ok(out),
         Claim::Ready(p) => p,
     };
