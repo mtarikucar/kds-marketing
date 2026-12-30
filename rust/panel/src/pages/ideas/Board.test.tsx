@@ -13,7 +13,7 @@ const as = (...permissions: ('content.manage' | 'flow.work')[]) => ({
 });
 const answers = {
   ...ideasRoutes,
-  'GET /api/ideas?limit=100': { ideas: [], counts: {} },
+  'GET /api/ideas': { ideas: [], counts: {}, total: 0, next_after: null },
   'GET /api/ideas/board': board,
   'GET /api/ideas/board?kind=campaign': campaignForm,
   'POST /api/ideas/board': board.records[0],

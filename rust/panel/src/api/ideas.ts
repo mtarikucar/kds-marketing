@@ -50,13 +50,13 @@ export interface Idea {
   start_blocked?: 'hook_score_missing' | 'hook_score_below_minimum';
 }
 
-export interface IdeasOut { ideas: Idea[]; counts: Partial<Record<IdeaStatus, number>> }
+export interface IdeasOut { ideas: Idea[]; counts: Partial<Record<IdeaStatus, number>>; total: number; next_after: string | null }
 
 export interface ProposeInput { title: string; angle?: string; format?: PostFormat; channel?: string; audience?: string; day?: string; shoot?: string }
 
-/** `GET /api/ideas`: the newest ideas with their traces, and how many sit in each status. */
-export function listIdeas(status: IdeaStatus[] = [], limit = 100): Promise<IdeasOut> {
-  return request('GET', '/api/ideas', { query: { status: status.join(',') || undefined, limit } });
+/** `GET /api/ideas`: the newest ideas with their traces, and how many sit in each status; `after` is the previous page's `next_after`. */
+export function listIdeas(status: IdeaStatus[] = [], limit = 100, after?: string): Promise<IdeasOut> {
+  return request('GET', '/api/ideas', { query: { status: status.join(',') || undefined, limit, after } });
 }
 /** `POST /api/ideas`: a new idea; `409 idea_repeats` when the same idea was written lately. */
 export function proposeIdea(input: ProposeInput): Promise<Idea> {

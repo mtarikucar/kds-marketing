@@ -334,6 +334,7 @@ pub async fn plan_page(
                 IdeaStatus::InProduction,
             ],
             limit: Some(ideas::MAX_IDEAS_PAGE),
+            after: None,
         },
     )
     .await?;

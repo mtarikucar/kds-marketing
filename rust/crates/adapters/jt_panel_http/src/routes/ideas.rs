@@ -23,9 +23,11 @@ pub struct ListQuery {
     pub status: Option<String>,
     #[serde(default)]
     pub limit: Option<usize>,
+    #[serde(default)]
+    pub after: Option<Uuid>,
 }
 
-/// `200` with the ideas and their traces: `?status=new,accepted`, `?limit`.
+/// `200` with the ideas and their traces: `?status=new,accepted`, `?limit`, `?after`.
 pub async fn list(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
@@ -34,6 +36,7 @@ pub async fn list(
     let input = ListInput {
         status: ideas::statuses(q.status.as_deref().unwrap_or(""))?,
         limit: q.limit,
+        after: q.after,
     };
     Ok(Json(ideas::list(&state.deps, &ctx, input).await?))
 }

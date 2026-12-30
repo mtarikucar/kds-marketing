@@ -33,7 +33,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           present, says why jeeta_ideas_start would be refused now by the \
                           workspace's hook rule (hook_score_missing: score it with \
                           jeeta_ideas_hook_score; hook_score_below_minimum: write it again \
-                          and score it). counts gives how many ideas each status holds. Read it before you \
+                          and score it). \
+                          counts gives how many ideas each status holds, total how many fit; \
+                          while next_after is not null more follow, pass it as after with \
+                          the same status. Read it before you \
                           propose, so you do not write the same idea again. [risk: READ]",
             permissions: READ,
             schema: list_schema,
@@ -236,6 +239,7 @@ fn list_schema() -> Schema {
         "properties": {
             "status": { "type": "array", "items": status(), "maxItems": 5 },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+            "after": uuid("The previous page's next_after."),
         },
         "additionalProperties": false,
     })

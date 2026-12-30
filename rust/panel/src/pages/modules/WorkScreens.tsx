@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Clock, Minus, Send, Plus, Settings, Trophy } from 'lucide-react';
@@ -13,7 +13,7 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea } from '@/components/ui';
+import { Button, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea } from '@/components/ui';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
@@ -100,14 +100,19 @@ function dateWords(iso: unknown, withTime = false): string {
 }
 
 /** The ideas' own list: the newest first, with their counts per status. */
-function useIdeas() {
+/** The ideas of `statuses`, newest first, a page at a time. */
+function useIdeas(statuses: IdeaStatus[], enabled = true) {
   const workspaceId = useSession().data?.current_workspace;
-  return useQuery({
-    queryKey: ['ideas', workspaceId],
-    queryFn: () => listIdeas([], 100),
-    enabled: !!workspaceId,
+  const pages = useInfiniteQuery({
+    queryKey: ['ideas', workspaceId, 'list', statuses.join()],
+    queryFn: ({ pageParam }) => listIdeas(statuses, 30, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_after ?? undefined,
+    enabled: !!workspaceId && enabled,
     refetchInterval: 30_000,
   });
+  const first = pages.data?.pages[0];
+  return { ...pages, ideas: pages.data?.pages.flatMap((p) => p.ideas) ?? [], total: first?.total ?? 0, counts: first?.counts ?? {} };
 }
 
 /** A new idea, written to the ideas module's own record; the Studio makes it once it is started. */
@@ -235,12 +240,32 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   );
 }
 
+/** The ideas under one heading: those that wait for a decision (`mine`), or those decided on. */
+function IdeaSection({ list, mine, canWork, names }: { list: ReturnType<typeof useIdeas>; mine: boolean; canWork: boolean; names: Map<string, string> }) {
+  const copy = useCopy();
+  const label = mine ? copy.ideas.decide : copy.ideas.decided;
+  if (list.ideas.length === 0) return null;
+  return (
+    <section aria-label={label}>
+      <h3 className={cn('mb-2 flex items-center gap-2 text-sm font-medium', mine ? 'text-warning' : 'text-muted-foreground')}>{mine && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />}{label} <span className="tabular-nums">{list.total}</span></h3>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
+      <LoadMore query={list} shown={list.ideas.length} total={list.total} />
+    </section>
+  );
+}
+
+const DECIDED: IdeaStatus[] = ['accepted', 'in_production', 'parked'];
+
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
   const { t } = useTranslation();
-  const ideas = useIdeas();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
+  // What waits for a decision is read apart, so none of it hides behind newer ideas.
+  const waitingIdeas = useIdeas(['new'], shown === null || shown === 'new');
+  const decidedIdeas = useIdeas(shown && shown !== 'new' ? [shown] : DECIDED, shown !== 'new');
+  const lists = [...(shown === null || shown === 'new' ? [waitingIdeas] : []), ...(shown !== 'new' ? [decidedIdeas] : [])];
+  const unread = lists.find((l) => !l.data) ?? lists[0]!;
   const board = useBoard();
   const names = new Map((board.data?.records ?? []).map((r) => [r.id, r.title]));
   const waits = boardWaits(board.data?.records ?? []);
@@ -269,9 +294,9 @@ export function IdeasScreen() {
   const incoming = [...(waiting.data?.records ?? []), ...(feed.data?.records ?? [])];
   const seen = new Set<string>();
   const fed = incoming.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))).slice(0, 12);
-  const all = ideas.data?.ideas ?? [];
-  const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
-  const counts = ideas.data?.counts ?? {};
+  // A list off the screen is not read again: the one on it knows best.
+  const counts = { ...decidedIdeas.counts, ...waitingIdeas.counts, ...lists[0]!.counts };
+  const fit = lists.reduce((n, l) => n + l.total, 0);
   return (
     <Frame id="ideas" fallback={copy.ideas} summary={total > 0 && <span className="font-medium text-warning">{t('place.waits', { what: t('place.units.job', { count: total, shown: total }) })}</span>} main={canWork && tab === 'ideas' && (
       <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
@@ -296,8 +321,8 @@ export function IdeasScreen() {
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {first && first.days.length > 0 && <div className="lg:col-span-2"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
         <section aria-labelledby="ideas-list" className="min-w-0 self-start rounded-lg bg-surface-muted p-3">
-          <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold">{copy.ideas.list}{list.length > 0 && <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{list.length}</span>}</h2>
-          {all.length > 0 && (
+          <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold">{copy.ideas.list}{fit > 0 && <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{fit}</span>}</h2>
+          {Object.values(counts).some((n) => n > 0) && (
             <div role="group" aria-label={copy.ideas.list} className="mb-3 flex flex-wrap gap-1.5">
               <button type="button" className={filterChip(shown === null)} aria-pressed={shown === null} onClick={() => setShown(null)}>{copy.ideas.all}</button>
               {IDEA_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
@@ -307,15 +332,10 @@ export function IdeasScreen() {
               ))}
             </div>
           )}
-          <QueryState query={ideas}>
-            {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
+          <QueryState query={unread}>
+            {lists.every((l) => l.ideas.length === 0) ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
               <div className="flex flex-col gap-6">
-                {([[copy.ideas.decide, list.filter((i) => i.status === 'new'), true], [copy.ideas.decided, list.filter((i) => i.status !== 'new'), false]] as const).map(([label, some, mine]) => some.length > 0 && (
-                  <section key={label} aria-label={label}>
-                    <h3 className={cn('mb-2 flex items-center gap-2 text-sm font-medium', mine ? 'text-warning' : 'text-muted-foreground')}>{mine && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />}{label} <span className="tabular-nums">{some.length}</span></h3>
-                    <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{some.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
-                  </section>
-                ))}
+                {lists.map((l) => <IdeaSection key={l === waitingIdeas ? 'waiting' : 'decided'} list={l} mine={l === waitingIdeas} canWork={canWork} names={names} />)}
               </div>
             )}
           </QueryState>
