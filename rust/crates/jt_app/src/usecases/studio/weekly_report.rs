@@ -188,6 +188,28 @@ pub(crate) async fn mail_published_problem(
     mail_about_post(d, ws, "a live post needs your attention", &text, &about).await
 }
 
+/// Tells the same people that a post planned for `at` came off the plan when it was looked at
+/// before going out (`social.post_check`), and why: no content stands behind it to be made again.
+pub(crate) async fn mail_post_taken_back(
+    d: &Deps,
+    ws: WorkspaceId,
+    slot: jt_studio::SlotId,
+    platform: &str,
+    at: OffsetDateTime,
+    note: &str,
+) -> Result<bool, AppError> {
+    let tz = {
+        let mut r = d.uow.tenant(ws).await?;
+        post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz)
+    };
+    let day = long_day(post_rules::local_day(tz, at));
+    let text = format!(
+        "The {platform} post planned for {day} was looked at before it went out, and it does not go out. What was found:\n\n{note}\n\nThe rest of the plan stays as it is. The post can be planned again once this is put right."
+    );
+    let about = format!("taken.{slot}");
+    mail_about_post(d, ws, "a planned post was taken back", &text, &about).await
+}
+
 /// Tells the same people that a post Jeeta published is no longer on its account
 /// (`social::watch`): they may have taken it down, or the platform did.
 pub(crate) async fn mail_published_removed(

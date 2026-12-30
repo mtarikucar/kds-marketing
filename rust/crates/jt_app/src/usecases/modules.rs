@@ -444,7 +444,7 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![
                 "Take the package: read the finished versions that have no time with jeeta_social_versions_waiting; plan a file and text you have without a package too, with jeeta_social_post_plan.",
                 "Choose the time: give each version the account's best hour with jeeta_social_version_schedule; see the calendar with jeeta_studio_calendar_list.",
-                "Last look: read and look at a scheduled post once more before it goes out, and write the outcome with jeeta_social_post_check; a faulty one goes back to its maker.",
+                "Last look: read and look at a scheduled post once more before it goes out, and write the outcome with jeeta_social_post_check; a faulty one goes back to its maker, or off the plan when no content stands behind it.",
                 "Publish: prepare the slot whose time has come with jeeta_studio_piece_submit; do not change what the person approved.",
                 "Measure the result: read the posts' results with jeeta_social_own_posts, look closely at the one ahead and the one behind with jeeta_social_own_post (watch time, retention, follows it brought), read the audience with jeeta_social_audience; the results go to connected modules as records.",
             ],
