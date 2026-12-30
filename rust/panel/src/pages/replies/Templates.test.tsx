@@ -39,11 +39,11 @@ it('writes a template, with an example for every changing part, and says what Me
   await user.click(body);
   await user.paste('Hello {{customer_name}}, your order is ready.');
   expect(submit).toBeDisabled();
-  await user.type(within(dialog).getByLabelText('Example for customer_name'), 'Ada');
+  await user.type(within(dialog).getByLabelText('Example for customer name'), 'Ada');
   await user.click(submit);
   expect(await within(dialog).findByText('Meta said: There is already content in this language')).toBeVisible();
   expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
-    capability_id: 'cap-1', name: 'siparis_hazir', language: 'tr', category: 'utility',
+    capability_id: 'cap-1', name: 'siparis_hazir', language: 'en', category: 'utility',
     body: 'Hello {{customer_name}}, your order is ready.', examples: { customer_name: 'Ada' },
   });
 });
@@ -77,4 +77,7 @@ it('reads a name and a text as Meta does', () => {
   expect(bodyFault('Hello {{name}}!')).toBeNull();
   expect(bodyFault('Hello {{name}}')).toBe('edge');
   expect(bodyFault('Hello {{First Name}}!')).toBe('variable');
+  expect(bodyFault('Hello {{1}} and {{2}}!')).toBeNull();
+  expect(bodyFault('Hello {{2}}!')).toBe('variable');
+  expect(bodyFault('Hello {{1}} {{name}}!')).toBe('variable');
 });

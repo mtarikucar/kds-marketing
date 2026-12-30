@@ -2563,3 +2563,26 @@ async fn templates_are_listed_written_and_deleted_at_meta() {
     let unread = templates::list(&w.deps, &w.owner_ctx).await.unwrap();
     assert_eq!(unread.accounts[0].error.as_deref(), Some("name taken"));
 }
+
+/// Meta's approval of a template is no leave to state money: that stays the business's to give.
+#[tokio::test]
+async fn an_agents_template_keeps_the_rule_on_money() {
+    let (w, id, c) = setup().await;
+    let mut order = template("order", "utility", "approved");
+    order.body = "Your order {{name}} is ready.".into();
+    c.set_templates(vec![order]);
+    let agent = at(&w.agent(&["inbox.work"]).await, later(&w, 2).now);
+    let with = |value: &str| {
+        serde_json::from_value::<replies::ReplyInput>(json!({
+            "intent": "reply",
+            "template": {"name": "order", "language": "en", "values": {"name": value}},
+        }))
+        .unwrap()
+    };
+    let refused = replies::reply(&w.deps, &agent, id, with("for 900 TL")).await;
+    assert_eq!(reason(&refused.unwrap_err()), "price_not_in_cards");
+    assert!(c.calls().is_empty());
+    c.push_send_text(accepted());
+    let out = replies::reply(&w.deps, &agent, id, with("for Ada")).await;
+    assert_eq!(out.unwrap().state, "sent");
+}

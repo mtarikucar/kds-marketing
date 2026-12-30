@@ -208,6 +208,25 @@ async fn an_approved_template_goes_to_a_person_with_its_values() {
         })
     );
     assert_graph_auth(&sent, TOKEN);
+    // Meta may have taken a send it answered with its own fault: unknown, never failed.
+    r.mock.set("POST", path, status(502, json!({})));
+    let lost = r
+        .meta
+        .send_template(
+            &cred(Some("4444444444")),
+            &public("whatsapp_cloud"),
+            "905551111111",
+            &OutboundTemplate {
+                name: "order_ready".into(),
+                language: "tr".into(),
+                values: Vec::new(),
+            },
+        )
+        .await;
+    assert!(
+        matches!(lost, Err(ConnectorError::Unknown { .. })),
+        "{lost:?}"
+    );
 }
 
 #[tokio::test]
@@ -225,7 +244,7 @@ async fn only_a_whatsapp_number_whose_account_is_known_has_templates() {
         .unwrap_err();
     assert!(
         matches!(&unknown, ConnectorError::Permanent { .. })
-            && unknown.to_string().contains("reconnect"),
+            && unknown.to_string().contains("signing in with Meta"),
         "{unknown:?}"
     );
     assert!(r.mock.recorded().is_empty());

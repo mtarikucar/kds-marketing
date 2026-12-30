@@ -13,7 +13,10 @@ export const filled = (body: string, values: Record<string, string>) =>
 /** What WhatsApp would refuse about `body`, seen while it is written. */
 export function bodyFault(body: string): 'edge' | 'variable' | null {
   const text = body.trim();
-  if (partsOf(text).some((name) => !/^([a-z][a-z0-9_]*|\d+)$/.test(name))) return 'variable';
+  const parts = partsOf(text);
+  // All names, or all numbers counted from 1.
+  const numbered = parts.some((name) => /^\d/.test(name));
+  if (numbered ? !parts.every((_, n) => parts.includes(String(n + 1))) : parts.some((name) => !/^[a-z][a-z0-9_]*$/.test(name))) return 'variable';
   return /^\{\{[^{}]*\}\}|\{\{[^{}]*\}\}$/.test(text) ? 'edge' : null;
 }
 
@@ -27,6 +30,9 @@ export const templateName = (typed: string) =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_/, '')
     .slice(0, 100);
+
+/** A changing part's name in words. */
+export const partLabel = (name: string) => name.replace(/_/g, ' ');
 
 /** Whether the changing part `name` is the customer's name. */
 export const isName = (name: string) => /^(customer_name|full_name|name|customer|musteri_adi|musteri|ad_soyad|ad|isim)$/.test(name);

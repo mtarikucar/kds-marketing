@@ -8,7 +8,7 @@ import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, Input } from '@/components/ui';
 import { selectClass, useInboxMutation } from '../InboxShared';
 import { TemplatePreview, useTemplates } from '../replies/Templates';
-import { accountOf, isName } from '../replies/templateText';
+import { accountOf, isName, partLabel } from '../replies/templateText';
 import { fill, useWords } from '../replies/words';
 
 type Way = Extract<ReplyWay, { way: 'template' }>;
@@ -22,18 +22,20 @@ const wayOf = (way: Way, template: MessageTemplate): TemplateWay | undefined =>
 export function SendTemplate({ conversation, account, way, person, primary }: { conversation: string; account: string; way: Way; person: string; primary: boolean }) {
   const w = useWords();
   const [open, setOpen] = useState(false);
+  // Kept while the dialog is closed: the same message pressed again is the same request.
+  const keys = useRef(new Map<string, string>());
   return (
     <>
       <Button type="button" size="sm" variant={primary ? 'primary' : 'outline'} onClick={() => setOpen(true)}>
         <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
         {w.templates.send}
       </Button>
-      {open && <Picker conversation={conversation} account={account} way={way} person={person} onClose={() => setOpen(false)} />}
+      {open && <Picker conversation={conversation} account={account} way={way} person={person} keys={keys.current} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function Picker({ conversation, account, way, person, onClose }: { conversation: string; account: string; way: Way; person: string; onClose: () => void }) {
+function Picker({ conversation, account, way, person, keys, onClose }: { conversation: string; account: string; way: Way; person: string; keys: Map<string, string>; onClose: () => void }) {
   const w = useWords();
   const query = useTemplates();
   const held = accountOf(query.data?.accounts, account);
@@ -45,12 +47,12 @@ function Picker({ conversation, account, way, person, onClose }: { conversation:
   const chosen = usable.find((t) => keyOf(t) === picked) ?? usable.find((t) => wayOf(way, t)?.open) ?? usable[0];
   const how = chosen && wayOf(way, chosen);
   const values = Object.fromEntries((chosen?.variables ?? []).map((name) => [name, typed[name] ?? (isName(name) && /\p{L}/u.test(person) ? person : '')]));
-  const request = useRef({ of: '', key: '' });
   const send = useInboxMutation(() => {
     const of = JSON.stringify([keyOf(chosen!), values]);
-    if (request.current.of !== of) request.current = { of, key: crypto.randomUUID() };
-    return api.replyTemplate(conversation, { name: chosen!.name, language: chosen!.language, values }, how!.intent, request.current.key);
-  }, onClose);
+    const key = keys.get(of) ?? crypto.randomUUID();
+    keys.set(of, key);
+    return api.replyTemplate(conversation, { name: chosen!.name, language: chosen!.language, values }, how!.intent, key);
+  }, () => { keys.clear(); onClose(); });
   const ready = !!chosen && !!how?.open && Object.values(values).every((v) => v.trim()) && !send.isPending;
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !send.isPending) onClose(); }}>
@@ -72,7 +74,7 @@ function Picker({ conversation, account, way, person, onClose }: { conversation:
                 )}</Field>
                 {how && !how.open && <Callout tone="warning">{w.templates.closed[how.reason ?? ''] ?? w.templates.closed.other}</Callout>}
                 {chosen.variables.map((name) => (
-                  <Field key={name} label={name.replace(/_/g, ' ')}>{({ id }) => <Input id={id} maxLength={500} value={values[name]} onChange={(e) => setTyped({ ...typed, [name]: e.target.value })} />}</Field>
+                  <Field key={name} label={partLabel(name)}>{({ id }) => <Input id={id} maxLength={500} value={values[name]} onChange={(e) => setTyped({ ...typed, [name]: e.target.value })} />}</Field>
                 ))}
                 <TemplatePreview template={chosen} values={values} />
                 <p className="text-caption text-muted-foreground">{w.templates.fee}</p>

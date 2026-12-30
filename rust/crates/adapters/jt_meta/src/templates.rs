@@ -57,7 +57,7 @@ impl<'a> Account<'a> {
     fn waba(&self) -> Result<&'a str, ConnectorError> {
         node(self.waba_id.ok_or_else(|| {
             ConnectorError::permanent(
-                "the WhatsApp Business account of this number is not known: reconnect the number",
+                "the WhatsApp Business account of this number is not known: connect the number again by signing in with Meta, not with a pasted token",
             )
         })?)
     }
@@ -260,7 +260,9 @@ pub(crate) async fn send(
     message[whatsapp_address(recipient)] = json!(recipient);
     let app = connector.ads_app()?;
     let answer = connector
-        .graph_post(
+        // Each delivery is paid and read by a customer: an answer that says neither yes nor
+        // no is unknown, never a failure to repeat.
+        .graph_post_once(
             &app,
             account.token,
             &[node(account.phone_number_id)?, "messages"],

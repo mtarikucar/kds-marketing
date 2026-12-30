@@ -3032,7 +3032,10 @@ read and filled before anything is queued, and the filled text is what the conve
 closed conversation names it in `reply.ways`, each category with the intent it goes under now: a
 utility template is an answer however long ago the person wrote; a marketing one is an answer for
 7 days, and after that `commercial`, with a consent (or the business basis) and a strategy. A
-template with a picture, a button or numbered parts mixed with names is listed but not `usable`.
+template that takes a picture, a code or a link's variable is listed but not `usable`. An agent's
+values and the text around them keep the inbox's rule on money and links (`price_not_in_cards`,
+`link_not_in_cards`), as every text an agent writes; a person's do not. A number connected with a
+pasted token has no known WhatsApp Business account, so its list says to sign in with Meta.
 Meta charges each template it delivers.
 
 ## M2b panel and architecture completion

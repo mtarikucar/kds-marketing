@@ -30,7 +30,41 @@ use crate::usecases::connector::{adapter_public, open_credential, provider_error
 pub(crate) const KIND: &str = "whatsapp_cloud";
 
 fn refused(field: &str, reason: &str) -> AppError {
-    AppError::validation(reason, json!({ "field": field, "reason": reason }))
+    refused_naming(field, reason, &[])
+}
+
+/// [`refused`], naming what is missing or meant (`names`), and saying what to do next.
+fn refused_naming(field: &str, reason: &str, names: &[String]) -> AppError {
+    let next = match reason {
+        "template_not_found" => "no such template at Meta: read the list of templates again",
+        "template_not_approved" => {
+            "Meta has not approved this template, or has stopped it: pick one that is usable"
+        }
+        "template_not_plain" => {
+            "this template takes a picture, a code or a link's variable: send it from WhatsApp \
+             Manager, or pick one that is usable"
+        }
+        "template_only_on_whatsapp" => "a template goes in a WhatsApp Business conversation only",
+        "template_value_missing" => "give a value for every variable of the template",
+        "template_variable_unknown" => "the template has no such variable: leave it out",
+        "several_whatsapp_numbers" => "several WhatsApp numbers are connected: name one",
+        "no_whatsapp_number" => "connect a WhatsApp Business number first",
+        "template_name_invalid" => "a name takes small letters, digits and _ only",
+        "template_language_invalid" => "name the language as Meta does: tr, en, en_US",
+        "template_body_length" => "write a text within the length Meta takes",
+        "template_footer_invalid" => "write a shorter footer, with no variable in it",
+        "template_variable_invalid" => {
+            "write variables as {{customer_name}}, or all as {{1}}, {{2}} in order"
+        }
+        "template_variable_at_edge" => "put words before the first and after the last variable",
+        "template_example_missing" => "give an example for every variable",
+        other => other,
+    };
+    let mut details = json!({ "field": field, "reason": reason });
+    if !names.is_empty() {
+        details["names"] = json!(names);
+    }
+    AppError::validation(next, details)
 }
 
 /// A connected WhatsApp number and what a call to its account needs.
@@ -117,12 +151,22 @@ async fn numbers(
 /// The number a new or a deleted template is for: the one named, or the only one.
 async fn one(deps: &Deps, ctx: &Ctx, named: Option<CapabilityId>) -> Result<Account, AppError> {
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-    let mut found = numbers(r.as_mut(), ctx, named).await?.into_iter();
-    match (found.next(), found.next()) {
-        (Some(number), None) => Account::open(deps, r.as_mut(), number).await,
-        (Some(_), Some(_)) => Err(refused("capability_id", "several_whatsapp_numbers")),
-        (None, _) => Err(refused("capability_id", "no_whatsapp_number")),
+    let mut found = numbers(r.as_mut(), ctx, named).await?;
+    if found.len() > 1 {
+        let names: Vec<String> = found
+            .iter()
+            .map(|c| format!("{} ({})", c.name, c.id))
+            .collect();
+        return Err(refused_naming(
+            "capability_id",
+            "several_whatsapp_numbers",
+            &names,
+        ));
     }
+    let number = found
+        .pop()
+        .ok_or_else(|| refused("capability_id", "no_whatsapp_number"))?;
+    Account::open(deps, r.as_mut(), number).await
 }
 
 /// Why a template cannot be sent, whoever it is for; `None` when it can.
@@ -172,12 +216,17 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ListOut, AppError> {
     {
         let mut r = deps.uow.tenant(ctx.workspace_id).await?;
         for number in numbers(r.as_mut(), ctx, None).await? {
-            open.push(Account::open(deps, r.as_mut(), number).await?);
+            let (id, name) = (number.id, number.name.clone());
+            open.push((id, name, Account::open(deps, r.as_mut(), number).await));
         }
     }
     let mut accounts = Vec::with_capacity(open.len());
-    for account in open {
-        let (templates, error) = match account.templates(deps, None).await {
+    for (capability_id, name, account) in open {
+        let read = match account {
+            Ok(account) => account.templates(deps, None).await,
+            Err(e) => Err(e),
+        };
+        let (templates, error) = match read {
             Ok(templates) => (templates, None),
             Err(e) => {
                 let why = e.details["reason"].as_str().unwrap_or(&e.message);
@@ -185,8 +234,8 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ListOut, AppError> {
             }
         };
         accounts.push(AccountOut {
-            capability_id: account.capability.id,
-            name: account.capability.name,
+            capability_id,
+            name,
             templates: templates
                 .into_iter()
                 .map(|template| {
@@ -448,11 +497,30 @@ pub(crate) async fn resolve(
         .map(|(name, value)| (name.clone(), template_value(value)))
         .filter(|(_, value)| !value.is_empty())
         .collect();
-    if template.variables.iter().any(|v| !values.contains_key(v)) {
-        return Err(refused("template", "template_value_missing"));
+    let missing: Vec<String> = template
+        .variables
+        .iter()
+        .filter(|v| !values.contains_key(*v))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        return Err(refused_naming(
+            "template",
+            "template_value_missing",
+            &missing,
+        ));
     }
-    if values.keys().any(|v| !template.variables.contains(v)) {
-        return Err(refused("template", "template_variable_unknown"));
+    let unknown: Vec<String> = values
+        .keys()
+        .filter(|v| !template.variables.contains(v))
+        .cloned()
+        .collect();
+    if !unknown.is_empty() {
+        return Err(refused_naming(
+            "template",
+            "template_variable_unknown",
+            &unknown,
+        ));
     }
     let body = fill_template(&template.body, &values);
     let text = [template.header, Some(body), template.footer]

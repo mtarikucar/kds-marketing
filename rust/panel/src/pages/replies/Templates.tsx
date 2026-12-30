@@ -13,17 +13,17 @@ import { KeepForm } from '@/lib/keepForm';
 import { can } from '@/lib/roles';
 import { selectClass, useInboxKey, useInboxMutation } from '../InboxShared';
 import { Section } from './shared';
-import { bodyFault, filled, partsOf, templateName } from './templateText';
+import { bodyFault, filled, partLabel, partsOf, templateName } from './templateText';
 import { fill, useWords } from './words';
 
 /** The WhatsApp templates as Meta holds them. While one waits for Meta, they are read again each minute. */
-export function useTemplates(enabled = true) {
+export function useTemplates() {
   const key = useInboxKey();
   const session = useSession();
   return useQuery({
     queryKey: [...key, 'whatsapp-templates'],
     queryFn: api.listTemplates,
-    enabled: enabled && can(session.data, 'inbox.work'),
+    enabled: can(session.data, 'inbox.work'),
     refetchInterval: (query) => (query.state.data?.accounts.some((a) => a.templates.some((t) => t.status === 'pending')) ? 60_000 : false),
   });
 }
@@ -33,6 +33,8 @@ function MetaError({ error }: { error: unknown }) {
   const w = useWords();
   if (isApiError(error) && typeof error.details.provider_error === 'string' && typeof error.details.reason === 'string')
     return <Callout tone="warning">{fill(w.templates.metaSaid, { reason: error.details.reason })}</Callout>;
+  // A lost answer: Meta may have taken it, so it is looked for before it is sent again.
+  if (isApiError(error) && (error.code === 'UPSTREAM_UNAVAILABLE' || error.code === 'NETWORK')) return <Callout tone="warning">{w.templates.unsure}</Callout>;
   return <ErrorCallout error={error} />;
 }
 
@@ -53,11 +55,12 @@ export function TemplatePreview({ template, values }: { template: Pick<MessageTe
 
 function NewTemplate({ accounts, onClose }: { accounts: TemplateAccount[]; onClose: () => void }) {
   const w = useWords();
-  const known = accounts.flatMap((a) => a.templates)[0]?.language;
+  // The language their templates are in already, else the browser's.
+  const guess = [accounts.flatMap((a) => a.templates)[0]?.language, navigator.language.split('-')[0]].find((l) => l && l in w.templates.languages);
   const [account, setAccount] = useState(accounts[0].capability_id);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<TemplateCategory>('utility');
-  const [language, setLanguage] = useState(known && known in w.templates.languages ? known : 'tr');
+  const [language, setLanguage] = useState(guess ?? 'en');
   const [body, setBody] = useState('');
   const [footer, setFooter] = useState('');
   const [examples, setExamples] = useState<Record<string, string>>({});
@@ -99,7 +102,7 @@ function NewTemplate({ accounts, onClose }: { accounts: TemplateAccount[]; onClo
           <Field label={w.templates.body} error={fault ? w.templates.faults[fault] : undefined}>{({ id, describedBy, invalid }) => <Textarea id={id} ref={box} rows={4} maxLength={1024} aria-describedby={describedBy} aria-invalid={invalid || undefined} value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
           <Button type="button" size="sm" variant="outline" className="-mt-2 self-start" onClick={addName}><Plus className="h-4 w-4" aria-hidden="true" />{w.templates.customer}</Button>
           {!fault && parts.map((part) => (
-            <Field key={part} label={fill(w.templates.example, { name: part })}>{({ id }) => <Input id={id} maxLength={200} value={examples[part] ?? ''} onChange={(e) => setExamples({ ...examples, [part]: e.target.value })} />}</Field>
+            <Field key={part} label={fill(w.templates.example, { name: partLabel(part) })}>{({ id }) => <Input id={id} maxLength={200} value={examples[part] ?? ''} onChange={(e) => setExamples({ ...examples, [part]: e.target.value })} />}</Field>
           ))}
           <Field label={w.templates.footer}>{({ id }) => <Input id={id} maxLength={60} value={footer} onChange={(e) => setFooter(e.target.value)} />}</Field>
           {body.trim() && !fault && <TemplatePreview template={{ body: body.trim(), footer: footer.trim() || undefined }} values={examples} />}
@@ -124,9 +127,9 @@ function Row({ template, onDelete }: { template: MessageTemplate; onDelete?: () 
   return (
     <li className="flex items-start gap-3 px-4 py-3 text-sm">
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-medium">{template.name}</span><Badge tone={tone(template.status)}>{w.templates.status[template.status] ?? template.status}</Badge></p>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-medium">{template.name}</span><Badge tone={tone(template.status)}>{w.templates.status[template.status] ?? w.templates.another}</Badge></p>
         <p className="line-clamp-2 text-muted-foreground">{template.body}</p>
-        <p className="text-caption text-muted-foreground">{w.templates.kinds[template.category] ?? template.category} · {w.templates.languages[template.language] ?? template.language}</p>
+        <p className="text-caption text-muted-foreground">{w.templates.kinds[template.category] ?? w.templates.another} · {w.templates.languages[template.language] ?? template.language}</p>
         {why && <p className="text-caption">{why}</p>}
       </div>
       {onDelete && <IconButton type="button" size="sm" aria-label={`${w.remove}: ${template.name}`} onClick={onDelete}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconButton>}
@@ -144,9 +147,10 @@ export function WhatsappTemplates({ manage }: { manage: boolean }) {
   const accounts = query.data?.accounts ?? [];
   // A conversation leads here by address; the section comes late, so it brings itself into view.
   const { hash } = useLocation();
-  const there = hash === '#templates' && accounts.length > 0;
+  const there = hash === '#templates' && (query.isPending || accounts.length > 0);
   useEffect(() => { if (there) document.getElementById('templates')?.scrollIntoView?.(); }, [there]);
-  if (query.isPending || (query.data && !accounts.length)) return null;
+  // Without a number there is nothing to show; who was led here sees that it is being read.
+  if ((query.isPending && hash !== '#templates') || (query.data && !accounts.length)) return null;
   return (
     <Section title={w.templates.title} action={manage && accounts.length > 0 && <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus className="h-4 w-4" aria-hidden="true" />{w.templates.add}</Button>}>
       <QueryState query={query}>
