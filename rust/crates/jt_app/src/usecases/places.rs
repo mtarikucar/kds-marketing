@@ -5,12 +5,12 @@
 //! kinds:
 //!
 //! - a **connection** is an account the module acts through, both ways: it brings what its
-//!   people write or do and carries what the module sends ([`carried`] names the two topics);
+//!   people write or do and carries what the module sends (`carried` names the two topics);
 //! - a **source** only feeds one topic the module takes, or takes one it gives ([`Place`]);
 //! - a **worker** does the module's work: it sits in its place or runs its waiting records.
 //!
 //! One source stands on one topic of a module; linking it again with another topic moves it. One
-//! linked without naming a topic stands where the module's own needs put it ([`usual`]).
+//! linked without naming a topic stands where the module's own needs put it (`usual`).
 
 use jt_capability::{CapabilityId, CapabilityKind, KindGroup, Requirement};
 use serde::{Deserialize, Serialize};
