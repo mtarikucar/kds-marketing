@@ -15,13 +15,12 @@ import { ApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, cn } from '@/components/ui';
+import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Popover, PopoverAnchor, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { useOwnCode } from '@/lib/ownCode';
 import { boxOfEnd, endOfBox, flowKey, formatLine, isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
-import { Fitting } from '@/pages/showcase/Market';
 import { modulePath, moduleSettingsPath, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
@@ -35,7 +34,8 @@ import { aligned, bendIndex, cutAt, emptyDoc, midOf, pathOf, readDoc, readLocal,
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
-import { Hub, type HubEnd, type HubOffer } from './Hub';
+import { Hub, type HubEnd } from './Hub';
+import { NextCard, type NextModule, type NextWay } from './Next';
 import { Jobs } from './Jobs';
 import { ModuleRunner } from './ModuleRecords';
 import { AddPort } from './AddPort';
@@ -151,9 +151,6 @@ function Tool({ label, icon: I, pressed, badge = 0, disabled, onClick }: { label
     {badge > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground">{badge}</span>}
   </Button>;
 }
-
-/** Up to this many modules a flow is young, and what goes on from it is offered on the map. */
-const YOUNG = 3;
 
 export { sourceKey } from '@/pages/connections/OwnSourceForm';
 
@@ -411,42 +408,42 @@ export function FlowPage() {
   }, [doc.groups, membersOn]);
   const expand = (ids: string[]) => [...new Set(ids.flatMap(members))];
 
-  // What a young flow could go on with lies over the foot of the map.
-  const [offered, setOffered] = useState<HTMLElement | null>(null);
   // Fit the map to the screen the first time it is drawn, and on demand.
   const fit = useCallback(() => {
     if (!drawn || !box.current) return;
     const ids = shownIds;
     if (ids.length === 0) return;
     const ps = ids.map(id => at(id));
-    const pad = plan?.upright ? HW + 14 : plan ? HW + 58 : HW + 14;
+    const pad = plan?.upright ? HW + 14 : HW + 58;
     // In the flow layout the ends where the work stops stick out to the right of the last modules.
     const minX = Math.min(...ps.map(p => p.x)) - pad, maxX = Math.max(...ps.map(p => p.x)) + pad ;
     const minY = Math.min(...ps.map(p => p.y)) - pad, maxY = Math.max(...ps.map(p => p.y)) + pad + 20;
     const { clientWidth: cw, clientHeight: ch } = box.current;
     const wide = cw >= 768;
     const top = 60;
-    const foot = offered ? offered.offsetHeight + (wide ? 80 : 128) : 0;
-    const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12 - foot) };
+    const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12) };
     // Down a phone the map is as wide as the screen and read by scrolling, from its first step.
     if (plan?.upright) {
       // The lines that run beside the cards count too, so none is cut off at the edge.
       const xs = [minX, maxX, ...plan.islands.flatMap(i => [i.left, i.right]), ...[...(routes?.values() ?? [])].flat().flatMap(p => [p.x - 12, p.x + 12])];
       const left = Math.min(...xs), right = Math.max(...xs);
-      const k = Math.min(1.1, Math.max(0.25, Math.min(room.w / (right - left), foot ? room.h / (maxY - minY) : Infinity)));
+      const k = Math.min(1.1, Math.max(0.25, room.w / (right - left)));
       const tall = (maxY - minY) * k;
       setView({ k, x: 8 + (room.w - (right - left) * k) / 2 - left * k, y: top + Math.max(0, (room.h - tall) / 2) - minY * k });
       return;
     }
     const k = Math.min(1.25, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
     setView({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
-  }, [drawn, at, shownIds, plan, routes, offered]);
+  }, [drawn, at, shownIds, plan, routes]);
   const fitted = useRef(false);
+  /** How many modules ran when one was added at an end: once it stands on the map, the whole map is shown again. */
+  const grown = useRef<number | null>(null);
+  const running = g?.nodes.filter(n => n.installed).length ?? 0;
+  useEffect(() => { if (grown.current !== null && running > grown.current) { grown.current = null; fit(); } }, [running, fit]);
+  /** The module whose end is being added to. */
+  const [endId, setEndId] = useState<string | null>(null);
   // A new layout is fitted to the screen at once.
   const lastMode = useRef(`${flowMode}${phone}`);
-  // The offer comes a moment after the map: make room for it, unless the person moved the map already.
-  const moved = useRef(false);
-  useEffect(() => { if (offered && !moved.current) { moved.current = true; fit(); } }, [offered, fit]);
   useEffect(() => { if (lastMode.current !== `${flowMode}${phone}`) { lastMode.current = `${flowMode}${phone}`; window.setTimeout(fit, 0); } }, [flowMode, phone, fit]);
   const setMode = (mode: 'flow' | 'free') => { edit(d => ({ ...d, mode: mode === 'free' ? 'free' : undefined })); clearSel(); };
   useEffect(() => {
@@ -601,7 +598,6 @@ export function FlowPage() {
     if (!g0.moved && Math.hypot(dx, dy) < 6) return;
     if (!g0.moved && g0.timer) window.clearTimeout(g0.timer);
     g0.moved = true;
-    moved.current = true;
     const free = e.altKey;
     const put = (q: Point) => (free ? q : { x: snap(q.x), y: snap(q.y) });
     if (g0.kind === 'pan') setView({ ...g0.start, x: g0.start.x + dx, y: g0.start.y + dy });
@@ -656,7 +652,6 @@ export function FlowPage() {
       // What lies over the map scrolls by itself.
       if (!(e.target as Element).closest('svg[data-tour="flow-map"]')) return;
       e.preventDefault();
-      moved.current = true;
       const r = el.getBoundingClientRect();
       zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     };
@@ -761,10 +756,13 @@ export function FlowPage() {
     if (g?.nodes.find(n => n.id === id)?.installed) { setHub(id); return; }
     selectOnly(id);
   }
+  /** Puts back on the map what a person took off it: a new line is seen. */
+  const shown = (ids: string[]) => { if (docRef.current.hidden.some(h => ids.includes(h))) edit(d => ({ ...d, hidden: d.hidden.filter(h => !ids.includes(h)) })); };
   /** Feeds `b` from `a`; what the line carries is asked when both could mean more than one thing. */
   function connect(a: FlowNode, b: FlowNode) {
     const from = a.id, to = b.id;
     wire.reset();
+    shown([from, to]);
     wireStep({ from, to, connected: true }, { from, to, connected: false }, {
       onSuccess: () => stopLink(),
       onError: (e) => {
@@ -784,12 +782,11 @@ export function FlowPage() {
       open: () => (module ? setHub(id) : (setPanel(null), setPick(pickOf(id)))), cut: () => cutEdge(e) };
   }).sort((a, b) => (b.moved ?? 0) - (a.moved ?? 0));
   /** The installed modules a line could join to it; those that give what the other takes come first. */
-  const offersOf = (n: FlowNode, side: 'in' | 'out'): HubOffer[] => installedModules.filter(x => x.id !== n.id && !drawn?.edges.some(e => (side === 'in' ? e.from === x.id && e.to === n.id : e.from === n.id && e.to === x.id))).map(x => {
+  const joinable = (n: FlowNode, side: 'in' | 'out'): NextModule[] => installedModules.filter(x => x.id !== n.id && !drawn?.edges.some(e => (side === 'in' ? e.from === x.id && e.to === n.id : e.from === n.id && e.to === x.id))).map(x => {
     const [a, b] = side === 'in' ? [x, n] : [n, x];
-    const kinds = a.produces.filter(k => b.consumes.includes(k));
-    return { x, a, b, kinds, can: a.produces.length > 0 || (!a.builtin && b.consumes.length > 0) };
-  }).filter(o => o.can).sort((p, q) => q.kinds.length - p.kinds.length)
-    .map(({ x, a, b, kinds }) => ({ id: x.id, name: x.name, Icon: MODULE_ICONS[x.id] ?? Boxes, note: kinds.slice(0, 2).map(words.name).join(', ') || undefined, run: () => connect(a, b) }));
+    return { x, a, b, common: a.produces.filter(k => b.consumes.includes(k)).length, can: a.produces.length > 0 || (!a.builtin && b.consumes.length > 0) };
+  }).filter(o => o.can).sort((p, q) => q.common - p.common)
+    .map(({ x, a, b, common }) => ({ id: x.id, name: x.name, text: x.description ?? '', Icon: MODULE_ICONS[x.id] ?? Boxes, fits: common > 0, run: () => connect(a, b) }));
 
   /** What a line carries: each kind with its format's fields. */
   const formatOfKinds = (kinds: string[], sep: string) => kinds.map(k => `${words.name(k)}: ${formatLine(g?.kinds.find(x => x.key === k)?.fields) || '—'}`).join(sep);
@@ -1012,6 +1009,15 @@ export function FlowPage() {
   sideOpenRef.current = sideOpen;
   const hot = (id: string) => !!pick && (('node' in pick && pick.node === id) || ('source' in pick && pick.source === id) || ('want' in pick && pick.want === id) || ('group' in pick && groupNodeId({ id: pick.group } as MapGroup) === id));
   const hidden = (id: string) => gone.has(id) || vis(id) !== id;
+  /** Where the work stops at a module: what it makes and nobody takes. Whoever manages goes on from there. */
+  const ends = !manage || linking || !g || !drawn ? [] : drawn.nodes.filter(n => n.installed && !hidden(n.id) && untaken(n.id).length > 0).map(n => {
+    const p = at(n.id), goesOn = drawn.edges.some(e => e.from === n.id && !plan?.rails.includes(n.id));
+    // Straight on where nothing leaves the box yet; else on its corner, clear of the lines that do.
+    const corner = { x: p.x + HW - 2, y: p.y + HH - 2 };
+    if (goesOn) return { n, a: corner, b: corner };
+    return plan?.upright ? { n, a: { x: p.x, y: p.y + HH }, b: { x: p.x, y: p.y + HH + 34 } } : { n, a: { x: p.x + HW, y: p.y }, b: { x: p.x + HW + 34, y: p.y } };
+  });
+  const openEnd = ends.find(e => e.n.id === endId) ?? null;
   // Only the outermost folded group is drawn; open groups inside a folded one are not.
   const top = (x: MapGroup) => vis(groupNodeId(x)) === groupNodeId(x);
   const folded = doc.groups.filter(x => x.collapsed && top(x) && membersOn(x).length > 0);
@@ -1176,7 +1182,7 @@ export function FlowPage() {
               </>}
               {drawn.nodes.filter(n => n.installed && !hidden(n.id)).flatMap(n => {
                 const p = at(n.id);
-                const outs = untaken(n.id), ins = unfed(n.id);
+                const outs = ends.some(e => e.n.id === n.id) ? [] : untaken(n.id), ins = unfed(n.id);
                 return [
                   ...outs.map((k, i) => {
                     const y = p.y + 18 + i * 16, x0 = p.x + HW;
@@ -1314,6 +1320,17 @@ export function FlowPage() {
               {picked(n.id) && sel.length > 1 && <rect x={p.x - HW - 6} y={p.y - HH - 6} width={HW * 2 + 12} height={HH * 2 + 12} rx={12} fill="var(--primary)" fillOpacity={0.1} stroke="var(--primary)" strokeOpacity={0.7} strokeWidth={1.5} className="pointer-events-none" />}
             </g>;
           })}
+          {ends.map(({ n, a, b }) => {
+            const on = endId === n.id, name = copy('after', n.name);
+            return <g key={`${n.id}+`} role="button" tabIndex={0} aria-label={name} aria-haspopup="dialog" aria-expanded={on} className="group cursor-pointer focus:outline-none"
+              onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); clearSel(); setEndId(n.id); }} onKeyDown={keyAct(() => setEndId(n.id))}>
+              <title>{untaken(n.id).map(words.name).join(', ')}</title>
+              <path d={`M${a.x},${a.y} L${b.x},${b.y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-primary" fill="none" />
+              <circle cx={b.x} cy={b.y} r={22} fill="transparent" />
+              <circle cx={b.x} cy={b.y} r={13} strokeWidth={1.5} strokeDasharray={on ? undefined : '3 3'} className={cn('stroke-primary group-hover:fill-primary/10 group-focus-visible:[stroke-dasharray:none]', on ? 'fill-primary/10' : 'fill-background')} />
+              <Plus x={b.x - 7} y={b.y - 7} width={14} height={14} className="pointer-events-none text-primary" aria-hidden="true" />
+            </g>;
+          })}
           {folded.map(grp => {
             const id = groupNodeId(grp), p = at(id), on = hot(id);
             const inside = membersOn(grp);
@@ -1338,7 +1355,11 @@ export function FlowPage() {
         {marquee && <rect x={Math.min(marquee.a.x, marquee.b.x)} y={Math.min(marquee.a.y, marquee.b.y)} width={Math.abs(marquee.a.x - marquee.b.x)} height={Math.abs(marquee.a.y - marquee.b.y)}
           fill="var(--primary)" fillOpacity={0.06} stroke="var(--primary)" strokeOpacity={0.55} strokeWidth={1} rx={2} className="pointer-events-none" />}
       </svg>}
-      {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={endsOf(hub, 'in')} outs={endsOf(hub, 'out')} from={offersOf(hub, 'in')} to={offersOf(hub, 'out')}
+      {!hub && openEnd && <Popover open onOpenChange={o => { if (!o) setEndId(null); }}>
+        <PopoverAnchor asChild><span aria-hidden="true" className="pointer-events-none absolute" style={{ left: view.x + (openEnd.b.x - 13) * view.k, top: view.y + (openEnd.b.y - 13) * view.k, width: 26 * view.k, height: 26 * view.k }} /></PopoverAnchor>
+        <NextCard node={openEnd.n} side="out" kinds={untaken(openEnd.n.id)} installed={joinable(openEnd.n, 'out').filter(m => m.fits)} ways={ways} onAdded={id => { shown([id]); grown.current = installedModules.length; }} onClose={() => setEndId(null)} />
+      </Popover>}
+      {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={endsOf(hub, 'in')} outs={endsOf(hub, 'out')} from={joinable(hub, 'in')} to={joinable(hub, 'out')} ways={ways} onAdded={id => shown([id])}
         workers={drawn.workers} sources={drawn.sources.filter(s => s.feeds.includes(hub.id) || s.seats?.includes(hub.id))} wants={drawn.wants.filter(w => w.module === hub.id)}
         sitters={(hub.seat ?? []).map(h => { const id = h.startsWith('agent:') ? `wk:${h}` : h; return { id, name: nameOfAny(id), leave: () => seatStep(id, hub.id, false) }; })}
         seats={[...drawn.workers.filter(w => w.kind === 'agent').map(w => ({ id: wkId(w), name: w.name, Icon: Bot })), ...drawn.sources.filter(s => s.group === 'tool' || GENERIC_SOURCE.includes(s.kind_key)).map(s => ({ id: srcId(s), name: s.name, Icon: Plug }))]
@@ -1361,6 +1382,7 @@ export function FlowPage() {
           </DropdownMenu>
         </div>}
       </header>
+      {!hub && !linking && !sideOpen && wireProblem && <div className="absolute inset-x-3 top-[4.5rem] z-10 mx-auto max-w-md rounded-lg border border-border bg-surface p-3 shadow-md">{wireProblem}</div>}
       {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-lg border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 text-sm">{askKind ? copy('pickKind', nameOf(askKind.from), nameOf(askKind.to)) : linking.from ? copy('linkingTo', nameOfAny(linking.from)) : copy('linkingFrom')}</p>
@@ -1393,7 +1415,6 @@ export function FlowPage() {
             <I className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{it.label}</span></button>;
         })}
       </div>}
-      {!hub && manage && g.nodes.filter(n => n.installed).length <= YOUNG && !sideOpen && !linking && <Fitting ref={setOffered} className="absolute inset-x-4 bottom-32 md:inset-x-6 md:bottom-20" />}
       {!hub && <div role="toolbar" aria-label={copy('toolbar')} className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
         {manage && <Tool label={copy('linkStart')} icon={Link2} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))} />}
         <Tool label={copy('toolSelect')} icon={MousePointer2} pressed={tool === 'select'} onClick={() => setTool('select')} />

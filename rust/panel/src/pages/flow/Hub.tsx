@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { getFlowRecords, type FlowNode, type FlowSource, type FlowWant, type FlowWorker } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, cn } from '@/components/ui';
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Popover, PopoverTrigger, cn } from '@/components/ui';
 import { formatRelative } from '@/lib/format';
 import { useKindWords } from '@/lib/flow';
 import { moduleSettingsPath } from '@/lib/modules';
@@ -13,11 +13,12 @@ import { waitingWords } from '@/layout/place';
 import { KindMark } from '@/pages/connect/brands';
 import { useFlowCopy } from './copy';
 import { recordsKey } from './ModuleRecords';
+import { NextCard, type NextModule, type NextWay } from './Next';
 
 /** A module, an agent or a tool at the other end of the module's lines. */
 export interface HubEnd { id: string; name: string; Icon: LucideIcon; kinds: string[]; moved: number | null; waiting: number | null; cuttable: boolean; open: () => void; cut: () => void }
-/** Something a person can pick to connect or to seat. */
-export interface HubOffer { id: string; name: string; Icon: LucideIcon; note?: string; run: () => void }
+/** Who could be seated. */
+export interface HubOffer { id: string; name: string; Icon: LucideIcon; run: () => void }
 /** Who sits in the module's place. */
 export interface HubSitter { id: string; name: string; leave: () => void }
 
@@ -31,9 +32,9 @@ const dashed = 'border border-dashed border-border-strong text-muted-foreground 
  * One module and only what touches it (owner request 2026-12-29): what comes in on the left, its
  * job, what happens in it now and its sources in the middle, what goes out on the right.
  */
-export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources, wants, sitters, seats, openTo, problem, onBack, onSource, onWant, onAddSource, onDetails }: {
+export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, workers, sources, wants, sitters, seats, openTo, problem, onBack, onSource, onWant, onAddSource, onDetails }: {
   node: FlowNode; Icon: LucideIcon; manage: boolean; ins: HubEnd[]; outs: HubEnd[];
-  /** The installed modules that could feed it, and those it could feed. */ from: HubOffer[]; to: HubOffer[];
+  /** The installed modules that could feed it, and those it could feed. */ from: NextModule[]; to: NextModule[]; ways: NextWay[]; onAdded: (id: string) => void;
   workers: FlowWorker[]; sources: FlowSource[]; wants: FlowWant[]; sitters: HubSitter[]; seats: HubOffer[];
   openTo: string; /** Why the last change here was not made. */ problem: ReactNode; onBack: () => void; onSource: (s: FlowSource) => void; onWant: (w: FlowWant) => void; onAddSource: () => void; onDetails: () => void;
 }) {
@@ -50,7 +51,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources,
   return <div className="absolute inset-x-0 bottom-0 top-16 z-[5] overflow-y-auto bg-background">
     <Button size="sm" variant="outline" className="sticky top-3 z-10 m-3 md:m-4" onClick={onBack}><ChevronLeft className="h-4 w-4" aria-hidden="true" />{copy('wholeFlow')}</Button>
     <div className="mx-auto grid min-h-[calc(100%-5rem)] max-w-[1180px] content-center gap-5 px-3 pb-24 xl:grid-cols-[19rem_minmax(20rem,24rem)_19rem] xl:justify-center xl:gap-0 xl:px-0">
-      <Side title={copy('comesIn')} side="in" ends={ins} manage={manage} offers={from} />
+      <Side title={copy('comesIn')} side="in" node={node} ends={ins} manage={manage} installed={from} ways={ways} onAdded={onAdded} />
       <section data-tour="flow-side" aria-label={node.name} className="row-start-1 flex min-w-0 flex-col gap-4 self-center rounded-lg border-2 border-primary bg-surface p-5 xl:row-start-auto">
         <div className="flex items-start gap-3">
           <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground"><Icon className="h-6 w-6" /></span>
@@ -92,7 +93,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, workers, sources,
           <Button size="sm" variant="ghost" asChild><Link to={moduleSettingsPath(node.id)}>{copy('settings')}</Link></Button>
         </div>
       </section>
-      <Side title={copy('goesOut')} side="out" ends={outs} manage={manage} offers={to} />
+      <Side title={copy('goesOut')} side="out" node={node} ends={outs} manage={manage} installed={to} ways={ways} onAdded={onAdded} />
     </div>
   </div>;
 }
@@ -102,16 +103,18 @@ function Offer({ offers, empty, children }: { offers: HubOffer[]; empty: { label
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
     <DropdownMenuContent className="max-h-80 min-w-[15rem] overflow-y-auto p-1.5">
-      {offers.map(o => <DropdownMenuItem key={o.id} onSelect={o.run} className="gap-3 py-2"><o.Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{o.name}</span>{o.note && <span className="text-xs text-muted-foreground">{o.note}</span>}</DropdownMenuItem>)}
+      {offers.map(o => <DropdownMenuItem key={o.id} onSelect={o.run} className="gap-3 py-2"><o.Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{o.name}</span></DropdownMenuItem>)}
       {offers.length === 0 && <DropdownMenuItem asChild className="gap-3 py-2"><Link to={empty.to}><Plus className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />{empty.label}</Link></DropdownMenuItem>}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
 
-function Side({ title, side, ends, manage, offers }: { title: string; side: 'in' | 'out'; ends: HubEnd[]; manage: boolean; offers: HubOffer[] }) {
+function Side({ title, side, node, ends, manage, installed, ways, onAdded }: { title: string; side: 'in' | 'out'; node: FlowNode; ends: HubEnd[]; manage: boolean; installed: NextModule[]; ways: NextWay[]; onAdded: (id: string) => void }) {
   const copy = useFlowCopy();
+  const { t } = useTranslation();
   const words = useKindWords();
   const out = side === 'out';
+  const [adding, setAdding] = useState(false);
   return <section aria-label={title} className="flex min-w-0 flex-col justify-center">
     <h3 className={cn('mb-2 text-caption text-muted-foreground', out && 'xl:pl-32')}>{title}</h3>
     <ul className="flex flex-col gap-2">
@@ -141,9 +144,10 @@ function Side({ title, side, ends, manage, offers }: { title: string; side: 'in'
       })}
       {ends.length === 0 && !manage && <li className="text-sm text-muted-foreground">{copy('none')}</li>}
       {manage && <li className={cn(out && 'xl:pl-32')}>
-        <Offer offers={offers} empty={{ label: copy('fromShowcase'), to: '/showcase' }}>
-          <button type="button" aria-label={copy(out ? 'connectOut' : 'connectIn')} className={cn('flex h-12 w-full items-center gap-2.5 rounded-lg px-3 text-sm xl:w-44', dashed)}><Plus className="h-[18px] w-[18px]" aria-hidden="true" />{copy('linkStart')}</button>
-        </Offer>
+        <Popover open={adding} onOpenChange={setAdding}>
+          <PopoverTrigger asChild><button type="button" aria-label={copy(out ? 'connectOut' : 'connectIn')} className={cn('flex h-12 w-full items-center gap-2.5 rounded-lg px-3 text-sm xl:w-44', dashed)}><Plus className="h-[18px] w-[18px]" aria-hidden="true" />{t('showcase.add')}</button></PopoverTrigger>
+          {adding && <NextCard node={node} side={side} kinds={out ? node.produces : node.consumes} installed={installed} ways={ways} onAdded={onAdded} onClose={() => setAdding(false)} />}
+        </Popover>
       </li>}
     </ul>
   </section>;

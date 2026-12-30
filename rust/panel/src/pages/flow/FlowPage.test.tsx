@@ -226,22 +226,52 @@ describe('the sources on the map', () => {
     expect(within(bar).getByRole('button', { name: 'Circuit lines' })).toBeInTheDocument();
   });
 
-  it('offers a young flow what goes on from it, and a grown one nothing', async () => {
+  describe('the plus where the work stops', () => {
     const [first, ...others] = legacyModules.modules;
-    const put = (m: typeof first, id: string, consumes: string[], produces: string[], installed: boolean) => ({ ...m, installed, required: false, blueprint: { ...m.blueprint, id, name: id, builtin: true, consumes, produces } });
-    const registry = { ...legacyModules, modules: [put(first, 'inbox', ['knowledge'], ['person'], true), put(others[0], 'calls', ['person'], ['engagement'], false), put(others[0], 'ads', ['knowledge'], ['lead'], false)] };
-    const young = { ...graph, nodes: graph.nodes.slice(0, 2), edges: graph.edges.slice(0, 1), loose: [] };
-    const base = { 'GET /api/auth/me': managing, 'GET /api/workspace/modules': registry };
-    mockFetch({ ...base, 'GET /api/flow': young });
-    const { unmount } = renderAt('/flow');
-    const strip = await screen.findByRole('region', { name: 'Goes with your flow' });
-    expect(within(strip).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(strip).getByRole('button', { name: 'Add: calls' })).toBeInTheDocument();
-    unmount();
-    mockFetch({ ...base, 'GET /api/flow': graph });
-    renderAt('/flow');
-    await screen.findByRole('group', { name: 'Module map' });
-    expect(screen.queryByRole('region', { name: 'Goes with your flow' })).not.toBeInTheDocument();
+    const put = (id: string, consumes: string[], produces: string[], installed: boolean) => ({ ...first, installed, required: false, blueprint: { ...others[0].blueprint, id, name: id, builtin: true, consumes, produces } });
+    const registry = { ...legacyModules, modules: [put('inbox', ['knowledge'], ['person'], true), put('calls', ['person'], ['engagement'], false), put('ads', ['knowledge'], ['lead'], false)] };
+    const empty = { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false };
+    const inbox = node('inbox', 'Inbox', ['knowledge'], ['person']);
+    const young = { ...graph, nodes: [inbox], edges: [], loose: [{ module: 'inbox', kind: 'person', side: 'output' }] };
+    const base = { 'GET /api/workspace/modules': registry, 'GET /api/showcase': empty, 'GET /api/flow': young };
+
+    it('adds what takes the module on, and connects it', async () => {
+      const calls = mockFetch({ ...base, 'GET /api/auth/me': managing, 'PUT /api/workspace/modules/calls': registry, 'POST /api/flow/wires': young });
+      renderAt('/flow');
+      await userEvent.click(await screen.findByRole('button', { name: `After ${inbox.name}` }));
+      const card = await screen.findByRole('dialog', { name: `After ${inbox.name}` });
+      // Only the module that takes what this one gives; then the other ways to add.
+      expect(within(card).queryByRole('button', { name: 'Add: ads' })).not.toBeInTheDocument();
+      for (const name of ['Module from the showcase', 'Your own module', 'Account or agent']) expect(within(card).getByRole('button', { name })).toBeInTheDocument();
+      await userEvent.click(within(card).getByRole('button', { name: 'Add: calls' }));
+      await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'inbox', to: 'calls', connected: true }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: `After ${inbox.name}` })).not.toBeInTheDocument());
+    });
+
+    it('adds what feeds the module from its own view, and reads an offer before taking it', async () => {
+      const offer = { offer_id: 'o1', title: 'Kargo', seller: 'Başka işletme', summary: '', consumes: ['person'], produces: [], pricing: { kind: 'free' } };
+      const calls = mockFetch({ ...base, 'GET /api/auth/me': managing, 'GET /api/showcase': { ...empty, offers: [offer] }, 'GET /api/workspace/modules': { ...registry, modules: [registry.modules[0], put('ads', [], ['knowledge'], false)] },
+        'PUT /api/workspace/modules/ads': registry, 'POST /api/flow/wires': young, 'GET /api/flow/modules/inbox/records': { module_id: 'inbox', view: 'produced', records: [] } });
+      const { router } = renderAt('/?module=inbox');
+      await userEvent.click(await screen.findByRole('button', { name: 'Add an input' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add: ads' }));
+      await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'ads', to: 'inbox', connected: true }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add an output' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'See it: Kargo' }));
+      expect(router.state.location.search).toBe('?offer=o1');
+    });
+
+    it('is not there where everything is taken, nor for who may not manage', async () => {
+      mockFetch({ ...base, 'GET /api/auth/me': managing, 'GET /api/flow': { ...young, loose: [] } });
+      const { unmount } = renderAt('/flow');
+      await screen.findByRole('group', { name: 'Module map' });
+      expect(screen.queryByRole('button', { name: `After ${inbox.name}` })).not.toBeInTheDocument();
+      unmount();
+      mockFetch({ ...base, 'GET /api/auth/me': { ...managing, memberships: managing.memberships.map(m => ({ ...m, permissions: m.permissions.filter(p => p !== 'capabilities.manage') })) } });
+      renderAt('/flow');
+      await screen.findByRole('group', { name: 'Module map' });
+      expect(screen.queryByRole('button', { name: `After ${inbox.name}` })).not.toBeInTheDocument();
+    });
   });
 
   it('makes an own module that takes a kind Jeeta never named', async () => {
@@ -383,10 +413,11 @@ describe('the sources on the map', () => {
     const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'POST /api/flow/wires': touched, 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } });
     const user = userEvent.setup();
     renderAt('/?module=content');
-    await user.click(await screen.findByRole('button', { name: 'Connect an output' }));
+    await user.click(await screen.findByRole('button', { name: 'Add an output' }));
     // What takes what it makes comes first; any other module can take it into its inbox.
-    expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('CalendarContent package');
-    await user.click(screen.getByRole('menuitem', { name: /^Calendar/ }));
+    const card = await screen.findByRole('dialog', { name: 'After Content' });
+    expect(within(card).getAllByRole('button', { name: /^Connect/ })[0]).toHaveAccessibleName('Connect: Calendar');
+    await user.click(within(card).getByRole('button', { name: 'Connect: Calendar' }));
     await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'content', to: 'social', connected: true }));
     await user.click(screen.getByRole('button', { name: 'Take the link to Trend radarı off' }));
     await waitFor(() => expect(calls.filter(c => c.path === '/api/flow/wires').at(-1)?.body).toEqual({ from: 'trend-radar', to: 'content', connected: false }));
@@ -400,8 +431,8 @@ describe('the sources on the map', () => {
     const user = userEvent.setup();
     const { router } = renderAt('/flow');
     await user.click(within(await screen.findByRole('group', { name: 'Module map' })).getByRole('button', { name: /^Content/ }));
-    await user.click(screen.getByRole('button', { name: 'Connect an output' }));
-    await user.click(screen.getByRole('menuitem', { name: /^Calendar/ }));
+    await user.click(screen.getByRole('button', { name: 'Add an output' }));
+    await user.click(await screen.findByRole('button', { name: 'Connect: Calendar' }));
     expect(await within(screen.getByRole('region', { name: 'Content' })).findByRole('alert')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Details' }));
     await act(() => router.navigate(-1));
@@ -414,7 +445,7 @@ describe('the sources on the map', () => {
     mockFetch({ 'GET /api/auth/me': member, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': touched, 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } });
     renderAt('/?module=content');
     expect(await screen.findByRole('region', { name: 'Content' })).toBeInTheDocument();
-    for (const name of ['Connect an input', 'Connect an output', 'Source', 'Seat an agent', 'Take the link to Trend radarı off']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    for (const name of ['Add an input', 'Add an output', 'Source', 'Seat an agent', 'Take the link to Trend radarı off']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
   it('opens the same picker for a module from its page link', async () => {

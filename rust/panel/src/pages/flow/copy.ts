@@ -6,7 +6,7 @@ type Words = {
 const WORDS = {
   title: 'Flow',
   wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not in the last 7 days', moreWork: (n: number) => `${n} more`, nothingWaits: 'Nothing waits',
-  hubSources: 'Sources', oneSource: 'Source', seatAgent: 'Seat an agent', standUp: (n: string) => `${n}: take out of the seat`, connectIn: 'Connect an input', connectOut: 'Connect an output',
+  hubSources: 'Sources', oneSource: 'Source', seatAgent: 'Seat an agent', standUp: (n: string) => `${n}: take out of the seat`, connectIn: 'Add an input', connectOut: 'Add an output', after: (n: string) => `After ${n}`, before: (n: string) => `Before ${n}`, otherModule: 'Another module in your flow',
   showOthers: 'Show modules you could add',
   mapLabel: 'Module map', notInstalled: 'Not installed',
   waitingN: (n: number) => `${n} records waiting`, workN: (n: number) => `${n} jobs waiting`,
