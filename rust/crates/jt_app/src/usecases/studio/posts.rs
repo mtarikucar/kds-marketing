@@ -836,18 +836,17 @@ pub(crate) async fn posts_propose_locked(
             }
         })
         .collect();
-    let existing = existing_posts(r).await?;
+    let existing = existing_posts(r, None).await?;
     // Each post's hours and day at its own time in the zone (D51).
     let local = |at: OffsetDateTime| offset_at(tz, at);
-    let mut policy = settings.policy;
     // `social.post_plan` and `social.version_schedule`, whose piece is stored with the post.
     let ready = request.trigger == PackageTrigger::Project
         && (request.key.starts_with("project:post:") || request.key.contains(":version:"));
-    if ready && matches!(ctx.actor, jt_ledger::Actor::Human { .. }) {
-        // The lead is the time an agent has to prepare a post and the owner to see it coming. A
-        // person who plans one that is ready already needs neither: it may go out at once.
-        policy.lead_minutes = FormatMinutes::default();
-    }
+    let policy = if ready {
+        ready_policy(ctx, settings.policy)
+    } else {
+        settings.policy
+    };
     if let Err(list) = validate_package(&inputs, &existing, now, &local, &policy) {
         for (n, refusal) in list {
             let mut item = ItemRefusal::new(checked[n].0, refusal.code());
@@ -981,13 +980,27 @@ pub(crate) async fn posts_propose_locked(
     Ok(out)
 }
 
-/// Every post planned or published, which a package's caps and spacing count: the live posts,
-/// and the publications of no post (the weekly quotas'), as feed posts.
-async fn existing_posts(r: &mut dyn TenantRepos) -> Result<Vec<ExistingPost>, AppError> {
+/// The posting policy a post that is ready already is planned under. The lead is the time an agent
+/// has to prepare a post and the owner to see it coming: a person who plans a ready one needs
+/// neither, it may go out at once.
+pub(crate) fn ready_policy(ctx: &Ctx, mut policy: PostingPolicy) -> PostingPolicy {
+    if matches!(ctx.actor, jt_ledger::Actor::Human { .. }) {
+        policy.lead_minutes = FormatMinutes::default();
+    }
+    policy
+}
+
+/// Every post planned or published, which a package's caps and spacing count: the live posts
+/// but `moving` (one about to give its time up), and the publications of no post (the weekly
+/// quotas'), as feed posts.
+pub(crate) async fn existing_posts(
+    r: &mut dyn TenantRepos,
+    moving: Option<SlotId>,
+) -> Result<Vec<ExistingPost>, AppError> {
     let posts = r.studio_posts().list_posts().await?;
     let mut out: Vec<ExistingPost> = posts
         .iter()
-        .filter(|p| p.retired.is_none())
+        .filter(|p| p.retired.is_none() && Some(p.slot_id) != moving)
         .map(|p| ExistingPost {
             format: p.format,
             capability_id: p.capability_id,
@@ -1010,6 +1023,29 @@ async fn existing_posts(r: &mut dyn TenantRepos) -> Result<Vec<ExistingPost>, Ap
     Ok(out)
 }
 
+/// The account `id` when posts may be planned on it now, or why not.
+pub(crate) async fn open_channel(
+    d: &Deps,
+    r: &mut dyn TenantRepos,
+    id: CapabilityId,
+    now: OffsetDateTime,
+) -> Result<Result<Capability, &'static str>, AppError> {
+    let Some(c) = r.capabilities().find(id).await? else {
+        return Ok(Err("channel_unknown"));
+    };
+    if !ORGANIC_KINDS.contains(&c.kind_key.as_str()) {
+        return Ok(Err("channel_not_organic"));
+    }
+    if !postable(d, &c, now) {
+        return Ok(Err("channel_unavailable"));
+    }
+    let paused = r.studio_posts().posting_settings().await?;
+    if paused.paused_capability_ids.contains(&c.id) {
+        return Ok(Err(super::chain::ACCOUNT_PAUSED));
+    }
+    Ok(Ok(c))
+}
+
 /// The application's checks of one proposed post: `Ok` with what materializing it needs, or its
 /// first refusal (its index is set by the caller).
 #[allow(clippy::too_many_arguments)]
@@ -1025,24 +1061,11 @@ async fn check_item(
     now: OffsetDateTime,
 ) -> Result<Result<Checked, ItemRefusal>, AppError> {
     let refuse = |reason| Ok(Err(ItemRefusal::new(0, reason)));
-    let Some(c) = r.capabilities().find(p.capability_id).await? else {
-        return refuse("channel_unknown");
+    let c = match open_channel(d, r, p.capability_id, now).await? {
+        Ok(c) => c,
+        Err(reason) => return refuse(reason),
     };
     let kind = c.kind_key.clone();
-    if !ORGANIC_KINDS.contains(&kind.as_str()) {
-        return refuse("channel_not_organic");
-    }
-    if !postable(d, &c, now) {
-        return refuse("channel_unavailable");
-    }
-    if r.studio_posts()
-        .posting_settings()
-        .await?
-        .paused_capability_ids
-        .contains(&c.id)
-    {
-        return refuse(super::chain::ACCOUNT_PAUSED);
-    }
     if !request.covers(c.id) {
         return refuse("other_channel");
     }

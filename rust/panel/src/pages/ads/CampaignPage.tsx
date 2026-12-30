@@ -406,7 +406,7 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                   </p>
                 </>
               }
-              action={<CampaignControls campaign={c} manage={manage} />}
+              action={<CampaignControls campaign={c} manage={manage} room={data?.room} />}
             >
               <StateNote campaign={c} />
               {c.state.state === 'proposed' ? (

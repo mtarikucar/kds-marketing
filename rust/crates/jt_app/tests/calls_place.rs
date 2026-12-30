@@ -602,6 +602,73 @@ async fn a_person_is_called_no_sooner_and_no_more_often_than_the_policy_allows()
     placed_and_ended(&r, later, "no_answer").await;
 }
 
+/// What `calls.check` says of the rig's person at `ctx`'s time: purpose, reason, from when.
+async fn checked(r: &Rig, ctx: &jt_app::ctx::Ctx, body: Value) -> Value {
+    let input = serde_json::from_value(body).unwrap();
+    let out = calls::check(&r.w.deps, ctx, input).await.unwrap();
+    assert_eq!(out.person_id, r.person);
+    let mut by = serde_json::Map::new();
+    for p in serde_json::to_value(out.purposes)
+        .unwrap()
+        .as_array()
+        .unwrap()
+    {
+        by.insert(p["purpose"].as_str().unwrap().into(), p.clone());
+    }
+    Value::Object(by)
+}
+
+#[tokio::test]
+async fn whether_a_person_can_be_called_is_known_before_the_call() {
+    let r = rig().await;
+    let before = r.w.uow.snapshot().ledger.len();
+    let by = checked(&r, &r.w.owner_ctx, json!({ "phone": "0532 123 45 67" })).await;
+    assert_eq!(by["commercial"]["open"], true);
+    assert_eq!(by["service"]["reason"], "no_relationship");
+    assert_eq!(by["callback"]["reason"], "no_recent_inbound");
+    // Asking leaves no trace and rings nobody.
+    assert_eq!(r.w.uow.snapshot().ledger.len(), before);
+    assert!(r.netgsm.calls().is_empty());
+
+    let t0 = r.w.owner_ctx.now;
+    placed_and_ended(&r, t0, "no_answer").await;
+    let soon = at(&r.w.owner_ctx, t0 + time::Duration::minutes(30));
+    let by = checked(&r, &soon, json!({ "person_id": r.person })).await;
+    assert_eq!(by["commercial"]["reason"], "attempt_gap");
+    let from = by["commercial"]["from"].as_str().unwrap();
+    assert_eq!(
+        time::OffsetDateTime::parse(from, &time::format_description::well_known::Rfc3339).unwrap(),
+        t0 + time::Duration::hours(4)
+    );
+    // The same answer as the call itself.
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &soon, commercial(&r)).await),
+        "attempt_gap"
+    );
+}
+
+#[tokio::test]
+async fn an_agents_own_call_is_checked_on_its_bridge() {
+    let r = rig().await;
+    let by = checked(
+        &r,
+        &r.w.owner_ctx,
+        json!({ "person_id": r.person, "mode": "agent" }),
+    )
+    .await;
+    assert_eq!(by["commercial"]["reason"], "bridge_offline");
+}
+
+#[tokio::test]
+async fn a_number_nobody_holds_is_not_found_when_checked() {
+    let r = rig().await;
+    let input = serde_json::from_value(json!({ "phone": "05329999999" })).unwrap();
+    let err = calls::check(&r.w.deps, &r.w.owner_ctx, input)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+}
+
 #[tokio::test]
 async fn a_call_the_pbx_turned_down_is_no_attempt_but_an_uncertain_one_is() {
     let r = rig().await;
@@ -1101,6 +1168,17 @@ async fn a_queue_hands_its_items_to_fitting_workers_and_a_calls_outcome_settles_
         .await
         .unwrap();
     assert_eq!((listed.counts[0].taken, listed.counts[0].due), (1, 0));
+
+    // Whether its call would go is known from the item alone.
+    let input = serde_json::from_value(json!({ "queue_item": item })).unwrap();
+    let known = calls::check(deps, ctx, input).await.unwrap();
+    assert_eq!(known.person_id, r.person);
+    assert!(
+        known
+            .purposes
+            .iter()
+            .any(|p| p.open && p.purpose == jt_calls::CallPurpose::Commercial)
+    );
 
     // Its call is the queue's: the purpose is the queue's, the person the item's.
     let place = |purpose: &str| -> PlaceInput {

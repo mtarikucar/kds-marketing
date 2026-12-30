@@ -96,6 +96,9 @@ pub struct MessageView {
     /// out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<uuid::Uuid>,
+    /// Whether the conversation moved on since `held` was written: it can only be discarded.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub held_stale: bool,
 }
 
 /// The public item a message is or answers.
@@ -530,14 +533,19 @@ pub async fn messages(
         let automatic = row.is_some_and(|row| row.intent.get("auto_reply").is_some());
         // Only a held automatic reply of a private conversation is handled in the thread; any
         // other held reply keeps its own place (the approvals list, the public card).
-        let held = row
-            .filter(|row| {
-                automatic && !public && row.state == "held" && message.status == MsgStatus::Queued
-            })
-            .map(|row| row.id);
+        let held = row.filter(|row| {
+            automatic && !public && row.state == "held" && message.status == MsgStatus::Queued
+        });
+        let held_stale = match held {
+            Some(row) => super::autoreply::still_current(r.as_mut(), &conversation, row)
+                .await?
+                .is_err(),
+            None => false,
+        };
         views.push(MessageView {
             automatic,
-            held,
+            held: held.map(|row| row.id),
+            held_stale,
             failure_reason: reasons
                 .iter()
                 .find(|(id, _)| *id == message.id)

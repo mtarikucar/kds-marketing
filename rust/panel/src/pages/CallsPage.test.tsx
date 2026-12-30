@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { formatWhen } from '@/lib/format';
 import en from '@/i18n/en.json';
 import i18n from '@/i18n/config';
 import type { CallView } from '@/api/calls';
@@ -80,6 +81,7 @@ describe('CallsPage', () => {
     const calls = mockFetch({
       'GET /api/auth/me': caller,
       'GET /api/calls': [],
+      'GET /api/calls/check': { person_id: 'p1', purposes: [] },
       'POST /api/calls': withStatus(409, {
         code: 'CONFLICT',
         message: 'the call is refused: consent_missing',
@@ -101,6 +103,58 @@ describe('CallsPage', () => {
         { purpose: 'commercial', mode: 'human', rep_extension: '101', phone: '05321234567' },
       ]),
     );
+  });
+
+  const openDialog = async (user: ReturnType<typeof userEvent.setup>, number = '05321234567') => {
+    renderAt('/calls');
+    await user.click(await screen.findByRole('button', { name: en.calls.place.open }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(en.calls.place.extension), '101');
+    await user.type(within(dialog).getByLabelText(en.calls.place.target), number);
+    return dialog;
+  };
+  const checks = (service: object, commercial: object, callback: object) => ({
+    person_id: 'p1',
+    purposes: [{ purpose: 'service', ...service }, { purpose: 'commercial', ...commercial }, { purpose: 'callback', ...callback }],
+  });
+
+  it('shows which calls the person can get before one is placed, and leaves the choice of another to them', async () => {
+    const user = userEvent.setup();
+    const requests = mockFetch({
+      'GET /api/auth/me': caller,
+      'GET /api/calls': [],
+      'GET /api/calls/check': checks({ open: false, reason: 'no_relationship' }, { open: true }, { open: false, reason: 'no_recent_inbound' }),
+    });
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByText(en.calls.refusals.no_relationship)).toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: new RegExp(en.calls.purposes.service) })).toBeDisabled();
+    expect(within(dialog).getByRole('radio', { name: new RegExp(en.calls.purposes.commercial) })).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: en.calls.place.submit })).toBeDisabled();
+    await user.click(within(dialog).getByRole('radio', { name: new RegExp(en.calls.purposes.commercial) }));
+    expect(within(dialog).getByRole('button', { name: en.calls.place.submit })).toBeEnabled();
+    expect(requests.filter((r) => r.method === 'POST' && r.path === '/api/calls')).toEqual([]);
+  });
+
+  it('a person called a short while ago cannot be called until the gap is over, and it says when', async () => {
+    const user = userEvent.setup();
+    const from = '2030-01-05T10:20:00Z';
+    const gap = { open: false, reason: 'attempt_gap', from };
+    mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/check': checks(gap, gap, gap) });
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByText(i18n.t('calls.place.from', { at: formatWhen(from) }))).toBeInTheDocument();
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: en.calls.place.submit })).toBeDisabled();
+  });
+
+  it('a number nobody holds asks for the name before the call', async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      'GET /api/auth/me': caller,
+      'GET /api/calls': [],
+      'GET /api/calls/check': withStatus(404, { code: 'NOT_FOUND', message: 'no such person', details: {} }),
+    });
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByText(en.calls.place.stranger)).toBeInTheDocument();
   });
 
   it('says why a call never left instead of saying that it rings', async () => {

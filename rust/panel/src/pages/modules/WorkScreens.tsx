@@ -6,6 +6,7 @@ import { ArrowDownRight, ArrowUpRight, Clock, Minus, Send, Plus, Settings, Troph
 import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
 import { getFlowRecords, type FlowRecord } from '@/api/flow';
 import { decideIdea, IDEA_STATUSES, listIdeas, proposeIdea, startIdea, type Idea, type IdeaStatus, type TraceStage } from '@/api/ideas';
+import { StartBlocked } from '../ideas/StartBlocked';
 import { formatName, platformName } from '@/pages/posts/words';
 import { brake as brakeWrite } from '@/api/studio';
 import { Composer } from '@/pages/posts/Composer';
@@ -197,8 +198,8 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   // Parking and turning down say why.
   const [asking, setAsking] = useState<'parked' | 'rejected' | null>(null);
   const start = useMutation({ mutationFn: () => startIdea(idea.id), onSuccess: done });
-  const actions: { key: string; label: string; run: () => void; main?: boolean }[] = [];
-  if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'start', label: copy.ideas.start, run: () => start.mutate(), main: true });
+  const actions: { key: string; label: string; run: () => void; main?: boolean; off?: boolean }[] = [];
+  if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'start', label: copy.ideas.start, run: () => start.mutate(), main: true, off: !!idea.start_blocked });
   if (idea.status === 'new' || idea.status === 'parked') actions.push({ key: 'accept', label: copy.ideas.accept, run: () => decide.mutate({ to: 'accepted' }) });
   if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'park', label: copy.ideas.park, run: () => setAsking('parked') });
   if (idea.status === 'parked') actions.push({ key: 'back', label: copy.ideas.back, run: () => decide.mutate({ to: 'new' }) });
@@ -217,6 +218,7 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
       </div>
       {idea.basis && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{boardWords().basis}:</span> {idea.basis}</p>}
       {idea.trace.stage !== 'idea' && <TraceStrip idea={idea} />}
+      <StartBlocked idea={idea} />
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
       {(idea.status !== 'new' || (canWork && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
@@ -224,7 +226,7 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
         {idea.status !== 'new' && <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{copy.ideas.status[idea.status]}</span>}
         {canWork && actions.length > 0 && (
         <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-1">
-          {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'outline' : 'ghost'} disabled={busy} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
+          {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'outline' : 'ghost'} disabled={busy || a.off} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
         </div>
         )}
       </div>}

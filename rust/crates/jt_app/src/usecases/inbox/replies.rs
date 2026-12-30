@@ -1536,6 +1536,37 @@ pub(crate) async fn check_reply(
     recipient(r, c, cap).await.map(|_| ())
 }
 
+/// The part of an approval's fences that looks at the conversation and not at the item: the
+/// person, the journey, the connection and the workspace, as [`fence_all`] asks them.
+pub(crate) async fn check_held(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    c: &Conversation,
+    cap: &Capability,
+    row: &OutboxRow,
+) -> Result<(), AppError> {
+    let j = super::active_or_latest_journey(r, c.person_id).await?;
+    fence(
+        r,
+        ctx,
+        c,
+        j.as_ref(),
+        cap,
+        c.executor_generation,
+        Sending {
+            author: caller(ctx),
+            intent: serde_json::from_value(row.intent["kind"].clone())?,
+            outreach_enabled: deps.apps.outreach_enabled(),
+            gate: queued_gate(row),
+            outreach: false,
+            test: false,
+        },
+    )
+    .await
+    .map(|_| ())
+}
+
 /// The footer's sender identity a commercial email needs (spec 2026-10-30-leads-pool-outreach-
 /// design.md §3.10, D62): the workspace's outreach policy for a commercial email, `None` for any
 /// other send. A commercial email whose sender company, address or privacy notice is not

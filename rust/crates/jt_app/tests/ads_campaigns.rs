@@ -366,7 +366,22 @@ async fn a_person_opens_a_campaign_and_two_cannot_share_one_remainder() {
     assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
     assert_eq!(e.details["reason"], "above_general_budget");
     assert_eq!(e.details["left"], 40_000);
+    // Both are known before anyone opens one: there is room, and for how much.
+    let list = ads::campaigns_list(&t.w.d, &a, input(json!({})))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(list.room).unwrap(),
+        json!({"open": true, "limit": "above_general_budget", "left": 40_000, "currency": "TRY"})
+    );
     let second = t.open("second-smaller", 40_000).await.unwrap();
+    let room = ads::campaigns_list(&t.w.d, &a, input(json!({})))
+        .await
+        .unwrap()
+        .room
+        .unwrap();
+    assert_eq!(room.reason.as_deref(), Some("above_general_budget"));
+    assert_eq!((room.open, room.left), (false, Some(0)));
     let e = t.open("third", 1).await.unwrap_err();
     assert_eq!(e.details["left"], 0);
     // The budget's own page says what the campaigns hold of the general ad budget: nothing is
@@ -463,7 +478,15 @@ async fn a_proposal_spends_nothing_until_a_person_approves_it_and_runs_out() {
             .any(|i| matches!(i.kind, WorkKind::AdsCampaignProposal { campaign_id } if campaign_id == p.id))
     );
     let decide = json!({"campaign_id":p.id,"expected_revision":p.revision});
-    // Approving it is a person's, and needs the money to be there.
+    // Approving it is a person's, and needs the money to be there: the proposal says so itself.
+    let detail = ads::campaign_get(&t.w.d, &a, input(json!({"campaign_id": p.id})))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(detail.room).unwrap(),
+        json!({"open": false, "reason": "above_general_budget", "limit": "above_general_budget",
+            "left": 0, "currency": "TRY"})
+    );
     let e = ads::campaign_approve(&t.w.d, &a, input(decide.clone()))
         .await
         .unwrap_err();

@@ -23,6 +23,7 @@ import {
   EmptyState,
   PageHeader,
 } from '@/components/ui';
+import { Blocked } from './inbox/Blocked';
 import { selectClass, useInboxKey, useInboxMutation } from './InboxShared';
 
 function MergeCard({ row }: { row: InboxMerge }) {
@@ -81,8 +82,9 @@ function MergeCard({ row }: { row: InboxMerge }) {
               <option value={row.source_id}>{sourceName}</option>
             </select>
           </label>
+          {row.blocked && <Blocked reason={row.blocked} />}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => apply.mutate()}>
+            <Button size="sm" disabled={busy || !!row.blocked} onClick={() => apply.mutate()}>
               {t('inbox.merges.apply')}
             </Button>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => refuse.mutate()}>
@@ -91,7 +93,8 @@ function MergeCard({ row }: { row: InboxMerge }) {
           </div>
         </>
       )}
-      {row.status === 'applied' && (
+      {row.status === 'applied' && row.blocked && <Blocked reason={row.blocked} />}
+      {row.status === 'applied' && !row.blocked && (
         <Button
           variant="outline"
           size="sm"

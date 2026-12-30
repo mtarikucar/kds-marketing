@@ -40,7 +40,7 @@ function Item({ token, item, copy }: { token: string; item: ShootPageItem; copy:
   const [percent, setPercent] = useState(0);
   const send = useMutation({
     mutationFn: async (files: File[]) => {
-      const fit = files.filter((f) => fileAccepted(f, SHOOT_LIMITS)).slice(0, 10);
+      const fit = files.filter((f) => fileAccepted(f, SHOOT_LIMITS)).slice(0, Math.min(10, item.room ?? 10));
       if (!fit.length) throw new Error('no_accepted_file');
       const total = fit.reduce((sum, f) => sum + f.size, 0);
       const aborter = new AbortController();
@@ -74,6 +74,7 @@ function Item({ token, item, copy }: { token: string; item: ShootPageItem; copy:
       {item.title && item.title !== item.text && <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{item.title}</p>}
       {item.hook && <p className="mt-3 rounded-lg bg-surface-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"><span className="font-semibold">{copy.opening}</span> {item.hook}</p>}
       {item.files > 0 && <p role="status" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-success-subtle px-3 py-1 text-sm font-medium text-success"><Check aria-hidden="true" className="h-4 w-4" />{copy.sent(item.files)}</p>}
+      {item.room === 0 && <p className="mt-3 text-sm text-muted-foreground">{copy.many}</p>}
       {send.error && <Callout tone="danger" className="mt-3">{refusal(copy, send.error, t)}</Callout>}
       {send.isPending ? (
         <div className="mt-4 flex items-center gap-3">
@@ -81,7 +82,7 @@ function Item({ token, item, copy }: { token: string; item: ShootPageItem; copy:
           <span className="w-10 text-right text-sm tabular-nums">%{percent}</span>
           <Button size="sm" variant="ghost" onClick={() => stop.current?.abort()}>{copy.cancel}</Button>
         </div>
-      ) : (
+      ) : item.room !== 0 && (
         <Button size="lg" variant={item.files ? 'outline' : 'primary'} className="mt-4 w-full" onClick={() => input.current?.click()}><Camera aria-hidden="true" className="h-5 w-5" />{item.files ? copy.more : copy.pick}</Button>
       )}
       <input

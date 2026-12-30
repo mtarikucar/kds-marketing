@@ -173,6 +173,13 @@ async fn a_hook_is_scored_kept_in_the_library_and_held_by_the_workspaces_rule() 
         assert_eq!(e.details["reason"], "hook_score_missing");
         assert_eq!(e.details["min_score"], 70);
     }
+    // Whoever reads the ideas knows it before they start one.
+    let blocked = |out: &ideas::IdeasOut, id| {
+        let idea = out.ideas.iter().find(|i| i.idea.id == id).unwrap();
+        idea.start_blocked
+    };
+    let read = ideas::list(&w.d, &w.ctx, input(json!({}))).await.unwrap();
+    assert_eq!(blocked(&read, a.idea.id), Some("hook_score_missing"));
     // A low score holds it too; nothing was opened meanwhile.
     let scored = ideas::hook_score(
         &w.d,
@@ -182,6 +189,7 @@ async fn a_hook_is_scored_kept_in_the_library_and_held_by_the_workspaces_rule() 
     .await
     .unwrap();
     assert_eq!(scored.idea.hook_score(), Some(55));
+    assert_eq!(scored.start_blocked, Some("hook_score_below_minimum"));
     let e = ideas::start(&w.d, &w.ctx, input(json!({"idea_id":a.idea.id})))
         .await
         .unwrap_err();

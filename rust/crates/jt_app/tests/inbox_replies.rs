@@ -1044,7 +1044,7 @@ async fn merged_open_journey_wins_over_newer_lost_for_reply_context_and_pending(
     )
     .await
     .unwrap();
-    let row = merge::list(&w.deps, &later).await.unwrap().remove(0);
+    let row = merge::list(&w.deps, &later).await.unwrap().remove(0).row;
     merge::apply(
         &w.deps,
         &later,

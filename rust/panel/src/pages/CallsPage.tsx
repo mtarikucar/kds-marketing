@@ -49,6 +49,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CallsPolicy } from './CallsPolicy';
+import { CallClosed, useCallCheck } from './calls/CallCheck';
 import { callFailure } from './calls/callFailure';
 import { CallsBoardView } from './calls/CallsBoard';
 import { CallsDesk, POLICY_KEY } from './calls/CallsDesk';
@@ -107,6 +108,7 @@ function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenCha
   const blocked = out !== undefined && own !== undefined && !line ? own : out && line && out.checks.some((c) => c.key !== 'phone' && stops(c)) ? line : null;
   const [typed, setTyped] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<CallPurpose>('service');
+  const check = useCallCheck({ personId: person?.id, phone: target, lineId: usable.length > 1 ? line?.capability_id : undefined }, open && !blocked);
   const [scenario, setScenario] = useState('');
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: open });
   const workers = useQuery({ queryKey: WORKERS_KEY, queryFn: listCallWorkers, enabled: open });
@@ -146,11 +148,12 @@ function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenCha
     },
   });
   const refusal = refusalOf(place.error);
-  const stranger = !person && isApiError(place.error) && place.error.code === 'NOT_FOUND' && !/[a-z]/i.test(target);
+  const unknown = isApiError(place.error) && place.error.code === 'NOT_FOUND' && !/[a-z]/i.test(target);
+  const stranger = !person && (check.stranger || unknown);
   const failure = place.data ? callFailure(t, place.data.call) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!place.isPending) place.mutate(undefined);
+    if (!place.isPending && !stranger && !check.closed(purpose)) place.mutate(undefined);
   };
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!place.isPending) onOpenChange(value); }}>
@@ -189,25 +192,26 @@ function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenCha
               />
             )}
           </Field>}
-          <fieldset className="flex flex-col gap-2">
+          {check.shut ? <CallClosed check={check.shut} /> : <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">{t('calls.place.purpose')}</legend>
-            {CALL_PURPOSES.map((p) => (
-              <label key={p} className={`flex cursor-pointer items-start gap-3 border-l-2 px-3 py-3 text-sm ${purpose === p ? 'border-brand-accent bg-surface-muted' : 'border-transparent'}`}>
+            {CALL_PURPOSES.map((p) => { const closed = check.closed(p); return (
+              <label key={p} className={`flex items-start gap-3 border-l-2 px-3 py-3 text-sm ${closed ? 'text-muted-foreground' : 'cursor-pointer'} ${purpose === p && !closed ? 'border-brand-accent bg-surface-muted' : 'border-transparent'}`}>
                 <input
                   type="radio"
                   className="mt-1 accent-primary"
                   name="purpose"
                   value={p}
-                  checked={purpose === p}
+                  checked={purpose === p && !closed}
+                  disabled={!!closed}
                   onChange={() => setPurpose(p)}
                 />
                 <span>
                   <span className="font-medium">{t(`calls.purposes.${p}`)}</span>
-                  <span className="block text-caption text-muted-foreground">{t(`calls.purposeHints.${p}`)}</span>
+                  {closed ? <CallClosed check={closed} /> : <span className="block text-caption text-muted-foreground">{t(`calls.purposeHints.${p}`)}</span>}
                 </span>
               </label>
-            ))}
-          </fieldset>
+            ); })}
+          </fieldset>}
           {scenarios.length > 0 && (
             <Field label={t('calls.desk.scenario')}>
               {(ids) => (
@@ -238,7 +242,7 @@ function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenCha
             <Button type="button" variant="outline" disabled={place.isPending} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={place.isPending} disabled={!target.trim() || (!byHand && !repLine(extension))}>
+            <Button type="submit" loading={place.isPending} disabled={!target.trim() || stranger || !!check.closed(purpose) || (!byHand && !repLine(extension))}>
               {t(place.isPending && !byHand ? 'calls.place.ringing' : 'calls.place.submit')}
             </Button>
           </DialogFooter>

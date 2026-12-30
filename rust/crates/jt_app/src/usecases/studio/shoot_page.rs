@@ -91,6 +91,8 @@ pub struct ShootPageItem {
     pub hook: Option<String>,
     /// How many files came for it already.
     pub files: usize,
+    /// How many more it takes.
+    pub room: usize,
 }
 
 /// `shoot.send`'s input: the files sent for one request.
@@ -279,9 +281,11 @@ pub async fn shoot_page(
     };
     let mut items = Vec::new();
     for (q, idea) in requests {
+        let files = sent_for(&materials, q.request.id);
         items.push(ShootPageItem {
             id: q.request.id,
-            files: sent_for(&materials, q.request.id),
+            files,
+            room: MAX_FILES_PER_REQUEST.saturating_sub(files),
             by: q.by,
             person: q.person.map(|p| p.name),
             text: q.request.text,

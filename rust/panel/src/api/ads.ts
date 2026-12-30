@@ -231,6 +231,18 @@ export interface CampaignDetail {
   materials: Material[];
   /** What a plan carries on each ad platform. */
   platforms: PlatformRules[];
+  /** For a proposal or a stopped campaign: whether the budget lets it run. */
+  room?: BudgetRoom;
+}
+/** Whether the budget lets a campaign run now (`jt_app::usecases::ads::Room`). */
+export interface BudgetRoom {
+  open: boolean;
+  /** Why it would be refused. */
+  reason?: string;
+  /** The limit reached first, by the reason it refuses with, and what is left under it. */
+  limit?: string;
+  left?: number;
+  currency?: string;
 }
 export interface OpenCampaign {
   request_key: string;
@@ -243,7 +255,7 @@ export interface OpenCampaign {
 }
 export type CampaignAction = 'approve' | 'decline' | 'pause' | 'resume' | 'end';
 export function listCampaigns(scope: 'open' | 'closed', before?: string) {
-  return request<{ campaigns: Campaign[]; next_before: string | null }>('GET', '/api/ads/campaigns', {
+  return request<{ campaigns: Campaign[]; next_before: string | null; room?: BudgetRoom }>('GET', '/api/ads/campaigns', {
     query: { scope, before },
   });
 }

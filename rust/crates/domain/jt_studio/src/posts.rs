@@ -506,6 +506,17 @@ pub struct ExistingPost {
     pub publish_at: OffsetDateTime,
 }
 
+impl PlannedPostInput {
+    /// What the caps and spacing look at.
+    fn placed(&self) -> ExistingPost {
+        ExistingPost {
+            format: self.format,
+            capability_id: self.capability_id,
+            publish_at: self.publish_at,
+        }
+    }
+}
+
 /// Why a proposed post is refused: a closed code, shown to agents and, in Turkish, in the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -586,34 +597,90 @@ fn own_refusal(
     policy: &PostingPolicy,
 ) -> Option<PostRefusal> {
     let distinct: BTreeSet<&MaterialId> = item.material_ids.iter().collect();
-    let local_hour = local(item.publish_at, local_offset).hour();
     if !supported_formats(&item.kind_key).contains(&item.format) {
         Some(PostRefusal::FormatUnsupported)
     } else if distinct.len() != item.material_ids.len()
         || !media_count_ok(item.format, distinct.len())
     {
         Some(PostRefusal::MediaCount)
-    } else if item.publish_at < now + policy.lead(item.format) {
+    } else {
+        own_time_refusal(item.format, item.publish_at, now, local_offset, policy)
+    }
+}
+
+/// The first rule a post's own time breaks, whatever else is planned: lead, horizon, quiet hours.
+fn own_time_refusal(
+    format: PostFormat,
+    at: OffsetDateTime,
+    now: OffsetDateTime,
+    local_offset: LocalOffset,
+    policy: &PostingPolicy,
+) -> Option<PostRefusal> {
+    if at < now + policy.lead(format) {
         Some(PostRefusal::LeadTooShort)
-    } else if item.publish_at > now + policy.horizon() {
+    } else if at > now + policy.horizon() {
         Some(PostRefusal::BeyondHorizon)
-    } else if policy.is_quiet_hour(local_hour) {
+    } else if policy.is_quiet_hour(local(at, local_offset).hour()) {
         Some(PostRefusal::QuietHours)
     } else {
         None
     }
 }
 
+/// Why a post could not take its time beside `existing`, before there is a post at all: what
+/// [`validate_package`] would refuse its time with.
+pub fn time_refusal(
+    post: ExistingPost,
+    existing: &[ExistingPost],
+    now: OffsetDateTime,
+    local_offset: LocalOffset,
+    policy: &PostingPolicy,
+) -> Option<PostRefusal> {
+    own_time_refusal(post.format, post.publish_at, now, local_offset, policy).or_else(|| {
+        schedule_refusals([(0, post)], existing, local_offset, policy)
+            .first()
+            .map(|(_, refusal)| *refusal)
+    })
+}
+
+/// The first time after `post`'s own that [`time_refusal`] has nothing against, within the
+/// horizon: the same hour on a later day when its day is full, else the next free quarter.
+pub fn next_time(
+    mut post: ExistingPost,
+    existing: &[ExistingPost],
+    now: OffsetDateTime,
+    local_offset: LocalOffset,
+    policy: &PostingPolicy,
+) -> Option<OffsetDateTime> {
+    const QUARTER: i64 = 15 * 60;
+    if post.publish_at > now + policy.horizon() {
+        return None;
+    }
+    let from = post.publish_at.max(now + policy.lead(post.format));
+    let ahead = (QUARTER - from.unix_timestamp().rem_euclid(QUARTER)) % QUARTER;
+    post.publish_at = from.replace_nanosecond(0).ok()? + Duration::seconds(ahead);
+    loop {
+        post.publish_at += match time_refusal(post, existing, now, local_offset, policy) {
+            None => return Some(post.publish_at),
+            Some(PostRefusal::CapPerDay) => Duration::days(1),
+            Some(PostRefusal::QuietHours | PostRefusal::Spacing | PostRefusal::LeadTooShort) => {
+                Duration::seconds(QUARTER)
+            }
+            Some(_) => return None,
+        };
+    }
+}
+
 /// The caps and spacing of `items` (index, post) against `existing` and each other. Items are
 /// taken in time order (then index); an item counts against later ones only once it passes, so
 /// a refusal names the post that breaks a rule, not the one it collides with.
-fn schedule_refusals<'a>(
-    items: impl IntoIterator<Item = (usize, &'a PlannedPostInput)>,
+fn schedule_refusals(
+    items: impl IntoIterator<Item = (usize, ExistingPost)>,
     existing: &[ExistingPost],
     local_offset: LocalOffset,
     policy: &PostingPolicy,
 ) -> Vec<(usize, PostRefusal)> {
-    let mut items: Vec<(usize, &PlannedPostInput)> = items.into_iter().collect();
+    let mut items: Vec<(usize, ExistingPost)> = items.into_iter().collect();
     items.sort_by_key(|(i, p)| (p.publish_at, *i));
     let mut placed: Vec<(CapabilityId, CapGroup, OffsetDateTime)> = existing
         .iter()
@@ -657,7 +724,12 @@ pub fn check_schedule(
     local_offset: LocalOffset,
     policy: &PostingPolicy,
 ) -> Result<(), Vec<(usize, PostRefusal)>> {
-    let mut refusals = schedule_refusals(items.iter().enumerate(), existing, local_offset, policy);
+    let mut refusals = schedule_refusals(
+        items.iter().map(PlannedPostInput::placed).enumerate(),
+        existing,
+        local_offset,
+        policy,
+    );
     refusals.sort_by_key(|(i, _)| *i);
     if refusals.is_empty() {
         Ok(())
@@ -684,7 +756,7 @@ pub fn validate_package(
     for (i, item) in items.iter().enumerate() {
         match own_refusal(item, now, local_offset, policy) {
             Some(r) => refusals.push((i, r)),
-            None => passing.push((i, item)),
+            None => passing.push((i, item.placed())),
         }
     }
     refusals.extend(schedule_refusals(passing, existing, local_offset, policy));
