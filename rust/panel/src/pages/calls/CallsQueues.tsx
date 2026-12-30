@@ -48,6 +48,7 @@ import {
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
+import { CallClosed, useCallCheck } from './CallCheck';
 import { callFailure } from './callFailure';
 import { repLine } from './repLine';
 import { ownLine, useCallLine } from './useCallLine';
@@ -269,6 +270,8 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
     },
     onError: (err) => toast.error(refusalText(t, err)),
   });
+  const purpose = taken.queue?.purpose ?? 'service';
+  const closed = useCallCheck({ personId: item?.person_id, queueItem: item?.id }, !!item).closed(purpose);
   if (!item || !taken.person) return null;
   const busy = call.isPending || release.isPending;
   return (
@@ -282,17 +285,18 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
             {taken.queue && <Badge size="sm" tone="primary">{taken.queue.name}</Badge>}
             {taken.queue && <Badge size="sm" tone="neutral">{t('calls.queues.attempt', { n: item.attempts + 1, max: taken.queue.max_attempts })}</Badge>}
           </p>
+          {closed && <div className="mt-2"><CallClosed check={closed} /></div>}
           {item.note && <p className="mt-2 text-sm">{item.note}</p>}
         </div>
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!busy && (byHand || repLine(ext))) call.mutate();
+            if (!busy && !closed && (byHand || repLine(ext))) call.mutate();
           }}
         >
           {!byHand && <Input className="h-9 w-40" aria-label={t('calls.place.extension')} placeholder={t('calls.place.extension')} inputMode="numeric" value={ext} onChange={(e) => setExt(e.target.value)} />}
-          <Button type="submit" loading={call.isPending} disabled={busy || (!byHand && !repLine(ext))}>
+          <Button type="submit" loading={call.isPending} disabled={busy || !!closed || (!byHand && !repLine(ext))}>
             <Phone className="h-4 w-4" aria-hidden="true" />
             {t(call.isPending ? 'calls.place.ringing' : 'calls.queues.call')}
           </Button>

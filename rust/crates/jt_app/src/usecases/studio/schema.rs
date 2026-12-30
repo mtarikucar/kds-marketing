@@ -199,7 +199,7 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "q":{"type":"string","maxLength":200},
                 "mime":{"type":"string","maxLength":400},
                 "limit":{"type":"integer","minimum":1,"maximum":100,"default":40},
-                "after":uuid()}),
+                "after":uuid(),"small":{"type":"boolean"}}),
             &[],
         ),
         "material_rights" => (

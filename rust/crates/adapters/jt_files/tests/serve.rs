@@ -1202,3 +1202,112 @@ async fn a_sends_address_serves_its_one_file_as_its_checked_type_and_nothing_els
     );
     std::fs::remove_dir_all(p).unwrap();
 }
+
+/// Makes a "small copy" of any picture that starts as one, and counts how many it made.
+#[derive(Default)]
+struct Maker(std::sync::atomic::AtomicUsize);
+
+impl jt_app::ports::files::SmallPictures for Maker {
+    fn shrink(&self, bytes: &[u8], mime: &str) -> Option<Vec<u8>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        (mime == "image/jpeg" && bytes.len() > 8).then(|| b"\xff\xd8small\xff\xd9".to_vec())
+    }
+}
+
+fn disk_with_small(p: &std::path::Path) -> (Arc<DiskFiles>, Arc<Maker>) {
+    let maker = Arc::new(Maker::default());
+    let d = Arc::unwrap_or_clone(disk(p)).with_small_pictures(maker.clone());
+    (Arc::new(d), maker)
+}
+
+async fn picture(d: &DiskFiles, ws: WorkspaceId, bytes: &[u8]) -> FileId {
+    let id = FileId::new_v7();
+    let upload = MediaUpload {
+        bytes: bytes.to_vec(),
+        mime: "image/jpeg".into(),
+        filename: "photo.jpg".into(),
+    };
+    d.put(ws, id, upload).await.unwrap();
+    id
+}
+
+const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 a photo of some kind";
+
+async fn small_signed(d: &DiskFiles, ws: WorkspaceId, id: FileId) -> String {
+    let url = d
+        .small_url(ws, id, FIXED_NOW + Duration::minutes(90))
+        .await
+        .unwrap();
+    format!("{}?{}", url.path(), url.query().unwrap())
+}
+
+fn names(p: &std::path::Path, ws: WorkspaceId) -> Vec<String> {
+    let all = std::fs::read_dir(p.join(ws.to_string())).unwrap();
+    let mut all: Vec<_> = all
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    all.sort();
+    all
+}
+
+/// A list's tile is made once, kept by the browser, and gone with its file.
+#[tokio::test]
+async fn a_small_picture_is_made_once_and_goes_with_its_file() {
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let (d, maker) = disk_with_small(&p);
+    let app = jt_files::router(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY);
+    let id = picture(&d, ws, PHOTO).await;
+    let path = small_signed(&d, ws, id).await;
+    for _ in 0..2 {
+        let answer = app.clone().oneshot(get(&path)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.headers()["content-type"], "image/jpeg");
+        assert_eq!(answer.headers()["cache-control"], "private, max-age=3600");
+        let body = drain(answer.into_body()).await.0;
+        assert_eq!(body, b"\xff\xd8small\xff\xd9");
+    }
+    assert_eq!(maker.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(names(&p, ws), [id.to_string(), format!("{id}.small")]);
+    d.delete(ws, id).await.unwrap();
+    assert_eq!(names(&p, ws), Vec::<String>::new());
+    let answer = app.oneshot(get(&path)).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+}
+
+/// Its address reads the small picture alone; what has none is not found, so the reader shows the
+/// file itself.
+#[tokio::test]
+async fn a_small_address_reads_nothing_else() {
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let (d, _) = disk_with_small(&p);
+    let app = jt_files::router(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY);
+    let status = async |path: String| app.clone().oneshot(get(&path)).await.unwrap().status();
+    let photo = picture(&d, ws, PHOTO).await;
+    let path = small_signed(&d, ws, photo).await;
+    assert_eq!(status(path.clone()).await, StatusCode::OK);
+    let other_use = path.replace("purpose=small", "purpose=preview");
+    assert_eq!(status(other_use).await, StatusCode::NOT_FOUND);
+    let unreadable = picture(&d, ws, &PHOTO[..6]).await;
+    let (no_picture, _) = large(&d, ws).await;
+    for id in [unreadable, no_picture] {
+        let path = small_signed(&d, ws, id).await;
+        assert_eq!(status(path).await, StatusCode::NOT_FOUND);
+    }
+}
+
+/// A small copy a crash left without its file goes when the files nothing owns are looked for.
+#[tokio::test]
+async fn a_small_picture_without_its_file_is_cleaned_up() {
+    use jt_app::ports::files::FileMaintenance;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let (d, _) = disk_with_small(&p);
+    let kept = picture(&d, ws, PHOTO).await;
+    d.small_picture(ws, kept).await.unwrap();
+    let left = format!("{}.small", FileId::new_v7());
+    std::fs::write(p.join(ws.to_string()).join(left), b"left").unwrap();
+    d.orphan_candidates(ws, FIXED_NOW).await.unwrap();
+    assert_eq!(names(&p, ws), [kept.to_string(), format!("{kept}.small")]);
+}

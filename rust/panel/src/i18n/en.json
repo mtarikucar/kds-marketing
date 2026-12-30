@@ -12,6 +12,7 @@
     "account": "Ad account (optional)",
     "agentChooses": "Let the agent choose",
     "remaining": "General ad budget remaining: {{amount}}",
+    "upTo": "Up to {{amount}} now",
     "general": "General ad budget",
     "allPlatforms": "All platforms",
     "platform": "Platform",
@@ -1934,6 +1935,12 @@
     "rulesCeilingWeekly": "Ad limit in the rules: {{amount}} a week",
     "rulesNone": "The rules set no ad budget."
   },
+  "ideas": {
+    "startBlocked": {
+      "hook_score_missing": "Its opening has no score yet; an agent scores it first",
+      "hook_score_below_minimum": "Its opening scored below your minimum; it needs a new one"
+    }
+  },
   "inbox": {
     "erasure": {
       "open": "Erase personal data",
@@ -1988,6 +1995,19 @@
     "noJourney": "No journey to show.",
     "automatic": "automatic",
     "heldReply": "Awaiting approval",
+    "blocked": {
+      "stale": "The conversation moved on since this was written",
+      "item_removed": "The comment was removed",
+      "deadline_passed": "The time to answer has passed",
+      "already_answered": "It is already answered",
+      "item_not_in_conversation": "The comment is no longer here",
+      "reply_in_flight": "Another reply is on its way",
+      "private_window_closed": "The time for a private reply has passed",
+      "private_reply_used": "A private reply was already sent",
+      "comments_not_enabled": "The account's comment permission is missing; renew its connection",
+      "person_unavailable": "One of the two people is no longer here",
+      "other": "This cannot be sent now"
+    },
     "approveHeld": "Approve",
     "discardHeld": "Discard",
     "agentExecutor": "Executor: Agent",
@@ -2939,7 +2959,8 @@
       "attempt_limit": "this person was called as often as allowed",
       "attempt_gap": "this person was called a short while ago",
       "outside_callee_hours": "outside calling hours where the person is",
-      "language_not_enabled": "this language is not enabled in the call policy or on the line"
+      "language_not_enabled": "this language is not enabled in the call policy or on the line",
+      "spend_stopped": "spending on calls is stopped"
     },
     "place": {
       "open": "Place a call",
@@ -2956,6 +2977,8 @@
       "ringing": "Your phone is ringing",
       "failed": "The call did not go out: {{reason}}.",
       "refused": "The call could not be placed: {{reason}}.",
+      "from": "Called a short while ago, open again {{at}}",
+      "closed": "This person cannot be called right now",
       "line": "From which line?",
       "stranger": "This number is not in People. Type their name and we add them and call."
     },

@@ -1,6 +1,6 @@
 import { materialsPage } from '@/test/materials';
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { WS_ID } from '@/test/fixtures';
@@ -68,6 +68,19 @@ describe('Attaching files to a reply', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/reply'))).toBe(true));
     const sent = calls.find((c) => c.method === 'POST' && c.path.endsWith('/reply'))!;
     expect(sent.body).toMatchObject({ text: 'Böyle olacak', intent: 'reply', files: [{ material_id: 'mat-1' }] });
+  });
+
+  it('shows the small picture the list names, and the file itself once that one fails', async () => {
+    const small = 'https://files.example/files/file-9?purpose=small';
+    const calls = mockFetch(answers({ 'GET /api/studio/materials': { ...materialsPage(material), small_urls: { 'mat-1': small } } }));
+    renderAt('/inbox/conv-1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a file' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'From the library' }));
+    const picture = await within(await screen.findByRole('dialog')).findByRole('img', { name: 'Örnek kupa' });
+    expect(picture).toHaveAttribute('src', small);
+    expect(calls.some((c) => c.path.endsWith('/preview'))).toBe(false);
+    fireEvent.error(picture);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Örnek kupa' })).toHaveAttribute('src', 'https://files.example/files/file-9'));
   });
 
   it('shows why the server refused a file', async () => {

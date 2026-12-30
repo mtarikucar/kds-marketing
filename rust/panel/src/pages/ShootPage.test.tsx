@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 const TOKEN = 'a'.repeat(64);
-const item = { id: 'r-1', text: 'Figürün boyanmasını yandan çek, 10 saniye', title: 'Gri figür renk alıyor', format: 'reel', day: '2099-01-08', by: '2099-01-05', person: null, hook: null, files: 0 };
+const item = { id: 'r-1', text: 'Figürün boyanmasını yandan çek, 10 saniye', title: 'Gri figür renk alıyor', format: 'reel', day: '2099-01-08', by: '2099-01-05', person: null, hook: null, files: 0, room: 20 };
 const page = { business: 'Atölye Örnek', items: [item] };
 
 describe('the shoot page', () => {
@@ -38,6 +38,13 @@ describe('the shoot page', () => {
     fireEvent.change(await screen.findByLabelText(`Film or choose: ${item.text}`), { target: { files: [new File(['x'], 'liste.pdf', { type: 'application/pdf' })] } });
     expect(await screen.findByText(/Only photos and videos/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('asks for nothing more once enough files have arrived', async () => {
+    mockFetch({ [`GET /api/shoot/${TOKEN}`]: { ...page, items: [{ ...item, files: 20, room: 0 }] } });
+    renderAt(`/cek/${TOKEN}`);
+    expect(await screen.findByText('Enough files have arrived for this one.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add another/ })).not.toBeInTheDocument();
   });
 
   it('a closed link says so and never sends anyone to the sign-in', async () => {

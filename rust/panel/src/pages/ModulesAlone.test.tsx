@@ -32,7 +32,7 @@ describe('Takvim alone', () => {
       ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })),
       'GET /api/workspace/modules': only('social'),
       'GET /api/social/accounts': [socialAccount],
-      'GET /api/studio/materials?state=postable': materialsPage(material('m1', { title: 'Mavi kase' })),
+      'GET /api/studio/materials?state=postable&small=true': materialsPage(material('m1', { title: 'Mavi kase' })),
       'POST /api/social/posts': { slot: { id: 's1', state: 'ready' } },
     });
     renderAt('/social');
@@ -44,6 +44,31 @@ describe('Takvim alone', () => {
     await userEvent.click(within(sheet).getByRole('radio', { name: 'Story' }));
     await userEvent.click(within(sheet).getByRole('button', { name: en.postsPage.plan.submitNow }));
     await waitFor(() => expect(sent(calls, 'POST', '/api/social/posts')).toMatchObject({ capability_id: 'ig1', format: 'story', material_ids: ['m1'], text: 'Yeni sezon' }));
+  });
+
+  it('says that the account takes no post now, and too many hashtags, before a file is uploaded', async () => {
+    setViewport('desk');
+    const answer = { open: false, reason: 'quiet_hours', next_at: '2030-01-03T07:00:00Z', max_hashtags: 5 };
+    mockFetch({
+      ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })),
+      'GET /api/workspace/modules': only('social'),
+      'GET /api/social/accounts': [socialAccount],
+      'GET /api/studio/materials?state=postable': materialsPage(material('m1', { title: 'Mavi kase' })),
+      'GET /api/social/time-check': answer,
+    });
+    renderAt('/social');
+    await userEvent.click(await screen.findByRole('button', { name: en.postsPage.plan.open }, LOADED));
+    const sheet = await screen.findByRole('dialog', { name: en.postsPage.plan.open });
+    const why = (await within(sheet).findByText(en.socialAccounts.refusal.quiet_hours)).closest('[role="status"]') as HTMLElement;
+    await userEvent.click(await within(sheet).findByRole('button', { name: /Mavi kase/ }));
+    expect(within(sheet).getByRole('button', { name: en.postsPage.plan.submitNow })).toBeDisabled();
+    answer.open = true;
+    await userEvent.click(within(why).getByRole('button'));
+    const submit = await within(sheet).findByRole('button', { name: en.postsPage.plan.submitLater });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.type(within(sheet).getByRole('textbox', { name: en.postsPage.plan.text }), '#a #b #c #d #e #f');
+    expect(await within(sheet).findByText(en.socialAccounts.refusal.too_many_hashtags)).toBeInTheDocument();
+    expect(submit).toBeDisabled();
   });
 
   it('offers the formats an account takes the files in', () => {

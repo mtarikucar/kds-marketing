@@ -1285,6 +1285,8 @@ export interface InboxMessage {
   automatic?: boolean;
   /** A reply held for approval: its outbox id, what approve and discard take. */
   held?: Uuid;
+  /** The conversation moved on since `held` was written: it can only be discarded. */
+  held_stale?: boolean;
   /**
    * The files the message carries, each by index: an email's, and every chat file a customer or
    * the business sent (photo, GIF, sticker, voice message or other audio, video, document).
@@ -1412,6 +1414,8 @@ export interface HeldReply {
   conversation_id: Uuid;
   item_id: Uuid | null;
   deadline: Rfc3339 | null;
+  /** Why approving it would be refused now: it can only be discarded. */
+  blocked?: string;
 }
 export interface ModerationOut {
   item: PublicItem;
@@ -1554,6 +1558,8 @@ export interface InboxMerge {
   at: Rfc3339;
   applied_by: Uuid | null;
   undone_at: Rfc3339 | null;
+  /** Why applying it, or undoing an applied one, would be refused now. */
+  blocked?: string;
 }
 export interface InboxLostReason {
   workspace_id: Uuid;

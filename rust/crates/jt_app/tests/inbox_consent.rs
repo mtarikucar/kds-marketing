@@ -626,7 +626,11 @@ async fn merged_withdrawal_is_honored_by_both_commercial_fences() {
     )
     .await
     .unwrap();
-    let m = merge::list(&w.deps, &w.owner_ctx).await.unwrap().remove(0);
+    let m = merge::list(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap()
+        .remove(0)
+        .row;
     merge::apply(
         &w.deps,
         &w.owner_ctx,
@@ -810,7 +814,11 @@ async fn inherited_suppression_removal_blocks_merge_undo() {
     )
     .await
     .unwrap();
-    let m = merge::list(&w.deps, &w.owner_ctx).await.unwrap().remove(0);
+    let m = merge::list(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap()
+        .remove(0)
+        .row;
     merge::apply(
         &w.deps,
         &w.owner_ctx,

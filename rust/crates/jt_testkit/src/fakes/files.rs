@@ -352,6 +352,20 @@ impl FileStore for MemoryFiles {
                 .unwrap(),
         )
     }
+    /// Signed without looking for the file, as the disk store does; its expiry shows in it.
+    async fn small_url(
+        &self,
+        _: WorkspaceId,
+        id: FileId,
+        e: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        let ends = e.unix_timestamp();
+        Ok(
+            format!("https://files.example.com/files/{id}?purpose=small&expires={ends}")
+                .parse()
+                .unwrap(),
+        )
+    }
     async fn attachment_url(
         &self,
         ws: WorkspaceId,

@@ -325,6 +325,18 @@ describe('A public conversation', () => {
     );
   });
 
+  it('a_draft_its_comment_no_longer_takes_says_why_and_can_only_be_discarded', async () => {
+    await open(comments, {
+      'GET /api/inbox/pending': {
+        ours: [], reopen_questions: [], merges: [], tasks_due: [], public_due: [],
+        approvals: [{ outbox_id: 'held-1', conversation_id: 'conv-2', item_id: '1', deadline: null, blocked: 'item_removed' }],
+      },
+    });
+    const card = await screen.findByTestId('held-reply');
+    expect(within(card).getByText('The comment was removed')).toBeVisible();
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Discard']);
+  });
+
   it('a_person_and_journey_still_render_for_a_direct_conversation', async () => {
     mockFetch(inboxAnswers);
     renderAt('/inbox/conv-1');

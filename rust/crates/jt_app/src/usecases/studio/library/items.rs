@@ -210,6 +210,9 @@ pub struct MaterialsQuery {
     /// The previous page's `next_after`, with the same filters.
     #[serde(default)]
     pub after: Option<MaterialId>,
+    /// Whether the answer names where a small copy of each picture is read (`small_urls`).
+    #[serde(default)]
+    pub small: bool,
 }
 
 /// How many materials a page holds unless said.
@@ -224,6 +227,9 @@ pub struct MaterialsOut {
     pub total: usize,
     /// While more follow: the next page's `after`.
     pub next_after: Option<MaterialId>,
+    /// Asked with `small`: a short-lived address of a small copy of each picture on this page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub small_urls: Option<std::collections::BTreeMap<MaterialId, String>>,
 }
 
 /// `studio.material_permission`'s input.
@@ -558,10 +564,22 @@ pub async fn materials_list(
         .map(|(_, m)| m);
     let materials: Vec<Material> = rest.by_ref().take(limit).collect();
     let next_after = rest.next().and(materials.last()).map(|m| m.id);
+    let small_urls = if q.small {
+        let mut urls = std::collections::BTreeMap::new();
+        for m in &materials {
+            if let Some(url) = super::intelligence::small_url(d, ctx, m).await? {
+                urls.insert(m.id, url);
+            }
+        }
+        Some(urls)
+    } else {
+        None
+    };
     Ok(MaterialsOut {
         materials,
         total,
         next_after,
+        small_urls,
     })
 }
 

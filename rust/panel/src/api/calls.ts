@@ -49,6 +49,7 @@ export const REFUSAL_REASONS = [
   'attempt_gap',
   'outside_callee_hours',
   'language_not_enabled',
+  'spend_stopped',
 ] as const;
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 
@@ -505,6 +506,21 @@ export function getCallRecording(id: string): Promise<CallRecording> {
 /** `DELETE /api/calls/{call_id}/recording`: it cannot be brought back. */
 export function deleteCallRecording(id: string): Promise<{ deleted: boolean }> {
   return request('DELETE', `/api/calls/${seg(id)}/recording`);
+}
+
+/** Whether a call for one purpose would be placed now (`jt_app::usecases::calls::PurposeCheck`). */
+export interface PurposeCheck {
+  purpose: CallPurpose;
+  open: boolean;
+  /** Why it would be refused (a {@link RefusalReason}). */
+  reason?: string;
+  /** When the person may be called again. */
+  from?: string;
+}
+
+/** `GET /api/calls/check`: what a rep's call would be refused with now, by purpose; nobody is rung. */
+export function checkCall(query: { person_id?: string; phone?: string; capability_id?: string; queue_item?: string }): Promise<{ person_id: string; purposes: PurposeCheck[] }> {
+  return request('GET', '/api/calls/check', { query });
 }
 
 /** `POST /api/calls`: a refusal is `409` with `details.reason` (a {@link RefusalReason}). */

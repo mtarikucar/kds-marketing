@@ -13,6 +13,7 @@ mod text;
 
 use async_trait::async_trait;
 use jt_app::ports::compose::{ComposeError, ComposeJob, Composed, Compositor, RenderTicket};
+use jt_app::ports::files::{SMALL_PICTURE_SIDE, SmallPictures};
 use jt_studio::compose::SlotKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -196,5 +197,14 @@ impl Compositor for Renderer {
             }
         }
         out
+    }
+}
+
+/// Makes the file store's small copies.
+pub struct Shrinker(pub DecodeLimits);
+
+impl SmallPictures for Shrinker {
+    fn shrink(&self, bytes: &[u8], mime: &str) -> Option<Vec<u8>> {
+        raster::small(bytes, mime, SMALL_PICTURE_SIDE, &self.0).ok()
     }
 }

@@ -139,7 +139,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "inbox.pending",
-            description: "Read the executor-visible inbox queues. [risk: READ]",
+            description: "Read the executor-visible inbox queues. approvals (a person's) names each held reply, with blocked: why approving it would be refused now (the conversation moved on, the comment was removed or answered, its time passed), so only discarding is left. [risk: READ]",
             permissions: &[Permission::InboxWork],
             schema: || Schema::try_from(schema::tool("pending")).expect("inbox schema"),
             run: pending,
@@ -230,7 +230,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "inbox.merges.list",
-            description: "List merge suggestions and their decisions. [risk: READ]",
+            description: "List merge suggestions and their decisions. blocked says why applying a suggested merge, or undoing an applied one, would be refused now (two_open_journeys: close one of the two people's open journeys first; person_unavailable, undo_expired and edited_after_merge stay). [risk: READ]",
             permissions: &[Permission::InboxManage],
             schema: || Schema::try_from(schema::tool("merges.list")).expect("inbox schema"),
             run: merges_list,

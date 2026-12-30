@@ -323,6 +323,31 @@ describe('every wait, its sentence and its action', () => {
   });
 });
 
+describe('a time the account does not take', () => {
+  it('is said before it is sent, with the next one that is a press away', async () => {
+    const row = postRow('version:v9', { title: 'Zamanı waiting', status: 'waiting_you', waits: [wait('pick_time')], actions: { pick_time: { project_id: 'area-1', version_id: 'v9', accounts: ['cap-ig'] } } });
+    const next = new Date('2030-01-03T10:00').toISOString();
+    const check: Record<string, unknown> = { open: false, reason: 'cap_per_day', next_at: next };
+    const { calls } = open('/social?version=v9', postsOut({ rows: [row] }), {
+      'GET /api/social/accounts': [{ capability_id: 'cap-ig', name: 'alfa.atolye', kind: 'instagram', status: 'verified', paused: false, requires_human_approval: false, latest: null, next: null }],
+      'GET /api/social/time-check': check,
+      'POST /api/social/versions/schedule': {},
+    });
+    await userEvent.click(await within(await panel()).findByRole('button', { name: P.actions.pickTime }));
+    const field = await screen.findByLabelText(en.socialAccounts.scheduleAt);
+    fireEvent.change(field, { target: { value: '2030-01-02T10:00' } });
+    const why = (await screen.findByText(en.socialAccounts.refusal.cap_per_day)).closest('[role="status"]') as HTMLElement;
+    const schedule = screen.getByRole('button', { name: en.socialAccounts.schedule });
+    expect(schedule).toBeDisabled();
+    check.open = true;
+    await userEvent.click(within(why).getByRole('button'));
+    expect(field).toHaveValue('2030-01-03T10:00');
+    await waitFor(() => expect(schedule).toBeEnabled());
+    await userEvent.click(schedule);
+    await waitFor(() => expect(sent(calls, 'POST', '/api/social/versions/schedule')?.body).toMatchObject({ publish_at: next }));
+  });
+});
+
 describe('moving a planned post', () => {
   const at = new Date(Date.now() + 2 * 86_400_000);
   at.setHours(19, 0, 0, 0);

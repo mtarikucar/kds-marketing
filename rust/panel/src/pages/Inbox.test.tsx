@@ -1,3 +1,4 @@
+import en from '@/i18n/en.json';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -262,6 +263,18 @@ describe('Inbox', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it('says why a merge can no longer be done or undone, before it is pressed', async () => {
+    await openConversation({
+      ...inboxAnswers,
+      'GET /api/inbox/merges': [{ ...merge, blocked: 'two_open_journeys' }, { ...merge, id: 'merge-2', status: 'applied', blocked: 'undo_expired' }],
+    }, { drawer: true });
+    await userEvent.click(await screen.findByText('Merges', { selector: 'summary', exact: false }));
+    expect(await screen.findByRole('button', { name: 'Merge' })).toBeDisabled();
+    expect(screen.getByText(en.inbox.fence.two_open_journeys)).toBeVisible();
+    expect(screen.getByText(en.inbox.fence.undo_expired)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo merge' })).not.toBeInTheDocument();
+  });
+
   it('merge_banner_and_confirm', async () => {
     const answers = {
       ...inboxAnswers,
@@ -379,6 +392,15 @@ describe('Inbox', () => {
       expect(within(held).getAllByRole('button').map((b) => b.textContent)).toEqual(['Use as my text', 'Discard']);
       await userEvent.click(within(held).getByRole('button', { name: 'Use as my text' }));
       expect(screen.getByLabelText('Your reply')).toHaveValue('Hazır metin');
+    });
+
+    it('offers no send on a draft the conversation moved on from', async () => {
+      const listed = inboxAnswers['GET /api/inbox/conversations/conv-1/messages'] as { items: object[] };
+      const draft = { ...listed.items[0], id: 'message-2', direction: 'outbound', author: 'system', body: 'Hazır metin', status: 'queued', held: 'outbox-1', held_stale: true };
+      await openConversation({ ...inboxAnswers, 'GET /api/inbox/conversations/conv-1/messages': { items: [...listed.items, draft], next_cursor: null } });
+      const held = await screen.findByTestId('held-in-thread');
+      expect(within(held).getByText('The conversation moved on since this was written')).toBeVisible();
+      expect(within(held).getAllByRole('button').map((b) => b.textContent)).toEqual(['Discard']);
     });
 
     it('is marked in the list while the customer waits', async () => {

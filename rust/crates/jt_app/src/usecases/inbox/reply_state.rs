@@ -24,10 +24,10 @@ use serde_json::Value;
 use time::OffsetDateTime;
 
 use super::context::all_conversations;
-use super::{replies, tiktok};
+use super::{autoreply, public, replies, tiktok};
 use crate::ctx::Ctx;
 use crate::error::AppError;
-use crate::ports::TenantRepos;
+use crate::ports::{TenantRepos, inbox::OutboxRow};
 use crate::usecases::Deps;
 use crate::usecases::bridges::kernel;
 use crate::usecases::devices::{PHONE_KIND, agent::online};
@@ -168,6 +168,32 @@ pub(crate) async fn reason(
     }
     match r.capabilities().find(c.capability_id).await? {
         Some(cap) => refusal(replies::check_reply(deps, r, ctx, c, &cap).await),
+        None => Ok(Some("capability_down".to_owned())),
+    }
+}
+
+/// The reason the approval of held reply `row` would be refused with now, before anybody presses
+/// it: the conversation moved on, its item takes no answer any more, or its channel is closed.
+pub(crate) async fn held_reason(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    row: &OutboxRow,
+) -> Result<Option<String>, AppError> {
+    let Some(c) = r.conversations().get(row.conversation_id).await? else {
+        return Ok(None);
+    };
+    if let Err(stale) = autoreply::still_current(r, &c, row).await? {
+        return Ok(Some(stale.to_owned()));
+    }
+    if private_channel(&c).is_some() {
+        return reason(deps, r, ctx, &c).await;
+    }
+    match r.capabilities().find(c.capability_id).await? {
+        Some(cap) => match refusal(replies::check_held(deps, r, ctx, &c, &cap, row).await)? {
+            Some(reason) => Ok(Some(reason)),
+            None => refusal(public::held_fence(deps, ctx, r, &c, &cap, row).await),
+        },
         None => Ok(Some("capability_down".to_owned())),
     }
 }

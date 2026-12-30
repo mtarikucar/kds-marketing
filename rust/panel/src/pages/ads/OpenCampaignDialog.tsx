@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { openCampaign } from '@/api/ads';
+import { openCampaign, type BudgetRoom } from '@/api/ads';
 import { listCapabilities } from '@/api/capabilities';
 import type { BudgetItemOut } from '@/api/types';
 import { MoneyInput } from '@/components/forms';
@@ -25,6 +25,7 @@ import {
   NoHardCapNotice,
   X_WATCH_MINUTES,
   CampaignError,
+  NoRoom,
   useAdsKey,
   useCampaignMutation,
   validEnd,
@@ -33,11 +34,14 @@ import {
 export function OpenCampaignDialog({
   general,
   held,
+  room,
   onClose,
 }: {
   general: BudgetItemOut | undefined;
   /** What open campaigns already hold of the general ad budget. */
   held: number;
+  /** Whether the budget lets a campaign be opened now, and for how much. */
+  room: BudgetRoom | undefined;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -57,8 +61,12 @@ export function OpenCampaignDialog({
     queryFn: () => listCapabilities({ group: 'ads' }),
     select: (rows) => rows.filter((row) => row.capability.kind_key in AD_ACCOUNT_KINDS),
   });
+  const left = room?.left;
+  // More than the limits leave is said while the amount is typed.
+  const over = room?.open && left !== undefined && amount !== null && amount > left ? { ...room, reason: room.limit } : null;
   const valid =
     goal.trim() &&
+    !over &&
     amount !== null &&
     amount > 0 &&
     Number.isFinite(Date.parse(start)) &&
@@ -86,7 +94,7 @@ export function OpenCampaignDialog({
           <DialogTitle>{t('adCampaigns.open')}</DialogTitle>
           <DialogDescription>{t('adCampaigns.invalid')}</DialogDescription>
         </DialogHeader>
-        <form
+        {room && !room.open ? <NoRoom room={room} currency={currency} /> : <form
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
@@ -103,11 +111,13 @@ export function OpenCampaignDialog({
             label={t('adCampaigns.budget')}
             required
             hint={
-              general
-                ? t('adCampaigns.remaining', {
-                    amount: formatMoney(Math.max(0, general.remaining - held), currency),
-                  })
-                : t('adCampaigns.noBudget')
+              left !== undefined
+                ? t('adCampaigns.upTo', { amount: formatMoney(left, currency) })
+                : general
+                  ? t('adCampaigns.remaining', {
+                      amount: formatMoney(Math.max(0, general.remaining - held), currency),
+                    })
+                  : t('adCampaigns.noBudget')
             }
           >
             {(ids) => (
@@ -121,6 +131,7 @@ export function OpenCampaignDialog({
               />
             )}
           </Field>
+          {over && <NoRoom room={over} currency={currency} />}
           <Field label={t('adCampaigns.start')} required>
             {(ids) => (
               <Input
@@ -174,7 +185,7 @@ export function OpenCampaignDialog({
           <Button type="submit" disabled={!valid} loading={open.isPending}>
             {t('adCampaigns.open')}
           </Button>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );

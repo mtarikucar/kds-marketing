@@ -46,6 +46,8 @@ export interface Idea {
   created_at: string;
   updated_at: string;
   trace: IdeaTrace;
+  /** Why starting it would be refused now by the workspace's hook rule. */
+  start_blocked?: 'hook_score_missing' | 'hook_score_below_minimum';
 }
 
 export interface IdeasOut { ideas: Idea[]; counts: Partial<Record<IdeaStatus, number>> }

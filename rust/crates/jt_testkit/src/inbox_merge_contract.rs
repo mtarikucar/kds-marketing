@@ -348,6 +348,10 @@ pub async fn undo_refuses_after_thirty_days_or_aggregate_edit(uow: Arc<dyn UnitO
     w.apply().await;
     let mut expired = w.ctx.clone();
     expired.now += Duration::days(30) + Duration::microseconds(1);
+    // The list says it before anyone asks.
+    let blocked = async |ctx| merge::list(&w.deps, ctx).await.unwrap()[0].blocked;
+    assert_eq!(blocked(&w.ctx).await, None);
+    assert_eq!(blocked(&expired).await, Some("undo_expired"));
     assert_eq!(
         merge::undo(
             &w.deps,

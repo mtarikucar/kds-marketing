@@ -125,6 +125,11 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             Risk::Read,
         ),
         (
+            "jeeta_calls_check",
+            &[Permission::CallsWork][..],
+            Risk::Read,
+        ),
+        (
             "jeeta_calls_place",
             &[Permission::CallsWork][..],
             Risk::Spend,

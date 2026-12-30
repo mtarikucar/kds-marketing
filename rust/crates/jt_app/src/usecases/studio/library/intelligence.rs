@@ -3,7 +3,7 @@
 use super::{
     MaterialIdInput, conflict, invalid, is_agent, nullable, open, person, person_required,
 };
-use crate::ports::files::StoredFile;
+use crate::ports::files::{SMALL_PICTURE_TYPES, StoredFile};
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -30,6 +30,8 @@ pub struct MaterialPreview {
     pub url: String,
     #[serde(with = "jt_studio::time_compat")]
     pub expires_at: OffsetDateTime,
+    /// A small copy of a picture, for a list; `None` for what has none.
+    pub small_url: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -437,7 +439,29 @@ async fn preview(d: &Deps, ctx: &Ctx, material: &Material) -> Result<MaterialPre
     Ok(MaterialPreview {
         url: url.to_string(),
         expires_at,
+        small_url: small_url(d, ctx, material).await?,
     })
+}
+
+/// The address of `material`'s small copy, signed for at least an hour; `None` for what has none.
+/// It ends on a whole hour, so the same address comes back within one and a browser that has the
+/// picture does not fetch it again.
+pub(super) async fn small_url(
+    d: &Deps,
+    ctx: &Ctx,
+    material: &Material,
+) -> Result<Option<String>, AppError> {
+    if material.erased_at.is_some() || !SMALL_PICTURE_TYPES.contains(&material.mime.as_str()) {
+        return Ok(None);
+    }
+    let now = ctx.now.unix_timestamp();
+    let life = Duration::seconds(2 * 3600 - now.rem_euclid(3600));
+    let ends = ctx.now + life;
+    let url = d
+        .files
+        .small_url(ctx.workspace_id, material.file_id, ends)
+        .await?;
+    Ok(Some(url.to_string()))
 }
 async fn check_file(
     r: &mut dyn TenantRepos,

@@ -1025,6 +1025,76 @@ pub(crate) async fn text_refusal(
         .then_some(PublicRefusal::ContactDataInPublicReply))
 }
 
+/// Rules 2 to 4 of [`reply_fence`], which look at the item and not at the text: whether `item`
+/// takes a reply on `conversation` of `cap` now. The item is given back.
+#[allow(clippy::too_many_arguments)]
+async fn takes_reply(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    conversation: &Conversation,
+    cap: &Capability,
+    item: Option<PublicItem>,
+    visibility: Visibility,
+    by_agent: bool,
+    except: Option<uuid::Uuid>,
+) -> Result<PublicItem, AppError> {
+    // 2. A Meta surface without the comment grant.
+    if !comments_enabled(deps.apps.as_ref(), cap) {
+        return Err(refusal(PublicRefusal::CommentsNotEnabled));
+    }
+    // 3. The item, of this conversation.
+    let item = item
+        .filter(|item| item.conversation_id == conversation.id)
+        .ok_or_else(|| refusal(PublicRefusal::ItemNotInConversation))?;
+    let rules = public_channel_for_kind(&cap.kind_key)
+        .and_then(jt_inbox::public::rules)
+        .ok_or_else(|| AppError::internal("a public conversation without rules"))?;
+    // 4. The item takes this reply now.
+    jt_inbox::public::reply_allowed(&item, &rules, visibility, by_agent, ctx.now)
+        .map_err(refusal)?;
+    // One reply in flight per item and visibility (the workspace's inbox lock is held).
+    let in_flight = r
+        .outbox()
+        .public_replies_in_flight(item.id, visibility, except)
+        .await?;
+    if in_flight.iter().any(|state| by_agent || state != "unknown") {
+        return Err(refusal("reply_in_flight"));
+    }
+    Ok(item)
+}
+
+/// Whether held public reply `row` of `conversation` could still be approved: the item's own
+/// rules, which its approval meets again.
+pub(crate) async fn held_fence(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    conversation: &Conversation,
+    cap: &Capability,
+    row: &OutboxRow,
+) -> Result<(), AppError> {
+    let Some(intent) = intent_of(&row.intent)? else {
+        return Ok(());
+    };
+    let item = r.public_items().get(intent.item_id).await?;
+    let except = Some(row.id);
+    let visibility = intent.visibility;
+    takes_reply(
+        deps,
+        ctx,
+        r,
+        conversation,
+        cap,
+        item,
+        visibility,
+        false,
+        except,
+    )
+    .await
+    .map(|_| ())
+}
+
 /// What a reply on a public conversation answers, once fenced ([`reply_fence`]).
 pub(crate) struct Fenced {
     pub item: PublicItem,
@@ -1066,31 +1136,20 @@ pub(crate) async fn reply_fence(
         )
         .await?;
     }
-    // 2. A Meta surface without the comment grant.
-    if !comments_enabled(deps.apps.as_ref(), cap) {
-        return Err(refusal(PublicRefusal::CommentsNotEnabled));
-    }
-    // 3. The item, of this conversation.
     let id = item_id.ok_or_else(|| refusal(PublicRefusal::ItemRequired))?;
-    let item = r
-        .public_items()
-        .lock(id)
-        .await?
-        .filter(|item| item.conversation_id == conversation.id)
-        .ok_or_else(|| refusal(PublicRefusal::ItemNotInConversation))?;
-    let rules = jt_inbox::public::rules(channel)
-        .ok_or_else(|| AppError::internal("a public conversation without rules"))?;
-    // 4. The item takes this reply now.
-    jt_inbox::public::reply_allowed(&item, &rules, visibility, by_agent, ctx.now)
-        .map_err(refusal)?;
-    // One reply in flight per item and visibility (the workspace's inbox lock is held).
-    let in_flight = r
-        .outbox()
-        .public_replies_in_flight(item.id, visibility, except)
-        .await?;
-    if in_flight.iter().any(|state| by_agent || state != "unknown") {
-        return Err(refusal("reply_in_flight"));
-    }
+    let item = r.public_items().lock(id).await?;
+    let item = takes_reply(
+        deps,
+        ctx,
+        r,
+        conversation,
+        cap,
+        item,
+        visibility,
+        by_agent,
+        except,
+    )
+    .await?;
     // 5. The text: bounds, the person's own contact data.
     if let Some(refused) =
         text_refusal(r, conversation, channel, visibility, text, by_agent).await?

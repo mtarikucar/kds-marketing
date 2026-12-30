@@ -119,6 +119,39 @@ it('opens with required goal, minor-unit budget and local start converted to RFC
   expect(await screen.findByRole('heading', { name: campaign.title })).toBeVisible();
 });
 
+it('says that the budget stops a proposal before it is approved, with the way to the budget', async () => {
+  const proposed = { ...campaign, state: { state: 'proposed', note: null }, built: null };
+  mockFetch({
+    ...adsAnswers,
+    'GET /api/ads/campaigns/campaign-1': {
+      campaign: proposed, days: [], materials: [], platforms,
+      room: { open: false, reason: 'above_general_budget', limit: 'above_general_budget', left: 1200, currency: 'TRY' },
+    },
+  });
+  renderAt('/ads?campaign=campaign-1');
+  expect(await screen.findByText(new RegExp(`exceeds what is left of the general ad budget. Left: ${formatMoney(1200, 'TRY')}`))).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Decline' })).toBeEnabled();
+});
+
+it('offers no campaign form while ad spending is stopped', async () => {
+  mockFetch({ ...adsAnswers, 'GET /api/ads/campaigns': { campaigns: [campaign], next_before: null, room: { open: false, reason: 'spend_stopped' } } });
+  renderAt('/ads');
+  await userEvent.click(await screen.findByRole('button', { name: 'Open an ad campaign' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText(/Ad spending is stopped/)).toBeVisible();
+  expect(within(dialog).queryByRole('textbox')).toBeNull();
+});
+
+it('says while the amount is typed that it passes a limit', async () => {
+  mockFetch({ ...adsAnswers, 'GET /api/ads/campaigns': { campaigns: [campaign], next_before: null, room: { open: true, limit: 'above_strategy_cap', left: 100_000, currency: 'TRY' } } });
+  renderAt('/ads');
+  const dialog = await fillOpening();
+  expect(within(dialog).getByText(`Up to ${formatMoney(100_000, 'TRY')} now`)).toBeVisible();
+  expect(within(dialog).getByText(/exceeds the ad budget in the rules/)).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: 'Open an ad campaign' })).toBeDisabled();
+});
+
 // The refusals as `jt_app::usecases::ads` gives them: `CONFLICT` with `details.reason`, and
 // what is left under the limit in `details.left`.
 it.each([

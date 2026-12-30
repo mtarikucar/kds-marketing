@@ -180,7 +180,7 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
         </section>
       )}
       {creating && (
-        <OpenCampaignDialog general={general} held={held} onClose={() => setCreating(false)} />
+        <OpenCampaignDialog general={general} held={held} room={open.data?.pages[0]?.room} onClose={() => setCreating(false)} />
       )}
     </div>
   );

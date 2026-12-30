@@ -20,6 +20,7 @@ import { ConversationCase } from './inbox/Records';
 import { ReplyPicker } from './replies/shared';
 import { MailCopyFields, MailCopyLine, NO_COPIES, addressesIn, othersOn, type CopyText } from './inbox/MailCopies';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
+import { Blocked } from './inbox/Blocked';
 import { PhoneSendError, ReplyClosed, closedReply, usePhoneSend } from './inbox/ReplyClosed';
 import { ReplyAttach, fileMime, type ReplyFile } from './inbox/ReplyAttach';
 import { channelFiles, takesCaption } from './inbox/sendFiles';
@@ -300,6 +301,7 @@ export function InboxConversation({ id }: { id: string }) {
                                 {message.held && <HeldActions
                                   outboxId={message.held}
                                   closed={!!closed}
+                                  stale={!!message.held_stale}
                                   onUse={phoneWay ? () => { setText(message.body); composer.current?.focus(); } : undefined}
                                 />}
                               </div>
@@ -484,9 +486,9 @@ export function InboxConversation({ id }: { id: string }) {
 
 /**
  * A held reply in the thread: send it as written, or drop it. Where the conversation takes no
- * answer (`closed`), it cannot be sent; `onUse` puts its words in the composer for the way left.
+ * answer (`closed`) or moved on (`stale`), it cannot be sent; `onUse` puts its words in the composer for the way left.
  */
-function HeldActions({ outboxId, closed, onUse }: { outboxId: string; closed: boolean; onUse?: () => void }) {
+function HeldActions({ outboxId, closed, stale, onUse }: { outboxId: string; closed: boolean; stale: boolean; onUse?: () => void }) {
   const { t } = useTranslation();
   const approve = useInboxMutation(() => api.approveReply(outboxId));
   const discard = useInboxMutation(() => api.discardReply(outboxId));
@@ -495,7 +497,8 @@ function HeldActions({ outboxId, closed, onUse }: { outboxId: string; closed: bo
     <div className="flex flex-col gap-1.5" data-testid="held-in-thread">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-warning">{t('inbox.heldReply')}</span>
-        {!closed && (
+        {stale && !closed && <Blocked reason="stale" />}
+        {!closed && !stale && (
           <Button size="sm" variant="secondary" loading={approve.isPending} disabled={busy} onClick={() => approve.mutate()}>
             {t('inbox.approveHeld')}
           </Button>

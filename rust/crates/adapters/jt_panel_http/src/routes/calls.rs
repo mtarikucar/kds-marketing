@@ -23,7 +23,8 @@ use jt_app::usecases::calls::queue::{
 };
 use jt_app::usecases::calls::say::{self as saying, SayInput, SayOut, TransferInput};
 use jt_app::usecases::calls::{
-    self, ApproveInput, CallOut, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput,
+    self, ApproveInput, CallOut, CheckInput, CheckOut, EndInput, ListQuery, OutcomesInput,
+    PlaceInput, PolicyInput,
 };
 use serde_json::Value;
 
@@ -204,6 +205,15 @@ pub async fn measures(
     ApiQuery(query): ApiQuery<MeasuresQuery>,
 ) -> Result<Json<MeasuresOut>, ApiError> {
     Ok(Json(boards::measures(&state.deps, &ctx, query).await?))
+}
+
+/// `200` with what a call to `?person_id=` or `?phone=` would be refused with now, by purpose.
+pub async fn check(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<CheckInput>,
+) -> Result<Json<CheckOut>, ApiError> {
+    Ok(Json(calls::check(&state.deps, &ctx, query).await?))
 }
 
 /// `200` with the placed call; a refusal is `409` with `details.reason`.

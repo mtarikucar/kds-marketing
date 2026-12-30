@@ -19,13 +19,20 @@ async fn pair(w: &World) -> (Person, Person, jt_app::ports::inbox::MergeRow) {
     people::add_identity(&w.deps, &w.owner_ctx, people_out[0].id, input)
         .await
         .unwrap();
-    let row = merge::list(&w.deps, &w.owner_ctx).await.unwrap().remove(0);
+    let row = merge::list(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap()
+        .remove(0)
+        .row;
     (people_out.remove(0), people_out.remove(0), row)
 }
 #[tokio::test]
 async fn merge_refuses_two_open_journeys() {
     let w = world().await;
     let (a, _, m) = pair(&w).await;
+    // Said on the list, before anyone presses.
+    let listed = merge::list(&w.deps, &w.owner_ctx).await.unwrap();
+    assert_eq!(listed[0].blocked, Some("two_open_journeys"));
     let err = merge::apply(
         &w.deps,
         &w.owner_ctx,

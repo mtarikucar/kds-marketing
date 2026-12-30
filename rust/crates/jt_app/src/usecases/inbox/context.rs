@@ -53,6 +53,9 @@ pub struct Approval {
     pub item_id: Option<PublicItemId>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub deadline: Option<OffsetDateTime>,
+    /// Why approving it would be refused now: it can only be discarded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
 }
 /// One of a person's recent conversations as the context shows it: the conversation and its
 /// latest messages, each with its files.
@@ -510,7 +513,9 @@ pub(crate) async fn pending_in(
                 Some(id) => r.public_items().get(id).await?.and_then(|i| i.deadline),
                 None => None,
             };
+            let blocked = super::reply_state::held_reason(deps, r, ctx, &row).await?;
             out.approvals.push(Approval {
+                blocked,
                 outbox_id: row.id,
                 conversation_id: row.conversation_id,
                 item_id,
