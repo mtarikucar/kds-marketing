@@ -193,6 +193,9 @@ impl ByteSource for Skip {
 /// and its route to serve, one that lives longer.
 pub const MAX_SEND_URL_LIFETIME: time::Duration = time::Duration::minutes(30);
 
+/// The types a small copy is made of ([`FileStore::small_picture`]).
+pub const SMALL_PICTURE_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
+
 #[async_trait]
 pub trait FileStore: Send + Sync {
     /// Verify active storage with a nonempty write, sync, readback and cleanup outside tenants.
@@ -401,6 +404,23 @@ pub trait FileStore: Send + Sync {
         expires_at: OffsetDateTime,
     ) -> Result<Url, AppError> {
         self.device_url(ws, id, expires_at).await
+    }
+    /// An address, as [`FileStore::preview_url`] signs one, of a small copy of picture `id` for a
+    /// list ([`FileStore::small_picture`]). The file is not looked for: an address of one that is
+    /// not there reads nothing. This default is the preview's address.
+    async fn small_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        expires_at: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        self.preview_url(ws, id, expires_at).await
+    }
+    /// Picture `id` as a small JPEG, made once and kept with the file. `NOT_FOUND` for a file that
+    /// is not there or is none of [`SMALL_PICTURE_TYPES`]. This default has none.
+    async fn small_picture(&self, ws: WorkspaceId, id: FileId) -> Result<Vec<u8>, AppError> {
+        let _ = (ws, id);
+        Err(AppError::not_found("small picture"))
     }
     /// An address, signed as [`FileStore::provider_url`] signs one but for a person's download of
     /// a mail attachment (spec 2026-10-30-leads-pool-outreach-design.md §3.15): served only as a

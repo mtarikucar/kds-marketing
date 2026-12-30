@@ -2348,3 +2348,36 @@ async fn the_library_is_read_a_page_at_a_time_with_nothing_repeated_or_missed() 
         assert_eq!(page(bad).await.unwrap_err().code, ErrorCode::Validation);
     }
 }
+
+/// A list asked for small copies names one for each picture, the same address within an hour, so a
+/// browser keeps what it has; a video has none, and a list that did not ask carries none.
+#[tokio::test]
+async fn a_list_names_a_small_copy_of_each_picture() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w, &w.ctx, "workshop", json!({})).await;
+    let extra = || json!({"olay_id": o.id, "share": "shareable"});
+    let file = upload(&w, "photo", "image/png", &png(1)).await;
+    let photo = add(&w, &w.ctx, "photo", file, extra()).await;
+    let file = upload(&w, "gif", "image/gif", b"GIF89a-moving").await;
+    let gif = add(&w, &w.ctx, "gif", file, extra()).await;
+    let list = async |q: Value| {
+        library::materials_list(&w.d, &w.ctx, input(q))
+            .await
+            .unwrap()
+    };
+    assert!(list(json!({})).await.small_urls.is_none());
+    let urls = list(json!({"small": true})).await.small_urls.unwrap();
+    assert!(urls.contains_key(&photo.id) && !urls.contains_key(&gif.id));
+    let preview = |id| library::material_preview(&w.d, &w.ctx, input(json!({"material_id": id})));
+    assert_eq!(
+        preview(photo.id).await.unwrap().small_url.as_ref(),
+        urls.get(&photo.id)
+    );
+    assert_eq!(preview(gif.id).await.unwrap().small_url, None);
+    let mut later = w.ctx.clone();
+    later.now += time::Duration::minutes(1);
+    let again = library::materials_list(&w.d, &later, input(json!({"small": true})))
+        .await
+        .unwrap();
+    assert_eq!(again.small_urls.unwrap(), urls);
+}

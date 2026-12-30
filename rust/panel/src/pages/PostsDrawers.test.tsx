@@ -35,10 +35,10 @@ const intelligence = { status: 'pending', description: '', group_name: null, dat
 const files: FetchRoutes = {
   'GET /api/content/tree': tree([olay('o1', { title: 'Kadıköy atölyesi', status: 'confirmed' }), olay('o2', { title: 'Yılbaşı pazarı', status: 'proposed' })]),
   'GET /api/content/analysis-queue': { items: [{ material: material('mq', { title: 'Yeni yükleme', binding: { kind: 'unfiled' } }), intelligence, unfiled: true, stage: 'waiting' }] },
-  'GET /api/studio/materials?state=live': materialsPage(material('m1', { title: 'Raf fotoğrafı', share: null }), material('m2', { title: 'Fırın önü' })),
-  'GET /api/studio/materials?state=unshared': materialsPage(material('m1', { title: 'Raf fotoğrafı', share: null })),
-  'GET /api/studio/materials?state=unshared&limit=1': { ...materialsPage(material('m1', { share: null })), total: 57 },
-  'GET /api/studio/materials?olay_id=o1&state=live': materialsPage(material('m3', { title: 'Kadıköy masası' })),
+  'GET /api/studio/materials?state=live&small=true': materialsPage(material('m1', { title: 'Raf fotoğrafı', share: null }), material('m2', { title: 'Fırın önü' })),
+  'GET /api/studio/materials?state=unshared&small=true': materialsPage(material('m1', { title: 'Raf fotoğrafı', share: null })),
+  'GET /api/studio/materials?state=unshared&limit=1&small=true': { ...materialsPage(material('m1', { share: null })), total: 57 },
+  'GET /api/studio/materials?olay_id=o1&state=live&small=true': materialsPage(material('m3', { title: 'Kadıköy masası' })),
   'POST /api/studio/olays/o2/confirm': olay('o2', { status: 'confirmed' }),
   'GET /api/studio/olays': [],
 };
@@ -64,8 +64,8 @@ describe('Dosyalar', () => {
     const user = userEvent.setup();
     open('/materials?files=1', {
       ...files,
-      'GET /api/studio/materials?state=live': { materials: [material('m1', { title: 'Raf' })], total: 2, next_after: 'm1' },
-      'GET /api/studio/materials?state=live&after=m1': { materials: [material('m2', { title: 'Fırın' })], total: 2, next_after: null },
+      'GET /api/studio/materials?state=live&small=true': { materials: [material('m1', { title: 'Raf' })], total: 2, next_after: 'm1' },
+      'GET /api/studio/materials?state=live&after=m1&small=true': { materials: [material('m2', { title: 'Fırın' })], total: 2, next_after: null },
     });
     const drawer = await screen.findByRole('region', { name: P.files.title });
     expect(await within(drawer).findByText('Showing 1 of 2')).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe('Dosyalar', () => {
     const later = { renderer: 'jeeta-later', role: 'some_new_role', variant: 'v1', frame: 'some_new_frame', sources: ['m1'] };
     const { router } = open('/materials?files=1', {
       ...files,
-      'GET /api/studio/materials?state=live': materialsPage(material('m1', { title: 'Raf fotoğrafı' }), material('m9', { title: 'Yeni bir çizim', composition: later })),
+      'GET /api/studio/materials?state=live&small=true': materialsPage(material('m1', { title: 'Raf fotoğrafı' }), material('m9', { title: 'Yeni bir çizim', composition: later })),
       'GET /api/studio/materials/m9': { material: material('m9', { title: 'Yeni bir çizim', composition: later }), used_in: [] },
     });
     const drawer = await screen.findByRole('region', { name: P.files.title });

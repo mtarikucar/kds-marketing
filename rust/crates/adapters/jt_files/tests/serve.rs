@@ -1202,3 +1202,126 @@ async fn a_sends_address_serves_its_one_file_as_its_checked_type_and_nothing_els
     );
     std::fs::remove_dir_all(p).unwrap();
 }
+
+/// A picture of `w` by `h` in `format`, see-through at its top left corner when it can be.
+fn picture(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
+    let mut drawn = image::RgbaImage::from_fn(w, h, |x, y| {
+        image::Rgba([(x % 251) as u8, (y % 241) as u8, 90, 255])
+    });
+    if format == image::ImageFormat::Png {
+        for (x, y) in (0..40).flat_map(|x| (0..40).map(move |y| (x, y))) {
+            drawn.put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    let drawn = image::DynamicImage::ImageRgba8(drawn);
+    let drawn = match format {
+        image::ImageFormat::Jpeg => image::DynamicImage::ImageRgb8(drawn.into_rgb8()),
+        _ => drawn,
+    };
+    drawn.write_to(&mut out, format).unwrap();
+    out.into_inner()
+}
+
+async fn stored(d: &DiskFiles, ws: WorkspaceId, bytes: Vec<u8>, mime: &str) -> FileId {
+    let id = FileId::new_v7();
+    let filename = "picture".to_owned();
+    let mime = mime.to_owned();
+    d.put(
+        ws,
+        id,
+        MediaUpload {
+            bytes,
+            mime,
+            filename,
+        },
+    )
+    .await
+    .unwrap();
+    id
+}
+
+async fn small_signed(d: &DiskFiles, ws: WorkspaceId, id: FileId) -> String {
+    let url = d
+        .small_url(ws, id, FIXED_NOW + Duration::minutes(90))
+        .await
+        .unwrap();
+    format!("{}?{}", url.path(), url.query().unwrap())
+}
+
+/// A list's tile is a small upright JPEG of the picture, made once, kept by the browser, and gone
+/// with the file.
+#[tokio::test]
+async fn a_small_picture_is_made_once_and_goes_with_its_file() {
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let app = jt_files::router(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY);
+    let whole = picture(1200, 1500, image::ImageFormat::Png);
+    let id = stored(&d, ws, whole, "image/png").await;
+    let path = small_signed(&d, ws, id).await;
+
+    let mut answers = Vec::new();
+    for _ in 0..2 {
+        let answer = app.clone().oneshot(get(&path)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.headers()["content-type"], "image/jpeg");
+        assert_eq!(answer.headers()["cache-control"], "private, max-age=3600");
+        answers.push(drain(answer.into_body()).await.0);
+    }
+    assert_eq!(answers[0], answers[1]);
+    let seen = image::load_from_memory(&answers[0]).unwrap().into_rgb8();
+    assert_eq!(seen.dimensions(), (512, jt_files::SMALL_SIDE));
+    assert!(seen.get_pixel(3, 3).0.iter().all(|c| *c > 240));
+
+    // Nothing but the file and its small copy is left in the directory; the copy is no file.
+    let names = || -> Vec<String> {
+        let all = std::fs::read_dir(p.join(ws.to_string())).unwrap();
+        let mut all: Vec<_> = all
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        all.sort();
+        all
+    };
+    assert_eq!(names(), [id.to_string(), format!("{id}.small")]);
+    d.delete(ws, id).await.unwrap();
+    assert_eq!(names(), Vec::<String>::new());
+    let answer = app.oneshot(get(&path)).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+}
+
+/// Its address reads the small picture alone, and what is no picture has none.
+#[tokio::test]
+async fn a_small_address_reads_nothing_else() {
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let app = jt_files::router(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY);
+    let status = async |path: String| app.clone().oneshot(get(&path)).await.unwrap().status();
+    let photo = stored(
+        &d,
+        ws,
+        picture(300, 200, image::ImageFormat::Jpeg),
+        "image/jpeg",
+    )
+    .await;
+    let path = small_signed(&d, ws, photo).await;
+    assert_eq!(status(path.clone()).await, StatusCode::OK);
+    assert_eq!(
+        status(path.replace("purpose=small", "purpose=preview")).await,
+        StatusCode::NOT_FOUND
+    );
+    // A picture whose bytes do not read as one, and a file of another kind.
+    let mut broken = picture(300, 200, image::ImageFormat::Png);
+    broken.truncate(60);
+    let broken = stored(&d, ws, broken, "image/png").await;
+    assert_eq!(
+        status(small_signed(&d, ws, broken).await).await,
+        StatusCode::NOT_FOUND
+    );
+    let (other, _) = large(&d, ws).await;
+    assert_eq!(
+        status(small_signed(&d, ws, other).await).await,
+        StatusCode::NOT_FOUND
+    );
+}

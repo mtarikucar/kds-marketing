@@ -289,21 +289,28 @@ export function MediaThumb({
   url,
   alt,
   controls = false,
+  onFail,
 }: {
   mime: string;
   url?: string | null;
   alt: string;
   controls?: boolean;
+  /** Told when `url` shows nothing, to try another. */
+  onFail?: () => void;
 }) {
   const { t } = useTranslation();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = () => {
+    setFailedUrl(url ?? null);
+    onFail?.();
+  };
   if (url && failedUrl !== url && mime.startsWith('video/'))
     return (
       <video
         src={url}
         aria-label={alt}
         controls={controls}
-        onError={() => setFailedUrl(url)}
+        onError={failed}
         preload="metadata"
         className="h-40 w-full rounded-md bg-surface-muted"
       />
@@ -313,13 +320,14 @@ export function MediaThumb({
       <img
         src={url}
         alt={alt}
-        onError={() => setFailedUrl(url)}
+        onError={failed}
         className={
           controls
             ? 'h-48 max-h-72 w-full rounded-md bg-surface-muted object-contain'
             : 'h-24 w-full rounded-md object-cover'
         }
         loading="lazy"
+        decoding="async"
       />
     );
   }
@@ -339,7 +347,28 @@ export function MediaThumb({
   );
 }
 
-/** Signed preview access is checked by the server against this material and tenant. */
+/**
+ * Where a material's picture is read: in a list its small copy, which the list itself names, and
+ * the file as it is for `whole` or when there is no small copy. The server checks access to each.
+ */
+export function useMaterialPicture(material: m.Material, whole = false) {
+  const key = useMaterialsKey();
+  const [failed, setFailed] = useState<string[]>([]);
+  const works = (url?: string | null) => !!url && !failed.includes(url);
+  const listed = !whole && works(material.small_url);
+  const preview = useQuery({
+    queryKey: [...key, 'preview', material.id, material.revision],
+    queryFn: () => m.materialPreview(material.id),
+    enabled: !material.erased_at && !listed,
+    staleTime: 60_000,
+    refetchInterval: 4 * 60_000,
+    retry: false,
+  });
+  const small = whole ? undefined : [material.small_url, preview.data?.small_url].find(works);
+  const url = small ?? preview.data?.url;
+  return { url, error: !listed && preview.error, onFail: () => url && setFailed((all) => [...all, url]) };
+}
+
 export function MaterialPreview({
   material,
   controls = false,
@@ -347,25 +376,18 @@ export function MaterialPreview({
   material: m.Material;
   controls?: boolean;
 }) {
-  const key = useMaterialsKey();
   const { t } = useTranslation();
-  const preview = useQuery({
-    queryKey: [...key, 'preview', material.id, material.revision],
-    queryFn: () => m.materialPreview(material.id),
-    enabled: !material.erased_at,
-    staleTime: 60_000,
-    refetchInterval: 4 * 60_000,
-    retry: false,
-  });
+  const picture = useMaterialPicture(material, controls);
   return (
     <div className="w-full space-y-1">
       <MediaThumb
         controls={controls}
         mime={material.mime}
-        url={preview.data?.url}
+        url={picture.url}
+        onFail={picture.onFail}
         alt={materialLabel(t, material)}
       />
-      {preview.error && (
+      {picture.error && (
         <span className="text-xs text-muted-foreground">
           {t('materials.intelligence.previewUnavailable')}
         </span>

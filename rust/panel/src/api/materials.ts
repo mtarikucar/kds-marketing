@@ -109,6 +109,8 @@ export type Actor =
   | { kind: 'system'; component: string };
 export interface Material {
   id: string;
+  /** Where a small copy of its picture is read; only on a row of the list (`materialsList`). */
+  small_url?: string;
   workspace_id: string;
   file_id: string;
   mime: string;
@@ -222,7 +224,13 @@ export type MaterialState = 'live' | 'erased' | 'needs_review' | 'reference' | '
 /** `olay_id` or `genel`, a state (live unless said) and words to find: the server's, over the whole library. */
 export interface MaterialsFilter { olay_id?: string; genel?: boolean; state?: MaterialState; q?: string; mime?: string }
 /** A page of the library: `total` counts all that fit, `next_after` is the next page's `after`. */
-export interface MaterialsPage { materials: Material[]; total: number; next_after: string | null }
+export interface MaterialsPage {
+  materials: Material[];
+  total: number;
+  next_after: string | null;
+  /** By material: where a small copy of its picture is read, for the tiles of a list. */
+  small_urls?: Record<string, string>;
+}
 
 export type MaterialProductionKind = 'edit' | 'crop' | 'poster';
 export interface MaterialProduction {
@@ -359,7 +367,10 @@ export const olayConfirm = (id: string, expected_revision: number) =>
   request<Olay>('POST', `${olay(id)}/confirm`, { body: { expected_revision } });
 
 export const materialsList = (q: MaterialsFilter & { limit?: number; after?: string } = {}) =>
-  request<MaterialsPage>('GET', `${root}/materials`, { query: { ...q } });
+  request<MaterialsPage>('GET', `${root}/materials`, { query: { ...q, small: true } }).then((page) => ({
+    ...page,
+    materials: page.materials.map((row) => ({ ...row, small_url: page.small_urls?.[row.id] })),
+  }));
 export const materialGet = (id: string) => request<MaterialDetail>('GET', material(id));
 export const materialProductions = (source_material_id: string) =>
   request<MaterialProduction[]>('GET', `${root}/material-productions`, { query: { source_material_id } });
@@ -380,7 +391,7 @@ export const materialMetadata = (id: string, expected_revision: number, body: Ma
     body: { ...body, expected_revision },
   });
 export const materialPreview = (id: string) =>
-  request<{ url: string; expires_at: string }>('GET', `${material(id)}/preview`);
+  request<{ url: string; expires_at: string; small_url?: string | null }>('GET', `${material(id)}/preview`);
 
 /** Adds a file stored by `studio.file_upload` (`fileUpload`) as a material. */
 export const materialAdd = (body: MaterialAddInput) =>
