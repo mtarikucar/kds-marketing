@@ -88,6 +88,7 @@ fn taking(f: &Fixture, o: &Offer) -> Taking {
         module_id: "cargo".into(),
         trial_until: Some(FIXED_NOW),
         ended: false,
+        keeps_version: true,
         taken_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     }

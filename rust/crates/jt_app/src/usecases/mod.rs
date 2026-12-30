@@ -63,6 +63,7 @@ pub mod setup;
 pub mod showcase;
 pub mod showcase_numbers;
 pub mod showcase_sales;
+pub mod showcase_updates;
 pub mod social;
 pub mod spending;
 pub mod strategy;

@@ -13,7 +13,8 @@
 //!    A module that runs its own code never runs on this alone: it is tried on a copy of the
 //!    buyer's records and waits for their owner's yes ([`super::own_code::bring`]), with a box
 //!    and a records file of its own. Whoever takes it can read its code.
-//! 4. A newer version reaches the businesses that took the module when each of them takes it.
+//! 4. A newer version reaches the businesses that took the module when each of them takes it, or by
+//!    itself when it runs its own code, once the owner agreed if it may do more ([`super::showcase_updates`]).
 //!
 //! What crosses from one business to another is the module's definition and the words of an offer
 //! or a quote. No record crosses, in either direction, and a seller learns how many took a module,
@@ -179,6 +180,8 @@ pub struct TakenOut {
     /// While it is only tried: when the trial ends and the module is taken out again.
     #[serde(with = "time::serde::rfc3339::option")]
     pub trial_until: Option<OffsetDateTime>,
+    /// It keeps this version; otherwise a newer one that may do no more arrives by itself.
+    pub keeps_version: bool,
 }
 
 /// One of the workspace's own offers.
@@ -502,6 +505,7 @@ fn card(ctx: &Ctx, o: &Offer, v: &OfferVersion, had: &Had) -> CardOut {
             runs: !runs_code || code.runs,
             waits: code.waits,
             trial_until: t.trial_until,
+            keeps_version: t.keeps_version,
         }),
         can_take,
         can_try: !can_take
@@ -1091,6 +1095,7 @@ pub(super) async fn had_it(
     trial_until: Option<OffsetDateTime>,
 ) -> Result<TakeOut, AppError> {
     // A newer version is the same taking; after a trial, or a return, it is had from now on.
+    let keeps_version = taking.as_ref().is_some_and(|t| !t.ended && t.keeps_version);
     let since = taking.filter(|t| !t.ended && t.trial_until == trial_until);
     let taking = Taking {
         workspace_id: ctx.workspace_id,
@@ -1100,6 +1105,7 @@ pub(super) async fn had_it(
         module_id: module_id.clone(),
         trial_until,
         ended: false,
+        keeps_version,
         taken_at: since.map_or(ctx.now, |t| t.taken_at),
         updated_at: ctx.now,
     };
@@ -1225,7 +1231,7 @@ async fn bring(
 }
 
 /// What of `offer` stands in the workspace of `repos`; `trial`: only when its trial is over.
-async fn standing(
+pub(super) async fn standing(
     repos: &mut dyn TenantRepos,
     offer: Uuid,
     trial: bool,

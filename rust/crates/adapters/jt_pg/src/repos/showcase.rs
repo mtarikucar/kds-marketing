@@ -202,10 +202,10 @@ impl ShowcaseRepo for PgTenantRepos {
     async fn save_taking(&mut self, t: &Taking) -> Result<(), AppError> {
         sqlx::query(
             "insert into module_takings (workspace_id,offer_id,seller_workspace_id,version,\
-             module_id,taken_at,updated_at,trial_until,ended) \
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9) \
+             module_id,taken_at,updated_at,trial_until,ended,keeps_version) \
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) \
              on conflict (workspace_id,offer_id) do update set version=$4,module_id=$5,taken_at=$6,updated_at=$7,\
-             trial_until=$8,ended=$9",
+             trial_until=$8,ended=$9,keeps_version=$10",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(t.offer_id)
@@ -216,6 +216,7 @@ impl ShowcaseRepo for PgTenantRepos {
         .bind(t.updated_at)
         .bind(t.trial_until)
         .bind(t.ended)
+        .bind(t.keeps_version)
         .execute(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "save taking"))?;
