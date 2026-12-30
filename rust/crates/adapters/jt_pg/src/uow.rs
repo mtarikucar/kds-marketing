@@ -539,6 +539,9 @@ impl PlatformRepos for PgPlatformRepos {
     > {
         crate::repos::showcase::on_show(&mut self.tx).await
     }
+    async fn showcase_use(&mut self) -> Result<jt_app::ports::showcase::Use, AppError> {
+        crate::repos::showcase::in_use(&mut self.tx).await
+    }
     async fn showcase_lock_version(
         &mut self,
         offer: uuid::Uuid,

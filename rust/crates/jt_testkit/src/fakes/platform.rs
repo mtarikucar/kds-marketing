@@ -150,6 +150,24 @@ impl PlatformRepos for MemPlatform {
     > {
         Ok(self.state().showcase.on_show())
     }
+    async fn showcase_use(&mut self) -> Result<jt_app::ports::showcase::Use, AppError> {
+        let state = self.state();
+        let active: Vec<WorkspaceId> = state
+            .workspaces
+            .iter()
+            .filter(|w| w.status == WorkspaceStatus::Active)
+            .map(|w| w.id)
+            .collect();
+        let registries = active
+            .iter()
+            .map(|ws| {
+                let of = |(id, _): &&(WorkspaceId, serde_json::Value)| id == ws;
+                let registry = state.module_registries.iter().find(of);
+                (*ws, registry.map(|(_, v)| v.clone()))
+            })
+            .collect();
+        Ok(state.showcase.in_use(&active, registries))
+    }
     async fn showcase_lock_version(
         &mut self,
         offer: uuid::Uuid,

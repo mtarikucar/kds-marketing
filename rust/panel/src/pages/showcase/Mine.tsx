@@ -13,10 +13,12 @@ import {
 } from '@/components/ui';
 import { modulePath, useModules } from '@/lib/modules';
 import { ownPath, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
+import { useKindWords } from '@/lib/flow';
 import { NewModule } from '@/pages/flow/NewModule';
 import { OfferForm } from './OfferForm';
 import { PayoutForm } from './PayoutForm';
-import { PriceBadge, useCanDeal, useDeal, waitsHere } from './shared';
+import { Share } from './ModulePage';
+import { PriceBadge, useCanDeal, useDeal, useNumbers, waitsHere } from './shared';
 
 /** One module this business made, and how far it has come. */
 interface Made {
@@ -96,10 +98,28 @@ function Path({ row }: { row: Made }) {
   );
 }
 
+/** How many businesses had it at the end of each of the last weeks; none yet draws nothing. */
+function Growth({ offer }: { offer: string }) {
+  const { t } = useTranslation();
+  const counted = useNumbers().data?.modules.find((m) => m.offer_id === offer);
+  const weeks = counted?.weeks ?? [];
+  const most = Math.max(0, ...weeks);
+  if (!counted || most === 0) return null;
+  return (
+    <div className="flex shrink-0 items-end gap-3">
+      <div role="img" aria-label={t('showcase.growth', { weeks: weeks.join(', ') })} className="flex h-9 items-end gap-1">
+        {weeks.map((n, i) => <span key={i} title={String(n)} style={{ height: `${Math.max(6, (n / most) * 100)}%` }} className={cn('w-2 rounded-sm', i === weeks.length - 1 ? 'bg-primary' : 'bg-primary/25')} />)}
+      </div>
+      {!!counted.lately && <p className="text-caption font-medium text-primary">{t('showcase.moreLately', { count: counted.lately })}</p>}
+    </div>
+  );
+}
+
 function Row({ row, quotes, mayDecide, canRenew, onOffer, onQuotes }: { row: Made; quotes: number; mayDecide: boolean; canRenew: boolean; onOffer: () => void; onQuotes: () => void }) {
   const { t } = useTranslation();
   const deal = useCanDeal();
   const { offer } = row;
+  const has = useNumbers().data?.modules.find((m) => m.offer_id === offer?.offer_id && !!offer)?.businesses;
   const [leaving, setLeaving] = useState(false);
   const putBack = useDeal(() => installModule(row.id), () => t('showcase.added'));
   const withdraw = useDeal((id: string) => withdrawOffer(id), () => t('showcase.withdrawn'), () => setLeaving(false));
@@ -111,11 +131,12 @@ function Row({ row, quotes, mayDecide, canRenew, onOffer, onQuotes }: { row: Mad
         <div className="min-w-0 space-y-1">
           <p className="flex flex-wrap items-center gap-2"><span className="min-w-0 break-words font-medium">{row.name}</span>{offer && <PriceBadge pricing={offer.pricing} />}</p>
           {offer
-            ? <p className="text-caption text-muted-foreground">{t('showcase.version', { n: offer.latest_version })} · {t('showcase.takers', { count: offer.takers })}{offered && offer.state !== 'listed' && offer.listed_version ? ` · ${t('showcase.listedStill', { n: offer.listed_version })}` : ''}</p>
+            ? <p className="text-caption text-muted-foreground">{t('showcase.version', { n: offer.latest_version })} · {t('showcase.takers', { count: has ?? offer.takers })}{offered && offer.state !== 'listed' && offer.listed_version ? ` · ${t('showcase.listedStill', { n: offer.listed_version })}` : ''}</p>
             : row.text && <p className="line-clamp-2 text-caption text-muted-foreground">{row.text}</p>}
           {offered && offer.state === 'refused' && offer.reason && <p className="break-words border-s-2 border-danger ps-3 text-sm">{offer.reason}</p>}
         </div>
       </div>
+      {offer && <Growth offer={offer.offer_id} />}
       <Path row={row} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 lg:w-72 lg:justify-end">
         {row.to && <Button asChild size="sm" variant="ghost"><Link to={row.to}>{t('showcase.open')}</Link></Button>}
@@ -123,6 +144,7 @@ function Row({ row, quotes, mayDecide, canRenew, onOffer, onQuotes }: { row: Mad
         {deal && row.idle && <Button size="sm" loading={putBack.isPending} onClick={() => putBack.mutate(undefined)}><Plus className="h-4 w-4" aria-hidden="true" />{t('showcase.add')}</Button>}
         {quotes > 0 && <Button size="sm" onClick={onQuotes}>{t('showcase.quotesWaiting', { count: quotes })}</Button>}
         {deal && row.canOffer && !offered && <Button size="sm" variant={row.proposed ? 'outline' : 'primary'} onClick={onOffer}><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.sellThis')}</Button>}
+        {offered && offer.listed_version && <Share small id={offer.offer_id} name={row.name} />}
         {deal && offered && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="sm" variant="outline" aria-label={`${t('showcase.more')}: ${row.name}`}><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
@@ -149,11 +171,14 @@ function StartCard({ icon, title, hint, onClick }: { icon: ReactNode; title: str
 }
 
 /** The two ways a module of one's own begins: an agent writes it, or a person defines it here. */
-function Start() {
+function Start({ build, onBuildDone }: { build: string | null; onBuildDone: () => void }) {
   const { t } = useTranslation();
+  const words = useKindWords();
   const address = useMcpUrl();
-  const [how, setHow] = useState<'agent' | 'hand' | null>(null);
-  const shut = (open: boolean) => { if (!open) setHow(null); };
+  const [how, setHow] = useState<'agent' | 'hand' | null>(build ? 'hand' : null);
+  const done = () => { setHow(null); onBuildDone(); };
+  const shut = (open: boolean) => { if (!open) done(); };
+  const ask = build ? t('showcase.agentAskFor', { kind: words.name(build), key: build }) : t('showcase.agentAskText');
   return (
     <section aria-label={t('showcase.startNew')} className="grid gap-3 sm:grid-cols-2">
       <StartCard icon={<Bot className="h-5 w-5" aria-hidden="true" />} title={t('showcase.byAgent')} hint={t('showcase.byAgentHint')} onClick={() => setHow('agent')} />
@@ -162,21 +187,22 @@ function Start() {
         <DialogContent>
           <DialogHeader><DialogTitle>{t('showcase.byAgent')}</DialogTitle><DialogDescription className="sr-only">{t('showcase.byAgentHint')}</DialogDescription></DialogHeader>
           <div className="space-y-1.5"><p className="text-sm font-medium">{t('showcase.agentAddress')}</p><CopyField label={t('showcase.agentAddress')} value={address} /></div>
-          <div className="space-y-1.5"><p className="text-sm font-medium">{t('showcase.agentAsk')}</p><CopyField label={t('showcase.agentAsk')} value={t('showcase.agentAskText')} /></div>
+          <div className="space-y-1.5"><p className="text-sm font-medium">{t('showcase.agentAsk')}</p><CopyField label={t('showcase.agentAsk')} value={ask} /></div>
         </DialogContent>
       </Dialog>
       <Sheet open={how === 'hand'} onOpenChange={shut}>
         <SheetContent side="right" className="w-full sm:max-w-lg">
           <SheetHeader><SheetTitle>{t('showcase.byHand')}</SheetTitle><SheetDescription className="sr-only">{t('showcase.byHandHint')}</SheetDescription></SheetHeader>
-          <NewModule onCreated={() => { setHow(null); toast.success(t('showcase.added')); }} />
+          {build && <Button size="sm" variant="outline" className="self-start" onClick={() => setHow('agent')}><Bot className="h-4 w-4" aria-hidden="true" />{t('showcase.byAgent')}</Button>}
+          <NewModule gives={build ?? undefined} onCreated={() => { done(); toast.success(t('showcase.added')); }} />
         </SheetContent>
       </Sheet>
     </section>
   );
 }
 
-/** The modules this business made. `module` (from a module's own page) opens the offer form on it. */
-export function Mine({ data, module, onModuleDone, onQuotes }: { data: Showcase; module: string | null; onModuleDone: () => void; onQuotes: () => void }) {
+/** The modules this business made. `module` (from a module's own page) opens the offer form on it, `build` a new one that gives that kind. */
+export function Mine({ data, module, onModuleDone, build, onBuildDone, onQuotes }: { data: Showcase; module: string | null; onModuleDone: () => void; build: string | null; onBuildDone: () => void; onQuotes: () => void }) {
   const { t } = useTranslation();
   const deal = useCanDeal();
   const modules = useModules();
@@ -191,7 +217,7 @@ export function Mine({ data, module, onModuleDone, onQuotes }: { data: Showcase;
   const quotesOf = (row: Made) => data.quotes.filter((q) => q.selling && q.offer_id === row.offer?.offer_id && waitsHere(q)).length;
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {deal && <Start />}
+      {deal && <Start build={build} onBuildDone={onBuildDone} />}
       <QueryState query={{ ...modules, data: modules.data ?? (rows.length > 0 || undefined) }} keepOnError>
         {rows.length === 0
           ? <EmptyState icon={<Layers className="h-8 w-8" />} title={t('showcase.noOwnModule')} />

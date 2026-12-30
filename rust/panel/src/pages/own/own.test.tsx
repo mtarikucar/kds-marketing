@@ -56,7 +56,7 @@ describe('a proposal', () => {
     expect(await card.findByText('Calls: makes changes')).toBeInTheDocument();
     expect(card.queryByText('Aramalar: okur')).toBeNull();
     expect(card.getByText(/: may reach customers/)).toBeInTheDocument();
-    expect(await within(screen.getByTestId('sidebar')).findByRole('link', { name: /^Showcase/ })).toHaveTextContent('1 to answer');
+    expect(await within(screen.getByTestId('sidebar')).findByRole('link', { name: /^Store/ })).toHaveTextContent('1 to answer');
     await user.click(card.getByRole('button', { name: 'Yes' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ yes: true, why: '' }));
     expect(await screen.findAllByText('In use')).not.toHaveLength(0);

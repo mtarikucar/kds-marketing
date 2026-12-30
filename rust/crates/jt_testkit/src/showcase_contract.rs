@@ -284,16 +284,34 @@ pub async fn the_seller_counts_what_was_taken(uow: Arc<dyn UnitOfWork>) {
             .contains(&t)
     );
     drop(p);
+    let used = |uses: jt_app::ports::showcase::Use| {
+        uses.takings
+            .iter()
+            .filter(|x| x.offer_id == o.id && x.trial_until.is_none())
+            .count()
+    };
+    let mut p = f.uow.platform().await.unwrap();
+    let all = p.showcase_use().await.unwrap();
+    assert_eq!(all.first_listed.get(&o.id), Some(&FIXED_NOW));
+    assert_eq!(used(all), 0);
+    drop(p);
     t.version = 2;
     t.trial_until = None;
+    t.taken_at = FIXED_NOW + time::Duration::DAY;
     let mut buyer = f.uow.tenant(f.other).await.unwrap();
     buyer.showcase().save_taking(&t).await.unwrap();
-    assert_eq!(buyer.showcase().takings().await.unwrap(), vec![t]);
+    assert_eq!(buyer.showcase().takings().await.unwrap(), vec![t.clone()]);
     assert_eq!(buyer.showcase().takers(o.id).await.unwrap(), 0);
     buyer.commit().await.unwrap();
     let mut seller = f.uow.tenant(f.ws).await.unwrap();
     assert_eq!(seller.showcase().takers(o.id).await.unwrap(), 1);
     assert!(seller.showcase().takings().await.unwrap().is_empty());
+    drop(seller);
+    // Bought after the trial, it counts, in a business that is active; each one's registry is there.
+    let mut p = f.uow.platform().await.unwrap();
+    let all = p.showcase_use().await.unwrap();
+    assert!(all.registries.iter().any(|(id, _)| *id == f.other));
+    assert_eq!(used(all), 1);
 }
 
 /// An order is its two sides' to read and the platform's to move on; once paid, the offer stays

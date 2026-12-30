@@ -803,6 +803,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("research.tasks_close", GateMode::Gated, "jeeta_research_tasks_close", ("POST", "/api/research/tasks/{task_id}/close"), Write),
     // The showcase (`usecases::showcase`): modules businesses offer one another.
     twin("showcase.list", Exempt, "jeeta_showcase_list", ("GET", "/api/showcase"), Read),
+    twin("showcase.numbers", Exempt, "jeeta_showcase_numbers", ("GET", "/api/showcase/numbers"), Read),
     twin("showcase.get", Exempt, "jeeta_showcase_get", ("GET", "/api/showcase/offers/{offer_id}"), Read),
     twin("showcase.offer", Exempt, "jeeta_showcase_offer", ("POST", "/api/showcase/offers"), Write),
     twin("showcase.withdraw", Exempt, "jeeta_showcase_withdraw", ("POST", "/api/showcase/offers/{offer_id}/withdraw"), Write),

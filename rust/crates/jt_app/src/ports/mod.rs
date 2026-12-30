@@ -2244,6 +2244,8 @@ pub trait PlatformRepos: Send + Sync {
     async fn showcase_listed(
         &mut self,
     ) -> Result<Vec<(showcase::Offer, showcase::OfferVersion)>, AppError>;
+    /// What the active businesses have of the showcase.
+    async fn showcase_use(&mut self) -> Result<showcase::Use, AppError>;
     /// A version that waits for the reviewer or is listed, locked; `None` once it was refused,
     /// withdrawn or followed by a newer one.
     async fn showcase_lock_version(

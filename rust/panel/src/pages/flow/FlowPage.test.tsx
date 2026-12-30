@@ -200,7 +200,7 @@ describe('the sources on the map', () => {
     const user = userEvent.setup();
     renderAt('/flow');
     await user.click(await screen.findByRole('button', { name: 'Add' }));
-    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual([expect.stringMatching(/^Module from the showcase/), expect.stringMatching(/^Your own module/), expect.stringMatching(/^Account or agent/)]);
+    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual([expect.stringMatching(/^Module from the store/), expect.stringMatching(/^Your own module/), expect.stringMatching(/^Account or agent/)]);
     await user.click(screen.getByRole('menuitem', { name: /^Account or agent/ }));
     expect(await screen.findByRole('heading', { name: 'Account or agent' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute('href', '/agents?connect=1');
@@ -209,10 +209,10 @@ describe('the sources on the map', () => {
     expect(await screen.findByRole('button', { name: 'My modules', pressed: true })).toBeInTheDocument();
   });
 
-  it('sends the old add-a-module links to the showcase', async () => {
+  it('sends the old add-a-module links to the store', async () => {
     mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow': withSources });
     renderAt('/?add=module');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Showcase' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Store' })).toBeInTheDocument();
   });
 
   it('keeps every tool of the map in the one bar', async () => {
@@ -242,7 +242,7 @@ describe('the sources on the map', () => {
       const card = await screen.findByRole('dialog', { name: `After ${inbox.name}` });
       // Only the module that takes what this one gives; then the other ways to add.
       expect(within(card).queryByRole('button', { name: 'Add: ads' })).not.toBeInTheDocument();
-      for (const name of ['Module from the showcase', 'Your own module', 'Account or agent']) expect(within(card).getByRole('button', { name })).toBeInTheDocument();
+      for (const name of ['Module from the store', 'Your own module', 'Account or agent']) expect(within(card).getByRole('button', { name })).toBeInTheDocument();
       await userEvent.click(within(card).getByRole('button', { name: 'Add: calls' }));
       await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'inbox', to: 'calls', connected: true }));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: `After ${inbox.name}` })).not.toBeInTheDocument());
@@ -258,7 +258,7 @@ describe('the sources on the map', () => {
       await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'ads', to: 'inbox', connected: true }));
       await userEvent.click(await screen.findByRole('button', { name: 'Add an output' }));
       await userEvent.click(await screen.findByRole('button', { name: 'See it: Kargo' }));
-      expect(router.state.location.search).toBe('?offer=o1');
+      expect(router.state.location.pathname).toBe('/showcase/o1');
     });
 
     it('is not there where everything is taken, nor for who may not manage', async () => {

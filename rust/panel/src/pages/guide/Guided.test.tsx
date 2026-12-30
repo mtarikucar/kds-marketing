@@ -102,7 +102,7 @@ describe('an empty workspace’s home', () => {
     expect(await screen.findByRole('heading', { name: 'What do you want to share?' })).toBeInTheDocument();
   });
 
-  it('leaves to the showcase what few businesses need', async () => {
+  it('leaves to the store what few businesses need', async () => {
     const more = ['calls', 'design', 'ideas'].map((id) => ({ ...inbox, installed: false, blueprint: { ...inbox.blueprint, id, name: `modül ${id}` } }));
     const known = new Set(more.map((m) => m.blueprint.id));
     const all: ModulesOut = { ...coreModules, shelf: ['calls', 'design'], modules: [...coreModules.modules.filter((m) => !known.has(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })), ...more] };
@@ -139,7 +139,7 @@ describe('an empty workspace’s home', () => {
     expect(screen.getByRole('link', { name: 'Put your Claude account to work' })).toHaveAttribute('href', '/agents');
   });
 
-  it('offers the whole social media work on the showcase to whoever started with another module', async () => {
+  it('offers the whole social media work in the store to whoever started with another module', async () => {
     const parts = ['materials', 'ideas', 'content', 'social', 'results'];
     const some: ModulesOut = { ...coreModules, modules: [
       ...coreModules.modules.filter((m) => !parts.includes(m.blueprint.id)).map((m) => (m.required ? m : { ...m, installed: false })),

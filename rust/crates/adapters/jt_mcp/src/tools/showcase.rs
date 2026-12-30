@@ -8,6 +8,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, OfferInput, ReviewInput, TakeInput,
 };
+use jt_app::usecases::showcase_numbers;
 use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
 use jt_tenancy::Permission;
 use schemars::JsonSchema;
@@ -48,6 +49,29 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: list,
+        },
+        ToolDef {
+            use_case: "showcase.numbers",
+            description: "Read how the showcase grows: every module on it, Jeeta's own \
+                          (module_id) and the ones businesses offer (offer_id), the one in the \
+                          most businesses first. Each with its name, maker (null: Jeeta), \
+                          businesses (how many active businesses have it; trials and its maker \
+                          do not count), lately (how many of them took it in the last 7 days) \
+                          and since (when it was first listed); both null for Jeeta's own; \
+                          weeks (your own offers only: how many had it at the end of each of the \
+                          last 8 weeks, this one last) and link (the module's page, to send to \
+                          someone: they sign in and land on it). Who has a module is never told. \
+                          wanted: work nobody has made a module for yet, each a kind that \
+                          modules listen to (waited_by, wherever they are installed) and \
+                          nothing writes in that many businesses. To make one, read jeeta_modules_guide, build a module \
+                          that produces the kind and offer it with jeeta_showcase_offer. \
+                          What fits an open end of this workspace's flow (loose, side output, \
+                          in jeeta_flow_graph): the modules whose consumes in \
+                          jeeta_showcase_list or jeeta_modules_list has its kind. Add one with \
+                          jeeta_showcase_take or jeeta_modules_install. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<NoArgs>,
+            run: numbers,
         },
         ToolDef {
             use_case: "showcase.get",
@@ -357,6 +381,13 @@ fn list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(v)?;
         to_json(&showcase::list(d, c).await?)
+    })
+}
+
+fn numbers<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let NoArgs {} = args(v)?;
+        to_json(&showcase_numbers::numbers(d, c).await?)
     })
 }
 

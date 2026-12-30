@@ -321,7 +321,7 @@ fn price(raw: i64) -> Result<i64, AppError> {
 }
 
 pub(super) fn gone() -> AppError {
-    AppError::not_found("no such offer on the showcase")
+    AppError::not_found("no such offer in the store")
 }
 
 /// Whoever speaks for the business to another one: `capabilities.manage`, in person.
@@ -756,7 +756,7 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         (Some(id), Some(o)) if o.id != id => {
             return Err(conflict(
                 "offered_already",
-                "this module is on the showcase as another offer: send its version there",
+                "this module is in the store as another offer: send its version there",
             ));
         }
         (given, offered) => given.or(offered.map(|o| o.id)),
@@ -1031,6 +1031,8 @@ pub(super) async fn had_it(
     taking: Option<Taking>,
     trial_until: Option<OffsetDateTime>,
 ) -> Result<TakeOut, AppError> {
+    // A newer version is the same taking; after a trial, or a return, it is had from now on.
+    let since = taking.filter(|t| !t.ended && t.trial_until == trial_until);
     let taking = Taking {
         workspace_id: ctx.workspace_id,
         offer_id: offer.id,
@@ -1039,7 +1041,7 @@ pub(super) async fn had_it(
         module_id: module_id.clone(),
         trial_until,
         ended: false,
-        taken_at: taking.map_or(ctx.now, |t| t.taken_at),
+        taken_at: since.map_or(ctx.now, |t| t.taken_at),
         updated_at: ctx.now,
     };
     repos.showcase().save_taking(&taking).await?;
@@ -1070,7 +1072,7 @@ pub(super) async fn still_ours(deps: &Deps, ctx: &Ctx, offer: &str) -> Result<()
     }
     Err(conflict(
         "not_taken",
-        "this module of the showcase is not yours to run now: take it, try it or buy it there first",
+        "this module of the store is not yours to run now: take it, try it or buy it there first",
     ))
 }
 
@@ -1111,7 +1113,7 @@ pub(super) async fn before_owner(
         }),
         apart: None,
     };
-    let reason = format!("From the Showcase: {}", version.title);
+    let reason = format!("From the store: {}", version.title);
     let proposal = own_code::bring(deps, ctx, code, &reason).await?.proposal;
     if proposal.status != Status::Waiting {
         let failed = proposal.report.steps.into_iter().filter(|s| !s.ok);

@@ -24,6 +24,7 @@ import { CallDetail } from '@/pages/CallDetail';
 import { CallsPage } from '@/pages/CallsPage';
 import { DesignPage } from '@/pages/DesignPage';
 import { SalesPage } from '@/pages/SalesPage';
+import { ShowcaseModulePage } from '@/pages/showcase/ModulePage';
 import { ShowcasePage } from '@/pages/showcase/ShowcasePage';
 import { CapabilitiesPage } from '@/pages/CapabilitiesPage';
 import { ConnectPage } from '@/pages/ConnectPage';
@@ -120,6 +121,7 @@ export const routes: RouteObject[] = [
           { path: 'modules/:moduleId', element: <ModuleDetailPage /> },
           // Modules other businesses offer, and the ones this workspace offers them.
           { path: 'showcase', element: <ShowcasePage /> },
+          { path: 'showcase/:id', element: <ShowcaseModulePage /> },
           { path: 'flow', element: <Navigate to="/" replace /> },
           { path: 'activity', element: <LegacyRedirect to="/" /> },
           { path: 'billing', element: <BillingPage /> },

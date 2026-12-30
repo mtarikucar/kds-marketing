@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, PayoutAccount, Quote, ShowcaseRepo, Taking, VersionState,
+    Offer, OfferVersion, Order, PayoutAccount, Quote, ShowcaseRepo, Taking, Use, VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use serde::de::DeserializeOwned;
@@ -191,7 +191,7 @@ impl ShowcaseRepo for PgTenantRepos {
             "insert into module_takings (workspace_id,offer_id,seller_workspace_id,version,\
              module_id,taken_at,updated_at,trial_until,ended) \
              values ($1,$2,$3,$4,$5,$6,$7,$8,$9) \
-             on conflict (workspace_id,offer_id) do update set version=$4,module_id=$5,updated_at=$7,\
+             on conflict (workspace_id,offer_id) do update set version=$4,module_id=$5,taken_at=$6,updated_at=$7,\
              trial_until=$8,ended=$9",
         )
         .bind(self.workspace_id().as_uuid())
@@ -393,6 +393,32 @@ pub(crate) async fn trials_over(
         .fetch_all(tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "ended trials"))?)
+}
+
+/// What the active businesses have of the showcase.
+pub(crate) async fn in_use(tx: &mut PlatformTx<'_>) -> Result<Use, AppError> {
+    // archtest: platform-wide
+    let registries: Vec<(Uuid, Option<serde_json::Value>)> = sqlx::query_as("select w.id, m.data from workspaces w left join workspace_modules m on m.workspace_id=w.id where w.status='active'")
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "registries in use"))?;
+    // archtest: platform-wide
+    let takings = rows(sqlx::query_scalar("select to_jsonb(t) from module_takings t join workspaces w on w.id=t.workspace_id where w.status='active' and t.workspace_id<>t.seller_workspace_id and not t.ended")
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "takings in use"))?)?;
+    // archtest: platform-wide
+    let first: Vec<(Uuid, time::OffsetDateTime)> = sqlx::query_as("select offer_id, min(decided_at) from module_offer_versions where state='listed' and decided_at is not null group by offer_id")
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "first listings"))?;
+    Ok(Use {
+        registries: (registries.into_iter())
+            .map(|(id, data)| (WorkspaceId(id), data))
+            .collect(),
+        takings,
+        first_listed: first.into_iter().collect(),
+    })
 }
 
 /// The versions that wait for the showcase's reviewer, the oldest first.
