@@ -15,7 +15,9 @@ use jt_app::usecases::strategy;
 use jt_app::usecases::work::{
     self, AgentState, KnowledgeState, PendingOut, StrategyState, WorkItem, WorkKind,
 };
-use jt_capability::{CapabilityId, EffectiveStatus, Evidence, StoredStatus};
+use jt_capability::{
+    Capability, CapabilityId, EffectiveStatus, Evidence, NewCapability, StoredStatus,
+};
 use jt_connector::{EventKind, InboundEvent, InboundEventId, Provider};
 use jt_ledger::{Actor, Subject};
 use jt_strategy::{Sections, StrategyVersion, StrategyVersionId, VersionStatus};
@@ -930,15 +932,30 @@ async fn work_pending_is_derived_and_preserves_status_gating() {
     use jt_tenancy::WorkspaceStatus;
     let w = active_world().await;
     let p=people::create(&w.deps,&w.owner_ctx,serde_json::from_value(json!({"display_name":"Ada","identities":[{"channel":"phone","value":"05321234567"}],"source":"form"})).unwrap()).await.unwrap();
-    let cap = w.declare("sms_line", "SMS").await;
+    // The line works, so the reply due can go.
+    let mut cap = Capability::new(
+        CapabilityId::new_v7(),
+        w.ws,
+        NewCapability {
+            kind_key: "sms_line".into(),
+            name: "SMS".into(),
+            ..Default::default()
+        },
+        w.owner_ctx.now,
+    )
+    .unwrap();
+    cap.status = StoredStatus::Verified;
+    cap.last_verified_at = Some(w.owner_ctx.now);
+    let line = cap.id;
     let id = ConversationId::new_v7();
     let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.capabilities().insert(cap, Some(vec![1])).await.unwrap();
     r.conversations()
         .upsert_on_inbound(Conversation {
             id,
             workspace_id: w.ws,
             person_id: p.person.id,
-            capability_id: cap.capability.id,
+            capability_id: line,
             kind_key: "sms_line".into(),
             state: ConvState::Ours,
             executor: Executor::Human { user_id: None },
