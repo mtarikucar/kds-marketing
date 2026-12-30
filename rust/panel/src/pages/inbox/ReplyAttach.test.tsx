@@ -29,7 +29,7 @@ const material = {
 function answers(extra: Record<string, unknown> = {}) {
   return {
     ...inboxAnswers,
-    'GET /api/studio/materials?state=shared': materialsPage(material, { ...material, id: 'mat-3', title: 'Hareketli', mime: 'image/gif' }),
+    'GET /api/studio/materials': materialsPage(material),
     'GET /api/studio/materials/mat-1/preview': { url: 'https://files.example/files/file-9', expires_at: '2026-10-23T11:00:00Z' },
     'POST /api/inbox/conversations/conv-1/reply': { message_id: 'm-out', state: 'sent' },
     ...extra,
@@ -55,10 +55,13 @@ describe('Attaching files to a reply', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add a file' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'From the library' }));
     const dialog = await screen.findByRole('dialog');
-    // Only a material that may be sent, of a type WhatsApp takes, is offered (no GIF there).
-    const choices = within(dialog).getAllByRole('button', { name: 'Örnek kupa' });
+    const choices = await within(dialog).findAllByRole('button', { name: 'Örnek kupa' });
     expect(choices).toHaveLength(1);
-    expect(within(dialog).queryByRole('button', { name: 'Hareketli' })).toBeNull();
+    // Only a material that may be sent, of a type WhatsApp takes, is asked for (no GIF there).
+    const asked = new URLSearchParams(calls.find((c) => c.path === '/api/studio/materials')!.search);
+    expect(asked.get('state')).toBe('shared');
+    expect(asked.get('mime')).toContain('image/jpeg');
+    expect(asked.get('mime')).not.toContain('image/gif');
     await userEvent.click(choices[0]!);
     await userEvent.type(box, 'Böyle olacak');
     await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));

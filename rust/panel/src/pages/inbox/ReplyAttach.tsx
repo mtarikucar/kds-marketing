@@ -5,6 +5,7 @@ import { FileText, Film, Music, Paperclip, X } from 'lucide-react';
 import * as m from '@/api/materials';
 import type { Material } from '@/api/materials';
 import type { InboxConversationRow } from '@/api/types';
+import { QueryState } from '@/components/QueryState';
 import {
   Dialog,
   DialogContent,
@@ -23,10 +24,6 @@ import { acceptAttr, channelFiles, localRefusal, sendType, sizeText, webpAs, typ
 export type ReplyFile =
   | { kind: 'file'; file: File; mime: string; preview?: string; sticker?: boolean }
   | { kind: 'material'; material: Material };
-
-/** A library material the server would send on a channel of `table`: live, shared, of a type it takes. */
-const sendable = (table: NonNullable<ReturnType<typeof channelFiles>>, x: Material) =>
-  !x.erased_at && table.accepts.some((a) => a.mime === x.mime) && !!x.share && x.share.permission !== 'not_shareable';
 
 /** The mime type a reply file goes as. */
 export const fileMime = (f: ReplyFile) => (f.kind === 'file' ? f.mime : f.material.mime);
@@ -178,7 +175,8 @@ export function ReplyAttach({
           <DialogTitle>{t('inbox.media.fromLibrary')}</DialogTitle>
           {library && (
             <LibraryPicker
-              accepts={(x) => sendable(table, x) && !value.some((f) => f.kind === 'material' && f.material.id === x.id)}
+              mime={table.accepts.map((a) => a.mime).join(',')}
+              attached={value.flatMap((f) => (f.kind === 'material' ? [f.material.id] : []))}
               onPick={(material) => {
                 add([{ kind: 'material', material }]);
                 setLibrary(false);
@@ -203,11 +201,12 @@ function Thumb({ file }: { file: ReplyFile }) {
   return <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-label={t('inbox.media.attached')} />;
 }
 
-function LibraryPicker({ accepts, onPick }: { accepts: (material: Material) => boolean; onPick: (material: Material) => void }) {
+/** The library's materials the server would send on the channel: shared, of the types it takes. */
+function LibraryPicker({ mime, attached, onPick }: { mime: string; attached: string[]; onPick: (material: Material) => void }) {
   const { t } = useTranslation();
-  const list = useMaterials({ state: 'shared' });
-  const items = list.files.filter(accepts);
-  if (list.isPending) return <p className="text-sm text-muted-foreground">…</p>;
+  const list = useMaterials({ state: 'shared', mime });
+  const items = list.files.filter((x) => !attached.includes(x.id));
+  if (list.isPending || list.isLoadingError) return <QueryState query={list} />;
   if (!items.length && !list.hasNextPage) return <p className="text-sm text-muted-foreground">{t('inbox.media.noMaterials')}</p>;
   return (<>
     <ul className="grid max-h-[60dvh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
@@ -231,7 +230,7 @@ function LibraryPicker({ accepts, onPick }: { accepts: (material: Material) => b
         </li>
       ))}
     </ul>
-    <LoadMore query={list} shown={list.files.length} total={list.total} />
+    <LoadMore query={list} shown={items.length} total={list.total - (list.files.length - items.length)} />
   </>);
 }
 

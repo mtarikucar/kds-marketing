@@ -220,7 +220,7 @@ export interface MaterialTagInput {
 }
 export type MaterialState = 'live' | 'erased' | 'needs_review' | 'reference' | 'unshared' | 'shared' | 'postable' | 'all';
 /** `olay_id` or `genel`, a state (live unless said) and words to find: the server's, over the whole library. */
-export interface MaterialsFilter { olay_id?: string; genel?: boolean; state?: MaterialState; q?: string }
+export interface MaterialsFilter { olay_id?: string; genel?: boolean; state?: MaterialState; q?: string; mime?: string }
 /** A page of the library: `total` counts all that fit, `next_after` is the next page's `after`. */
 export interface MaterialsPage { materials: Material[]; total: number; next_after: string | null }
 

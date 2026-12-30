@@ -514,6 +514,7 @@
     "loading": "Loading…",
     "retry": "Try again",
     "loadMore": "Load more",
+    "moreFailed": "The rest could not be loaded.",
     "shownOf": "Showing {{shown}} of {{total}}",
     "pageNotLoaded": "This page could not be opened. Check your connection and try again.",
     "cancel": "Cancel",

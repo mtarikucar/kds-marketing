@@ -400,7 +400,7 @@ fn library_definitions() -> Vec<ToolDef> {
             "List the materials, newest first, 40 at a time (limit 1..=100): state live (the \
              default), erased, needs_review, reference (the fixed example of a product or \
              character), unshared (no share permission yet), shared, postable (shared, filed and \
-             of publishable quality) or all; olay_id or genel filters; q finds words in a file's name, labels, collection, \
+             of publishable quality) or all; olay_id, genel or mime (image/jpeg,image/png) filter; q finds words in a file's name, labels, collection, \
              description, what is said in it and what was asked to be filmed, the closest first \
              (ask in the words of what you look for: \"boyanan kedi\"). Each names its file_id, origin, binding (olay or genel), \
              freed, share permission, tags and people. needs_review: no share permission, a \

@@ -2320,6 +2320,19 @@ async fn the_library_is_read_a_page_at_a_time_with_nothing_repeated_or_missed() 
         .unwrap();
     assert_eq!((rest.materials.len(), rest.next_after), (2, None));
     assert_eq!(page(json!({"genel": true})).await.unwrap().total, 0);
+    let of_types = async |t: &str| page(json!({"mime": t})).await.unwrap().total;
+    assert!(of_types("video/mp4,image/png").await >= 6);
+    // The last one read is renamed: the search says to start again, not that nothing is left.
+    let last = first.next_after.unwrap();
+    library::material_tag(
+        &w.d,
+        &w.ctx,
+        input(json!({"material_id": last, "expected_revision": 1, "title": "Tabak"})),
+    )
+    .await
+    .unwrap();
+    let e = page(json!({"q": "kase", "after": last})).await.unwrap_err();
+    assert_eq!(e.details["field"], "after");
     let of = async |state: &str| page(json!({"state": state})).await.unwrap().total;
     // All but the late one, which may not be shown to anyone.
     assert_eq!(

@@ -72,6 +72,7 @@ describe('Dosyalar', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Load more' }));
     expect(await within(drawer).findByText('Fırın')).toBeInTheDocument();
     expect(within(drawer).getByText('Raf')).toBeInTheDocument();
+    expect(within(drawer).getByText('Showing 2 of 2')).toHaveClass('sr-only');
     expect(within(drawer).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 

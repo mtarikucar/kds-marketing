@@ -201,6 +201,9 @@ pub struct MaterialsQuery {
     /// Words to find in its name, labels, collection, description, speech or shoot request.
     #[serde(default)]
     pub q: Option<String>,
+    /// Only files of these media types, apart by commas (`image/jpeg,image/png`).
+    #[serde(default)]
+    pub mime: Option<String>,
     /// How many to answer: 1..=[`MAX_MATERIALS_PAGE`], [`MATERIALS_PAGE`] unless said.
     #[serde(default)]
     pub limit: Option<usize>,
@@ -488,7 +491,8 @@ fn in_state(m: &Material, state: MaterialState) -> bool {
 
 /// A page of the workspace's materials, newest first: `state` (live unless said), `olay_id` and
 /// `genel` filter, `q` searches (the closest first). A page starts after a material's place in
-/// that order, so one added, or one that left the filter, in between repeats and hides none.
+/// that order, so a file added, or one that left a filter, in between repeats and hides none. In a
+/// search that place is its closeness: once `after` itself fits no more, the search starts again.
 pub async fn materials_list(
     d: &Deps,
     ctx: &Ctx,
@@ -506,7 +510,7 @@ pub async fn materials_list(
     }
     if q.genel && q.olay_id.is_some() {
         return Err(AppError::validation(
-            "genel files belong to no olay",
+            "give genel or olay_id, not both",
             json!({"field":"genel"}),
         ));
     }
@@ -524,7 +528,13 @@ pub async fn materials_list(
                     json!({"field":"after"}),
                 )
             })?;
-            Some(place(score(last).unwrap_or(0), last))
+            let near = score(last).ok_or_else(|| {
+                AppError::validation(
+                    "after no longer fits q: read again from the first page, without after",
+                    json!({"field":"after"}),
+                )
+            })?;
+            Some(place(near, last))
         }
         None => None,
     };
@@ -533,6 +543,11 @@ pub async fn materials_list(
         .filter(|m| q.olay_id.is_none_or(|o| m.olay_id() == Some(o)))
         .filter(|m| !q.genel || matches!(m.binding, Binding::Genel))
         .filter(|m| in_state(m, q.state))
+        .filter(|m| {
+            q.mime
+                .as_ref()
+                .is_none_or(|t| t.split(',').any(|t| t.trim() == m.mime))
+        })
         .filter_map(|m| Some((place(score(&m)?, &m), m)))
         .collect();
     found.sort_by_key(|(place, _)| *place);

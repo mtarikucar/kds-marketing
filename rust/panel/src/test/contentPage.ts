@@ -1,4 +1,4 @@
-import type { AreaRow, OlayViewOut, Stage, StageKey, StageState, TreeOut } from '@/api/content';
+import type { AreaRow, Stage, StageKey, StageState, TreeOut } from '@/api/content';
 import { mockFetch, type FetchRoutes } from './render';
 import { studioAnswers } from './studio';
 import { agents, strategyWithDraft } from './fixtures';
@@ -42,14 +42,6 @@ export function tree(patch: Partial<TreeOut> = {}): TreeOut {
     waiting: { olay_confirmations: 0, shoot_requests: 0, content_approvals: 0, content_times: 0, problem_contents: 0 },
     ...patch,
   } as TreeOut;
-}
-
-export function view(patch: Partial<OlayViewOut> = {}): OlayViewOut {
-  return {
-    olay: null,
-    contents: [], files: [], needs: [],
-    ...patch,
-  } as OlayViewOut;
 }
 
 export const intelligence = (patch: Record<string, unknown> = {}) => ({

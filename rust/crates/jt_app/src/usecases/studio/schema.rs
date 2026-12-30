@@ -197,6 +197,7 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
             json!({"olay_id":uuid(),"genel":{"type":"boolean"},
                 "state":{"type":"string","enum":["live","erased","needs_review","reference","unshared","shared","postable","all"]},
                 "q":{"type":"string","maxLength":200},
+                "mime":{"type":"string","maxLength":400},
                 "limit":{"type":"integer","minimum":1,"maximum":100,"default":40},
                 "after":uuid()}),
             &[],
