@@ -477,8 +477,8 @@ export interface EndInput {
   summary?: string;
 }
 
-/** `GET /api/calls`: newest first. */
-export function listCalls(query: { person_id?: string; state?: CallState; limit?: number } = {}): Promise<CallView[]> {
+/** `GET /api/calls`: newest first; `before` (the last call read) answers the older ones. */
+export function listCalls(query: { person_id?: string; state?: CallState; limit?: number; before?: string } = {}): Promise<CallView[]> {
   return request('GET', '/api/calls', { query: { ...query } });
 }
 

@@ -1,0 +1,4 @@
+{
+  "title": "Lighter posting settings and planned posts",
+  "body": "The posting settings no longer download every planned post of the last hundred days each minute. Agents read the planned posts a page at a time, the latest first, with the total count."
+}

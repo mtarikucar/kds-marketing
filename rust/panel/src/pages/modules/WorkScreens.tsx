@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Clock, Minus, Send, Plus, Settings, Trophy } from 'lucide-react';
@@ -13,7 +13,7 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, writeEach } from '@/components/ui';
+import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, useShown, writeEach } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
@@ -100,15 +100,19 @@ function dateWords(iso: unknown, withTime = false): string {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
 }
 
-/** The ideas' own list: the newest first, with their counts per status. */
-function useIdeas() {
+/** The ideas of `statuses`, newest first, a page at a time. */
+function useIdeas(statuses: IdeaStatus[], enabled = true) {
   const workspaceId = useSession().data?.current_workspace;
-  return useQuery({
-    queryKey: ['ideas', workspaceId],
-    queryFn: () => listIdeas([], 100),
-    enabled: !!workspaceId,
+  const pages = useInfiniteQuery({
+    queryKey: ['ideas', workspaceId, 'list', statuses.join()],
+    queryFn: ({ pageParam }) => listIdeas(statuses, 30, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_after ?? undefined,
+    enabled: !!workspaceId && enabled,
     refetchInterval: 30_000,
   });
+  const first = pages.data?.pages[0];
+  return { ...pages, ideas: pages.data?.pages.flatMap((p) => p.ideas) ?? [], total: first?.total ?? 0, counts: first?.counts ?? {} };
 }
 
 /** A new idea, written to the ideas module's own record; the Studio makes it once it is started. */
@@ -240,13 +244,15 @@ function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose, held = fal
   );
 }
 
+const belongsTo = (idea: Idea, names: Map<string, string>) => names.get(idea.campaign_id ?? idea.series_id ?? '');
+
 /** The ideas that wait for a decision: one by one on each card, or several with one answer. */
-function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boolean; belongs: (idea: Idea) => string | undefined }) {
+function WaitingIdeas({ list, canWork, names }: { list: ReturnType<typeof useIdeas>; canWork: boolean; names: Map<string, string> }) {
   const copy = useCopy();
   const { t } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
-  const choosing = useChoosing(ideas);
+  const choosing = useChoosing(list.ideas);
   const [asking, setAsking] = useState<'parked' | 'rejected' | null>(null);
   const decide = useMutation({
     mutationFn: ({ to, reason }: { to: IdeaStatus; reason?: string }) => writeEach(choosing.chosen, (idea) => decideIdea(idea.id, to, reason)),
@@ -269,25 +275,42 @@ function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boo
           </ChoosingBar>
         ) : (
           <div className="flex min-h-9 items-center gap-2">
-            <h3 className="me-auto flex items-center gap-2 text-sm font-medium text-warning"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />{copy.ideas.decide} <span className="tabular-nums">{ideas.length}</span></h3>
-            {canWork && ideas.length > 1 && <ChooseButton choosing={choosing} />}
+            <h3 className="me-auto flex items-center gap-2 text-sm font-medium text-warning"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />{copy.ideas.decide} <span className="tabular-nums">{list.total}</span></h3>
+            {canWork && list.ideas.length > 1 && <ChooseButton choosing={choosing} />}
           </div>
         )}
       </div>
-      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongs(i)} chosen={choosing.has(i.id)} onChoose={choosing.on ? () => choosing.toggle(i.id) : undefined} held={decide.isPending} />)}</ul>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongsTo(i, names)} chosen={choosing.has(i.id)} onChoose={choosing.on ? () => choosing.toggle(i.id) : undefined} held={decide.isPending} />)}</ul>
+      <LoadMore query={list} shown={list.ideas.length} total={list.total} />
       {asking && <ReasonDialog title={t('kit.choosing.chosen', { count: choosing.chosen.length })} action={asking === 'parked' ? copy.ideas.park : copy.ideas.reject} onClose={() => setAsking(null)} onSend={(reason) => decide.mutate({ to: asking, reason })} />}
     </section>
   );
 }
 
+function DecidedIdeas({ list, canWork, names }: { list: ReturnType<typeof useIdeas>; canWork: boolean; names: Map<string, string> }) {
+  const copy = useCopy();
+  return (
+    <section aria-label={copy.ideas.decided}>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-foreground">{copy.ideas.decided} <span className="tabular-nums">{list.total}</span></h3>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongsTo(i, names)} />)}</ul>
+      <LoadMore query={list} shown={list.ideas.length} total={list.total} />
+    </section>
+  );
+}
+
+const DECIDED: IdeaStatus[] = ['accepted', 'in_production', 'parked'];
+
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
-  const ideas = useIdeas();
   const [shown, setShown] = useState<IdeaStatus | null>(null);
+  // What waits for a decision is read apart, so none of it hides behind newer ideas.
+  const waitingIdeas = useIdeas(['new'], shown === null || shown === 'new');
+  const decidedIdeas = useIdeas(shown && shown !== 'new' ? [shown] : DECIDED, shown !== 'new');
+  const lists = [...(shown === null || shown === 'new' ? [waitingIdeas] : []), ...(shown !== 'new' ? [decidedIdeas] : [])];
+  const unread = lists.find((l) => !l.data) ?? lists[0]!;
   const board = useBoard();
   const names = new Map((board.data?.records ?? []).map((r) => [r.id, r.title]));
-  const belongs = (i: Idea) => names.get(i.campaign_id ?? i.series_id ?? '');
   const waits = boardWaits(board.data?.records ?? []);
   const [params, setParams] = useSearchParams();
   const tab = BOARD_TABS.find((id) => id === params.get('tab')) ?? 'ideas';
@@ -313,11 +336,9 @@ export function IdeasScreen() {
   const incoming = [...(waiting.data?.records ?? []), ...(feed.data?.records ?? [])];
   const seen = new Set<string>();
   const fed = incoming.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))).slice(0, 12);
-  const all = ideas.data?.ideas ?? [];
-  const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
-  const fresh = list.filter((i) => i.status === 'new');
-  const settled = list.filter((i) => i.status !== 'new');
-  const counts = ideas.data?.counts ?? {};
+  // Each read counts every status, one with none left out: the list on screen knows best, whole.
+  const counts = (lists.find((l) => l.data) ?? (waitingIdeas.data ? waitingIdeas : decidedIdeas)).counts;
+  const fit = lists.reduce((n, l) => n + l.total, 0);
   return (
     <Frame id="ideas" fallback={copy.ideas} main={canWork && tab === 'ideas' && (
       <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
@@ -342,8 +363,8 @@ export function IdeasScreen() {
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {first && first.days.length > 0 && <div className="lg:col-span-2"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
         <section aria-labelledby="ideas-list" className="min-w-0 self-start rounded-lg bg-surface-muted p-3">
-          <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold">{copy.ideas.list}{list.length > 0 && <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{list.length}</span>}</h2>
-          {all.length > 0 && (
+          <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold">{copy.ideas.list}{fit > 0 && <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{fit}</span>}</h2>
+          {Object.values(counts).some((n) => n > 0) && (
             <div role="group" aria-label={copy.ideas.list} className="mb-3 flex flex-wrap gap-1.5">
               <button type="button" className={filterChip(shown === null)} aria-pressed={shown === null} onClick={() => setShown(null)}>{copy.ideas.all}</button>
               {IDEA_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
@@ -353,16 +374,12 @@ export function IdeasScreen() {
               ))}
             </div>
           )}
-          <QueryState query={ideas}>
-            {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
+          <QueryState query={unread} keepOnError>
+            {lists.every((l) => l.ideas.length === 0) ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
               <div className="flex flex-col gap-6">
-                {fresh.length > 0 && <WaitingIdeas ideas={fresh} canWork={canWork} belongs={belongs} />}
-                {settled.length > 0 && (
-                  <section aria-label={copy.ideas.decided}>
-                    <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-foreground">{copy.ideas.decided} <span className="tabular-nums">{settled.length}</span></h3>
-                    <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{settled.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongs(i)} />)}</ul>
-                  </section>
-                )}
+                {lists.map((l) => l.ideas.length > 0 && (l === waitingIdeas
+                  ? <WaitingIdeas key="waiting" list={l} canWork={canWork} names={names} />
+                  : <DecidedIdeas key="decided" list={l} canWork={canWork} names={names} />))}
               </div>
             )}
           </QueryState>
@@ -462,6 +479,7 @@ function SourcesCompare() {
   });
   const c = compare.data;
   const current = goal.data?.goal ?? c?.goal;
+  const table = useShown(c?.sources ?? [], 25);
   // Until something brings the goal, posts stand by how many people they reached.
   const valued = (c?.sources ?? []).some((r) => r.value > 0);
   const weight = (r: SourceRow) => (valued ? r.value : r.reach ?? 0);
@@ -561,9 +579,10 @@ function SourcesCompare() {
                     <th scope="col" className="pb-2 text-right font-medium">{copy.results.sample}</th>
                   </tr>
                 </thead>
-                <tbody>{c.sources.map(row)}</tbody>
+                <tbody>{table.shown.map(row)}</tbody>
               </table>
             </div>
+            <LoadMore query={table.query} shown={table.shown.length} total={c.sources.length} />
             {legend && <p className="mt-2 text-xs text-muted-foreground">{legend}</p>}
             {c.totals.untraced_sales > 0 && <p className="mt-2 text-xs text-muted-foreground">{c.totals.untraced_sales} {copy.results.untraced}</p>}
           </>

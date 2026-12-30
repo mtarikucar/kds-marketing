@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CallPolicy, CallView } from '@/api/calls';
 import { me } from '@/test/fixtures';
@@ -117,54 +117,19 @@ it('loads call settings only when an authorized manager opens the settings tab',
   expect(requests.filter((request) => request.path === '/api/calls/policy')).toHaveLength(1);
 });
 
-it('pages loaded calls, resets the page for a new filter and stays on a valid page after records shrink', async () => {
-  const rows: CallView[] = Array.from({ length: 23 }, (_, index) => ({
-    ...record, id: `paged-${index}`, counterpart: `+90 5** *** ** ${30 + index}`, outcome: index >= 21 ? null : 'connected',
-    summary: index === 22 ? 'Last registered' : null,
+it('reads the older calls on demand and filters what is read', async () => {
+  const rows: CallView[] = Array.from({ length: 52 }, (_, index) => ({
+    ...record, id: `paged-${index}`, counterpart: `+90 5** *** ** ${30 + index}`, outcome: index === 51 ? null : 'connected',
   }));
-  const answers: Record<string, unknown> = { 'GET /api/auth/me': caller, 'GET /api/calls': rows };
-  const requests = mockFetch(answers);
-  const { client } = renderAt('/calls');
-  await screen.findByRole('table', { name: en.calls.title });
+  const requests = mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': rows.slice(0, 50), 'GET /api/calls?limit=50&before=paged-49': rows.slice(50) });
+  renderAt('/calls');
+  const table = await screen.findByRole('table', { name: en.calls.title });
   const user = userEvent.setup();
-  const pagination = screen.getByRole('navigation', { name: 'Call pages' });
-  const next = within(pagination).getByRole('button', { name: 'Next' });
-  const previous = within(pagination).getByRole('button', { name: 'Previous' });
-  const queues = screen.getByRole('group', { name: 'Call work queue' });
-  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(11);
-  expect(previous).toBeDisabled();
-  await user.click(next);
-  await user.click(next);
-  expect(within(pagination).getByText('21–23 / 23 records')).toBeInTheDocument();
-  expect(next).toBeDisabled();
-
-  await user.click(within(queues).getByRole('button', { name: 'Awaiting outcome' }));
-  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3);
-  expect(previous).toBeDisabled();
-  expect(within(pagination).getByText('1–2 / 2 records')).toBeInTheDocument();
-
-  await user.click(within(queues).getByRole('button', { name: 'All calls' }));
-  await user.click(next);
-  const search = screen.getByRole('searchbox', { name: 'Search number, extension or summary' });
-  await user.type(search, 'last registered');
-  expect(within(screen.getByRole('table')).getByText(rows[22].counterpart)).toBeInTheDocument();
-  expect(within(pagination).getByText('1–1 / 1 records')).toBeInTheDocument();
-  expect(previous).toBeDisabled();
-
-  await user.clear(search);
-  await user.click(next);
-  await user.click(next);
-  answers['GET /api/calls'] = rows.slice(0, 4);
-  await act(async () => { await client.invalidateQueries({ queryKey: ['calls'] }); });
-  expect(await within(pagination).findByText('1–4 / 4 records')).toBeInTheDocument();
-  expect(previous).toBeDisabled();
-  expect(next).toBeDisabled();
-  expect(within(screen.getByRole('table')).getByText(rows[0].counterpart)).toBeInTheDocument();
-
-  answers['GET /api/calls'] = rows;
-  await act(async () => { await client.invalidateQueries({ queryKey: ['calls'] }); });
-  expect(await within(pagination).findByText('1–10 / 23 records')).toBeInTheDocument();
-  expect(previous).toBeDisabled();
-  // Only the explicit refreshes read again; paging and filtering work on the loaded records.
-  expect(requests.filter((request) => request.method === 'GET' && request.path === '/api/calls')).toHaveLength(3);
+  expect(within(table).getAllByRole('row')).toHaveLength(51);
+  await user.click(within(screen.getByRole('group', { name: 'Call work queue' })).getByRole('button', { name: 'Awaiting outcome' }));
+  // Nothing read so far waits for an outcome; the older ones are still one press away.
+  await user.click(screen.getByRole('button', { name: 'Load more' }));
+  expect(await screen.findByText(rows[51].counterpart)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  expect(requests.filter((request) => request.path === '/api/calls')).toHaveLength(2);
 });

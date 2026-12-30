@@ -227,4 +227,21 @@ impl SalesRepo for PgTenantRepos {
             .map_err(|e| map_sqlx(e, "list approvals"))?;
         rows.into_iter().map(decode).collect()
     }
+    async fn approvals_of(
+        &mut self,
+        subject_kind: &str,
+        subject_ids: &[String],
+    ) -> Result<Vec<ApprovalRow>, AppError> {
+        if subject_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<Value> = sqlx::query_scalar("select to_jsonb(a) from approvals a where workspace_id=$1 and subject_kind=$2 and subject_id = any($3) order by asked_at, id")
+            .bind(self.workspace_id().as_uuid())
+            .bind(subject_kind)
+            .bind(subject_ids)
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list the approvals of several subjects"))?;
+        rows.into_iter().map(decode).collect()
+    }
 }

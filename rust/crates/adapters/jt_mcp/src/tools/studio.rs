@@ -302,10 +302,13 @@ fn posting_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.posts_list",
-            "Read the planned posts (from, until bound publish_at), each with its slot, format, \
+            "Read the planned posts, the latest publish_at first, 30 at a time (limit 1..=200; \
+             from, until bound publish_at), each with its slot, format, \
              materials, subject, preparation start, grace and whether it is pending now, and the \
              posting settings (leads, graces, caps, spacing, quiet hours, time zone). A post \
-             before its preparation start is listed here only. [risk: READ]",
+             before its preparation start is listed here only. total counts all in the window; \
+             while next_after is not null more follow, pass it as after with the same window. \
+             [risk: READ]",
             || posting_schema("posts_list"),
             posts_list,
         ),

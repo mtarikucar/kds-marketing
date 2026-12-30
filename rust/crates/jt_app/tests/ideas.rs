@@ -235,3 +235,33 @@ async fn a_hook_is_scored_kept_in_the_library_and_held_by_the_workspaces_rule() 
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn the_ideas_are_read_a_page_at_a_time() {
+    let (w, _) = publishing_world().await;
+    for title in [
+        "Kupa boyama",
+        "Düğün figürü",
+        "Evcil hayvan",
+        "Kurumsal hediye",
+    ] {
+        propose(&w, json!({"title": title})).await.unwrap();
+    }
+    let page = async |q: Value| ideas::list(&w.d, &w.ctx, input(q)).await;
+    let ids = |out: &ideas::IdeasOut| out.ideas.iter().map(|i| i.idea.id).collect::<Vec<_>>();
+    let whole = page(json!({"status": ["new"]})).await.unwrap();
+    assert_eq!((whole.total, whole.next_after), (4, None));
+    let first = page(json!({"status": ["new"], "limit": 2})).await.unwrap();
+    assert_eq!((first.total, ids(&first).len()), (4, 2));
+    // The page's last idea is decided on in between: the next page still follows it.
+    let last = first.next_after.unwrap();
+    let decided = json!({"idea_id": last, "status": "accepted"});
+    ideas::decide(&w.d, &w.ctx, input(decided)).await.unwrap();
+    let rest = page(json!({"status": ["new"], "limit": 2, "after": last}))
+        .await
+        .unwrap();
+    assert_eq!((rest.total, rest.next_after), (3, None));
+    assert_eq!([ids(&first), ids(&rest)].concat(), ids(&whole));
+    let e = page(json!({"after": uuid::Uuid::nil()})).await.unwrap_err();
+    assert_eq!(e.details["field"], "after");
+}

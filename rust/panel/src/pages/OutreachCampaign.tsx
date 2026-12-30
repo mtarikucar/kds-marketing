@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { listCapabilities } from '@/api/capabilities';
@@ -39,6 +39,7 @@ import { Lead, More,
   writeEach,
   EmptyState,
   Input,
+  LoadMore,
   PageHeader,
   toast,
 } from '@/components/ui';
@@ -127,7 +128,7 @@ function AudiencePreview({ audience, mailboxId }: { audience: Audience; mailboxI
 function StepsEditor({ steps, onChange }: { steps: CampaignStep[]; onChange: (steps: CampaignStep[]) => void }) {
   const { t } = useTranslation();
   const key = useLeadsKey();
-  const templates = useQuery({ queryKey: [...key, 'outreach', 'templates', false], queryFn: () => listTemplates() });
+  const templates = useQuery({ queryKey: [...key, 'outreach', 'templates', false], queryFn: () => listTemplates({ limit: 200 }) });
   const options = (templates.data?.items ?? []).filter((x) => !x.template.archived);
   const set = (i: number, patch: Partial<CampaignStep>) => onChange(steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   return (
@@ -645,8 +646,13 @@ function EnrollmentItem({ row, chosen, onChoose }: { row: EnrollmentRow; chosen:
 function Enrollments({ campaignId }: { campaignId: string }) {
   const { t } = useTranslation();
   const key = useLeadsKey();
-  const list = useQuery({ queryKey: [...key, 'outreach', 'enrollments', campaignId], queryFn: () => listEnrollments(campaignId) });
-  const items = list.data?.items ?? [];
+  const list = useInfiniteQuery({
+    queryKey: [...key, 'outreach', 'enrollments', campaignId],
+    queryFn: ({ pageParam }) => listEnrollments(campaignId, { after: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next ?? undefined,
+  });
+  const items = (list.data?.pages ?? []).flatMap((p) => p.items);
   const refresh = useLeadsRefresh();
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState(0);
@@ -682,7 +688,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
         description={t('leads.enrollments.stopBody')}
         confirmLabel={t('leads.enrollments.stop')} onConfirm={() => !stop.isPending && stop.mutate(choosing.chosen)} />
       <div className="min-w-0">
-        <QueryState query={list}>
+        <QueryState query={list} keepOnError>
           {items.length === 0 ? (
             <EmptyState title={t('leads.enrollments.empty')} description={t('leads.enrollments.emptyBody')} />
           ) : (
@@ -706,6 +712,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
                   ))}
                 </tbody>
               </table>
+              <LoadMore query={list} shown={items.length} />
             </div>
           )}
         </QueryState>

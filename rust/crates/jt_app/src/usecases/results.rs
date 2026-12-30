@@ -617,19 +617,18 @@ pub async fn named_posts(
     repos: &mut dyn TenantRepos,
     rows: &mut [SourceRow],
 ) -> Result<(), AppError> {
-    let mut posts = Vec::new();
-    for (i, r) in rows.iter().enumerate() {
-        let Some(id) = r
-            .source
-            .strip_prefix("post:")
-            .and_then(|id| Uuid::parse_str(id).ok())
-        else {
-            continue;
-        };
-        if let Some(p) = repos.studio().get_publication(PublicationId(id)).await? {
-            posts.push((i, p));
-        }
-    }
+    let id_of = |r: &SourceRow| {
+        let id = r.source.strip_prefix("post:")?;
+        Uuid::parse_str(id).ok().map(PublicationId)
+    };
+    let own: Vec<_> = rows.iter().filter_map(id_of).collect();
+    let found = repos.studio().get_publications(&own).await?;
+    let mut found: BTreeMap<_, _> = found.into_iter().map(|p| (p.id, p)).collect();
+    let posts: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| Some((i, found.remove(&id_of(r)?)?)))
+        .collect();
     if posts.is_empty() {
         return Ok(());
     }

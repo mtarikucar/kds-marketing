@@ -624,8 +624,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "calls.list",
             description: "List the workspace's calls, newest first, optionally only a person's \
                           (person_id), in a state, of a direction (inbound, outbound) or since \
-                          a time; limit 1 to 200 (50). Numbers are masked. Returns {calls: \
-                          [...]}. [risk: READ]",
+                          a time; limit 1 to 200 (50); before (the call_id of the last one you \
+                          read) answers the older ones after it. Numbers are masked. Returns \
+                          {calls: [...]}. [risk: READ]",
             permissions: &[Permission::CallsWork],
             schema: schema_for::<ListArgs>,
             run: list,
@@ -828,6 +829,8 @@ struct ListArgs {
     /// 1 to 200.
     #[schemars(range(min = 1, max = 200))]
     limit: Option<u32>,
+    /// The last call of the previous page: only older ones than it.
+    before: Option<Uuid>,
 }
 
 fn state_schema(_: &mut SchemaGenerator) -> Schema {

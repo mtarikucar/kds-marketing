@@ -27,7 +27,7 @@ export {
   type StatCardDelta,
   type StatCardTone,
 } from './StatCard';
-export { LoadMore } from './LoadMore';
+export { LoadMore, useShown } from './LoadMore';
 export { ChooseButton, ChoosingBar, useChoosing, writeEach, type Choosing } from './Choosing';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { QueryStateBoundary, type QueryStateBoundaryProps } from './QueryStateBoundary';

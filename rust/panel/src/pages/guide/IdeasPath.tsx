@@ -14,7 +14,6 @@ import { useGuideWords } from './words';
 
 function useNewest() {
   const workspaceId = useSession().data?.current_workspace;
-  // The key the ideas' own screen reads under: it opens with what this shows.
   const query = useQuery({ queryKey: ['ideas', workspaceId], queryFn: () => listIdeas([], 100), enabled: !!workspaceId });
   return { query, ideas: query.data?.ideas ?? [] };
 }

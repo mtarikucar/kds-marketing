@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '@/api/client';
 import { archiveTemplate, listTemplates, saveTemplate } from '@/api/outreach';
-import { TEMPLATE_VARS, type TemplateLang, type TemplateOut } from '@/api/types';
+import { TEMPLATE_VARS, type TemplateLang, type TemplateListOut, type TemplateOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
@@ -18,6 +18,7 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  LoadMore,
   PageHeader,
   Textarea,
   toast,
@@ -223,11 +224,13 @@ export function OutreachTemplates() {
   const settings = useOutreachSettings();
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<string | 'new' | null>(null);
-  const templates = useQuery({
-    queryKey: [...key, 'outreach', 'templates', archived],
-    queryFn: () => listTemplates({ include_archived: archived }),
+  const templates = useInfiniteQuery({
+    queryKey: [...key, 'outreach', 'templates', 'pages', archived],
+    queryFn: ({ pageParam }) => listTemplates({ include_archived: archived, ...pageParam }),
+    initialPageParam: null as TemplateListOut['next'],
+    getNextPageParam: (page) => page.next,
   });
-  const items = templates.data?.items ?? [];
+  const items = (templates.data?.pages ?? []).flatMap((p) => p.items);
   const current = items.find((x) => x.template.id === selected) ?? null;
   return (
     <>
@@ -249,7 +252,7 @@ export function OutreachTemplates() {
               <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
               {t('leads.templates.showArchived')}
             </label>
-            <QueryState query={templates}>
+            <QueryState query={templates} keepOnError>
               {items.length === 0 ? (
                 <EmptyState className="px-3 py-6" title={t('leads.templates.empty')} description={t('leads.templates.emptyBody')} />
               ) : (
@@ -278,6 +281,7 @@ export function OutreachTemplates() {
                   ))}
                 </ul>
               )}
+              <LoadMore query={templates} shown={items.length} />
             </QueryState>
           </CardContent>
         </Card>

@@ -211,6 +211,9 @@ pub struct ListQuery {
     pub since: Option<OffsetDateTime>,
     #[serde(default)]
     pub limit: Option<u32>,
+    /// The last call of the previous page: only older ones than it.
+    #[serde(default)]
+    pub before: Option<CallId>,
 }
 
 /// A call as it is shown: the session with its number masked (`counterpart`), the number itself
@@ -1962,6 +1965,18 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: CallId) -> Result<CallOut, AppError
 pub async fn list(deps: &Deps, ctx: &Ctx, query: ListQuery) -> Result<Vec<Value>, AppError> {
     ctx.require(Permission::CallsWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let before = match query.before {
+        Some(id) => match r.calls().get(id).await? {
+            Some(c) => Some((c.started_at, id)),
+            None => {
+                return Err(AppError::validation(
+                    "before is the id of the last call you read; leave it out to start from the newest",
+                    json!({ "field": "before" }),
+                ));
+            }
+        },
+        None => None,
+    };
     let calls = r
         .calls()
         .list(CallFilter {
@@ -1969,7 +1984,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx, query: ListQuery) -> Result<Vec<Value>
             state: query.state,
             direction: query.direction,
             since: query.since,
-            before: None,
+            before,
             limit: query.limit.unwrap_or(50).clamp(1, MAX_CALL_PAGE),
         })
         .await?;

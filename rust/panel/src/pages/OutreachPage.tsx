@@ -1,14 +1,14 @@
 import { useAddressChoice } from '@/lib/addressChoice';
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpRight, FileText, Plus, Settings } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listCampaigns } from '@/api/outreach';
-import { CAMPAIGN_STATUSES, type CampaignListItem, type CampaignStatus } from '@/api/types';
+import { CAMPAIGN_STATUSES, type CampaignListItem, type CampaignListOut, type CampaignStatus } from '@/api/types';
 import { QueryState } from '@/components/QueryState';
-import { Button, DataTable, EmptyState, PageHeader } from '@/components/ui';
+import { Button, DataTable, EmptyState, LoadMore, PageHeader } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
 import { selectClass } from './InboxShared';
 import { useLeadsKey } from './LeadsShared';
@@ -21,14 +21,16 @@ export function OutreachPage() {
   const key = useLeadsKey();
   const settings = useOutreachSettings();
   const [status, setStatus] = useAddressChoice<CampaignStatus | ''>('status', ['', ...CAMPAIGN_STATUSES]);
-  const campaigns = useQuery({
+  const campaigns = useInfiniteQuery({
     queryKey: [...key, 'outreach', 'campaigns', status || 'all'],
-    queryFn: () => listCampaigns({ status: status || undefined }),
+    queryFn: ({ pageParam }) => listCampaigns({ status: status || undefined, ...pageParam }),
+    initialPageParam: null as CampaignListOut['next'],
+    getNextPageParam: (page) => page.next,
   });
   // What waits for an approval comes first; the rest keep the server's order.
   const rows = useMemo(() => {
     const waits = (c: CampaignListItem) => Number(c.status === 'awaiting_approval');
-    return [...(campaigns.data?.items ?? [])].sort((a, b) => waits(b) - waits(a));
+    return (campaigns.data?.pages ?? []).flatMap((p) => p.items).sort((a, b) => waits(b) - waits(a));
   }, [campaigns.data]);
   const columns = useMemo<ColumnDef<CampaignListItem, unknown>[]>(
     () => [
@@ -110,7 +112,7 @@ export function OutreachPage() {
       </label>
       <Link to="/inbox" className="tap inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline">{t('leads.outreach.repliesLink')}<ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
       </div>
-      <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns}>
+      <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns} keepOnError>
         <DataTable
           columns={columns}
           data={rows}
@@ -123,6 +125,7 @@ export function OutreachPage() {
               action={<Button asChild><Link to="/outreach/new">{t('leads.outreach.newCampaign')}</Link></Button>} />
           )}
         />
+        <LoadMore query={campaigns} shown={rows.length} />
       </QueryState></div>
       </section>
     </>

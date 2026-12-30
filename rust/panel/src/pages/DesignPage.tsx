@@ -11,7 +11,7 @@ import {
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, EmptyState, Field, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
+import { Badge, Button, Callout, EmptyState, Field, Input, LoadMore, PageHeader, Textarea, cn, toast, useShown } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { useTabTitle } from '@/lib/tabTitle';
@@ -20,7 +20,7 @@ import { useDesignCopy, type DesignCopy, type DesignCopyKey } from './design/cop
 const Viewer = lazy(() => import('./design/Viewer'));
 
 /** How often the page reads again: a part an agent saves shows up without a reload. */
-const REFRESH_MS = 4000;
+const REFRESH_MS = 15_000;
 
 const PROCESS: Record<DesignProcess, DesignCopyKey> = {
   sheet: 'processSheet', cnc: 'processCnc', printing: 'processPrinting', none: 'processNone',
@@ -446,6 +446,7 @@ export function DesignPage() {
   const { key: routeKey } = useParams();
   const list = useQuery({ queryKey: ['designs', workspaceId, 'list'], queryFn: listDesigns, refetchInterval: REFRESH_MS });
   const items = list.data?.items ?? [];
+  const drawn = useShown(items, 50);
   const selected = routeKey ?? items[0]?.key;
   return (
     <>
@@ -463,7 +464,7 @@ export function DesignPage() {
             <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               <nav aria-label={copy('listLabel')}>
                 <ul className="flex flex-col gap-1">
-                  {items.map((d) => (
+                  {drawn.shown.map((d) => (
                     <li key={d.id}>
                       <Link
                         to={`/designs/${encodeURIComponent(d.key)}`} aria-current={d.key === selected ? 'page' : undefined}
@@ -488,6 +489,7 @@ export function DesignPage() {
                     </li>
                   ))}
                 </ul>
+                <LoadMore query={drawn.query} shown={drawn.shown.length} total={items.length} />
               </nav>
               {selected && <Detail key={selected} partKey={selected} workspaceId={workspaceId} copy={copy} />}
             </div>

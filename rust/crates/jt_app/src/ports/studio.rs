@@ -219,6 +219,20 @@ pub trait StudioRepo: Send + Sync {
     ) -> Result<BudgetMove, AppError>;
     async fn insert_arm(&mut self, arm: Arm) -> Result<Arm, AppError>;
     async fn get_slot(&mut self, id: SlotId) -> Result<Option<Slot>, AppError>;
+    /// The stored publications among `ids`, by id; one read in the database.
+    async fn get_publications(
+        &mut self,
+        ids: &[PublicationId],
+    ) -> Result<Vec<Publication>, AppError> {
+        let mut unique = ids.to_vec();
+        unique.sort();
+        unique.dedup();
+        let mut out = Vec::new();
+        for id in unique {
+            out.extend(self.get_publication(id).await?);
+        }
+        Ok(out)
+    }
     /// The stored slots among `ids`, by id; one read in the database.
     async fn get_slots(&mut self, ids: &[SlotId]) -> Result<Vec<Slot>, AppError> {
         let mut out = Vec::new();

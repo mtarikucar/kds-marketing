@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import en from '@/i18n/en.json';
-import { mockFetch, renderAt } from '@/test/render';
+import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { CAMPAIGN_ID, LOADED, campaignRow, leadsMe, outreachSettings } from '@/test/leads';
 
 describe('OutreachPage', () => {
@@ -49,6 +49,28 @@ describe('OutreachPage', () => {
     expect(within(row).queryByText(en.leads.campaignStatus.completed)).not.toBeInTheDocument();
     const waiting = screen.getByRole('link', { name: 'Pending' }).closest('tr')!;
     expect(within(waiting).getByText(en.leads.campaignStatus.waitingIys)).toBeInTheDocument();
+  });
+
+  it('reads the older campaigns on demand and keeps the list when that fails', async () => {
+    const user = userEvent.setup();
+    const next = { before_at: '2026-11-01T09:00:00Z', before_id: 'c1' };
+    const one = (id: string, name: string) => ({ ...campaignRow({ id, name }), nobody_reached: false, waiting_for: null });
+    const answers: Record<string, unknown> = {
+      'GET /api/auth/me': leadsMe,
+      'GET /api/outreach/settings': outreachSettings,
+      'GET /api/outreach/campaigns': { items: [one('c1', 'Newest')], next },
+      'GET /api/outreach/campaigns?before_at=2026-11-01T09%3A00%3A00Z&before_id=c1': withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }),
+    };
+    mockFetch(answers);
+    renderAt('/outreach');
+    await screen.findByRole('link', { name: 'Newest' }, LOADED);
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    const retry = await screen.findByText('The rest could not be loaded.');
+    expect(screen.getByRole('link', { name: 'Newest' })).toBeInTheDocument();
+    answers['GET /api/outreach/campaigns?before_at=2026-11-01T09%3A00%3A00Z&before_id=c1'] = { items: [one('c0', 'Oldest')], next: null };
+    await user.click(within(retry.closest('div')!).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Oldest' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Newest' })).toBeInTheDocument();
   });
 
   it('clears an empty status filter and returns to the unfiltered campaigns', async () => {
