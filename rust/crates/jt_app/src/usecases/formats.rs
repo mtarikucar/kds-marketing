@@ -112,7 +112,8 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
         kind::TREND => vec![
             f("topic", Text, r, "what is rising"),
             f("channel", Text, o, "where"),
-            f("source_url", Text, o, "where it was seen"),
+            f("url", Text, o, "where it was seen"),
+            f("source_url", Text, o, "the older name of url"),
             f("strength", Number, o, "how strongly, 0 to 1"),
             f("observed_at", Date, o, "when"),
         ],
@@ -124,7 +125,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("audience", Text, o, "for whom"),
             f("slot_id", Text, o, "the planned slot"),
             f("hypothesis_id", Text, o, "the idea it tests"),
-            f("metric", Any, o, "what decides it worked"),
+            f("metric", Text, o, "what decides it worked"),
             f("idea_id", Text, o, "the idea's own record"),
             f(
                 "status",
@@ -133,8 +134,15 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 "new, accepted, in_production, parked or rejected",
             ),
             f("format", Text, o, "the format it is meant for"),
-            f("area_id", Text, o, "the production opened from it"),
+            f("project_id", Text, o, "the content opened from it"),
+            f("area_id", Text, o, "the older name of project_id"),
             f("shoot", Text, o, "what has to be filmed or uploaded for it"),
+            f("hook", Text, o, "its opening line"),
+            f("hook_pattern", Text, o, "the kind of opening it is"),
+            f("hook_score", Number, o, "how strong the opening was judged"),
+            f("capability_id", Text, o, "the account it is meant for"),
+            f("material_ids", List, o, "the files it uses"),
+            f("subject", Object, o, "the event it speaks about, or none"),
         ],
         kind::OLAY => vec![
             f("olay_id", Text, r, "the event"),
@@ -185,6 +193,8 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("url", Text, o, "its address"),
             f("slot_id", Text, o, "the slot it filled"),
             f("capability_id", Text, o, "the account it went out on"),
+            f("channel", Text, o, "where it went out"),
+            f("published_at", Date, o, "when it went out"),
         ],
         kind::RESULT => vec![
             f(
@@ -193,13 +203,27 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 r,
                 "what was measured: spent_minor and currency, impressions or reach, clicks, results",
             ),
-            f("scope", Any, o, "what the numbers cover"),
-            f("window", Any, o, "over which time"),
+            f(
+                "scope",
+                Text,
+                o,
+                "what the numbers cover: post, ad, adset or campaign",
+            ),
+            f(
+                "window",
+                Text,
+                o,
+                "over which time: hours24, hours72 or days7 after the post, day, or whole_run",
+            ),
+            f("from", Date, o, "the first day the numbers cover"),
+            f("to", Date, o, "the last day the numbers cover"),
             f("publication_id", Text, o, "the post measured"),
+            f("post_id", Text, o, "another name of publication_id"),
             f("binding_id", Text, o, "the campaign measured"),
             f("arm_id", Text, o, "the arm it counts for"),
             f("campaign_id", Text, o, "the ad campaign measured"),
             f("ad_id", Text, o, "the platform's ad measured"),
+            f("ad_index", Number, o, "which of the campaign's ads, from 0"),
             f("hypothesis_id", Text, o, "the hypothesis the ad tests"),
             f("counts", Text, o, "what counts as the campaign's result"),
             f(
@@ -208,21 +232,30 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 o,
                 "the channel measured, when it is no single ad or post",
             ),
-            f("measured_at", Any, o, "when"),
+            f("measured_at", Date, o, "when"),
         ],
         kind::ENGAGEMENT => vec![
             f("type", Text, r, "message, comment, review or call"),
             f("person_id", Text, o, "who"),
             f("conversation_id", Text, o, "the conversation"),
             f("message_id", Text, o, "the message"),
-            f("kind_key", Text, o, "the channel"),
+            f("channel", Text, o, "where it was said"),
+            f("kind_key", Text, o, "an older name of channel"),
             f("external_id", Text, o, "the platform's id"),
             f("call_id", Text, o, "the call"),
-            f("outcome", Any, o, "how a call ended"),
+            f("outcome", Text, o, "how a call ended"),
+            f(
+                "result",
+                Text,
+                o,
+                "a call's result in the business's own words",
+            ),
+            f("topic", Text, o, "what a call was about"),
+            f("scenario", Text, o, "the scenario a call followed"),
             f("duration_s", Number, o, "a call's length"),
             f("text", Text, o, "what was said"),
             f("author", Text, o, "who said it, as it reads there"),
-            f("platform", Text, o, "where it was said"),
+            f("platform", Text, o, "an older name of channel"),
             f("url", Text, o, "its address"),
         ],
         kind::LEAD => vec![
@@ -254,6 +287,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             ),
             f("currency", Text, r, "e.g. TRY"),
             f("product", Text, o, "what"),
+            f("code", Text, o, "the discount code it was bought with"),
             f("journey_id", Text, o, "the conversation's journey"),
             f("person_id", Text, o, "who bought"),
             f(
@@ -300,33 +334,47 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("journey_id", Text, o, "the conversation's journey"),
             f("closed", Boolean, o, "at its last stage or cancelled"),
             f("cancelled", Boolean, o, "cancelled"),
+            f(
+                "heard_from",
+                Text,
+                o,
+                "where the customer heard of the business",
+            ),
         ],
         kind::DESIGN_KIND => vec![
             f("key", Text, r, "the design"),
-            f("version", Any, o, "its version"),
-            f("number", Any, o, "the order's number"),
+            f("version", Number, o, "its version"),
+            f("number", Text, o, "the order's number"),
             f("quantity", Number, o, "how many"),
-            f("material", Any, o, "what it is made of"),
+            f("material", Text, o, "what it is made of"),
         ],
         kind::LEARNING => vec![
             f("channel", Text, r, "where it was learned"),
             f("metrics", Object, r, "the numbers it was learned from"),
-            f("format", Any, o, "the post's format"),
-            f("content_type", Any, o, "the content type"),
+            f("statement", Text, o, "what was learned, in a sentence"),
+            f("sources", List, o, "the sources it was learned from"),
+            f(
+                "min_sample",
+                Number,
+                o,
+                "how many results a source needs to count",
+            ),
+            f("format", Text, o, "the post's format"),
+            f("content_type", Text, o, "the content type"),
             f(
                 "format_mean_before",
-                Any,
+                Number,
                 o,
                 "the format's mean result before",
             ),
-            f("format_mean_after", Any, o, "and after"),
+            f("format_mean_after", Number, o, "and after"),
             f(
                 "format_posts",
-                Any,
+                Number,
                 o,
                 "how many measured posts of the format",
             ),
-            f("lane", Any, o, "organic or paid"),
+            f("lane", Text, o, "organic or paid"),
             f("hypothesis_id", Text, o, "the idea tested"),
             f("weight_before", Number, o, "how much it was trusted before"),
             f("weight_after", Number, o, "and after"),
@@ -340,6 +388,70 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
         ],
         _ => return None,
     })
+}
+
+/// The names one thing has in a type of Jeeta's, the one to use first. A type changes only by
+/// addition, so an older name stays: whoever writes any of them, every one is filled ([`same`])
+/// and whoever reads any of them finds it.
+const NAMES: &[(&str, &[&str])] = &[
+    (kind::TREND, &["url", "source_url"]),
+    (kind::IDEA, &["project_id", "area_id"]),
+    (kind::ENGAGEMENT, &["channel", "kind_key", "platform"]),
+    (kind::RESULT, &["publication_id", "post_id"]),
+];
+
+/// Fills every name of the same thing in a record of type `type_key` from the first one it
+/// carries; a name that has its own value keeps it.
+pub(crate) fn same(type_key: &str, data: &mut Value) {
+    let Some(d) = data.as_object_mut() else {
+        return;
+    };
+    for (_, names) in NAMES.iter().filter(|(k, _)| *k == type_key) {
+        let Some(v) = names
+            .iter()
+            .filter_map(|n| d.get(*n))
+            .find(|v| !v.is_null())
+            .cloned()
+        else {
+            continue;
+        };
+        for n in *names {
+            if d.get(*n).is_none_or(Value::is_null) {
+                d.insert((*n).to_owned(), v.clone());
+            }
+        }
+    }
+}
+
+/// A moment as a type's `date` field holds it.
+pub(crate) fn moment(at: time::OffsetDateTime) -> Option<String> {
+    at.format(&time::format_description::well_known::Rfc3339)
+        .ok()
+}
+
+/// The fields of `data` its type does not name.
+pub(crate) fn unnamed(fields: &[Field], data: &Value) -> Vec<String> {
+    data.as_object()
+        .into_iter()
+        .flat_map(|d| d.keys())
+        .filter(|k| !fields.iter().any(|f| f.name == **k))
+        .cloned()
+        .collect()
+}
+
+/// A record of Jeeta's own as its type takes it: an optional field of the wrong type is left
+/// out. `None` when a required one is missing or wrong: such a record is not written.
+pub(crate) fn fitting(fields: &[Field], mut data: Value) -> Option<Value> {
+    if let Some(d) = data.as_object_mut() {
+        d.retain(|k, v| {
+            v.is_null()
+                || fields
+                    .iter()
+                    .find(|f| f.name == *k)
+                    .is_none_or(|f| f.required || f.ty.holds(v))
+        });
+    }
+    check(fields, &data).is_empty().then_some(data)
 }
 
 /// The format of what is written to topic `key` in a workspace, that of the topic's type
@@ -464,6 +576,52 @@ mod tests {
             })
             .unwrap();
         }
+    }
+
+    /// A reader of a type must be able to tell what a field holds.
+    #[test]
+    fn no_field_of_a_type_of_jeeta_is_left_open() {
+        for k in super::super::flow::KINDS {
+            for field in builtin(k.key).unwrap() {
+                assert_ne!(field.ty, FieldType::Any, "{}.{}", k.key, field.name);
+                assert!(!field.about.is_empty(), "{}.{}", k.key, field.name);
+            }
+            assert!(
+                !k.description.contains("data:"),
+                "{}: its fields are said by the type alone",
+                k.key
+            );
+        }
+    }
+
+    #[test]
+    fn one_thing_is_found_under_each_of_its_names() {
+        let mut old = json!({"type": "comment", "platform": "Trustpilot"});
+        same(kind::ENGAGEMENT, &mut old);
+        assert_eq!(old["channel"], "Trustpilot");
+        assert_eq!(old["kind_key"], "Trustpilot");
+        let mut new = json!({"topic": "x", "url": "https://a.example", "source_url": null});
+        same(kind::TREND, &mut new);
+        assert_eq!(new["source_url"], "https://a.example");
+        for (k, names) in NAMES {
+            let fields = builtin(k).unwrap();
+            for n in *names {
+                assert!(fields.iter().any(|f| f.name == *n), "{k}.{n}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_record_of_jeeta_is_written_only_as_its_type() {
+        let fields = builtin(kind::MATERIAL).unwrap();
+        assert_eq!(
+            fitting(
+                &fields,
+                json!({"material_id": "m", "mime": "image/png", "tags": 3})
+            ),
+            Some(json!({"material_id": "m", "mime": "image/png"}))
+        );
+        assert_eq!(fitting(&fields, json!({"mime": "image/png"})), None);
     }
 
     #[test]

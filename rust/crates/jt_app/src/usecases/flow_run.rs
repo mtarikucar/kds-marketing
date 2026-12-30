@@ -506,9 +506,11 @@ pub async fn run_workspace(deps: &Deps, ws: WorkspaceId) -> Result<RunReport, Ap
             let ctx = system(ws, deps.clock.now());
             let mut repos = deps.uow.tenant(ws).await?;
             // The answer goes on only in its kind's format; one that does not fit is not used.
-            let (outcome, note, answer) = match (&answer, &w.runner.produces) {
+            let mut answer = answer;
+            let (outcome, note, answer) = match (&mut answer, &w.runner.produces) {
                 (Some(a), Some(kind)) => {
                     let registry = super::modules::load(repos.as_mut()).await?;
+                    super::formats::same(super::topics::type_of(&registry, kind), &mut a.data);
                     let wrong = super::formats::of(&registry, kind)
                         .map(|fields| super::formats::check(&fields, &a.data))
                         .unwrap_or_default();
@@ -533,7 +535,7 @@ pub async fn run_workspace(deps: &Deps, ws: WorkspaceId) -> Result<RunReport, Ap
                     .lines()
                     .map(str::trim)
                     .find(|l| !l.is_empty())
-                    .map_or_else(|| format!("{} sonucu", w.runner.tool), str::to_owned);
+                    .map_or_else(|| format!("Answer of {}", w.runner.tool), str::to_owned);
                 flow::put_record(
                     repos.as_mut(),
                     &ctx,

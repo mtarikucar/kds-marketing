@@ -267,7 +267,7 @@ async fn put_record(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Result<(
         d.insert("metric".into(), json!(m));
     }
     if let Some(a) = idea.area_id {
-        d.insert("area_id".into(), json!(a));
+        d.insert("project_id".into(), json!(a));
     }
     if let Some(h) = &idea.hook {
         d.insert("hook".into(), json!(h.text));

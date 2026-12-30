@@ -1976,7 +1976,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
         "calls",
         crate::usecases::flow::kind::ENGAGEMENT,
         &format!("call:{id}"),
-        &format!("Arama: {outcome_key}"),
+        &format!("Call: {outcome_key}"),
         session.summary.as_deref().unwrap_or_default(),
         Some(format!("/calls/{id}")),
         json!({

@@ -6,6 +6,11 @@ the other module. The owner asked for ROS 2's architecture as it is, so:
 
 - **A type is defined outside every module** and changes only by an added optional field, so a module written
   against it keeps working.
+- **Jeeta's own records keep their types too** (`usecases::formats`, `flow::put_builtin`): every field is named and
+  has one type, a day or a moment is always written the same way, and a test run fails on a field the type does
+  not name. Where a type has an older name for the same thing (`kind_key` for `channel`), a record is given
+  every name, so whoever reads either one finds it. On 30 Dec 2026 the fields that took anything were given
+  their real type, once: outside writers were checked to fit first.
 - **A topic is a name with a type.** One type can have several topics: the pool takes `raw_lead` and gives
   `lead`, both of type lead, so its own output never comes back to it.
 - **Any module can be given an input or an output** (`flow.port_set`), builtin ones too, and it can be taken

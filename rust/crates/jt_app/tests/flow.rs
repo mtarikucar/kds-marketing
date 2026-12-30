@@ -828,6 +828,59 @@ fn an_agents_tool_names_the_module_it_works() {
     }
 }
 
+/// A type changes only by addition, so a thing that had two names keeps both: whichever a module
+/// writes, the others are filled, and one written against the older name goes on working.
+#[tokio::test]
+async fn a_record_is_read_under_the_older_name_of_a_field_too() {
+    let w = world().await;
+    install(
+        &w,
+        "radar",
+        Some(custom("radar", &[], &["trend", "engagement"])),
+    )
+    .await;
+    let mut trend = emit_input("radar", "trend", "t-1");
+    trend.data = Some(json!({"topic": "figür", "url": "https://a.example/t"}));
+    let mut said = emit_input("radar", "engagement", "e-1");
+    said.data = Some(json!({"type": "review", "platform": "Trustpilot"}));
+    // One put down before both names were filled is the same record when it is sent again.
+    let mut before = emit_input("radar", "engagement", "e-0");
+    before.data = Some(json!({"type": "review", "platform": "Trustpilot"}));
+    let mut repos = w.deps.uow.tenant(w.owner.workspace_id).await.unwrap();
+    repos
+        .flow()
+        .insert_record(&jt_app::ports::flow::FlowRecordRow {
+            id: uuid::Uuid::from_u128(7),
+            kind: "engagement".into(),
+            producer: "radar".into(),
+            title: before.title.clone(),
+            summary: before.summary.clone(),
+            link: before.link.clone(),
+            data: before.data.clone().unwrap(),
+            inputs: vec![],
+            request_key: "e-0".into(),
+            created_by: w.owner.actor.clone(),
+            created_at: FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    repos.commit().await.unwrap();
+    let again = flow::emit(&w.deps, &w.owner, before).await.unwrap();
+    assert!(!again.created);
+    let mut data = Vec::new();
+    for input in [trend, said] {
+        data.push(
+            flow::emit(&w.deps, &w.owner, input)
+                .await
+                .unwrap()
+                .record
+                .data,
+        );
+    }
+    assert_eq!(data[0]["source_url"], "https://a.example/t");
+    assert_eq!(data[1]["channel"], "Trustpilot");
+}
+
 #[tokio::test]
 async fn what_moves_has_a_format_the_gate_keeps_and_any_module_may_listen() {
     let w = world().await;

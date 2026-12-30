@@ -1541,7 +1541,11 @@ async fn a_content_area_takes_a_composed_image_of_its_own_photos() {
     let flow = w.uow.snapshot().flow.records;
     let of = |k: &str, id: Value| flow.iter().find(|(_, r)| r.data.get(k) == Some(&id));
     let file = |m: MaterialId| of("material_id", json!(m)).unwrap().1.id;
-    let package = &of("project_id", json!(p.id)).unwrap().1;
+    let package = flow
+        .iter()
+        .map(|(_, r)| r)
+        .find(|r| r.kind == "content_package" && r.data["project_id"] == json!(p.id))
+        .unwrap();
     assert!(package.inputs.contains(&file(inside.id)));
     assert!(!package.inputs.contains(&file(logo.id)));
     // A composition stored before the logo was recorded apart: the workspace's current logo
