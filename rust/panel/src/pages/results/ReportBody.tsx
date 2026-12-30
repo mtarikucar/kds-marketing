@@ -181,7 +181,7 @@ export function ReportBody({ body }: { body: ReviewBody }) {
         <Section title={w.money}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr className="text-xs text-muted-foreground"><th className="pb-1 text-left font-medium" /><th className="pb-1 pl-3 text-right font-medium">{w.sums.spent}</th><th className="pb-1 pl-3 text-right font-medium">{w.sums.reach}</th><th className="pb-1 pl-3 text-right font-medium">{w.sums.sales}</th><th className="pb-1 pl-3 text-right font-medium">{w.sums.revenue}</th></tr></thead>
+              <thead><tr className="text-xs text-muted-foreground"><th scope="col" className="pb-1 text-left font-medium" /><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.spent}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.reach}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.sales}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.revenue}</th></tr></thead>
               <tbody>
                 {(facts.sources ?? []).map((s) => (
                   <tr key={s.source} className="border-t border-border">

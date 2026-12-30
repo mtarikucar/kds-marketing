@@ -648,6 +648,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
   // null: not choosing. The chosen are read against the rows, so one that stopped meanwhile drops out.
   const [marked, setMarked] = useState<ReadonlySet<string> | null>(null);
   const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(0);
   const active = items.filter((r) => r.status === 'active');
   const chosen = active.filter((r) => marked?.has(r.id));
   const all = active.length > 0 && chosen.length === active.length;
@@ -680,7 +681,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
               <input type="checkbox" checked={all} onChange={() => setMarked(all ? new Set() : new Set(active.map((r) => r.id)))} />
               {chosen.length ? t('leads.bulk.selected', { n: chosen.length }) : t('leads.enrollments.chooseAll')}
             </label>
-            <Button size="sm" variant="outline" className="text-danger" disabled={chosen.length === 0} onClick={() => setAsking(true)}>{t('leads.enrollments.stopChosen')}</Button>
+            <Button size="sm" variant="outline" className="text-danger" disabled={chosen.length === 0} onClick={() => { setAsked(chosen.length); setAsking(true); }}>{t('leads.enrollments.stopChosen')}</Button>
             <Button size="sm" variant="ghost" onClick={() => setMarked(null)}>{t('common.cancel')}</Button>
           </>
         ) : (
@@ -693,7 +694,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
         )}
       </header>
       <ConfirmDialog open={asking} onOpenChange={setAsking} tone="danger" loading={stop.isPending}
-        title={t('leads.enrollments.stopAsk', { count: chosen.length })}
+        title={t('leads.enrollments.stopAsk', { count: asked })}
         description={t('leads.enrollments.stopBody')}
         confirmLabel={t('leads.enrollments.stop')} onConfirm={() => !stop.isPending && stop.mutate(chosen)} />
       <div className="min-w-0">

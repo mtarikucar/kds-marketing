@@ -502,16 +502,16 @@ function SourcesCompare() {
               <table className="w-full min-w-[560px] text-sm">
                 <thead>
                   <tr className="text-xs text-muted-foreground">
-                    <th className="pb-2 text-left font-medium" />
-                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
-                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
-                    {cols.seen && <th className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
-                    {cols.rates && <th className="pb-2 pr-3 text-right font-medium" title={copy.results.ratesHint}>{copy.results.rates}</th>}
-                    {cols.spent && <th className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>}
-                    {cols.results && <th className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>}
-                    {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>}
-                    {cols.sales && <th className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>}
-                    <th className="pb-2 text-right font-medium">{copy.results.sample}</th>
+                    <th scope="col" className="pb-2 text-left font-medium" />
+                    {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.reach}</th>}
+                    {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.engagements}</th>}
+                    {cols.seen && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.comments}</th>}
+                    {cols.rates && <th scope="col" className="pb-2 pr-3 text-right font-medium" title={copy.results.ratesHint}>{copy.results.rates}</th>}
+                    {cols.spent && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>}
+                    {cols.results && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>}
+                    {cols.sales && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>}
+                    {cols.sales && <th scope="col" className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>}
+                    <th scope="col" className="pb-2 text-right font-medium">{copy.results.sample}</th>
                   </tr>
                 </thead>
                 <tbody>{c.sources.map(row)}</tbody>

@@ -481,12 +481,12 @@ function RepsCard({ data }: { data: DistributionOut }) {
           <table className="w-full min-w-[48rem] text-left text-sm" aria-label={t('leads.distribution.reps.title')}>
             <thead className="text-caption text-muted-foreground">
               <tr>
-                <th className="py-1 pe-3 font-normal">{t('leads.distribution.reps.member')}</th>
-                <th className="py-1 pe-3 font-normal">{t('leads.distribution.reps.state')}</th>
-                <th className="py-1 pe-3 font-normal">{t('leads.distribution.reps.load')}</th>
-                <th className="py-1 pe-3 font-normal">{t('leads.distribution.reps.filters')}</th>
-                <th className="py-1 pe-3 font-normal">{t('leads.distribution.reps.hours')}</th>
-                <th className="py-1 font-normal">
+                <th scope="col" className="py-1 pe-3 font-normal">{t('leads.distribution.reps.member')}</th>
+                <th scope="col" className="py-1 pe-3 font-normal">{t('leads.distribution.reps.state')}</th>
+                <th scope="col" className="py-1 pe-3 font-normal">{t('leads.distribution.reps.load')}</th>
+                <th scope="col" className="py-1 pe-3 font-normal">{t('leads.distribution.reps.filters')}</th>
+                <th scope="col" className="py-1 pe-3 font-normal">{t('leads.distribution.reps.hours')}</th>
+                <th scope="col" className="py-1 font-normal">
                   <span className="sr-only">{t('common.actions')}</span>
                 </th>
               </tr>

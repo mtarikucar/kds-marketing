@@ -28,7 +28,7 @@ export function SiteSources({ sources }: { sources: Sources }) {
   const cell = 'pl-3 text-right tabular-nums';
   return (
     <table className="w-full text-sm">
-      <thead><tr className="text-xs text-muted-foreground"><th /><th /><th className={`${cell} font-medium`}>{copy.visits}</th><th className={`${cell} font-medium`}>{copy.carts}</th></tr></thead>
+      <thead><tr className="text-xs text-muted-foreground"><th scope="col" /><th scope="col" /><th scope="col" className={`${cell} font-medium`}>{copy.visits}</th><th scope="col" className={`${cell} font-medium`}>{copy.carts}</th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.k}>

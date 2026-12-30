@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useAddressChoice } from '@/lib/addressChoice';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +20,7 @@ export function OutreachPage() {
   const { t } = useTranslation();
   const key = useLeadsKey();
   const settings = useOutreachSettings();
-  const [status, setStatus] = useState<CampaignStatus | ''>('');
+  const [status, setStatus] = useAddressChoice<CampaignStatus | ''>('status', ['', ...CAMPAIGN_STATUSES]);
   const campaigns = useQuery({
     queryKey: [...key, 'outreach', 'campaigns', status || 'all'],
     queryFn: () => listCampaigns({ status: status || undefined }),

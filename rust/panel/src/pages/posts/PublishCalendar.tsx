@@ -29,18 +29,18 @@ function mondayOf(d: Date): Date {
 }
 const when = (r: PostRow) => r.published_at ?? r.publish_at;
 
-/** `on`: outside its day, so it says the day too; `said`: the heading above it already says how it stands. */
-function Entry({ row, onSelect, selected, on = false, said = false }: { row: PostRow; onSelect: (r: PostRow) => void; selected: boolean; on?: boolean; said?: boolean }) {
+/** Outside its day it says the day too (`withDay`); under a heading that says how it stands, no status (`noStatus`). */
+function Entry({ row, onSelect, selected, withDay = false, noStatus = false }: { row: PostRow; onSelect: (r: PostRow) => void; selected: boolean; withDay?: boolean; noStatus?: boolean }) {
   const { t } = useTranslation();
   const at = when(row);
-  const time = at ? new Date(at).toLocaleString('en-GB', { ...(on && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' }) : '';
+  const time = at ? new Date(at).toLocaleString('en-GB', { ...(withDay && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' }) : '';
   return (
     <li>
       <button type="button" draggable={!!row.actions.pick_time?.move_from} onDragStart={(e) => { e.dataTransfer.setData(DRAGGED, row.id); e.dataTransfer.effectAllowed = 'move'; }} onClick={() => onSelect(row)} className={cn('flex w-full flex-col gap-1 rounded-lg border bg-background p-2 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}>
         {time && <span className="whitespace-nowrap font-semibold tabular-nums">{time}</span>}
         <span className="min-w-0"><ChannelBadge channel={row.channel} /></span>
         <span className="line-clamp-3 min-w-0 text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere]">{row.title}</span>
-        {!said && <span className="max-w-full [&>span]:whitespace-normal [&>span]:rounded-md [&>span]:px-1.5"><StatusPill row={row} /></span>}
+        {!noStatus && <span className="max-w-full [&>span]:whitespace-normal [&>span]:rounded-md [&>span]:px-1.5"><StatusPill row={row} /></span>}
         {row.status === 'failed' && (
           <span className="line-clamp-2 text-xs leading-4 text-danger first-letter:uppercase">{failReason(t, row.fail_reason ?? row.waits.find((w) => w.code === 'failed')?.facts.reason)}</span>
         )}
@@ -119,10 +119,10 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
   const shift = (n: number) => setStart((s) => { const d = new Date(s); d.setDate(d.getDate() + n * (month ? 28 : 7)); return d; });
   const range = `${days[0].toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
-  const side = (title: string, list: PostRow[], { tone, said }: { tone?: string; said?: boolean } = {}) => (
+  const side = (title: string, list: PostRow[], { tone, noStatus }: { tone?: string; noStatus?: boolean } = {}) => (
     <section className="rounded-lg border border-border bg-surface p-3">
       <h2 className={cn('flex items-center justify-between text-sm font-semibold', tone)}>{title}<span className="rounded-full bg-surface-muted px-2 text-xs text-muted-foreground">{list.length}</span></h2>
-      <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">{list.map((r) => <Entry key={r.id} on said={said} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
+      <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">{list.map((r) => <Entry key={r.id} withDay noStatus={noStatus} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
     </section>
   );
 
@@ -132,8 +132,8 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
     <div className="calendar-parts">
       <div className="calendar-waits flex min-w-0 flex-col gap-3 empty:hidden">
         <ShootList needs={needs} ideaOf={plan.ideaOf} askOf={plan.askOf} onSelect={onSelect} />
-        {approvals.length > 0 && side(copy.approvals, approvals, { said: true })}
-        {failed.length > 0 && side(copy.problems, failed, { tone: 'text-danger', said: true })}
+        {approvals.length > 0 && side(copy.approvals, approvals, { noStatus: true })}
+        {failed.length > 0 && side(copy.problems, failed, { tone: 'text-danger', noStatus: true })}
         {undated.length > 0 && side(copy.undated, undated)}
       </div>
       <div className="min-w-0">
