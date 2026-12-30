@@ -1,6 +1,6 @@
-import { forwardRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Layers, Plus, RefreshCw, Search, Sparkles, Store, type LucideIcon } from 'lucide-react';
 import { installModule, type ModulesOut } from '@/api/modules';
 import type { Pricing, Showcase, ShowcaseCard } from '@/api/showcase';
@@ -38,7 +38,7 @@ interface Item {
 const everywhere = (kind: string) => kind === 'knowledge';
 
 /** The kinds the installed modules put out. */
-export function flowing(modules: ModulesOut | undefined): Set<string> {
+function flowing(modules: ModulesOut | undefined): Set<string> {
   return new Set((modules?.modules ?? []).filter((m) => m.installed).flatMap((m) => m.blueprint.produces ?? []).filter((k) => !everywhere(k)));
 }
 /** Whether a module could go on from something this flow already makes. */
@@ -164,22 +164,14 @@ export function Market({ data, onOpen }: { data: Showcase; onOpen: (offer: strin
   );
 }
 
-/** The modules that go on from what a young flow makes, on its map; nothing while none does. */
-export const Fitting = forwardRef<HTMLElement, { className?: string }>(function Fitting({ className }, ref) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const modules = useModules().data;
-  const flows = flowing(modules);
-  const share = (m: Item) => { const takes = m.takes.filter((k) => !everywhere(k)); return takes.filter((k) => flows.has(k)).length / takes.length; };
-  const list = useItems(useShowcase().data?.offers ?? [], modules).filter((m) => fits(m, flows)).sort((a, b) => share(b) - share(a)).slice(0, 3);
-  if (list.length === 0) return null;
-  return (
-    <section ref={ref} aria-label={t('showcase.fitting')} className={className}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{t('showcase.fitting')}</h2>
-        <Link to="/showcase" className="inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline"><Store className="h-3.5 w-3.5" aria-hidden="true" />{t('showcase.title')}</Link>
-      </div>
-      <ul className="flex gap-3 overflow-x-auto lg:grid lg:grid-cols-3 [&>li]:max-lg:w-72 [&>li]:max-lg:shrink-0">{list.map((m) => <MarketCard key={m.offer ? `offer:${m.id}` : m.id} item={m} flows={flows} onOpen={() => navigate(`/showcase?offer=${encodeURIComponent(m.id)}`)} />)}</ul>
-    </section>
-  );
-});
+/** What can still be added: Jeeta's modules, what businesses offer, and the workspace's own that were taken out of the flow. */
+export function useAddable(): { items: Item[]; loading: boolean; error: unknown } {
+  const showcase = useShowcase();
+  const modules = useModules();
+  const items = useItems(showcase.data?.offers ?? [], modules.data);
+  const taken = new Set((showcase.data?.offers ?? []).map((o) => o.taken?.module_id));
+  const own = (modules.data?.modules ?? []).filter((m) => !m.blueprint.builtin && !m.installed && !taken.has(m.blueprint.id)).map(({ blueprint: b }): Item => ({
+    id: b.id, name: b.name, seller: null, text: b.description, takes: b.consumes ?? [], gives: b.produces ?? [], pricing: { kind: 'free' }, here: false, Icon: Layers,
+  }));
+  return { items: [...own, ...items.filter((m) => !m.here)], loading: showcase.isPending || modules.isPending, error: modules.error ?? showcase.error };
+}
