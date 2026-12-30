@@ -52,6 +52,7 @@ pub fn priced(price_minor: i64) -> OfferInput {
         pricing: Pricing::Price { price_minor },
         note: String::new(),
         code_is_read: false,
+        health_records: None,
     }
 }
 

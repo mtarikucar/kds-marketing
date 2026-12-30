@@ -6,7 +6,8 @@ use jt_app::ctx::Ctx;
 use jt_app::ports::showcase::Pricing;
 use jt_app::usecases::Deps;
 use jt_app::usecases::showcase::{
-    self, AnswerInput, AskInput, DecideInput, OfferInput, ReviewInput, StopInput, TakeInput,
+    self, AnswerInput, AskInput, CheckSellerInput, DecideInput, OfferInput, ReviewInput, StopInput,
+    TakeInput,
 };
 use jt_app::usecases::showcase_numbers;
 use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
@@ -46,6 +47,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           jeeta_showcase_payout_set). payout: who \
                           is paid for what this workspace sells. prices_open: whether a fixed \
                           price can be charged. \
+                          seller_known: whether Jeeta checked who owns this workspace; before that \
+                          its modules with their own code wait for the reviewer. \
                           reviewer: whether you may answer jeeta_showcase_reviews. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -80,8 +83,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           the steps of its work (headings only while can_take is false), the \
                           record kinds it takes and gives, its requirements and missing (the \
                           requirements this workspace has not connected); code, for one that \
-                          runs its own: the Jeeta tools it may ask for, what it does by itself and \
-                          its screens. [risk: READ]",
+                          runs its own: the Jeeta tools it may ask for, what it does by itself, \
+                          its screens and health_records (it keeps records of people's health). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<OfferIdArgs>,
             run: get,
@@ -99,9 +102,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           workspace. A module that runs its own code (code_modules in \
                           jeeta_showcase_list) goes out with that code, and whoever takes it can \
                           read it: tell the person, and send code_is_read: true when they agree. \
+                          Ask them as well whether it keeps records of people's health and send \
+                          health_records: such a module runs on Jeeta's own server only, and its \
+                          later versions go on as one. \
                           The showcase's reviewer looks at every version first, and the \
                           version listed before stays until then; one that changes only its \
-                          pricing is listed at once. A person decides it. \
+                          pricing is listed at once, except with own code while seller_known is \
+                          false. A person decides it. \
                           [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<OfferArgs>,
@@ -226,7 +233,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.reviews",
             description: "Read the module versions waiting for the showcase's reviewer (waiting) \
-                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, and every paid sale (sales). running: \
+                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, findings (lines a machine finds worth a second look), news (may_do_more: whoever has it is asked first; what it may do and which lines differ since the version listed before) and seller_is (who sells it, and whether they are known), and every paid sale (sales). running: \
                           every version with code that is in the store, taken somewhere or stopped, with how many businesses \
                           ran each (never who), how often and for how many seconds in the last 30 days, in all and on each day (days), and stopped (why it was stopped). Only for the reviewer (reviewer: true in \
                           jeeta_showcase_list). [risk: READ]",
@@ -239,7 +246,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "The showcase's reviewer lists a waiting version (list: true: every \
                           business sees it) or refuses it (list: false with a reason the seller \
                           reads); list: false on a listed version takes it off the showcase. \
-                          Answers what still waits. A person decides it. [risk: WRITE]",
+                          One with its own code is listed once its seller is known \
+                          (jeeta_showcase_check_seller). Answers what still waits. A person decides it. [risk: WRITE]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<ReviewArgs>,
             run: review,
@@ -256,6 +264,21 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<KeepArgs>,
             run: keep,
+        },
+        ToolDef {
+            use_case: "showcase.check_seller",
+            description: "The showcase's reviewer says who the business behind an offer is \
+                          (known: true with who: the name and how that was seen, and owners as \
+                          seller_is.owners shows them), once for \
+                          everything it sells, or takes that back (known: false). A module that \
+                          runs its own code is listed only for a known seller, and its newer \
+                          versions arrive by themselves only while everybody who owns the \
+                          business was checked: a new owner is checked anew. seller_is in \
+                          jeeta_showcase_reviews says what the business tells of itself. \
+                          A person decides it. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<CheckSellerArgs>,
+            run: check_seller,
         },
         ToolDef {
             use_case: "showcase.stop",
@@ -322,6 +345,10 @@ struct OfferArgs {
     /// For a module that runs its own code: the person agreed that whoever takes it can read it.
     #[serde(default)]
     code_is_read: bool,
+    /// For a module that runs its own code: whether it keeps records of people's health, as the
+    /// person says. Such a module runs on Jeeta's own server only.
+    #[serde(default)]
+    health_records: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -444,6 +471,7 @@ fn offer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
             },
             note: a.note,
             code_is_read: a.code_is_read,
+            health_records: a.health_records,
         };
         to_json(&showcase::offer(d, c, input).await?)
     })
@@ -582,6 +610,31 @@ struct StopArgs {
     /// Why, at most 500 characters; needed to stop it.
     #[serde(default)]
     reason: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CheckSellerArgs {
+    offer_id: Uuid,
+    known: bool,
+    /// Who it is and how that was seen, at most 500 characters; needed with known: true.
+    #[serde(default)]
+    who: Option<String>,
+    /// seller_is.owners as you read it; needed with known: true.
+    #[serde(default)]
+    owners: Vec<String>,
+}
+
+fn check_seller<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: CheckSellerArgs = args(v)?;
+        let input = CheckSellerInput {
+            known: a.known,
+            who: a.who,
+            owners: a.owners,
+        };
+        to_json(&showcase::check_seller(d, c, a.offer_id, input).await?)
+    })
 }
 
 fn stop<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

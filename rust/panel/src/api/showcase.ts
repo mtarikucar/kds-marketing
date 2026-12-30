@@ -126,6 +126,8 @@ export interface Showcase {
   prices_open: boolean;
   /** Whether the person answers for what goes on the showcase. */
   reviewer: boolean;
+  /** Whether Jeeta knows who owns this business; before that no module of it with its own code is listed. */
+  seller_known: boolean;
 }
 export interface ShowcaseDetail extends ShowcaseCard {
   /** The module's name once it is taken. */
@@ -141,7 +143,7 @@ export interface ShowcaseDetail extends ShowcaseCard {
   /** The module here it cannot stand beside. */
   clashes_with: string | null;
   /** What a module that runs its own code may do here. */
-  code: { touches: CodeTouch[]; does: string[]; screens: string[] } | null;
+  code: { touches: CodeTouch[]; does: string[]; screens: string[]; health_records: boolean } | null;
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -157,6 +159,46 @@ export interface ShowcaseReview {
   code: { code: string; tests: string; uses: string[]; does: string[] } | null;
   /** What that code may do where it is taken. */
   touches: CodeTouch[];
+  /** Its seller says it keeps records of people's health. */
+  health_records: boolean;
+  /** Who sells it; for a module with its own code. */
+  seller_is: Seller | null;
+  /** Lines of its code a machine finds worth a second look, while it waits. */
+  findings: Finding[];
+  /** How many more such lines there are. */
+  findings_left_out: number;
+  /** What it does not share with the version listed before it, while it waits. */
+  news: News | null;
+}
+/** The business behind a module with its own code; name, address and contact are its own words. */
+export interface Seller {
+  /** Everybody who owns it now was checked. */
+  known: boolean;
+  who: string | null;
+  checked_at: string | null;
+  owners: string[];
+  name: string | null;
+  address: string | null;
+  contact: string | null;
+}
+export interface Finding {
+  why: 'makes_code' | 'reaches_out' | 'decodes' | 'unseen' | 'unreadable' | 'address' | 'asks_secret';
+  /** It stands in the tests, not in the code. */
+  in_tests: boolean;
+  line: number;
+  text: string;
+}
+export interface News {
+  since: number;
+  /** Every business that has the module is asked before this version arrives. */
+  may_do_more: boolean;
+  touches: CodeTouch[];
+  does: string[];
+  consumes: string[];
+  produces: string[];
+  /** The lines that differ: `+` new, `-` gone. */
+  code: string;
+  tests: string;
 }
 export interface OfferInput {
   module_id: string;
@@ -167,6 +209,8 @@ export interface OfferInput {
   pricing: Pricing;
   note: string;
   code_is_read?: boolean;
+  /** Needed for a module with its own code. */
+  health_records?: boolean;
 }
 /** A module put here; `proposal` when its code waits for the owner's yes. */
 export interface Put { module_id: string; version: number; proposal: number | null }
@@ -250,6 +294,10 @@ export function getReviews(): Promise<ShowcaseReviews> {
 }
 export function reviewOffer(id: string, body: { version: number; list: boolean; reason?: string }): Promise<ShowcaseReviews> {
   return request('POST', `${offer(id)}/review`, { body });
+}
+/** Says who the business behind an offer is, once for all it sells, or takes that back. */
+export function checkSeller(id: string, body: { known: boolean; who?: string; owners?: string[] }): Promise<ShowcaseReviews> {
+  return request('POST', `${offer(id)}/seller`, { body });
 }
 /** Stops a version in every business at once, or lets it run again. */
 export function stopVersion(id: string, body: { version: number; stop: boolean; reason?: string }): Promise<ShowcaseReviews> {

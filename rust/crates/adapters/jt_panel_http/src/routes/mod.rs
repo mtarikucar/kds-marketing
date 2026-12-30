@@ -536,6 +536,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/showcase/reviews"),
     ("POST", "/api/showcase/offers/{offer_id}/review"),
     ("POST", "/api/showcase/offers/{offer_id}/keep"),
+    ("POST", "/api/showcase/offers/{offer_id}/seller"),
     ("POST", "/api/showcase/offers/{offer_id}/stop"),
     ("GET", "/api/sales/stages"),
     ("PUT", "/api/sales/stages"),
@@ -2951,6 +2952,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/showcase/offers/{offer_id}/keep",
             "showcase.keep",
             showcase::keep,
+        ),
+        api_route(
+            "POST",
+            "/showcase/offers/{offer_id}/seller",
+            "showcase.check_seller",
+            showcase::check_seller,
         ),
         api_route(
             "POST",

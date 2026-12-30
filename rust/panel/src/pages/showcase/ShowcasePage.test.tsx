@@ -44,7 +44,7 @@ const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {
   'GET /api/auth/me': managing,
   'GET /api/workspace/modules': modules,
   'GET /api/showcase/numbers': { modules: [] },
-  'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false, ...over },
+  'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false, seller_known: true, ...over },
   ...more,
 });
 const sent = (calls: FetchCall[], path: string) => calls.find((c) => c.method === 'POST' && c.path === path);
@@ -339,7 +339,7 @@ describe('ShowcasePage', () => {
 
   it('takes_a_module_with_code_to_the_owners_answer', async () => {
     const calls = mockFetch(answers({ offers: [card({ runs_code: true })] }, {
-      'GET /api/showcase/offers/o1': detail({ runs_code: true, code: { touches: [{ tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }], does: ['Her sabah listeyi hazırlar'], screens: [] } }),
+      'GET /api/showcase/offers/o1': detail({ runs_code: true, code: { touches: [{ tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }], does: ['Her sabah listeyi hazırlar'], screens: [], health_records: false } }),
       'POST /api/showcase/offers/o1/take': { module_id: 'randevu', version: 1, proposal: 4 },
     }));
     const { router } = renderAt('/showcase?offer=o1');
@@ -380,8 +380,10 @@ describe('ShowcasePage', () => {
     const sheet = await screen.findByRole('dialog', {}, LOADED);
     expect(within(sheet).getByRole('button', { name: 'Send for review' })).toBeDisabled();
     await userEvent.click(within(sheet).getByRole('checkbox', { name: /read the code/ }));
+    expect(within(sheet).getByRole('button', { name: 'Send for review' })).toBeDisabled();
+    await userEvent.click(within(within(sheet).getByRole('group', { name: /people’s health/ })).getByText('Yes'));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
-    await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ code_is_read: true }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ code_is_read: true, health_records: true }));
   });
 
   it('accepts_the_price_it_shows_and_no_other', async () => {
@@ -435,6 +437,30 @@ describe('ShowcasePage', () => {
     await userEvent.type(within(row).getByLabelText('Why are you stopping it?'), 'It reads too much');
     await userEvent.click(stop);
     await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/stop')?.body).toEqual({ version: 2, stop: true, reason: 'It reads too much' }));
+  });
+
+  it('lists_a_module_with_code_only_once_its_seller_is_known', async () => {
+    const seller = { known: false, who: null, checked_at: null, owners: ['ada@example.test'], name: 'Berber Ltd', address: 'Konya', contact: null };
+    const waiting = {
+      offer_id: 'o1', version: 2, seller: 'Berber', title: 'Stock count', summary: 'Counts', pricing: { kind: 'free' }, note: '', listed_version: 1,
+      blueprint: { id: 'stok', name: 'Stock count', description: '', version: '1', requirements: [], workflow: ['Say'], builtin: false },
+      code: { code: 'x', tests: '', uses: [], does: [] }, touches: [], health_records: true, seller_is: seller,
+      findings: [{ why: 'address', in_tests: false, line: 7, text: "fetch('https://a.example')" }], findings_left_out: 3,
+      news: { since: 1, may_do_more: true, touches: [{ tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }], does: [], consumes: [], produces: [], code: '-old line\n+new line\n', tests: '' },
+    };
+    const reviews = { running: [], waiting: [waiting], listed: [], sales: [] };
+    const calls = mockFetch(answers({ reviewer: true }, { 'GET /api/showcase/reviews': reviews, 'POST /api/showcase/offers/o1/seller': reviews }));
+    renderAt('/showcase?tab=reviews');
+    const box = await screen.findByRole('region', { name: 'Seller' }, LOADED);
+    expect(box).toHaveTextContent('ada@example.test');
+    expect(screen.getByRole('button', { name: 'Put in the store' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'It may do more than before' })).toHaveTextContent('Inbox');
+    expect(screen.getByRole('region', { name: 'Worth a second look' })).toHaveTextContent(/line 7.*3 more lines/);
+    expect(screen.getByText('+new line')).toBeInTheDocument();
+    expect(screen.getByText('Keeps health records')).toBeInTheDocument();
+    await userEvent.type(within(box).getByLabelText('Who is it, and how did you see that?'), 'Ada Acar, trade register');
+    await userEvent.click(within(box).getByRole('button', { name: 'I know who this is' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/seller')?.body).toEqual({ known: true, who: 'Ada Acar, trade register', owners: ['ada@example.test'] }));
   });
 
   it('shows_the_reviews_only_to_the_reviewer', async () => {

@@ -64,6 +64,7 @@ pub mod showcase;
 pub mod showcase_numbers;
 pub mod showcase_records;
 pub mod showcase_sales;
+pub mod showcase_scan;
 pub mod showcase_updates;
 pub mod social;
 pub mod spending;

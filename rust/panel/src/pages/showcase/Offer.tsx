@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw, Zap } from 'lucide-react';
+import { ArrowRight, Check, Clock, HeartPulse, Lock, Plus, RefreshCw, Zap } from 'lucide-react';
 import { askQuote, decideQuote, keepVersion, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
-import { Button, Callout, Field, Switch, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Field, Switch, Textarea } from '@/components/ui';
 import { formatWhen } from '@/lib/format';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { Touches } from '@/pages/own/OwnProposal';
@@ -137,6 +137,7 @@ export function OfferMore({ offer }: { offer: ShowcaseDetail }) {
       {offer.name !== offer.title && <p className="text-sm text-muted-foreground">{t('showcase.nameHere', { name: offer.name })}</p>}
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
       {offer.note && <section><h2 className="mb-1 text-base font-semibold">{t('showcase.whatsNew')}</h2><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
+      {offer.code?.health_records && <p><Badge tone="warning"><HeartPulse className="h-3.5 w-3.5" aria-hidden="true" />{t('showcase.health')}</Badge></p>}
       {offer.code && offer.code.touches.length > 0 && <section><h2 className="mb-2 text-base font-semibold">{t('showcase.mayDo')}</h2><Touches touches={offer.code.touches} /></section>}
       {offer.code && offer.code.does.length > 0 && <section><h2 className="mb-1 flex items-center gap-1.5 text-base font-semibold"><Zap className="h-4 w-4 text-primary" aria-hidden="true" />{own.itself}</h2><ul className="text-sm leading-6">{offer.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul></section>}
     </>

@@ -268,10 +268,18 @@ impl Room {
         if self.begun.elapsed() > VISIT {
             return Err("All of it together took too long and was stopped".into());
         }
-        let Some(offer) = set.apart.as_deref() else {
-            return self.boxes.run(None, job, data, answer);
+        let place = match set.apart.as_deref() {
+            Some(offer) if !self.stays(set, offer)? => Some(place(&self.dir, offer)),
+            _ => None,
         };
-        (self.boxes).run(Some(&place(&self.dir, offer)), job, data, answer)
+        self.boxes.run(place.as_deref(), job, data, answer)
+    }
+
+    /// Whether the records of `offer` may not leave this server: a module of `set` keeps some of
+    /// people's health, or a version before it did.
+    fn stays(&self, set: &Set, offer: &str) -> Result<bool, String> {
+        let kept = self.get(&stays_of(offer)).map_err(|e| e.to_string())?;
+        Ok(kept.is_some() || set.modules.iter().any(|m| m.stays))
     }
 
     /// `work` of what runs live from `set`, counted when that came from another business. Trials
@@ -1061,6 +1069,7 @@ impl Room {
                 Some(from) => Some(from.version),
                 None => all.code(key).and_then(base),
             },
+            stays: stays_after(change, all.code(key)),
         });
         match (new, modules.iter_mut().find(|m| m.key == key)) {
             (Some(new), Some(m)) => *m = new,
@@ -1334,6 +1343,7 @@ impl Room {
                 from: None,
                 apart: None,
                 base: None,
+                stays: false,
             }],
             apart: Some(offer.to_owned()),
             ..Set::default()
@@ -1436,6 +1446,11 @@ impl Room {
     ) -> Res<T> {
         let n = live.n + 1;
         let apart = changed(to, live).and_then(|m| m.apart);
+        for m in to.modules.iter().filter(|m| m.stays) {
+            if let Some(offer) = &m.apart {
+                self.set(&stays_of(offer), "1")?;
+            }
+        }
         let file = records(apart.as_deref());
         let old = self.load(&file)?;
         let mut data = old.clone();
@@ -1508,6 +1523,7 @@ impl Room {
     fn proposed(&self, id: i64) -> Res<(Set, String)> {
         self.waiting(id)?;
         let payload = self.payload(id)?;
+        let stays = stays_after(&payload.change, payload.old.as_ref());
         let key = payload.change.key;
         let mut set = self.live()?;
         let apart = match &payload.change.from {
@@ -1526,6 +1542,7 @@ impl Room {
             from: payload.change.from,
             apart,
             base: None,
+            stays,
         });
         set.manifest.push(info);
         set.around(&key)
@@ -1601,6 +1618,20 @@ pub(crate) fn no_records() -> Bad {
     missing(
         "No records of this module are kept here: records in jeeta_code_state lists those that are",
     )
+}
+
+/// Whether a module keeps records of people's health once `change` is made to `old`: its seller says
+/// so of a version, and what is changed here goes on as it was.
+fn stays_after(change: &Change, old: Option<&Code>) -> bool {
+    match &change.from {
+        Some(from) => from.health_records,
+        None => old.is_some_and(|m| m.stays),
+    }
+}
+
+/// Where it is noted that the records of `offer` stay on this server.
+fn stays_of(offer: &str) -> String {
+    format!("stays:{offer}")
 }
 
 /// Where it is noted whose records the copy from before version `n` holds.

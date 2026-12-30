@@ -822,6 +822,7 @@ pub(super) async fn offered(
         from: None,
         apart: None,
         base: None,
+        stays: false,
     };
     let info = own.examine(&code).await?;
     if info.place.is_some() {
@@ -837,6 +838,7 @@ pub(super) async fn offered(
         uses: info.uses,
         does: info.does.into_iter().map(|d| d.about).collect(),
         screens: info.screens.into_iter().map(|s| s.title).collect(),
+        health_records: false,
     }))
 }
 

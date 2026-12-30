@@ -82,3 +82,12 @@ async fn a_stopped_version_is_known_where_it_is() {
     )))
     .await;
 }
+
+#[tokio::test]
+async fn a_seller_is_known_by_its_owners() {
+    let db = TestDb::new().await;
+    showcase_contract::a_seller_is_known_by_its_owners(Arc::new(PgUnitOfWork::new(
+        db.pool.clone(),
+    )))
+    .await;
+}

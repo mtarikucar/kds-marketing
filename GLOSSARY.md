@@ -109,6 +109,11 @@ Alan işletmenin yeni sürümlerini kendiliğinden almadığı, **Vitrinden** ge
 artmayan yeni sürüm kendiliğinden gelir; artanı sahibin evetini bekler.
 _Avoid_: sabitlenen modül (o, menüde duran modüldür)
 
+**Tanınan satıcı** (`known seller`):
+Kim olduğunu onaycının bir kez doğruladığı satıcı işletme. Kendi kodunu çalıştıran **Modülü** ancak o zaman **Vitrine**
+çıkar. İşletmeye yeni bir sahip gelince yeniden doğrulanır; o güne kadar yeni sürümleri kendiliğinden gitmez.
+_Avoid_: onaylı satıcı
+
 **Kalan kayıtlar** (`kept records`):
 **Vitrinden** gelen bir **Modülün** işletmede tuttuğu kayıtlar. **Modül** kaldırılınca 30 gün daha durur, okunur ve
 yeniden alınırsa ona geri döner; sonra bütün kopyalarıyla silinir.

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LockKeyhole, Send } from 'lucide-react';
 import { sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
-import { Button, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
+import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
 import { useDeal } from './shared';
 
@@ -21,13 +21,14 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
   const pricing: Pricing | null = kind !== 'price' ? { kind } : minor ? { kind, price_minor: minor } : null;
   const code = data.code_modules.includes(module.id);
   const [read, setRead] = useState(false);
-  const ready = !!title.trim() && !!summary.trim() && !!pricing && (!code || read);
+  const [health, setHealth] = useState<'' | 'yes' | 'no'>('');
+  const ready = !!title.trim() && !!summary.trim() && !!pricing && (!code || (read && !!health));
   return (
     <KeepForm
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && pricing) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), ...(code ? { code_is_read: true } : {}) });
+        if (ready && pricing) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), ...(code ? { code_is_read: true, health_records: health === 'yes' } : {}) });
       }}
     >
       {module.id !== before?.module_id && before && (
@@ -51,6 +52,14 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
         <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t(code ? 'showcase.goesOutCode' : 'showcase.goesOutList')}</dd></div>
         <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
       </dl>
+      {code && (
+        <div className="space-y-1.5">
+          <span className="block text-sm font-medium">{t('showcase.asksHealth')}</span>
+          <SegmentedControl aria-label={t('showcase.asksHealth')} value={health} onChange={setHealth} options={[{ value: 'yes', label: t('showcase.yes') }, { value: 'no', label: t('showcase.no') }]} />
+          {health === 'yes' && <p className="text-caption text-muted-foreground">{t('showcase.healthStays')}</p>}
+        </div>
+      )}
+      {code && !data.seller_known && <Callout tone="info">{t('showcase.sellerFirst')}</Callout>}
       {code && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={read} onCheckedChange={(v) => setRead(v === true)} /><span>{t('showcase.codeIsRead')}</span></label>}
       <Button type="submit" className="self-start" loading={send.isPending} disabled={!ready}>{t('showcase.send')}</Button>
     </KeepForm>

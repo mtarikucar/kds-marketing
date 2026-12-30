@@ -31,21 +31,23 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use jt_ledger::{Actor, LedgerEntry, Subject};
-use jt_tenancy::Permission;
+use jt_tenancy::{Permission, WorkspaceId};
 
 use super::knowledge::{conflict, person};
 use super::modules::{self, Blueprint, InstallInput};
 use super::own_code::{self, Touch};
 use super::showcase_sales::{self, OrderOut, PayoutOut};
+use super::showcase_scan::{self, Finding};
+use super::showcase_updates;
 use super::{Deps, action, hash_token, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
-use crate::ports::TenantRepos;
 use crate::ports::own_code::{Code, Origin, Status};
 use crate::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing, Quote, QuoteState, Stop,
-    Taking, VersionState,
+    Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing, Quote, QuoteState,
+    Seller, SellerCheck, Stop, Taking, VersionState,
 };
+use crate::ports::{PlatformRepos, TenantRepos};
 
 /// The currency of every price on the showcase.
 pub const CURRENCY: &str = "TRY";
@@ -81,6 +83,22 @@ pub struct OfferInput {
     /// its own.
     #[serde(default)]
     pub code_is_read: bool,
+    /// Whether it keeps records of people's health; needed for one that runs its own code.
+    #[serde(default)]
+    pub health_records: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckSellerInput {
+    /// `false` takes the check back.
+    pub known: bool,
+    /// Who it is and how that was seen; needed with `known`.
+    #[serde(default)]
+    pub who: Option<String>,
+    /// The owners the reviewer saw ([`SellerOut::owners`]); needed with `known`.
+    #[serde(default)]
+    pub owners: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -242,6 +260,9 @@ pub struct ShowcaseOut {
     pub prices_open: bool,
     /// Whether whoever asks answers for what goes on the showcase (`showcase.reviews`).
     pub reviewer: bool,
+    /// Whether the reviewer knows who owns this business: before that no module of it that runs its
+    /// own code is listed.
+    pub seller_known: bool,
 }
 
 /// An offer in full: what is in it and what it would do in this workspace.
@@ -272,6 +293,8 @@ pub struct CodeOut {
     /// What it does with nobody there.
     pub does: Vec<String>,
     pub screens: Vec<String>,
+    /// Its seller says it keeps records of people's health.
+    pub health_records: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -303,6 +326,51 @@ pub struct ReviewOut {
     pub code: Option<PackedCode>,
     /// What that code may do where it is taken.
     pub touches: Vec<Touch>,
+    /// The seller says it keeps records of people's health.
+    pub health_records: bool,
+    /// Who sells it; for a module that runs its own code.
+    pub seller_is: Option<SellerOut>,
+    /// What a machine sees in its code and tests, while it waits.
+    pub findings: Vec<Finding>,
+    /// How many more it saw than `findings` tells.
+    pub findings_left_out: usize,
+    /// What it does not share with the version listed before it, while it waits.
+    pub news: Option<NewsOut>,
+}
+
+/// The business behind a module that runs its own code, for the reviewer.
+#[derive(Clone, Debug, Serialize)]
+pub struct SellerOut {
+    /// Whether everybody who owns it now was checked.
+    pub known: bool,
+    /// Who the reviewer said it is, also when somebody else owns it since.
+    pub who: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub checked_at: Option<OffsetDateTime>,
+    /// The addresses of its owners.
+    pub owners: Vec<String>,
+    /// Who is paid for what it sells, as it said itself.
+    pub name: Option<String>,
+    pub address: Option<String>,
+    pub contact: Option<String>,
+}
+
+/// A version beside the one listed before it.
+#[derive(Clone, Debug, Serialize)]
+pub struct NewsOut {
+    pub since: i32,
+    /// Whether it may do more than that one in any way, also by letting more people press
+    /// something: then every business that has it is asked before it arrives.
+    pub may_do_more: bool,
+    /// What it may do that the other may not.
+    pub touches: Vec<Touch>,
+    /// What it does with nobody there that the other does not.
+    pub does: Vec<String>,
+    pub consumes: Vec<String>,
+    pub produces: Vec<String>,
+    /// The lines of its code that differ, three around each: `+` new, `-` gone.
+    pub code: String,
+    pub tests: String,
 }
 
 /// A version with code of its own that is in the store, somewhere taken, or stopped, and how much
@@ -607,6 +675,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     }
     drop(repos);
     Ok(ShowcaseOut {
+        seller_known: seller(deps, ctx.workspace_id).await?.is_known(),
         offers,
         own,
         taken_modules: had
@@ -711,6 +780,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
         touches: own_code::touches(&c.uses),
         does: c.does,
         screens: c.screens,
+        health_records: c.health_records,
     });
     let here = card.taken.as_ref().map(|t| t.module_id.as_str());
     let registry = modules::load(repos.as_mut()).await?;
@@ -764,7 +834,7 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
             ));
         }
     }
-    let code = own_code::offered(deps, ctx, &input.module_id).await?;
+    let mut code = own_code::offered(deps, ctx, &input.module_id).await?;
     if code.is_some() && !input.code_is_read {
         return Err(conflict(
             "code_is_read",
@@ -772,6 +842,16 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
              the person and send code_is_read when they agree",
         ));
     }
+    if let Some(code) = &mut code {
+        code.health_records = input.health_records.ok_or_else(|| {
+            conflict(
+                "health_records",
+                "say whether this module keeps records of people's health: ask the person and send \
+                 health_records, true or false",
+            )
+        })?;
+    }
+    let known = code.is_none() || seller(deps, ctx.workspace_id).await?.is_known();
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let seller = repos.workspace().lock().await?;
     if matches!(input.pricing, Pricing::Price { .. }) && repos.showcase().payout().await?.is_none()
@@ -846,12 +926,23 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
                  this offer and send the other module as an offer of its own",
             ));
         }
+        let keeps = |p: &Package| p.code.as_ref().is_some_and(|c| c.health_records);
+        if keeps(&last) && !keeps(&package) {
+            return Err(conflict(
+                "keeps_health_records",
+                "this module was offered as one that keeps records of people's health, and goes on \
+                 as one: send health_records: true, or withdraw this offer and send the module as \
+                 another one",
+            ));
+        }
     }
-    let same = listed.is_some_and(|l| {
-        (&l.digest, &l.title, &l.summary, &l.seller_name)
-            == (&digest, &title, &summary, &seller.name)
-            && (note.is_empty() || note == l.note)
-    });
+    // What waits for the reviewer's look at the seller waits for them, also when it is not new.
+    let same = known
+        && listed.is_some_and(|l| {
+            (&l.digest, &l.title, &l.summary, &l.seller_name)
+                == (&digest, &title, &summary, &seller.name)
+                && (note.is_empty() || note == l.note)
+        });
     let mut offer = before.unwrap_or_else(|| Offer {
         id: deps.ids.uuid(),
         workspace_id: ctx.workspace_id,
@@ -1176,9 +1267,11 @@ pub(super) async fn before_owner(
             offer: offer.id.to_string(),
             version: n,
             seller: version.seller_name.clone(),
+            health_records: code.health_records,
         }),
         apart: None,
         base: None,
+        stays: code.health_records,
     };
     let reason = format!("From the store: {}", version.title);
     let proposal = own_code::bring(deps, ctx, code, &reason).await?.proposal;
@@ -1463,16 +1556,34 @@ pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
     }
     let running = running(deps, ctx).await?;
     let mut platform = deps.uow.platform().await?;
-    let out = |found: Vec<(Offer, OfferVersion)>| {
-        found.into_iter().map(|(o, v)| review_out(&o, v)).collect()
-    };
+    let (mut waiting, mut listed) = (vec![], vec![]);
+    for (o, v) in platform.showcase_pending().await? {
+        let (seller, before) = behind(platform.as_mut(), &v).await?;
+        waiting.push((review_out(&o, &v, seller), v, before));
+    }
+    for (o, v) in platform.showcase_listed().await? {
+        let (seller, _) = behind(platform.as_mut(), &v).await?;
+        listed.push(review_out(&o, &v, seller));
+    }
+    let sales = platform.showcase_paid_orders().await?;
+    // Nothing of the database is held while the box says what the versions are.
+    drop(platform);
+    let mut scanned = Vec::new();
+    for (mut out, v, before) in waiting {
+        if let Some(code) = &v.package.code {
+            (out.findings, out.findings_left_out) = showcase_scan::findings(code);
+            out.code = Some(code.clone());
+        }
+        if let Some(before) = before {
+            out.news = news(deps, &before, &v.package).await?;
+        }
+        scanned.push(out);
+    }
     Ok(ReviewsOut {
         running,
-        waiting: out(platform.showcase_pending().await?),
-        listed: out(platform.showcase_listed().await?),
-        sales: platform
-            .showcase_paid_orders()
-            .await?
+        waiting: scanned,
+        listed,
+        sales: sales
             .into_iter()
             .map(|o| showcase_sales::order_out(deps, ctx, o))
             .collect(),
@@ -1631,25 +1742,163 @@ pub async fn stop(
     reviews(deps, ctx).await
 }
 
-fn review_out(o: &Offer, v: OfferVersion) -> ReviewOut {
+fn review_out(o: &Offer, v: &OfferVersion, seller_is: Option<SellerOut>) -> ReviewOut {
+    let uses = v.package.code.as_ref().map(|c| c.uses.as_slice());
     ReviewOut {
         offer_id: o.id,
         version: v.version,
-        seller: v.seller_name,
-        title: v.title,
-        summary: v.summary,
-        pricing: v.pricing,
-        note: v.note,
+        seller: v.seller_name.clone(),
+        title: v.title.clone(),
+        summary: v.summary.clone(),
+        pricing: v.pricing.clone(),
+        note: v.note.clone(),
         listed_version: o.listed_version,
-        blueprint: v.package.blueprint,
-        touches: own_code::touches(
-            v.package
-                .code
-                .as_ref()
-                .map_or(&[][..], |c| c.uses.as_slice()),
-        ),
-        code: v.package.code.filter(|_| v.state == VersionState::Pending),
+        touches: own_code::touches(uses.unwrap_or_default()),
+        health_records: v.package.code.as_ref().is_some_and(|c| c.health_records),
+        blueprint: v.package.blueprint.clone(),
+        code: None,
+        seller_is,
+        findings: vec![],
+        findings_left_out: 0,
+        news: None,
     }
+}
+
+/// Who sells a version that runs its own code, and the version it would replace.
+async fn behind(
+    platform: &mut dyn PlatformRepos,
+    v: &OfferVersion,
+) -> Result<(Option<SellerOut>, Option<OfferVersion>), AppError> {
+    if v.package.code.is_none() {
+        return Ok((None, None));
+    }
+    let seller = seller_out(platform, v.workspace_id).await?;
+    let before = match v.state {
+        VersionState::Pending => listed_before(platform, v).await?,
+        _ => None,
+    };
+    Ok((Some(seller), before))
+}
+
+/// The version of the same offer that the reviewer listed last before `v`.
+async fn listed_before(
+    platform: &mut dyn PlatformRepos,
+    v: &OfferVersion,
+) -> Result<Option<OfferVersion>, AppError> {
+    for n in (1..v.version).rev() {
+        let found = platform.showcase_version(v.offer_id, n).await?;
+        if let Some(found) = found.filter(|f| f.state == VersionState::Listed) {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+async fn news(
+    deps: &Deps,
+    before: &OfferVersion,
+    new: &Package,
+) -> Result<Option<NewsOut>, AppError> {
+    fn only_new(new: &[String], old: &[String]) -> Vec<String> {
+        new.iter().filter(|x| !old.contains(x)).cloned().collect()
+    }
+    let old = &before.package;
+    let (Some(was), Some(is)) = (&old.code, &new.code) else {
+        return Ok(None);
+    };
+    let more = showcase_updates::may_do_more(deps, &new.blueprint.id, is, was).await?;
+    Ok(Some(NewsOut {
+        since: before.version,
+        may_do_more: more,
+        touches: own_code::touches(&only_new(&is.uses, &was.uses)),
+        does: only_new(&is.does, &was.does),
+        consumes: only_new(&new.blueprint.consumes, &old.blueprint.consumes),
+        produces: only_new(&new.blueprint.produces, &old.blueprint.produces),
+        code: showcase_scan::changed_lines(&was.code, &is.code),
+        tests: showcase_scan::changed_lines(&was.tests, &is.tests),
+    }))
+}
+
+async fn seller_out(
+    platform: &mut dyn PlatformRepos,
+    ws: WorkspaceId,
+) -> Result<SellerOut, AppError> {
+    let seller = platform.showcase_seller(ws).await?;
+    let paid = platform.showcase_payout(ws).await?;
+    let known = seller.is_known();
+    let (who, checked_at) = seller.check.map(|c| (c.who, c.at)).unzip();
+    let (name, address, contact) = match paid {
+        Some(p) => (Some(p.name), Some(p.address), Some(p.contact)),
+        None => (None, None, None),
+    };
+    Ok(SellerOut {
+        known,
+        who,
+        checked_at,
+        owners: seller.owners.into_iter().map(|o| o.email).collect(),
+        name,
+        address,
+        contact,
+    })
+}
+
+/// Who stands behind the business `ws`.
+pub(super) async fn seller(deps: &Deps, ws: WorkspaceId) -> Result<Seller, AppError> {
+    deps.uow.platform().await?.showcase_seller(ws).await
+}
+
+/// `showcase.check_seller`: the reviewer says who the business behind an offer is, once for all it
+/// sells, or takes that back. A new owner has to be checked anew.
+pub async fn check_seller(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: CheckSellerInput,
+) -> Result<ReviewsOut, AppError> {
+    if !reviews_here(deps, ctx).await? {
+        return Err(not_a_reviewer());
+    }
+    let user = person(ctx)?;
+    let who = input.who.as_deref().unwrap_or("");
+    let who = text("who", who, 500, input.known)?;
+    let mut platform = deps.uow.platform().await?;
+    let version = platform.showcase_version(id, 1).await?.ok_or_else(gone)?;
+    let ws = version.workspace_id;
+    let owners = platform.showcase_seller(ws).await?.owners;
+    let same = owners.len() == input.owners.len()
+        && owners.iter().all(|o| input.owners.contains(&o.email));
+    if input.known && !same {
+        return Err(conflict(
+            "owners_changed",
+            "the owners of this business are not the ones you sent: read seller_is again, look at \
+             who they are, and send those owners",
+        ));
+    }
+    let check = SellerCheck {
+        who,
+        owners: owners.into_iter().map(|o| o.user_id).collect(),
+        by_user: user,
+        at: ctx.now,
+    };
+    platform
+        .showcase_check_seller(ws, Some(&check).filter(|_| input.known))
+        .await?;
+    let mut entry = LedgerEntry::new(
+        ws,
+        Actor::System {
+            component: "showcase".into(),
+        },
+        action("showcase.seller_checked")?,
+        json!({ "known": input.known }),
+        ctx.now,
+    );
+    entry.subject = Some(Subject {
+        kind: "offer".into(),
+        id: id.to_string(),
+    });
+    platform.ledger_append(entry).await?;
+    platform.commit().await?;
+    reviews(deps, ctx).await
 }
 
 /// The reviewer lists the version, or refuses it with a reason the seller reads. Refusing the
@@ -1682,6 +1931,19 @@ pub async fn review(
                 "this version was answered, withdrawn or replaced; read the list again",
             )
         })?;
+    if input.list
+        && version.package.code.is_some()
+        && !platform
+            .showcase_seller(version.workspace_id)
+            .await?
+            .is_known()
+    {
+        return Err(conflict(
+            "seller_unknown",
+            "say first who sells this: a module that runs its own code is listed only once you \
+             checked who owns the business that sells it",
+        ));
+    }
     version.state = if input.list {
         VersionState::Listed
     } else {
