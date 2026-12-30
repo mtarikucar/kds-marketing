@@ -1968,8 +1968,8 @@ async fn calls_due(r: &Rig, ctx: &Ctx, now: OffsetDateTime) -> Option<Value> {
         .await
         .unwrap();
     let items = serde_json::to_value(out.items).unwrap();
-    let items = items.as_array().unwrap().iter();
-    items.filter(|i| i["kind"] == "calls_due").cloned().next()
+    let mut items = items.as_array().unwrap().iter();
+    items.find(|i| i["kind"] == "calls_due").cloned()
 }
 
 #[tokio::test]
