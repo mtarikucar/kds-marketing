@@ -40,6 +40,7 @@ const MAP: &[(&str, &str)] = &[
     ("flow.rs", "the map"),
     ("modules.rs", "the catalog"),
     ("topics.rs", "the topics' own names"),
+    ("places.rs", "what each module's accounts bring and carry"),
     ("intake.rs", "one handler for each module, by its own name"),
     ("work.rs", "the list of every module's waiting work"),
 ];
@@ -69,17 +70,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "inbox/public.rs",
         "writer",
-        "a comment counts as the engagement a post drew where posts go out (`speaker`)",
+        "a line from the calendar taken off before the inbox received comments itself stays off",
     ),
     (
-        "inbox/consumer.rs",
-        "social",
-        "a message counts as its channel's engagement where that is installed (`speaker`)",
-    ),
-    (
-        "inbox/consumer.rs",
+        "inbox/replies.rs",
         "outreach",
-        "an answer by email counts as outreach's where it is installed (`speaker`)",
+        "a campaign's message goes out by the inbox's own way and is written as outreach's",
     ),
     (
         "results/watch.rs",

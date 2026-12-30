@@ -6,7 +6,7 @@ use jt_app::ctx::Ctx;
 use jt_app::ports::showcase::Pricing;
 use jt_app::usecases::Deps;
 use jt_app::usecases::showcase::{
-    self, AnswerInput, AskInput, DecideInput, OfferInput, ReviewInput, TakeInput,
+    self, AnswerInput, AskInput, DecideInput, OfferInput, ReviewInput, StopInput, TakeInput,
 };
 use jt_app::usecases::showcase_numbers;
 use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
@@ -34,7 +34,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           quote (this workspace's open request for a price). own: this \
                           workspace's offers with the state of the latest version (pending: \
                           waits for the showcase's reviewer; listed; refused with its reason), \
-                          listed_version, withdrawn (true: off the showcase, whatever its state; who \
+                          listed_version, stopped (its versions the reviewer stopped everywhere, with why), withdrawn (true: off the showcase, whatever its state; who \
                           took it or has an open quote still sees it) and takers (how many took it). quotes: every request \
                           for a price, selling: true when it was asked of this workspace. \
                           orders: every module bought here or sold from here (selling: true) \
@@ -225,7 +225,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.reviews",
             description: "Read the module versions waiting for the showcase's reviewer (waiting) \
-                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, and every paid sale (sales). Only for the reviewer (reviewer: true in \
+                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, and every paid sale (sales). running: \
+                          every version with code that is in the store, taken somewhere or stopped, with how many businesses \
+                          ran each (never who), how often and for how many seconds in the last 30 days, in all and on each day (days), and stopped (why it was stopped). Only for the reviewer (reviewer: true in \
                           jeeta_showcase_list). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -240,6 +242,18 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<ReviewArgs>,
             run: review,
+        },
+        ToolDef {
+            use_case: "showcase.stop",
+            description: "The showcase's reviewer stops a version of a module that runs its own \
+                          code in every business at once (stop: true with a reason that whoever \
+                          has it and its seller read) and takes it off the showcase; records \
+                          stay, and the same code under another version of the offer stops with it. stop: false lets it run again where it is; listing it again is a new \
+                          version the seller sends. version comes from running or listed in \
+                          jeeta_showcase_reviews. A person decides it. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<StopArgs>,
+            run: stop,
         },
     ]
 }
@@ -527,6 +541,29 @@ fn reviews<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(v)?;
         to_json(&showcase::reviews(d, c).await?)
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct StopArgs {
+    offer_id: Uuid,
+    version: i32,
+    stop: bool,
+    /// Why, at most 500 characters; needed to stop it.
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn stop<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: StopArgs = args(v)?;
+        let input = StopInput {
+            version: a.version,
+            stop: a.stop,
+            reason: a.reason,
+        };
+        to_json(&showcase::stop(d, c, a.offer_id, input).await?)
     })
 }
 

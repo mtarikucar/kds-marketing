@@ -68,9 +68,14 @@ Jeeta'ya dışarıdan bağlanıp **Modüllerin** işini yapan yapay zekâ (Claud
 _Avoid_: bot, asistan
 
 **Kaynak** (`source`):
-Bir **Modüle** takılan dış hizmet ya da araç: API, MCP sunucusu, hesap, model. Kod değişmeden başka bir
-**Kaynakla** değiştirilebilir.
+Bir **Modülün** bir **Konusunu** tek yönlü besleyen ya da ondan alan dış hizmet ya da araç: API, MCP
+sunucusu, veri tabanı. Modüle değil, konunun üstüne konur; kod değişmeden başkasıyla değiştirilir.
 _Avoid_: entegrasyon, eklenti
+
+**Bağlantı** (`connection`):
+Bir **Modülün** adına iş gördüğü dış hesap (Instagram, e-posta kutusu, reklam hesabı). Bir **Konuyu**
+getirir, birini götürür: Gelen kutusunda mesaj gelir, cevap gider.
+_Avoid_: kaynak (o, tek yönlüdür), entegrasyon
 
 **Yer** (`seat`):
 Bir **Modülde** işi yapanın oturduğu yer; bir **Ajan** ya da bir **Kaynak** oturur.
@@ -93,6 +98,11 @@ _Avoid_: bildirim, hata
 sunduğu kendi modülleri. Sunulan **Modülün** tarifi ve varsa kodu gider, **Kayıtlar** gitmez; her sürüm onaycının
 evetiyle çıkar. Ekrandaki adı **Store**.
 _Avoid_: pazar yeri
+
+**Durdurulan sürüm** (`stopped version`):
+Kendi kodunu çalıştıran bir **Vitrin** **Modülünün**, onaycının nedenini yazarak bütün işletmelerde birden
+durdurduğu sürümü. **Kayıtlar** kalır; onaycı izin verince ya da yeni sürüm gelince yine çalışır.
+_Avoid_: kaldırılan, geri çevrilen (bunlar satışı bitirir, çalışanı durdurmaz)
 
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.

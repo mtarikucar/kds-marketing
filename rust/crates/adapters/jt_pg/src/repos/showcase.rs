@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, PayoutAccount, Quote, ShowcaseRepo, Taking, Use, VersionState,
+    Offer, OfferVersion, Order, PayoutAccount, Quote, ShowcaseRepo, Stop, Taking, Use, VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use serde::de::DeserializeOwned;
@@ -184,6 +184,19 @@ impl ShowcaseRepo for PgTenantRepos {
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list takings"))?,
+        )
+    }
+    async fn stops(&mut self) -> Result<Vec<Stop>, AppError> {
+        rows(
+            sqlx::query_scalar(
+                "select to_jsonb(s) from module_stops s where s.seller_workspace_id=$1 or exists \
+                 (select 1 from module_takings t where t.offer_id=s.offer_id and t.workspace_id=$1) \
+                 order by s.at desc,s.offer_id",
+            )
+            .bind(self.workspace_id().as_uuid())
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "stopped versions"))?,
         )
     }
     async fn save_taking(&mut self, t: &Taking) -> Result<(), AppError> {
@@ -459,6 +472,65 @@ pub(crate) async fn lock_version(
         .await
         .map_err(|e| map_sqlx(e, "lock offer version"))?;
     found.map(pair).transpose()
+}
+
+/// A version, whatever became of it.
+pub(crate) async fn any_version(
+    conn: &mut PgConnection,
+    offer: Uuid,
+    version: i32,
+) -> Result<Option<OfferVersion>, AppError> {
+    let found: Option<serde_json::Value> = sqlx::query_scalar(
+        // archtest: platform-wide
+        "select to_jsonb(v) from module_offer_versions v where v.offer_id=$1 and v.version=$2",
+    )
+    .bind(offer)
+    .bind(version)
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "read any version"))?;
+    found.map(row).transpose()
+}
+
+pub(crate) async fn all_stops(conn: &mut PgConnection) -> Result<Vec<Stop>, AppError> {
+    // archtest: platform-wide
+    let found =
+        sqlx::query_scalar("select to_jsonb(s) from module_stops s order by s.at desc,s.offer_id")
+            .fetch_all(conn)
+            .await
+            .map_err(|e| map_sqlx(e, "all stopped versions"))?;
+    rows(found)
+}
+
+pub(crate) async fn stop(conn: &mut PgConnection, s: &Stop) -> Result<(), AppError> {
+    sqlx::query(
+        "insert into module_stops (seller_workspace_id,offer_id,version,why,at) values ($1,$2,$3,$4,$5) \
+         on conflict (offer_id,version) do update set why=$4",
+    )
+    .bind(s.seller_workspace_id.as_uuid())
+    .bind(s.offer_id)
+    .bind(s.version)
+    .bind(&s.why)
+    .bind(s.at)
+    .execute(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "stop a version"))?;
+    Ok(())
+}
+
+pub(crate) async fn unstop(
+    conn: &mut PgConnection,
+    offer: Uuid,
+    version: i32,
+) -> Result<(), AppError> {
+    // archtest: platform-wide
+    sqlx::query("delete from module_stops where offer_id=$1 and version=$2")
+        .bind(offer)
+        .bind(version)
+        .execute(conn)
+        .await
+        .map_err(|e| map_sqlx(e, "let a version run again"))?;
+    Ok(())
 }
 
 /// Writes the reviewer's answer ([`jt_app::ports::PlatformRepos::showcase_decide`]).

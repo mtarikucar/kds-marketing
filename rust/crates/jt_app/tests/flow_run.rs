@@ -419,6 +419,7 @@ async fn a_runner_sits_in_its_module_and_leaving_the_seat_stops_it() {
             connected: false,
             kind: None,
             seat: true,
+            side: None,
         },
     )
     .await

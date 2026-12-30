@@ -386,7 +386,7 @@ pub async fn materials_list(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
     ApiQuery(q): ApiQuery<library::MaterialsQuery>,
-) -> Result<Json<Vec<Material>>, ApiError> {
+) -> Result<Json<library::MaterialsOut>, ApiError> {
     Ok(Json(library::materials_list(&s.deps, &ctx, q).await?))
 }
 pub async fn material_get(

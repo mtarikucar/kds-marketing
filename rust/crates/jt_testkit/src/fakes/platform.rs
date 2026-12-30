@@ -196,6 +196,36 @@ impl PlatformRepos for MemPlatform {
             Ok(())
         })
     }
+    async fn showcase_version(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+    ) -> Result<Option<jt_app::ports::showcase::OfferVersion>, AppError> {
+        Ok(self.state().showcase.version(offer, version))
+    }
+    async fn showcase_stops(&mut self) -> Result<Vec<jt_app::ports::showcase::Stop>, AppError> {
+        Ok(self.state().showcase.stops.clone())
+    }
+    async fn showcase_stop(
+        &mut self,
+        stop: &jt_app::ports::showcase::Stop,
+    ) -> Result<(), AppError> {
+        self.showcase_unstop(stop.offer_id, stop.version).await?;
+        let stop = stop.clone();
+        self.call(|t| {
+            t.tx.write(move |s| s.showcase.stops.push(stop.clone()));
+            Ok(())
+        })
+    }
+    async fn showcase_unstop(&mut self, offer: uuid::Uuid, version: i32) -> Result<(), AppError> {
+        self.call(|t| {
+            t.tx.write(move |s| {
+                let stops = &mut s.showcase.stops;
+                stops.retain(|x| (x.offer_id, x.version) != (offer, version));
+            });
+            Ok(())
+        })
+    }
     async fn showcase_payout(
         &mut self,
         ws: WorkspaceId,

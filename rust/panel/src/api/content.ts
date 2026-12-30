@@ -1,5 +1,5 @@
 import { request, seg } from './client';
-import type { Actor, Material, MaterialIntelligence, Olay, OccasionKind } from './materials';
+import type { Material, MaterialIntelligence, Olay, OccasionKind } from './materials';
 import type { ProjectDetail } from './projects';
 import type { PostFormat } from './posts';
 import type { AccountStops } from './social';
@@ -207,33 +207,6 @@ export interface AreasOut {
   next_cursor: string | null;
   next_done_before: string | null;
 }
-export interface FileRow {
-  material: Material;
-  intelligence: MaterialIntelligence;
-  /** The areas that use it. */
-  used_in: string[];
-}
-export interface Need {
-  kind: 'shoot_request' | 'material_request';
-  id: string;
-  text: string;
-  status: 'open' | 'done' | 'dismissed';
-  created_at: string;
-  resolved_at: string | null;
-  project_id: string | null;
-  project_title: string | null;
-  material_ids: string[];
-  asked_by: Actor | null;
-}
-export interface OlayViewOut {
-  /** `null` for Genel. */
-  olay: Olay | null;
-  /** `null` without a content permission. */
-  contents: AreaRow[] | null;
-  /** `null` without `materials.work`. */
-  files: FileRow[] | null;
-  needs: Need[];
-}
 /** The folder of everything of no olay, as the routes name it. */
 export const GENEL = 'genel';
 
@@ -242,8 +215,6 @@ export const analysisQueue = () => request<{ items: QueueItem[] }>('GET', '/api/
 /** A page of the production line; `olay_id` is an olay's id or `genel`. */
 export const contentAreas = (q: { scope?: 'open' | 'done'; done_before?: string; before?: string; archived?: boolean; olay_id?: string }) =>
   request<AreasOut>('GET', '/api/content/areas', { query: { ...q } });
-/** One olay, or `genel`. */
-export const olayView = (id: string) => request<OlayViewOut>('GET', `/api/content/olays/${seg(id)}`);
 /**
  * "Düzenleme iste": `package_revision` is the current package the person was looking at (`null`:
  * none). The studio's "Ne değişsin?" is the same call with the `node` it is typed on (design

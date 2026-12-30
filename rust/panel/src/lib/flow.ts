@@ -3,19 +3,19 @@ import { getFlowGraph, type FlowNode, type GraphOut } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
 
 export const FLOW_KINDS = [
-  'knowledge', 'trend', 'idea', 'olay', 'material', 'content_package', 'post_draft', 'post', 'result', 'engagement', 'lead', 'person', 'sale', 'design', 'learning', 'brief', 'order',
+  'knowledge', 'trend', 'idea', 'olay', 'material', 'content_package', 'post_draft', 'post', 'result', 'engagement', 'reply', 'lead', 'person', 'sale', 'design', 'learning', 'brief', 'order',
 ] as const;
 
 const KIND: Record<string, string> = {
   knowledge: 'Knowledge card', trend: 'Trend', idea: 'Idea / campaign', olay: 'Event', material: 'Material',
-  content_package: 'Content package', post_draft: 'Finished post', post: 'Post', result: 'Result', engagement: 'Engagement', lead: 'Lead',
+  content_package: 'Content package', post_draft: 'Finished post', post: 'Post', result: 'Result', engagement: 'Message', reply: 'Reply', lead: 'Lead',
   person: 'Person', sale: 'Sale', design: 'Design', learning: 'Lesson', brief: 'Daily note', order: 'Order', raw_lead: 'Raw lead',
 };
 const KIND_HINT: Record<string, string> = {
   knowledge: 'What is known about the business', trend: 'A rising topic, sound or format', idea: 'A content or campaign idea to produce',
   olay: 'What content is about: a launch, an order, a special day', material: 'A photo, video or file',
   content_package: 'A finished content with its platform versions', post_draft: 'A post your own module finished, waiting for a time', post: 'A published post', result: 'A measured result of a post or campaign',
-  engagement: 'A comment, message, reply or call', lead: 'A potential customer to contact', person: 'A known contact or customer',
+  engagement: 'What somebody said: a message, a comment, a call', reply: 'What was sent to a customer: an answer or a campaign\'s message', lead: 'A potential customer to contact', person: 'A known contact or customer',
   sale: 'A won sale', design: 'A designed part or product', order: 'An order after a sale: its stage and payment',
   learning: 'What a past result taught: which format, time, channel did well', brief: 'The day\'s note: what customers asked, what sold, what is going on',
   raw_lead: 'A lead as it was found, not checked yet',

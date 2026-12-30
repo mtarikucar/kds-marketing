@@ -218,7 +218,11 @@ export interface MaterialTagInput {
   reference?: string | null;
   people?: string[];
 }
-export type MaterialState = 'live' | 'erased' | 'needs_review' | 'all';
+export type MaterialState = 'live' | 'erased' | 'needs_review' | 'reference' | 'unshared' | 'shared' | 'postable' | 'all';
+/** `olay_id` or `genel`, a state (live unless said) and words to find: the server's, over the whole library. */
+export interface MaterialsFilter { olay_id?: string; genel?: boolean; state?: MaterialState; q?: string; mime?: string }
+/** A page of the library: `total` counts all that fit, `next_after` is the next page's `after`. */
+export interface MaterialsPage { materials: Material[]; total: number; next_after: string | null }
 
 export type MaterialProductionKind = 'edit' | 'crop' | 'poster';
 export interface MaterialProduction {
@@ -354,8 +358,8 @@ export const olayUpdate = (id: string, expected_revision: number, body: Partial<
 export const olayConfirm = (id: string, expected_revision: number) =>
   request<Olay>('POST', `${olay(id)}/confirm`, { body: { expected_revision } });
 
-export const materialsList = (q: { olay_id?: string; state?: MaterialState; q?: string } = {}) =>
-  request<Material[]>('GET', `${root}/materials`, { query: { ...q } });
+export const materialsList = (q: MaterialsFilter & { limit?: number; after?: string } = {}) =>
+  request<MaterialsPage>('GET', `${root}/materials`, { query: { ...q } });
 export const materialGet = (id: string) => request<MaterialDetail>('GET', material(id));
 export const materialProductions = (source_material_id: string) =>
   request<MaterialProduction[]>('GET', `${root}/material-productions`, { query: { source_material_id } });

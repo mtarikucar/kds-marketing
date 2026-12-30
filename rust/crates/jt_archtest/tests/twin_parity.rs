@@ -5480,7 +5480,7 @@ async fn a_removed_module_refuses_over_both_transports_and_opens_when_installed(
     );
     let resp = send(&app, list()).await;
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(json_body(resp).await, json!([]));
+    assert_eq!(json_body(resp).await["materials"], json!([]));
     let agent = tool_result(
         &app,
         &key,

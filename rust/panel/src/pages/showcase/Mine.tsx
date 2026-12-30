@@ -60,7 +60,7 @@ function useMade(data: Showcase): Made[] {
   }
   for (const m of code?.modules ?? []) {
     if (data.taken_modules.includes(m.key)) continue;
-    const runs = !code?.removed.includes(m.key);
+    const runs = !code?.removed.includes(m.key) && !code?.stopped[m.key];
     add({ id: m.key, name: m.title, text: m.about, to: runs ? ownPath(m, modules) : undefined, inFlow: runs, idle: false, canOffer: false });
   }
   for (const p of waiting) if (!p.closes) add({ id: p.module, name: p.report.title || p.title, text: p.reason, inFlow: false, idle: false, canOffer: false }, false);
@@ -133,7 +133,8 @@ function Row({ row, quotes, mayDecide, canRenew, onOffer, onQuotes }: { row: Mad
           {offer
             ? <p className="text-caption text-muted-foreground">{t('showcase.version', { n: offer.latest_version })} · {t('showcase.takers', { count: has ?? offer.takers })}{offered && offer.state !== 'listed' && offer.listed_version ? ` · ${t('showcase.listedStill', { n: offer.listed_version })}` : ''}</p>
             : row.text && <p className="line-clamp-2 text-caption text-muted-foreground">{row.text}</p>}
-          {offered && offer.state === 'refused' && offer.reason && <p className="break-words border-s-2 border-danger ps-3 text-sm">{offer.reason}</p>}
+          {offer?.stopped.map((s) => <p key={s.version} className="break-words border-s-2 border-danger ps-3 text-sm">{t('showcase.stoppedOwn', { n: s.version, why: s.why })}</p>)}
+          {offered && !offer.stopped.some((s) => s.version === offer.latest_version) && offer.state === 'refused' && offer.reason && <p className="break-words border-s-2 border-danger ps-3 text-sm">{offer.reason}</p>}
         </div>
       </div>
       {offer && <Growth offer={offer.offer_id} />}

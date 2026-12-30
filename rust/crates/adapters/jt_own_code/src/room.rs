@@ -35,6 +35,7 @@ create table if not exists versions(n integer primary key, at text not null, by 
 create table if not exists proposals(id integer primary key autoincrement, at text not null, by text not null, module text not null, title text not null, reason text not null, closes integer not null, origin text, payload text not null, report text not null, status text not null, decided_at text, decided_by text, note text);
 create table if not exists faults(module text not null, what text not null, error text not null, times integer not null, at text not null, primary key(module, what));
 create table if not exists writes(id integer primary key autoincrement, boot text not null, begun integer not null default 0, what text not null);
+create table if not exists used(day text not null, offer text not null, version integer not null, runs integer not null, ms integer not null, primary key(day, offer, version));
 create table if not exists kv(key text primary key, value text not null);";
 /// The records the business's own modules share.
 const DATA: &str = "data.sqlite";
@@ -54,6 +55,13 @@ const MAX_ALL: usize = 2_000_000;
 const MAX_ALERTS: usize = 50;
 /// How long all that is asked of the box in one visit to a room may take.
 const VISIT: Duration = Duration::from_secs(120);
+/// The most a module from another business runs in one day here, and for how long.
+const DAY_RUNS: i64 = 20_000;
+const DAY_TIME: Duration = Duration::from_secs(3_600);
+/// What is said then.
+const RESTS: &str = jt_app::ports::own_code::RESTS;
+/// How long is kept how much it ran.
+const USED: time::Duration = time::Duration::days(62);
 /// How long what went wrong once is told.
 const OLD: time::Duration = time::Duration::WEEK;
 /// After this long whoever made a change is not still telling Jeeta's list of it.
@@ -107,6 +115,10 @@ impl Set {
         let found = self.manifest.iter().find(|m| m.key == key);
         found.ok_or_else(|| missing(format!("No such module: {key}")))
     }
+    /// The version of the offer that runs here, also when it was changed here; 0 when unknown.
+    fn version(&self) -> i64 {
+        self.modules.iter().find_map(base).unwrap_or(0)
+    }
     fn code(&self, key: &str) -> Option<&Code> {
         self.modules.iter().find(|m| m.key == key)
     }
@@ -143,6 +155,11 @@ impl Set {
         let apart = self.code(key).and_then(|m| m.apart.as_deref());
         Ok((self.beside(apart), records(apart)))
     }
+}
+
+/// The version of the offer that `m` is or was made from.
+fn base(m: &Code) -> Option<i64> {
+    m.base.or(m.from.as_ref().map(|o| o.version))
 }
 
 /// The name of the box `offer` runs in for the business of `dir`; it says nothing of either.
@@ -191,6 +208,16 @@ pub struct For<'a> {
     pub ask: Asking<'a>,
 }
 
+/// How much one version of an offer ran on one day; `version` 0: nobody knows which.
+#[derive(Clone, Debug)]
+pub struct Use {
+    pub day: String,
+    pub offer: String,
+    pub version: i64,
+    pub runs: i64,
+    pub ms: i64,
+}
+
 pub struct Room {
     dir: PathBuf,
     state: Connection,
@@ -218,9 +245,11 @@ impl Room {
 
     /// A room of nobody, that keeps nothing: only for [`Room::examine`].
     pub fn bare(boxes: Boxes) -> Res<Room> {
+        let state = sql(Connection::open_in_memory())?;
+        sql(state.execute_batch(STATE))?;
         Ok(Room {
             dir: PathBuf::new(),
-            state: sql(Connection::open_in_memory())?,
+            state,
             boxes,
             now: "2026-01-01T09:00:00Z".into(),
             boot: String::new(),
@@ -228,19 +257,80 @@ impl Room {
         })
     }
 
-    /// Hands a box of the modules of `apart` one job over `data`.
+    /// Hands the box of `set` one job over `data`.
     fn hand(
         &self,
-        apart: Option<&str>,
+        set: &Set,
         job: Job,
         data: &[u8],
         answer: crate::closed::Answer<'_>,
-    ) -> Res<(Value, Option<Vec<u8>>)> {
+    ) -> crate::closed::Out {
         if self.begun.elapsed() > VISIT {
             return Err("All of it together took too long and was stopped".into());
         }
-        let place = apart.map(|offer| place(&self.dir, offer));
-        self.boxes.run(place.as_deref(), job, data, answer)
+        let Some(offer) = set.apart.as_deref() else {
+            return self.boxes.run(None, job, data, answer);
+        };
+        (self.boxes).run(Some(&place(&self.dir, offer)), job, data, answer)
+    }
+
+    /// `work` of what runs live from `set`, counted when that came from another business. Trials
+    /// are not counted.
+    fn counted<T>(&self, set: &Set, work: impl FnOnce() -> Res<T>) -> Res<T> {
+        let Some(offer) = set.apart.as_deref() else {
+            return work();
+        };
+        let begun = Instant::now();
+        let out = work();
+        self.count(offer, set.version(), begun.elapsed())?;
+        out
+    }
+
+    fn day(&self) -> &str {
+        self.now.get(..10).unwrap_or_default()
+    }
+    /// Whether what `set` runs from another business ran as much as it may today.
+    fn spent(&self, set: &Set) -> Res<bool> {
+        let Some(offer) = set.apart.as_deref() else {
+            return Ok(false);
+        };
+        let one = "select ifnull(sum(runs),0),ifnull(sum(ms),0) from used where day=? and offer=?";
+        let (runs, ms): (i64, i64) = sql(self
+            .state
+            .query_row(one, [self.day(), offer], |r| Ok((r.get(0)?, r.get(1)?))))?;
+        Ok(runs >= DAY_RUNS || u128::try_from(ms).unwrap_or(0) >= DAY_TIME.as_millis())
+    }
+    pub fn rests(&self, module: &str) -> Res<bool> {
+        self.spent(&self.live()?.around(module)?.0)
+    }
+    fn within_day(&self, set: &Set) -> Res<()> {
+        if self.spent(set)? {
+            return Err(clash(RESTS));
+        }
+        Ok(())
+    }
+    fn count(&self, offer: &str, version: i64, took: Duration) -> Res<()> {
+        let ms = i64::try_from(took.as_millis()).unwrap_or(i64::MAX);
+        let add = "insert into used values(?1,?2,?3,1,?4) on conflict(day,offer,version) do update set runs=runs+1, ms=ms+?4";
+        let new = sql(self
+            .state
+            .execute(add, params![self.day(), offer, version, ms]));
+        new.map(drop)
+    }
+    /// How much each version of an offer ran on each day since `day`.
+    pub fn used(&self, day: &str) -> Res<Vec<Use>> {
+        let text = "select day,offer,version,runs,ms from used where day>=? order by day";
+        let mut statement = sql(self.state.prepare(text))?;
+        let rows = sql(statement.query_map([day], |r| {
+            Ok(Use {
+                day: r.get(0)?,
+                offer: r.get(1)?,
+                version: r.get(2)?,
+                runs: r.get(3)?,
+                ms: r.get(4)?,
+            })
+        }))?;
+        sql(rows.collect())
     }
 
     /// Everything `work` writes in `state.sqlite`, or nothing of it.
@@ -368,6 +458,8 @@ impl Room {
             // One that still goes wrong is written again each time.
             let old = (now - OLD).format(&Rfc3339).map_err(broken)?;
             sql(self.state.execute("delete from faults where at<?", [old]))?;
+            let old = (now - USED).date().to_string();
+            sql(self.state.execute("delete from used where day<?", [old]))?;
         }
         let mut writes = Vec::new();
         for (id, boot, begun, what) in self.rows(
@@ -631,6 +723,7 @@ impl Room {
                 code: change.code,
                 tests: change.tests,
                 apart: change.from.as_ref().map(|o| o.offer.clone()),
+                base: change.from.as_ref().map(|o| o.version),
                 from: change.from,
                 version: None,
                 proposal,
@@ -645,6 +738,7 @@ impl Room {
             tests: m.tests.clone(),
             from: m.from.clone(),
             apart: m.apart.clone(),
+            base: base(m),
             version: Some(live.n),
             proposal: None,
         })
@@ -678,7 +772,7 @@ impl Room {
             }
             ask(tool, args)
         };
-        let (out, changed) = self.hand(set.apart.as_deref(), job, data, &mut answer)?;
+        let (out, changed) = self.hand(set, job, data, &mut answer)?;
         if let Some(new) = changed.filter(|_| keep) {
             *data = new;
         }
@@ -699,7 +793,8 @@ impl Room {
         let (set, file) = live.around(module)?;
         let mut data = self.load(&file)?;
         let before = data.clone();
-        let mut ran: Ran = told(self.operate(&set, &mut data, op, keep, who.ask)?)?;
+        let out = self.counted(&set, || self.operate(&set, &mut data, op, keep, who.ask));
+        let mut ran: Ran = told(out?)?;
         asked(&set, &ran, most)?;
         self.keep(&file, (data != before).then_some(&data), &mut ran.writes)?;
         Ok(ran)
@@ -715,6 +810,7 @@ impl Room {
     pub fn run(&self, module: &str, name: &str, input: &Value, who: For<'_>) -> Res<Ran> {
         let live = self.live()?;
         let f = admit(&live, module, name, input, who.person)?;
+        self.within_day(&live.around(module)?.0)?;
         let op = self.call(module, name, input, who.person);
         let out = self.live_run(&live, module, op, f.write, WRITES, who);
         self.went(module, name, out)
@@ -752,6 +848,7 @@ impl Room {
         if !there {
             return Ok(Ran::default());
         }
+        self.within_day(&live.around(module)?.0)?;
         let (name, op) = match what {
             Alone::Does(name) => (name, self.does(module, name, who.person)),
             Alone::On(kind, data) => (
@@ -785,7 +882,14 @@ impl Room {
         let s = s.ok_or_else(|| missing("There is no such screen"))?;
         holds(&s.needs, person)?;
         let op = ("screen", json!({"module": module, "name": name}));
-        let html = self.operate(&set.around(module)?.0, &mut Vec::new(), op, false, &nothing)?;
+        let (set, _) = set.around(module)?;
+        let show = || self.operate(&set, &mut Vec::new(), op, false, &nothing);
+        let html = if proposal.is_some() {
+            show()?
+        } else {
+            self.within_day(&set)?;
+            self.counted(&set, show)?
+        };
         Ok(Screen {
             title: s.title.clone(),
             html: told(html)?,
@@ -804,7 +908,8 @@ impl Room {
             .partition(|a| a.module != module);
         let mut mine = Vec::new();
         for name in &set.info(module)?.watch {
-            let seen = self.look(&set, &mut data, module, name, who);
+            let look = || self.look(&set, &mut data, module, name, who);
+            let seen = self.counted(&set, look);
             match self.went(module, name, seen) {
                 // Since when it is so, however often it is seen.
                 Ok(found) => mine.extend(found.into_iter().map(|mut a| {
@@ -893,7 +998,7 @@ impl Room {
                 steps: steps.collect(),
             },
         };
-        let (out, changed) = self.hand(set.apart.as_deref(), job, data, &mut nobody)?;
+        let (out, changed) = self.hand(set, job, data, &mut nobody)?;
         if let Some(new) = changed {
             *data = new;
         }
@@ -909,7 +1014,7 @@ impl Room {
                 now: self.now.clone(),
             },
         };
-        let out: Tested = told(self.hand(set.apart.as_deref(), job, data, &mut nobody)?.0)?;
+        let out: Tested = told(self.hand(set, job, data, &mut nobody)?.0)?;
         if needs.is_some_and(|key| !out.of.iter().any(|m| m == key)) {
             return Err("The module needs at least one test".into());
         }
@@ -952,6 +1057,10 @@ impl Room {
             tests: change.tests.clone(),
             from: change.from.clone(),
             apart: apart.map(str::to_owned),
+            base: match &change.from {
+                Some(from) => Some(from.version),
+                None => all.code(key).and_then(base),
+            },
         });
         match (new, modules.iter_mut().find(|m| m.key == key)) {
             (Some(new), Some(m)) => *m = new,
@@ -1312,6 +1421,7 @@ impl Room {
             tests: String::new(),
             from: payload.change.from,
             apart,
+            base: None,
         });
         set.manifest.push(info);
         set.around(&key)

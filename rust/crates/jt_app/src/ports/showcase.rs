@@ -188,6 +188,24 @@ pub struct Taking {
     pub updated_at: OffsetDateTime,
 }
 
+/// A version that runs nowhere any more: the showcase's reviewer stopped it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stop {
+    pub offer_id: Uuid,
+    pub version: i32,
+    pub seller_workspace_id: WorkspaceId,
+    pub why: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+impl Stop {
+    /// Whether it is that version of the offer whose id is written `offer`.
+    pub fn is_of(&self, offer: &str, version: i64) -> bool {
+        self.offer_id.to_string() == offer && i64::from(self.version) == version
+    }
+}
+
 /// What the active businesses have, for counting it.
 #[derive(Clone, Debug, Default)]
 pub struct Use {
@@ -323,6 +341,8 @@ pub trait ShowcaseRepo: Send + Sync {
     async fn takers(&mut self, offer: Uuid) -> Result<i64, AppError>;
     /// What this workspace took.
     async fn takings(&mut self) -> Result<Vec<Taking>, AppError>;
+    /// The stopped versions of what this workspace took or offers.
+    async fn stops(&mut self) -> Result<Vec<Stop>, AppError>;
     /// Adds or replaces what this workspace took.
     async fn save_taking(&mut self, taking: &Taking) -> Result<(), AppError>;
     /// The quotes this workspace asked for or was asked for, the newest first.

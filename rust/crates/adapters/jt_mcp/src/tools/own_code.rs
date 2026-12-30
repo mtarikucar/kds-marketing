@@ -21,7 +21,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "code.list",
-            description: "List the modules this business had written for itself, as you may use them: each one's screens and functions with their inputs (run one with jeeta_code_run), and alerts, what those modules look out for that is so right now. [risk: READ]",
+            description: "List the modules this business had written for itself, as you may use them: each one's screens and functions with their inputs (run one with jeeta_code_run), and alerts, what those modules look out for that is so right now; stopped are those Jeeta stopped everywhere, with why. [risk: READ]",
             permissions: READ,
             schema: schema_for::<NoArgs>,
             run: list,
@@ -35,7 +35,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "code.state",
-            description: "Read where the business's own modules stand: the version that runs, its modules, removed (those of them that do not run because a person removed them or their place: jeeta_modules_install starts one again, jeeta_code_propose without code closes it), proposals waiting for the owner, those decided and why (status is the answer they got, live even when it was undone or closed later), earlier versions, and faults, what a module could not do lately and its error. [risk: READ]",
+            description: "Read where the business's own modules stand: the version that runs, its modules, removed (those of them that do not run because a person removed them or their place: jeeta_modules_install starts one again, jeeta_code_propose without code closes it), stopped (those that came from the store and that Jeeta stopped everywhere, with why; closing one still works), proposals waiting for the owner, those decided and why (status is the answer they got, live even when it was undone or closed later), earlier versions, and faults, what a module could not do lately and its error. [risk: READ]",
             permissions: MANAGE,
             schema: schema_for::<NoArgs>,
             run: state,

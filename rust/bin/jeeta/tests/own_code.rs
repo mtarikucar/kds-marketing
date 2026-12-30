@@ -346,6 +346,7 @@ async fn it_works_on_a_topic_added_to_it_and_not_past_a_line_taken_off() {
         connected,
         kind: None,
         seat: false,
+        side: None,
     };
     flow::wire(&w.deps, &w.owner, line(false)).await.unwrap();
     trend(&w, "Kesik").await;

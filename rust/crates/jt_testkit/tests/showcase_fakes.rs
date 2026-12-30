@@ -35,3 +35,8 @@ async fn an_order_is_moved_on_by_the_platform_alone() {
     showcase_contract::an_order_is_moved_on_by_the_platform_alone(Arc::new(InMemoryUow::new()))
         .await;
 }
+
+#[tokio::test]
+async fn a_stopped_version_is_known_where_it_is() {
+    showcase_contract::a_stopped_version_is_known_where_it_is(Arc::new(InMemoryUow::new())).await;
+}

@@ -900,12 +900,13 @@ async fn what_the_comment_answerer_had_stands_in_the_inbox() {
     assert_eq!(modules::today("social".into()), "social");
     assert_eq!(m.config.links[0].title, "Tone");
     let all = lines().await;
-    for line in ["social engagement", "strategy knowledge", "prospects lead"] {
+    for line in ["strategy knowledge", "prospects lead"] {
         assert!(all.iter().any(|l| l == line), "{line}: {all:?}");
     }
 
     // The inbox's place stood open to every agent, so it stays open; the comments' line taken off
-    // stays off, while the knowledge base, which the inbox reads too, still comes in.
+    // stays off (and is listed to be put back), while the knowledge base, which the inbox reads
+    // too, still comes in.
     store(
         vec![],
         json!([{"from": "social", "to": "replies"}, {"from": "strategy", "to": "replies"}]),
@@ -913,7 +914,8 @@ async fn what_the_comment_answerer_had_stands_in_the_inbox() {
     .await;
     assert!(inbox().await.config.agent_ids.is_empty());
     let left = lines().await;
-    assert!(!left.iter().any(|l| l == "social engagement"), "{left:?}");
+    let cuts = jt_app::usecases::flow::graph(&d, &a).await.unwrap().cuts;
+    assert!(cuts.iter().any(|c| c.from == "social" && c.to == "inbox"));
     assert!(left.iter().any(|l| l == "strategy knowledge"), "{left:?}");
 }
 
@@ -979,11 +981,14 @@ async fn what_the_inbox_receives_goes_on_with_no_other_module_installed() {
     with(&d, &a, &["inbox"]).await;
     assert_eq!(
         puts_out("inbox").await,
-        ["person", "sale", "engagement", "lead"]
+        ["person", "sale", "engagement", "reply", "lead"]
     );
     assert_eq!(puts_out("strategy").await, ["knowledge", "brief"]);
 
     with(&d, &a, &["social", "outreach", "ads", "content"]).await;
-    assert_eq!(puts_out("inbox").await, ["person", "sale"]);
+    assert_eq!(
+        puts_out("inbox").await,
+        ["person", "sale", "engagement", "reply"]
+    );
     assert_eq!(puts_out("strategy").await, ["knowledge"]);
 }

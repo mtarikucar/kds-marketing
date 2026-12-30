@@ -561,6 +561,25 @@ impl PlatformRepos for PgPlatformRepos {
     ) -> Result<(), AppError> {
         crate::repos::showcase::decide(self.tx.conn(), version).await
     }
+    async fn showcase_version(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+    ) -> Result<Option<jt_app::ports::showcase::OfferVersion>, AppError> {
+        crate::repos::showcase::any_version(self.tx.conn(), offer, version).await
+    }
+    async fn showcase_stops(&mut self) -> Result<Vec<jt_app::ports::showcase::Stop>, AppError> {
+        crate::repos::showcase::all_stops(self.tx.conn()).await
+    }
+    async fn showcase_stop(
+        &mut self,
+        stop: &jt_app::ports::showcase::Stop,
+    ) -> Result<(), AppError> {
+        crate::repos::showcase::stop(self.tx.conn(), stop).await
+    }
+    async fn showcase_unstop(&mut self, offer: uuid::Uuid, version: i32) -> Result<(), AppError> {
+        crate::repos::showcase::unstop(self.tx.conn(), offer, version).await
+    }
     async fn showcase_payout(
         &mut self,
         ws: WorkspaceId,

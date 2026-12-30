@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Check } from 'lucide-react';
-import { getReviews, reviewOffer, type ShowcaseReview } from '@/api/showcase';
+import { BadgeCheck, Check, StopCircle } from 'lucide-react';
+import { getReviews, reviewOffer, stopVersion, type RunningVersion, type ShowcaseReview } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
 import { Button, Disclosure, EmptyState, Field, Input } from '@/components/ui';
+import { formatDate } from '@/lib/format';
 import { requirementLabel } from '@/lib/requirements';
 import { Touches } from '@/pages/own/OwnProposal';
 import { AllSales } from './Orders';
@@ -62,6 +63,48 @@ function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean
   );
 }
 
+/** A version that runs its own code: how much it ran, and the reviewer's stop. */
+function RunningRow({ of }: { of: RunningVersion }) {
+  const { t } = useTranslation();
+  const [stopping, setStopping] = useState(false);
+  const [reason, setReason] = useState('');
+  const answer = useDeal(
+    (stop: boolean) => stopVersion(of.offer_id, { version: of.version!, stop, ...(stop ? { reason: reason.trim() } : {}) }).then(() => stop),
+    (stop) => t(stop ? 'showcase.stoppedDone' : 'showcase.startedDone'),
+    () => { setStopping(false); setReason(''); },
+  );
+  const ran = (x: { runs: number; seconds: number }) => `${t('showcase.runs', { count: x.runs })} · ${t('showcase.minutes', { count: Math.ceil(x.seconds / 60) })}`;
+  return (
+    <li aria-label={of.title} className="space-y-3 px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="break-words text-sm font-medium">{of.title}</p>
+          <p className="text-caption text-muted-foreground">{of.seller} · {of.version === null ? t('showcase.changedThere') : t('showcase.version', { n: of.version })}</p>
+          <p className="text-caption text-muted-foreground">{t('showcase.takers', { count: of.businesses })} · {ran(of)}</p>
+          {of.stopped && <p className="break-words border-s-2 border-danger ps-3 text-sm">{of.stopped}</p>}
+        </div>
+        {of.version !== null && !stopping && (of.stopped
+          ? <Button size="sm" variant="outline" loading={answer.isPending} onClick={() => answer.mutate(false)}>{t('showcase.startAgain')}</Button>
+          : <Button size="sm" variant="ghost" onClick={() => setStopping(true)}><StopCircle className="h-4 w-4" aria-hidden="true" />{t('showcase.stop')}</Button>)}
+      </div>
+      {of.days.length > 0 && (
+        <Disclosure title={t('showcase.byDay')}>
+          <ul className="text-caption leading-6 text-muted-foreground">{of.days.map((d) => <li key={d.day}>{formatDate(d.day)} · {ran(d)}</li>)}</ul>
+        </Disclosure>
+      )}
+      {stopping && (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) answer.mutate(true); }}>
+          <Field label={t('showcase.stopWhy')}>{({ id }) => <Input id={id} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" variant="destructive" disabled={!reason.trim() || answer.isPending}>{t('showcase.stopEverywhere')}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setStopping(false)}>{t('common.cancel')}</Button>
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
+
 /** What waits for the showcase's reviewer. */
 export function Reviews() {
   const { t } = useTranslation();
@@ -77,6 +120,12 @@ export function Reviews() {
             <section aria-label={t('showcase.onShow')} className="space-y-3">
               <h2 className="text-base font-medium">{t('showcase.onShow')}</h2>
               <ul className="space-y-3">{reviews.data.listed.map((r) => <ReviewCard key={r.offer_id} review={r} shown />)}</ul>
+            </section>
+          )}
+          {reviews.data.running.length > 0 && (
+            <section aria-label={t('showcase.ran')} className="space-y-3">
+              <h2 className="text-base font-medium">{t('showcase.ran')}</h2>
+              <ul className="divide-y divide-border rounded-lg border border-border bg-surface">{reviews.data.running.map((r) => <RunningRow key={`${r.offer_id}:${r.version}`} of={r} />)}</ul>
             </section>
           )}
           <AllSales orders={reviews.data.sales} />

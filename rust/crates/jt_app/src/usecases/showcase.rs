@@ -22,7 +22,7 @@
 //! Offering, asking, answering and reviewing speak for a business to another, so a person does
 //! them (`human_required` for an agent, which then carries out the person's own answer).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -42,7 +42,7 @@ use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::ports::own_code::{Code, Origin, Status};
 use crate::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing, Quote, QuoteState,
+    Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing, Quote, QuoteState, Stop,
     Taking, VersionState,
 };
 
@@ -54,6 +54,8 @@ pub const MAX_PRICE_MINOR: i64 = 100_000_000;
 pub const MIN_PRICE_MINOR: i64 = 1_000;
 /// How long a business tries a module it would pay for.
 pub const TRIAL: Duration = Duration::days(7);
+/// Over how long the reviewer sees how much a module ran.
+pub const COUNTED: Duration = Duration::days(30);
 /// The most characters of a step shown to a business that may not take the module yet.
 const STEP_PREVIEW: usize = 80;
 
@@ -125,6 +127,17 @@ pub struct ReviewInput {
     pub reason: Option<String>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopInput {
+    pub version: i32,
+    /// `false`: it may run again.
+    pub stop: bool,
+    /// Why, for the businesses that have it and for its seller.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Outputs
 // ---------------------------------------------------------------------------------------------
@@ -183,6 +196,14 @@ pub struct OwnOut {
     pub withdrawn: bool,
     /// How many businesses took it.
     pub takers: i64,
+    /// Its versions that the reviewer stopped everywhere, with why.
+    pub stopped: Vec<StoppedOut>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StoppedOut {
+    pub version: i32,
+    pub why: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -281,8 +302,37 @@ pub struct ReviewOut {
     pub touches: Vec<Touch>,
 }
 
+/// A version with code of its own that is in the store, somewhere taken, or stopped, and how much
+/// it ran over [`COUNTED`] in the businesses that have it.
+#[derive(Clone, Debug, Serialize)]
+pub struct RunningOut {
+    pub offer_id: Uuid,
+    /// `None`: nobody knows; whoever has it changed it before that was kept.
+    pub version: Option<i32>,
+    pub title: String,
+    pub seller: String,
+    /// In how many businesses it ran.
+    pub businesses: usize,
+    pub runs: i64,
+    pub seconds: i64,
+    /// The days it ran on, in all businesses together, the newest first.
+    pub days: Vec<DayOut>,
+    /// Why it was stopped; it runs nowhere then.
+    pub stopped: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DayOut {
+    /// `2026-12-30`, UTC.
+    pub day: String,
+    pub runs: i64,
+    pub seconds: i64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ReviewsOut {
+    /// The versions that run their own code, the one that ran the longest first.
+    pub running: Vec<RunningOut>,
     pub waiting: Vec<ReviewOut>,
     /// What is on the showcase now; the reviewer may take it off.
     pub listed: Vec<ReviewOut>,
@@ -589,6 +639,15 @@ async fn own_out(
     Ok(OwnOut {
         offer_id: o.id,
         takers: repos.showcase().takers(o.id).await?,
+        stopped: {
+            let stops = repos.showcase().stops().await?.into_iter();
+            let ours = stops.filter(|s| s.offer_id == o.id);
+            ours.map(|s| StoppedOut {
+                version: s.version,
+                why: s.why,
+            })
+            .collect()
+        },
         module_id: o.module_id,
         title: v.title,
         summary: v.summary,
@@ -1112,6 +1171,7 @@ pub(super) async fn before_owner(
             seller: version.seller_name.clone(),
         }),
         apart: None,
+        base: None,
     };
     let reason = format!("From the store: {}", version.title);
     let proposal = own_code::bring(deps, ctx, code, &reason).await?.proposal;
@@ -1390,11 +1450,13 @@ pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
     if !reviews_here(deps, ctx).await? {
         return Err(not_a_reviewer());
     }
+    let running = running(deps, ctx).await?;
     let mut platform = deps.uow.platform().await?;
     let out = |found: Vec<(Offer, OfferVersion)>| {
         found.into_iter().map(|(o, v)| review_out(&o, v)).collect()
     };
     Ok(ReviewsOut {
+        running,
         waiting: out(platform.showcase_pending().await?),
         listed: out(platform.showcase_listed().await?),
         sales: platform
@@ -1404,6 +1466,158 @@ pub async fn reviews(deps: &Deps, ctx: &Ctx) -> Result<ReviewsOut, AppError> {
             .map(|o| showcase_sales::order_out(deps, ctx, o))
             .collect(),
     })
+}
+
+async fn running(deps: &Deps, ctx: &Ctx) -> Result<Vec<RunningOut>, AppError> {
+    type Days = BTreeMap<String, (i64, i64)>;
+    let mut sums = BTreeMap::<(Uuid, Option<i32>), (BTreeSet<_>, Days)>::new();
+    for u in deps.own_code.used(ctx.now - COUNTED).await? {
+        let Ok(offer) = u.offer.parse::<Uuid>() else {
+            continue;
+        };
+        let version = u.version.and_then(|n| i32::try_from(n).ok());
+        let sum = sums.entry((offer, version)).or_default();
+        sum.0.insert(u.workspace_id.as_uuid());
+        let day = sum.1.entry(u.day).or_default();
+        day.0 += u.runs;
+        day.1 += u.ms;
+    }
+    let mut platform = deps.uow.platform().await?;
+    let stops = platform.showcase_stops().await?;
+    // What has not run yet can be stopped as well.
+    let taken = platform.showcase_use().await?.takings;
+    let listed = platform.showcase_listed().await?;
+    let there = stops.iter().map(|s| (s.offer_id, s.version));
+    let there = there.chain(taken.iter().map(|t| (t.offer_id, t.version)));
+    for (offer, version) in there.chain(listed.iter().map(|(o, v)| (o.id, v.version))) {
+        sums.entry((offer, Some(version))).or_default();
+    }
+    let mut out = Vec::new();
+    for ((offer_id, version), (businesses, days)) in sums {
+        // Its words are those of its first version when nobody knows which one it was.
+        let of = platform.showcase_version(offer_id, version.unwrap_or(1));
+        let Some(v) = of.await?.filter(|v| v.package.code.is_some()) else {
+            continue;
+        };
+        let stop = stops
+            .iter()
+            .find(|s| (s.offer_id, Some(s.version)) == (offer_id, version));
+        out.push(RunningOut {
+            offer_id,
+            version,
+            title: v.title,
+            seller: v.seller_name,
+            businesses: businesses.len(),
+            runs: days.values().map(|d| d.0).sum(),
+            seconds: days.values().map(|d| d.1).sum::<i64>() / 1_000,
+            days: {
+                let days = days.into_iter().rev();
+                days.map(|(day, (runs, ms))| DayOut {
+                    day,
+                    runs,
+                    seconds: ms / 1_000,
+                })
+                .collect()
+            },
+            stopped: stop.map(|s| s.why.clone()),
+        });
+    }
+    out.sort_by_key(|r| std::cmp::Reverse((r.seconds, r.runs)));
+    Ok(out)
+}
+
+/// `showcase.stop`: the reviewer stops a version that runs its own code in every business at once,
+/// and takes it off the showcase; or lets it run again. Records stay.
+pub async fn stop(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: StopInput,
+) -> Result<ReviewsOut, AppError> {
+    if !reviews_here(deps, ctx).await? {
+        return Err(not_a_reviewer());
+    }
+    let user = person(ctx)?;
+    let why = text(
+        "reason",
+        input.reason.as_deref().unwrap_or(""),
+        500,
+        input.stop,
+    )?;
+    let mut platform = deps.uow.platform().await?;
+    let version = platform.showcase_version(id, input.version).await?;
+    let version = version.ok_or_else(gone)?;
+    if version.package.code.is_none() {
+        return Err(conflict(
+            "nothing_runs",
+            "this module runs no code of its own: refuse it to take it off the store",
+        ));
+    }
+    // The same code under another number of the offer is the same thing to stop.
+    let mut alike = vec![version.clone()];
+    let mut n = 0;
+    while let Some(other) = platform.showcase_version(id, n + 1).await? {
+        n = other.version;
+        if n != version.version && other.package.code == version.package.code {
+            alike.push(other);
+        }
+    }
+    let was: Vec<_> = platform.showcase_stops().await?;
+    let was = |v: &OfferVersion| {
+        was.iter()
+            .any(|s| (s.offer_id, s.version) == (id, v.version))
+    };
+    if !input.stop && !alike.iter().any(was) {
+        return Err(conflict("not_stopped", "this version is not stopped"));
+    }
+    for mut v in alike.iter().cloned() {
+        if !input.stop {
+            platform.showcase_unstop(id, v.version).await?;
+            continue;
+        }
+        let stop = Stop {
+            offer_id: id,
+            version: v.version,
+            seller_workspace_id: v.workspace_id,
+            why: why.clone(),
+            at: ctx.now,
+        };
+        platform.showcase_stop(&stop).await?;
+        if v.state != VersionState::Refused {
+            v.state = VersionState::Refused;
+            v.reason = Some(why.clone());
+            v.decided_by = Some(user);
+            v.decided_at = Some(ctx.now);
+            platform.showcase_decide(&v).await?;
+        }
+    }
+    // Whoever has it and its seller read it in their own records, not by which account.
+    let takings = platform.showcase_use().await?.takings;
+    let mut told: Vec<_> = takings
+        .into_iter()
+        .filter(|t| t.offer_id == id)
+        .map(|t| t.workspace_id)
+        .collect();
+    told.push(version.workspace_id);
+    for ws in told {
+        let mut entry = LedgerEntry::new(
+            ws,
+            Actor::System {
+                component: "showcase".into(),
+            },
+            action("showcase.stopped")?,
+            json!({ "version": input.version, "stopped": input.stop,
+                "reason": input.stop.then_some(&why) }),
+            ctx.now,
+        );
+        entry.subject = Some(Subject {
+            kind: "offer".into(),
+            id: id.to_string(),
+        });
+        platform.ledger_append(entry).await?;
+    }
+    platform.commit().await?;
+    reviews(deps, ctx).await
 }
 
 fn review_out(o: &Offer, v: OfferVersion) -> ReviewOut {

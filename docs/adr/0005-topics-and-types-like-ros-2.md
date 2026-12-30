@@ -25,8 +25,12 @@ the other module. The owner asked for ROS 2's architecture as it is, so:
 - **What a module reads of others it reads by type too**: past results watch and report the numbers any module
   measured (`results::others`), and a campaign's lead filter reads the city, sector and score of a lead whoever
   brought it (`intake::brought`). Every topic of a type counts, not only the one that carries its name.
-- **A record's writer is a module that is here** (`modules::speaker`). The inbox receives comments, messages and
-  form leads that count as the calendar's, the campaigns' or the ads' work; without those modules it declares
+- **What feeds a module stands on one of its topics** (`usecases::places`), never on the module itself. An account
+  the module acts through is its connection: it brings one topic and carries another (messages in, replies out).
+  Anything one-way is a source, placed on a topic on either side and moved to another with no code change. A line
+  between two modules can be taken off for one topic alone.
+- **A record's writer is a module that is here** (`modules::speaker`). Comments and messages are the inbox's own,
+  whichever account they came through. Form leads count as the ads' work; without that module the inbox declares
   and writes the type itself. So does the knowledge base with a post a note asks for (`brief`).
 - **An agent or a connected tool stands on a topic by itself** (`usecases::outside`), as a ROS 2 node need not
   belong to a package: it writes and listens as `agent-<key id>` or `src-<capability id>`, has its own box and
