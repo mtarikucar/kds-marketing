@@ -271,15 +271,17 @@ impl World {
     /// The buyer has version 1 of what is listed, with one record of their own.
     async fn taken(&self) -> Uuid {
         let offer = self.listed(Pricing::Free).await;
-        let taken = showcase::take(&self.deps, &self.buyer, offer, TakeInput::default());
-        let asked = taken.await.unwrap().proposal.unwrap();
-        own_code::decide(&self.deps, &self.buyer, asked, yes())
-            .await
-            .unwrap();
-        self.run(&self.buyer, "ekle", json!({"ad": "B"}))
-            .await
-            .unwrap();
+        self.take_at(&self.buyer, offer, "B").await;
         offer
+    }
+    /// `ctx` takes `offer` and writes one record of its own, `ad`.
+    async fn take_at(&self, ctx: &Ctx, offer: Uuid, ad: &str) {
+        let taken = showcase::take(&self.deps, ctx, offer, TakeInput::default());
+        let asked = taken.await.unwrap().proposal.unwrap();
+        own_code::decide(&self.deps, ctx, asked, yes())
+            .await
+            .unwrap();
+        self.run(ctx, "ekle", json!({"ad": ad})).await.unwrap();
     }
     /// The seller lists `code` as the next version; answers how many versions then arrived.
     async fn next(&mut self, code: String) -> u64 {
@@ -1034,4 +1036,34 @@ async fn the_reviewer_sees_what_is_new_and_what_to_look_at_twice() {
     // It cannot go on as one that keeps none.
     let none = showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true)).await;
     refused(none, "keeps_health_records");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_asks_jeeta_as_the_business_it_runs_in() {
+    let mut w = world("asks").await;
+    let other = register(&w.deps, "gamma").await;
+    for (ctx, own) in [(&w.seller, "own_a"), (&w.buyer, "own_b"), (&other, "own_c")] {
+        w.build_at(ctx, own, code(own, "null")).await;
+    }
+    // Its answer: the modules of the business's own that Jeeta shows it, and its notes.
+    let sees = r#"[ctx.jeeta.read("jeeta_flow_graph", {}).nodes.map((n) => n.id).filter((id) => id.startsWith("own_")), ctx.all("select ad from defter_not")]"#;
+    let asks = code("Defter", "null")
+        .replace(r#"ctx.all("select ad from defter_not order by no")"#, sees)
+        .replace("jeeta_flow_records", "jeeta_flow_graph");
+    let fake = r#"tutar(t) { t.fake("jeeta_flow_graph", { nodes: [] });"#;
+    let tests = TESTS
+        .replace(r#"[{ ad: "A" }]"#, r#"[[], [{ ad: "A" }]]"#)
+        .replace("tutar(t) {", fake);
+    w.seller.now += time::Duration::minutes(1);
+    w.build_with(&w.seller, KEY, asks, tests).await;
+    let offer = w.taken().await;
+    w.take_at(&other, offer, "G").await;
+    w.run(&w.seller, "ekle", json!({"ad": "S"})).await.unwrap();
+    for (ctx, seen) in [
+        (&w.seller, json!([["own_a"], [{"ad": "S"}]])),
+        (&w.buyer, json!([["own_b"], [{"ad": "B"}]])),
+        (&other, json!([["own_c"], [{"ad": "G"}]])),
+    ] {
+        assert_eq!(w.notes(ctx).await.unwrap(), seen);
+    }
 }

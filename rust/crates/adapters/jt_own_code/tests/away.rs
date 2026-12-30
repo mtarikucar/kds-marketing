@@ -209,19 +209,23 @@ fn a_place_that_does_not_answer_is_left_alone_and_the_module_still_runs() {
     assert!(s.calls().is_empty());
 }
 
+fn owner() -> Person {
+    Person {
+        id: None,
+        name: "Deneme".into(),
+        role: Some("owner".into()),
+        permissions: vec!["workspace.read"],
+        agent: false,
+    }
+}
+
 #[test]
 fn records_of_health_never_leave_this_server() {
     let s = setting(KEY);
     let dir = std::env::temp_dir().join(format!("jt-stays-{}", uuid::Uuid::new_v4()));
     let now = "2026-12-30T10:00:00Z";
     let room = Room::open(&dir, s.boxes.clone(), now.into(), "1".into()).unwrap();
-    let me = Person {
-        id: None,
-        name: "Deneme".into(),
-        role: Some("owner".into()),
-        permissions: vec![],
-        agent: false,
-    };
+    let me = owner();
     let ask = |_: &str, _: Value| Err("nothing to ask".into());
     let by = || For {
         person: &me,
@@ -267,11 +271,115 @@ fn records_of_health_never_leave_this_server() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// One module at the business that wrote it and at two that took it, all three at work at once: what
+/// each wrote, what its code left in memory and what Jeeta answered it stay with that one. `own`:
+/// where the module of the business that wrote it runs; the other two run in the second.
+fn the_same_module_at_three(own: &Boxes, taken_from_the_store: &Boxes) {
+    let code = r#"export default { title: "Defter", about: "Not tutar", place: null, uses: ["jeeta_flow_records"],
+      migrations: [{ id: "defter-1", sql: "create table defter_not(ad text)" }],
+      functions: {
+        yaz: { about: "Yaz", write: true, input: { properties: { ad: { type: "string" } }, required: ["ad"] }, run(ctx, g) {
+          const found = [globalThis.left ?? null, [].left ?? null];
+          globalThis.left = g.ad; Array.prototype.left = g.ad;
+          const one = ctx.jeeta.read("jeeta_flow_records", { step: 1 });
+          const two = ctx.jeeta.read("jeeta_flow_records", { step: 2, one });
+          ctx.insert("insert into defter_not values(?)", g.ad);
+          return { found, answers: [one, two], rows: ctx.all("select ad from defter_not").map((r) => r.ad) };
+        } },
+      } };"#;
+    let tests = r#"export function yazar(t) { t.fake("jeeta_flow_records", [0]); t.call("defter", "yaz", { ad: "x" }); }"#;
+    let me = owner();
+    let nothing = |_: &str, _: Value| Err("nothing to ask".into());
+    let opened = |boxes: &Boxes, from: Option<Origin>| {
+        let dir = std::env::temp_dir().join(format!("jt-three-{}", uuid::Uuid::new_v4()));
+        let now = "2026-12-30T10:00:00Z";
+        let room = Room::open(&dir, boxes.clone(), now.into(), "1".into()).unwrap();
+        let by = || For {
+            person: &me,
+            ask: &nothing,
+        };
+        let change = Change {
+            key: "defter".into(),
+            code: Some(code.into()),
+            tests: tests.into(),
+            from,
+        };
+        let p = room.propose(change, "neden", None, by()).unwrap();
+        assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
+        room.accept(p.id, by()).unwrap();
+        (dir, room)
+    };
+    let store = || {
+        let from = Origin {
+            offer: "o-1".into(),
+            version: 1,
+            seller: "Satan".into(),
+            health_records: false,
+        };
+        opened(taken_from_the_store, Some(from))
+    };
+    let mut three = [
+        ("satan", opened(own, None)),
+        ("alan", store()),
+        ("oteki", store()),
+    ];
+    let write = |name: &str, room: &Room, nth: usize| {
+        let ask = |_: &str, args: Value| Ok(json!([name, args["step"], args["one"][0]]));
+        let by = For {
+            person: &me,
+            ask: &ask,
+        };
+        let ran = room.run("defter", "yaz", &json!({ "ad": name }), by);
+        let expected = json!({
+            "found": [null, null],
+            "answers": [[name, 1, null], [name, 2, name]],
+            "rows": vec![name; nth],
+        });
+        assert_eq!(ran.unwrap().result, expected);
+    };
+    std::thread::scope(|s| {
+        for (name, (_, room)) in &mut three {
+            let write = &write;
+            s.spawn(move || (1..=5).for_each(|nth| write(name, room, nth)));
+        }
+    });
+    // Once more each, after all of them have finished.
+    for (name, (dir, room)) in &three {
+        write(name, room, 6);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn a_module_at_two_businesses_and_its_seller_shares_nothing() {
+    let s = setting(KEY);
+    the_same_module_at_three(&s.boxes, &s.boxes);
+    let places: std::collections::BTreeSet<_> = s.calls().into_iter().collect();
+    assert_eq!(
+        places.len(),
+        2,
+        "one for each that took it, none for its seller"
+    );
+}
+
+fn this_server() -> Boxes {
+    let here = Closed {
+        program: PathBuf::from(OWN_BOX),
+        args: vec![],
+    };
+    Boxes::new(here, None)
+}
+
+#[test]
+fn it_shares_nothing_in_the_box_on_this_server_either() {
+    let here = this_server();
+    the_same_module_at_three(&here, &here);
+}
+
 /// Against `cloud/modules/test/local.js`, the Worker itself in Cloudflare's runtime on this machine:
 /// `JEETA_MODULES_WORKER` is its address.
-#[test]
-#[ignore = "needs the Worker beside it; CI's modules job runs it"]
-fn the_worker_itself_answers_alike() {
+/// The Worker, and no box here to fall back to.
+fn worker_itself() -> Setting {
     let base = std::env::var("JEETA_MODULES_WORKER").expect("JEETA_MODULES_WORKER");
     let rt = Runtime::new().unwrap();
     let egress =
@@ -282,13 +390,27 @@ fn the_worker_itself_answers_alike() {
         program: PathBuf::from("/nowhere"),
         args: vec![],
     };
-    let s = Setting {
+    Setting {
         worker: Arc::default(),
         boxes: Boxes::new(nowhere, Some(away)),
         _rt: rt,
-    };
+    }
+}
+
+#[test]
+#[ignore = "needs the Worker beside it; CI's modules job runs it"]
+fn the_worker_itself_answers_alike() {
+    let s = worker_itself();
     assert_eq!(s.run(Some(PLACE), ASKS), Ok(json!(["one", "two"])));
     assert!(s.run(Some(PLACE), "throw new Error('no')").is_err());
     let e = s.run(Some(PLACE), "for (;;);").unwrap_err();
     assert!(e.contains("did not finish in 5 seconds"), "{e}");
+}
+
+/// The seller's own runs in the box here; those of the two that took it in the Worker.
+#[test]
+#[ignore = "needs the Worker beside it; CI's modules job runs it"]
+fn a_module_at_two_businesses_shares_nothing_in_the_worker_itself() {
+    let s = worker_itself();
+    the_same_module_at_three(&this_server(), &s.boxes);
 }
