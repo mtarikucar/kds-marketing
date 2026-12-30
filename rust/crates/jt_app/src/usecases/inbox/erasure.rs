@@ -8,6 +8,10 @@
 //! `+`, as Meta writes it): the last finds a redelivered batch whose own event of the person was a
 //! duplicate. What none of them finds (a raw body naming the person only in another form, such as
 //! a number written another way) goes with the raw bodies' 30-day retention.
+//!
+//! **The module graph.** A record about the person (by their id, or their conversation's) keeps its
+//! ids, its numbers and what it was ([`FLOW_WORDS_KEPT`]); its title, its words and what its
+//! readers noted go.
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -23,6 +27,13 @@ use serde_json::{Value, json};
 /// The fewest bytes an identity value must have for the erasure to remove every raw body that
 /// contains it: shorter ones would match unrelated bodies too often.
 pub const RAW_IDENTITY_MIN: usize = 8;
+
+/// The words a module graph's record about an erased person may keep: what it was, never who.
+/// Its numbers, its yes or no fields and its ids (`*_id`) stay too; every other field goes.
+pub const FLOW_WORDS_KEPT: [&str; 6] = ["type", "channel", "kind_key", "by", "currency", "status"];
+
+/// The title of a module graph's record about an erased person.
+pub const FLOW_ERASED_TITLE: &str = "deleted person";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
