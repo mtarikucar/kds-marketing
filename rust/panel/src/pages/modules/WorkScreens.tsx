@@ -13,7 +13,8 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea } from '@/components/ui';
+import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, writeEach } from '@/components/ui';
+import { errorMessage } from '@/lib/errors';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
@@ -39,6 +40,7 @@ const WORDS = {
     organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base and past results.',
     noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Add the idea', sent: 'The idea was added.',
     toStudio: 'Open in the Studio', decide: 'Waits for your decision', decided: 'Decided',
+    decidedMany: (n: number, as: string) => `${n} ${n === 1 ? 'idea' : 'ideas'}: ${as.toLowerCase()}.`, notDecided: (n: number) => `${n} ${n === 1 ? 'idea' : 'ideas'} could not be decided.`,
     status: { new: 'New', accepted: 'Accepted', in_production: 'In production', parked: 'Parked', rejected: 'Rejected' },
     all: 'All', accept: 'Accept', park: 'Park', reject: 'Reject', back: 'Bring back', start: 'Start production',
     steps: { idea: 'Idea', production: 'Production', posted: 'Post', measured: 'Result' },
@@ -188,7 +190,7 @@ function TraceStrip({ idea }: { idea: Idea }) {
   );
 }
 
-function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; belongs?: string }) {
+function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose }: { idea: Idea; canWork: boolean; belongs?: string; chosen?: boolean; onChoose?: () => void }) {
   const copy = useCopy();
   const { t } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
@@ -208,7 +210,10 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   return (
     <li className={cn('flex flex-col rounded-lg border border-border bg-surface shadow-xs', idea.status === 'rejected' && 'opacity-60')}>
       <div className="flex flex-1 flex-col gap-2 p-4">
-      <p className="text-base font-semibold leading-6 [overflow-wrap:anywhere]">{idea.title}</p>
+      <div className="flex items-start gap-3">
+        {onChoose && <input type="checkbox" className="tap mt-1 h-4 w-4 shrink-0" checked={chosen} onChange={onChoose} aria-label={t('kit.choosing.one', { name: idea.title })} />}
+        <p className="min-w-0 text-base font-semibold leading-6 [overflow-wrap:anywhere]">{idea.title}</p>
+      </div>
       {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs">
         {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
@@ -221,7 +226,7 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
       <StartBlocked idea={idea} />
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
-      {(idea.status !== 'new' || (canWork && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
+      {(idea.status !== 'new' || (canWork && !onChoose && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
         {/* What waits stands together under one heading that says so, not on every card. */}
         {idea.status !== 'new' && <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{copy.ideas.status[idea.status]}</span>}
         {canWork && actions.length > 0 && (
@@ -235,6 +240,46 @@ function IdeaCard({ idea, canWork, belongs }: { idea: Idea; canWork: boolean; be
   );
 }
 
+/** The ideas that wait for a decision: one by one on each card, or several with one answer. */
+function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boolean; belongs: (idea: Idea) => string | undefined }) {
+  const copy = useCopy();
+  const { t } = useTranslation();
+  const workspaceId = useSession().data?.current_workspace;
+  const client = useQueryClient();
+  const choosing = useChoosing(ideas);
+  const [asking, setAsking] = useState<'parked' | 'rejected' | null>(null);
+  const decide = useMutation({
+    mutationFn: ({ to, reason }: { to: IdeaStatus; reason?: string }) => writeEach(choosing.chosen, (idea) => decideIdea(idea.id, to, reason)),
+    onSuccess: async ({ failed, done }, { to }) => {
+      if (done) toast.success(copy.ideas.decidedMany(done, copy.ideas.status[to]));
+      if (failed.length) toast.error(`${copy.ideas.notDecided(failed.length)} ${errorMessage(t, failed[0].error)}`);
+      choosing.keep(failed.map((f) => f.row.id));
+      await Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
+    },
+  });
+  const off = choosing.chosen.length === 0 || decide.isPending;
+  return (
+    <section aria-label={copy.ideas.decide}>
+      <div className="mb-2">
+        {choosing.on ? (
+          <ChoosingBar choosing={choosing}>
+            <Button size="sm" variant="outline" disabled={off} loading={decide.isPending} onClick={() => decide.mutate({ to: 'accepted' })}>{copy.ideas.accept}</Button>
+            <Button size="sm" variant="ghost" disabled={off} onClick={() => setAsking('parked')}>{copy.ideas.park}</Button>
+            <Button size="sm" variant="ghost" disabled={off} onClick={() => setAsking('rejected')}>{copy.ideas.reject}</Button>
+          </ChoosingBar>
+        ) : (
+          <div className="flex min-h-9 items-center gap-2">
+            <h3 className="me-auto flex items-center gap-2 text-sm font-medium text-warning"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />{copy.ideas.decide} <span className="tabular-nums">{ideas.length}</span></h3>
+            {canWork && ideas.length > 1 && <ChooseButton choosing={choosing} />}
+          </div>
+        )}
+      </div>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongs(i)} chosen={choosing.has(i.id)} onChoose={choosing.on ? () => choosing.toggle(i.id) : undefined} />)}</ul>
+      {asking && <ReasonDialog title={t('kit.choosing.chosen', { count: choosing.chosen.length })} action={asking === 'parked' ? copy.ideas.park : copy.ideas.reject} onClose={() => setAsking(null)} onSend={(reason) => decide.mutate({ to: asking, reason })} />}
+    </section>
+  );
+}
+
 export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
@@ -243,8 +288,8 @@ export function IdeasScreen() {
   const [shown, setShown] = useState<IdeaStatus | null>(null);
   const board = useBoard();
   const names = new Map((board.data?.records ?? []).map((r) => [r.id, r.title]));
+  const belongs = (i: Idea) => names.get(i.campaign_id ?? i.series_id ?? '');
   const waits = boardWaits(board.data?.records ?? []);
-  const total = Object.values(waits).reduce((a, b) => a + b, 0);
   const [params, setParams] = useSearchParams();
   const tab = BOARD_TABS.find((id) => id === params.get('tab')) ?? 'ideas';
   const w = boardWords();
@@ -271,9 +316,11 @@ export function IdeasScreen() {
   const fed = incoming.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))).slice(0, 12);
   const all = ideas.data?.ideas ?? [];
   const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
+  const fresh = list.filter((i) => i.status === 'new');
+  const settled = list.filter((i) => i.status !== 'new');
   const counts = ideas.data?.counts ?? {};
   return (
-    <Frame id="ideas" fallback={copy.ideas} summary={total > 0 && <span className="font-medium text-warning">{t('place.waits', { what: t('place.units.job', { count: total, shown: total }) })}</span>} main={canWork && tab === 'ideas' && (
+    <Frame id="ideas" fallback={copy.ideas} main={canWork && tab === 'ideas' && (
       <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
     )}>
       <Tabs value={tab} onValueChange={(next) => setParams(next === 'ideas' ? {} : { tab: next })}>
@@ -310,12 +357,13 @@ export function IdeasScreen() {
           <QueryState query={ideas}>
             {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
               <div className="flex flex-col gap-6">
-                {([[copy.ideas.decide, list.filter((i) => i.status === 'new'), true], [copy.ideas.decided, list.filter((i) => i.status !== 'new'), false]] as const).map(([label, some, mine]) => some.length > 0 && (
-                  <section key={label} aria-label={label}>
-                    <h3 className={cn('mb-2 flex items-center gap-2 text-sm font-medium', mine ? 'text-warning' : 'text-muted-foreground')}>{mine && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />}{label} <span className="tabular-nums">{some.length}</span></h3>
-                    <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{some.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={names.get(i.campaign_id ?? i.series_id ?? '')} />)}</ul>
+                {fresh.length > 0 && <WaitingIdeas ideas={fresh} canWork={canWork} belongs={belongs} />}
+                {settled.length > 0 && (
+                  <section aria-label={copy.ideas.decided}>
+                    <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-foreground">{copy.ideas.decided} <span className="tabular-nums">{settled.length}</span></h3>
+                    <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{settled.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongs(i)} />)}</ul>
                   </section>
-                ))}
+                )}
               </div>
             )}
           </QueryState>

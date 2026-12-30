@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { listCapabilities } from '@/api/capabilities';
@@ -33,7 +32,11 @@ import { QueryState } from '@/components/QueryState';
 import { Lead, More,
   Badge,
   Button,
+  ChooseButton,
+  ChoosingBar,
   ConfirmDialog,
+  useChoosing,
+  writeEach,
   EmptyState,
   Input,
   PageHeader,
@@ -609,7 +612,7 @@ function EnrollmentItem({ row, chosen, onChoose }: { row: EnrollmentRow; chosen:
       <td data-label={t('leads.enrollments.person')} className="py-2 pe-3">
         {onChoose && (
           <input type="checkbox" className="tap me-3 align-middle" checked={chosen} disabled={row.status !== 'active'} onChange={onChoose}
-            aria-label={t('leads.enrollments.choose', { name: row.person_name || t('leads.enrollments.openPerson') })} />
+            aria-label={t('kit.choosing.one', { name: row.person_name || t('leads.enrollments.openPerson') })} />
         )}
         <Link className="tap font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
           {row.person_name || t('leads.enrollments.openPerson')}
@@ -645,58 +648,39 @@ function Enrollments({ campaignId }: { campaignId: string }) {
   const list = useQuery({ queryKey: [...key, 'outreach', 'enrollments', campaignId], queryFn: () => listEnrollments(campaignId) });
   const items = list.data?.items ?? [];
   const refresh = useLeadsRefresh();
-  // null: not choosing. The chosen are read against the rows, so one that stopped meanwhile drops out.
-  const [marked, setMarked] = useState<ReadonlySet<string> | null>(null);
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState(0);
   const active = items.filter((r) => r.status === 'active');
-  const chosen = active.filter((r) => marked?.has(r.id));
-  const all = active.length > 0 && chosen.length === active.length;
-  const toggle = (id: string) => setMarked((m) => {
-    const next = new Set(m);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
+  const choosing = useChoosing(active);
   const stop = useMutation({
-    mutationFn: async (rows: EnrollmentRow[]) => {
-      const failed: { id: string; err: unknown }[] = [];
-      for (const r of rows) await stopEnrollment(r.id).catch((err: unknown) => failed.push({ id: r.id, err }));
-      return { failed, stopped: rows.length - failed.length };
-    },
-    onSuccess: async ({ failed, stopped }) => {
+    mutationFn: (rows: EnrollmentRow[]) => writeEach(rows, (r) => stopEnrollment(r.id)),
+    onSuccess: async ({ failed, done }) => {
       setAsking(false);
       // Those that did not stop stay chosen, to be tried again.
-      setMarked(failed.length ? new Set(failed.map((f) => f.id)) : null);
-      if (stopped) toast.success(t('leads.enrollments.stoppedMany', { count: stopped }));
-      if (failed.length) toast.error(`${t('leads.enrollments.notStopped', { count: failed.length })} ${errorMessage(t, failed[0].err)}`);
+      choosing.keep(failed.map((f) => f.row.id));
+      if (done) toast.success(t('leads.enrollments.stoppedMany', { count: done }));
+      if (failed.length) toast.error(`${t('leads.enrollments.notStopped', { count: failed.length })} ${errorMessage(t, failed[0].error)}`);
       await refresh();
     },
   });
   return (
     <section className="min-w-0 rounded-xl border border-border bg-surface p-5 md:p-6">
-      <header {...(marked ? { role: 'toolbar', 'aria-label': t('leads.bulk.label') } : {})} className="mb-3 flex min-h-9 flex-wrap items-center gap-2">
-        {marked ? (
-          <>
-            <label className="me-auto flex min-h-9 items-center gap-3 text-sm font-medium">
-              <input type="checkbox" checked={all} onChange={() => setMarked(all ? new Set() : new Set(active.map((r) => r.id)))} />
-              {chosen.length ? t('leads.bulk.selected', { n: chosen.length }) : t('leads.enrollments.chooseAll')}
-            </label>
-            <Button size="sm" variant="outline" className="text-danger" disabled={chosen.length === 0} onClick={() => { setAsked(chosen.length); setAsking(true); }}>{t('leads.enrollments.stopChosen')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setMarked(null)}>{t('common.cancel')}</Button>
-          </>
+      <header className="mb-3">
+        {choosing.on ? (
+          <ChoosingBar choosing={choosing}>
+            <Button size="sm" variant="outline" className="text-danger" disabled={choosing.chosen.length === 0} onClick={() => { setAsked(choosing.chosen.length); setAsking(true); }}>{t('leads.enrollments.stopChosen')}</Button>
+          </ChoosingBar>
         ) : (
-          <>
+          <div className="flex min-h-9 flex-wrap items-center gap-2">
             <h2 className="me-auto text-base font-semibold">{t('leads.enrollments.title')}</h2>
-            {active.length > 1 && (
-              <Button size="sm" variant="ghost" onClick={() => setMarked(new Set())}><ListChecks className="h-4 w-4" aria-hidden="true" />{t('leads.enrollments.select')}</Button>
-            )}
-          </>
+            {active.length > 1 && <ChooseButton choosing={choosing} />}
+          </div>
         )}
       </header>
       <ConfirmDialog open={asking} onOpenChange={setAsking} tone="danger" loading={stop.isPending}
         title={t('leads.enrollments.stopAsk', { count: asked })}
         description={t('leads.enrollments.stopBody')}
-        confirmLabel={t('leads.enrollments.stop')} onConfirm={() => !stop.isPending && stop.mutate(chosen)} />
+        confirmLabel={t('leads.enrollments.stop')} onConfirm={() => !stop.isPending && stop.mutate(choosing.chosen)} />
       <div className="min-w-0">
         <QueryState query={list}>
           {items.length === 0 ? (
@@ -718,7 +702,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
                 </thead>
                 <tbody>
                   {items.map((row) => (
-                    <EnrollmentItem key={row.id} row={row} chosen={!!marked?.has(row.id) && row.status === 'active'} onChoose={marked ? () => toggle(row.id) : undefined} />
+                    <EnrollmentItem key={row.id} row={row} chosen={choosing.has(row.id)} onChoose={choosing.on ? () => choosing.toggle(row.id) : undefined} />
                   ))}
                 </tbody>
               </table>

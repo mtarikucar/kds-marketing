@@ -7,9 +7,10 @@ import { analysisQueue, contentTree, GENEL, type QueueItem, type QueueStage, typ
 import * as m from '@/api/materials';
 import { AgentWakeLine } from '@/components/AgentWakeLine';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, ConfirmDialog, filterChip, Input, LoadMore, PageHeader, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
+import { Button, ChooseButton, ChoosingBar, cn, ConfirmDialog, filterChip, Input, LoadMore, PageHeader, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, useChoosing } from '@/components/ui';
 import { ConfirmOlay, OlayDialog } from '../content/OlayForms';
 import { UploadProvider, useUploads } from '../content/uploads';
+import { ChangeFiles } from '../materials/ChangeFiles';
 import { MaterialEditor } from '../materials/MaterialEditor';
 import {
   fieldClass,
@@ -102,14 +103,15 @@ function stateWord(t: TFunction, stage: QueueStage | undefined, material: m.Mate
 }
 
 /** One file of the grid: its picture, its title and its state word; it opens the editor. */
-function FileTile({ material, item, tree, onOpen }: { material: m.Material; item?: QueueItem; tree?: TreeOut; onOpen: () => void }) {
+function FileTile({ material, item, tree, onOpen, chosen, onChoose }: { material: m.Material; item?: QueueItem; tree?: TreeOut; onOpen: () => void; chosen: boolean; onChoose?: () => void }) {
   const { t } = useTranslation();
   const decider = useDecider();
   const word = stateWord(t, item?.stage, material);
   const label = materialLabel(t, material);
   return (
-    <li className="min-w-0 space-y-1">
-      <button type="button" onClick={onOpen} title={label} className="group block w-full min-w-0 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <li className="relative min-w-0 space-y-1">
+      {onChoose && <input type="checkbox" className="tap absolute start-2 top-3 z-10 h-5 w-5" checked={chosen} onChange={onChoose} aria-label={t('kit.choosing.one', { name: label })} />}
+      <button type="button" onClick={onChoose ?? onOpen} tabIndex={onChoose ? -1 : undefined} title={label} className="group block w-full min-w-0 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="relative block aspect-square overflow-hidden rounded-md border border-border bg-surface-muted group-hover:border-border-strong [&>div]:h-full [&_[role=img]]:h-full [&_[role=img]]:rounded-none [&_img]:h-full [&_img]:rounded-none [&_.text-xs]:hidden [&_video]:h-full [&_video]:rounded-none [&_video]:object-cover">
           <MaterialPreview material={material} />
         </span>
@@ -184,6 +186,8 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
   const stageOf = new Map(items.map((i) => [i.material.id, i]));
   const shown = chip === 'queue' ? items.map((i) => i.material) : files.files;
   const olays = tree.data?.olays ?? [];
+  const choosing = useChoosing(shown.filter((f) => !f.erased_at));
+  const [changing, setChanging] = useState(false);
   const proposed = olays.filter((o) => o.olay.status === 'proposed');
   const chosen = olays.find((o) => o.olay.id === category)?.olay;
   const waiting = items.filter((i) => i.stage === 'waiting').length;
@@ -287,8 +291,13 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
               )}
               <QueryState query={read} keepOnError>
                 {read.data !== undefined && (shown.length ? (<>
+                  {decider && (choosing.on ? (
+                    <ChoosingBar choosing={choosing}>
+                      <Button size="sm" variant="outline" disabled={choosing.chosen.length === 0} onClick={() => setChanging(true)}>{t('postsPage.files.change')}</Button>
+                    </ChoosingBar>
+                  ) : shown.length > 1 && <div className="flex justify-end"><ChooseButton choosing={choosing} /></div>)}
                   <ul aria-label={t('postsPage.files.grid')} className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-x-2.5 gap-y-3">
-                    {shown.map((x) => <FileTile key={x.id} material={x} item={stageOf.get(x.id)} tree={tree.data} onOpen={() => open(x.id)} />)}
+                    {shown.map((x) => <FileTile key={x.id} material={x} item={stageOf.get(x.id)} tree={tree.data} onOpen={() => open(x.id)} chosen={choosing.has(x.id)} onChoose={choosing.on && !x.erased_at ? () => choosing.toggle(x.id) : undefined} />)}
                   </ul>
                   {chip === 'all' && <LoadMore query={files} shown={shown.length} total={files.total} />}
                 </>) : (
@@ -298,6 +307,7 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
             </div>
           )}
       </Frame>
+      {changing && <ChangeFiles choosing={choosing} olays={olays.map((o) => o.olay)} onClose={() => setChanging(false)} />}
       {editing && (
         <OlayDialog
           key={editing === 'new' ? 'new' : editing.revision}

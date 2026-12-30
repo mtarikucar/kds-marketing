@@ -550,7 +550,14 @@
     },
     "showPassword": "Show password",
     "hidePassword": "Hide password",
-    "skipContent": "Skip to content"
+    "skipContent": "Skip to content",
+    "choosing": {
+      "start": "Select",
+      "label": "Actions for the selection",
+      "chosen": "Selected: {{count}}",
+      "all": "Select all",
+      "one": "Select {{name}}"
+    }
   },
   "nav": {
     "collapse": "Collapse menu",
@@ -4453,9 +4460,6 @@
       "basis": "Basis",
       "stop": "Stop",
       "stopped": "The campaign stopped for this recipient.",
-      "select": "Select",
-      "choose": "Select {{name}}",
-      "chooseAll": "Select everyone listed",
       "stopChosen": "Stop for the selected",
       "stopAsk_one": "Stop the campaign for {{count}} recipient?",
       "stopAsk_other": "Stop the campaign for {{count}} recipients?",
@@ -5630,7 +5634,17 @@
         "needs_filing": "Choose its place",
         "failed": "Not checked · Try again",
         "unshared": "Waiting for permission"
-      }
+      },
+      "change": "Change",
+      "changeTitle_one": "Change {{count}} file",
+      "changeTitle_other": "Change {{count}} files",
+      "keepAsIs": "Keep as it is",
+      "changed_one": "{{count}} file changed.",
+      "changed_other": "{{count}} files changed.",
+      "notChanged_one": "{{count}} file could not be changed.",
+      "notChanged_other": "{{count}} files could not be changed.",
+      "askWho_one": "{{count}} file shows a person. Open it to write who agreed.",
+      "askWho_other": "{{count}} files show a person. Open them to write who agreed."
     },
     "accounts": {
       "title": "Accounts",

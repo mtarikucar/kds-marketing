@@ -189,6 +189,34 @@ describe('the modules of the content chain', () => {
     expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled();
   });
 
+  it('several waiting ideas are decided with one answer, and the one that failed stays chosen', async () => {
+    const idea = (id: string, title: string, status = 'new') => ({
+      id, title, angle: '', status, created_by: { kind: 'system', component: 'planner' }, revision: 1,
+      created_at: '2026-12-12T09:00:00Z', updated_at: '2026-12-12T09:00:00Z', trace: { stage: 'idea', posts: [], results: [] },
+    });
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/ideas?limit=100': { ideas: [idea('i1', 'Gift box'), idea('i2', 'Pet figurine'), idea('i3', 'Already in', 'accepted')], counts: { new: 2, accepted: 1 } },
+      'POST /api/ideas/i1/decide': idea('i1', 'Gift box', 'rejected'),
+      'POST /api/ideas/i2/decide': withStatus(409, { code: 'conflict', message: 'conflict' }),
+    });
+    renderAt('/ideas');
+    const waits = await screen.findByRole('region', { name: 'Waits for your decision' });
+    await userEvent.click(within(waits).getByRole('button', { name: 'Select' }));
+    await userEvent.click(within(waits).getByRole('checkbox', { name: 'Select all' }));
+    await userEvent.click(within(within(waits).getByRole('toolbar')).getByRole('button', { name: 'Reject' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Too late');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/decide')).map((c) => [c.path, c.body])).toEqual([
+      ['/api/ideas/i1/decide', { status: 'rejected', reason: 'Too late' }],
+      ['/api/ideas/i2/decide', { status: 'rejected', reason: 'Too late' }],
+    ]));
+    await waitFor(() => expect(within(waits).getByRole('checkbox', { name: 'Select Gift box' })).not.toBeChecked());
+    expect(within(waits).getByRole('checkbox', { name: 'Select Pet figurine' })).toBeChecked();
+  });
+
   it('Past results says what rose and what fell, with the chance before and after', async () => {
     mockFetch({
       'GET /api/auth/me': activeMe,

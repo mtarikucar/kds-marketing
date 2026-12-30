@@ -191,9 +191,9 @@ describe('OutreachCampaign', () => {
       }),
     );
     renderAt(`/outreach/${CAMPAIGN_ID}`);
-    await user.click(await screen.findByRole('button', { name: en.leads.enrollments.select }, LOADED));
+    await user.click(await screen.findByRole('button', { name: en.kit.choosing.start }, LOADED));
     expect(screen.getByRole('checkbox', { name: 'Select Cem' })).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', { name: en.leads.enrollments.chooseAll }));
+    await user.click(screen.getByRole('checkbox', { name: en.kit.choosing.all }));
     await user.click(screen.getByRole('button', { name: en.leads.enrollments.stopChosen }));
     const dialog = await screen.findByRole('dialog', { name: 'Stop the campaign for 2 recipients?' });
     expect(calls.some((x) => x.method === 'POST')).toBe(false);
