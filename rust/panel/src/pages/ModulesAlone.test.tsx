@@ -53,7 +53,7 @@ describe('Takvim alone', () => {
       ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })),
       'GET /api/workspace/modules': only('social'),
       'GET /api/social/accounts': [socialAccount],
-      'GET /api/studio/materials': [material('m1', { title: 'Mavi kase' })],
+      'GET /api/studio/materials?state=postable': materialsPage(material('m1', { title: 'Mavi kase' })),
       'GET /api/social/time-check': answer,
     });
     renderAt('/social');
