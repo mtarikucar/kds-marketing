@@ -1764,6 +1764,11 @@ pub async fn batch_reads_agree(uow: &dyn UnitOfWork, ws: WorkspaceId, slots: &[S
         tx.studio().publications_of(slots).await.unwrap(),
         publications
     );
+    let ids: Vec<_> = publications.iter().map(|p| p.id).collect();
+    assert_eq!(
+        tx.studio().get_publications(&ids).await.unwrap(),
+        publications
+    );
     assert_eq!(tx.studio_posts().get_posts(slots).await.unwrap(), posts);
     assert!(tx.studio().get_slots(&[]).await.unwrap().is_empty());
 }

@@ -17,7 +17,7 @@ import { AskCustomers, OrderThanks, ReviewList } from './sales/OrderThanks';
 import { formatDateTime, formatMoney, minorDigits, parseMinor } from '@/lib/format';
 
 /** How often the board reads again: an order an agent moves shows up without a reload. */
-const REFRESH_MS = 5000;
+const REFRESH_MS = 15_000;
 export const ordersKey = (all: boolean) => ['sales-orders', all] as const;
 
 const BLOCKER_ICON: Record<Blocker, typeof Wallet> = {

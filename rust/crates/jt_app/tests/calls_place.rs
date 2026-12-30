@@ -8,7 +8,7 @@ use std::sync::Arc;
 use jt_app::error::ErrorCode;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::connectors::SendReceipt;
-use jt_app::usecases::calls::{self, EndInput, PlaceInput};
+use jt_app::usecases::calls::{self, EndInput, ListQuery, PlaceInput};
 use jt_app::usecases::inbox::people;
 use jt_calls::{CallPolicy, CallState};
 use jt_capability::{Capability, CapabilityId, Hours, NewCapability, Policy, StoredStatus};
@@ -211,6 +211,17 @@ async fn human_click_to_call_originates_rep_then_customer() {
         .await
         .unwrap();
     assert_eq!(listed.len(), 1);
+    // Older ones than the only call: none; a call that is not there is refused.
+    let older = |id| ListQuery {
+        before: Some(id),
+        ..Default::default()
+    };
+    let id = serde_json::from_value(listed[0]["id"].clone()).unwrap();
+    let rest = calls::list(&r.w.deps, &r.w.owner_ctx, older(id)).await;
+    assert!(rest.unwrap().is_empty());
+    let unknown = serde_json::from_value(json!(uuid::Uuid::from_u128(1))).unwrap();
+    let e = calls::list(&r.w.deps, &r.w.owner_ctx, older(unknown)).await;
+    assert_eq!(e.unwrap_err().details["field"], "before");
     let placed = r.w.entries("calls.placed");
     assert_eq!(placed.len(), 1);
     assert!(!placed[0].payload.to_string().contains("5321234567"));

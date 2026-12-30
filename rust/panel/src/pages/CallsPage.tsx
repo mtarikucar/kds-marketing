@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Phone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -32,6 +32,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadMore,
   PageHeader,
   TBody,
   TD,
@@ -67,7 +68,8 @@ import { plain } from '@/lib/search';
 
 export const CALLS_KEY = ['calls'] as const;
 type CallQueue = 'all' | 'open' | 'unrecorded';
-const CALLS_PER_PAGE = 10;
+/** How many calls one read answers; the older ones come on demand. */
+const CALLS_PER_PAGE = 50;
 
 /** A missing outcome is work only after the line has ended, never during a live call. */
 function inQueue(call: CallView, queue: CallQueue): boolean {
@@ -299,7 +301,6 @@ export function CallsPage() {
   const [direction, setDirection] = useState<'all' | 'inbound' | 'outbound'>('all');
   const [queue, setQueue] = useState<CallQueue>('all');
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
   const [view, setView] = useState('calls');
   const [settingsOpened, setSettingsOpened] = useState(false);
   const selectedView = canManage || (canCall && (view === 'board' || view === 'queues' || view === 'inbound')) ? view : 'calls';
@@ -311,22 +312,21 @@ export function CallsPage() {
   const settingUp = missing || setup;
   const mine = ownLine(line.data);
   // Without a line the call log is refused: nothing to read until the setup is over.
-  const calls = useQuery({ queryKey: CALLS_KEY, queryFn: () => listCalls(), enabled: canCall && !line.isPending && !settingUp });
+  const calls = useInfiniteQuery({
+    queryKey: CALLS_KEY,
+    queryFn: ({ pageParam }) => listCalls({ limit: CALLS_PER_PAGE, before: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (read) => (read.length < CALLS_PER_PAGE ? undefined : read[read.length - 1].id),
+    enabled: canCall && !line.isPending && !settingUp,
+  });
+  const read = (calls.data?.pages ?? []).flat();
   const query = plain(search.trim());
-  const matchingCalls = (calls.data ?? []).filter((call) => {
+  const matchingCalls = read.filter((call) => {
     if (direction !== 'all' && call.direction !== direction) return false;
     const searchable = [call.counterpart, call.mode.kind === 'human' ? call.mode.rep_extension : '', call.summary ?? ''];
     return !query || searchable.some((value) => plain(value).includes(query));
   });
   const filteredCalls = matchingCalls.filter((call) => inQueue(call, queue));
-  const lastPage = Math.max(0, Math.ceil(filteredCalls.length / CALLS_PER_PAGE) - 1);
-  const currentPage = Math.min(page, lastPage);
-  const first = currentPage * CALLS_PER_PAGE;
-  const visibleCalls = filteredCalls.slice(first, first + CALLS_PER_PAGE);
-  useEffect(() => {
-    // A refresh may remove the rows on the last page. Never leave the reader on a blank page.
-    if (page > lastPage) setPage(lastPage);
-  }, [page, lastPage]);
   const queueLabels = {
     all: t('calls.workbench.allCalls'),
     open: t('calls.workbench.openCalls'),
@@ -336,7 +336,6 @@ export function CallsPage() {
     setDirection('all');
     setQueue('all');
     setSearch('');
-    setPage(0);
   };
   const directionOnly = direction !== 'all' && queue === 'all' && !query;
   if (session.isPending) return <QueryState query={session} />;
@@ -379,14 +378,14 @@ export function CallsPage() {
       {!canCall ? (
         <Callout tone="info">{t('calls.noPermission')}</Callout>
       ) : (
-        <QueryState query={calls}>
-          {(calls.data ?? []).length === 0 ? (
+        <QueryState query={calls} keepOnError>
+          {read.length === 0 ? (
             <EmptyState className="rounded-none border-x-0" title={t('calls.empty')} description={t('calls.emptyBody')} />
           ) : (
             <section data-tour="calls-list" className="min-w-0 border-b border-border bg-surface">
               <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border px-5 py-2" role="group" aria-label={t('calls.workbench.queues')}>
                 {(['all', 'open', 'unrecorded'] as const).map((value) => (
-                  <Button key={value} size="sm" variant="ghost" aria-pressed={queue === value} className={`h-10 rounded-none border-b-2 px-0 ${queue === value ? 'border-brand-accent text-foreground' : 'border-transparent'}`} onClick={() => { setQueue(value); setPage(0); }}>
+                  <Button key={value} size="sm" variant="ghost" aria-pressed={queue === value} className={`h-10 rounded-none border-b-2 px-0 ${queue === value ? 'border-brand-accent text-foreground' : 'border-transparent'}`} onClick={() => setQueue(value)}>
                     {queueLabels[value]}
                     <span aria-hidden="true" className="text-caption font-normal tabular-nums text-muted-foreground">{matchingCalls.filter((call) => inQueue(call, value)).length}</span>
                   </Button>
@@ -395,14 +394,14 @@ export function CallsPage() {
               <div className="flex flex-wrap items-end gap-x-8 gap-y-4 border-b border-border px-5 py-4">
                 <div className="min-w-0 flex-1 basis-64">
                   <Field label={t('calls.workbench.search')}>
-                    {(ids) => <Input id={ids.id} type="search" autoComplete="off" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />}
+                    {(ids) => <Input id={ids.id} type="search" autoComplete="off" value={search} onChange={(event) => setSearch(event.target.value)} />}
                   </Field>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-caption text-muted-foreground">{t('calls.columns.direction')}</span>
                   <div className="flex flex-wrap gap-1" role="group" aria-label={t('calls.columns.direction')}>
                   {(['all', 'inbound', 'outbound'] as const).map((value) => (
-                    <Button key={value} size="sm" variant="ghost" className={`rounded-none border-b-2 ${direction === value ? 'border-brand-accent text-foreground' : 'border-transparent'}`} aria-pressed={direction === value} onClick={() => { setDirection(value); setPage(0); }}>
+                    <Button key={value} size="sm" variant="ghost" className={`rounded-none border-b-2 ${direction === value ? 'border-brand-accent text-foreground' : 'border-transparent'}`} aria-pressed={direction === value} onClick={() => setDirection(value)}>
                       {value === 'all' ? t('inbox.queue.all') : t(`calls.directions.${value}`)}
                     </Button>
                   ))}
@@ -410,10 +409,10 @@ export function CallsPage() {
                 </div>
               </div>
               <div className="flex flex-col gap-1 px-5 py-3 text-caption text-muted-foreground">
-                <p role="status" aria-live="polite">{t('calls.workbench.resultCount', { total: calls.data?.length ?? 0, count: filteredCalls.length })}</p>
+                <p role="status" aria-live="polite">{t('calls.workbench.resultCount', { total: read.length, count: filteredCalls.length })}</p>
                 {queue === 'unrecorded' && <p>{t('calls.workbench.unrecordedHint')}</p>}
               </div>
-            {visibleCalls.length === 0 ? (
+            {filteredCalls.length === 0 ? (
               <EmptyState className="rounded-none border-0"
                 title={directionOnly ? t('calls.filterEmpty') : t('calls.workbench.filteredEmpty')}
                 description={directionOnly ? t('calls.filterEmptyBody') : t('calls.workbench.filteredEmptyBody')}
@@ -435,21 +434,15 @@ export function CallsPage() {
                 </TR>
               </THead>
               <TBody>
-                {visibleCalls.map((c) => (
+                {filteredCalls.map((c) => (
                   <CallRow key={c.id} call={c} canManage={canManage} />
                 ))}
               </TBody>
             </Table>
             </div>
-            <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3" aria-label={t('calls.workbench.pagination')}>
-              <span className="text-caption tabular-nums text-muted-foreground" aria-live="polite">{t('calls.workbench.pageRange', { first: first + 1, last: first + visibleCalls.length, total: filteredCalls.length })}</span>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t('calls.workbench.previousPage')}</Button>
-                <Button size="sm" variant="outline" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{t('calls.workbench.nextPage')}</Button>
-              </div>
-            </nav>
             </>
             )}
+            <LoadMore query={calls} shown={read.length} className="mt-0 border-t border-border px-5 py-3" />
             </section>
           )}
         </QueryState>

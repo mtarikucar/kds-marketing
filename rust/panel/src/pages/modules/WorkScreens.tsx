@@ -13,7 +13,7 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea } from '@/components/ui';
+import { Button, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, useShown } from '@/components/ui';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
@@ -435,6 +435,7 @@ function SourcesCompare() {
   });
   const c = compare.data;
   const current = goal.data?.goal ?? c?.goal;
+  const table = useShown(c?.sources ?? [], 25);
   // Until something brings the goal, posts stand by how many people they reached.
   const valued = (c?.sources ?? []).some((r) => r.value > 0);
   const weight = (r: SourceRow) => (valued ? r.value : r.reach ?? 0);
@@ -534,9 +535,10 @@ function SourcesCompare() {
                     <th className="pb-2 text-right font-medium">{copy.results.sample}</th>
                   </tr>
                 </thead>
-                <tbody>{c.sources.map(row)}</tbody>
+                <tbody>{table.shown.map(row)}</tbody>
               </table>
             </div>
+            <LoadMore query={table.query} shown={table.shown.length} total={c.sources.length} />
             {legend && <p className="mt-2 text-xs text-muted-foreground">{legend}</p>}
             {c.totals.untraced_sales > 0 && <p className="mt-2 text-xs text-muted-foreground">{c.totals.untraced_sales} {copy.results.untraced}</p>}
           </>

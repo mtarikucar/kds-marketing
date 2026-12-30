@@ -516,6 +516,7 @@
     "retry": "Try again",
     "loadMore": "Load more",
     "moreFailed": "The rest could not be loaded.",
+    "shown": "Showing {{shown}}",
     "shownOf": "Showing {{shown}} of {{total}}",
     "pageNotLoaded": "This page could not be opened. Check your connection and try again.",
     "cancel": "Cancel",
@@ -3189,10 +3190,6 @@
       "unrecordedHint": "Ended calls whose outcome has not been recorded. Open the call to review it.",
       "filteredEmpty": "No calls match these filters",
       "filteredEmptyBody": "Change the search or selected queue, or clear the filters to see all loaded calls.",
-      "pagination": "Call pages",
-      "pageRange": "{{first}}–{{last}} / {{total}} records",
-      "previousPage": "Previous",
-      "nextPage": "Next",
       "views": "Call views",
       "conversationsTab": "Conversations",
       "settingsTab": "Call settings"

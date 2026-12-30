@@ -334,6 +334,23 @@ impl StudioRepo for PgTenantRepos {
     ) -> Result<Option<Publication>, AppError> {
         self.studio_record("studio_publications", id.0).await
     }
+    async fn get_publications(
+        &mut self,
+        ids: &[PublicationId],
+    ) -> Result<Vec<Publication>, AppError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from studio_publications where workspace_id=$1 and id = any($2) order by id",
+        )
+        .bind(self.workspace_id().0)
+        .bind(ids.iter().map(|p| p.0).collect::<Vec<Uuid>>())
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read Studio publications"))?;
+        rows.into_iter().map(decode).collect()
+    }
     async fn get_binding(&mut self, id: AdSetBindingId) -> Result<Option<AdSetBinding>, AppError> {
         self.studio_record("studio_adset_bindings", id.0).await
     }

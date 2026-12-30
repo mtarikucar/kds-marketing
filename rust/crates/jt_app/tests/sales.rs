@@ -129,6 +129,36 @@ async fn an_order_needs_the_stages_first_and_wins_the_journey_once() {
 }
 
 #[tokio::test]
+async fn listed_orders_each_keep_their_own_approvals() {
+    let (w, journey) = setup().await;
+    custom_product(&w).await;
+    let mut ids = Vec::new();
+    for key in ["o-1", "o-2"] {
+        let out = sales::order_open(&w.deps, &w.owner_ctx, open(journey, key, 300_000))
+            .await
+            .unwrap();
+        let ask =
+            json!({"subject_kind":"order","subject_id": out.order.id.to_string(),"version": key});
+        sales::approval_ask(&w.deps, &w.owner_ctx, input(ask))
+            .await
+            .unwrap();
+        ids.push(out.order.id);
+    }
+    let list = sales::orders_list(&w.deps, &w.owner_ctx, input(json!({})))
+        .await
+        .unwrap();
+    assert_eq!(list.items.len(), 2);
+    for (id, version) in ids.into_iter().zip(["o-1", "o-2"]) {
+        let listed = list.items.iter().find(|i| i.order.id == id).unwrap();
+        let versions: Vec<_> = listed.approvals.iter().map(|a| &a.version).collect();
+        assert_eq!(versions, [version]);
+        // The same as reading that order alone.
+        let alone = sales::order_get(&w.deps, &w.owner_ctx, id).await.unwrap();
+        assert_eq!(json!(listed), json!(alone));
+    }
+}
+
+#[tokio::test]
 async fn the_stages_rules_refuse_what_breaks_them() {
     let (w, journey) = setup().await;
     custom_product(&w).await;

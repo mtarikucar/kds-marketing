@@ -225,7 +225,7 @@ pub async fn place(
     Ok(Json(calls::place(&state.deps, &ctx, body).await?))
 }
 
-/// `200` with the calls, newest first: `?person_id=&state=&direction=&since=&limit=`.
+/// `200` with the calls, newest first: `?person_id=&state=&direction=&since=&limit=&before=`.
 pub async fn list(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

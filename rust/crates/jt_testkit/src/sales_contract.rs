@@ -137,6 +137,11 @@ pub async fn stages_orders_and_approvals(uow: Arc<dyn UnitOfWork>) {
             .unwrap(),
         vec![answered.clone()]
     );
+    let subjects = ["another".to_owned(), order.id.to_string()];
+    assert_eq!(
+        r.sales().approvals_of("order", &subjects).await.unwrap(),
+        vec![answered.clone()]
+    );
     assert_eq!(
         r.sales().approval(answered.id).await.unwrap(),
         Some(answered)
