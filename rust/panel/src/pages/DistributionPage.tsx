@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useEffect, useState, type FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -318,7 +319,7 @@ function RulesCard({ data }: { data: DistributionOut }) {
         <CardDescription>{t('leads.distribution.rules.description')}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.distribution.rules.title')}>
+        <KeepForm className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.distribution.rules.title')}>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm">
               {t('leads.distribution.mode')}
@@ -362,7 +363,7 @@ function RulesCard({ data }: { data: DistributionOut }) {
               {t('leads.distribution.rules.save')}
             </Button>
           </div>
-        </form>
+        </KeepForm>
       </CardContent>
     </Card>
   );
@@ -415,7 +416,7 @@ function RepEditor({ rep, onClose }: { rep: RepOut; onClose: () => void }) {
   };
   const name = rep.display_name ?? rep.user_id;
   return (
-    <form
+    <KeepForm
       className="flex flex-col gap-3 rounded-lg border border-border p-3"
       onSubmit={submit}
       aria-label={t('leads.distribution.reps.editTitle', { name })}
@@ -457,7 +458,7 @@ function RepEditor({ rep, onClose }: { rep: RepOut; onClose: () => void }) {
           {t('common.cancel')}
         </Button>
       </div>
-    </form>
+    </KeepForm>
   );
 }
 

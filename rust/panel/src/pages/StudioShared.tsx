@@ -6,15 +6,14 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/useSession';
 import { isApiError } from '@/api/client';
-import { QueryStateBoundary } from '@/components/ui';
+import { controlClass, QueryStateBoundary } from '@/components/ui';
 import { say, wordsOf, type Said } from '@/lib/said';
 import type en from '@/i18n/en.json';
 /** A Studio label: a `studio.*` key whose value is a sentence (not a nested group). */
 export type StudioKey = {
   [K in keyof typeof en.studio]: (typeof en.studio)[K] extends string ? K : never;
 }[keyof typeof en.studio];
-export const inputClass =
-  'w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+export const inputClass = controlClass;
 export const buttonClass =
   'min-h-10 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium hover:bg-surface-muted aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 /** Translate standard content formats while retaining names defined by the workspace. */

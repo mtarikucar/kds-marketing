@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { Steps } from '@/pages/showcase/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +11,7 @@ import { installModule, removeModule, updateModule, type ModuleConfig, type Modu
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
+import { controlClass, Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
 import { moduleMissing, modulePath, modulesKey, useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { can, currentMembership } from '@/lib/roles';
@@ -100,7 +101,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
   // Keep missing/revoked selections visible so people can explicitly remove them, never silently drop.
   const missingAgents = agents.data ? config.agent_ids.filter(id => !agents.data.some(agent => agent.id === id)) : [];
   if (!workspaceActive) return null;
-  return <form onSubmit={submit} className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
+  return <KeepForm onSubmit={submit} className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
     {!canManage && <Callout tone="info">{copy('readOnly')}</Callout>}
     <fieldset className="flex min-w-0 flex-col gap-3" disabled={!canManage || save.isPending}>
       <legend className="mb-3 flex items-center gap-2 text-base font-medium"><Target className="h-4 w-4 text-primary" aria-hidden="true" />{copy('goal')}</legend>
@@ -113,7 +114,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
     <div className="flex min-w-0 flex-col gap-2">
       <label htmlFor="module-owner" className="flex items-center gap-2 text-base font-medium"><UserRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('owner')}</label>
       <select id="module-owner" value={config.owner} disabled={!canManage || save.isPending || team.isLoading} onChange={event => setConfig(old => ({ ...old, owner: event.target.value }))}
-        className="h-10 min-w-0 max-w-md rounded-md border border-border bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        className={cn(controlClass, 'max-w-md')}>
         <option value="">{copy('ownerNone')}</option>
         {members.map(m => <option key={m.user_id!} value={m.user_id!}>{m.display_name ?? m.email}</option>)}
         {config.owner && !members.some(m => m.user_id === config.owner) && <option value={config.owner}>{copy('ownerGone')}</option>}
@@ -140,7 +141,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
     <ModuleSources module={module} canManage={canManage} />
     <p className="max-w-3xl text-xs leading-5 text-muted-foreground">{copy('selectionNote')}</p><ErrorCallout error={save.error} />
     {canManage && <div className="flex justify-end border-t border-border pt-4"><Button type="submit" loading={save.isPending} disabled={agents.isLoading || agents.isError || !linksOk}>{copy('save')}</Button></div>}
-  </form>;
+  </KeepForm>;
 }
 
 function InstalledModule({ module }: { module: WorkspaceModule }) {

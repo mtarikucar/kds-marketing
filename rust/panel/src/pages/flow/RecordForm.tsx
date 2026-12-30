@@ -5,12 +5,12 @@ import { emitFlowRecord, giveFlowRecord, type FormatField } from '@/api/flow';
 import type { WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Checkbox, Disclosure, Input, Textarea, toast } from '@/components/ui';
+import { controlClass, Button, Checkbox, Disclosure, Input, Textarea, toast } from '@/components/ui';
 import { fieldLabel, flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
 import { FormField } from '@/pages/modules/FormField';
 import { useFlowCopy } from './copy';
 
-const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const selectClass = controlClass;
 
 const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
 /** `1.250,5` and `1250.5` alike; null when it is no number. */

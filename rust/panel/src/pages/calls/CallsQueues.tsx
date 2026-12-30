@@ -1,3 +1,4 @@
+import { cn } from '@/components/ui/cn';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -30,7 +31,7 @@ import {
 import { listCapabilities } from '@/api/capabilities';
 import { OWN_PHONE } from '@/api/callLine';
 import { QueryState } from '@/components/QueryState';
-import {
+import { controlClass,
   Badge,
   Button,
   Dialog,
@@ -544,7 +545,7 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
                     {i.note && <span className="max-w-xs truncate text-muted-foreground">{i.note}</span>}
                     {canManage && (
                       <select
-                        className="h-8 w-28 shrink-0 sm:w-36 truncate rounded-lg border border-border bg-surface px-2 text-sm"
+                        className={cn(controlClass, 'w-28 shrink-0 truncate sm:w-36')}
                         aria-label={t('calls.queues.assignOf', { name: i.person_name ?? '' })}
                         disabled={assign.isPending}
                         value={i.assigned_to ?? ''}

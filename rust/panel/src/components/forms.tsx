@@ -98,6 +98,7 @@ export function MoneyInput({
   describedBy,
   required,
   disabled,
+  invalid: refused,
 }: {
   id?: string;
   minor: number | null;
@@ -106,6 +107,8 @@ export function MoneyInput({
   describedBy?: string;
   required?: boolean;
   disabled?: boolean;
+  /** Refused by its form; an amount that cannot be read says so by itself. */
+  invalid?: boolean;
 }) {
   const digits = minorDigits(currency);
   const show = (value: number | null) => (value === null ? '' : minorToInput(value, digits));
@@ -114,7 +117,7 @@ export function MoneyInput({
   useEffect(() => {
     if (parseMinor(text, digits) !== minor) setText(show(minor));
   }, [minor, digits]);
-  const invalid = text.trim() !== '' && parseMinor(text, digits) === null;
+  const invalid = refused || text.trim() !== '' && parseMinor(text, digits) === null;
   return (
     <Input
       id={id}

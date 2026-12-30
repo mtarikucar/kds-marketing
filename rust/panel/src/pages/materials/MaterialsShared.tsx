@@ -7,7 +7,7 @@ import { isApiError } from '@/api/client';
 import * as m from '@/api/materials';
 import type { Permission } from '@/api/types';
 import { useSession } from '@/auth/useSession';
-import { Badge, QueryStateBoundary } from '@/components/ui';
+import { controlClass, Badge, QueryStateBoundary } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { can, isOwnerOrManager } from '@/lib/roles';
 import { say, wordsOf, type Said } from '@/lib/said';
@@ -18,8 +18,7 @@ export const asksWho = (file: m.Material, permission: m.SharePermission | '') =>
   (permission === 'shareable' || permission === 'product_only') && (file.tags.depicts.length > 0 || file.people.length > 0);
 
 /** Inputs and buttons a thumb can hit on a phone (44 px). */
-export const fieldClass =
-  'min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+export const fieldClass = controlClass;
 export const tapClass =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 export const primaryClass =
@@ -675,11 +674,12 @@ export function olayInput(d: OlayDraft, client?: m.OlayClient | null): m.OlayInp
   };
 }
 
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
+function Labelled({ label, error, children }: { label: string; error?: string | false; children: ReactNode }) {
   return (
     <label className="flex min-w-0 flex-col gap-1 text-sm">
       <span>{label}</span>
       {children}
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
     </label>
   );
 }
@@ -692,13 +692,18 @@ export function OlayFields({
   value,
   onChange,
   occasions,
+  problem,
 }: {
   value: OlayDraft;
+  /** What the draft was refused for, said at its field. */
+  problem?: ReturnType<typeof olayDraftProblem>;
   onChange: (draft: OlayDraft) => void;
   occasions: m.CalendarEntry[];
 }) {
   const { t } = useTranslation();
   const set = (patch: Partial<OlayDraft>) => onChange({ ...value, ...patch });
+  const wrong = (at: NonNullable<typeof problem>) => problem === at && t(`content.olay.problem.${at}`);
+  const lateEnd = !!value.starts_on && problem === 'dates';
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <Labelled label={t('materials.olay.kind')}>
@@ -714,24 +719,27 @@ export function OlayFields({
           ))}
         </select>
       </Labelled>
-      <Labelled label={t('materials.olay.title')}>
+      <Labelled label={t('materials.olay.title')} error={wrong('title')}>
         <input
+          aria-invalid={problem === 'title' || undefined}
           className={fieldClass}
           value={value.title}
           maxLength={120}
           onChange={(e) => set({ title: e.target.value })}
         />
       </Labelled>
-      <Labelled label={t('materials.olay.startsOn')}>
+      <Labelled label={t('materials.olay.startsOn')} error={!lateEnd && wrong('dates')}>
         <input
+          aria-invalid={(problem === 'dates' && !lateEnd) || undefined}
           className={fieldClass}
           type="date"
           value={value.starts_on}
           onChange={(e) => set({ starts_on: e.target.value })}
         />
       </Labelled>
-      <Labelled label={t('materials.olay.endsOn')}>
+      <Labelled label={t('materials.olay.endsOn')} error={lateEnd && wrong('dates')}>
         <input
+          aria-invalid={lateEnd || undefined}
           className={fieldClass}
           type="date"
           value={value.ends_on}
@@ -740,8 +748,9 @@ export function OlayFields({
         />
       </Labelled>
       {m.isSeasonal(value.kind) && (
-        <Labelled label={t('materials.olay.occasion')}>
+        <Labelled label={t('materials.olay.occasion')} error={wrong('occasion')}>
           <select
+            aria-invalid={problem === 'occasion' || undefined}
             className={fieldClass}
             value={value.occasion}
             onChange={(e) => set({ occasion: e.target.value })}

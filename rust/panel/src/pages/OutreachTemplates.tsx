@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -119,7 +120,7 @@ function TemplateEditor({ current, onSaved }: { current: TemplateOut | null; onS
   const serverProblem = saveErrorText(t, save.error);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <form className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.templates.editor')}>
+      <KeepForm className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.templates.editor')}>
         <label className="flex flex-col gap-1 text-sm">
           {t('leads.templates.name')}
           <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
@@ -169,7 +170,7 @@ function TemplateEditor({ current, onSaved }: { current: TemplateOut | null; onS
             )}
           </div>
         )}
-      </form>
+      </KeepForm>
       <section className="flex flex-col gap-3 rounded-lg bg-surface-muted/60 p-4" aria-label={t('leads.templates.preview')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">{t('leads.templates.preview')}</h2>

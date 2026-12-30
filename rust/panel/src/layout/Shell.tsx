@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { logout } from '@/api/auth';
 import type { MeOut } from '@/api/types';
+import { LeaveGuard } from '@/lib/keepForm';
 import { useSession } from '@/auth/useSession';
 import { useSwitchWorkspace } from '@/auth/useSwitchWorkspace';
 import { WorkspaceStatusBadge } from '@/components/StatusBadges';
@@ -378,6 +379,7 @@ export function Shell() {
 
   return (
     <TourProvider person={me.user_id}>
+      <LeaveGuard />
       <div className="flex min-h-screen bg-background">
         <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
           <Brand className={collapsed ? 'h-14 justify-center px-0 [&>span]:sr-only' : 'h-14 px-5'} />

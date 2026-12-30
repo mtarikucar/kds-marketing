@@ -1,3 +1,4 @@
+import { useAskBeforeLeaving } from '@/lib/keepForm';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -15,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { getCallPolicy, setCallPolicy, type CallPolicy } from '@/api/calls';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Field, Input, Switch, Label, Textarea, cn, toast } from '@/components/ui';
+import { controlClass, Button, Field, Input, Switch, Label, Textarea, cn, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import {
   SECTIONS,
@@ -41,7 +42,7 @@ const icons = {
   ending: PhoneOff,
   limits: SlidersHorizontal,
 };
-const selectClass = 'h-11 w-full min-w-0 rounded-md border border-input bg-surface px-3 text-sm';
+const selectClass = controlClass;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function PolicyForm({ stored }: { stored: CallPolicy }) {
@@ -72,15 +73,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
   useEffect(() => {
     if (!dirty && !same(stored, baseline) && same(stored, client.getQueryData(POLICY_KEY))) reset(stored);
   }, [stored, baseline, dirty, client]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useAskBeforeLeaving(() => dirty);
   const save = useMutation({
     mutationFn: () => setCallPolicy(payload(policy, numbers)),
     onSuccess: async () => {
