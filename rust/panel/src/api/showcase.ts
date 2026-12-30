@@ -74,6 +74,8 @@ export interface OwnOffer {
   listed_version: number | null;
   withdrawn: boolean;
   takers: number;
+  /** Its versions that Jeeta stopped in every business, with why. */
+  stopped: { version: number; why: string }[];
 }
 /** A paid module: `selling` when this workspace is the one that sells. */
 export interface ShowcaseOrder {
@@ -216,7 +218,23 @@ export function decideQuote(id: string, body: { accept: boolean; price_minor?: n
 export function openQuote(id: string): Promise<ShowcaseQuote> {
   return request('POST', `${quote(id)}/open`);
 }
+/** How much a version with its own code ran in the last 30 days, in all businesses together. */
+export interface RunningVersion {
+  offer_id: string;
+  /** Unknown once the business that has it changed it. */
+  version: number | null;
+  title: string;
+  seller: string;
+  businesses: number;
+  runs: number;
+  seconds: number;
+  /** The days it ran on (UTC), the newest first. */
+  days: { day: string; runs: number; seconds: number }[];
+  /** Why it was stopped; it runs nowhere then. */
+  stopped: string | null;
+}
 export interface ShowcaseReviews {
+  running: RunningVersion[];
   waiting: ShowcaseReview[];
   /** On the showcase now. */
   listed: ShowcaseReview[];
@@ -228,4 +246,8 @@ export function getReviews(): Promise<ShowcaseReviews> {
 }
 export function reviewOffer(id: string, body: { version: number; list: boolean; reason?: string }): Promise<ShowcaseReviews> {
   return request('POST', `${offer(id)}/review`, { body });
+}
+/** Stops a version in every business at once, or lets it run again. */
+export function stopVersion(id: string, body: { version: number; stop: boolean; reason?: string }): Promise<ShowcaseReviews> {
+  return request('POST', `${offer(id)}/stop`, { body });
 }

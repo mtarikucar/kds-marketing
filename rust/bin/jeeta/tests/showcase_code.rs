@@ -11,7 +11,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::auth::{self, RegisterInput};
 use jt_app::usecases::modules::{self, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposeInput};
-use jt_app::usecases::showcase::{self, OfferInput, ReviewInput, TRIAL, TakeInput};
+use jt_app::usecases::showcase::{self, OfferInput, ReviewInput, StopInput, TRIAL, TakeInput};
 use jt_app::usecases::showcase_sales::{
     self, BuyInput, DELIVER_WITHIN, HOLD, PayoutInput, RefundInput,
 };
@@ -483,5 +483,69 @@ async fn a_name_in_the_way_is_said_before_the_money_moves() {
     refused(
         showcase::offer(&w.deps, &w.seller, other).await,
         "another_module",
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reviewer_stops_a_version_everywhere_and_sees_what_ran() {
+    let w = world("stop").await;
+    let offer = w.listed(Pricing::Free).await;
+    let taken = showcase::take(&w.deps, &w.buyer, offer, TakeInput::default())
+        .await
+        .unwrap();
+    own_code::decide(&w.deps, &w.buyer, taken.proposal.unwrap(), yes())
+        .await
+        .unwrap();
+    w.run(&w.buyer, "ekle", json!({"ad": "B"})).await.unwrap();
+    let running = showcase::reviews(&w.deps, &w.seller).await.unwrap().running;
+    assert_eq!((running.len(), running[0].businesses), (1, 1));
+    assert_eq!((running[0].offer_id, running[0].version), (offer, Some(1)));
+    assert!(running[0].runs == 1 && running[0].stopped.is_none());
+    assert_eq!(running[0].days[0].runs, running[0].runs);
+
+    let stop = |stop| StopInput {
+        version: 1,
+        stop,
+        reason: stop.then(|| "It reads too much".into()),
+    };
+    refused(
+        showcase::stop(&w.deps, &w.buyer, offer, stop(true)).await,
+        "not_a_reviewer",
+    );
+    showcase::stop(&w.deps, &w.seller, offer, stop(true))
+        .await
+        .unwrap();
+    refused(w.notes(&w.buyer).await, "stopped");
+    // Nor does it come back by changing it here.
+    let change = own_code::ProposeInput {
+        module: KEY.into(),
+        code: Some("export default 1".into()),
+        tests: String::new(),
+        reason: "neden".into(),
+        replaces: None,
+    };
+    refused(
+        own_code::propose(&w.deps, &w.buyer, change).await,
+        "stopped",
+    );
+    let list = own_code::list(&w.deps, &w.buyer).await.unwrap();
+    assert!(list.modules.is_empty());
+    assert_eq!(list.stopped[0].why, "It reads too much");
+    let shown = showcase::list(&w.deps, &w.seller).await.unwrap();
+    assert_eq!(shown.own[0].stopped[0].version, 1);
+    assert_eq!(shown.own[0].listed_version, None);
+    assert_eq!(
+        w.notes(&w.seller).await.unwrap(),
+        json!([]),
+        "the seller's own module is not what was taken"
+    );
+
+    showcase::stop(&w.deps, &w.seller, offer, stop(false))
+        .await
+        .unwrap();
+    assert_eq!(w.notes(&w.buyer).await.unwrap(), json!([{"ad": "B"}]));
+    refused(
+        showcase::stop(&w.deps, &w.seller, offer, stop(false)).await,
+        "not_stopped",
     );
 }

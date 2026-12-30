@@ -100,6 +100,8 @@ async fn kinds_matching_by_name_draw_no_path_the_code_never_takes() {
     };
     // Ads plan from the calendar's posts and results; an email reply is not among them.
     assert!(has("social", "ads", "post"));
+    // The comments and messages the inbox receives are, whichever account they came through.
+    assert!(!has("social", "ads", "engagement"));
     assert!(!has("outreach", "ads", "engagement"));
     let ads = g.nodes.iter().find(|n| n.id == "ads").unwrap();
     let input = ads.inputs.iter().find(|i| i.kind == "engagement").unwrap();
@@ -126,8 +128,7 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
             .any(|e| e.from == from && e.to == to && e.kind == kind && e.native)
     };
     // The chain: the knowledge base and past results feed the ideas; the ideas feed the library
-    // and the studio; the studio the calendar; the calendar the inbox and, as feedback, past
-    // results. Kişiler and the daily agent are no modules (owner 2026-12-18): the day's note is
+    // and the studio; the studio the calendar; the calendar, as feedback, past results. Kişiler and the daily agent are no modules (owner 2026-12-18): the day's note is
     // an open input of the ideas that any connected module or agent gives.
     assert!(has("strategy", "ideas", "knowledge"));
     assert!(has("results", "ideas", "learning"));
@@ -142,7 +143,19 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     assert!(has("materials", "content", "material"));
     assert!(has("materials", "content", "olay"));
     assert!(has("content", "social", "content_package"));
-    assert!(has("social", "inbox", "engagement"));
+    // What customers write comes to the inbox through its accounts, not from the calendar.
+    assert!(!has("social", "inbox", "engagement"));
+    let inbox = g.nodes.iter().find(|n| n.id == "inbox").unwrap();
+    let kinds = |c: &[jt_app::usecases::places::Carried]| -> Vec<String> {
+        c.iter().map(|c| c.kind.clone()).collect()
+    };
+    assert_eq!(kinds(&inbox.connection.brings), ["engagement"]);
+    assert_eq!(kinds(&inbox.connection.carries), ["reply"]);
+    assert!(
+        !g.loose
+            .iter()
+            .any(|l| l.module == "inbox" && l.kind == "reply")
+    );
     assert!(has("social", "results", "result"));
     assert!(!has("strategy", "content", "knowledge"));
     assert!(!has("social", "ideas", "result"));
@@ -154,7 +167,8 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     };
     assert!(edge("social", "results").feedback);
     assert!(!edge("content", "social").feedback);
-    // Nothing installed makes trends, and nothing installed takes the posts social puts out.
+    // Nothing installed makes trends; the posts go out through the accounts, so they are no loose
+    // end though no module takes them.
     let loose = |m: &str, k: &str, side: Side| {
         g.loose
             .iter()
@@ -162,7 +176,7 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     };
     assert!(loose("ideas", "trend", Side::Input));
     assert!(!loose("content", "idea", Side::Input));
-    assert!(loose("social", "post", Side::Output));
+    assert!(!loose("social", "post", Side::Output));
     assert!(!loose("content", "material", Side::Input));
     // Every module of the registry is a node, the installed ones first.
     let calls = g.nodes.iter().find(|n| n.id == "calls").unwrap();
@@ -600,6 +614,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         connected,
         kind: kind.map(str::to_owned),
         seat: false,
+        side: None,
     };
     let note = flow::emit(&w.deps, &w.owner, emit_input("notes", "brief", "day-1"))
         .await
@@ -773,6 +788,7 @@ async fn a_person_links_a_source_to_any_module_and_takes_it_off() {
         connected,
         kind: None,
         seat: false,
+        side: None,
     };
     let feeds = |g: &flow::GraphOut| {
         let s = g
@@ -805,6 +821,86 @@ async fn a_person_links_a_source_to_any_module_and_takes_it_off() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::ModuleNotInstalled);
+}
+
+/// A source stands on a topic of the module it is linked to, never on the module itself: moved to
+/// another with one call, and an account the module acts through is its connection instead.
+#[tokio::test]
+async fn a_linked_source_stands_on_one_of_the_modules_topics() {
+    use jt_app::usecases::capabilities::{self, DeclareInput};
+    use jt_app::usecases::flow::Side;
+    use jt_app::usecases::places::Role;
+    let w = world().await;
+    install(&w, "prospects", None).await;
+    install(&w, "social", None).await;
+    let declare = async |kind: &str| {
+        let input = DeclareInput {
+            kind_key: kind.into(),
+            name: kind.into(),
+            ..DeclareInput::default()
+        };
+        capabilities::declare(&w.deps, &w.owner, input)
+            .await
+            .unwrap()
+            .capability
+            .id
+    };
+    let tool = declare("firecrawl").await;
+    let account = declare("instagram").await;
+    let wire = async |kind: Option<&str>, side: Option<Side>, connected: bool| {
+        let input = flow::WireInput {
+            from: format!("src:{}", tool.as_uuid()),
+            to: "prospects".into(),
+            connected,
+            kind: kind.map(Into::into),
+            seat: false,
+            side,
+        };
+        flow::wire(&w.deps, &w.owner, input).await
+    };
+    let stands = |g: &flow::GraphOut, id| {
+        let s = g.sources.iter().find(|s| s.capability_id == id).unwrap();
+        s.stands
+            .iter()
+            .map(|s| (s.module.clone(), s.role, s.topic.clone(), s.side))
+            .collect::<Vec<_>>()
+    };
+    let at = |topic: &str, side| {
+        vec![(
+            "prospects".to_owned(),
+            Role::Source,
+            Some(topic.to_owned()),
+            Some(side),
+        )]
+    };
+    let g = wire(None, None, true).await.unwrap();
+    assert_eq!(stands(&g, tool), at("raw_lead", Side::Input));
+    assert_eq!(
+        stands(&g, account),
+        [("social".to_owned(), Role::Connection, None, None)]
+    );
+    let g = wire(Some("knowledge"), None, true).await.unwrap();
+    assert_eq!(stands(&g, tool), at("knowledge", Side::Input));
+    let g = wire(Some("lead"), Some(Side::Output), true).await.unwrap();
+    assert_eq!(stands(&g, tool), at("lead", Side::Output));
+
+    let e = wire(Some("sale"), None, true).await.unwrap_err();
+    assert_eq!(e.details["reason"], "not_its_topic");
+
+    // What only the accounts bring is no open need of the module.
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let open = |kind: &str| {
+        g.loose
+            .iter()
+            .any(|l| l.module == "inbox" && l.kind == kind)
+    };
+    assert!(!open("engagement"));
+
+    // Taken off and linked again, it is back where the module's need puts it.
+    let g = wire(None, None, false).await.unwrap();
+    assert!(stands(&g, tool).is_empty());
+    let g = wire(None, None, true).await.unwrap();
+    assert_eq!(stands(&g, tool), at("raw_lead", Side::Input));
 }
 
 /// The agents' tools name the module whose work they do.
@@ -1000,6 +1096,7 @@ fn wire(from: &str, to: &str, connected: bool, kind: Option<&str>) -> flow::Wire
         connected,
         kind: kind.map(str::to_owned),
         seat: false,
+        side: None,
     }
 }
 
@@ -1150,4 +1247,36 @@ async fn a_record_given_by_hand_waits_for_the_module_that_takes_it() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::ModuleNotInstalled);
+}
+
+/// Two modules may share several topics; one is taken off, and put back, without the others.
+#[tokio::test]
+async fn one_topic_of_a_line_comes_off_alone() {
+    let w = world().await;
+    install(&w, "ads", None).await;
+    install(&w, "social", None).await;
+    let has = |g: &flow::GraphOut, kind: &str| {
+        g.edges
+            .iter()
+            .any(|e| e.from == "social" && e.to == "ads" && e.kind == kind)
+    };
+    let set = async |connected: bool, kind: Option<&str>| {
+        flow::wire(&w.deps, &w.owner, wire("social", "ads", connected, kind))
+            .await
+            .unwrap()
+    };
+    let g = set(false, Some("post")).await;
+    assert!(!has(&g, "post") && has(&g, "result"));
+    assert_eq!(g.cuts[0].topic.as_deref(), Some("post"));
+    let g = set(true, Some("post")).await;
+    assert!(has(&g, "post") && has(&g, "result") && g.cuts.is_empty());
+
+    // The last one takes the line off whole; put back by name, what was off before stays off.
+    set(false, Some("post")).await;
+    let g = set(false, Some("result")).await;
+    assert!(!has(&g, "post") && !has(&g, "result"));
+    let g = set(true, Some("result")).await;
+    assert!(!has(&g, "post") && has(&g, "result"));
+    let g = set(true, None).await;
+    assert!(has(&g, "post") && g.cuts.is_empty());
 }

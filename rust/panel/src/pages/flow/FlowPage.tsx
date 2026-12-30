@@ -33,7 +33,7 @@ import { aligned, bendIndex, cutAt, emptyDoc, midOf, suggestionKey, pathOf, read
 import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '@/layout/place';
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
-import { Hub, type HubEnd } from './Hub';
+import { Hub, type HubEnd, type HubTopic } from './Hub';
 import { LineMap, ViewForm, ViewStrip, viewKey } from './Views';
 import { NextCard, type NextModule } from './Next';
 import { Suggestion, placeFor, rectAt, suggestAt, type Rect } from './Suggest';
@@ -129,6 +129,8 @@ function wireReason(e: unknown): string | undefined {
 }
 
 /** Kinds that serve whatever a person links them to, not one kind of module's work. */
+/** What only feeds or takes, by its group: a tool, another service, a shop. */
+const SOURCE_GROUPS = ['tool', 'third_party', 'commerce'];
 const GENERIC_SOURCE = ['tool_mcp', 'shop_mcp', 'other'];
 
 /** A round icon button of the map's bar: the icon only, its name as a tooltip. */
@@ -218,7 +220,10 @@ export function FlowPage() {
   const [menu, setMenu] = useState<Menu | null>(null);
   // A source added from a module: only what that module can use is offered.
   const [scope, setScope] = useState<string | null>(() => (params.get('add') === 'source' ? params.get('to') : null));
-  useEffect(() => { if (panel !== 'addSource') setScope(null); }, [panel]);
+  /** Where on that module: a topic of it, or the accounts it acts through; null: wherever it fits. */
+  const [slot, setSlot] = useState<{ kind: string; side: 'input' | 'output' } | 'account' | null>(null);
+  const topicSlot = slot === 'account' ? null : slot;
+  useEffect(() => { if (panel !== 'addSource') { setScope(null); setSlot(null); } }, [panel]);
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
@@ -342,7 +347,7 @@ export function FlowPage() {
   const g = useMemo(() => graph.data && {
     ...graph.data,
     edges: graph.data.edges.map(e => ({ ...e, from: boxOfEnd(e.from), to: boxOfEnd(e.to) })),
-    cuts: graph.data.cuts?.map(c => ({ from: boxOfEnd(c.from), to: boxOfEnd(c.to) })),
+    cuts: graph.data.cuts?.map(c => ({ ...c, from: boxOfEnd(c.from), to: boxOfEnd(c.to) })),
   }, [graph.data]);
   const byItself = useMemo(() => new Set((g?.outside ?? []).map(o => boxOfEnd(o.id))), [g]);
   const gone = useMemo(() => new Set(docRaw.hidden), [docRaw.hidden]);
@@ -731,7 +736,12 @@ export function FlowPage() {
 
   /** A connection the picker opens (one that needs attention), or one just saved: its own panel. */
   const openSource = (capabilityId: string) => { setPanel(null); setSel([]); setPick({ source: `src:${capabilityId}` }); };
-  const connected = (out: CapabilityOut) => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); openSource(out.capability.id); };
+  const connected = (out: CapabilityOut) => {
+    const id = out.capability.id;
+    if (topicSlot && scope) wire.mutate({ from: `src:${id}`, to: scope, connected: true, ...topicSlot });
+    else void client.invalidateQueries({ queryKey: flowKey(workspaceId) });
+    openSource(id);
+  };
   const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); if (over) { linkOnMap.current = true; setParams(p => { const n = new URLSearchParams(p); n.delete('module'); n.delete('view'); n.delete('piece'); return n; }); } };
   /** What a box sits as in a module's worker place: `agent:<key id>` or `src:<capability id>`; null when it cannot sit. */
   const holderOf = (box: string) => (box.startsWith('wk:agent:') ? box.slice(3) : box.startsWith('src:') ? box : null);
@@ -808,12 +818,51 @@ export function FlowPage() {
     const last = (w: FlowWorker) => w.worked?.find(x => x.module === n.id)?.at ?? '';
     return drawn?.workers.filter(last).sort((a, b) => last(b).localeCompare(last(a)))[0]?.name ?? '';
   };
-  /** The other ends of the module's lines, what really moved first. */
-  const endsOf = (n: FlowNode, side: 'in' | 'out'): HubEnd[] => (drawn?.edges ?? []).filter(e => !e.maybe && (side === 'in' ? e.to : e.from) === n.id).map(e => {
-    const id = side === 'in' ? e.from : e.to, module = g?.nodes.some(x => x.id === id);
-    return { id, name: nameOfAny(id), Icon: module ? MODULE_ICONS[id] ?? Boxes : id.startsWith('src:') ? Plug : Bot, kinds: e.kinds, moved: e.moved, waiting: e.waiting, cuttable: e.cuttable,
-      open: () => (module ? setHub(id) : (setPanel(null), setPick(pickOf(id)))), cut: () => cutEdge(e) };
-  }).sort((a, b) => (b.moved ?? 0) - (a.moved ?? 0));
+  /** What a source is to a module; on a server older than the panel every one is an account. */
+  const standOf = (s: FlowSource, module: string) => s.stands ? s.stands.find(x => x.module === module) : s.feeds.includes(module) ? { module, role: 'connection' as const } : undefined;
+  /** The module's topics on one side with whoever stands on each: modules, agents and the sources put there. */
+  const topicsOf = (n: FlowNode, side: 'in' | 'out'): HubTopic[] => {
+    if (!g || !drawn) return [];
+    const input = side === 'in', way = input ? 'input' as const : 'output' as const;
+    const lines = g.edges.filter(e => (input ? e.to : e.from) === n.id);
+    const placed = drawn.sources.flatMap(s => { const at = standOf(s, n.id); return at?.role === 'source' && at.topic && at.side === way ? [{ s, topic: at.topic }] : []; });
+    const own = (input ? n.consumes : n.produces) ?? [];
+    // What only the accounts bring or take stands on their line above, not as an open need here.
+    const byAccounts = new Set([...(n.connection?.brings ?? []), ...(n.connection?.carries ?? [])].map(c => c.kind));
+    return [...new Set([...own, ...placed.map(p => p.topic)])].map(kind => {
+      const mine = lines.filter(e => e.kind === kind), counts = mine.map(e => e.moved).filter((m): m is number => typeof m === 'number');
+      const ends: HubEnd[] = [...mine.map(e => {
+        const id = input ? e.from : e.to, box = boxOfEnd(id), module = g.nodes.some(x => x.id === id), Mark = module ? MODULE_ICONS[id] ?? Boxes : box.startsWith('src:') ? Plug : Bot;
+        const line = drawn.edges.find(d => !d.maybe && d.from === boxOfEnd(e.from) && d.to === boxOfEnd(e.to));
+        return { id, name: nameOfAny(box), mark: <Mark className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />, open: () => (module ? setHub(id) : (setPanel(null), setPick(pickOf(box)))), cut: line?.cuttable ? () => wireStep({ from: e.from, to: e.to, connected: false, kind }, { from: e.from, to: e.to, connected: true, kind }) : undefined };
+      }), ...placed.filter(p => p.topic === kind).map(({ s }) => {
+        const from = srcId(s), wire = { from, to: n.id };
+        return { id: from, name: s.name, mark: <KindMark kind={s.kind_key} size="sm" />, open: () => { setPanel(null); setPick({ source: from }); }, cut: s.linked?.includes(n.id) ? () => wireStep({ ...wire, connected: false }, { ...wire, connected: true, kind, side: way }) : undefined };
+      })];
+      const there = new Set(ends.map(e => e.id));
+      const offers: NextModule[] = [
+        // Any module can be made to take a topic; one of the workspace's own also to give it.
+        ...installedModules.filter(x => x.id !== n.id && !there.has(x.id) && (!input || !x.builtin || x.produces.includes(kind))).map(x => {
+          const wire = input ? { from: x.id, to: n.id, kind } : { from: n.id, to: x.id, kind };
+          return { id: x.id, name: x.name, text: x.description ?? '', Icon: MODULE_ICONS[x.id] ?? Boxes, fits: (input ? x.produces : x.consumes).includes(kind), run: () => { shown([n.id, x.id]); wireStep({ ...wire, connected: true }, { ...wire, connected: false }); } };
+        }).sort((a, b) => Number(b.fits) - Number(a.fits)),
+        ...drawn.sources.filter(s => !there.has(srcId(s)) && !['connection', 'worker'].includes(standOf(s, n.id)?.role ?? '') && isSource(s)).map(s => {
+          const wire = { from: srcId(s), to: n.id }, before = standOf(s, n.id);
+          return { id: srcId(s), name: s.name, text: '', Icon: Plug, fits: true, run: () => wireStep({ ...wire, connected: true, kind, side: way }, before ? { ...wire, connected: true, kind: before.topic, side: before.side } : { ...wire, connected: false }) };
+        }),
+      ];
+      // One producer's count is the same on every line out of it; what comes in adds up.
+      return { kind, moved: !counts.length ? null : input ? counts.reduce((a, b) => a + b, 0) : Math.max(...counts), ends, offers, addSource: () => { setPick(null); setScope(n.id); setSlot({ kind, side: way }); setPanel('addSource'); } };
+    }).filter(x => x.ends.length > 0 || !byAccounts.has(x.kind)).sort((a, b) => Number(!!b.ends.length) - Number(!!a.ends.length));
+  };
+  /** A connected thing that is nobody's account to act through: it may feed a topic or sit in a module. */
+  const isSource = (s: FlowSource) => SOURCE_GROUPS.includes(s.group ?? '') || GENERIC_SOURCE.includes(s.kind_key);
+  /** Whoever sits in the module's place, and the tools that run its waiting records. */
+  const sittersOf = (n: FlowNode) => {
+    const seated = (n.seat ?? []).map(h => ({ id: h.startsWith('agent:') ? `wk:${h}` : h, seated: true }));
+    const runs = (drawn?.sources ?? []).filter(s => standOf(s, n.id)?.role === 'worker').map(s => ({ id: srcId(s), seated: false }));
+    return [...seated, ...runs.filter(r => !seated.some(s => s.id === r.id))];
+  };
   /** The installed modules a line could join to it; those that give what the other takes come first. */
   const joinable = (n: FlowNode, side: 'in' | 'out'): NextModule[] => installedModules.filter(x => x.id !== n.id && !drawn?.edges.some(e => (side === 'in' ? e.from === x.id && e.to === n.id : e.from === n.id && e.to === x.id))).map(x => {
     const [a, b] = side === 'in' ? [x, n] : [n, x];
@@ -935,7 +984,7 @@ export function FlowPage() {
       <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('linkTitle', nameOf(edge.from), nameOf(edge.to))}</h2>
       {closeButton}
     </div>
-    <p className="text-sm">{copy('carries', edge.kinds.map(words.name).join(', '))}</p>
+    <p className="text-sm">{copy('linkCarries', edge.kinds.map(words.name).join(', '))}</p>
     <p className="text-sm text-muted-foreground">{edge.moved === null ? copy('notCounted') : copy('movedN', edge.moved)}{edge.waiting ? ` · ${copy('waitingN', edge.waiting)}` : ''}</p>
     {edge.approval && <p className="text-sm text-muted-foreground">{copy('approvalNote')}</p>}
     {manage && !edge.maybe && edge.cuttable
@@ -999,17 +1048,17 @@ export function FlowPage() {
     <p className="text-sm text-muted-foreground">{copy('wantBody')}</p>
     {manage ? <NewConnection compact kinds={want.kinds} onOpen={openSource} onDone={connected} /> : <p className="text-sm text-muted-foreground">{copy('noManage')}</p>}
   </> : panel === 'addSource' && scoped ? <>
-    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addSourceTo', scoped.name)}</h2>{closeButton}</div>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{topicSlot ? copy('sourceFor', scoped.name, words.name(topicSlot.kind)) : slot ? copy('connectionFor', scoped.name) : copy('addSourceTo', scoped.name)}</h2>{closeButton}</div>
     {(() => {
-      const fits = (s: FlowSource) => !s.feeds.includes(scoped.id) && ((scoped.accepts ?? []).includes(s.kind_key) || GENERIC_SOURCE.includes(s.kind_key) || s.group === 'tool');
+      const fits = (s: FlowSource) => !s.feeds.includes(scoped.id) && ((!topicSlot && (scoped.accepts ?? []).includes(s.kind_key)) || (slot !== 'account' && isSource(s)));
       const ready = drawn?.sources.filter(fits) ?? [];
       return ready.length > 0 && <ul aria-label={copy('connectedSources')} className="grid grid-cols-1 gap-2">{ready.map(s => <li key={s.capability_id}>
-        <button type="button" onClick={() => { const from = srcId(s); wireStep({ from, to: scoped.id, connected: true }, { from, to: scoped.id, connected: false }, { onSuccess: () => setPanel(null) }); }}
+        <button type="button" onClick={() => { const from = srcId(s); wireStep({ from, to: scoped.id, connected: true, ...topicSlot }, { from, to: scoped.id, connected: false }, { onSuccess: () => setPanel(null) }); }}
           className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left text-sm hover:bg-surface-muted"><KindMark kind={s.kind_key} size="sm" /><span className="min-w-0 flex-1 font-medium">{s.name}</span><Link2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" /></button>
       </li>)}</ul>;
     })()}
     {wire.error != null && <ErrorCallout error={wire.error} />}
-    <NewConnection key={`add-${scoped.id}`} compact kinds={(scoped.accepts ?? []).filter(isConnectable)} modules={installedModules} module={scoped.id} onOpen={openSource} onDone={connected} />
+    <NewConnection key={`add-${scoped.id}`} compact own={slot !== 'account'} kinds={topicSlot ? [] : (scoped.accepts ?? []).filter(isConnectable)} modules={installedModules} module={scoped.id} onOpen={openSource} onDone={connected} />
   </> : panel === 'addSource' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('accountOrAgent')}</h2>{closeButton}</div>
     {active && can(session.data, 'api_keys.manage') && <Button asChild variant="outline"><Link to="/agents?connect=1"><Bot className="h-4 w-4" aria-hidden="true" />{t('onboarding.createKey')}</Link></Button>}
@@ -1021,9 +1070,9 @@ export function FlowPage() {
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('stateButton')}</h2>{closeButton}</div>
     {cuts.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('cutsTitle')}</h3>
-      <ul className="space-y-1 text-sm">{cuts.map(c => <li key={`${c.from}>${c.to}`} className="flex items-center gap-2">
-        <span className="min-w-0 flex-1">{nameOf(c.from)} → {nameOf(c.to)}</span>
-        {manage && <Button size="sm" variant="ghost" onClick={() => wire.mutate({ from: endOfBox(c.from), to: endOfBox(c.to), connected: true })}><RotateCcw className="h-4 w-4" aria-hidden="true" />{copy('restore')}</Button>}
+      <ul className="space-y-1 text-sm">{cuts.map(c => <li key={`${c.from}>${c.to}>${c.topic ?? ''}`} className="flex items-center gap-2">
+        <span className="min-w-0 flex-1">{nameOf(c.from)} → {nameOf(c.to)}{c.topic && `: ${words.name(c.topic)}`}</span>
+        {manage && <Button size="sm" variant="ghost" onClick={() => wire.mutate({ from: endOfBox(c.from), to: endOfBox(c.to), connected: true, ...(c.topic ? { kind: c.topic } : {}) })}><RotateCcw className="h-4 w-4" aria-hidden="true" />{copy('restore')}</Button>}
       </li>)}</ul>
     </div>}
     {drawn && drawn.wants.length > 0 && <div className="flex flex-col gap-2">
@@ -1422,13 +1471,13 @@ export function FlowPage() {
       {strip && <ViewStrip views={views} value={alone ? viewKey(alone) : null} manage={manage} onPick={setLine} onNew={() => setNaming('new')} onEdit={() => setNaming('edit')} />}
       {naming && <ViewForm view={naming === 'edit' ? alone : null} views={views} modules={installedModules} onClose={() => setNaming(false)} onSaved={key => { setNaming(false); setLine(key, naming === 'edit'); }} />}
       {alone && !hub && <LineMap view={alone} nodes={g.nodes} links={lineLinks} piece={params.get('piece')} whoOf={whoOf} nameOf={id => nameOfAny(boxOfEnd(id))} onPick={setHub} onPiece={setPiece} />}
-      {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={endsOf(hub, 'in')} outs={endsOf(hub, 'out')} from={joinable(hub, 'in')} to={joinable(hub, 'out')} ways={ways} onAdded={id => shown([id])}
-        workers={drawn.workers} sources={drawn.sources.filter(s => s.feeds.includes(hub.id) || s.seats?.includes(hub.id))} wants={drawn.wants.filter(w => w.module === hub.id)}
-        sitters={(hub.seat ?? []).map(h => { const id = h.startsWith('agent:') ? `wk:${h}` : h; return { id, name: nameOfAny(id), leave: () => seatStep(id, hub.id, false) }; })}
-        seats={[...drawn.workers.filter(w => w.kind === 'agent').map(w => ({ id: wkId(w), name: w.name, Icon: Bot })), ...drawn.sources.filter(s => s.group === 'tool' || GENERIC_SOURCE.includes(s.kind_key)).map(s => ({ id: srcId(s), name: s.name, Icon: Plug }))]
+      {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={topicsOf(hub, 'in')} outs={topicsOf(hub, 'out')} ways={ways} onAdded={id => shown([id])}
+        workers={drawn.workers} accounts={drawn.sources.filter(s => { const at = standOf(s, hub.id); return at?.role === 'connection' || (at?.role === 'source' && !at.topic); })} wants={drawn.wants.filter(w => w.module === hub.id)}
+        sitters={sittersOf(hub).map(({ id, seated }) => ({ id, name: nameOfAny(id), leave: seated ? () => seatStep(id, hub.id, false) : undefined }))}
+        seats={[...drawn.workers.filter(w => w.kind === 'agent').map(w => ({ id: wkId(w), name: w.name, Icon: Bot })), ...drawn.sources.filter(s => isSource(s) && standOf(s, hub.id)?.role !== 'connection').map(s => ({ id: srcId(s), name: s.name, Icon: Plug }))]
           .filter(o => !(hub.seat ?? []).includes(holderOf(o.id) ?? '')).map(o => ({ ...o, run: () => seatStep(o.id, hub.id, true) }))}
-        openTo={screenOf(hub)} problem={linking || (sideOpen && details !== hub.id) ? null : wireProblem} backTo={alone?.name ?? copy('wholeFlow')} onBack={() => setHub(null)} onSource={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
-        onAddSource={() => { setPick(null); setPanel('addSource'); setScope(hub.id); }} onDetails={() => { setPanel(null); setPick({ node: hub.id }); setDetails(hub.id); }} />}
+        openTo={screenOf(hub)} problem={linking || (sideOpen && details !== hub.id) ? null : wireProblem} backTo={alone?.name ?? copy('wholeFlow')} onBack={() => setHub(null)} onAccount={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
+        onAddAccount={() => { setPick(null); setPanel('addSource'); setScope(hub.id); setSlot('account'); }} onDetails={() => { setPanel(null); setPick({ node: hub.id }); setDetails(hub.id); }} />}
 
       <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface pl-14 pr-3 md:px-6">
         <PlaceMark />

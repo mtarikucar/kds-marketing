@@ -155,6 +155,7 @@ async fn wire(w: &World, from: String, to: &str, connected: bool, seat: bool) ->
             connected,
             kind: None,
             seat,
+            side: None,
         },
     )
     .await

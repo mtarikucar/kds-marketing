@@ -520,19 +520,11 @@ pub(crate) async fn intake(
     if !r.public_items().insert(item).await? {
         return Err(AppError::internal("public item appeared during intake"));
     }
-    // The module graph: a public comment is an engagement for the workspace's own modules that
-    // take engagements (written only when one does).
-    let speaker = crate::usecases::modules::speaker(
-        r,
-        crate::usecases::modules::INBOX,
-        crate::usecases::flow::kind::ENGAGEMENT,
-        WRITER,
-    )
-    .await;
+    // The module graph: a public comment is an engagement, whichever account it came through.
     crate::usecases::flow::put_builtin(
         r,
         ctx,
-        speaker,
+        crate::usecases::modules::INBOX,
         crate::usecases::flow::kind::ENGAGEMENT,
         &format!("message:{message_id}"),
         &format!("Comment: {}", person.display_name),

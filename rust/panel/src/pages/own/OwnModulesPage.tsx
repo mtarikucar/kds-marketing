@@ -34,7 +34,7 @@ function Running({ state }: { state: OwnCodeState }) {
   const modules = useModules().data;
   return (
     <Section title={copy.running}>
-      <ul className={LIST}>{state.modules.filter((m) => !state.removed.includes(m.key)).map((m) => {
+      <ul className={LIST}>{state.modules.filter((m) => !state.removed.includes(m.key) && !state.stopped[m.key]).map((m) => {
         const path = ownPath(m, modules);
         const body = <>
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
@@ -56,6 +56,21 @@ function Removed({ state }: { state: OwnCodeState }) {
         <li key={m.key} className={ROW}>
           <CircleOff className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{m.about}</span></span>
+        </li>
+      ))}</ul>
+    </Section>
+  );
+}
+
+/** Modules from the store that Jeeta stopped in every business, with why. */
+function Stopped({ state }: { state: OwnCodeState }) {
+  const copy = useOwnWords();
+  return (
+    <Section title={copy.stopped}>
+      <ul className={LIST}>{state.modules.filter((m) => state.stopped[m.key]).map((m) => (
+        <li key={m.key} className={ROW}>
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{state.stopped[m.key]}</span></span>
         </li>
       ))}</ul>
     </Section>
@@ -130,6 +145,7 @@ export function OwnModulesPage() {
   const copy = useOwnWords();
   const query = useOwnCodeState();
   const state = query.data;
+  const stopped = Object.keys(state?.stopped ?? {}).length;
   const others = state?.decided.filter((p) => p.status !== 'live') ?? [];
   return (
     <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
@@ -138,7 +154,8 @@ export function OwnModulesPage() {
         {state && <div className="flex min-w-0 max-w-5xl flex-col gap-8">
           {state.waiting.length ? <Section title={state.may_decide ? copy.waiting : copy.waitingOwner}>{state.waiting.map((p) => <ProposalCard key={p.id} proposal={p} mayDecide={state.may_decide} />)}</Section>
             : <p className="text-sm text-muted-foreground">{copy.nothing}</p>}
-          {state.modules.length > state.removed.length && <Running state={state} />}
+          {state.modules.length > state.removed.length + stopped && <Running state={state} />}
+          {stopped > 0 && <Stopped state={state} />}
           {state.removed.length > 0 && <Removed state={state} />}
           {state.faults.length > 0 && <Faults state={state} />}
           {state.versions.length > 0 && <History state={state} />}

@@ -228,6 +228,21 @@ async fn send_request_key_reuses_response() {
     assert_eq!(a, b);
     assert_eq!(a.state, "sent");
     assert_eq!(c.calls().len(), 1);
+    // What went out stands on the map's topic for it, once.
+    let sent: Vec<_> = w
+        .uow
+        .snapshot()
+        .flow
+        .records
+        .into_iter()
+        .map(|(_, r)| r)
+        .filter(|r| r.kind == "reply")
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        (sent[0].producer.as_str(), &sent[0].data["by"]),
+        ("inbox", &json!("person"))
+    );
     assert!(matches!(
         &c.calls()[0],
         jt_testkit::fakes::ConnectorCall::SendSms {

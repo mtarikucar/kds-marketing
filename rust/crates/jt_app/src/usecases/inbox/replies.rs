@@ -2481,6 +2481,50 @@ pub(super) async fn record_result_in(
     record_result_with(deps, ctx, r, id, result, evidence, None).await
 }
 
+/// The module graph: what went out to a customer, once per message.
+pub(super) async fn put_reply(
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    m: &Message,
+    intent: &Value,
+) -> Result<(), AppError> {
+    use crate::usecases::{flow, modules};
+    let campaign = intent.get("outreach").map(|o| &o["campaign_id"]);
+    let by = match m.author {
+        _ if campaign.is_some() => "campaign",
+        _ if intent.get("auto_reply").is_some() => "automatic",
+        Author::Human(_) | Author::BusinessApp => "person",
+        Author::Agent => "agent",
+        Author::Customer | Author::System => "automatic",
+    };
+    let name = r.people().get(c.person_id).await?.map(|p| p.display_name);
+    flow::put_builtin(
+        r,
+        ctx,
+        if campaign.is_some() {
+            "outreach"
+        } else {
+            modules::INBOX
+        },
+        flow::kind::REPLY,
+        &format!("message:{}", m.id),
+        &format!("Reply: {}", name.unwrap_or_default()),
+        &m.body,
+        Some(format!("/inbox/{}", c.id)),
+        json!({
+            "person_id": c.person_id,
+            "conversation_id": c.id,
+            "message_id": m.id,
+            "channel": c.kind_key,
+            "by": by,
+            "campaign_id": campaign,
+        }),
+        &flow::Origin::of_person(c.person_id.0),
+    )
+    .await
+}
+
 /// [`record_result_in`], with the recipient a private reply's receipt named. A public reply's
 /// receipt answers its item, in this transaction (`super::public::on_receipt`); a public reply
 /// refused because its item is gone ([`PUBLIC_ITEM_GONE`]) fails with `item_removed` and
@@ -2671,15 +2715,18 @@ async fn record_result_with(
                     .record_outbound(c.id, revision, sent_at)
                     .await?;
             }
+            let message = r.messages().get(row.message_id).await?;
             // The customer has an answer that is not the automatic replies' own: what those asked
             // the owner is answered too.
             if row.intent.get("auto_reply").is_none()
-                && r.messages()
-                    .get(row.message_id)
-                    .await?
+                && message
+                    .as_ref()
                     .is_some_and(|m| matches!(m.author, Author::Human(_) | Author::Agent))
             {
                 super::asked::close(ctx, r, c.id, sent_at).await?;
+            }
+            if let Some(m) = message.filter(|_| row.intent.get("outreach_test").is_none()) {
+                put_reply(ctx, r, &c, &m, &row.intent).await?;
             }
             (
                 MsgStatus::Sent,

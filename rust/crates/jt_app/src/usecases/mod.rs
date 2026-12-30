@@ -46,6 +46,7 @@ pub mod outside;
 pub mod own_code;
 pub(crate) mod page_link;
 pub mod panel_steps;
+pub mod places;
 pub mod platform;
 pub mod platform_payments;
 pub mod prospects;

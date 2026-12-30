@@ -11,7 +11,7 @@ const AT = '2026-12-27T10:00:00Z';
 const calendar = { key: 'teslim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'calls', screens: [{ name: 'liste', title: 'Teslim günleri' }] };
 const deposits = { key: 'kapora', title: 'Kapora', about: 'Gelen kaporalar', place: null, screens: [{ name: 'ozet', title: 'Kapora özeti' }] };
 const alert = { module: 'teslim', watch: 'geciken', key: 'a', title: 'A işi yarın teslim edilecek', detail: '', open: null, at: AT };
-const own: OwnCodeOut = { modules: [calendar], alerts: [], closed: [] };
+const own: OwnCodeOut = { modules: [calendar], alerts: [], closed: [], stopped: [] };
 const proposal: OwnProposal = {
   id: 7, at: AT, by: 'Sahip adına ajan', module: 'kapora', closes: false, from: null, title: 'Kapora takibi eklensin', reason: 'Kaporası gelmeyenler görünmüyor.',
   report: { ok: true, title: 'Kapora', place: 'calls', steps: [{ step: 'Bütün testler', ok: true, detail: '4 test geçti' }], changes: ['Yeni ekran: Kaporalar', 'New record type it handles by itself: sale'], warnings: ['Bir kayıt boş kaldı'], reads: [], writes: [], screens: [{ name: 'liste', title: 'Kaporalar' }], does: ['Her sabah gelmeyenleri sayar'] },
@@ -19,7 +19,7 @@ const proposal: OwnProposal = {
   touches: [{ tool: 'jeeta_calls_list', module: 'calls', reach: 'read' }, { tool: 'jeeta_calls_queue_add', module: 'calls', reach: 'write' }, { tool: 'jeeta_inbox_reply', module: 'inbox', reach: 'contact' }],
 };
 const state: OwnCodeState = {
-  may_decide: true, version: 3, modules: [{ ...calendar, functions: [{ name: 'ekle', about: 'Teslim günü yazar' }], does: [] }], removed: [], waiting: [proposal], decided: [],
+  may_decide: true, version: 3, modules: [{ ...calendar, functions: [{ name: 'ekle', about: 'Teslim günü yazar' }], does: [] }], removed: [], stopped: {}, waiting: [proposal], decided: [],
   versions: [{ n: 3, at: AT, by: 'Sahip', title: 'Teslim takvimi', reason: '' }, { n: 2, at: AT, by: 'Sahip', title: 'İlk ekran', reason: '' }], faults: [],
 };
 const answers = { 'GET /api/auth/me': me, 'GET /api/code': own, 'GET /api/code/state': state };
@@ -116,6 +116,14 @@ describe('a proposal', () => {
 });
 
 describe('what runs', () => {
+  it('says why Jeeta stopped a module', async () => {
+    mockFetch({ ...answers, 'GET /api/code/state': { ...state, stopped: { teslim: 'It reads too much' } } });
+    renderAt('/own-modules');
+    expect(await screen.findByRole('heading', { name: 'Stopped by Jeeta' })).toBeInTheDocument();
+    expect(screen.getByText('It reads too much')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'In use' })).not.toBeInTheDocument();
+  });
+
   it('does not count one that was removed', async () => {
     mockFetch({ ...answers, 'GET /api/code/state': { ...state, removed: ['teslim'] } });
     renderAt('/own-modules');

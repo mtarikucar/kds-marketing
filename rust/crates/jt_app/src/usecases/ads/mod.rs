@@ -944,7 +944,17 @@ async fn claim_inputs(
     let engagement = |o: &flow::RecordOut| o.data["metrics"]["engagements"].as_i64().unwrap_or(-1);
     results.sort_by_key(|o| std::cmp::Reverse(engagement(o)));
     results.truncate(CLAIM_INPUTS);
-    let engagement = flow::arrived(r, ADS, &[kind::ENGAGEMENT], since, CLAIM_INPUTS).await?;
+    let mut engagement = flow::arrived(
+        r,
+        ADS,
+        &[kind::ENGAGEMENT],
+        since,
+        crate::ports::flow::MAX_FLOW_PAGE as usize,
+    )
+    .await?;
+    // An email is an answer to somebody, not a reaction to a post or an ad.
+    engagement.retain(|o| o.data["channel"] != "mailbox");
+    engagement.truncate(CLAIM_INPUTS);
     Ok(ClaimInputs {
         posts,
         results,
