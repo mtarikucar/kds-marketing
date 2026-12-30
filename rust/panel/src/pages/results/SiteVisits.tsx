@@ -11,7 +11,7 @@ import { countWords, words as wordsIn } from './words';
 
 const WORDS = {
   title: 'Your site', days: 'Last 30 days', line: 'Site line', put: 'Add this line to every page of your site', waits: 'Nothing heard from the site yet', none: 'No visits in this period', show: 'Show the line',
-  visits: 'visits', carts: 'carts',
+  visits: 'visits', carts: 'carts', source: 'Source', share: 'Share',
 };
 
 type Sources = Partial<Record<string, SiteCount>>;
@@ -28,7 +28,7 @@ export function SiteSources({ sources }: { sources: Sources }) {
   const cell = 'pl-3 text-right tabular-nums';
   return (
     <table className="w-full text-sm">
-      <thead><tr className="text-xs text-muted-foreground"><th scope="col" /><th scope="col" /><th scope="col" className={`${cell} font-medium`}>{copy.visits}</th><th scope="col" className={`${cell} font-medium`}>{copy.carts}</th></tr></thead>
+      <thead><tr className="text-xs text-muted-foreground"><th scope="col"><span className="sr-only">{copy.source}</span></th><th scope="col"><span className="sr-only">{copy.share}</span></th><th scope="col" className={`${cell} font-medium`}>{copy.visits}</th><th scope="col" className={`${cell} font-medium`}>{copy.carts}</th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.k}>

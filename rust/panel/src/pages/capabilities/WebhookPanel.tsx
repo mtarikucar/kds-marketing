@@ -31,7 +31,7 @@ export function WebhookPanel() {
             {hooks.data && (
               <>
                 <div className="flex flex-col gap-2">
-                  <h4 className="text-sm font-medium text-foreground">{t('capabilities.hooks.netgsmTitle')}</h4>
+                  <h3 className="text-sm font-medium text-foreground">{t('capabilities.hooks.netgsmTitle')}</h3>
                   <p className="text-caption text-muted-foreground">{t('capabilities.hooks.netgsmHelp')}</p>
                   {hooks.data.netgsm.map((hook) => {
                     const label = t(`capabilities.hooks.purposes.${hook.purpose}`);
@@ -44,7 +44,7 @@ export function WebhookPanel() {
                   })}
                 </div>
                 <div className="flex flex-col gap-2">
-                  <h4 className="text-sm font-medium text-foreground">{t('capabilities.hooks.metaTitle')}</h4>
+                  <h3 className="text-sm font-medium text-foreground">{t('capabilities.hooks.metaTitle')}</h3>
                   {hooks.data.meta ? (
                     <>
                       <CopyField label={t('capabilities.hooks.metaUrl')} value={hooks.data.meta.url} />
@@ -56,7 +56,7 @@ export function WebhookPanel() {
                 </div>
                 {hooks.data.tiktok && (
                   <div className="flex flex-col gap-2">
-                    <h4 className="text-sm font-medium text-foreground">{t('capabilities.hooks.tiktokTitle')}</h4>
+                    <h3 className="text-sm font-medium text-foreground">{t('capabilities.hooks.tiktokTitle')}</h3>
                     <CopyField label={t('capabilities.hooks.tiktokUrl')} value={hooks.data.tiktok.url} />
                     <p className="text-caption text-muted-foreground">
                       {t('capabilities.hooks.tiktokHelp', { events: hooks.data.tiktok.events.join(', ') })}
@@ -65,7 +65,7 @@ export function WebhookPanel() {
                 )}
                 {hooks.data.tiktok_dm && (
                   <div className="flex flex-col gap-2">
-                    <h4 className="text-sm font-medium text-foreground">{t('capabilities.hooks.tiktokDmTitle')}</h4>
+                    <h3 className="text-sm font-medium text-foreground">{t('capabilities.hooks.tiktokDmTitle')}</h3>
                     <CopyField label={t('capabilities.hooks.tiktokDmUrl')} value={hooks.data.tiktok_dm.url} />
                     <p className="text-caption text-muted-foreground">
                       {t('capabilities.hooks.tiktokDmHelp', { events: hooks.data.tiktok_dm.events.join(', ') })}

@@ -13,7 +13,7 @@ import {
   PLACEMENTS,
 } from '@/api/ads';
 import { QueryState } from '@/components/QueryState';
-import { Button, Lead } from '@/components/ui';
+import { Button, Lead, SideScroll } from '@/components/ui';
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
 import { useTabTitle } from '@/lib/tabTitle';
 import { MaterialPreview } from '../materials/MaterialsShared';
@@ -114,7 +114,7 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
             </p>
           )}
           {format === 'carousel' && Boolean(ad.cards?.length) && (
-            <ol className="flex min-w-0 gap-3 overflow-x-auto pb-2" aria-label={t('adCampaigns.cards')}>
+            <SideScroll label={t('adCampaigns.cards')} className="min-w-0 pb-2"><ol className="flex gap-3" aria-label={t('adCampaigns.cards')}>
               {ad.cards?.map((card, i) => {
                 const m = materialOf(card.material_id);
                 return (
@@ -126,7 +126,7 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
                   </li>
                 );
               })}
-            </ol>
+            </ol></SideScroll>
           )}
           {ad.primary_text && <p className="whitespace-pre-wrap break-words">{ad.primary_text}</p>}
           {ad.business_name && (

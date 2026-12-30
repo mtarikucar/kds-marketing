@@ -115,7 +115,7 @@ function FileTile({ material, item, tree, onOpen, chosen, onChoose }: { material
       {onChoose && <input type="checkbox" className="tap absolute start-2 top-3 z-10 h-5 w-5" checked={chosen} onChange={onChoose} aria-label={t('kit.choosing.one', { name: label })} />}
       <button type="button" onClick={onChoose ?? onOpen} tabIndex={onChoose ? -1 : undefined} title={label} className="group block w-full min-w-0 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="relative block aspect-square overflow-hidden rounded-md border border-border bg-surface-muted group-hover:border-border-strong [&>div]:h-full [&_[role=img]]:h-full [&_[role=img]]:rounded-none [&_img]:h-full [&_img]:rounded-none [&_.text-xs]:hidden [&_video]:h-full [&_video]:rounded-none [&_video]:object-cover">
-          <MaterialPreview material={material} />
+          <MaterialPreview material={material} named />
         </span>
         <span className="mt-1 block truncate text-xs font-medium">{label}</span>
         {word && <span className={cn('block text-xs leading-tight', word.tone)}>{word.text}</span>}

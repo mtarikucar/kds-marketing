@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
 import type { Facts, PostFact, ReviewBody, ReviewRow, Sums } from '@/api/reviews';
-import { cn } from '@/components/ui';
+import { cn, SideScroll } from '@/components/ui';
 import { formatName, platformName } from '@/pages/posts/words';
 import { SiteSources, siteTotals } from './SiteVisits';
 import { countWords, moneyWords, percentWords, words as wordsIn } from './words';
@@ -179,9 +179,9 @@ export function ReportBody({ body }: { body: ReviewBody }) {
       {siteTotals(facts.now?.site).visits > 0 && <Section title={w.site}><div className="rounded-lg border border-border bg-surface p-4"><SiteSources sources={facts.now!.site!} /></div></Section>}
       {paid.length > 0 && (
         <Section title={w.money}>
-          <div className="overflow-x-auto">
+          <SideScroll label={w.money}>
             <table className="w-full text-sm">
-              <thead><tr className="text-xs text-muted-foreground"><th scope="col" className="pb-1 text-left font-medium" /><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.spent}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.reach}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.sales}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.revenue}</th></tr></thead>
+              <thead><tr className="text-xs text-muted-foreground"><th scope="col" className="pb-1 text-left font-medium"><span className="sr-only">{w.money}</span></th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.spent}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.reach}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.sales}</th><th scope="col" className="pb-1 pl-3 text-right font-medium">{w.sums.revenue}</th></tr></thead>
               <tbody>
                 {(facts.sources ?? []).map((s) => (
                   <tr key={s.source} className="border-t border-border">
@@ -194,7 +194,7 @@ export function ReportBody({ body }: { body: ReviewBody }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </SideScroll>
         </Section>
       )}
       {body.sections.filter((k) => k !== 'summary').map((k) => {

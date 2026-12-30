@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Clapperboard, GalleryHorizontal, Image as ImageIcon, Layers, Play, SquareStack } from 'lucide-react';
 import type { StageKey } from '@/api/content';
 import { STAGE_KEYS, type ChannelRef, type Cover, type PostCounts, type PostRow, type PostsFilter, type Progress } from '@/api/postsPage';
-import { cn, Skeleton } from '@/components/ui';
+import { cn, Skeleton, SideScroll } from '@/components/ui';
 import { groupCover, groupRows, type PostGroup } from './groups';
 import { channelLabel, formatName, rowTone, stageLabel, statusWord, subLine, whenWords, type Tone } from './words';
 
@@ -252,7 +252,7 @@ export function PostsTable({ rows, selectedKey, onSelect, phone, empty, more }: 
         groups.length ? <ul className="space-y-2">{groups.map((g) => line(g, CardRow))}</ul> : empty
       ) : (
         <div className="overflow-hidden rounded-lg border border-border bg-surface">
-          <div className="overflow-x-auto">
+          <SideScroll label={t('postsPage.table.label')}>
             <div className="min-w-[42rem]">
               <div aria-hidden="true" className={cn(GRID, 'border-b border-border bg-surface-muted/50 px-4 py-2.5 text-xs font-semibold text-muted-foreground')}>
                 <span>{t('postsPage.table.post')}</span>
@@ -261,7 +261,7 @@ export function PostsTable({ rows, selectedKey, onSelect, phone, empty, more }: 
               </div>
               {groups.length ? <ul>{groups.map((g) => line(g, TableRow))}</ul> : empty}
             </div>
-          </div>
+          </SideScroll>
         </div>
       )}
       {more}

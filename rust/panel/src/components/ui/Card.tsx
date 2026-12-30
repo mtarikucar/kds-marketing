@@ -15,7 +15,7 @@ export function CardHeader({ className, ...p }: HTMLAttributes<HTMLDivElement>) 
 }
 
 export function CardTitle({ className, ...p }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('font-display text-h3 text-foreground', className)} {...p} />;
+  return <h2 className={cn('font-display text-h3 text-foreground', className)} {...p} />;
 }
 
 export function CardDescription({ className, ...p }: HTMLAttributes<HTMLParagraphElement>) {

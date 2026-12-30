@@ -42,7 +42,7 @@ import { Lead, More,
   Input,
   LoadMore,
   PageHeader,
-  toast,
+  toast, SideScroll
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
@@ -693,7 +693,8 @@ function Enrollments({ campaignId }: { campaignId: string }) {
           {items.length === 0 ? (
             <EmptyState title={t('leads.enrollments.empty')} description={t('leads.enrollments.emptyBody')} />
           ) : (
-            <div className="table-scroll w-full overflow-x-auto">
+            <>
+            <SideScroll label={t('leads.enrollments.title')} className="table-scroll w-full">
               <table className="dt-responsive w-full text-left text-sm" aria-label={t('leads.enrollments.title')}>
                 <thead className="text-caption text-muted-foreground">
                   <tr>
@@ -713,8 +714,9 @@ function Enrollments({ campaignId }: { campaignId: string }) {
                   ))}
                 </tbody>
               </table>
-              <LoadMore query={list} shown={items.length} />
-            </div>
+            </SideScroll>
+            <LoadMore query={list} shown={items.length} />
+            </>
           )}
         </QueryState>
       </div>

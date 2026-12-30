@@ -42,6 +42,7 @@ export { Stepper, type StepperProps, type StepperStep } from './Stepper';
 export { ThemeToggle } from './ThemeToggle';
 export { Skeleton } from './Skeleton';
 export { Spinner } from './Spinner';
+export { SideScroll } from './SideScroll';
 export { cn } from './cn';
 export { filterChip, lineTab } from './tabs-look';
 export { Label } from './Label';

@@ -158,7 +158,7 @@ function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIco
           {href ? (
             <a
               href={href}
-              className="tap break-all text-sm font-medium text-primary underline-offset-2 hover:underline"
+              className="tap inline-flex min-h-6 items-center break-all text-sm font-medium text-primary underline-offset-2 hover:underline"
               {...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
             >
               {text}
@@ -169,7 +169,7 @@ function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIco
           {!field.deliverable && <Badge tone="warning">{t('leads.prospect.undeliverable')}</Badge>}
         </div>
         <details className="text-xs">
-          <summary className="tap w-fit cursor-pointer text-muted-foreground hover:text-foreground">{copy('source')}</summary>
+          <summary className="tap w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">{copy('source')}</summary>
           <ul className="flex flex-col pt-1" aria-label={t('leads.prospect.sourcesOf', { field: label })}>
             {field.evidence.sources.map((s, i) => (
               <li key={i}>
