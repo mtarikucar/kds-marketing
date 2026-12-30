@@ -75,8 +75,8 @@ function Account({ account }: { account: Growth }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">
-              <th className="pb-1 text-left font-medium">{copy.week}</th>
-              {[w.sums.followers, w.sums.reach, w.sums.profile_visits, w.sums.link_clicks].map((h) => <th key={h} className="pb-1 pl-3 text-right font-medium">{h}</th>)}
+              <th scope="col" className="pb-1 text-left font-medium">{copy.week}</th>
+              {[w.sums.followers, w.sums.reach, w.sums.profile_visits, w.sums.link_clicks].map((h) => <th scope="col" key={h} className="pb-1 pl-3 text-right font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -122,8 +122,8 @@ export function Formats({ rows }: { rows: FormatRow[] }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">
-              <th className="pb-1 text-left font-medium" />
-              {[copy.posts, w.sums.reach, copy.engagement, copy.saves, copy.shares].map((h) => <th key={h} className="pb-1 pl-3 text-right font-medium">{h}</th>)}
+              <th scope="col" className="pb-1 text-left font-medium" />
+              {[copy.posts, w.sums.reach, copy.engagement, copy.saves, copy.shares].map((h) => <th scope="col" key={h} className="pb-1 pl-3 text-right font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody>

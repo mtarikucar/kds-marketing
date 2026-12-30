@@ -5,6 +5,7 @@ import * as m from '@/api/materials';
 import { getPerson, searchPeople } from '@/api/inbox';
 import { ConfirmDialog } from '@/components/ui';
 import {
+  asksWho,
   MaterialBadges,
   MaterialsError,
   MaterialsReadStatus,
@@ -65,7 +66,7 @@ export function MaterialEditor({
           >
             <MaterialPreview material={material} controls />
             <div className="min-w-0 space-y-2">
-              <h3 className="break-words text-xl font-normal">{materialLabel(t, material)}</h3>
+              <h2 className="break-words text-xl font-normal">{materialLabel(t, material)}</h2>
               <MaterialBadges material={material} />
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">{t('materials.editor.origin')}</dt>
@@ -168,9 +169,9 @@ export function MaterialEditor({
           <div hidden={!material.erased_at && group !== 'history'} className="space-y-4">
             {usedIn}
             <section className={cardClass} aria-labelledby={`used-${id}`}>
-              <h4 id={`used-${id}`} className="font-semibold">
+              <h3 id={`used-${id}`} className="font-semibold">
                 {t('materials.usedIn.title')}
-              </h4>
+              </h3>
               <UsedInList uses={detail.data!.used_in} onOpenSlot={onOpenSlot} />
             </section>
             {!material.erased_at && decider && (
@@ -256,7 +257,7 @@ function TagsSection({ material }: { material: m.Material }) {
         if (!save.isPending && !conflicted) save.mutate(undefined);
       }}
     >
-      <h4 className="font-semibold">{t('materials.editor.tags')}</h4>
+      <h3 className="font-semibold">{t('materials.editor.tags')}</h3>
       {suggested && (
         <p className="rounded-md bg-info-subtle p-3 text-sm">{t('materials.editor.suggestedHelp')}</p>
       )}
@@ -337,7 +338,7 @@ function IntelligenceSection({ material }: { material: m.Material }) {
   return (
     <section className={cardClass} aria-label={t('materials.intelligence.title')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h4 className="font-semibold">{t('materials.intelligence.title')}</h4>
+        <h3 className="font-semibold">{t('materials.intelligence.title')}</h3>
         {data && (
           <span role="status" className="text-sm font-medium">
             {t(`materials.intelligence.${data.status}`)}
@@ -474,9 +475,9 @@ function PeopleSection({ material }: { material: m.Material }) {
   const changed = people.join() !== material.people.join();
   return (
     <section className={cardClass} aria-labelledby={`people-${material.id}`}>
-      <h4 id={`people-${material.id}`} className="font-semibold">
+      <h3 id={`people-${material.id}`} className="font-semibold">
         {t('materials.people.title')}
-      </h4>
+      </h3>
       <p className="text-sm text-muted-foreground">{t('materials.people.help')}</p>
       {people.length === 0 && <p className="text-sm">{t('materials.people.none')}</p>}
       <ul className="space-y-2">
@@ -543,8 +544,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
   const [consent, setConsent] = useMaterialDraft(material.share?.consent ?? '');
   const share = material.share;
   // Who said yes is asked where somebody can be seen, and only for a yes.
-  const shows = material.tags.depicts.length > 0 || material.people.length > 0;
-  const asks = shows && (permission === 'shareable' || permission === 'product_only');
+  const asks = asksWho(material, permission);
   const said = asks ? consent.trim() : '';
   const save = useMaterialsMutation(() =>
     m.materialPermission(material.id, material.revision, permission as m.SharePermission, said),
@@ -561,7 +561,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
         if (decider && permission && !save.isPending) save.mutate(undefined);
       }}
     >
-      <h4 className="font-semibold">{t('materials.editor.permission')}</h4>
+      <h3 className="font-semibold">{t('materials.editor.permission')}</h3>
       <p className="text-sm">
         {share
           ? t(share.by ? 'materials.editor.permissionByPerson' : 'materials.editor.permissionByAgent', {
@@ -626,7 +626,7 @@ function FreeSection({ material }: { material: m.Material }) {
   const genel = material.binding.kind === 'genel';
   return (
     <section className={cardClass}>
-      <h4 className="font-semibold">{t('materials.editor.free')}</h4>
+      <h3 className="font-semibold">{t('materials.editor.free')}</h3>
       <p className="text-sm text-muted-foreground">{t('materials.editor.freeHelp')}</p>
       {material.freed ? (
         <>
@@ -688,7 +688,7 @@ function BindSection({ material, olays }: { material: m.Material; olays: m.Olay[
         if (target && target !== current && !bind.isPending) bind.mutate(undefined);
       }}
     >
-      <h4 className="font-semibold">{t('materials.editor.bind')}</h4>
+      <h3 className="font-semibold">{t('materials.editor.bind')}</h3>
       <p className="text-sm text-muted-foreground">{t('materials.editor.bindHelp')}</p>
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('materials.editor.bindTo')}</span>
@@ -720,7 +720,7 @@ function DeleteSection({ material, used }: { material: m.Material; used: boolean
   );
   return (
     <section className={cardClass}>
-      <h4 className="font-semibold">{t('materials.editor.delete')}</h4>
+      <h3 className="font-semibold">{t('materials.editor.delete')}</h3>
       <p className="text-sm text-muted-foreground">{t('materials.editor.deleteHelp')}</p>
       <button
         type="button"

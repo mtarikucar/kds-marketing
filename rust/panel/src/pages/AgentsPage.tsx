@@ -13,6 +13,7 @@ import { QueryState } from '@/components/QueryState';
 import { Button, ConfirmDialog, EmptyState, filterChip, PageHeader, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useModules } from '@/lib/modules';
+import { useAddressChoice } from '@/lib/addressChoice';
 import { can } from '@/lib/roles';
 import { useAgentWakes, useNow } from '@/lib/wake';
 import { AgentRow } from './agents/AgentRow';
@@ -58,7 +59,7 @@ export function AgentsPage() {
   const [connecting, setConnecting] = useState(() => params.get('connect') === '1');
   const [revoking, setRevoking] = useState<Agent | null>(null);
   const [editing, setEditing] = useState<KeySummary | null>(null);
-  const [filter, setFilter] = useState<Filter | null>(null);
+  const [filter, setFilter] = useAddressChoice<Filter | 'all'>('show', ['all', 'attention', 'working', 'unused']);
   const [expanded, setExpanded] = useState<string | null>(null);
   const ledger = useQuery({
     queryKey: ['agents', 'ledger', workspace],
@@ -103,7 +104,7 @@ export function AgentsPage() {
   const counts = groupCounts(agents);
   const groupsShown = CHIPS.filter((c) => counts[c.group] > 0);
   const chips = groupsShown.length > 1 ? groupsShown : [];
-  const active = filter && counts[filter] > 0 ? filter : null;
+  const active = filter !== 'all' && counts[filter] > 0 ? filter : null;
   const inUse = agents.filter((a) => (active ? a.group === active : a.group === 'attention' || a.group === 'working'));
   const unused = agents.filter((a) => a.group === 'unused');
   const revoked = agents.filter((a) => a.group === 'revoked');
@@ -155,7 +156,7 @@ export function AgentsPage() {
       {chips.length > 0 && (
         <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-0.5">
           {chips.map((chip) => (
-            <button key={chip.group} type="button" aria-pressed={active === chip.group} onClick={() => setFilter((f) => (f === chip.group ? null : chip.group))} className={filterChip(active === chip.group)}>
+            <button key={chip.group} type="button" aria-pressed={active === chip.group} onClick={() => setFilter(active === chip.group ? 'all' : chip.group)} className={filterChip(active === chip.group)}>
               {copy(chip.label)} <span className="ms-0.5 font-mono text-xs tabular-nums">{counts[chip.group]}</span>
             </button>
           ))}

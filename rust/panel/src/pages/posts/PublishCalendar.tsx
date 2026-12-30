@@ -29,17 +29,18 @@ function mondayOf(d: Date): Date {
 }
 const when = (r: PostRow) => r.published_at ?? r.publish_at;
 
-function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRow) => void; selected: boolean }) {
+/** Outside its day it says the day too (`withDay`); under a heading that says how it stands, no status (`noStatus`). */
+function Entry({ row, onSelect, selected, withDay = false, noStatus = false }: { row: PostRow; onSelect: (r: PostRow) => void; selected: boolean; withDay?: boolean; noStatus?: boolean }) {
   const { t } = useTranslation();
   const at = when(row);
-  const time = at ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+  const time = at ? new Date(at).toLocaleString('en-GB', { ...(withDay && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' }) : '';
   return (
     <li>
       <button type="button" draggable={!!row.actions.pick_time?.move_from} onDragStart={(e) => { e.dataTransfer.setData(DRAGGED, row.id); e.dataTransfer.effectAllowed = 'move'; }} onClick={() => onSelect(row)} className={cn('flex w-full flex-col gap-1 rounded-lg border bg-background p-2 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}>
         {time && <span className="whitespace-nowrap font-semibold tabular-nums">{time}</span>}
         <span className="min-w-0"><ChannelBadge channel={row.channel} /></span>
         <span className="line-clamp-3 min-w-0 text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere]">{row.title}</span>
-        <StatusPill row={row} />
+        {!noStatus && <span className="max-w-full [&>span]:whitespace-normal [&>span]:rounded-md [&>span]:px-1.5"><StatusPill row={row} /></span>}
         {row.status === 'failed' && (
           <span className="line-clamp-2 text-xs leading-4 text-danger first-letter:uppercase">{failReason(t, row.fail_reason ?? row.waits.find((w) => w.code === 'failed')?.facts.reason)}</span>
         )}
@@ -75,7 +76,7 @@ const MONTH_WEEKS = 6;
 
 /**
  * Takvim's own screen: six weeks (or one), day by day, with what went out, what goes out and what
- * is planned; beside it what the owner has to shoot for the plan and what waits for their yes. A
+ * is planned; before it what the owner has to shoot for the plan and what waits for their yes. A
  * post opens its panel to approve, move or cancel; a planned idea opens to be moved or taken off.
  */
 export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, more }: {
@@ -118,17 +119,24 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
   const shift = (n: number) => setStart((s) => { const d = new Date(s); d.setDate(d.getDate() + n * (month ? 28 : 7)); return d; });
   const range = `${days[0].toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
-  const side = (title: string, list: PostRow[], tone?: string) => (
+  const side = (title: string, list: PostRow[], { tone, noStatus }: { tone?: string; noStatus?: boolean } = {}) => (
     <section className="rounded-lg border border-border bg-surface p-3">
       <h2 className={cn('flex items-center justify-between text-sm font-semibold', tone)}>{title}<span className="rounded-full bg-surface-muted px-2 text-xs text-muted-foreground">{list.length}</span></h2>
-      <ul className="mt-2 flex flex-col gap-2">{list.map((r) => <Entry key={r.id} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
+      <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">{list.map((r) => <Entry key={r.id} withDay noStatus={noStatus} row={r} onSelect={onSelect} selected={r.id === selectedId} />)}</ul>
     </section>
   );
 
   return (
-    // The week keeps the width its days need: with a post open beside it, what waits goes under it.
-    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start">
-      <div className="min-w-0 lg:flex-[999_1_40rem]">
+    // What waits stands first, beside the days; with a post open the days keep the width they need and it stands above them.
+    <div className="calendar">
+    <div className="calendar-parts">
+      <div className="calendar-waits flex min-w-0 flex-col gap-3 empty:hidden">
+        <ShootList needs={needs} ideaOf={plan.ideaOf} askOf={plan.askOf} onSelect={onSelect} />
+        {approvals.length > 0 && side(copy.approvals, approvals, { noStatus: true })}
+        {failed.length > 0 && side(copy.problems, failed, { tone: 'text-danger', noStatus: true })}
+        {undated.length > 0 && side(copy.undated, undated)}
+      </div>
+      <div className="min-w-0">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SegmentedControl<View> aria-label={copy.view} value={view} onChange={setView} options={[{ value: 'week', label: copy.week }, { value: 'month', label: copy.month }, { value: 'grid', label: copy.grid }]} />
           {view !== 'grid' && <><div className="flex items-center gap-2"><Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
@@ -183,13 +191,8 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
         </>}
         {more && <div className="mt-3">{more}</div>}
       </div>
-      <div className="order-first flex w-full flex-col gap-3 empty:hidden lg:order-none lg:w-auto lg:flex-[1_1_16rem]">
-        <ShootList needs={needs} ideaOf={plan.ideaOf} askOf={plan.askOf} onSelect={onSelect} />
-        {approvals.length > 0 && side(copy.approvals, approvals)}
-        {failed.length > 0 && side(copy.problems, failed, 'text-danger')}
-        {undated.length > 0 && side(copy.undated, undated)}
-      </div>
       {idea && <IdeaDialog idea={idea.idea} day={idea.day} onClose={() => setIdea(null)} />}
+    </div>
     </div>
   );
 }

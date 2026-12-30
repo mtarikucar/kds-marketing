@@ -180,6 +180,31 @@ describe('OutreachCampaign', () => {
     expect(within(first).getByText(en.leads.basis.business_recipient)).toBeInTheDocument();
   });
 
+  it('several_recipients_stop_together_and_one_that_did_not_stays_chosen', async () => {
+    const user = userEvent.setup();
+    const [a, b, c] = [{ ...enrollment(1), person_name: 'Ada' }, { ...enrollment(2), person_name: 'Bora' }, { ...enrollment(3), person_name: 'Cem', status: 'stopped', stop: 'manual' }];
+    const calls = mockFetch(
+      answers({
+        [`GET /api/outreach/campaigns/${CAMPAIGN_ID}`]: campaignOut({ status: 'running', launched_at: '2026-11-04T09:00:00Z' }, { active_enrollments: 2 }),
+        [`GET /api/outreach/campaigns/${CAMPAIGN_ID}/enrollments`]: { items: [a, b, c], next: null },
+        [`POST /api/outreach/enrollments/${a.id}/stop`]: { ...a, status: 'stopped', stop: 'manual' },
+      }),
+    );
+    renderAt(`/outreach/${CAMPAIGN_ID}`);
+    await user.click(await screen.findByRole('button', { name: en.kit.choosing.start }, LOADED));
+    expect(screen.getByRole('checkbox', { name: 'Select Cem' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: en.kit.choosing.all }));
+    await user.click(screen.getByRole('button', { name: en.leads.enrollments.stopChosen }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop the campaign for 2 recipients?' });
+    expect(calls.some((x) => x.method === 'POST')).toBe(false);
+    await user.click(within(dialog).getByRole('button', { name: en.leads.enrollments.stop }));
+    expect(await screen.findByText('The campaign stopped for 1 recipient.')).toBeInTheDocument();
+    expect(screen.getByText(/^1 recipient could not be stopped\./)).toBeInTheDocument();
+    expect(calls.filter((x) => x.method === 'POST').map((x) => x.path)).toEqual([a, b].map((r) => `/api/outreach/enrollments/${r.id}/stop`));
+    expect(screen.getByRole('checkbox', { name: 'Select Ada' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Bora' })).toBeChecked();
+  });
+
   it('a_launch_that_needs_iys_is_blocked_with_the_way_to_connect_it', async () => {
     const preview = {
       eligible: 30,

@@ -13,6 +13,10 @@ import { can, isOwnerOrManager } from '@/lib/roles';
 import { say, wordsOf, type Said } from '@/lib/said';
 import { useStudioKey } from '../StudioShared';
 
+/** A person or a client can be recognised, so a yes to sharing also needs who gave it. */
+export const asksWho = (file: m.Material, permission: m.SharePermission | '') =>
+  (permission === 'shareable' || permission === 'product_only') && (file.tags.depicts.length > 0 || file.people.length > 0);
+
 /** Inputs and buttons a thumb can hit on a phone (44 px). */
 export const fieldClass =
   'min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';

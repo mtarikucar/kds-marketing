@@ -76,6 +76,33 @@ describe('Dosyalar', () => {
     expect(within(drawer).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  it('changes the category and permission of several files, and leaves out those that show a person', async () => {
+    const user = userEvent.setup();
+    const seen = material('m2', { title: 'Oven', share: null, tags: { ...material('m2').tags, depicts: ['face'] } });
+    const { calls } = open('/materials?files=1', {
+      ...files,
+      'GET /api/studio/materials?state=live&small=true': materialsPage(material('m1', { title: 'Shelf', share: null }), seen),
+      'POST /api/studio/materials/m1/bind': material('m1', { revision: 3 }),
+      'POST /api/studio/materials/m2/bind': { ...seen, revision: 3 },
+      'PUT /api/studio/materials/m1/permission': material('m1', { revision: 4 }),
+    });
+    const drawer = await screen.findByRole('region', { name: P.files.title });
+    await user.click(await within(drawer).findByRole('button', { name: en.kit.choosing.start }));
+    await user.click(within(drawer).getByRole('checkbox', { name: en.kit.choosing.all }));
+    await user.click(within(drawer).getByRole('button', { name: P.files.change }));
+    const dialog = await screen.findByRole('dialog');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: P.files.category }), 'o1');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: en.materials.editor.permission }), 'shareable');
+    await user.click(within(dialog).getByRole('button', { name: en.common.save }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent(calls, 'PUT', '/api/studio/materials/m1/permission')?.body).toEqual({ expected_revision: 3, permission: 'shareable' });
+    expect(sent(calls, 'POST', '/api/studio/materials/m2/bind')?.body).toEqual({ expected_revision: 2, binding: { kind: 'olay', olay_id: 'o1' } });
+    expect(sent(calls, 'PUT', '/api/studio/materials/m2/permission')).toBeUndefined();
+    expect(await screen.findByText('1 file got the category, not the permission.')).toBeInTheDocument();
+    expect(within(drawer).getByRole('checkbox', { name: 'Select Oven' })).toBeChecked();
+    expect(within(drawer).getByRole('checkbox', { name: 'Select Shelf' })).not.toBeChecked();
+  });
+
   it('shows a file the server drew with a role and frame this panel does not know', async () => {
     const later = { renderer: 'jeeta-later', role: 'some_new_role', variant: 'v1', frame: 'some_new_frame', sources: ['m1'] };
     const { router } = open('/materials?files=1', {
