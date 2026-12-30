@@ -4,13 +4,13 @@ import { formatMoney } from '@/lib/format';
 import { Reason, StudioError, useStudioMutation } from '../StudioShared';
 
 export function PendingBudgetMoves({ data, manage }: { data: api.Overview; manage: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const approve = useStudioMutation(({ target, revision }: { target: api.Target; revision: number }) => api.approve(target, revision));
   return <div className="space-y-4">
       {data?.today.budget_moves.map((m) => (
         <div key={m.id} className="space-y-4 border-b border-border pb-6">
           <p className="text-sm">
-            {t('studio.dailyBudget')}: {formatMoney(m.daily_budget_minor, m.currency, i18n.language)} ·{' '}
+            {t('studio.dailyBudget')}: {formatMoney(m.daily_budget_minor, m.currency)} ·{' '}
             {t(`studio.budgetState.${m.state}`)}
           </p>
           {data.today.blockers

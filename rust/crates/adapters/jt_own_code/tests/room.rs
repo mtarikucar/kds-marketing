@@ -143,16 +143,16 @@ fn a_change_is_tried_goes_live_and_runs() {
             "yaz",
             json!({"kalip": "A", "adet": 2}),
             person(&[]),
-            "iznin yok",
+            "You do not have permission",
         ),
-        ("yaz", json!({"kalip": "A"}), me.clone(), "adet: gerekli"),
+        ("yaz", json!({"kalip": "A"}), me.clone(), "adet: required"),
         (
             "yaz",
             json!({"kalip": "A", "adet": 60}),
             me.clone(),
             "bu kadar olmaz",
         ),
-        ("yazildi", json!({}), me.clone(), "Böyle bir iş yok"),
+        ("yazildi", json!({}), me.clone(), "No such action"),
     ] {
         let e = run(&room, name, input, &who).unwrap_err();
         assert!(e.message.contains(says), "{name}: {e}");
@@ -248,7 +248,7 @@ fn a_yes_holds_only_for_what_was_proposed() {
 
     let no = propose(&room, CODE, TESTS);
     let no = room
-        .settle(no.id, Status::Refused, "Sahip", "gerek yok")
+        .settle(no.id, Status::Refused, "Owner", "gerek yok")
         .unwrap();
     assert_eq!(no.note.as_deref(), Some("gerek yok"));
     assert!(room.accept(no.id, by(&me)).is_err());
@@ -257,7 +257,7 @@ fn a_yes_holds_only_for_what_was_proposed() {
         propose(&room, CODE, TESTS);
     }
     let sixth = room.propose(change(Some(CODE), TESTS), "neden", None, by(&me));
-    assert!(sixth.unwrap_err().message.contains("kararını bekliyor"));
+    assert!(sixth.unwrap_err().message.contains("wait"));
 }
 
 #[test]
@@ -297,10 +297,10 @@ fn what_it_will_look_out_for_is_seen_before_the_yes() {
     let p = propose(&room, CODE, tests);
     let told = |p: &Proposal| {
         let mut steps = p.report.steps.iter();
-        let step = steps.find(|s| s.step == "Vereceği haberler");
+        let step = steps.find(|s| s.step == "What it would tell you");
         step.unwrap().detail.clone()
     };
-    assert_eq!(told(&p), "Bugün verecek haberi yok");
+    assert_eq!(told(&p), "It has nothing to tell you today");
     let look = |name, input| room.try_run(p.id, "kalip", name, &input, by(&me));
     assert_eq!(look("cok", json!({})).unwrap().result, json!([]));
     look("yaz", json!({"kalip": "B", "adet": 9})).unwrap();
@@ -314,7 +314,7 @@ fn what_it_will_look_out_for_is_seen_before_the_yes() {
     );
     assert_eq!(
         told(&propose(&room, &fills, TESTS)),
-        "Bugün 1 haber verirdi"
+        "It would tell you 1 thing today"
     );
 }
 
@@ -346,7 +346,7 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
     let p = propose(&room, BY_ITSELF, tests);
     assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
     assert_eq!(p.report.does, ["Geciken işi not eder"]);
-    let says = "Geciken işi not eder: bugün Jeeta'da 3 iş başlatırdı";
+    let says = "Geciken işi not eder: would start 3 actions in Jeeta today";
     assert!(p.report.steps.iter().any(|s| s.detail == says));
 
     // Before the yes it is only told what would be asked.
@@ -388,11 +388,11 @@ fn a_module_does_its_work_by_itself_and_never_the_same_thing_twice() {
     );
     let calm = "export function bos(t) { t.ok(true); }";
     let why = refused(&Temp::new().room(), &forgets, calm);
-    assert!(why.contains("aynı işi bir daha istedi"), "{why}");
+    assert!(why.contains("asked for the same work again"), "{why}");
     // One that would write to a customer with nobody there.
     let writes = BY_ITSELF.replace("jeeta_inbox_notes_add", "jeeta_inbox_reply");
     let why = refused(&Temp::new().room(), &writes, calm);
-    assert!(why.contains("Müşteriye ulaşabilen"), "{why}");
+    assert!(why.contains("that can reach a customer"), "{why}");
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn a_change_that_would_hurt_is_refused() {
         )
     };
     for (code, tests, says) in [
-        (CODE.to_owned(), "", "en az bir testi"),
+        (CODE.to_owned(), "", "at least one test"),
         (
             CODE.to_owned(),
             "export function a(t) { t.ok(false, 'tutmadı'); }",
@@ -452,33 +452,33 @@ fn a_change_that_would_hurt_is_refused() {
         (
             CODE.replace("\"jeeta_inbox_notes_add\"]", "\"jeeta_ads_plan_submit\"]"),
             TESTS,
-            "burada kullanılamaz",
+            "cannot be used here",
         ),
         (
             CODE.replace("place: null", "place: \"yok\""),
             TESTS,
-            "place bilinmiyor",
+            "unknown place",
         ),
         (
             CODE.replace("inbox.work", "her.sey"),
             TESTS,
-            "izin bilinmiyor",
+            "unknown permission",
         ),
         (
             CODE.replace("uses: [\"jeeta_sales_orders_list\", ", "uses: ["),
             TESTS,
-            "kullanacağını söylemedi",
+            "did not say that it uses",
         ),
         (later("drop table kalip_kullanim"), TESTS, "no such table"),
         (
             later("delete from kalip_kullanim"),
             TESTS,
-            "kayıt kayboluyor",
+            "records are lost",
         ),
         (
             later("update kalip_kullanim set adet=adet+1"),
             TESTS,
-            "1 eski kayıt değişiyor",
+            "1 old records change",
         ),
         (
             later(
@@ -510,12 +510,12 @@ fn a_change_that_would_hurt_is_refused() {
                 ),
             ),
             TESTS,
-            "watch en çok 10",
+            "watch: at most 10",
         ),
         (
             CODE.replace("place: null", "place: \"inbox\", gives: [\"kalip\"]"),
             TESTS,
-            "gives yazamaz",
+            "cannot have gives",
         ),
         (step("create table baska.x(a)"), TESTS, "kalip-9"),
         (later("drop table _migrations"), TESTS, "not authorized"),
@@ -529,7 +529,7 @@ fn a_change_that_would_hurt_is_refused() {
         (
             CODE.replace("adet integer not null)", "adet integer)"),
             TESTS,
-            "Çalışmış adım değiştirilemez",
+            "cannot be changed",
         ),
         ("export default {".into(), TESTS, "box:module0"),
     ] {
@@ -568,7 +568,7 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
         bring("o2", 1)
             .unwrap_err()
             .message
-            .contains("başka bir modül")
+            .contains("another module")
     );
     let newer = bring("o1", 2).unwrap();
     room.accept(newer.id, by(&me)).unwrap().1.unwrap();
@@ -641,7 +641,7 @@ fn a_module_of_another_business_has_records_and_a_box_of_its_own() {
         if offer.is_some() {
             // Nor does its trial open the records of the modules beside it.
             let beside = room.try_run(p.id, "bizim", "oku", &json!({}), by(&me));
-            assert!(beside.unwrap_err().message.contains("Modül yok"));
+            assert!(beside.unwrap_err().message.contains("No such module"));
         }
         room.accept(p.id, by(&me)).unwrap().1.unwrap().n
     };
@@ -685,7 +685,7 @@ fn a_module_of_another_business_has_records_and_a_box_of_its_own() {
         ("alinan", "komsuya"),
     ] {
         let e = ask(key, name, next_door.clone()).unwrap_err().message;
-        assert!(e.contains("Modül yok"), "{key}.{name}: {e}");
+        assert!(e.contains("No such module"), "{key}.{name}: {e}");
     }
 
     // Changed here, it stays where its code came from, with what it kept.
@@ -732,10 +732,10 @@ fn with(body: &str) -> String {
 fn the_box_stays_closed_and_ends() {
     let calm = "export function a(t) { t.ok(true); }";
     let cases = [
-        ("while (true) {}", "saniyede bitmedi"),
+        ("while (true) {}", "did not finish in"),
         (
             "ctx.all(\"with recursive s(n) as (select 1 union all select n+1 from s) select count(*) from s\")",
-            "saniyede bitmedi",
+            "did not finish in",
         ),
         (
             "const a = []; while (true) a.push('x'.repeat(100000) + a.length)",
@@ -752,17 +752,17 @@ fn the_box_stays_closed_and_ends() {
         ("ctx.run('rollback')", "not authorized"),
         (
             "return ctx.jeeta.read('jeeta_inbox_notes_add')",
-            "okuma aracı değil",
+            "is not a reading tool",
         ),
         (
             "return ctx.jeeta.read('jeeta_inbox_people_search')",
-            "kullanacağını söylemedi",
+            "did not say that it uses",
         ),
         (
             "for (let i = 0; i < 100; i++) ctx.jeeta.read('jeeta_sales_orders_list')",
-            "en çok 60",
+            "at most 60",
         ),
-        ("return 'x'.repeat(5000000)", "çok büyük"),
+        ("return 'x'.repeat(5000000)", "too large"),
     ];
     std::thread::scope(|s| {
         for (body, says) in cases {
@@ -798,13 +798,13 @@ fn the_records_have_an_end() {
 #[test]
 fn a_box_gone_wrong_does_not_hold_the_server() {
     for (script, says) in [
-        ("exit 0", "beklenmedik"),
-        ("head -c 9 > /dev/null; echo nonsense", "beklenmedik"),
+        ("exit 0", "unexpectedly"),
+        ("head -c 9 > /dev/null; echo nonsense", "unexpectedly"),
         (
             "echo '{\"done\":{\"out\":{\"Ok\":1},\"data\":99999999999}}'; sleep 60",
-            "beklenmedik",
+            "unexpectedly",
         ),
-        ("exec sleep 60", "zamanında bitmedi"),
+        ("exec sleep 60", "did not finish in time"),
     ] {
         let temp = Temp::new();
         let cage = Closed {
@@ -874,7 +874,7 @@ fn what_was_asked_of_jeeta_is_kept_until_it_is_ended() {
     live(&room, &greedy, "export function a(t) { t.ok(true); }");
     let before = totals(&room);
     let e = run(&room, "yaz", json!({"kalip": "A", "adet": 2}), &me).unwrap_err();
-    assert!(e.message.contains("en çok 20"), "{e}");
+    assert!(e.message.contains("At most 20"), "{e}");
     assert_eq!(totals(&room), before);
 }
 
@@ -888,15 +888,15 @@ fn the_owner_reads_what_a_change_does_by_itself() {
     assert_eq!(
         changes(&on),
         [
-            "Kendiliğinden işleyeceği yeni kayıt türü: sale",
-            "Bunların dışında iç işleyişi de değişiyor"
+            "New record type it handles by itself: sale",
+            "Besides these, how it works inside changes too"
         ]
     );
     let later = CODE.replace("having n>5", "having n>9");
-    assert_eq!(changes(&later), ["Haber verdiği şeyler değişiyor"]);
+    assert_eq!(changes(&later), ["The things it tells you are changing"]);
     let inner = format!("const x = 1;\n{}", CODE.replace("Toplam\"", "Toplamlar\""));
     assert_eq!(
         changes(&inner),
-        ["Görünen bir şey değişmiyor, yalnız iç işleyişi değişiyor"]
+        ["Nothing you see changes, only how it works inside"]
     );
 }

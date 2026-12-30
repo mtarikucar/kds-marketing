@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use jt_studio::{SHOOT_BATCH_DAYS, ShootReminder, ShootRequest, turkish_day};
+use jt_studio::{SHOOT_BATCH_DAYS, ShootReminder, ShootRequest, day_words};
 use jt_tenancy::WorkspaceId;
 use time::{Date, OffsetDateTime};
 
@@ -147,18 +147,18 @@ fn words(business: &str, rows: &[ShootRow], today: Date, page: Option<&str>) -> 
     let first = dated.first().map_or(today, |(by, _)| *by);
     let left = (first - today).whole_days();
     let when = match left {
-        0 => "bugün son gün".to_owned(),
-        1 => "yarın son gün".to_owned(),
-        n => format!("{n} gün kaldı"),
+        0 => "today is the last day".to_owned(),
+        1 => "tomorrow is the last day".to_owned(),
+        n => format!("{n} days left"),
     };
-    let subject = format!("{business}: çekim için {when} ({})", turkish_day(first));
+    let subject = format!("{business}: filming, {when} ({})", day_words(first));
     let mut text = String::new();
     let name = rows
         .iter()
         .find_map(|row| row.person.as_ref())
         .map(|p| p.name.as_str());
     if let Some(name) = name {
-        let _ = writeln!(text, "Merhaba {name},\n");
+        let _ = writeln!(text, "Hello {name},\n");
     }
     let (soon, later): (Vec<_>, Vec<_>) = dated
         .into_iter()
@@ -167,23 +167,23 @@ fn words(business: &str, rows: &[ShootRow], today: Date, page: Option<&str>) -> 
         for (by, row) in items.iter().take(MAX_LINES) {
             let _ = writeln!(
                 text,
-                "• {} (en geç {})",
+                "• {} (by {})",
                 first_line(&row.request.text),
-                turkish_day(*by)
+                day_words(*by)
             );
         }
     };
-    let _ = writeln!(text, "Sırada çekilecekler:");
+    let _ = writeln!(text, "To film next:");
     list(&mut text, &soon);
     if !later.is_empty() {
         let _ = writeln!(
             text,
-            "\nAynı gün bunları da çekersen önündeki haftalar da hazır olur:"
+            "\nFilm these the same day and the weeks ahead are ready too:"
         );
         list(&mut text, &later);
     }
     if let Some(page) = page {
-        let _ = writeln!(text, "\nTelefonundan aç, çek ve gönder: {page}");
+        let _ = writeln!(text, "\nOpen it on your phone, film and send: {page}");
     }
     (subject, text)
 }

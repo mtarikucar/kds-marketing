@@ -1,53 +1,5 @@
-import { useTranslation } from 'react-i18next';
 
-const tr = {
-  more: 'Daha fazla göster', less: 'Daha az göster', allConnections: 'Tüm bağlantılar',
-  workspaceInactive: 'Çalışma alanı etkin olduğunda ajan bağlantıları görüntülenir ve modüller düzenlenebilir.', reviewActivation: 'Hesap durumunu incele',
-  center: 'Ajan merkezi', centerBody: 'Ajanların, iş alanların ve kullanabilecekleri yetenekler bir arada.',
-  connectedAgents: 'Ajan bağlantıları', agentConnect: 'Ajan bağla', agentsManage: 'Bağlantıları yönet',
-  noAgents: 'İlk ajanını ekibe kat.', noAgentsBody: 'Bir ajan bağladıktan sonra hangi modüllerde çalışacağını seçebilirsin.',
-  allAgents: 'Tüm ajanlar', lastContact: 'Son temas', overdue: 'Temas bekleniyor', recent: 'Yakın zamanda görüldü',
-  agentModules: 'Bu ajanın modülleri', modules: 'İş modülleri', modulesBody: 'İşini tanımlayan alanlar. İhtiyacın kadar ekle, değiştikçe yeniden düzenle.',
-  add: 'Modül ekle', map: 'Harita', catalog: 'Blueprint kataloğu', catalogBody: 'Hazır bir başlangıç seç veya kendi iş akışını bir blueprint olarak tanımla.',
-  installed: 'Eklenenler', available: 'Keşfet', required: 'Zorunlu', optional: 'İsteğe bağlı', open: 'Aç', configure: 'Düzenle',
-  core: 'Ortak temel', coreBody: 'Gelen kutusu ve Bilgi bankası her çalışma alanının parçasıdır.',
-  inbox: 'Gelen kutusu', inboxBody: 'İletişimi tek yerde topla.', strategy: 'Bilgi bankası', strategyBody: 'Ajanların işletmen hakkında bildiği her şey.',
-  capabilities: 'Yetenekler', capabilitiesBody: 'Servisler, hesaplar, telefonlar ve bağlı cihazlar.',
-  operations: 'İşler ve onaylar', operationsBody: 'Bekleyen işleri ve kararını bekleyenleri incele.',
-  emptyModules: 'İş alanını sen belirle.', emptyModulesBody: 'Bir blueprint ekle; ajanlarını ve ihtiyaç duyduğu yetenekleri seç.',
-  emptyAssigned: 'Bu ajana henüz modül atanmadı.', emptyAssignedBody: 'Bir modülü açıp ajan atamasını düzenleyebilirsin.',
-  searchAgents: 'Ajan bağlantısı ara',
-  search: 'Modül ara', noResults: 'Aramana uygun modül yok.', install: 'Ekle', installedLabel: 'Ekli', installing: 'Ekleniyor',
-  create: 'Blueprint oluştur', import: 'İçe aktar', export: 'Blueprint indir', custom: 'Özel blueprint', builtIn: 'Hazır modül',
-  createBody: 'Yeni bir iş alanı tanımla. İsimler ve yetenek türleri sana ait; belirli sektörlerle sınırlı değilsin.',
-  name: 'Modül adı', id: 'Blueprint kimliği', description: 'Ne için kullanılacak?',
-  workflow: 'İş akışı', workflowHint: 'Her satıra bir adım yaz. Ajanlar bu adımları çalışma rehberi olarak kullanır.',
-  requirements: 'Gereken yetenekler', requirementsHint: 'Her satıra bir ihtiyaç yaz: dosya erişimi, telefon kontrolü veya kendi aracın gibi.',
-  version: 'Sürüm', cancel: 'Vazgeç', save: 'Kaydet', saving: 'Kaydediliyor', saved: 'Modül güncellendi.',
-  invalidDefinition: 'Modül adını, blueprint kimliğini ve alanların uzunluklarını kontrol et.',
-  imported: 'Blueprint içe aktarıldı.', invalidFile: 'Bu dosya geçerli bir Jeeta blueprint tanımı değil.',
-  importBody: 'Jeeta blueprint JSON dosyası seç. Ajan, hesap ve bağlantı kimlikleri blueprint ile taşınmaz.',
-  createAndInstall: 'Oluştur ve ekle', back: 'Modüllere dön', summary: 'Genel bakış', setup: 'Ajanlar ve yetenekler',
-  brief: 'Çalışma talimatı', briefHint: 'Bu modülün hedefini ve çalışma sınırlarını yaz.',
-  assignedAgents: 'Görevli ajanlar', assignedAgentsHint: 'Bu iş alanına katılacak mevcut ajan bağlantılarını seç.', noBindings: 'Bu modüle bağlı kaynak yok.', noAssigned: 'Henüz ajan atanmadı.',
-  selectionNote: 'Atama, mevcut erişim izinlerini genişletmez. Ajan ve yetenek politikaları geçerli olmaya devam eder.',
-  blueprintNote: 'Blueprint, iş akışını ve ihtiyaçları tanımlar. İşleri yürütmek için uygun yetenek ve çalışan ajan bağlantısı gerekir.',
-  remove: 'Modülü kaldır', removeTitle: 'Bu modül çalışma alanından kaldırılsın mı?',
-  removeBody: 'Modül menüden kaldırılır. Mevcut iş verileri, bağlı hesaplar ve cihazlar silinmez; planlanmış işler ayrıca yönetilir.',
-  removed: 'Modül kaldırıldı.', noModule: 'Bu modül ekli değil.', noModuleBody: 'Katalogdan bir blueprint ekleyerek başlayabilirsin.',
-  readOnly: 'Modül ayarlarını değiştirmek için yetenek yönetim izni gerekir.',
-  steps: 'Akış adımları', emptyWorkflow: 'Bu modül için henüz bir iş akışı tanımlanmadı.',
-  requirementsEmpty: 'Blueprint belirli bir yetenek gerektirmiyor.', activeOnly: 'Kullanımdan kaldırılan yetenekler seçilemez.',
-  agentCount: 'ajan', capabilityCount: 'yetenek', blueprintSection: 'Blueprint', customView: 'Çalışma alanı',
-  saveFirst: 'Değişiklikleri kaydet', importSize: 'Blueprint dosyası en fazla 64 KB olabilir.',
-  chooseTab: 'Modül görünümü', moduleLibrary: 'Kataloğu aç', assignedTo: 'Atanan modüller', noOptional: 'Henüz isteğe bağlı modül eklenmedi.',
-  stageName: 'Adım', requirementName: 'Yetenek ihtiyacı', details: 'Tanım', settings: 'Ayarlar',
-  builtInOpen: 'İş alanını aç', storedInstructions: 'Kaydedilen çalışma talimatı',
-  identity: 'Hedef, sorumlu ve belgeler', goal: 'Hedef', goalText: 'Bu modül neyi başarmalı?', goalMeasure: 'Ölçü', goalMeasureExample: 'İlk yanıt süresi', goalTarget: 'Hedef değer', goalTargetExample: '15 dk',
-  owner: 'Sorumlu', ownerNone: 'Sorumlu yok', ownerGone: 'Ekipten ayrıldı',
-  links: 'Belgeler', linkTitle: 'Belge adı', linkUrl: 'Bağlantı', linkAdd: 'Belge ekle', linkRemove: 'Belgeyi kaldır', linkBad: 'Her belgenin bir adı ve http ile başlayan bir bağlantısı olmalı.',
-} as const;
-const en: Record<keyof typeof tr, string> = {
+const WORDS = {
   more: 'Show more', less: 'Show less', allConnections: 'All connections',
   workspaceInactive: 'Agent connections and module editing are available when the workspace is active.', reviewActivation: 'Review account status',
   center: 'Agent center', centerBody: 'Your agents, work modules, and the capabilities they can use, together.',
@@ -94,8 +46,7 @@ const en: Record<keyof typeof tr, string> = {
   owner: 'Responsible', ownerNone: 'Nobody', ownerGone: 'Left the team',
   links: 'Documents', linkTitle: 'Document name', linkUrl: 'Link', linkAdd: 'Add a document', linkRemove: 'Remove the document', linkBad: 'Every document needs a name and a link that starts with http.',
 };
-export type ModuleCopyKey = keyof typeof tr;
+export type ModuleCopyKey = keyof typeof WORDS;
 export function useModuleCopy() {
-  const { i18n } = useTranslation();
-  return (key: ModuleCopyKey) => (i18n.resolvedLanguage ?? i18n.language).startsWith('tr') ? tr[key] : en[key];
+  return (key: ModuleCopyKey) => WORDS[key];
 }

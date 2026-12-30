@@ -26,7 +26,7 @@ const modules = {
   ...legacyModules,
   modules: [
     ...legacyModules.modules,
-    { blueprint: { id: 'design', name: 'Tasarım', description: '', version: '1', requirements: [], workflow: [], builtin: true }, required: false, installed: true, config: { brief: '', agent_ids: [], capability_ids: [] }, revision: 1 },
+    { blueprint: { id: 'design', name: 'Design', description: '', version: '1', requirements: [], workflow: [], builtin: true }, required: false, installed: true, config: { brief: '', agent_ids: [], capability_ids: [] }, revision: 1 },
   ],
 };
 const id = (n: number) => `0190a000-0000-7000-8000-0000000d00${String(n).padStart(2, '0')}`;
@@ -130,39 +130,39 @@ describe('DesignPage', () => {
     renderAt('/designs');
     const detail = await part('Motor braketi');
     // The list: every part, the one changed last first and the one shown.
-    const list = screen.getByRole('navigation', { name: 'Parçalar' });
+    const list = screen.getByRole('navigation', { name: 'Parts' });
     const links = within(list).getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/designs/motor-braketi', '/designs/konveyor-yan-sac', '/designs/pompa-flansi']);
     expect(links[0]).toHaveAttribute('aria-current', 'page');
-    expect(links[1]).toHaveTextContent('2 açık madde');
-    expect(links[2]).toHaveTextContent('Atölyeye gönderildi');
+    expect(links[1]).toHaveTextContent('2 open items');
+    expect(links[2]).toHaveTextContent('Sent to the workshop');
     expect(links[2]).toHaveTextContent('CNC · v1');
     // The part: its process and material, the model, the measurements with the language's decimal mark.
-    expect(detail).toHaveTextContent('Sac · S235 çelik');
+    expect(detail).toHaveTextContent('Sheet metal · S235 çelik');
     expect(await within(detail).findByTestId('viewer', undefined, LOADED)).toHaveAttribute('data-file', id(12));
     const chips = within(within(detail).getByTestId('design-measurements')).getAllByRole('listitem').map((c) => c.textContent);
-    expect(chips).toEqual(['80 × 50 × 80,5 mm', '0,184 kg', '2 × Ø9', '1 büküm', 'açınım 154,3 × 50 mm']);
-    expect(detail).toHaveTextContent('v1 → v2: kanat 60 → 80 mm · ağırlık 0,154 → 0,184 kg');
+    expect(chips).toEqual(['80 × 50 × 80.5 mm', '0.184 kg', '2 × Ø9', '1 bend', 'flat pattern 154.3 × 50 mm']);
+    expect(detail).toHaveTextContent('v1 → v2: kanat 60 → 80 mm · ağırlık 0.154 → 0.184 kg');
     expect(detail).toHaveTextContent('3 mm S235 sac, taban 80, kanat 60, iki Ø9 delik');
     // The checks: three results, a person's check said for what it is, the workshop with its source.
-    expect(within(detail).getByText('2 / 3 geçti')).toBeInTheDocument();
+    expect(within(detail).getByText('2 / 3 passed')).toBeInTheDocument();
     const manual = within(detail).getByRole('row', { name: /Ö4/ });
-    expect(manual).toHaveTextContent('elle kontrol');
-    expect(manual).toHaveTextContent('Bakılmadı');
-    expect(within(detail).getByText('Üretilebilir')).toBeInTheDocument();
-    expect(detail).toHaveTextContent('ölçülen 154,25 × 50 mm · sınır 3000 × 1500 mm · atölye kartı');
-    expect(detail).toHaveTextContent('Kaynak: Atölye kabiliyetleri, revizyon 4 · Önceki kontrol: Kaldı');
+    expect(manual).toHaveTextContent('manual check');
+    expect(manual).toHaveTextContent('Not checked');
+    expect(within(detail).getByText('Can be made')).toBeInTheDocument();
+    expect(detail).toHaveTextContent('measured 154.25 × 50 mm · limit 3000 × 1500 mm · atölye kartı');
+    expect(detail).toHaveTextContent('Source: Atölye kabiliyetleri, revizyon 4 · Previous check: Failed');
     expect(detail).toHaveTextContent('M8 için Ø9 geçiş deliği');
     // The files an engineer takes away; the model and its picture are the page's own.
-    const files = within(within(detail).getByRole('list', { name: 'Dosyalar' })).getAllByRole('link');
+    const files = within(within(detail).getByRole('list', { name: 'Files' })).getAllByRole('link');
     expect(files.map((f) => [f.textContent, f.getAttribute('href')?.replace(/\?tab_workspace=.*$/, ''), f.getAttribute('download')])).toEqual([
-      ['STEPCAD programları açar', `/api/design-files/${id(11)}`, 'motor-braketi.step'],
-      ['Teknik resimPDF', `/api/design-files/${id(14)}`, 'motor-braketi.pdf'],
-      ['Kaynakmotor_braketi.py', `/api/design-files/${id(15)}`, 'motor_braketi.py'],
+      ['STEPopens in CAD programs', `/api/design-files/${id(11)}`, 'motor-braketi.step'],
+      ['DrawingPDF', `/api/design-files/${id(14)}`, 'motor-braketi.pdf'],
+      ['Sourcemotor_braketi.py', `/api/design-files/${id(15)}`, 'motor_braketi.py'],
     ]);
     // The open item, in words.
-    expect(detail).toHaveTextContent('Açık maddeler (1)');
-    expect(detail).toHaveTextContent('Ö4 Çapak alma: bir kişi kontrol edecek');
+    expect(detail).toHaveTextContent('Open items (1)');
+    expect(detail).toHaveTextContent('Ö4 Çapak alma: a person will check');
   });
 
   it('an_older_version_is_read_with_its_work_order_and_cannot_be_sent', async () => {
@@ -170,34 +170,34 @@ describe('DesignPage', () => {
     mockFetch(answers());
     renderAt('/designs/motor-braketi');
     const detail = await part('Motor braketi');
-    const versions = within(detail).getByRole('group', { name: 'Sürümler' });
+    const versions = within(detail).getByRole('group', { name: 'Versions' });
     expect(within(versions).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['v1', 'false'], ['v2', 'true']]);
-    await user.click(within(versions).getByRole('button', { name: 'v1, atölyeye gönderildi' }));
+    await user.click(within(versions).getByRole('button', { name: 'v1, sent to the workshop' }));
     await waitFor(() => expect(detail).toHaveTextContent('IE-motor-braketi-v1'), LOADED);
-    expect(detail).toHaveTextContent('Adet25');
-    expect(detail).toHaveTextContent('Termin20 Ara 2026');
-    expect(detail).toHaveTextContent('Elle kontrolAyşe Usta (Ö4)');
-    expect(detail).toHaveTextContent('80 × 50 × 60,5 mm');
-    expect(detail).toHaveTextContent('Bu sürüm için 3B model yüklenmemiş');
-    expect(within(detail).queryByRole('button', { name: 'Atölyeye gönder' })).not.toBeInTheDocument();
+    expect(detail).toHaveTextContent('Quantity25');
+    expect(detail).toHaveTextContent('Due20 Dec 2026');
+    expect(detail).toHaveTextContent('Manual checkAyşe Usta (Ö4)');
+    expect(detail).toHaveTextContent('80 × 50 × 60.5 mm');
+    expect(detail).toHaveTextContent('No 3D model was uploaded for this version');
+    expect(within(detail).queryByRole('button', { name: 'Send to the workshop' })).not.toBeInTheDocument();
     // Back to the latest: the form is there again.
     await user.click(within(versions).getByRole('button', { name: 'v2' }));
-    expect(await within(detail).findByRole('button', { name: 'Atölyeye gönder' }, LOADED)).toBeInTheDocument();
+    expect(await within(detail).findByRole('button', { name: 'Send to the workshop' }, LOADED)).toBeInTheDocument();
   });
 
   it('a_failed_item_keeps_the_version_from_the_workshop', async () => {
     mockFetch(answers());
     renderAt('/designs/konveyor-yan-sac');
     const detail = await part('Konveyör yan sacı');
-    expect(detail).toHaveTextContent('Açık maddeler (2)');
-    expect(detail).toHaveTextContent('Ö1 Boy: istenen 3200 mm, ölçülen 3190 mm');
-    expect(detail).toHaveTextContent('Atölye: Açınım lazer tablasına sığıyor mu');
-    expect(detail).toHaveTextContent('ölçülen 3200 × 200 mm · sınır 3000 × 1500 mm');
-    expect(within(detail).getByText('Üretilemez')).toBeInTheDocument();
+    expect(detail).toHaveTextContent('Open items (2)');
+    expect(detail).toHaveTextContent('Ö1 Boy: wanted 3200 mm, measured 3190 mm');
+    expect(detail).toHaveTextContent('Workshop: Açınım lazer tablasına sığıyor mu');
+    expect(detail).toHaveTextContent('measured 3200 × 200 mm · limit 3000 × 1500 mm');
+    expect(within(detail).getByText('Cannot be made')).toBeInTheDocument();
     expect(detail).toHaveTextContent('Parçayı ikiye böl ya da dış tedarik.');
-    expect(detail).toHaveTextContent('Kalan ya da bakılmamış maddeler kapanmadan gönderilemez.');
-    expect(within(detail).queryByRole('button', { name: 'Atölyeye gönder' })).not.toBeInTheDocument();
-    expect(within(detail).queryByLabelText(/Adet/)).not.toBeInTheDocument();
+    expect(detail).toHaveTextContent('It cannot be sent until the failed and unchecked items are closed.');
+    expect(within(detail).queryByRole('button', { name: 'Send to the workshop' })).not.toBeInTheDocument();
+    expect(within(detail).queryByLabelText(/Quantity/)).not.toBeInTheDocument();
   });
 
   it('a_persons_own_check_is_closed_by_a_name_when_the_version_is_sent', async () => {
@@ -210,22 +210,22 @@ describe('DesignPage', () => {
     const calls = mockFetch(answers({ 'POST /api/designs/motor-braketi/send': sent }));
     renderAt('/designs/motor-braketi');
     const detail = await part('Motor braketi');
-    const quantity = await within(detail).findByLabelText(/Adet/, undefined, LOADED);
-    expect(detail).toHaveTextContent('Yalnızca elle yapılan kontrolleri kapatır: Ö4.');
+    const quantity = await within(detail).findByLabelText(/Quantity/, undefined, LOADED);
+    expect(detail).toHaveTextContent('Closes only the checks a person makes: Ö4.');
     // Without a name, and with no quantity, nothing is sent.
     await user.clear(quantity);
-    await user.click(within(detail).getByRole('button', { name: 'Atölyeye gönder' }));
-    expect(detail).toHaveTextContent('Adet 1 ile 1.000.000 arasında bir tam sayı olmalı.');
-    expect(detail).toHaveTextContent('Kontrolü yapan kişinin adını yazın.');
+    await user.click(within(detail).getByRole('button', { name: 'Send to the workshop' }));
+    expect(detail).toHaveTextContent('The quantity is a whole number from 1 to 1,000,000.');
+    expect(detail).toHaveTextContent('Write the name of the person who made the check.');
     expect(posts(calls, '/api/designs/motor-braketi/send')).toHaveLength(0);
     await user.type(quantity, '40');
-    await user.type(within(detail).getByLabelText(/Elle kontrolleri yapan kişi/), ' Ayşe Usta ');
-    await user.click(within(detail).getByRole('button', { name: 'Atölyeye gönder' }));
+    await user.type(within(detail).getByLabelText(/Who made the manual checks/), ' Ayşe Usta ');
+    await user.click(within(detail).getByRole('button', { name: 'Send to the workshop' }));
     await waitFor(() => expect(posts(calls, '/api/designs/motor-braketi/send')).toHaveLength(1), LOADED);
     const post = posts(calls, '/api/designs/motor-braketi/send')[0];
     expect(post.body).toEqual({ quantity: 40, due_date: null, note: '', manual_checks_confirmed_by: 'Ayşe Usta' });
     expect(post.headers.get('X-Requested-With')).toBe('jeeta-panel');
-    expect(await screen.findByText('IE-motor-braketi-v2 atölyeye gönderildi.', undefined, LOADED)).toBeInTheDocument();
+    expect(await screen.findByText('IE-motor-braketi-v2 was sent to the workshop.', undefined, LOADED)).toBeInTheDocument();
   });
 
   it('a_refused_send_says_why', async () => {
@@ -236,23 +236,23 @@ describe('DesignPage', () => {
     renderAt('/designs/motor-braketi');
     const detail = await part('Motor braketi');
     // Nothing open: no name is asked for.
-    await within(detail).findByLabelText(/Adet/, undefined, LOADED);
-    expect(within(detail).queryByLabelText(/Elle kontrolleri yapan kişi/)).not.toBeInTheDocument();
-    await user.click(within(detail).getByRole('button', { name: 'Atölyeye gönder' }));
-    expect(await screen.findByText('Gönderilmedi: 2 açık madde var.', undefined, LOADED)).toBeInTheDocument();
+    await within(detail).findByLabelText(/Quantity/, undefined, LOADED);
+    expect(within(detail).queryByLabelText(/Who made the manual checks/)).not.toBeInTheDocument();
+    await user.click(within(detail).getByRole('button', { name: 'Send to the workshop' }));
+    expect(await screen.findByText('Not sent: 2 open items.', undefined, LOADED)).toBeInTheDocument();
     expect(posts(calls, '/api/designs/motor-braketi/send')[0].body).toEqual({ quantity: 1, due_date: null, note: '', manual_checks_confirmed_by: null });
   });
 
   it('says_what_to_do_when_there_is_no_part_and_when_the_module_is_not_installed', async () => {
     mockFetch(answers({ 'GET /api/designs': { items: [] } }));
     const first = renderAt('/designs');
-    expect(await screen.findByRole('heading', { name: 'Henüz tasarım yok' }, LOADED)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ajan bağla' })).toHaveAttribute('href', '/agents');
+    expect(await screen.findByRole('heading', { name: 'No designs yet' }, LOADED)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute('href', '/agents');
     first.unmount();
     // A workspace without the module: the page is not read at all.
     const calls = mockFetch(answers({ 'GET /api/workspace/modules': legacyModules }));
     renderAt('/designs');
-    expect(await screen.findByRole('heading', { name: 'Bu modül çalışma alanına eklenmemiş' }, LOADED)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This module is not installed' }, LOADED)).toBeInTheDocument();
     expect(calls.some((c) => c.path.startsWith('/api/designs'))).toBe(false);
   });
 
@@ -260,16 +260,15 @@ describe('DesignPage', () => {
     mockFetch(answers());
     const first = renderAt('/designs');
     await part('Motor braketi');
-    expect(screen.getAllByRole('link', { name: 'Tasarım' })[0]).toHaveAttribute('href', '/designs');
+    expect(screen.getAllByRole('link', { name: 'Design' })[0]).toHaveAttribute('href', '/designs');
     first.unmount();
     mockFetch(answers({ 'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' }] } }));
     renderAt('/');
-    await screen.findAllByRole('button', { name: /^Tümü/ }, LOADED);
-    expect(screen.queryByRole('link', { name: 'Tasarım' })).not.toBeInTheDocument();
+    await screen.findAllByRole('button', { name: /^All/ }, LOADED);
+    expect(screen.queryByRole('link', { name: 'Design' })).not.toBeInTheDocument();
   });
 
-  it('both_languages_have_every_word', () => {
-    expect(Object.keys(DESIGN_COPY.en).sort()).toEqual(Object.keys(DESIGN_COPY.tr).sort());
-    for (const table of [DESIGN_COPY.tr, DESIGN_COPY.en]) for (const value of Object.values(table)) expect(value.trim()).not.toBe('');
+  it('leaves_no_word_empty', () => {
+    for (const value of Object.values(DESIGN_COPY)) expect(value.trim()).not.toBe('');
   });
 });

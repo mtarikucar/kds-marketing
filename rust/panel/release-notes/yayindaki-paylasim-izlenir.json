@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Yayındaki paylaşımların her gün izlenir",
-    "body": "Instagram'da yayından kalkan ya da metni değişen bir paylaşım artık Takvim'de öyle görünür; yayından kalkarsa sana e-posta gelir. Ajanlar da bilgi kartlarında yazmayan bir indirimi ya da çevreci iddiayı paylaşıma yazamaz."
-  },
-  "en": {
-    "title": "Your live posts are watched every day",
-    "body": "A post that was taken down or edited on Instagram now shows that way in the calendar, and you get an email when one is taken down. Agents can no longer write a discount or an environmental claim that is not in your knowledge cards."
-  }
+  "title": "Your live posts are watched every day",
+  "body": "A post that was taken down or edited on Instagram now shows that way in the calendar, and you get an email when one is taken down. Agents can no longer write a discount or an environmental claim that is not in your knowledge cards."
 }

@@ -14,10 +14,9 @@ const TONE: Record<string, string> = {
 
 /** The period's numbers, each with the period before under it; only what was counted. */
 function Numbers({ now, before }: { now: Sums; before: Sums }) {
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
-  const n = (v: number) => countWords(v, i18n.language);
-  const money = (s: Sums, v: number) => moneyWords(v, s.currency, i18n.language);
+  const w = wordsIn();
+  const n = (v: number) => countWords(v);
+  const money = (s: Sums, v: number) => moneyWords(v, s.currency);
   const rows: { label: string; is: number; was: number | null; show: (s: Sums, v: number) => string }[] = [];
   const count = (label: string, key: 'posts' | 'stories' | 'reach' | 'engagements' | 'followers' | 'profile_visits' | 'link_clicks' | 'sales', shown = true) => {
     const is = now[key];
@@ -82,8 +81,8 @@ function Numbers({ now, before }: { now: Sums; before: Sums }) {
 
 /** Where the period's customers say they heard of the business, the most named first. */
 function Heard({ sums }: { sums: Sums }) {
-  const { t, i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const { t } = useTranslation();
+  const w = wordsIn();
   const orders = sums.orders ?? 0;
   const named = Object.entries(sums.heard ?? {}).sort((a, b) => b[1] - a[1]);
   const silent = orders - named.reduce((all, [, count]) => all + count, 0);
@@ -94,7 +93,7 @@ function Heard({ sums }: { sums: Sums }) {
         <li key={r.label} className="grid grid-cols-[9rem_1fr_2rem] items-center gap-3">
           <span>{r.label}</span>
           <span className="h-2 rounded-full bg-surface-muted"><span className={cn('block h-2 rounded-full', r.label === w.notAsked ? 'bg-border-strong' : 'bg-primary')} style={{ width: `${(r.count / orders) * 100}%` }} /></span>
-          <span className="text-right tabular-nums">{countWords(r.count, i18n.language)}</span>
+          <span className="text-right tabular-nums">{countWords(r.count)}</span>
         </li>
       ))}
     </ul>
@@ -102,12 +101,12 @@ function Heard({ sums }: { sums: Sums }) {
 }
 
 function Post({ post }: { post: PostFact }) {
-  const { t, i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const { t } = useTranslation();
+  const w = wordsIn();
   const facts = [
     platformName(post.channel), post.format && formatName(t, post.format),
-    post.reach != null && `${w.sums.reach} ${countWords(post.reach, i18n.language)}`,
-    post.engagement_rate != null && `${w.sums.engagements} ${percentWords(post.engagement_rate, i18n.language)}`,
+    post.reach != null && `${w.sums.reach} ${countWords(post.reach)}`,
+    post.engagement_rate != null && `${w.sums.engagements} ${percentWords(post.engagement_rate)}`,
   ].filter(Boolean).join(' · ');
   return (
     <>
@@ -122,8 +121,7 @@ function Post({ post }: { post: PostFact }) {
 const isAddress = (v: string) => /^https:\/\/\S+$/.test(v);
 
 function Row({ row, posts, names }: { row: ReviewRow; posts: PostFact[]; names: Map<string, string> }) {
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const w = wordsIn();
   const post = posts.find((p) => p.source === row.source);
   const state = row.state;
   const named = names.get(row.record_id ?? row.campaign ?? '');
@@ -167,8 +165,7 @@ const inCurrency = (sums: Sums, facts: Facts): Sums => (facts.currency ? { ...su
 
 /** A review as its reader sees it: the summary, the numbers, then its other sections in order. */
 export function ReportBody({ body }: { body: ReviewBody }) {
-  const { i18n } = useTranslation();
-  const w = wordsIn(i18n.language);
+  const w = wordsIn();
   const { facts, words } = body;
   const posts = [...(facts.best ?? []), ...(facts.worst ?? [])];
   // The records of the ideas' board a review names, by their title.
@@ -189,10 +186,10 @@ export function ReportBody({ body }: { body: ReviewBody }) {
                 {(facts.sources ?? []).map((s) => (
                   <tr key={s.source} className="border-t border-border">
                     <td className="py-1.5 [overflow-wrap:anywhere]">{s.kind === 'channel' ? platformName(s.label) : s.label || s.source}</td>
-                    <td className="py-1.5 pl-3 text-right tabular-nums">{s.spent_minor ? moneyWords(s.spent_minor, s.currency, i18n.language) : '—'}</td>
-                    <td className="py-1.5 pl-3 text-right tabular-nums">{s.reach == null ? '—' : countWords(s.reach, i18n.language)}</td>
+                    <td className="py-1.5 pl-3 text-right tabular-nums">{s.spent_minor ? moneyWords(s.spent_minor, s.currency) : '—'}</td>
+                    <td className="py-1.5 pl-3 text-right tabular-nums">{s.reach == null ? '—' : countWords(s.reach)}</td>
                     <td className="py-1.5 pl-3 text-right tabular-nums">{s.sales}</td>
-                    <td className="py-1.5 pl-3 text-right tabular-nums">{s.revenue_minor ? moneyWords(s.revenue_minor, s.currency, i18n.language) : '—'}</td>
+                    <td className="py-1.5 pl-3 text-right tabular-nums">{s.revenue_minor ? moneyWords(s.revenue_minor, s.currency) : '—'}</td>
                   </tr>
                 ))}
               </tbody>

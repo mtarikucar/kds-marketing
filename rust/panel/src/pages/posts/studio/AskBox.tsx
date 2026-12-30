@@ -32,7 +32,7 @@ export function AskBox({
   /** The node's own sentence (what it waits for, until when), said after a request. */
   waitLine: string | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const id = useId();
   const [note, setNote] = useState('');
   const [sentNote, setSentNote] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function AskBox({
   const text = note.trim();
   const open = requests.filter((r) => !r.answered_at && r.kind === 'note' && r.note);
   const shown = open.length ? open.map((r) => r.note!) : sentNote ? [sentNote] : [];
-  const lines = sayConsequence ? consequenceLines(t, consequence, i18n.language) : [];
+  const lines = sayConsequence ? consequenceLines(t, consequence) : [];
   return (
     <section aria-labelledby={`${id}-label`} className="space-y-2 border-t border-border pt-4">
       {lines.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}

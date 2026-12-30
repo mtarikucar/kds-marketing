@@ -20,7 +20,7 @@ describe('prospect form', () => {
     // An existing prospect's name is not the form's to judge.
     expect(problemsOf(empty, 'edit')).toEqual({ source: 'required' });
     const bad = {
-      ...draftOf(undefined, 'Elle girildi'),
+      ...draftOf(undefined, 'Entered by hand'),
       business_name: 'Örnek Atölye',
       email: 'merhaba@ornek',
       contact_role: 'Kurucu',
@@ -102,7 +102,7 @@ describe('prospect form', () => {
       clear: [],
     });
     expect(updateBody(p, { ...draftOf(p, source), icp_key: '' }, AT)).toEqual({ expected_revision: 3, set: {}, clear: ['icp_key'] });
-    const body = createBody({ ...draftOf(undefined, source), business_name: 'Örnek', icp_key: 'okul_isbirligi' }, AT, 'k');
+    const body = createBody({ ...draftOf(undefined, source), business_name: 'Sample', icp_key: 'okul_isbirligi' }, AT, 'k');
     expect(body.icp_key).toBe('okul_isbirligi');
   });
 });

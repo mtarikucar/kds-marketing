@@ -895,7 +895,7 @@ async fn every_studio_write_reaches_shared_execution_gate() {
                 library::calendar_set(
                     &w.d,
                     &w.ctx,
-                    parse(json!({"key":"yilbasi","year":2026,"name":"Yılbaşı","kind":"season","enabled":false})),
+                    parse(json!({"key":"yilbasi","year":2026,"name":"New Year","kind":"season","enabled":false})),
                 )
                 .await
                 .map(|_| ()),

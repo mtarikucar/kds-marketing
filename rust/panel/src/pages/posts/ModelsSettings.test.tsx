@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
 import { mockFetch, renderAt, withStatus, type FetchCall } from '@/test/render';
@@ -15,10 +15,10 @@ vi.setConfig({ testTimeout: 20_000 });
 // declared models and `Ajan seçsin`; set by an owner or a manager; one sentence when no agent
 // declared any.
 
-const M = tr.postsStudio.models;
+const M = en.postsStudio.models;
 const section = async () => {
-  const dialog = await screen.findByRole('dialog', { name: tr.postsPage.settings.title }, { timeout: 5000 });
-  return within(dialog).findByRole('region', { name: tr.postsPage.settings.models });
+  const dialog = await screen.findByRole('dialog', { name: en.postsPage.settings.title }, { timeout: 5000 });
+  return within(dialog).findByRole('region', { name: en.postsPage.settings.models });
 };
 
 function open(models = MODELS, who: MeOut = me) {
@@ -37,7 +37,7 @@ describe('Modeller', () => {
     open();
     const s = await section();
     const video = await within(s).findByRole('combobox', { name: M.kind.video_gen });
-    expect(within(video).getAllByRole('option').map((o) => o.textContent)).toEqual([M.agentPicks, 'Kil-1 · Örnek Video · ₺0,40 / saniye']);
+    expect(within(video).getAllByRole('option').map((o) => o.textContent)).toEqual([M.agentPicks, 'Kil-1 · Örnek Video · TRY\u00a00.40 / second']);
     expect(video).toHaveValue('md1');
     expect(within(s).getAllByRole('combobox')).toHaveLength(7);
     expect(within(s).getByRole('combobox', { name: M.kind.voice })).toHaveValue('');
@@ -55,7 +55,7 @@ describe('Modeller', () => {
   it('says plainly that the content module is not installed, not as an error', async () => {
     open(withStatus(409, { code: 'MODULE_NOT_INSTALLED', message: 'x', details: {} }) as never);
     const s = await section();
-    expect(await within(s).findByText(tr.postsPage.composer.noModule)).toBeInTheDocument();
+    expect(await within(s).findByText(en.postsPage.composer.noModule)).toBeInTheDocument();
     expect(within(s).queryByRole('alert')).not.toBeInTheDocument();
   });
 

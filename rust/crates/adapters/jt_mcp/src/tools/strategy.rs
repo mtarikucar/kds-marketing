@@ -119,14 +119,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           note's own files or links onto a card you file, by its index in \
                           cards), rules (a prohibition the owner states), goals (a goal the \
                           owner states), post_request ({}: the owner asks for a post; it opens \
-                          a content as if the owner wrote the note on the Paylasimlar page: the \
+                          a content as if the owner wrote the note in Studio: the \
                           note's text its brief, the note's images and MP4 videos its files, \
                           PDFs staying knowledge; the note records the content), proposals (ids \
                           of proposals you made with \
                           jeeta_strategy_proposal_create for this note, after it was written, \
                           for what you inferred and the owner did not say; each still waiting \
-                          for the owner). summary is one line in Turkish the owner reads under the \
-                          note. Dismiss ({dismiss: {reason}}, a reason in Turkish that \
+                          for the owner). summary is one line in English the owner reads under the \
+                          note. Dismiss ({dismiss: {reason}}, a reason in English that \
                           says where the answer is) only a note with nothing to act on. The ad \
                           budget, the message limit and the approval switch are the owner's \
                           alone: a note asking to change them is dismissed with a reason that \
@@ -159,8 +159,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           owner did not say: kind card_new (title and body), card_edit (card_id \
                           and the card's whole new body, optionally a title), rule_add (one \
                           prohibition, at most 500 characters) or goal_add (one goal, at most \
-                          300), with a one-line reason in Turkish. Nothing changes until the \
-                          owner adds it in Bilgi bankasi; it closes by itself after 14 days. At \
+                          300), with a one-line reason in English. Nothing changes until the \
+                          owner adds it in Knowledge base; it closes by itself after 14 days. At \
                           most 20 pending, 10 a day from one connection (CONFLICT \
                           too_many_proposals, proposal_rate); the same proposal pending twice is \
                           CONFLICT proposal_exists. A card_new may name the well-known card it \
@@ -349,7 +349,7 @@ fn frame_apply_schema() -> Schema {
             "prospecting": {
                 "type": "object",
                 "required": ["icp", "rubric"],
-                "description": "prospecting: icp (entries {key, name, segment_key, sectors, areas, signals, exclusions, size_hint, language?, daily_cap, backlog_target}), rubric ({criteria: [{key, name, description, weight}] summing to 100, qualify_at}) and segments (new audience segments the entries name). name is what the owner reads for an entry or a criterion: two to four words in the workspace's language with all its letters (Turkish: ç ğ ı İ ö ş ü); a new key needs one, a kept key without one keeps its own.",
+                "description": "prospecting: icp (entries {key, name, segment_key, sectors, areas, signals, exclusions, size_hint, language?, daily_cap, backlog_target}), rubric ({criteria: [{key, name, description, weight}] summing to 100, qualify_at}) and segments (new audience segments the entries name). name is what the owner reads for an entry or a criterion: two to four words in English; a new key needs one, a kept key without one keeps its own.",
                 "properties": {
                     "icp": { "type": "array", "items": { "type": "object" } },
                     "rubric": { "type": "object" },
@@ -412,7 +412,7 @@ fn note_file_schema() -> Schema {
             },
             "summary": {
                 "type": "string", "minLength": 1, "maxLength": 300,
-                "description": "One line in Turkish the owner reads under the note."
+                "description": "One line in English the owner reads under the note."
             },
             "cards": {
                 "type": "array",
@@ -470,7 +470,7 @@ fn note_file_schema() -> Schema {
             "post_request": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "{} when the owner asks for a post: a content opens as if the owner wrote the note on the Paylasimlar page (the note's text, its images and MP4 videos)."
+                "description": "{} when the owner asks for a post: a content opens as if the owner wrote the note in Studio (the note's text, its images and MP4 videos)."
             },
             "proposals": {
                 "type": "array", "maxItems": 5,
@@ -503,7 +503,7 @@ fn proposal_create_schema() -> Schema {
             "body": { "type": "string", "minLength": 1, "maxLength": 8000 },
             "reason": {
                 "type": "string", "minLength": 1, "maxLength": 300,
-                "description": "One line in Turkish."
+                "description": "One line in English."
             }
         }
     })

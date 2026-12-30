@@ -27,7 +27,7 @@ export function BillingPage() {
 }
 
 function BillingForm() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useEntryCopy();
   const client = useQueryClient();
   const session = useSession();
@@ -105,12 +105,12 @@ function BillingForm() {
       <details data-tour="billing-transfer" open={stage==='pending_payment'} className="group border-y border-border py-4">
       <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{copy('transferDetails')}</summary>
       <dl className="grid gap-5 border-y border-border py-5 sm:grid-cols-2">
-        <div><dt className="text-caption text-muted-foreground">{t('billing.price')}</dt><dd className="mt-1 font-medium tabular-nums">{formatMoney(data.price_minor,data.price_currency,i18n.language)} · {data.price_currency}</dd></div>
+        <div><dt className="text-caption text-muted-foreground">{t('billing.price')}</dt><dd className="mt-1 font-medium tabular-nums">{formatMoney(data.price_minor,data.price_currency)} · {data.price_currency}</dd></div>
         <div><dt className="text-caption text-muted-foreground">{t('billing.bank')}</dt><dd className="mt-1 whitespace-pre-wrap text-sm leading-6">{data.bank_instructions}</dd></div>
       </dl>
       <div className="mt-4"><CopyField label={t('billing.reference')} value={data.payment_reference}/></div>
       </details>
-      {data.payment && !data.payment.confirmed && <Callout tone="success">{t('billing.reported',{amount:formatMoney(data.payment.amount_minor,data.payment.currency,i18n.language),paidAt:formatDateTime(data.payment.paid_at,i18n.language)})}</Callout>}
+      {data.payment && !data.payment.confirmed && <Callout tone="success">{t('billing.reported',{amount:formatMoney(data.payment.amount_minor,data.payment.currency),paidAt:formatDateTime(data.payment.paid_at)})}</Callout>}
       {data.payment?.confirmed && <p>{t('onboarding.paymentConfirmed')}</p>}
       {data.entitlement && <p>{t(data.entitlement.revoked_at?'billing.revoked':data.entitlement.source==='grandfathered'?'billing.grandfathered':'billing.paidEntitlement')}</p>}
       {!owner && <Callout tone="info">{t('billing.ownerOnly')}</Callout>}
@@ -119,7 +119,7 @@ function BillingForm() {
         <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{data.payment?copy('reportDetails'):copy('reportSection')}</summary>
         <form onSubmit={event=>void submit(event,false)} className="mt-4 max-w-md space-y-4" autoComplete="off" noValidate>
         <p className="text-sm leading-6 text-muted-foreground">{copy('reportHelp')}</p>
-        <Field label={t('billing.amount',{currency:data.price_currency})} hint={t('billing.amountHint',{price:formatMoney(data.price_minor,data.price_currency,i18n.language)})}>{ids=><MoneyInput id={ids.id} describedBy={ids.describedBy} currency={data.price_currency} minor={amount} onChange={setAmount} required/>}</Field>
+        <Field label={t('billing.amount',{currency:data.price_currency})} hint={t('billing.amountHint',{price:formatMoney(data.price_minor,data.price_currency)})}>{ids=><MoneyInput id={ids.id} describedBy={ids.describedBy} currency={data.price_currency} minor={amount} onChange={setAmount} required/>}</Field>
         <Field label={t('billing.paidAt')}>{ids=><Input id={ids.id} type="datetime-local" required max={localMinute(new Date())} value={paidAt} onChange={event=>setPaidAt(event.target.value)}/>}</Field>
         <Button type="submit" disabled={busy}>{t('billing.report')}</Button>
       </form></details>}

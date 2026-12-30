@@ -13,7 +13,7 @@ describe('the shoot page', () => {
     renderAt(`/cek/${TOKEN}`);
     expect(await screen.findByRole('heading', { name: item.text })).toBeInTheDocument();
     expect(screen.getByText('Atölye Örnek')).toBeInTheDocument();
-    expect(screen.getByText(/En geç 5 Ocak/)).toBeInTheDocument();
+    expect(screen.getByText(/By Monday 5 January/)).toBeInTheDocument();
     // Nothing of the signed-in panel is asked.
     expect(calls.map((c) => c.path)).toEqual([`/api/shoot/${TOKEN}`]);
   });
@@ -26,8 +26,8 @@ describe('the shoot page', () => {
       [`POST /api/shoot/${TOKEN}/requests/r-1`]: { ...page, items: [{ ...item, files: 1 }] },
     });
     renderAt(`/cek/${TOKEN}`);
-    await user.upload(await screen.findByLabelText(`Çek ya da seç: ${item.text}`), new File(['mov'], 'IMG_1.MOV', { type: 'video/quicktime' }));
-    expect(await screen.findByText('1 dosya ulaştı')).toBeInTheDocument();
+    await user.upload(await screen.findByLabelText(`Film or choose: ${item.text}`), new File(['mov'], 'IMG_1.MOV', { type: 'video/quicktime' }));
+    expect(await screen.findByText('1 file arrived')).toBeInTheDocument();
     const send = calls.find((c) => c.path.endsWith('/requests/r-1'));
     expect(send?.body).toMatchObject({ file_ids: ['f-1'] });
   });
@@ -35,15 +35,15 @@ describe('the shoot page', () => {
   it('says what can be sent when a file is neither a photo nor a video', async () => {
     const calls = mockFetch({ [`GET /api/shoot/${TOKEN}`]: page });
     renderAt(`/cek/${TOKEN}`);
-    fireEvent.change(await screen.findByLabelText(`Çek ya da seç: ${item.text}`), { target: { files: [new File(['x'], 'liste.pdf', { type: 'application/pdf' })] } });
-    expect(await screen.findByText(/Yalnızca fotoğraf ve video/)).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText(`Film or choose: ${item.text}`), { target: { files: [new File(['x'], 'liste.pdf', { type: 'application/pdf' })] } });
+    expect(await screen.findByText(/Only photos and videos/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   });
 
   it('a closed link says so and never sends anyone to the sign-in', async () => {
     mockFetch({ [`GET /api/shoot/${TOKEN}`]: withStatus(404, { code: 'NOT_FOUND', message: 'x', details: {} }) });
     const { router } = renderAt(`/cek/${TOKEN}`);
-    expect(await screen.findByRole('heading', { name: 'Bu bağlantı artık açık değil' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This link is no longer open' })).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe(`/cek/${TOKEN}`));
   });
 });

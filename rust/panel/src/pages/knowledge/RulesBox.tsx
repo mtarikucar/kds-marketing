@@ -599,11 +599,11 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
  * the viewer may change the knowledge base.
  */
 export function RulesBox({ rules, editable }: { rules: RulesOut; editable: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const message = messageLine(t, rules.message_cap, i18n.language);
-  const auto = autoReplyLine(t, rules.auto_reply, i18n.language);
+  const message = messageLine(t, rules.message_cap);
+  const auto = autoReplyLine(t, rules.auto_reply);
   const notify = notifyLine(t, rules.auto_reply);
   const order = orderLine(t, rules.auto_reply);
   const first = rules.prohibitions.slice(0, SHOWN);
@@ -623,7 +623,7 @@ export function RulesBox({ rules, editable }: { rules: RulesOut; editable: boole
         {first.length === 0 && <li className="list-none -ms-5 text-muted-foreground">{t('knowledge.rules.none')}</li>}
         {first.map((line, i) => <li key={`p-${i}`}>{line}</li>)}
         {expanded && rest.map((line, i) => <li key={`r-${i}`}>{line}</li>)}
-        <li>{adLine(t, rules.ad_cap, i18n.language)}</li>
+        <li>{adLine(t, rules.ad_cap)}</li>
         {message && <li>{message}</li>}
         <li>{approvalLine(t, rules)}</li>
         {auto && <li>{auto}</li>}

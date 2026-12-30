@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { CallOut, Criterion } from '@/api/calls';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
@@ -9,7 +9,7 @@ import { mockFetch, renderAt } from '@/test/render';
 import { call, caller } from '../CallsPage.test';
 import { scoreOf } from './CallReview';
 
-const words = tr.calls.review;
+const words = en.calls.review;
 const manager = { ...me, memberships: [{ ...me.memberships[0], permissions: [...me.memberships[0].permissions, 'calls.work', 'calls.manage'] }] } as MeOut;
 const card: Criterion[] = [
   { key: 'greeting', label: 'Adıyla selamladı', weight: 1, critical: false },
@@ -37,7 +37,7 @@ describe('the quality card', () => {
     const requests = mockFetch({
       'GET /api/auth/me': manager,
       [`GET /api/calls/${call.id}`]: ended,
-      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], scorecard: card }, languages: ['tr'] },
+      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], scorecard: card }, languages: ['en'] },
       [`POST /api/calls/${call.id}/review`]: reviewed,
     });
     renderAt(`/calls/${call.id}`);
@@ -45,7 +45,7 @@ describe('the quality card', () => {
     await user.click(within(screen.getByRole('radiogroup', { name: 'Adıyla selamladı' })).getByRole('radio', { name: words.marks.met }));
     await user.click(within(need).getByRole('radio', { name: words.marks.missed }));
     expect(screen.getByLabelText(words.score)).toHaveTextContent('25');
-    const save = screen.getByRole('button', { name: tr.common.save });
+    const save = screen.getByRole('button', { name: en.common.save });
     expect(save).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: new RegExp(words.note) }), 'Önce ihtiyacı sor');
     await user.click(save);
@@ -68,16 +68,16 @@ describe('the quality card', () => {
     const requests = mockFetch({
       'GET /api/auth/me': manager,
       'GET /api/calls': [],
-      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], scorecard: card }, languages: ['tr'] },
+      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], scorecard: card }, languages: ['en'] },
       'PUT /api/calls/scorecard': { criteria: card },
     });
     renderAt('/calls');
-    await user.click(await screen.findByRole('tab', { name: tr.calls.desk.tab }));
+    await user.click(await screen.findByRole('tab', { name: en.calls.desk.tab }));
     const section = await screen.findByRole('region', { name: words.card });
     await user.click(within(section).getByRole('button', { name: words.addPoint }));
     await user.type(within(section).getAllByLabelText(words.point)[2], 'Onay aldı');
     await user.click(within(section).getAllByRole('checkbox')[2]);
-    await user.click(within(section).getByRole('button', { name: tr.common.save }));
+    await user.click(within(section).getByRole('button', { name: en.common.save }));
     await waitFor(() =>
       expect(requests.find((r) => r.path === '/api/calls/scorecard')?.body).toEqual({ criteria: [...card, { key: 'onay_aldi', label: 'Onay aldı', weight: 1, critical: true }] }),
     );

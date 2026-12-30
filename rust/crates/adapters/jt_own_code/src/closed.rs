@@ -25,7 +25,7 @@ pub type Answer<'a> = &'a mut dyn FnMut(&str, &str, Value) -> Result<Value, Stri
 
 /// No Jeeta behind the box.
 pub fn nobody(_: &str, _: &str, _: Value) -> Result<Value, String> {
-    Err("Burada Jeeta okunamaz".into())
+    Err("Jeeta cannot be read here".into())
 }
 
 enum Heard {
@@ -102,14 +102,14 @@ impl Closed {
                         asks += 1;
                         let asked = Instant::now();
                         let out = if asks > ASKS || begun.elapsed() > ASKING {
-                            Err("Bu çalışma Jeeta'yı çok uzun okudu".into())
+                            Err("This run read Jeeta for too long".into())
                         } else {
                             answer(&module, &tool, args)
                         };
                         let told = line(&out).and_then(|l| {
                             if l.len() > MAX_LINE {
                                 line(&Err::<Value, _>(format!(
-                                    "{tool}: cevap çok büyük, daha azını iste"
+                                    "{tool}: the answer is too large, ask for less"
                                 )))
                             } else {
                                 Ok(l)
@@ -119,7 +119,7 @@ impl Closed {
                         if told.is_ok_and(|l| send.send(l).is_ok()) {
                             continue;
                         }
-                        break Err("Kod beklenmedik biçimde durdu".into());
+                        break Err("The code stopped unexpectedly".into());
                     }
                     Ok(Heard::Done(out, data)) => {
                         break out.map(|o| (o, data)).map_err(Bad::from);
@@ -127,11 +127,12 @@ impl Closed {
                     Ok(Heard::Say(Say::Done { .. }) | Heard::Broken)
                     | Err(RecvTimeoutError::Disconnected) => {
                         break Err(
-                            "Kod beklenmedik biçimde durdu (bellek sınırını aşmış olabilir)".into(),
+                            "The code stopped unexpectedly (it may have passed the memory limit)"
+                                .into(),
                         );
                     }
                     Err(RecvTimeoutError::Timeout) => {
-                        break Err("Kod zamanında bitmedi, durduruldu".into());
+                        break Err("The code did not finish in time and was stopped".into());
                     }
                 }
             };

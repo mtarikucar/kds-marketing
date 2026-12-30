@@ -91,16 +91,15 @@ interface BlockContext {
  * that version in the panel instead.
  */
 function VersionBlock({ view, current, brake, onResumeAll, onAccounts, onTiktok, onSelect, onGone }: BlockContext & { view: VersionView; current: boolean }) {
-  const { t, i18n } = useTranslation();
-  const lang = i18n.language;
+  const { t } = useTranslation();
   const row = view.row;
   const channel = row ? row.channel : view.sibling?.channel ?? null;
   const status = row?.status ?? view.sibling?.status ?? 'scheduled';
   const publishedAt = row?.published_at ?? null;
   const at = publishedAt ?? (row ? row.publish_at : view.sibling?.publish_at ?? null);
   const wait = row?.waits[0];
-  const sub = row && !wait ? subStateLine(t, row.sub_state, lang) : null;
-  const pill = row ? statusLine(t, row, lang) : statusWord(t, { status, tiktok_draft: false });
+  const sub = row && !wait ? subStateLine(t, row.sub_state) : null;
+  const pill = row ? statusLine(t, row) : statusWord(t, { status, tiktok_draft: false });
   const tone = row ? rowTone(row) : STATUS_TONE[status];
   // The block always names its format: it is where a version is cancelled or edited.
   const format = row ? formatName(t, row.format) : '';
@@ -111,7 +110,7 @@ function VersionBlock({ view, current, brake, onResumeAll, onAccounts, onTiktok,
       {channel?.name && <span className="min-w-0 truncate text-[13px]">{channel.name}</span>}
       <span data-testid="version-status" className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', PILL[tone])}>{pill}</span>
       <span className="text-[13px] tabular-nums text-muted-foreground">
-        {publishedAt ? t('postsPage.panel.publishedAt', { at: whenWords(t, publishedAt, lang) }) : whenWords(t, at, lang)}
+        {publishedAt ? t('postsPage.panel.publishedAt', { at: whenWords(t, publishedAt) }) : whenWords(t, at)}
       </span>
     </>
   );
@@ -123,14 +122,14 @@ function VersionBlock({ view, current, brake, onResumeAll, onAccounts, onTiktok,
         <button
           type="button"
           className="flex w-full flex-wrap items-center gap-2 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={[channelAndTime(t, channel, at, lang), format].filter(Boolean).join(' · ')}
+          aria-label={[channelAndTime(t, channel, at), format].filter(Boolean).join(' · ')}
           onClick={() => onSelect(view.id)}
         >
           {head}
         </button>
       )}
       {wait && row && (
-        <p data-testid="wait-sentence" className="rounded-lg border border-warning/40 bg-warning-subtle px-3 py-2.5 text-sm">{waitSentence(t, wait, row.channel, row.publish_at, lang)}</p>
+        <p data-testid="wait-sentence" className="rounded-lg border border-warning/40 bg-warning-subtle px-3 py-2.5 text-sm">{waitSentence(t, wait, row.channel, row.publish_at)}</p>
       )}
       {row?.status === 'paused' && (
         <div className="space-y-2 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-sm">

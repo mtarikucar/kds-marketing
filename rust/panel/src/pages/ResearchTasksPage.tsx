@@ -34,7 +34,7 @@ function useAgentLine(open: ListedTask[], userId: string | undefined): { line: R
   const idle = candidates ? agentIdle(due.length, candidates) : null;
   if (!idle) return { line: null, shown: false };
   const text = idle.last
-    ? copy('idleOverdue', { n: due.length, time: formatDateTime(idle.last, copy.language) })
+    ? copy('idleOverdue', { n: due.length, time: formatDateTime(idle.last) })
     : copy('idleNoAgent', { n: due.length });
   return {
     line: (

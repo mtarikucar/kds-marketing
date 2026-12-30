@@ -27,7 +27,7 @@ export function OwnScreen({ module, name, preview, toolModule }: {
   /** The Jeeta module a tool belongs to, in the person's words. */
   toolModule?: (tool: string) => string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useOwnWords();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
@@ -39,7 +39,7 @@ export function OwnScreen({ module, name, preview, toolModule }: {
   const html = query.data?.html;
   // `dark` is read by frameDocument from the page itself.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const source = useMemo(() => (html === undefined ? '' : frameDocument(html, i18n.language)), [html, i18n.language, dark]);
+  const source = useMemo(() => (html === undefined ? '' : frameDocument(html)), [html, dark]);
   // The document loads once; a second load means its code went to another address.
   const loads = useRef(0);
   const [left, setLeft] = useState(false);

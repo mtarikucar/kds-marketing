@@ -282,7 +282,7 @@ pub async fn panel_write_open(deps: &Deps, ctx: &Ctx) -> Result<(), AppError> {
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     if repos.knowledge().settings().await?.is_some() {
         return Err(conflict(
-            "the knowledge base replaced the strategy page: change it in Bilgi bankasi \
+            "the knowledge base replaced the strategy page: change it in Knowledge base \
              (/api/knowledge)",
             "use_knowledge_base",
         ));

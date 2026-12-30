@@ -105,10 +105,9 @@ export function Deadline({ at }: { at: string }) {
 }
 
 export function InboxTime({ at }: { at: string }) {
-  const { i18n } = useTranslation();
   return (
     <time className="text-xs text-muted-foreground" dateTime={at}>
-      {formatDateTime(at, i18n.language)}
+      {formatDateTime(at)}
     </time>
   );
 }

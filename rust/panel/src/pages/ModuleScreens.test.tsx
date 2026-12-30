@@ -24,7 +24,7 @@ const builtin = (id: string, name: string) => ({
 });
 const registry = {
   ...legacyModules,
-  modules: [...legacyModules.modules, builtin('ideas', 'Fikir ve kampanya'), builtin('results', 'Geçmiş sonuçlar'), builtin('daily', 'Günlük içerik ajanı')],
+  modules: [...legacyModules.modules, builtin('ideas', 'Ideas and campaigns'), builtin('results', 'Past results'), builtin('daily', 'Günlük içerik ajanı')],
 };
 const record = (id: string, kind: string, producer: string, title: string, data: Record<string, unknown> = {}, summary = ''): FlowRecord => ({
   id, kind, producer, title, summary, link: null, data, inputs: [], created_by: null, created_at: new Date().toISOString(),
@@ -44,12 +44,12 @@ describe('Stüdyo', () => {
       'GET /api/flow/modules/ideas/records?view=produced&limit=8': { module_id: 'ideas', view: 'produced', records: [record('i1', 'idea', 'ideas', 'Evcil hayvan figürü')] },
     });
     const { router } = renderAt('/content');
-    const board = await screen.findByRole('list', { name: 'Üretim panosu' });
-    const text = within(board).getByRole('listitem', { name: /Metin/ });
+    const board = await screen.findByRole('list', { name: 'Production board' });
+    const text = within(board).getByRole('listitem', { name: /Text/ });
     expect(await within(text).findByText('Yılbaşı figürü')).toBeInTheDocument();
-    const visual = within(board).getByRole('listitem', { name: /Görsel/ });
+    const visual = within(board).getByRole('listitem', { name: /Visual/ });
     expect(within(visual).getByText('Atölyeden bir gün')).toBeInTheDocument();
-    expect(within(visual).getByText('Onayını bekliyor')).toBeInTheDocument();
+    expect(within(visual).getByText('Waiting for your approval')).toBeInTheDocument();
     // What went out is the calendar's, not the studio's.
     expect(within(board).queryByText('Yayındaki')).not.toBeInTheDocument();
     expect(await screen.findByText('Evcil hayvan figürü')).toBeInTheDocument();
@@ -65,25 +65,25 @@ describe('Takvim', () => {
     today.setHours(15, 30, 0, 0);
     const rows = [
       postRow('slot:s1', { title: 'Bugünkü reel', publish_at: today.toISOString(), progress: { index: 6, state: 'current' } }),
-      postRow('slot:s2', { title: 'Onay bekleyen', channel: TIKTOK, publish_at: null, progress: { index: 5, state: 'waiting_person' }, waits: [wait('approval')], status: 'waiting_you' }),
-      postRow('content:a3', { kind: 'content', title: 'Üretimde', channel: null, publish_at: null, progress: { index: 2, state: 'current' } }),
+      postRow('slot:s2', { title: 'To review', channel: TIKTOK, publish_at: null, progress: { index: 5, state: 'waiting_person' }, waits: [wait('approval')], status: 'waiting_you' }),
+      postRow('content:a3', { kind: 'content', title: 'In production', channel: null, publish_at: null, progress: { index: 2, state: 'current' } }),
     ];
     mockFetch({ ...postsAnswers(postsOut({ rows })), 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': registry });
     const { router } = renderAt('/social');
-    const month = await screen.findByRole('list', { name: 'Ay' });
+    const month = await screen.findByRole('list', { name: 'Month' });
     const entry = await within(month).findByRole('button', { name: /Bugünkü reel/ });
     expect(entry).toHaveTextContent('15:30');
     expect(entry).toHaveTextContent('Instagram');
-    expect(screen.getByRole('heading', { name: /Onayını bekleyenler/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Onay bekleyen/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Waiting for your approval/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /To review/ })).toBeInTheDocument();
     // A content in the making is the studio's.
-    expect(screen.queryByText('Üretimde')).not.toBeInTheDocument();
+    expect(screen.queryByText('In production')).not.toBeInTheDocument();
     await userEvent.click(entry);
     await waitFor(() => expect(router.state.location.search).toBe('?slot=s1'));
-    await userEvent.click(within(screen.getByRole('group', { name: 'Görünüm' })).getByRole('button', { name: 'Hafta' }));
-    expect(within(screen.getByRole('list', { name: 'Hafta' })).getByText('Bugünkü reel')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Sonraki' }));
-    expect(within(screen.getByRole('list', { name: 'Hafta' })).queryByText('Bugünkü reel')).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Week' }));
+    expect(within(screen.getByRole('list', { name: 'Week' })).getByText('Bugünkü reel')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(within(screen.getByRole('list', { name: 'Week' })).queryByText('Bugünkü reel')).not.toBeInTheDocument();
   });
 
   it('shows the plan on its days and what has to be shot for it, moves an idea and takes a new one', async () => {
@@ -100,41 +100,41 @@ describe('Takvim', () => {
       'GET /api/ideas?status=new%2Caccepted%2Cin_production&limit=200': {
         ideas: [
           idea('i1', 'Kutu açılışı', { day: at(5), shoot: 'Kutudan çıkarma videosu' }),
-          idea('i2', 'Çift figürü', { day: at(8), material_ids: ['m1'] }),
+          idea('i2', 'Couple figurine', { day: at(8), material_ids: ['m1'] }),
           idea('i3', 'Çoktan çıktı', { day: at(9), trace: { stage: 'published', posts: [{ row_id: 'p', published_at: '2026-12-12T09:00:00Z', status: 'published', format: 'reel' }], results: [] } }),
         ],
         counts: {},
       },
       'GET /api/studio/shoot-requests': [{ id: 'r1', reason: { kind: 'idea', idea_id: 'i1' }, text: 'Kutudan çıkarma videosu', status: 'open', by: at(5), created_at: '2026-12-12T09:00:00Z' }],
       'POST /api/ideas/i1/plan': idea('i1', 'Kutu açılışı', { day: at(6) }),
-      'POST /api/ideas': idea('i4', 'Yeni fikir', { day: at(3) }),
+      'POST /api/ideas': idea('i4', 'New idea', { day: at(3) }),
     });
     renderAt('/social');
-    const month = await screen.findByRole('list', { name: 'Ay' });
+    const month = await screen.findByRole('list', { name: 'Month' });
     const planned = await within(month).findByRole('button', { name: /Kutu açılışı/ });
-    expect(planned).toHaveTextContent('Çekim gerek');
-    expect(within(month).getByRole('button', { name: /Çift figürü/ })).toHaveTextContent('Malzeme var');
+    expect(planned).toHaveTextContent('To shoot');
+    expect(within(month).getByRole('button', { name: /Couple figurine/ })).toHaveTextContent('Material ready');
     expect(within(month).queryByText('Çoktan çıktı')).not.toBeInTheDocument();
-    const shoots = screen.getByRole('region', { name: 'Çekilecekler' });
+    const shoots = screen.getByRole('region', { name: 'To shoot' });
     expect(within(shoots).getByRole('button', { name: 'Kutudan çıkarma videosu' })).toBeInTheDocument();
     await waitFor(() => expect(shoots).toHaveTextContent(String(Number(at(5).slice(8)))));
 
     await userEvent.click(planned);
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Yayın günü'), { target: { value: at(6) } });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    fireEvent.change(within(dialog).getByLabelText('Posting day'), { target: { value: at(6) } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/ideas/i1/plan')?.body).toEqual({ day: at(6) }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getAllByRole('button', { name: /Bu güne fikir ekle/ })[0]);
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Ne paylaşılacak?' }), 'Yeni fikir');
-    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')?.body).toMatchObject({ title: 'Yeni fikir', day: at(0) }));
+    await userEvent.click(screen.getAllByRole('button', { name: /Add an idea to this day/ })[0]);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'What will be posted?' }), 'New idea');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')?.body).toMatchObject({ title: 'New idea', day: at(0) }));
   }, 20_000);
 });
 
 describe('the modules of the content chain', () => {
-  it('Fikir ve kampanya lists its ideas with how far each got, decides them and adds a new one', async () => {
+  it('Ideas and campaigns lists its ideas with how far each got, decides them and adds a new one', async () => {
     const idea = (id: string, title: string, status: string, stage: string, extra: Record<string, unknown> = {}) => ({
       id, title, angle: '', status, created_by: { kind: 'system', component: 'planner' }, revision: 1,
       created_at: '2026-12-12T09:00:00Z', updated_at: '2026-12-12T09:00:00Z',
@@ -159,33 +159,33 @@ describe('the modules of the content chain', () => {
       'POST /api/ideas': idea('i3', 'Düğün figürü', 'new', 'idea'),
     });
     renderAt('/ideas');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ideas and campaigns' })).toBeInTheDocument();
     expect(await screen.findByText('Yılbaşı kurumsal hediye')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Fikir › Üretim › Paylaşım › Sonuç' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Idea › Production › Post › Result' })).toBeInTheDocument();
     expect(screen.getByText('reach 4120')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Fikir' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Idea' })).toBeInTheDocument();
     expect(await screen.findByText('Reel öne çıktı')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Kabul et' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/ideas/i2/decide')?.body).toEqual({ status: 'accepted' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Fikir' }), 'Düğün figürü');
-    await userEvent.type(screen.getByLabelText('Ne anlatsın, kime, hangi açıdan'), 'Gelin damat');
-    await userEvent.click(screen.getByRole('button', { name: 'Fikri ekle' }));
-    expect(await screen.findByText('Fikir eklendi.')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Idea' }), 'Düğün figürü');
+    await userEvent.type(screen.getByLabelText('What it says, to whom, from which angle'), 'Gelin damat');
+    await userEvent.click(screen.getByRole('button', { name: 'Add the idea' }));
+    expect(await screen.findByText('The idea was added.')).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')?.body).toEqual({ title: 'Düğün figürü', angle: 'Gelin damat' });
   });
 
-  it('Geçmiş sonuçlar says what rose and what fell, with the chance before and after', async () => {
+  it('Past results says what rose and what fell, with the chance before and after', async () => {
     mockFetch({
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': registry,
-      'GET /api/flow/modules/results/records?view=produced&limit=50': { module_id: 'results', view: 'produced', records: [record('r1', 'learning', 'results', 'Instagram · reel öne çıktı', { weight_before: 0.2, weight_after: 0.3, metrics: { erişim: 4120 } }), record('r2', 'learning', 'results', 'TikTok · video geriledi', { weight_before: 0.3, weight_after: 0.25 })] },
+      'GET /api/flow/modules/results/records?view=produced&limit=50': { module_id: 'results', view: 'produced', records: [record('r1', 'learning', 'results', 'Instagram · reel rose', { weight_before: 0.2, weight_after: 0.3, metrics: { reach: 4120 } }), record('r2', 'learning', 'results', 'TikTok · video geriledi', { weight_before: 0.3, weight_after: 0.25 })] },
       'GET /api/flow/modules/results/records?view=arrived&limit=20': { module_id: 'results', view: 'arrived', records: [] },
     });
     renderAt('/results');
-    expect(await screen.findByText('Instagram · reel öne çıktı')).toBeInTheDocument();
-    expect(screen.getByText('1 öne çıktı')).toBeInTheDocument();
-    expect(screen.getByText('1 geriledi')).toBeInTheDocument();
-    expect(screen.getByText(/%20 →/)).toBeInTheDocument();
+    expect(await screen.findByText('Instagram · reel rose')).toBeInTheDocument();
+    expect(screen.getByText('1 rose')).toBeInTheDocument();
+    expect(screen.getByText('1 fell')).toBeInTheDocument();
+    expect(screen.getByText(/20% →/)).toBeInTheDocument();
     expect(screen.getByText('4120')).toBeInTheDocument();
   });
 });
@@ -196,7 +196,7 @@ describe('the home canvas', () => {
   });
   const graph: GraphOut = {
     kinds: [],
-    nodes: [node('social', 'Takvim', ['content_package'], ['post']), node('ads', 'Reklam', ['post'], ['lead'])],
+    nodes: [node('social', 'Calendar', ['content_package'], ['post']), node('ads', 'Ad', ['post'], ['lead'])],
     edges: [{ from: 'social', to: 'ads', kind: 'post', native: true, waiting: 0, moved: 4, feedback: false, approval: true }],
     loose: [],
     cuts: [],
@@ -209,9 +209,9 @@ describe('the home canvas', () => {
       'POST /api/flow/wires': { ...graph, edges: [], cuts: [{ from: 'social', to: 'ads' }] },
     });
     renderAt('/');
-    const map = await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(within(map).getByRole('button', { name: 'Takvim → Reklam' }));
-    await userEvent.click(await screen.findByRole('button', { name: /Bağlantıyı sök/ }));
+    const map = await screen.findByRole('group', { name: 'Module map' });
+    await userEvent.click(within(map).getByRole('button', { name: 'Calendar → Ad' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Take the link off/ }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'social', to: 'ads', connected: false }));
   });
 
@@ -223,14 +223,14 @@ describe('the home canvas', () => {
       'POST /api/flow/wires': graph,
     });
     renderAt('/');
-    await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: /^Durum/ }));
-    expect(await screen.findByText('Takvim → Reklam')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Geri tak/ }));
+    await screen.findByRole('group', { name: 'Module map' });
+    await userEvent.click(screen.getByRole('button', { name: /^Status/ }));
+    expect(await screen.findByText('Calendar → Ad')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Put back/ }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'social', to: 'ads', connected: true }));
   });
   it('links any two modules from the bar, and asks what the link carries when the feeder makes several kinds', async () => {
-    const g2: GraphOut = { ...graph, nodes: [...graph.nodes, node('daily', 'Günlük', [], ['brief'])] };
+    const g2: GraphOut = { ...graph, nodes: [...graph.nodes, node('daily', 'Log', [], ['brief'])] };
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': legacyModules,
@@ -238,12 +238,12 @@ describe('the home canvas', () => {
       'POST /api/flow/wires': g2,
     });
     renderAt('/');
-    const map = await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Bağla' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Besleyecek kutuya dokun.');
-    await userEvent.click(within(map).getByRole('button', { name: 'Günlük' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Günlük seçildi.');
-    await userEvent.click(within(map).getByRole('button', { name: 'Takvim' }));
+    const map = await screen.findByRole('group', { name: 'Module map' });
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Tap the module that feeds, then the module it should feed.');
+    await userEvent.click(within(map).getByRole('button', { name: 'Log' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Log picked.');
+    await userEvent.click(within(map).getByRole('button', { name: 'Calendar' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'daily', to: 'social', connected: true }));
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
   });
@@ -256,11 +256,11 @@ describe('the home canvas', () => {
       'POST /api/flow/wires': withStatus(422, { code: 'VALIDATION', message: 'name the kind the link carries', details: { field: 'wire', reason: 'kind_needed' } }),
     });
     renderAt('/');
-    const map = await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Bağla' }));
-    await userEvent.click(within(map).getByRole('button', { name: 'Reklam' }));
-    await userEvent.click(within(map).getByRole('button', { name: 'Takvim' }));
-    expect(await screen.findByText('Reklam → Takvim: bu bağlantı ne taşısın?')).toBeInTheDocument();
+    const map = await screen.findByRole('group', { name: 'Module map' });
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await userEvent.click(within(map).getByRole('button', { name: 'Ad' }));
+    await userEvent.click(within(map).getByRole('button', { name: 'Calendar' }));
+    expect(await screen.findByText('Ad → Calendar: what should this link carry?')).toBeInTheDocument();
   });
 
   it('draws the connected accounts as sources, and connects what a module still needs right on the map', async () => {
@@ -276,12 +276,12 @@ describe('the home canvas', () => {
       'GET /api/capabilities': [],
     });
     renderAt('/');
-    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    const map = await screen.findByRole('group', { name: 'Module map' });
     await userEvent.click(within(map).getByRole('button', { name: /^Figurunica reklam/ }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Figurunica reklam' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: 'Beslediği modüller' }).nextElementSibling).toHaveTextContent('Reklam');
-    await userEvent.click(within(map).getByRole('button', { name: 'Takvim için bağlantı gerekli' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Takvim için bağlantı gerekli' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Modules it feeds' }).nextElementSibling).toHaveTextContent('Ad');
+    await userEvent.click(within(map).getByRole('button', { name: 'Calendar needs a connection' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Calendar needs a connection' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Instagram|Facebook/ }).length).toBeGreaterThanOrEqual(2);
   });
 
@@ -295,17 +295,17 @@ describe('the home canvas', () => {
       'POST /api/flow/wires': graph,
     });
     renderAt('/');
-    await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: /^Hesap ya da ajan/ }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
-    await userEvent.type(screen.getByLabelText('Adı'), 'Sipariş veritabanı');
-    await userEvent.type(screen.getByLabelText('Ne için, nasıl kullanılır'), 'Siparişleri okur.');
-    await userEvent.type(screen.getByLabelText('Adresi (MCP, varsa)'), 'https://db.example.com/mcp');
-    await userEvent.type(screen.getByLabelText('Erişim anahtarı'), 'secret');
-    await userEvent.selectOptions(screen.getByLabelText('Bağlandığı modül'), 'ads');
-    const form = screen.getByLabelText('Adı').closest('form') as HTMLElement;
-    await userEvent.click(within(form).getByRole('button', { name: 'Ekle' }));
+    await screen.findByRole('group', { name: 'Module map' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Account or agent/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Your own source/ }));
+    await userEvent.type(screen.getByLabelText('Name', { selector: 'input' }), 'Sipariş veritabanı');
+    await userEvent.type(screen.getByLabelText('What it is for, how to use it'), 'Siparişleri okur.');
+    await userEvent.type(screen.getByLabelText('Address (MCP, if any)'), 'https://db.example.com/mcp');
+    await userEvent.type(screen.getByLabelText('Access key'), 'secret');
+    await userEvent.selectOptions(screen.getByLabelText('Attached to'), 'ads');
+    const form = screen.getByLabelText('Name', { selector: 'input' }).closest('form') as HTMLElement;
+    await userEvent.click(within(form).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c9', to: 'ads', connected: true }));
     expect(calls.find((c) => c.path === '/api/connectors/credentials')?.body).toEqual({
       kind_key: 'tool_mcp', name: 'Sipariş veritabanı', credential: { kind: 'mcp_bearer', endpoint: 'https://db.example.com/mcp', token: 'secret' },
@@ -322,15 +322,15 @@ describe('the home canvas', () => {
       'POST /api/flow/wires': graph,
     });
     renderAt('/');
-    await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: /^Hesap ya da ajan/ }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
-    await userEvent.type(screen.getByLabelText('Adı'), 'Şehir rehberi');
-    expect(screen.queryByLabelText('Erişim anahtarı')).toBeNull();
-    await userEvent.selectOptions(screen.getByLabelText('Bağlandığı modül'), 'ads');
-    const form = screen.getByLabelText('Adı').closest('form') as HTMLElement;
-    await userEvent.click(within(form).getByRole('button', { name: 'Ekle' }));
+    await screen.findByRole('group', { name: 'Module map' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Account or agent/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Your own source/ }));
+    await userEvent.type(screen.getByLabelText('Name', { selector: 'input' }), 'Şehir rehberi');
+    expect(screen.queryByLabelText('Access key')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Attached to'), 'ads');
+    const form = screen.getByLabelText('Name', { selector: 'input' }).closest('form') as HTMLElement;
+    await userEvent.click(within(form).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c8', to: 'ads', connected: true }));
     expect(calls.find((c) => c.method === 'POST' && c.path === '/api/capabilities')?.body).toEqual({ kind_key: 'other', key_detail: 'sehir-rehberi', name: 'Şehir rehberi', description: '' });
   });

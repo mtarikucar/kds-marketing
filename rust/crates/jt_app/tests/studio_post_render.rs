@@ -1486,7 +1486,7 @@ async fn a_content_area_takes_a_composed_image_of_its_own_photos() {
         &a,
         input(
             json!({"project_id":p.id,"claim_token":claim.claim_token,"request_key":"unseen",
-            "summary":"Hazırlandı","versions":[unseen]}),
+            "summary":"Packed","versions":[unseen]}),
         ),
     )
     .await
@@ -1500,7 +1500,7 @@ async fn a_content_area_takes_a_composed_image_of_its_own_photos() {
         &a,
         input(
             json!({"project_id":p.id,"claim_token":claim.claim_token,"request_key":"stray",
-            "summary":"Hazırlandı","versions":[version(&stray)]}),
+            "summary":"Packed","versions":[version(&stray)]}),
         ),
     )
     .await
@@ -1527,7 +1527,7 @@ async fn a_content_area_takes_a_composed_image_of_its_own_photos() {
         &a,
         input(
             json!({"project_id":p.id,"claim_token":claim.claim_token,"request_key":"cover",
-            "summary":"Hazırlandı","versions":[version(&cover)]}),
+            "summary":"Packed","versions":[version(&cover)]}),
         ),
     )
     .await

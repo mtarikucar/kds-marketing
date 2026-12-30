@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { Inbound, InboundCall } from '@/api/calls';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
@@ -20,7 +20,7 @@ const rules: Inbound = {
   holidays: [{ date: '2027-01-01', name: 'Yılbaşı' }],
   blocked: ['+905320000000'],
   closed: { say: 'Şu an kapalıyız.', to: { kind: 'voicemail' } },
-  menu: [{ key: '1', label: 'Satış', step: { say: '', to: { kind: 'worker', skill: 'satis' } } }],
+  menu: [{ key: '1', label: 'Sales', step: { say: '', to: { kind: 'worker', skill: 'satis' } } }],
   otherwise: { say: '', to: { kind: 'line', code: '0' } },
   known: null,
   overflow: { say: 'Sizi arayacağız.', to: { kind: 'callback' } },
@@ -48,28 +48,28 @@ describe('the inbound rules', () => {
     const requests = mockFetch({
       'GET /api/auth/me': manager,
       'GET /api/calls': [],
-      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [queue] }, languages: ['tr'] },
+      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [queue] }, languages: ['en'] },
       'GET /api/calls/inbound': { rules, open_now: false, calls: [missed] },
       'PUT /api/calls/inbound': rules,
       'POST /api/calls/inbound/route': { active: true, reason: 'closed', say: 'Şu an kapalıyız.', to: { kind: 'voicemail' }, code: 'voicemail', caller: { id: 'p1', name: 'Ada Yılmaz' } },
     });
     renderAt('/calls');
-    await user.click(await screen.findByRole('tab', { name: tr.calls.inbound.tab }));
-    expect(within(await screen.findByRole('region', { name: tr.calls.inbound.state })).getByText(tr.calls.inbound.closedNow)).toBeInTheDocument();
+    await user.click(await screen.findByRole('tab', { name: en.calls.inbound.tab }));
+    expect(within(await screen.findByRole('region', { name: en.calls.inbound.state })).getByText(en.calls.inbound.closedNow)).toBeInTheDocument();
     // What came in: who, why, where, and that a callback is owed.
-    const calls = screen.getByRole('region', { name: tr.calls.inbound.calls });
+    const calls = screen.getByRole('region', { name: en.calls.inbound.calls });
     expect(within(calls).getByText('Ada Yılmaz')).toBeInTheDocument();
-    expect(within(calls).getByText(tr.calls.inbound.reasons.overflow)).toBeInTheDocument();
-    expect(within(calls).getByText(tr.calls.inbound.unanswered)).toBeInTheDocument();
-    expect(within(calls).getByText(tr.calls.inbound.queued)).toBeInTheDocument();
+    expect(within(calls).getByText(en.calls.inbound.reasons.overflow)).toBeInTheDocument();
+    expect(within(calls).getByText(en.calls.inbound.unanswered)).toBeInTheDocument();
+    expect(within(calls).getByText(en.calls.inbound.queued)).toBeInTheDocument();
 
     // A second key, sent to the line's own route.
-    const menu = screen.getByRole('region', { name: tr.calls.inbound.menu });
-    await user.click(within(menu).getByRole('button', { name: tr.calls.inbound.addKey }));
-    await user.type(within(menu).getByLabelText('2 tuşunun adı'), 'Destek');
-    await user.selectOptions(within(menu).getByLabelText('Destek: nereye'), 'line');
-    await user.type(within(menu).getByLabelText('Destek: santral kodu'), '7');
-    await user.click(screen.getByRole('button', { name: tr.common.save }));
+    const menu = screen.getByRole('region', { name: en.calls.inbound.menu });
+    await user.click(within(menu).getByRole('button', { name: en.calls.inbound.addKey }));
+    await user.type(within(menu).getByLabelText('Name of key 2'), 'Destek');
+    await user.selectOptions(within(menu).getByLabelText('Destek: where'), 'line');
+    await user.type(within(menu).getByLabelText('Destek: line code'), '7');
+    await user.click(screen.getByRole('button', { name: en.common.save }));
     await waitFor(() => expect(requests.some((r) => r.method === 'PUT' && r.path === '/api/calls/inbound')).toBe(true));
     const sent = requests.find((r) => r.method === 'PUT' && r.path === '/api/calls/inbound')?.body as Inbound;
     expect(sent.menu).toEqual([
@@ -80,12 +80,12 @@ describe('the inbound rules', () => {
     expect(sent.missed_queue).toBe('cevapsiz');
 
     // A trial asks without recording.
-    const trial = screen.getByRole('region', { name: tr.calls.inbound.trial });
-    await user.type(within(trial).getByLabelText(tr.calls.inbound.caller), '05321234567');
-    await user.click(within(trial).getByRole('button', { name: tr.calls.inbound.try }));
+    const trial = screen.getByRole('region', { name: en.calls.inbound.trial });
+    await user.type(within(trial).getByLabelText(en.calls.inbound.caller), '05321234567');
+    await user.click(within(trial).getByRole('button', { name: en.calls.inbound.try }));
     const result = await within(trial).findByRole('status');
-    expect(within(result).getByText(tr.calls.inbound.reasons.closed)).toBeInTheDocument();
-    expect(within(result).getByText(tr.calls.inbound.targets.voicemail)).toBeInTheDocument();
+    expect(within(result).getByText(en.calls.inbound.reasons.closed)).toBeInTheDocument();
+    expect(within(result).getByText(en.calls.inbound.targets.voicemail)).toBeInTheDocument();
     expect(requests.find((r) => r.method === 'POST' && r.path === '/api/calls/inbound/route')?.body).toEqual({ from: '05321234567', dry_run: true });
   });
 });

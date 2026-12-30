@@ -107,7 +107,7 @@ async fn a_production_opened_by_hand_writes_its_own_idea() {
     let p = projects::project_create(
         &w.d,
         &w.ctx,
-        input(json!({"request_key":"hand","title":"Yılbaşı","brief":"Yılbaşı hediyesi figür"})),
+        input(json!({"request_key":"hand","title":"New Year","brief":"Yılbaşı hediyesi figür"})),
     )
     .await
     .unwrap();
@@ -119,14 +119,14 @@ async fn a_production_opened_by_hand_writes_its_own_idea() {
         .unwrap()
         .expect("its idea");
     assert_eq!(idea.status, IdeaStatus::InProduction);
-    assert_eq!(idea.title, "Yılbaşı");
+    assert_eq!(idea.title, "New Year");
     assert_eq!(idea.angle, "Yılbaşı hediyesi figür");
     // A replay of the same request opens nothing and writes no second idea.
     drop(r);
     projects::project_create(
         &w.d,
         &w.ctx,
-        input(json!({"request_key":"hand","title":"Yılbaşı","brief":"Yılbaşı hediyesi figür"})),
+        input(json!({"request_key":"hand","title":"New Year","brief":"Yılbaşı hediyesi figür"})),
     )
     .await
     .unwrap();

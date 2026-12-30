@@ -180,7 +180,7 @@ fn owner_request(id: HypothesisId) -> Hypothesis {
     cadence.insert(LaneKind::Organic, default_organic_cadence(1));
     Hypothesis {
         id,
-        title: "Sahibin isteği".into(),
+        title: "The owner's request".into(),
         segment_key: "owner_request".into(),
         angle: "A post the owner asked for in person.".into(),
         channel: ANY_CHANNEL.into(),
@@ -1104,7 +1104,7 @@ fn the_bootstrap_frame_is_built_from_fallbacks_that_validate() {
             topic.segment_key.as_str(),
             topic.metric.as_str()
         ),
-        ("Genel", "genel", "Etkileşim")
+        ("Genel", "genel", "Engagement")
     );
     assert_eq!(topic.angle, "Kavurma günleri.", "the post ideas card");
     assert_eq!(topic.channel, ANY_CHANNEL);

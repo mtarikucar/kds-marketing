@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { Cover } from '@/api/postsPage';
 import { postRow } from '@/test/postsPage';
 import { PostMedia } from './PostMedia';
 import { Thumb } from './PostsTable';
 
-const M = tr.postsPage.media;
+const M = en.postsPage.media;
 const pic = (id: string, url: string): Cover => ({ material_id: id, mime: 'image/jpeg', preview_url: url, preview_expires_at: null, ai_generated: false });
 const row = postRow('slot:m', { title: 'Örnek görsel' });
 

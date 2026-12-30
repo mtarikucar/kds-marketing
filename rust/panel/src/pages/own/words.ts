@@ -1,27 +1,5 @@
-import { useTranslation } from 'react-i18next';
 
-const TR = {
-  title: 'Kendi modüllerin',
-  proposals: '{{n}} öneri', alertCount: '{{n}} uyarı',
-  alerts: 'Şimdi bakman gerekenler', more: 'Hepsi ({{n}})',
-  waiting: 'Senden cevap bekliyor', waitingOwner: 'Sahibinin cevabını bekliyor',
-  nothing: 'Şu an cevap bekleyen bir öneri yok',
-  opensIn: '{{module}} sayfasında yeni sekme', opensAlone: 'Yan menüde yeni modül',
-  offeredBy: '{{seller}} sunuyor',
-  itself: 'Kendiliğinden yapar',
-  reach: { read: 'okur', write: 'değişiklik yapar', contact: 'müşteriye ulaşabilir' },
-  passed: '{{n}} denemenin hepsinden geçti', changes: 'Değişenler',
-  yes: 'Evet', no: 'Hayır', try: 'Önce dene', back: 'Vazgeç',
-  why: 'Neden istemiyorsun?', sendNo: 'Hayır de',
-  trying: 'Deneme: yaptıkların gerçek kayıtlara yazılmaz',
-  would: 'Denemede yapılmadı: {{module}}', notDone: 'Yapılamadı: {{why}}',
-  status: { waiting: 'Bekliyor', live: 'Kullanımda', refused: 'İstenmedi', taken_back: 'Geri çekildi', stale: 'Yeniden hazırlanacak', failed: 'Denemeden geçmedi' },
-  running: 'Kullanımda', removed: 'Kaldırılanlar', faults: 'Yapamadıkları', times: '{{n}} kez',
-  history: 'Geçmiş', others: 'Kullanılmayan öneriler', now: 'Şimdiki',
-  undo: 'Geri al', undoTitle: 'Son değişiklik geri alınsın mı?', undoBody: '“{{title}}” öncesindeki hale dönülür. O arada yazılan kayıtlar silinmez.', undone: 'Geri alındı',
-  screenError: 'Ekran açılamadı', screenLeft: 'Ekran kapatıldı: başka bir adrese gitmek istedi', views: 'Görünümler',
-};
-const EN: typeof TR = {
+const WORDS = {
   title: 'Your own modules',
   proposals: '{{n}} to answer', alertCount: '{{n}} alerts',
   alerts: 'Needs you now', more: 'All ({{n}})',
@@ -42,7 +20,6 @@ const EN: typeof TR = {
   undo: 'Undo', undoTitle: 'Undo the last change?', undoBody: 'It goes back to how it was before “{{title}}”. Records written meanwhile are kept.', undone: 'Undone',
   screenError: 'The screen could not be opened', screenLeft: 'The screen was closed: it tried to go to another address', views: 'Views',
 };
-export function useOwnWords(): typeof TR {
-  const { i18n } = useTranslation();
-  return i18n.language?.startsWith('en') ? EN : TR;
+export function useOwnWords(): typeof WORDS {
+  return WORDS;
 }

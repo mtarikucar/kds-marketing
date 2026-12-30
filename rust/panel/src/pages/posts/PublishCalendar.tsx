@@ -15,18 +15,10 @@ import { useInvalidatePosts } from './queries';
 import { failReason } from './words';
 
 const COPY = {
-  tr: {
-    view: 'Görünüm', week: 'Hafta', month: 'Ay', grid: 'Profil', today: 'Bugün', prev: 'Önceki', next: 'Sonraki',
-    approvals: 'Onayını bekleyenler',
-    problems: 'Paylaşılamayanlar', undated: 'Günü belli değil', nothing: 'Bu gün paylaşım yok.',
-    days: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'],
-  },
-  en: {
-    view: 'View', week: 'Week', month: 'Month', grid: 'Profile', today: 'Today', prev: 'Previous', next: 'Next',
-    approvals: 'Waiting for your approval',
-    problems: 'Could not post', undated: 'No day yet', nothing: 'Nothing posted this day.',
-    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-  },
+  view: 'View', week: 'Week', month: 'Month', grid: 'Profile', today: 'Today', prev: 'Previous', next: 'Next',
+  approvals: 'Waiting for your approval',
+  problems: 'Could not post', undated: 'No day yet', nothing: 'Nothing posted this day.',
+  days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
 };
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -38,9 +30,9 @@ function mondayOf(d: Date): Date {
 const when = (r: PostRow) => r.published_at ?? r.publish_at;
 
 function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRow) => void; selected: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const at = when(row);
-  const time = at ? new Date(at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) : '';
+  const time = at ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
   return (
     <li>
       <button type="button" draggable={!!row.actions.pick_time?.move_from} onDragStart={(e) => { e.dataTransfer.setData(DRAGGED, row.id); e.dataTransfer.effectAllowed = 'move'; }} onClick={() => onSelect(row)} className={cn('flex w-full flex-col gap-1 rounded-lg border bg-background p-2 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', selected ? 'border-primary' : 'border-border')}>
@@ -95,8 +87,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
   selectedId?: string;
   more?: React.ReactNode;
 }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const [view, setView] = useState<View>('month');
   const month = view !== 'week';
   const [start, setStart] = useState(() => mondayOf(new Date()));
@@ -125,7 +116,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
   const failed = posting.filter((r) => r.status === 'failed');
   const undated = posting.filter((r) => !when(r) && !approvals.includes(r) && !failed.includes(r));
   const shift = (n: number) => setStart((s) => { const d = new Date(s); d.setDate(d.getDate() + n * (month ? 28 : 7)); return d; });
-  const range = `${days[0].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const range = `${days[0].toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
   const side = (title: string, list: PostRow[], tone?: string) => (
     <section className="rounded-lg border border-border bg-surface p-3">
@@ -158,7 +149,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
             const list = byDay.get(k) ?? [];
             const ideas = ideasOn.get(k) ?? [];
             const empty = list.length === 0 && ideas.length === 0;
-            const named = d.getDate() === 1 ? d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' }) : d.getDate();
+            const named = d.getDate() === 1 ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : d.getDate();
             return (
               // On a phone the month is a list of the days that have something.
               <li key={k}
@@ -175,7 +166,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
                 <p className="mb-1.5 flex items-center justify-between text-xs">
                   <span className={cn('font-semibold', month && 'sm:sr-only')}>{copy.days[i % 7]}</span>
                   {plan.on && k >= plan.today && (
-                    <button type="button" aria-label={`${planCopy.add}: ${d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' })}`} title={planCopy.add} onClick={() => setIdea({ day: k })} className="rounded p-0.5 text-muted-foreground opacity-0 hover:bg-surface-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label={`${planCopy.add}: ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`} title={planCopy.add} onClick={() => setIdea({ day: k })} className="rounded p-0.5 text-muted-foreground opacity-0 hover:bg-surface-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>
                   )}
                   <span className={cn('ms-auto tabular-nums', k === today ? 'font-bold text-primary' : 'text-muted-foreground')}>{named}</span>
                 </p>

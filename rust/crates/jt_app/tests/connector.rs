@@ -2310,7 +2310,7 @@ async fn set_credentials_refuses_oauth_only_kinds() {
     // Nor do TikTok and LinkedIn: hand-entered credentials are refused for every OAuth-only kind.
     for kind in ["tiktok", "linkedin_member", "linkedin_page"] {
         let e =
-            err(connector::set_credentials(&r.w.deps, o, creating(kind, "Hesap", token())).await);
+            err(connector::set_credentials(&r.w.deps, o, creating(kind, "Account", token())).await);
         assert_invalid(&e, "kind_key");
         assert_eq!(e.message, "this kind connects through OAuth", "{kind}");
     }

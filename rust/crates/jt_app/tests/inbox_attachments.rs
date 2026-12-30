@@ -705,7 +705,7 @@ async fn an_emails_file_opens_as_a_download_and_is_recorded() {
     );
     let entries = w.entries("inbox.media.opened");
     assert_eq!(entries.len(), 1);
-    assert!(!entries[0].payload.to_string().contains("teklif"));
+    assert!(!entries[0].payload.to_string().contains("quote"));
 }
 
 #[tokio::test]

@@ -245,7 +245,7 @@ impl PaymentDesk for Paytr {
                     ("timeout_limit", "30"),
                     ("currency", currency),
                     ("test_mode", test),
-                    ("lang", "tr"),
+                    ("lang", "en"),
                 ],
                 false,
             )

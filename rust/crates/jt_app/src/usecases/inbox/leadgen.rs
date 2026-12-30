@@ -276,7 +276,7 @@ async fn lead_record(
     leadgen_id: &str,
     ids: serde_json::Value,
 ) -> Result<(), AppError> {
-    let mut data = json!({"name": "Reklam formu başvurusu", "reason": "meta_lead_form"});
+    let mut data = json!({"name": "Ad form lead", "reason": "meta_lead_form"});
     if let (Some(d), Some(ids)) = (data.as_object_mut(), ids.as_object()) {
         d.extend(ids.clone());
     }
@@ -286,7 +286,7 @@ async fn lead_record(
         crate::usecases::modules::ADS,
         crate::usecases::flow::kind::LEAD,
         &format!("leadgen:meta:{leadgen_id}"),
-        "Reklam formu başvurusu",
+        "Ad form lead",
         "",
         None,
         data,

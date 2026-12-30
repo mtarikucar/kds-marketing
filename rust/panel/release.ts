@@ -2,23 +2,23 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** What a release tells the customer, in the panel's two languages. */
+/** What a release tells the customer. */
 export interface ReleaseText { title: string; body: string }
 /** `step` orders releases (steps on the release branch); `version` is what people read, `v3.2.1`. */
-export interface ReleaseNote { step: number; version: string; date: string; tr: ReleaseText; en: ReleaseText }
+export interface ReleaseNote { step: number; version: string; date: string; title: string; body: string }
 export interface Release { step: number; version: string; date: string; notes: ReleaseNote[] }
 
 /** The newest notes the panel carries; older ones stay in the repository. */
 const KEPT = 30;
 
-function text(file: string, language: string, value: unknown): ReleaseText {
-  const { title, body } = (value ?? {}) as Partial<ReleaseText>;
-  if (!title?.trim() || !body?.trim()) throw new Error(`${file}: "${language}" needs a title and a body`);
+function text(file: string, note: Partial<ReleaseText>): ReleaseText {
+  const { title, body } = note;
+  if (!title?.trim() || !body?.trim()) throw new Error(`${file}: a note needs a title and a body`);
   return { title, body };
 }
 
 /**
- * The release this checkout is, read from Git alone (README, "Sürüm ve yenilikler").
+ * The release this checkout is, read from Git alone (README, "Version and news").
  *
  * - The history is counted in steps on the release branch (`--first-parent`): a merged pull
  *   request is one step however many commits it holds, and each step is one release.
@@ -79,11 +79,11 @@ function fromGit(panelDir: string): Release | null {
 
   const dir = join(panelDir, 'release-notes');
   const notes = readdirSync(dir).filter((name) => name.endsWith('.json')).map((name): ReleaseNote => {
-    const raw = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Record<string, unknown>;
+    const raw = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Partial<ReleaseText> & { version?: number };
     // A note not committed yet belongs to the release being worked on.
-    const of = (raw.version as number | undefined) ?? addedIn.get(name) ?? step;
+    const of = raw.version ?? addedIn.get(name) ?? step;
     if (!Number.isInteger(of) || of < 1 || of > step) throw new Error(`${name}: no step ${of}`);
-    return { step: of, version: versionOf(of), date: dateOf(of), tr: text(name, 'tr', raw.tr), en: text(name, 'en', raw.en) };
+    return { step: of, version: versionOf(of), date: dateOf(of), ...text(name, raw) };
   });
   notes.sort((a, b) => b.step - a.step);
   return { step, version: versionOf(step), date: dateOf(step), notes: notes.slice(0, KEPT) };

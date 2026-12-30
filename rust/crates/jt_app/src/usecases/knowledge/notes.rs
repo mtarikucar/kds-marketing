@@ -14,7 +14,7 @@
 //! | `proposals` (1 to 5) | none: the proposals this connection made wait for the owner |
 //! | `post_request` (`{}`) | the content the note asks for, opened as the composer (`content.post_request`) opens it, on the note's person's behalf: the note's text its brief, the note's images and MP4s its files (PDFs stay knowledge), `requested_by` the note's person, the content (or, with files, the materials) agent woken on their behalf; the note records the content's id. Without the content module `CONFLICT` `module_not_installed`; a note longer than a post request takes (2000 characters) `VALIDATION` `note_too_long` |
 //!
-//! or dismisses it with a reason in Turkish. The ad budget, the message limit and the approval
+//! or dismisses it with a reason in English. The ad budget, the message limit and the approval
 //! switch are never an outcome: a note asking to change them is dismissed, sending the owner to
 //! Kurallar. A filing is a knowledge write (see the module docs of [`super`]); a stale card is
 //! `CONFLICT` `card_changed`, a withdrawn note `CONFLICT` `note_withdrawn`, another closed one
@@ -146,7 +146,7 @@ pub struct FiledAttachmentInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DismissInput {
-    /// One line in Turkish that says where the answer is.
+    /// One line in English that says where the answer is.
     pub reason: String,
 }
 
@@ -159,7 +159,7 @@ pub struct NoteFileInput {
     /// Needed to file (a replay answers the same note); a dismissal needs none.
     #[serde(default)]
     pub request_key: Option<String>,
-    /// One line in Turkish the owner reads under the note.
+    /// One line in English the owner reads under the note.
     #[serde(default)]
     pub summary: Option<String>,
     #[serde(default)]
@@ -818,7 +818,7 @@ async fn post_request_outcome(
     if text.chars().count() > crate::ports::production_projects::MAX_GOAL_CHARS {
         return Err(AppError::validation(
             "the note is longer than a post request takes (2000 characters): file it as a card, \
-             or dismiss it asking the owner for a shorter request on Paylasimlar",
+             or dismiss it asking the owner for a shorter request in Studio",
             json!({ "field": "post_request", "reason": "note_too_long" }),
         ));
     }

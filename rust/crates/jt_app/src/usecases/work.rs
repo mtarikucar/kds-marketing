@@ -993,7 +993,7 @@ async fn pending_as_seen(
                         },
                         priority: 2,
                         hint: "A step the agent did waits for your approval in the content's \
-                               studio (Bu adımı onayla), or say what should change."
+                               studio (Approve this step), or say what should change."
                             .into(),
                     });
                 }
@@ -1954,7 +1954,7 @@ async fn knowledge_items(
                 priority: 3,
                 hint:
                     "An agent proposed a change to the knowledge base; the owner adds or skips it \
-                   in Bilgi bankasi."
+                   in Knowledge base."
                         .into(),
             }
         }));
@@ -1966,7 +1966,7 @@ async fn knowledge_items(
 const KNOWLEDGE_EMPTY_HINT: &str = "The knowledge base is empty: every module works, but \
     nothing says who the business is, what it sells and how it speaks, so what is planned and \
     written is generic and no automatic reply is sent until the owner writes at least one card \
-    in Bilgi bankasi (or adds a proposal waiting there).";
+    in Knowledge base (or adds a proposal waiting there).";
 
 /// The agent's item while the knowledge base is empty.
 const KNOWLEDGE_EMPTY_AGENT_HINT: &str = "This is yours to do before anything else: the owner has \
@@ -1979,7 +1979,7 @@ const KNOWLEDGE_EMPTY_AGENT_HINT: &str = "This is yours to do before anything el
     as the business itself states it), who buys, and what must never be said or shown where the \
     business's own words say so. Propose only what you read there and name where in reason; where \
     there is nothing to read, propose nothing and tell the owner in one line that the cards in \
-    Bilgi bankasi wait for them. The owner adds each with one tap; nothing counts before that.";
+    Knowledge base wait for them. The owner adds each with one tap; nothing counts before that.";
 
 /// What the posting agent does when a card the posting part is derived from changed.
 const DERIVE_POSTING_HINT: &str = "The owner changed a card the posting work is derived from. \
@@ -2004,7 +2004,7 @@ const DERIVE_PROSPECTING_HINT: &str = "The owner changed whom the business looks
     jeeta_prospects_playbook, and derive the ICP entries and the rubric. Send an entry that \
     stays exactly as frame.prospecting.icp has it (same key, same text: its standing research \
     task and today's count carry over); a new or changed entry gets a new key. Every \
-    entry and criterion has a name the owner reads, in the workspace's language with all its \
+    entry and criterion has a name the owner reads, in English with all its \
     letters: name those that have none (a name changes no task and no score). segment_key is a \
     key of frame.audience; for a kind of business no segment covers, add the segment in \
     prospecting.segments (key, name, description). Change the rubric only when a card asks for \
@@ -2019,15 +2019,15 @@ const KNOWLEDGE_NOTE_HINT: &str = "The owner told the agents something. Claim th
     (knowledge: send that card's whole new body keeping everything the owner wrote, or a new \
     card when none fits), rules (a prohibition the owner states), goals (a goal the owner \
     states), post_request ({}: the owner asks for a post; it opens a content as if the owner \
-    wrote the note on the Paylasimlar page, the note's images and videos its files), and \
+    wrote the note in Studio, the note's images and videos its files), and \
     proposals (ids of proposals you made with jeeta_strategy_proposal_create for what you \
-    inferred and the owner did not say). summary is one line in Turkish the owner reads. \
-    Dismiss only a note with nothing to act on, with a reason in Turkish that says \
+    inferred and the owner did not say). summary is one line in English the owner reads. \
+    Dismiss only a note with nothing to act on, with a reason in English that says \
     where the answer is. The ad budget, the message limit and the approval switch are the \
     owner's alone: a note asking to change them is dismissed with a reason that sends the owner \
     to Kurallar. A note does not let you replace a post a person already approved: when it \
     asks to change one, dismiss it with a reason saying the owner asks for the change on that \
-    post in Paylasimlar (Duzenleme iste). After filing, call jeeta_work_pending again and do the knowledge_derive it lists.";
+    post in Studio (Ask for a change). After filing, call jeeta_work_pending again and do the knowledge_derive it lists.";
 
 /// The item of capability `c`, of a kind verified by its heartbeat, while it reads `declared`,
 /// `stale` or `unreachable` (its bridge does not report it): each such kind has its own, cleared
@@ -2249,7 +2249,7 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     it in between. (1) Read jeeta_strategy_knowledge_get (cards, rules, goals, open notes) and \
     jeeta_studio_project_get: `brief` is the goal in the owner's words when a person asked for \
     it; `hints` holds a platform or format a person chose (empty: you choose, among every \
-    connected account; when the brief names a platform, such as 'sadece TikTok', make versions \
+    connected account; when the brief names a platform, such as 'TikTok only', make versions \
     only for it and set their capability_id); `redo_note` on this item, when present, says what \
     the person wants changed. Never cross the rules: the prohibitions are the owner's and bind \
     every word you write. (2) Take the area with jeeta_content_area_claim at expected_revision \
@@ -2313,7 +2313,7 @@ const UNFILED_ANALYSIS_HINT: &str = "A person uploaded this material with no ola
     their own words; no segment when nobody speaks), its length_ms, and the watermark of any \
     app or platform burned into it: search, captions and the shorts cut from it live on these. \
     Name it so a person finds it a year later: title says what is seen in three to six words of \
-    the owner's language, never a camera's file name, and group_name is the same for everything \
+    English, never a camera's file name, and group_name is the same for everything \
     of one shoot, product or customer (reuse a name you find). \
     Complete with \
     jeeta_studio_material_analysis_complete and a filing: olay_id of the \
@@ -2394,7 +2394,7 @@ const REVIEW_HINT: &str = "This is yours to do even when your own instructions l
     write this review of the business's work, as an agency does for its client. Call \
     jeeta_results_review_open (review): it answers the numbers of its days, read by the system, \
     what to look at and the form of each section. Look at everything it names before you write. \
-    Then call jeeta_results_review_write (review, words) in the owner's language, in plain words \
+    Then call jeeta_results_review_write (review, words) in English, in plain words \
     a busy person reads in two minutes: every number from what you were given, a reason only \
     where you can point at it, and what you do not know said as such. When \
     you could not reach a part of it, write the review from the rest and say what you could not \
@@ -2543,7 +2543,7 @@ const PLAN_DAY_HINT: &str = "Nothing goes out on `day` yet: write its idea with 
     feed_post, or carousel when several belong together. One you would not post (a finished \
     poster, someone else's brand or character, dark, cluttered, a season that has passed): mark it \
     with jeeta_studio_material_tag, quality unusable. When none fits, still write the idea and ask \
-    for its photo in shoot: one or two plain sentences in the owner's language on what to film \
+    for its photo in shoot: one or two plain sentences in English on what to film \
     with a phone, where from and how long, of something that happens at the business anyway. When \
     `spare` names ideas, give one of them the day with jeeta_ideas_plan instead. ";
 const PLAN_SOON_HINT: &str = "Nothing goes out on `day` yet, and it is only days away: no shoot \
@@ -2558,7 +2558,7 @@ const PLAN_REEL_HINT: &str = "The week of `day` has no reel yet: write one for t
     jeeta_ideas_propose, format reel. Its angle is a script, scene by scene with seconds: 0-3 s \
     what stops the thumb, then what is seen and said, then how it ends. Make it from a video in \
     the library when one can carry it (jeeta_studio_materials_list), else ask in shoot for those \
-    scenes in plain sentences in the owner's language: what to film with a phone, where from and \
+    scenes in plain sentences in English: what to film with a phone, where from and \
     how long, of something that happens at the business anyway. ";
 const PLAN_IDEA_HINT: &str = "Before you write, read jeeta_strategy_knowledge_get (cards, topics, \
     voice) and jeeta_ideas_list (what is planned or was turned down). The idea says: title; angle \
@@ -2660,7 +2660,7 @@ const PUBLISHED_CHECK_HINT: &str = "This is yours to do even when your own instr
     another one, the pictures are out of order, the caption is cut, broken or misspelt, or it says \
     something the owner's facts (jeeta_strategy_knowledge_get) do not hold. A story has no \
     caption on the account: judge its picture alone. Then call \
-    jeeta_social_post_check: good when it stands, fix with a note in the owner's language that \
+    jeeta_social_post_check: good when it stands, fix with a note in English that \
     says what is wrong and whether to change or take down the post. Nothing is taken down for \
     you: the note goes to the people who run the business by email, so fix is for what they \
     would not want to leave up.";

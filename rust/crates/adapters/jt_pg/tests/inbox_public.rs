@@ -734,14 +734,14 @@ async fn erasure_masks_comment_events() {
     for item in &items {
         let stored = t.public_items().get(item.id).await.unwrap().unwrap();
         let text = personal_text(&serde_json::to_value(&stored).unwrap());
-        for personal in ["Fiyat", "ayse", "Ayşe", "5150", "777", "0532"] {
+        for personal in ["Price", "ayse", "Ayşe", "5150", "777", "0532"] {
             assert!(
                 !text.iter().any(|t| t.contains(personal)),
                 "{personal} in {text:?}"
             );
         }
         let message = t.messages().get(stored.message_id).await.unwrap().unwrap();
-        assert!(!message.body.contains("Fiyat"));
+        assert!(!message.body.contains("Price"));
     }
     // A later comment of the erased commenter is masked before it is stored.
     let mut later = envelope("5150", "c-2");

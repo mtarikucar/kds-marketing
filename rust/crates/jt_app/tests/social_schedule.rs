@@ -2116,8 +2116,10 @@ async fn a_post_that_did_not_go_out_and_a_lost_account_are_told_the_same_day() {
     let told = run(&w, 11).await;
     assert_eq!(told.len(), 2);
     assert!(
-        told[1].subject.ends_with("planlanan bir paylaşım çıkmadı")
-            && told[1].text.contains("platform bu hesabı kısıtlamış")
+        told[1].subject.ends_with("a planned post did not go out")
+            && told[1]
+                .text
+                .contains("the platform has restricted this account")
             && told[1].text.contains("Yeni sezon başlıyor"),
         "{:?}",
         told[1]
@@ -2141,7 +2143,7 @@ async fn a_post_that_did_not_go_out_and_a_lost_account_are_told_the_same_day() {
     assert!(
         told[2]
             .subject
-            .ends_with("bir hesaba yeniden giriş yapmanız gerekiyor"),
+            .ends_with("an account needs you to sign in again"),
         "{:?}",
         told[2]
     );
@@ -2322,8 +2324,10 @@ async fn a_post_that_is_out_is_looked_at_once_and_a_problem_is_told_by_email() {
     });
     let removed = removed.unwrap();
     assert!(
-        removed.subject.ends_with("bir paylaşım yayından kalkmış")
-            && removed.text.contains("Instagram paylaşımı artık hesapta"),
+        removed.subject.ends_with("a post is no longer live")
+            && removed
+                .text
+                .contains("The Instagram post published on 24 October, Saturday is no longer"),
         "{removed:?}"
     );
     // Known to be gone, nothing is asked of the platform or told again; the post says so.

@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, CircleOff, Undo2 } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { undoVersion, type OwnCodeState, type OwnProposal } from '@/api/ownCode';
 import { QueryState } from '@/components/QueryState';
@@ -64,7 +63,6 @@ function Removed({ state }: { state: OwnCodeState }) {
 }
 
 function Faults({ state }: { state: OwnCodeState }) {
-  const { i18n } = useTranslation();
   const copy = useOwnWords();
   const nameOf = useNames();
   // What failed is named as the module tells it, never by its name in the code.
@@ -79,7 +77,7 @@ function Faults({ state }: { state: OwnCodeState }) {
         <li key={`${f.module}.${f.what}.${f.error}`} className={ROW}>
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{said(f)}</span><span className="block whitespace-pre-line text-xs text-muted-foreground">{plainly(f.error)}</span></span>
-          <span className="shrink-0 text-end text-xs text-muted-foreground">{formatRelative(f.at, i18n.language)}{f.times > 1 && <span className="block">{fill(copy.times, { n: f.times })}</span>}</span>
+          <span className="shrink-0 text-end text-xs text-muted-foreground">{formatRelative(f.at)}{f.times > 1 && <span className="block">{fill(copy.times, { n: f.times })}</span>}</span>
         </li>
       )} />
     </Section>
@@ -87,7 +85,6 @@ function Faults({ state }: { state: OwnCodeState }) {
 }
 
 function History({ state }: { state: OwnCodeState }) {
-  const { i18n } = useTranslation();
   const copy = useOwnWords();
   const [asking, setAsking] = useState(false);
   const now = state.versions.find((v) => v.n === state.version);
@@ -99,7 +96,7 @@ function History({ state }: { state: OwnCodeState }) {
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">{v.title}{v === now && <Badge tone="success" size="sm">{copy.now}</Badge>}</span>
             {v.reason && <span className="line-clamp-2 text-xs text-muted-foreground">{v.reason}</span>}
-            <span className="block text-xs text-muted-foreground">{v.by} · {formatRelative(v.at, i18n.language)}</span>
+            <span className="block text-xs text-muted-foreground">{v.by} · {formatRelative(v.at)}</span>
           </span>
           {state.may_decide && v === now && <Button variant="outline" size="sm" className="shrink-0" onClick={() => setAsking(true)}><Undo2 className="h-4 w-4" aria-hidden="true" />{copy.undo}</Button>}
         </li>
@@ -110,7 +107,6 @@ function History({ state }: { state: OwnCodeState }) {
 }
 
 function Others({ decided }: { decided: OwnProposal[] }) {
-  const { i18n } = useTranslation();
   const copy = useOwnWords();
   return (
     <Section title={copy.others}>
@@ -122,7 +118,7 @@ function Others({ decided }: { decided: OwnProposal[] }) {
             <span className="block text-sm font-medium">{p.title}</span>
             <span className="line-clamp-3 text-xs text-muted-foreground">{copy.status[p.status]}{why ? `: ${why}` : ''}</span>
           </span>
-          <span className="shrink-0 text-end text-xs text-muted-foreground">{formatRelative(p.decided_at ?? p.at, i18n.language)}{p.decided_by && <span className="block">{p.decided_by}</span>}</span>
+          <span className="shrink-0 text-end text-xs text-muted-foreground">{formatRelative(p.decided_at ?? p.at)}{p.decided_by && <span className="block">{p.decided_by}</span>}</span>
         </li>;
       }} />
     </Section>

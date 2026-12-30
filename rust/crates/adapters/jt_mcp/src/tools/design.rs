@@ -143,7 +143,7 @@ fn dimension_checks() -> Value {
         "items": {
             "type": "object",
             "properties": {
-                "code": { "type": "string", "minLength": 1, "maxLength": 16, "description": "Its code in the dimension table, unique in the version: Ö1." },
+                "code": { "type": "string", "minLength": 1, "maxLength": 16, "description": "Its code in the dimension table, unique in the version: D1." },
                 "what": { "type": "string", "minLength": 1, "maxLength": 200 },
                 "note": text(500, "A note."),
                 "manual": { "type": "boolean", "description": "A check no tool can make: a person makes it. Its result is unchecked." },

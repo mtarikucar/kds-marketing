@@ -80,7 +80,7 @@ function Terms({ offer }: { offer: ShowcaseDetail }) {
 
 /** What this business can do about the offer now. */
 function NextStep({ offer }: { offer: ShowcaseDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const deal = useCanDeal();
   const { taken } = offer;
@@ -92,7 +92,7 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
     if (!taken.trial_until) return go;
     return (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">{t('showcase.trialUntil', { when: formatWhen(taken.trial_until, i18n.language) })}</p>
+        <p className="text-sm text-muted-foreground">{t('showcase.trialUntil', { when: formatWhen(taken.trial_until) })}</p>
         {deal && <Terms offer={offer} />}
         {go}
       </div>
@@ -104,9 +104,9 @@ function NextStep({ offer }: { offer: ShowcaseDetail }) {
 }
 
 function Detail({ offer }: { offer: ShowcaseDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const own = useOwnWords();
-  const or = i18n.language.startsWith('tr') ? 'veya' : 'or';
+  const or = 'or';
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <NextStep offer={offer} />

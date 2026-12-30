@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { CalendarCheck, UserRound } from 'lucide-react';
 import { istanbulDay, shootPlan, type ShootRequest } from '@/api/materials';
 import { listTeam } from '@/api/team';
@@ -10,24 +9,17 @@ import { can } from '@/lib/roles';
 import { StudioError } from '../StudioShared';
 
 const COPY = {
-  tr: {
-    none: 'Kim, ne gün çekecek?', by: (d: string) => `En geç ${d}`, title: 'Çekim günü', body: 'Hepsi bir günde çekilir. 7 ve 2 gün kala e-posta gider.',
-    who: 'Kim çekecek?', email: 'E-postası', day: 'Hangi gün?', later: 'Sonraki çekimler de bu kişinin', save: 'Kaydet', close: 'Vazgeç', last: (d: string) => `İlk paylaşıma yetişmesi için en geç ${d}`,
-  },
-  en: {
-    none: 'Who films, and when?', by: (d: string) => `By ${d}`, title: 'Filming day', body: 'Everything is filmed in one day. An email goes out 7 and 2 days before.',
-    who: 'Who films?', email: 'Their email', day: 'Which day?', later: 'They film what comes later too', save: 'Save', close: 'Cancel', last: (d: string) => `By ${d} to be in time for the first post`,
-  },
+  none: 'Who films, and when?', by: (d: string) => `By ${d}`, title: 'Filming day', body: 'Everything is filmed in one day. An email goes out 7 and 2 days before.',
+  who: 'Who films?', email: 'Their email', day: 'Which day?', later: 'They film what comes later too', save: 'Save', close: 'Cancel', last: (d: string) => `By ${d} to be in time for the first post`,
 };
 
 /** Who films everything on the list, and on which one day (`studio.shoot_plan`). */
 export function ShootDay({ asks }: { asks: ShootRequest[] }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!asks.length || !can(session.data, 'materials.work')) return null;
-  const say = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' });
+  const say = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', weekday: 'long' });
   const today = istanbulDay(new Date());
   const days = asks.map((q) => q.by).filter((d): d is string => !!d && d >= today).sort();
   const people = [...new Set(asks.map((q) => q.person?.name).filter(Boolean))];
@@ -47,8 +39,7 @@ export function ShootDay({ asks }: { asks: ShootRequest[] }) {
 }
 
 function ShootDayDialog({ asks, first, say, onClose }: { asks: ShootRequest[]; first?: string; say: (day: string) => string; onClose: () => void }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const client = useQueryClient();
   const list = useId();
   const known = asks.find((q) => q.person)?.person;

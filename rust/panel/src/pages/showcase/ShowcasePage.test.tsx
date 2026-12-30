@@ -28,7 +28,7 @@ const detail = (over: Partial<ShowcaseDetail> = {}): ShowcaseDetail => ({
   ...card(), name: 'Randevu hatırlatma', clashes_with: null, code: null, description: 'Yarının randevularını bulur.', note: '', steps: ['Randevuları bul', 'Mesajı yaz'], requirements: [], missing: [], ...over,
 });
 const quote = (over: Partial<ShowcaseQuote> = {}): ShowcaseQuote => ({
-  quote_id: 'q1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: false, buyer: 'Kuaför', message: 'Üç şube için', state: 'asked',
+  quote_id: 'q1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: false, buyer: 'Kuaför', message: 'For Üç şube', state: 'asked',
   price_minor: null, currency: 'TRY', answer: null, ...over,
 });
 const own = (over: Partial<OwnOffer> = {}): OwnOffer => ({
@@ -60,10 +60,10 @@ describe('Keşfet', () => {
   it('shows_jeetas_modules_when_no_business_offers_one_and_adds_one_in_one_tap', async () => {
     const calls = mockFetch(answers({}, { 'GET /api/workspace/modules': selling, 'PUT /api/workspace/modules/calls': selling }));
     renderAt('/showcase');
-    const add = await screen.findByRole('button', { name: 'Ekle: Aramalar' }, LOADED);
-    const inbox = screen.getAllByRole('listitem').find((li) => li.textContent?.includes('Gelen kutusu'))!;
-    expect(within(inbox).getByText('Akışında')).toBeInTheDocument();
-    expect(screen.getByRole('main')).not.toHaveTextContent('Bilgi bankası');
+    const add = await screen.findByRole('button', { name: 'Add: Calls' }, LOADED);
+    const inbox = screen.getAllByRole('listitem').find((li) => li.textContent?.includes('Inbox'))!;
+    expect(within(inbox).getByText('In your flow')).toBeInTheDocument();
+    expect(screen.getByRole('main')).not.toHaveTextContent('Knowledge base');
     await userEvent.click(add);
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/workspace/modules/calls')).toBe(true));
   });
@@ -71,41 +71,41 @@ describe('Keşfet', () => {
   it('leaves_only_what_takes_something_the_flow_makes', async () => {
     mockFetch(answers({ offers: [card({ consumes: ['person'] }), card({ offer_id: 'o2', title: 'Kargo', consumes: ['order'] })] }, { 'GET /api/workspace/modules': selling }));
     renderAt('/showcase');
-    await userEvent.click(await screen.findByRole('button', { name: 'Akışıma uyan' }, LOADED));
+    await userEvent.click(await screen.findByRole('button', { name: 'Fits my flow' }, LOADED));
     const shown = within(screen.getByRole('main'));
-    expect(shown.getByRole('link', { name: 'Aramalar' })).toBeInTheDocument();
+    expect(shown.getByRole('link', { name: 'Calls' })).toBeInTheDocument();
     expect(shown.getByRole('button', { name: 'Randevu hatırlatma' })).toBeInTheDocument();
     // Neither one that takes only what everybody has, nor one whose input nothing here makes.
-    for (const out of ['Reklam yönetimi', 'Kargo']) expect(shown.queryByText(out)).not.toBeInTheDocument();
+    for (const out of ['Advertising', 'Kargo']) expect(shown.queryByText(out)).not.toBeInTheDocument();
   });
 
   it('finds_by_name_and_by_who_made_it', async () => {
     mockFetch(answers({ offers: [card()] }));
     renderAt('/showcase');
-    await userEvent.type(await screen.findByRole('searchbox', { name: 'Modül ara' }, LOADED), 'berber');
-    await waitFor(() => expect(within(screen.getByRole('main')).queryByText('Aramalar')).not.toBeInTheDocument());
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search modules' }, LOADED), 'berber');
+    await waitFor(() => expect(within(screen.getByRole('main')).queryByText('Calls')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Randevu hatırlatma' })).toBeInTheDocument();
   });
 
   it('gives_nothing_to_add_to_who_may_not', async () => {
     mockFetch(answers({}, { 'GET /api/auth/me': me, 'GET /api/workspace/modules': selling }));
     renderAt('/showcase');
-    expect(await screen.findByRole('link', { name: 'Aramalar' }, LOADED)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Ekle/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Calls' }, LOADED)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument();
   });
 });
 
 describe('Benim modüllerim', () => {
   const row = (name: string) => screen.findByRole('listitem', { name }, LOADED);
-  const path = (li: HTMLElement) => within(within(li).getByRole('list', { name: 'Nerede' })).getAllByRole('listitem').map((s) => s.dataset.step);
+  const path = (li: HTMLElement) => within(within(li).getByRole('list', { name: 'Where it is' })).getAllByRole('listitem').map((s) => s.dataset.step);
 
   it('offers_a_module_from_its_own_row', async () => {
     mockFetch(answers());
     renderAt('/showcase?tab=own');
     const li = await row('Stok sayımı');
     expect(path(li)).toEqual(['done', 'done', 'ahead']);
-    await userEvent.click(within(li).getByRole('button', { name: 'Vitrinde sun' }));
-    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onaya gönder' })).toBeInTheDocument();
+    await userEvent.click(within(li).getByRole('button', { name: 'Offer on the showcase' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send for review' })).toBeInTheDocument();
   });
 
   it('brings_the_quotes_that_wait_to_the_modules_row', async () => {
@@ -113,7 +113,7 @@ describe('Benim modüllerim', () => {
     const { router } = renderAt('/showcase?tab=own');
     const li = await row('Stok sayımı');
     expect(path(li)).toEqual(['done', 'done', 'done']);
-    await userEvent.click(within(li).getByRole('button', { name: '1 teklif' }));
+    await userEvent.click(within(li).getByRole('button', { name: '1 quote' }));
     await waitFor(() => expect(router.state.location.search).toBe('?tab=quotes'));
   });
 
@@ -124,48 +124,48 @@ describe('Benim modüllerim', () => {
     expect(screen.queryByRole('listitem', { name: 'Stok sayımı' })).not.toBeInTheDocument();
   });
 
-  const calendar = { key: 'takvim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'inbox', screens: [{ name: 'liste', title: 'Günler' }], functions: [], does: [] };
-  const proposal = (module: string) => ({ id: 7, at: '2026-12-29T10:00:00Z', by: 'Ajan', module, closes: false, from: null, title: 'Öneri', reason: 'Gerekli', status: 'waiting', decided_at: null, decided_by: null, note: null, touches: [],
-    report: { ok: true, title: 'Kapora', place: null, steps: [], changes: [], warnings: [], reads: [], writes: [], screens: [], does: [] } });
+  const calendar = { key: 'takvim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'inbox', screens: [{ name: 'list', title: 'Days' }], functions: [], does: [] };
+  const proposal = (module: string) => ({ id: 7, at: '2026-12-29T10:00:00Z', by: 'Agent', module, closes: false, from: null, title: 'Advice', reason: 'Gerekli', status: 'waiting', decided_at: null, decided_by: null, note: null, touches: [],
+    report: { ok: true, title: 'Deposit', place: null, steps: [], changes: [], warnings: [], reads: [], writes: [], screens: [], does: [] } });
   const code = (over: object) => ({ 'GET /api/code/state': { may_decide: true, version: 1, modules: [], removed: [], waiting: [], decided: [], versions: [], faults: [], ...over } });
 
   it('reads_a_module_that_joined_a_page_of_jeeta_from_its_code', async () => {
     // What it leaves in Jeeta's list says it is taken out, though it runs.
-    const left = { ...modules.modules.at(-1)!, installed: false, blueprint: { ...modules.modules.at(-1)!.blueprint, id: 'takvim', name: 'Eski kayıt' } };
+    const left = { ...modules.modules.at(-1)!, installed: false, blueprint: { ...modules.modules.at(-1)!.blueprint, id: 'takvim', name: 'Eski record' } };
     mockFetch(answers({}, { 'GET /api/workspace/modules': { ...modules, modules: [...modules.modules, left] }, ...code({ modules: [calendar] }) }));
     renderAt('/showcase?tab=own');
     const li = await row('Teslim takvimi');
     expect(path(li)).toEqual(['done', 'done', 'ahead']);
     expect(within(li).queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByRole('listitem', { name: 'Eski kayıt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: 'Eski record' })).not.toBeInTheDocument();
   });
 
-  it.each([[true, 'Öneriyi yanıtla'], [false, 'Sahibinin onayını bekliyor']])('says_what_a_proposed_module_waits_for (may decide: %s)', async (may_decide, words) => {
+  it.each([[true, 'Answer the proposal'], [false, "Waiting for the owner's yes"]])('says_what_a_proposed_module_waits_for (may decide: %s)', async (may_decide, words) => {
     mockFetch(answers({ taken_modules: ['baskasinin'] }, code({ may_decide, waiting: [proposal('kapora'), proposal('baskasinin')] })));
     renderAt('/showcase?tab=own');
-    const li = await row('Kapora');
+    const li = await row('Deposit');
     expect(path(li)).toEqual(['waits', 'ahead', 'ahead']);
     expect(within(li).getByText(words)).toBeInTheDocument();
     // A change to a module taken from another business is not a module made here.
-    expect(screen.getAllByRole('listitem', { name: 'Kapora' })).toHaveLength(1);
+    expect(screen.getAllByRole('listitem', { name: 'Deposit' })).toHaveLength(1);
   });
 
   it('says_that_an_offer_was_taken_off_and_offers_it_again', async () => {
     mockFetch(answers({ own: [own({ state: 'listed', listed_version: 1, withdrawn: true, takers: 3 })] }));
     renderAt('/showcase?tab=own');
     const li = await row('Stok sayımı');
-    expect(within(li).getByText('Vitrinden kaldırıldı')).toBeInTheDocument();
-    expect(within(li).getByText(/3 işletme ekledi/)).toBeInTheDocument();
-    await userEvent.click(within(li).getByRole('button', { name: 'Vitrinde sun' }));
-    expect(await screen.findByRole('dialog', { name: 'Vitrinde sun' })).toBeInTheDocument();
+    expect(within(li).getByText('Taken off')).toBeInTheDocument();
+    expect(within(li).getByText(/3 businesses added it/)).toBeInTheDocument();
+    await userEvent.click(within(li).getByRole('button', { name: 'Offer on the showcase' }));
+    expect(await screen.findByRole('dialog', { name: 'Offer on the showcase' })).toBeInTheDocument();
   });
 
   it('carries_an_offer_on_under_the_module_that_replaced_its_own', async () => {
     const calls = mockFetch(answers({ own: [own({ module_id: 'eski', title: 'Eski modül', state: 'listed', listed_version: 1 })] }, { 'POST /api/showcase/offers': own() }));
     renderAt('/showcase?tab=own');
-    await userEvent.click(within(await row('Eski modül')).getByRole('button', { name: /Diğer işlemler/ }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Yeni sürüm gönder' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onaya gönder' }));
+    await userEvent.click(within(await row('Eski modül')).getByRole('button', { name: /More actions/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Send a new version' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ module_id: 'stock-count', offer_id: 'mine', title: 'Eski modül' }));
   });
 
@@ -178,19 +178,19 @@ describe('Benim modüllerim', () => {
   it('starts_one_with_an_agent_or_by_hand', async () => {
     mockFetch(answers());
     renderAt('/showcase?tab=own');
-    await userEvent.click(await screen.findByRole('button', { name: /Ajanına yaptır/ }, LOADED));
+    await userEvent.click(await screen.findByRole('button', { name: /Have your agent make it/ }, LOADED));
     expect(within(await screen.findByRole('dialog')).getByDisplayValue(/\/mcp/)).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(await screen.findByRole('button', { name: /Kendin tanımla/ }));
-    expect(within(await screen.findByRole('dialog')).getByRole('textbox', { name: /Ad/ })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Define it yourself/ }));
+    expect(within(await screen.findByRole('dialog')).getByRole('textbox', { name: /Name/ })).toBeInTheDocument();
   });
 
   it('shows_quotes_and_orders_only_once_there_are_any', async () => {
     mockFetch(answers({ prices_open: true }));
     renderAt('/showcase?tab=own');
     await row('Stok sayımı');
-    const tabs = within(screen.getByRole('group', { name: 'Vitrinin bölümleri' }));
-    expect(tabs.getAllByRole('button').map((b) => b.textContent)).toEqual(['Keşfet', 'Benim modüllerim']);
+    const tabs = within(screen.getByRole('group', { name: 'Sections of the showcase' }));
+    expect(tabs.getAllByRole('button').map((b) => b.textContent)).toEqual(['Discover', 'My modules']);
   });
 });
 
@@ -204,7 +204,7 @@ describe('ShowcasePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Randevu hatırlatma/ }, LOADED));
     const sheet = await screen.findByRole('dialog');
     expect(await within(sheet).findByText('Mesajı yaz')).toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Ekle' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/take')).toBeTruthy());
   });
 
@@ -216,8 +216,8 @@ describe('ShowcasePage', () => {
     const { router } = renderAt('/showcase?offer=o1');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
     expect(await within(sheet).findByText('Her sabah listeyi hazırlar')).toBeInTheDocument();
-    expect(within(sheet).getByText(/müşteriye ulaşabilir/)).toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Ekle' }));
+    expect(within(sheet).getByText(/may reach customers/)).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/own-modules'));
     expect(sent(calls, '/api/showcase/offers/o1/take')).toBeTruthy();
   });
@@ -226,20 +226,20 @@ describe('ShowcasePage', () => {
     const taken = { version: 1, module_id: 'randevu', newer: false, runs: false, waits: 4, trial_until: null };
     mockFetch(answers({}, { 'GET /api/showcase/offers/o1': detail({ runs_code: true, taken }) }));
     const { unmount } = renderAt('/showcase?offer=o1');
-    expect(await screen.findByRole('button', { name: 'Sahibinin onayını bekliyor' }, LOADED)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: "Waiting for the owner's yes" }, LOADED)).toBeInTheDocument();
     unmount();
     mockFetch(answers({}, { 'GET /api/showcase/offers/o1': detail({ runs_code: true, taken: { ...taken, waits: null } }) }));
     renderAt('/showcase?offer=o1');
-    expect(await screen.findByRole('button', { name: 'Ekle' }, LOADED)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add' }, LOADED)).toBeInTheDocument();
   });
 
   it('says_that_the_code_of_an_own_module_goes_out', async () => {
     const calls = mockFetch(answers({ code_modules: ['stock-count'] }, { 'POST /api/showcase/offers': own() }));
     renderAt('/showcase?tab=own&module=stock-count');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    expect(within(sheet).getByRole('button', { name: 'Onaya gönder' })).toBeDisabled();
-    await userEvent.click(within(sheet).getByRole('checkbox', { name: /kodu okuyabilir/ }));
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Onaya gönder' }));
+    expect(within(sheet).getByRole('button', { name: 'Send for review' })).toBeDisabled();
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: /read the code/ }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ code_is_read: true }));
   });
 
@@ -251,9 +251,9 @@ describe('ShowcasePage', () => {
     }));
     renderAt('/showcase?offer=o1');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    expect(await within(sheet).findByText(/1\.500/)).toBeInTheDocument();
-    expect(within(sheet).queryByRole('button', { name: 'Ekle' })).not.toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Kabul et' }));
+    expect(await within(sheet).findByText(/1,500/)).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/quotes/q1/decide')?.body).toEqual({ accept: true, price_minor: 150_000 }));
   });
 
@@ -261,8 +261,8 @@ describe('ShowcasePage', () => {
     const calls = mockFetch(answers({}, { 'POST /api/showcase/offers': own() }));
     renderAt('/showcase?tab=own&module=stock-count');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Teklifle' }));
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Onaya gönder' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'By quote' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toEqual({
       module_id: 'stock-count', title: 'Stok sayımı', summary: 'Rafları haftalık sayar.', pricing: { kind: 'quote' }, note: '',
     }));
@@ -277,8 +277,8 @@ describe('ShowcasePage', () => {
   it('names_a_price_in_the_smallest_unit', async () => {
     const calls = mockFetch(answers({ quotes: [quote({ selling: true })] }, { 'POST /api/showcase/quotes/q1/answer': quote({ selling: true, state: 'answered', price_minor: 125_050 }) }));
     renderAt('/showcase?tab=quotes');
-    await userEvent.type(await screen.findByLabelText(/^Fiyat/, {}, LOADED), '1.250,50');
-    await userEvent.click(screen.getByRole('button', { name: 'Fiyatı gönder' }));
+    await userEvent.type(await screen.findByLabelText(/^Price/, {}, LOADED), '1,250.50');
+    await userEvent.click(screen.getByRole('button', { name: 'Send the price' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/quotes/q1/answer')?.body).toEqual({ price_minor: 125_050 }));
   });
 
@@ -286,7 +286,7 @@ describe('ShowcasePage', () => {
     mockFetch(answers({ offers: [card()] }));
     renderAt('/showcase?tab=reviews');
     expect(await screen.findByRole('button', { name: /Randevu hatırlatma/ }, LOADED)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Onay' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approval' })).not.toBeInTheDocument();
   });
 
   it('sets_a_price_once_the_account_is_there', async () => {
@@ -294,10 +294,10 @@ describe('ShowcasePage', () => {
     const calls = mockFetch(answers({ prices_open: true, payout }, { 'POST /api/showcase/offers': own() }));
     renderAt('/showcase?tab=own&module=stock-count');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Fiyatla' }));
-    expect(within(sheet).getByRole('button', { name: 'Onaya gönder' })).toBeDisabled();
-    await userEvent.type(within(sheet).getByLabelText(/^Fiyat/), '1.000');
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Onaya gönder' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'For a price' }));
+    expect(within(sheet).getByRole('button', { name: 'Send for review' })).toBeDisabled();
+    await userEvent.type(within(sheet).getByLabelText(/^Price/), '1,000');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ pricing: { kind: 'price', price_minor: 100_000 } }));
   });
 
@@ -309,12 +309,12 @@ describe('ShowcasePage', () => {
     }));
     renderAt('/showcase?offer=o1');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    expect(await within(sheet).findByRole('button', { name: '7 gün dene' })).toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole('button', { name: /satın al/ }));
-    for (const [label, text] of [['Ad soyad ya da şirket adı', 'Ada'], ['E-posta', 'ada@example.test'], ['Telefon', '0555'], ['Fatura adresi', 'Ankara']]) {
+    expect(await within(sheet).findByRole('button', { name: 'Try for 7 days' })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Buy/ }));
+    for (const [label, text] of [['Full name or company name', 'Ada'], ['E-mail', 'ada@example.test'], ['Phone', '0555'], ['Invoice address', 'Ankara']]) {
       await userEvent.type(within(sheet).getByLabelText(label), text);
     }
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Ödemeye geç' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Go to payment' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/buy')?.body).toEqual({ name: 'Ada', email: 'ada@example.test', phone: '0555', address: 'Ankara', price_minor: 100_000 }));
   });
 
@@ -324,9 +324,9 @@ describe('ShowcasePage', () => {
     mockFetch(answers({ prices_open: true, offers: [card(priced)], orders: [order({ ...waiting, amount_minor: 90_000 }), order({ ...waiting, order_id: 's2', pay_url: 'https://jeeta.test/pay/s2' })] }, { 'GET /api/showcase/offers/o1': detail(priced) }));
     renderAt('/showcase?offer=o1');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    expect(await within(sheet).findByRole('link', { name: 'Ödemeye git' })).toHaveAttribute('href', 'https://jeeta.test/pay/s2');
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Bilgilerimi düzelt' }));
-    expect(within(sheet).getByLabelText('Telefon')).toHaveValue('0555');
+    expect(await within(sheet).findByRole('link', { name: 'Go to payment' })).toHaveAttribute('href', 'https://jeeta.test/pay/s2');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Correct my details' }));
+    expect(within(sheet).getByLabelText('Phone')).toHaveValue('0555');
   });
 
   it('tries_a_by_quote_module_before_asking_for_a_price', async () => {
@@ -334,23 +334,23 @@ describe('ShowcasePage', () => {
     const calls = mockFetch(answers({ offers: [card(byQuote)] }, { 'GET /api/showcase/offers/o1': detail(byQuote), 'POST /api/showcase/offers/o1/try': { module_id: 'randevu', version: 1 } }));
     renderAt('/showcase?offer=o1');
     const sheet = await screen.findByRole('dialog', {}, LOADED);
-    await userEvent.click(await within(sheet).findByRole('button', { name: '7 gün dene' }));
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Try for 7 days' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/try')).toBeTruthy());
   });
 
   it('asks_the_seller_alone_to_correct_a_refused_account', async () => {
     mockFetch(answers({ orders: [order({ transfer_refused: true }), order({ order_id: 's2', selling: false, title: 'Kargo' })] }));
     renderAt('/showcase?tab=orders');
-    expect(await screen.findAllByText(/Banka hesabın kabul edilmedi/, {}, LOADED)).toHaveLength(1);
-    expect(screen.getAllByText(/Payın/)).toHaveLength(1);
+    expect(await screen.findAllByText(/Your bank account was not accepted/, {}, LOADED)).toHaveLength(1);
+    expect(screen.getAllByText(/Your share/)).toHaveLength(1);
   });
 
   it('gives_the_money_back_only_from_the_side_that_sold', async () => {
     const calls = mockFetch(answers({ orders: [order(), order({ order_id: 's2', selling: false, title: 'Kargo' })] }, { 'POST /api/showcase/orders/s1/refund': order({ state: 'refunded' }) }));
     renderAt('/showcase?tab=orders');
-    const refund = await screen.findByRole('button', { name: 'Parayı iade et' }, LOADED);
+    const refund = await screen.findByRole('button', { name: 'Give the money back' }, LOADED);
     await userEvent.click(refund);
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Parayı iade et' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Give the money back' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/orders/s1/refund')?.body).toEqual({ amount_minor: 100_000 }));
   });
 });

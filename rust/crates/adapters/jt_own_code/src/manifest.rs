@@ -27,11 +27,13 @@ fn name_ok(name: &str) -> bool {
 /// Whether `key` may name a module: not one Jeeta brings, which is changed by `place`.
 pub fn key_ok(key: &str) -> Result<(), String> {
     if !module_id_valid(key) {
-        return Err("Modül adı küçük harf, rakam, tire ve alt çizgiden oluşmalı".into());
+        return Err(
+            "A module's name takes lowercase letters, digits, hyphens and underscores".into(),
+        );
     }
     if modules::catalog().iter().any(|b| b.id == key) {
         return Err(format!(
-            "\"{key}\" Jeeta'nın kendi modülü. Onu özelleştirmek için başka bir ad ver ve place: \"{key}\" yaz"
+            "\"{key}\" is Jeeta's own module. To adapt it, give another name and write place: \"{key}\""
         ));
     }
     Ok(())
@@ -43,7 +45,7 @@ pub fn offer_ok(offer: &str) -> Result<(), String> {
     if (1..=64).contains(&offer.len()) && offer.chars().all(plain) {
         Ok(())
     } else {
-        Err("Teklifin kimliği geçersiz".into())
+        Err("The offer's id is not valid".into())
     }
 }
 
@@ -62,50 +64,52 @@ pub fn check(m: &ModuleInfo) -> Result<(), String> {
         ("watch", m.watch.len(), ALONE),
     ] {
         if n > most {
-            return Err(here(format!("{what} en çok {most} tane olabilir")));
+            return Err(here(format!("{what}: at most {most}")));
         }
     }
     if json!(m).to_string().len() > SAID {
         return Err(here(
-            "kendini anlatan kısmı (adımlar, girdiler, açıklamalar) çok büyük".into(),
+            "the part that describes it (steps, inputs, descriptions) is too large".into(),
         ));
     }
     let mut patterns = 0;
     for (what, text, most) in [("title", &m.title, 60), ("about", &m.about, 400)] {
         if text.trim().is_empty() || text.chars().count() > most {
-            return Err(here(format!("{what} 1 ile {most} harf arasında olmalı")));
+            return Err(here(format!("{what} must be 1 to {most} characters long")));
         }
     }
     if let Some(place) = &m.place
         && !modules::catalog().iter().any(|b| &b.id == place)
     {
-        return Err(here(format!("place bilinmiyor: {place}")));
+        return Err(here(format!("unknown place: {place}")));
     }
     for tool in &m.uses {
         if reach(tool).is_none() {
             return Err(here(format!(
-                "\"{tool}\" aracı burada kullanılamaz (yok, para harcıyor ya da geri alınamıyor)"
+                "\"{tool}\" cannot be used here (it does not exist, spends money or cannot be undone)"
             )));
         }
     }
     if let Some(place) = m.place.as_ref().filter(|_| !m.gives.is_empty()) {
         return Err(here(format!(
-            "\"{place}\" sayfasına katılan modül gives yazamaz: Akış'ta kendi yeri yoktur. \
-             Kaydı \"{place}\" adına ver ya da place: null yap"
+            "\"{place}\" is the page this module joins, so it cannot have gives: it has no place of its own in Flow. \
+             Give the record in the name of \"{place}\", or write place: null"
         )));
     }
     if let Some(kind) = m.gives.iter().find(|k| !kind_key_valid(k)) {
-        return Err(here(format!("kayıt türü adı geçersiz: {kind}")));
+        return Err(here(format!("the record type's name is not valid: {kind}")));
     }
     for f in &m.functions {
         let at = |e: String| here(format!("{}: {e}", f.name));
         if !name_ok(&f.name) {
-            return Err(at("işlev adı küçük harf, rakam ve alt çizgi olmalı".into()));
+            return Err(at(
+                "a function's name takes lowercase letters, digits and underscores".into(),
+            ));
         }
         if f.about.trim().is_empty() && !f.internal {
-            return Err(at("about gerekli".into()));
+            return Err(at("about is required".into()));
         }
-        rules::valid(&f.input, "girdi", &mut patterns).map_err(at)?;
+        rules::valid(&f.input, "input", &mut patterns).map_err(at)?;
     }
     if let Some(d) = m
         .does
@@ -113,17 +117,17 @@ pub fn check(m: &ModuleInfo) -> Result<(), String> {
         .find(|d| !name_ok(&d.name) || !(1..=120).contains(&d.about.trim().chars().count()))
     {
         return Err(here(format!(
-            "does.{}: adı küçük harf, rakam ve alt çizgi, about 1-120 harf olmalı",
+            "does.{}: the name takes lowercase letters, digits and underscores, and about 1 to 120 characters",
             d.name
         )));
     }
     if let Some(s) = m.screens.iter().find(|s| !name_ok(&s.name)) {
-        return Err(here(format!("ekran adı geçersiz: {}", s.name)));
+        return Err(here(format!("the screen's name is not valid: {}", s.name)));
     }
     let needs = m.functions.iter().flat_map(|f| &f.needs);
     for need in needs.chain(m.screens.iter().flat_map(|s| &s.needs)) {
         if !Permission::all().iter().any(|p| p.key() == need) {
-            return Err(here(format!("izin bilinmiyor: {need}")));
+            return Err(here(format!("unknown permission: {need}")));
         }
     }
     Ok(())
@@ -132,30 +136,30 @@ pub fn check(m: &ModuleInfo) -> Result<(), String> {
 /// What a new version of the module changes, in the owner's words.
 pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String> {
     let (Some(new), old) = (new, old) else {
-        return vec!["Bu modül kapanıyor; kayıtları saklanıyor".into()];
+        return vec!["This module closes; its records are kept".into()];
     };
     let mut out = Vec::new();
     for s in &new.screens {
         match old.and_then(|o| o.screens.iter().find(|x| x.name == s.name)) {
-            None => out.push(format!("Yeni ekran: {}", s.title)),
-            Some(o) if o.mark != s.mark => out.push(format!("Değişen ekran: {}", s.title)),
+            None => out.push(format!("New screen: {}", s.title)),
+            Some(o) if o.mark != s.mark => out.push(format!("Changed screen: {}", s.title)),
             Some(_) => {}
         }
     }
     for f in new.functions.iter().filter(|f| !f.internal) {
         match old.and_then(|o| o.function(&f.name)) {
-            None => out.push(format!("Yeni iş: {}", f.about)),
+            None => out.push(format!("New action: {}", f.about)),
             Some(o) if (&o.mark, &o.input) != (&f.mark, &f.input) => {
-                out.push(format!("Değişen iş: {}", f.about));
+                out.push(format!("Changed action: {}", f.about));
             }
             Some(_) => {}
         }
     }
     for d in &new.does {
         match old.and_then(|o| o.does.iter().find(|x| x.name == d.name)) {
-            None => out.push(format!("Yeni, kendiliğinden: {}", d.about)),
+            None => out.push(format!("New, by itself: {}", d.about)),
             Some(o) if o.mark != d.mark => {
-                out.push(format!("Değişen, kendiliğinden: {}", d.about));
+                out.push(format!("Changed, by itself: {}", d.about));
             }
             Some(_) => {}
         }
@@ -165,14 +169,16 @@ pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String
     for kind in &new.on {
         let mark = format!("on.{kind}");
         if !before.contains(kind) {
-            out.push(format!("Kendiliğinden işleyeceği yeni kayıt türü: {kind}"));
+            out.push(format!("New record type it handles by itself: {kind}"));
         } else if old.is_some_and(|o| o.marks.get(&mark) != new.marks.get(&mark)) {
-            out.push(format!("Kendiliğinden işleyişi değişen kayıt türü: {kind}"));
+            out.push(format!(
+                "Record type it now handles differently by itself: {kind}"
+            ));
         }
     }
     for kind in before.iter().filter(|k| !new.on.contains(k)) {
         out.push(format!(
-            "Artık kendiliğinden işlemeyeceği kayıt türü: {kind}"
+            "Record type it no longer handles by itself: {kind}"
         ));
     }
     let watches = |m: &ModuleInfo| -> BTreeMap<String, String> {
@@ -183,9 +189,9 @@ pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String
     if seen != watches(new) {
         out.push(
             match (seen.is_empty(), new.watch.is_empty()) {
-                (true, _) => "Yeni: dikkat etmeniz gerekeni kendiliğinden haber verir",
-                (_, true) => "Artık kendiliğinden haber vermez",
-                _ => "Haber verdiği şeyler değişiyor",
+                (true, _) => "New: tells you by itself what needs your attention",
+                (_, true) => "No longer tells you anything by itself",
+                _ => "The things it tells you are changing",
             }
             .into(),
         );
@@ -196,27 +202,27 @@ pub fn changes(old: Option<&ModuleInfo>, new: Option<&ModuleInfo>) -> Vec<String
             .iter()
             .filter(|s| !new.screens.iter().any(|n| n.name == s.name))
         {
-            out.push(format!("Kalkan ekran: {}", s.title));
+            out.push(format!("Removed screen: {}", s.title));
         }
         for f in o
             .functions
             .iter()
             .filter(|f| !f.internal && new.function(&f.name).is_none())
         {
-            out.push(format!("Kalkan iş: {}", f.about));
+            out.push(format!("Removed action: {}", f.about));
         }
         for d in o
             .does
             .iter()
             .filter(|d| !new.does.iter().any(|n| n.name == d.name))
         {
-            out.push(format!("Kalkan, kendiliğinden: {}", d.about));
+            out.push(format!("Removed, by itself: {}", d.about));
         }
     }
     if out.is_empty() {
-        out.push("Görünen bir şey değişmiyor, yalnız iç işleyişi değişiyor".into());
+        out.push("Nothing you see changes, only how it works inside".into());
     } else if old.is_some_and(|o| o.rest != new.rest) {
-        out.push("Bunların dışında iç işleyişi de değişiyor".into());
+        out.push("Besides these, how it works inside changes too".into());
     }
     out
 }

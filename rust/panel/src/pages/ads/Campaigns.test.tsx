@@ -12,10 +12,10 @@ it('leads with the campaign queue, its budget and results; legacy controls are s
     'href',
     '/ads?campaign=campaign-1',
   );
-  expect(screen.getByText('41 form')).toBeVisible();
-  expect(screen.getByRole('progressbar', { name: 'Harcanan / bütçe' })).toHaveAttribute('aria-valuenow');
-  expect(screen.getByRole('button', { name: 'Reklam kampanyası aç' })).toBeVisible();
-  expect(screen.queryByText('Reklam seti bağla')).not.toBeInTheDocument();
+  expect(screen.getByText('41 forms')).toBeVisible();
+  expect(screen.getByRole('progressbar', { name: 'Spent / budget' })).toHaveAttribute('aria-valuenow');
+  expect(screen.getByRole('button', { name: 'Open an ad campaign' })).toBeVisible();
+  expect(screen.queryByText('Bind ad set')).not.toBeInTheDocument();
 });
 
 it('renders provider markup only in an opaque sandbox, with placement selection', async () => {
@@ -29,7 +29,7 @@ it('renders provider markup only in an opaque sandbox, with placement selection'
   const preview = await screen.findByTitle('Mavi kupa');
   expect(preview).toHaveAttribute('sandbox', 'allow-scripts');
   expect(preview).toHaveAttribute('srcdoc', '<iframe src="https://example.com/preview"></iframe>');
-  await userEvent.selectOptions(screen.getByLabelText('Yerleşim'), 'instagram_story');
+  await userEvent.selectOptions(screen.getByLabelText('Placement'), 'instagram_story');
   await waitFor(() => expect(calls.some((c) => c.search === '?placement=instagram_story')).toBe(true));
   expect(screen.getByText(campaign.plan.audience_summary)).toBeVisible();
   expect(screen.getByText(campaign.moves[0].reason)).toBeVisible();
@@ -47,11 +47,11 @@ it('requires a reason to decline a proposal and sends the revision', async () =>
     },
   });
   renderAt('/ads?campaign=campaign-1');
-  await userEvent.click(await screen.findByRole('button', { name: 'Reddet' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByRole('button', { name: 'Reddet' })).toBeDisabled();
-  await userEvent.type(within(dialog).getByLabelText('Neden'), 'Bu hafta uygun değil');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
+  expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeDisabled();
+  await userEvent.type(within(dialog).getByLabelText('Reason'), 'Bu hafta uygun değil');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
       expected_revision: 4,
@@ -71,22 +71,25 @@ it('uses a neutral preview when the provider is unavailable', async () => {
   renderAt('/ads?campaign=campaign-1');
   expect(await screen.findByText('El yapımı kupalar')).toBeVisible();
   expect(screen.getByText('Yeni seri')).toBeVisible();
-  expect(screen.getByText('Daha fazla bilgi')).toBeVisible();
+  expect(screen.getByText('Learn more')).toBeVisible();
 });
 
 import { fireEvent } from '@testing-library/react';
-import { formatMoney } from '@/lib/format';
+import { formatMoney as money } from '@/lib/format';
+
+/** As Testing Library reads it from the page: the no-break space is a plain one. */
+const formatMoney = (minor: number, currency: string) => money(minor, currency).replace(/\s/g, ' ');
 import { generalBudget } from '@/test/ads';
 
 async function fillOpening() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Reklam kampanyası aç' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open an ad campaign' }));
   const dialog = screen.getByRole('dialog');
-  await userEvent.type(within(dialog).getByLabelText('Hedef', { exact: false }), 'Yeni müşterilere ulaş');
+  await userEvent.type(within(dialog).getByLabelText('Goal', { exact: false }), 'Yeni müşterilere ulaş');
   await userEvent.type(
-    within(dialog).getByLabelText('Reklam kampanyası bütçesi', { exact: false }),
-    '1.250,50',
+    within(dialog).getByLabelText('Ad campaign budget', { exact: false }),
+    '1,250.50',
   );
-  fireEvent.change(within(dialog).getByLabelText('Başlama saati', { exact: false }), {
+  fireEvent.change(within(dialog).getByLabelText('Start time', { exact: false }), {
     target: { value: '2026-12-01T09:00' },
   });
   return dialog;
@@ -98,14 +101,13 @@ it('opens with required goal, minor-unit budget and local start converted to RFC
   expect(
     within(dialog).getByText(
       // What the open campaign has not spent yet is held, so it is not free for another.
-      `Genel reklam bütçesinde kalan: ${formatMoney(
+      `General ad budget remaining: ${formatMoney(
         generalBudget.remaining - (campaign.budget_minor - campaign.totals.spent_minor),
         'TRY',
-        'tr',
       )}`,
     ),
   ).toBeVisible();
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Reklam kampanyası aç' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Open an ad campaign' }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
       request_key: expect.any(String),
@@ -120,27 +122,27 @@ it('opens with required goal, minor-unit budget and local start converted to RFC
 // The refusals as `jt_app::usecases::ads` gives them: `CONFLICT` with `details.reason`, and
 // what is left under the limit in `details.left`.
 it.each([
-  ['no_general_ad_budget', 'Önce Bütçe sayfasında genel reklam bütçesini belirleyin.'],
+  ['no_general_ad_budget', 'First set a general ad budget on the Budget page.'],
   [
     'no_paid_lane',
-    "Kurallar'da reklam bütçesi yok.",
+    "The rules set no ad budget.",
   ],
-  ['spend_stopped', 'Reklam harcaması durdurulmuş. Bütçe sayfasından yeniden açılabilir.'],
+  ['spend_stopped', 'Ad spending is stopped. It can be turned on again on the Budget page.'],
   [
     'above_general_budget',
-    `Reklam kampanyası bütçesi genel reklam bütçesinde kalanı aşıyor. Kalan: ${formatMoney(1200, 'TRY', 'tr')}.`,
+    `The ad campaign budget exceeds what is left of the general ad budget. Left: ${formatMoney(1200, 'TRY')}.`,
   ],
   [
     'above_strategy_cap',
-    `Reklam kampanyası bütçesi Kurallar'daki reklam bütçesini aşıyor. Kalan: ${formatMoney(1200, 'TRY', 'tr')}.`,
+    `The ad campaign budget exceeds the ad budget in the rules. Left: ${formatMoney(1200, 'TRY')}.`,
   ],
   [
     'above_rules_cap',
-    `Reklam kampanyası bütçesi Kurallar'daki reklam bütçesini aşıyor. Kalan: ${formatMoney(1200, 'TRY', 'tr')}.`,
+    `The ad campaign budget exceeds the ad budget in the rules. Left: ${formatMoney(1200, 'TRY')}.`,
   ],
   [
     'above_account_cap',
-    `Reklam kampanyası bütçesi reklam hesabının harcama sınırını aşıyor. Kalan: ${formatMoney(1200, 'TRY', 'tr')}.`,
+    `The ad campaign budget exceeds the ad account’s spending limit. Left: ${formatMoney(1200, 'TRY')}.`,
   ],
 ])('explains %s refusals plainly', async (reason, message) => {
   mockFetch({
@@ -153,10 +155,10 @@ it.each([
   });
   renderAt('/ads');
   const dialog = await fillOpening();
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Reklam kampanyası aç' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Open an ad campaign' }));
   expect(await within(dialog).findByText(message)).toBeVisible();
   // The ad budget's ceiling is the owner's Kurallar (design 2026-11-19 §4.6.2): said where it changes.
-  const rules = within(dialog).queryByRole('link', { name: "Kurallar'da değiştir" });
+  const rules = within(dialog).queryByRole('link', { name: "Change it in the rules" });
   if (['no_paid_lane', 'above_strategy_cap', 'above_rules_cap'].includes(reason)) expect(rules).toHaveAttribute('href', '/knowledge#kurallar');
   else expect(rules).not.toBeInTheDocument();
 });
@@ -179,9 +181,9 @@ it('loads open pages by cursor, sorts by start time, filters platforms, and reve
   renderAt('/ads');
   await screen.findByText('Sonraki reklam');
   expect(calls.some((c) => c.search.includes('closed'))).toBe(false);
-  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
   await screen.findByRole('link', { name: campaign.title });
-  const queue = screen.getByRole('list', { name: 'Reklam kampanyaları' });
+  const queue = screen.getByRole('list', { name: 'Ad campaigns' });
   expect(
     within(queue)
       .getAllByRole('link')
@@ -189,7 +191,7 @@ it('loads open pages by cursor, sorts by start time, filters platforms, and reve
   ).toEqual([campaign.title, 'Sonraki reklam']);
   await userEvent.selectOptions(screen.getByLabelText('Platform', { exact: true }), 'facebook');
   expect(within(queue).queryByText('Sonraki reklam')).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Kapanmış reklam kampanyalarını göster' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Show closed ad campaigns' }));
   expect(await screen.findByRole('link', { name: 'Biten reklam' })).toBeVisible();
 });
 
@@ -206,22 +208,22 @@ it.each(['ended', 'expired', 'declined'])('keeps %s campaigns read-only', async 
   renderAt('/ads?campaign=campaign-1');
   await screen.findByRole('heading', { name: campaign.title });
   for (const name of [
-    'Onayla',
-    'Reddet',
-    'Sürdür',
-    'Bitir',
-    'Kampanyayı durdur',
-    'Bütçeyi ve bitiş tarihini değiştir',
+    'Approve',
+    'Reject',
+    'Resume',
+    'End',
+    'Pause ad campaign',
+    'Change budget and end date',
   ])
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   if (state === 'expired')
-    expect(screen.getByText('Bu önerinin onay süresi doldu. Harcama yapılmadı.')).toBeVisible();
+    expect(screen.getByText('This proposal expired without approval. Nothing was spent.')).toBeVisible();
 });
 
 it.each([
-  ['proposed', 'Onayla', 'approve'],
-  ['paused', 'Sürdür', 'resume'],
-  ['live', 'Bitir', 'end'],
+  ['proposed', 'Approve', 'approve'],
+  ['paused', 'Resume', 'resume'],
+  ['live', 'End', 'end'],
 ])('uses the revision for %s → %s', async (state, name, action) => {
   const stop =
     state === 'paused'
@@ -243,11 +245,11 @@ it.each([
     // Ending cannot be undone: it is confirmed first, and says what happens to the money.
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/yeniden başlatılamaz/)).toBeVisible();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Bitir' }));
+    expect(within(dialog).getByText(/cannot be started again/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'End' }));
   }
   if (stop)
-    expect(screen.getByText('Bir kişi durdurdu: Yeni görsel bekliyoruz')).toBeVisible();
+    expect(screen.getByText('Stopped by a person: Yeni görsel bekliyoruz')).toBeVisible();
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({
       path: `/api/ads/campaigns/campaign-1/${action}`,
@@ -265,9 +267,9 @@ it('aggregates daily spend and results across ads and shows no fabricated zero c
     },
   });
   renderAt('/ads?campaign=campaign-1');
-  expect(await screen.findByText('7 form')).toBeVisible();
-  expect(screen.getByText(`Harcanan: ${formatMoney(30000, 'TRY', 'tr')}`)).toBeVisible();
-  expect(screen.getByText('Sonuç başına maliyet').parentElement).toHaveTextContent('—');
+  expect(await screen.findByText('7 forms')).toBeVisible();
+  expect(screen.getByText(`Spent: ${formatMoney(30000, 'TRY')}`)).toBeVisible();
+  expect(screen.getByText('Cost per result').parentElement).toHaveTextContent('—');
 });
 
 it('ads workers can read but cannot open, approve or edit campaign money', async () => {
@@ -281,11 +283,11 @@ it('ads workers can read but cannot open, approve or edit campaign money', async
   });
   const { router } = renderAt('/ads');
   await screen.findByRole('link', { name: campaign.title });
-  expect(screen.queryByRole('button', { name: 'Reklam kampanyası aç' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Open an ad campaign' })).not.toBeInTheDocument();
   await router.navigate('/ads?campaign=campaign-1');
   await screen.findByRole('heading', { name: campaign.title });
   expect(
-    screen.queryByRole('button', { name: 'Bütçeyi ve bitiş tarihini değiştir' }),
+    screen.queryByRole('button', { name: 'Change budget and end date' }),
   ).not.toBeInTheDocument();
 });
 
@@ -299,10 +301,10 @@ it('pauses with a required reason and updates budget and end time with the revis
     'PATCH /api/ads/campaigns/campaign-1': queued,
   });
   renderAt('/ads?campaign=campaign-1');
-  await userEvent.click(await screen.findByRole('button', { name: 'Kampanyayı durdur' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Pause ad campaign' }));
   let dialog = screen.getByRole('dialog');
-  await userEvent.type(within(dialog).getByLabelText('Neden'), 'Yeni görsel bekliyoruz');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Kampanyayı durdur' }));
+  await userEvent.type(within(dialog).getByLabelText('Reason'), 'Yeni görsel bekliyoruz');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Pause ad campaign' }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
       expected_revision: 4,
@@ -310,14 +312,14 @@ it('pauses with a required reason and updates budget and end time with the revis
     }),
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  await userEvent.click(screen.getByRole('button', { name: 'Bütçeyi ve bitiş tarihini değiştir' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Change budget and end date' }));
   dialog = screen.getByRole('dialog');
-  await userEvent.clear(within(dialog).getByLabelText('Reklam kampanyası bütçesi'));
-  await userEvent.type(within(dialog).getByLabelText('Reklam kampanyası bütçesi'), '6.000,50');
-  fireEvent.change(within(dialog).getByLabelText('Bitiş tarihi (isteğe bağlı)'), {
+  await userEvent.clear(within(dialog).getByLabelText('Ad campaign budget'));
+  await userEvent.type(within(dialog).getByLabelText('Ad campaign budget'), '6,000.50');
+  fireEvent.change(within(dialog).getByLabelText('End date (optional)'), {
     target: { value: '2026-12-20T15:30' },
   });
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
       expected_revision: 4,
@@ -333,8 +335,8 @@ it('links to Budget when the existing ad budget is not general', async () => {
     'GET /api/budget/items': [{ ...generalBudget, item: { ...generalBudget.item, general: false } }],
   });
   renderAt('/ads');
-  expect(await screen.findByText('Başlamak için genel reklam bütçesini belirleyin.')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Bütçe’de gör' })).toHaveAttribute('href', '/budget');
+  expect(await screen.findByText('Set a general ad budget to get started.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'View in Budget' })).toHaveAttribute('href', '/budget');
 });
 
 it('lets an ads worker pause a running campaign without granting resume or money edits', async () => {
@@ -347,11 +349,11 @@ it('lets an ads worker pause a running campaign without granting resume or money
     },
   });
   renderAt('/ads?campaign=campaign-1');
-  expect(await screen.findByRole('button', { name: 'Kampanyayı durdur' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Sürdür' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Bitir' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Pause ad campaign' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'End' })).not.toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: 'Bütçeyi ve bitiş tarihini değiştir' }),
+    screen.queryByRole('button', { name: 'Change budget and end date' }),
   ).not.toBeInTheDocument();
 });
 
@@ -394,13 +396,13 @@ it('offers no budget or end change on a built campaign, and no resume while the 
   });
   renderAt('/ads?campaign=campaign-1');
   expect(
-    await screen.findByText('Bütçe durdurdu; kendiliğinden sürer: genel reklam bütçesi bu dönem için doldu'),
+    await screen.findByText('Stopped by the budget; goes on by itself: the general ad budget is used up for this period'),
   ).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Sürdür' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: 'Bütçeyi ve bitiş tarihini değiştir' }),
+    screen.queryByRole('button', { name: 'Change budget and end date' }),
   ).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Bitir' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'End' })).toBeVisible();
 });
 
 it('says why a campaign ended and when the ad platform has not confirmed its pause yet', async () => {
@@ -418,22 +420,22 @@ it('says why a campaign ended and when the ad platform has not confirmed its pau
     },
   });
   renderAt('/ads?campaign=campaign-1');
-  expect(await screen.findByText('Bir kişi bitirdi.')).toBeVisible();
-  expect(screen.getByText(/Reklam platformunda durdurulması bekleniyor/)).toBeVisible();
+  expect(await screen.findByText('Ended by a person.')).toBeVisible();
+  expect(screen.getByText(/Waiting for the ad platform to confirm the pause/)).toBeVisible();
 });
 
 it('refuses an end date outside 24 hours to 90 days after the start before sending', async () => {
   const calls = mockFetch({ ...adsAnswers, 'POST /api/ads/campaigns': campaign });
   renderAt('/ads');
   const dialog = await fillOpening();
-  fireEvent.change(within(dialog).getByLabelText('Bitiş tarihi (isteğe bağlı)'), {
+  fireEvent.change(within(dialog).getByLabelText('End date (optional)'), {
     target: { value: '2026-12-01T20:00' },
   });
-  expect(within(dialog).getByRole('button', { name: 'Reklam kampanyası aç' })).toBeDisabled();
-  fireEvent.change(within(dialog).getByLabelText('Bitiş tarihi (isteğe bağlı)'), {
+  expect(within(dialog).getByRole('button', { name: 'Open an ad campaign' })).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText('End date (optional)'), {
     target: { value: '2026-12-02T09:00' },
   });
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Reklam kampanyası aç' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Open an ad campaign' }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
       end_at: new Date('2026-12-02T09:00').toISOString(),
@@ -464,18 +466,18 @@ it('tells a person why the agent’s plan was turned down, in words they can act
     },
   });
   renderAt('/ads?campaign=campaign-1');
-  expect(await screen.findByText('Ajanın son planı geri çevrildi (2/3)')).toBeVisible();
+  expect(await screen.findByText('The agent’s last plan was turned down (2/3)')).toBeVisible();
   expect(
-    screen.getByText('Reklam hesabı kullanılamıyor: bağlı ve doğrulanmış bir reklam hesabı gerekli.'),
+    screen.getByText('The ad account cannot be used: a connected, verified ad account is needed.'),
   ).toBeVisible();
   // A connection that may only read says which permission to allow when reconnecting.
   expect(
-    screen.getByText((text) => text.includes('reklam oluşturma izni yok (ads_management)')),
+    screen.getByText((text) => text.includes('it lacks ads_management')),
   ).toBeVisible();
   expect(
-    screen.getByText((text) => text.includes(`En az: ${formatMoney(700000, 'TRY', 'tr')}.`)),
+    screen.getByText((text) => text.includes(`At least: ${formatMoney(700000, 'TRY')}.`)),
   ).toBeVisible();
-  expect(screen.getByText('Ajanın düzelteceği alan: ads[0].primary_text')).toBeVisible();
+  expect(screen.getByText('For the agent to fix: ads[0].primary_text')).toBeVisible();
   // The goal is not said twice when the title is the goal.
   expect(screen.getAllByText(campaign.title)).toHaveLength(1);
 });
@@ -508,12 +510,12 @@ it('shows a search campaign by its headlines, descriptions and keywords, and ask
     'GET /api/ads/campaigns/campaign-1': { campaign: search, days: [], materials: [], platforms },
   });
   renderAt('/ads?campaign=campaign-1');
-  expect(await screen.findByText('Bu reklam platformu önizleme göstermiyor; reklamın metinleri aşağıda.')).toBeVisible();
+  expect(await screen.findByText('This ad platform shows no preview; the ad’s texts are below.')).toBeVisible();
   expect(screen.getByText('Yeni seri çıktı')).toBeVisible();
   expect(screen.getByText('Her kupa tek tek elde yapılır.')).toBeVisible();
   expect(screen.getByText('el yapımı kupa · seramik kupa')).toBeVisible();
   // No placement to choose, no call to action, and the provider is not asked for a preview.
-  expect(screen.queryByLabelText('Yerleşim')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Placement')).not.toBeInTheDocument();
   expect(calls.some((c) => c.path.endsWith('/preview'))).toBe(false);
   // In the list it is a Google campaign.
   renderAt('/ads');
@@ -536,24 +538,24 @@ it('tells a person when the chosen ad account’s platform does not run a campai
   renderAt('/ads');
   const dialog = await fillOpening();
   // Only ad accounts are offered, each with its platform.
-  const account = within(dialog).getByLabelText('Reklam hesabı (isteğe bağlı)');
+  const account = within(dialog).getByLabelText('Ad account (optional)');
   expect(await within(account).findByRole('option', { name: 'Arama hesabı · Google' })).toBeInTheDocument();
   expect(within(account).queryByRole('option', { name: /Sayfa/ })).not.toBeInTheDocument();
-  fireEvent.change(within(dialog).getByLabelText('Bitiş tarihi (isteğe bağlı)'), {
+  fireEvent.change(within(dialog).getByLabelText('End date (optional)'), {
     target: { value: '2026-12-03T09:00' },
   });
   await userEvent.selectOptions(account, 'g1');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Reklam kampanyası aç' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Open an ad campaign' }));
   expect(
     await within(dialog).findByText(
-      'Seçtiğiniz reklam hesabının platformu bu sürede reklam kampanyası çalıştırmıyor: en az 72 saat, en çok 89 gün.',
+      'The platform of the ad account you chose does not run an ad campaign of this length: at least 72 hours, at most 89 days.',
     ),
   ).toBeVisible();
 });
 
 it('shows LinkedIn’s targeting notice on a LinkedIn campaign and where a LinkedIn ad account is chosen', async () => {
   const notice =
-    'LinkedIn araçları; cinsiyet, yaş, ırk ya da etnik köken gibi kişisel özelliklere göre ayrımcılık yapmak için kullanılamaz.';
+    'LinkedIn tools may not be used to discriminate based on personal characteristics such as gender, age, race, or ethnicity.';
   const sponsored = {
     ...campaign,
     plan: {
@@ -562,7 +564,7 @@ it('shows LinkedIn’s targeting notice on a LinkedIn campaign and where a Linke
       placements: 'automatic',
       ads: [
         {
-          name: 'Sponsorlu içerik',
+          name: 'Sponsorlu piece',
           material_ids: [],
           primary_text: 'Yeni seri çıktı',
           headline: 'El yapımı kupalar',
@@ -588,11 +590,11 @@ it('shows LinkedIn’s targeting notice on a LinkedIn campaign and where a Linke
   renderAt('/ads?campaign=campaign-1');
   // The campaign's page: LinkedIn's notice by the audience, the ad's own texts, no preview asked.
   expect(await screen.findByText(notice)).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Daha fazla bilgi' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Learn more' })).toHaveAttribute(
     'href',
     'https://www.linkedin.com/help/lms/answer/86856',
   );
-  expect(screen.getByText('Bu reklam platformu önizleme göstermiyor; reklamın metinleri aşağıda.')).toBeVisible();
+  expect(screen.getByText('This ad platform shows no preview; the ad’s texts are below.')).toBeVisible();
   expect(screen.getByText('Yeni seri çıktı')).toBeVisible();
   expect(calls.some((c) => c.path.endsWith('/preview'))).toBe(false);
 
@@ -600,7 +602,7 @@ it('shows LinkedIn’s targeting notice on a LinkedIn campaign and where a Linke
   // and not for another platform's account.
   renderAt('/ads');
   const dialog = await fillOpening();
-  const account = within(dialog).getByLabelText('Reklam hesabı (isteğe bağlı)');
+  const account = within(dialog).getByLabelText('Ad account (optional)');
   expect(await within(account).findByRole('option', { name: 'Şirket reklam hesabı · LinkedIn' })).toBeInTheDocument();
   expect(within(dialog).queryByText(notice)).not.toBeInTheDocument();
   await userEvent.selectOptions(account, 'm1');
@@ -611,7 +613,7 @@ it('shows LinkedIn’s targeting notice on a LinkedIn campaign and where a Linke
 
 it('says on an X campaign, and where an X ads account is chosen, that X has no hard budget limit', async () => {
   const notice =
-    'X, bir kampanyanın toplam bütçesinde kesin olarak duracağını söylemiyor. Jeeta bu kampanyayı 15 dakikada bir okur ve bütçe dolunca kendisi durdurur; bu arada bütçeden biraz fazlası harcanabilir.';
+    "X does not promise to stop at a campaign's total budget. Jeeta reads this campaign every 15 minutes and pauses it itself once the budget is reached; a little more than the budget can be spent in between.";
   const promoted = {
     ...campaign,
     plan: {
@@ -620,7 +622,7 @@ it('says on an X campaign, and where an X ads account is chosen, that X has no h
       placements: 'automatic',
       ads: [
         {
-          name: 'Tanıtılan gönderi',
+          name: 'Tanıtılan post',
           material_ids: [],
           primary_text: 'Yeni seri çıktı',
           headline: 'El yapımı kupalar',
@@ -646,7 +648,7 @@ it('says on an X campaign, and where an X ads account is chosen, that X has no h
   renderAt('/ads?campaign=campaign-1');
   // The campaign's page: the notice by the budget, the ad's own texts, no preview asked.
   expect(await screen.findByText(notice)).toBeVisible();
-  expect(screen.getByText('Bu reklam platformu önizleme göstermiyor; reklamın metinleri aşağıda.')).toBeVisible();
+  expect(screen.getByText('This ad platform shows no preview; the ad’s texts are below.')).toBeVisible();
   expect(screen.getByText('Yeni seri çıktı')).toBeVisible();
   expect(calls.some((c) => c.path.endsWith('/preview'))).toBe(false);
   // In the list it is an X campaign.
@@ -656,7 +658,7 @@ it('says on an X campaign, and where an X ads account is chosen, that X has no h
   // Opening a campaign: the notice appears once an X ads account is chosen, not before and not
   // for another platform's account.
   const dialog = await fillOpening();
-  const account = within(dialog).getByLabelText('Reklam hesabı (isteğe bağlı)');
+  const account = within(dialog).getByLabelText('Ad account (optional)');
   expect(await within(account).findByRole('option', { name: 'X reklam hesabı · X' })).toBeInTheDocument();
   expect(within(dialog).queryByText(notice)).not.toBeInTheDocument();
   await userEvent.selectOptions(account, 'm1');

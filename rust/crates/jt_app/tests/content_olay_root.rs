@@ -39,7 +39,7 @@ async fn members(w: &World) -> Ctx {
     let owner_role = RoleDef {
         id: RoleId::new_v7(),
         key: SystemRole::Owner.key().into(),
-        name: "Sahip".into(),
+        name: "Owner".into(),
         permissions: SystemRole::Owner.permissions(),
         is_system: true,
     };
@@ -1080,7 +1080,7 @@ async fn a_special_day_with_no_olay_says_where_it_stands_and_what_the_system_ask
             occasion: "ogretmenler_gunu".into(),
             year: 2026,
         },
-        text: "Öğretmenler Günü için çekim".into(),
+        text: "Teachers' Day için çekim".into(),
         week_start: date!(2026 - 10 - 19),
         status: ShootStatus::Open,
         created_by: Actor::System {

@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CapabilityOut, MeOut } from '@/api/types';
 import i18n from '@/i18n/config';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { browser } from '@/lib/browser';
 import { formatRelative } from '@/lib/format';
 import { budgetItems, capabilities, connectorHealth, groups, hooks, me, repMe } from '@/test/fixtures';
@@ -167,14 +167,14 @@ async function cardOf(name: string): Promise<HTMLElement> {
 
 /** Narrow the list to devices (before the first connection there is no list to narrow). */
 async function selectDevices(user: ReturnType<typeof userEvent.setup>) {
-  const purpose = screen.queryByRole('combobox', { name: tr.capabilities.workbench.purposeLabel });
+  const purpose = screen.queryByRole('combobox', { name: en.capabilities.workbench.purposeLabel });
   if (purpose) await user.selectOptions(purpose, 'devices');
 }
 
 /** The phone panel of the named connection. */
 async function panelOf(name: string, _user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   const card = await cardOf(name);
-  return within(card).getByRole('group', { name: tr.capabilities.phone.title });
+  return within(card).getByRole('group', { name: en.capabilities.phone.title });
 }
 
 /** The value of the row labelled `label` in `panel`. */
@@ -189,51 +189,51 @@ describe('PhoneCard', () => {
     mockFetch(answers());
     renderAt('/capabilities');
     const panel = await panelOf('Galaxy A52 (R58M00000XX)', user);
-    expect(row(panel, tr.capabilities.phone.platform)).toBe(tr.capabilities.phone.platforms.android);
-    expect(row(panel, tr.capabilities.phone.model)).toBe('Galaxy A52');
-    expect(row(panel, tr.capabilities.phone.os)).toBe('13 (API 33)');
-    expect(row(panel, tr.capabilities.phone.computer)).toBe('ATOLYE-PC');
-    expect(row(panel, tr.capabilities.phone.version)).toBe('0.1.0');
-    expect(row(panel, tr.capabilities.phone.unicode)).toBe(tr.capabilities.phone.yes);
-    expect(row(panel, tr.capabilities.phone.commands)).toContain('tap_on');
-    expect(row(panel, tr.capabilities.phone.commands)).not.toContain('text.unicode');
+    expect(row(panel, en.capabilities.phone.platform)).toBe(en.capabilities.phone.platforms.android);
+    expect(row(panel, en.capabilities.phone.model)).toBe('Galaxy A52');
+    expect(row(panel, en.capabilities.phone.os)).toBe('13 (API 33)');
+    expect(row(panel, en.capabilities.phone.computer)).toBe('ATOLYE-PC');
+    expect(row(panel, en.capabilities.phone.version)).toBe('0.1.0');
+    expect(row(panel, en.capabilities.phone.unicode)).toBe(en.capabilities.phone.yes);
+    expect(row(panel, en.capabilities.phone.commands)).toContain('tap_on');
+    expect(row(panel, en.capabilities.phone.commands)).not.toContain('text.unicode');
     // Online, with its heartbeat's age: seconds ago (12 when it was drawn).
     const seen = (ago: string) => i18n.t('capabilities.phone.seen', { ago });
-    const status = row(panel, tr.capabilities.phone.status);
-    const shown = `${tr.capabilities.phone.states.online} · ${seen('')}`;
+    const status = row(panel, en.capabilities.phone.status);
+    const shown = `${en.capabilities.phone.states.online} · ${seen('')}`;
     expect(status.startsWith(shown)).toBe(true);
-    expect(status.slice(shown.length)).toMatch(/^\d+ saniye önce$/);
+    expect(status.slice(shown.length)).toMatch(/^\d+ seconds? ago$/);
 
     // Verified, but its bridge's latest registration leaves it out: not online.
-    const out = row(await panelOf('Pixel (R58M00000ZZ)', user), tr.capabilities.phone.status);
-    expect(out.startsWith(`${tr.capabilities.phone.states.unlisted} · `)).toBe(true);
+    const out = row(await panelOf('Pixel (R58M00000ZZ)', user), en.capabilities.phone.status);
+    expect(out.startsWith(`${en.capabilities.phone.states.unlisted} · `)).toBe(true);
     // No registration listed it in the last minute: the card's badge and its panel say it alike.
-    const lapsed = row(await panelOf('Redmi Note (R58M00000YY)', user), tr.capabilities.phone.status);
-    expect(lapsed.startsWith(`${tr.capabilities.phone.states.stale} · `)).toBe(true);
-    expect(tr.capabilities.phone.states.stale.startsWith(tr.status.capability.stale)).toBe(true);
+    const lapsed = row(await panelOf('Redmi Note (R58M00000YY)', user), en.capabilities.phone.status);
+    expect(lapsed.startsWith(`${en.capabilities.phone.states.stale} · `)).toBe(true);
+    expect(en.capabilities.phone.states.stale.startsWith(en.status.capability.stale)).toBe(true);
     // Unreachable (by its silence, or marked so by hand), and how long ago it was last seen.
-    const gone = row(await panelOf('Tablet (R58M00000WW)', user), tr.capabilities.phone.status);
-    expect(gone).toBe(`${tr.status.capability.unreachable} · ${seen(formatRelative(seconds(2 * 3600), 'tr'))}`);
+    const gone = row(await panelOf('Tablet (R58M00000WW)', user), en.capabilities.phone.status);
+    expect(gone).toBe(`${en.status.capability.unreachable} · ${seen(formatRelative(seconds(2 * 3600)))}`);
     // A phone declared by hand that no bridge registered yet says so.
     const declared = await panelOf('Saha telefonu 2', user);
-    expect(within(declared).getByText(tr.capabilities.phone.never)).toBeInTheDocument();
+    expect(within(declared).getByText(en.capabilities.phone.never)).toBeInTheDocument();
     // Only its bridge's registrations verify a phone, and no verification age applies.
     const card = await cardOf('Galaxy A52 (R58M00000XX)');
-    await user.click(within(card).getByRole('button', { name: new RegExp(tr.connections.more) }));
-    expect(within(card).queryByRole('button', { name: tr.capabilities.actions.verify })).toBeNull();
+    await user.click(within(card).getByRole('button', { name: new RegExp(en.connections.more) }));
+    expect(within(card).queryByRole('button', { name: en.capabilities.actions.verify })).toBeNull();
     expect(within(card).queryByText(i18n.t('capabilities.policy.verifyAge', { days: 30 }))).toBeNull();
     // Another kind has no phone panel.
     const other = await cardOf('Atölye Instagram');
-    expect(within(other).queryByRole('group', { name: tr.capabilities.phone.title })).toBeNull();
+    expect(within(other).queryByRole('group', { name: en.capabilities.phone.title })).toBeNull();
   });
 
   it('unicode_hint_when_feature_missing', async () => {
     const user = userEvent.setup();
     mockFetch(answers());
     renderAt('/capabilities');
-    const source = tr.capabilities.phone.unicodeHint;
+    const source = en.capabilities.phone.unicodeHint;
     const missing = await panelOf('Redmi Note (R58M00000YY)', user);
-    expect(row(missing, tr.capabilities.phone.unicode)).toBe(tr.capabilities.phone.no);
+    expect(row(missing, en.capabilities.phone.unicode)).toBe(en.capabilities.phone.no);
     const shown = missing.querySelector('[data-unicode-hint]');
     expect(shown?.textContent).toBe(source.replace(/<\/?b>/g, ''));
     // "and enable" is the half people miss: it stands out.
@@ -261,17 +261,17 @@ describe('PhoneCard', () => {
       },
     });
     renderAt('/capabilities');
-    await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
+    await screen.findByRole('heading', { name: 'Add your first ability' });
     // Pairing is right there in the empty list.
-    await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
+    await user.click(await screen.findByRole('button', { name: en.capabilities.phone.pair.open }));
     // A key by hand is one press past the code.
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.capabilities.phone.pair.byKey }));
     const dialog = await screen.findByRole('dialog');
-    const name = within(dialog).getByRole('textbox', { name: new RegExp(`^${tr.fields.name}`) });
-    expect(name).toHaveValue(tr.capabilities.phone.pair.defaultName);
+    const name = within(dialog).getByRole('textbox', { name: new RegExp(`^${en.fields.name}`) });
+    expect(name).toHaveValue(en.capabilities.phone.pair.defaultName);
     await user.clear(name);
     await user.type(name, 'Atölye PC');
-    await user.click(within(dialog).getByRole('button', { name: tr.apiKeys.dialog.submit }));
+    await user.click(within(dialog).getByRole('button', { name: en.apiKeys.dialog.submit }));
 
     // One key, with exactly devices.bridge, never an empty scope list (which means every
     // permission).
@@ -280,22 +280,22 @@ describe('PhoneCard', () => {
     expect(posts).toHaveLength(1);
     expect(posts[0].path).toBe('/api/api-keys');
     expect(posts[0].body).toEqual({ name: 'Atölye PC', scopes: ['devices.bridge'] });
-    expect(within(dialog).getByText(tr.apiKeys.dialog.plaintextWarning)).toBeInTheDocument();
+    expect(within(dialog).getByText(en.apiKeys.dialog.plaintextWarning)).toBeInTheDocument();
     // The three steps, the configuration file ready with the key and this server, and the note
     // that each computer's bridge holds a key of its own.
-    const steps = within(dialog).getByRole('list', { name: tr.capabilities.phone.pair.stepsLabel });
+    const steps = within(dialog).getByRole('list', { name: en.capabilities.phone.pair.stepsLabel });
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
-    const config = within(dialog).getByLabelText(tr.capabilities.phone.pair.configLabel) as HTMLTextAreaElement;
+    const config = within(dialog).getByLabelText(en.capabilities.phone.pair.configLabel) as HTMLTextAreaElement;
     expect(config.value).toBe(`base_url = "${window.location.origin}"\nkey = "${secret}"\n`);
     // The same file, saved in one press.
     const createURL = vi.fn(() => 'blob:config');
     Object.assign(URL, { createObjectURL: createURL, revokeObjectURL: vi.fn() });
     const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    await user.click(within(dialog).getByRole('button', { name: tr.capabilities.phone.pair.download }));
+    await user.click(within(dialog).getByRole('button', { name: en.capabilities.phone.pair.download }));
     expect(clicked).toHaveBeenCalledTimes(1);
     expect(await (createURL.mock.calls[0] as unknown as [Blob])[0].text()).toBe(config.value);
     clicked.mockRestore();
-    expect(within(dialog).getByText(tr.capabilities.phone.pair.ownKey)).toBeInTheDocument();
+    expect(within(dialog).getByText(en.capabilities.phone.pair.ownKey)).toBeInTheDocument();
 
     // Neither Escape nor a click outside dismisses it while the key is shown.
     await user.keyboard('{Escape}');
@@ -304,16 +304,16 @@ describe('PhoneCard', () => {
     // Closing it reads the phones again: the bridge may be running by now.
     const listed = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/capabilities').length;
     const before = listed();
-    await user.click(within(dialog).getByRole('button', { name: tr.common.close }));
+    await user.click(within(dialog).getByRole('button', { name: en.common.close }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
     await waitFor(() => expect(listed()).toBeGreaterThan(before));
     // Opened again, it asks for a new key: the old one is gone.
-    await user.click(screen.getByRole('button', { name: tr.capabilities.phone.pair.open }));
+    await user.click(screen.getByRole('button', { name: en.capabilities.phone.pair.open }));
     expect(within(await screen.findByRole('dialog')).queryByDisplayValue(secret)).not.toBeInTheDocument();
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.capabilities.phone.pair.byKey }));
     const again = await screen.findByRole('dialog');
-    expect(within(again).getByRole('button', { name: tr.apiKeys.dialog.submit })).toBeInTheDocument();
+    expect(within(again).getByRole('button', { name: en.apiKeys.dialog.submit })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     for (const spy of consoles) expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
   });
@@ -331,11 +331,11 @@ describe('PhoneCard', () => {
       },
     });
     renderAt('/capabilities');
-    await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
-    await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
+    await screen.findByRole('heading', { name: 'Add your first ability' });
+    await user.click(await screen.findByRole('button', { name: en.capabilities.phone.pair.open }));
     const dialog = await screen.findByRole('dialog');
-    const pair = within(dialog).getByRole('button', { name: tr.capabilities.phone.pair.approve });
-    const code = within(dialog).getByRole('textbox', { name: new RegExp(`^${tr.capabilities.phone.pair.codeLabel}`) });
+    const pair = within(dialog).getByRole('button', { name: en.capabilities.phone.pair.approve });
+    const code = within(dialog).getByRole('textbox', { name: new RegExp(`^${en.capabilities.phone.pair.codeLabel}`) });
     // Not a code yet: nothing to send.
     await user.type(code, 'k7qp');
     expect(pair).toBeDisabled();
@@ -355,9 +355,9 @@ describe('PhoneCard', () => {
     for (const who of [me, bridgeOnlyMe, repMe]) {
       mockFetch({ ...answers(), 'GET /api/auth/me': who, 'GET /api/capabilities': [] });
       const { unmount } = renderAt('/capabilities');
-      await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
+      await screen.findByRole('heading', { name: 'Add your first ability' });
       await selectDevices(user);
-      expect(screen.queryByRole('button', { name: tr.capabilities.phone.pair.open })).toBeNull();
+      expect(screen.queryByRole('button', { name: en.capabilities.phone.pair.open })).toBeNull();
       unmount();
     }
   });
@@ -367,10 +367,10 @@ describe('PhoneCard', () => {
     const who = { ...deviceMe, memberships: deviceMe.memberships.map(m => ({ ...m, permissions: m.permissions.filter(p => p !== 'capabilities.manage') })) };
     mockFetch({ ...answers(), 'GET /api/auth/me': who, 'GET /api/capabilities': [] });
     renderAt('/capabilities');
-    await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
+    await screen.findByRole('heading', { name: 'Add your first ability' });
     await selectDevices(user);
-    expect(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.connections.new })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: en.capabilities.phone.pair.open })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.connections.new })).not.toBeInTheDocument();
   });
 
   it('command_log_expands_args', async () => {
@@ -413,15 +413,15 @@ describe('PhoneCard', () => {
     });
     renderAt('/capabilities');
     const panel = await panelOf('Galaxy A52 (R58M00000XX)', user);
-    const log = await within(panel).findByRole('list', { name: tr.capabilities.phone.log.title });
+    const log = await within(panel).findByRole('list', { name: en.capabilities.phone.log.title });
     const rows = within(log).getAllByRole('button', { expanded: false });
     expect(rows).toHaveLength(2);
     // The last 20, newest first as the server lists them.
     expect(calls.find((c) => c.path === `/api/devices/${ONLINE_ID}/commands`)?.search).toBe('?limit=20');
     expect(rows[0]).toHaveTextContent('text');
-    expect(rows[0]).toHaveTextContent(tr.capabilities.phone.log.statuses.done);
+    expect(rows[0]).toHaveTextContent(en.capabilities.phone.log.statuses.done);
     expect(rows[1]).toHaveTextContent('shell');
-    expect(rows[1]).toHaveTextContent(tr.capabilities.phone.log.statuses.failed);
+    expect(rows[1]).toHaveTextContent(en.capabilities.phone.log.statuses.failed);
     // Arguments and results stay folded until asked for: nothing is fetched before, and a folded
     // row controls no region.
     expect(within(log).queryByText(new RegExp(typed))).toBeNull();
@@ -439,7 +439,7 @@ describe('PhoneCard', () => {
     // A failed one shows why, beside its arguments.
     await user.click(rows[1]);
     expect(within(log).getByText(/"ro\.product\.model"/)).toBeInTheDocument();
-    expect(within(log).getByText(tr.capabilities.phone.log.reasons.adb_error, { exact: false })).toBeInTheDocument();
+    expect(within(log).getByText(en.capabilities.phone.log.reasons.adb_error, { exact: false })).toBeInTheDocument();
     expect(within(log).getByText(/adb: device offline/)).toBeInTheDocument();
     // What was typed is shown, never written to the console.
     for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(typed);
@@ -450,7 +450,7 @@ describe('PhoneCard', () => {
     const calls = mockFetch({ ...answers(), 'GET /api/auth/me': me });
     renderAt('/capabilities');
     const panel = await panelOf('Galaxy A52 (R58M00000XX)', user);
-    expect(within(panel).queryByRole('list', { name: tr.capabilities.phone.log.title })).toBeNull();
+    expect(within(panel).queryByRole('list', { name: en.capabilities.phone.log.title })).toBeNull();
     expect(calls.some((c) => c.path.startsWith('/api/devices/'))).toBe(false);
   });
 
@@ -512,9 +512,9 @@ describe('PhoneCard', () => {
       mockFetch({ ...base, [`GET ${DETAIL}`]: { ...pull, result: null, file_url: null } });
       renderAt('/capabilities');
       const panel = await panelOf('Galaxy A52 (R58M00000XX)', user);
-      const log = await within(panel).findByRole('list', { name: tr.capabilities.phone.log.title });
+      const log = await within(panel).findByRole('list', { name: en.capabilities.phone.log.title });
       await user.click(within(log).getByRole('button', { expanded: false }));
-      expect(await within(log).findByText(tr.capabilities.phone.log.noResult)).toBeInTheDocument();
+      expect(await within(log).findByText(en.capabilities.phone.log.noResult)).toBeInTheDocument();
 
       // The bridge finishes it: the open row reads it again until it has ended.
       const done = {
@@ -531,7 +531,7 @@ describe('PhoneCard', () => {
       expect(await within(log).findByText(new RegExp(FILE_ID))).toBeInTheDocument();
       // The row's badge says what its details say: the log is read again once they differ.
       const row = within(log).getByRole('button', { expanded: true });
-      await waitFor(() => expect(row).toHaveTextContent(tr.capabilities.phone.log.statuses.done));
+      await waitFor(() => expect(row).toHaveTextContent(en.capabilities.phone.log.statuses.done));
       expect(calls.filter((c) => c.path === `/api/devices/${ONLINE_ID}/commands`)).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(calls.filter((c) => c.path === DETAIL)).toHaveLength(1);
@@ -544,14 +544,14 @@ describe('PhoneCard', () => {
         ...ended,
         [`GET ${DETAIL}`]: { ...done, file_url: 'https://files.jeeta.example/files/a9?sig=second' },
       });
-      await user.click(within(log).getByRole('button', { name: tr.capabilities.phone.log.file }));
+      await user.click(within(log).getByRole('button', { name: en.capabilities.phone.log.file }));
       await waitFor(() => expect(go).toHaveBeenCalledWith('https://files.jeeta.example/files/a9?sig=second'));
       expect(calls.filter((c) => c.path === DETAIL)).toHaveLength(1);
       expect(close).not.toHaveBeenCalled();
 
       // An address that is neither https nor this computer's is never opened.
       mockFetch({ ...ended, [`GET ${DETAIL}`]: { ...done, file_url: 'http://files.jeeta.example/files/a9?sig=third' } });
-      await user.click(within(log).getByRole('button', { name: tr.capabilities.phone.log.file }));
+      await user.click(within(log).getByRole('button', { name: en.capabilities.phone.log.file }));
       await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
       expect(go).toHaveBeenCalledTimes(1);
 
@@ -560,7 +560,7 @@ describe('PhoneCard', () => {
         ...ended,
         [`GET ${DETAIL}`]: withStatus(503, { code: 'UNAVAILABLE', message: 'down', details: {} }),
       });
-      await user.click(within(log).getByRole('button', { name: tr.capabilities.phone.log.file }));
+      await user.click(within(log).getByRole('button', { name: en.capabilities.phone.log.file }));
       await waitFor(() => expect(close).toHaveBeenCalledTimes(2));
       expect(go).toHaveBeenCalledTimes(1);
     } finally {
@@ -597,7 +597,7 @@ describe('PhoneCard', () => {
       await selectDevices(user);
       const phonePanel = await panelOf('Galaxy A52 (R58M00000XX)', user);
       const log = await within(phonePanel).findByRole('list', {
-        name: tr.capabilities.phone.log.title,
+        name: en.capabilities.phone.log.title,
       });
       await user.click(within(log).getByRole('button', { expanded: false }));
       expect(await within(log).findByText(/"x": 540/)).toBeInTheDocument();
@@ -611,11 +611,11 @@ describe('PhoneCard', () => {
         [`GET /api/devices/${ONLINE_ID}/commands`]: down,
       });
       await vi.advanceTimersByTimeAsync(15_000);
-      await waitFor(() => expect(screen.getAllByText(tr.common.refreshFailed).length).toBeGreaterThanOrEqual(2));
+      await waitFor(() => expect(screen.getAllByText(en.common.refreshFailed).length).toBeGreaterThanOrEqual(2));
       // No error view in place of the content (it carries a retry button, and the role alert).
       const errorViews = screen
         .queryAllByRole('alert')
-        .filter((el) => within(el).queryByRole('button', { name: tr.common.retry }));
+        .filter((el) => within(el).queryByRole('button', { name: en.common.retry }));
       expect(errorViews).toHaveLength(0);
       expect(phonePanel).toBeInTheDocument();
       expect(within(log).getByRole('button', { expanded: true })).toBeInTheDocument();
@@ -624,7 +624,7 @@ describe('PhoneCard', () => {
       // Back up: the line goes, the row is still open.
       mockFetch(working);
       await vi.advanceTimersByTimeAsync(15_000);
-      await waitFor(() => expect(screen.queryByText(tr.common.refreshFailed)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(en.common.refreshFailed)).toBeNull());
       expect(within(log).getByRole('button', { expanded: true })).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -643,8 +643,8 @@ describe('PhoneCard', () => {
       mockFetch(routes);
       renderAt('/capabilities');
       await selectDevices(user);
-      const ago = (s: number) => formatRelative(at, 'tr', new Date(Date.parse(at) + s * 1000));
-      const status = async () => row(await panelOf('Tablet (R58M00000WW)', user), tr.capabilities.phone.status);
+      const ago = (s: number) => formatRelative(at, new Date(Date.parse(at) + s * 1000));
+      const status = async () => row(await panelOf('Tablet (R58M00000WW)', user), en.capabilities.phone.status);
       await waitFor(async () => expect(await status()).toContain(ago(100)));
       await vi.advanceTimersByTimeAsync(120_000);
       await waitFor(async () => expect(await status()).toContain(ago(220)));
@@ -662,7 +662,7 @@ describe('PhoneCard', () => {
       'GET /api/capabilities': [],
       'POST /api/api-keys': delayed(300, {
         id: BRIDGE_KEY_ID,
-        name: tr.capabilities.phone.pair.defaultName,
+        name: en.capabilities.phone.pair.defaultName,
         prefix: 'jt_cd34',
         plaintext: secret,
         scopes: ['devices.bridge'],
@@ -671,22 +671,22 @@ describe('PhoneCard', () => {
     });
     renderAt('/capabilities');
     await selectDevices(user);
-    await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
+    await user.click(await screen.findByRole('button', { name: en.capabilities.phone.pair.open }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.capabilities.phone.pair.byKey }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: tr.apiKeys.dialog.submit }));
+    await user.click(within(dialog).getByRole('button', { name: en.apiKeys.dialog.submit }));
     // Closed while the key is being issued: closing is always possible.
-    await user.click(within(dialog).getByRole('button', { name: tr.common.cancel }));
+    await user.click(within(dialog).getByRole('button', { name: en.common.cancel }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 400));
     // Opened again: a fresh form, and the late key's plaintext nowhere.
-    await user.click(screen.getByRole('button', { name: tr.capabilities.phone.pair.open }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
+    await user.click(screen.getByRole('button', { name: en.capabilities.phone.pair.open }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.capabilities.phone.pair.byKey }));
     const again = await screen.findByRole('dialog');
-    expect(within(again).getByRole('button', { name: tr.apiKeys.dialog.submit })).toBeInTheDocument();
-    expect(within(again).getByRole('textbox', { name: new RegExp(`^${tr.fields.name}`) })).toHaveValue(
-      tr.capabilities.phone.pair.defaultName,
+    expect(within(again).getByRole('button', { name: en.apiKeys.dialog.submit })).toBeInTheDocument();
+    expect(within(again).getByRole('textbox', { name: new RegExp(`^${en.fields.name}`) })).toHaveValue(
+      en.capabilities.phone.pair.defaultName,
     );
     expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(secret);

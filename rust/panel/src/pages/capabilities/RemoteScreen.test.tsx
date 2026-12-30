@@ -59,7 +59,7 @@ function stubBox(img: HTMLElement | SVGElement) {
 describe('RemoteScreenDialog', () => {
   it('shows the screen, taps where clicked, swipes on a drag and types privately', async () => {
     const calls = mockFetch({ [`POST /api/devices/${PHONE}/act`]: shot });
-    render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={['tap', 'key.wakeup']} open onOpenChange={() => {}} />);
+    render(<RemoteScreenDialog capabilityId={PHONE} name="Phone" features={['tap', 'key.wakeup']} open onOpenChange={() => {}} />);
     const img = (await screen.findByRole('img')) as HTMLImageElement;
     // Opening it woke the phone before the first look, since its bridge can.
     const acts = calls.filter((c) => c.path.endsWith('/act')).map((c) => (c.body as Cmd).command);
@@ -78,7 +78,7 @@ describe('RemoteScreenDialog', () => {
     });
 
     // A drag swipes from where it started to where it ended.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Geri' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled());
     fireEvent.pointerDown(img, { clientX: 135, clientY: 400 });
     fireEvent.pointerUp(img, { clientX: 135, clientY: 100 });
     await waitFor(() => expect(presses(calls)).toHaveLength(2));
@@ -87,8 +87,8 @@ describe('RemoteScreenDialog', () => {
     });
 
     // What is typed goes as private text, and the field empties.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Geri' })).toBeEnabled());
-    const field = screen.getByLabelText('Telefona yaz (kayda geçmez)');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled());
+    const field = screen.getByLabelText('Type on the phone (not recorded)');
     await userEvent.type(field, 'gizli-şifre{Enter}');
     await waitFor(() => expect(presses(calls)).toHaveLength(3));
     expect(presses(calls)[2].body).toMatchObject({
@@ -98,7 +98,7 @@ describe('RemoteScreenDialog', () => {
     expect(field).toHaveValue('');
 
     // The wake key is offered because the bridge lists it.
-    expect(screen.getByRole('button', { name: 'Ekranı uyandır' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wake screen' })).toBeInTheDocument();
   });
 
   it('draws the screen from its elements when the app refuses screenshots, and taps on them', async () => {
@@ -117,7 +117,7 @@ describe('RemoteScreenDialog', () => {
       [`POST /api/devices/${PHONE}/act`]: command('screenshot', { status: 'failed', reason: 'adb_error' }),
       [`POST /api/devices/${PHONE}/observe`]: layout,
     });
-    render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={[]} open onOpenChange={() => {}} />);
+    render(<RemoteScreenDialog capabilityId={PHONE} name="Phone" features={[]} open onOpenChange={() => {}} />);
     const drawn = await screen.findByRole('img');
     expect(drawn.tagName.toLowerCase()).toBe('svg');
     expect(drawn).toHaveTextContent('Message...');
@@ -136,8 +136,8 @@ describe('RemoteScreenDialog', () => {
       [`POST /api/devices/${PHONE}/act`]: command('screenshot', { status: 'failed', reason: 'device_offline' }),
       [`POST /api/devices/${PHONE}/observe`]: command('observe', { status: 'failed', reason: 'device_offline' }),
     });
-    render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={[]} open onOpenChange={() => {}} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Telefon cevap vermedi');
-    expect(screen.queryByRole('button', { name: 'Ekranı uyandır' })).not.toBeInTheDocument();
+    render(<RemoteScreenDialog capabilityId={PHONE} name="Phone" features={[]} open onOpenChange={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The phone did not answer');
+    expect(screen.queryByRole('button', { name: 'Wake screen' })).not.toBeInTheDocument();
   });
 });

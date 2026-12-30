@@ -55,25 +55,22 @@ fn patterns(rule: &Value, into: &mut Patterns) {
 pub fn valid(rule: &Value, at: &str, seen: &mut usize) -> Result<(), String> {
     let rule = rule
         .as_object()
-        .ok_or_else(|| format!("{at}: kural nesne olmalı"))?;
+        .ok_or_else(|| format!("{at}: the rule must be an object"))?;
     if let Some(key) = rule.keys().find(|k| !KEYS.contains(&k.as_str())) {
-        return Err(format!("{at}: \"{key}\" desteklenmiyor"));
+        return Err(format!("{at}: \"{key}\" is not supported"));
     }
     if let Some(t) = rule.get("type")
         && !t.as_str().is_some_and(|t| TYPES.contains(&t))
     {
-        return Err(format!(
-            "{at}: type şunlardan biri olmalı: {}",
-            TYPES.join(", ")
-        ));
+        return Err(format!("{at}: type must be one of: {}", TYPES.join(", ")));
     }
     if let Some(p) = rule.get("pattern") {
         *seen += 1;
         if *seen > PATTERNS {
-            return Err(format!("{at}: bir modülde en çok {PATTERNS} pattern olur"));
+            return Err(format!("{at}: a module has at most {PATTERNS} patterns"));
         }
         let made = p.as_str().and_then(pattern);
-        made.ok_or_else(|| format!("{at}: pattern geçersiz ya da çok büyük"))?;
+        made.ok_or_else(|| format!("{at}: the pattern is not valid or too large"))?;
     }
     for (name, r) in fields(rule) {
         valid(r, &format!("{at}.{name}"), seen)?;
@@ -92,7 +89,7 @@ fn fields(rule: &Map<String, Value>) -> impl Iterator<Item = (&String, &Value)> 
 /// Checks a whole input against its rule; an input is always an object.
 pub fn check_input(value: &Value, rule: &Value) -> Result<(), String> {
     if !value.is_object() {
-        return Err("girdi: object olmalı".into());
+        return Err("input: must be an object".into());
     }
     let mut rule = rule.as_object().cloned().unwrap_or_default();
     rule.insert("type".into(), "object".into());
@@ -117,7 +114,7 @@ fn check(value: &Value, rule: &Value, at: &str, made: &Patterns) -> Result<(), S
             _ => value.is_object(),
         };
         if !fits {
-            return Err(format!("{at}: {t} olmalı"));
+            return Err(format!("{at}: must be of type {t}"));
         }
     }
     if let Some(any) = rule.get("enum").and_then(Value::as_array)
@@ -127,33 +124,33 @@ fn check(value: &Value, rule: &Value, at: &str, made: &Patterns) -> Result<(), S
             .iter()
             .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
             .collect();
-        return Err(format!("{at}: şunlardan biri olmalı: {}", any.join(", ")));
+        return Err(format!("{at}: must be one of: {}", any.join(", ")));
     }
     match value {
         Value::Number(_) => {
             let n = value.as_f64().unwrap_or(f64::NAN);
             if let Some(least) = number("minimum").filter(|m| n < *m) {
-                return Err(format!("{at}: en az {least} olmalı"));
+                return Err(format!("{at}: must be at least {least}"));
             }
             if let Some(most) = number("maximum").filter(|m| n > *m) {
-                return Err(format!("{at}: en çok {most} olmalı"));
+                return Err(format!("{at}: must be at most {most}"));
             }
         }
         Value::String(s) => {
             if length("minLength").is_some_and(|m| (s.trim().chars().count() as u64) < m) {
-                return Err(format!("{at}: çok kısa ya da boş"));
+                return Err(format!("{at}: too short or empty"));
             }
             if s.chars().count() as u64 > length("maxLength").unwrap_or(TEXT) {
-                return Err(format!("{at}: çok uzun"));
+                return Err(format!("{at}: too long"));
             }
             if let Some(p) = rule.get("pattern").and_then(Value::as_str)
                 && !made.get(p).is_some_and(|p| p.is_match(s))
             {
-                return Err(format!("{at}: biçimi yanlış"));
+                return Err(format!("{at}: wrong format"));
             }
         }
         Value::Array(items) if items.len() > ITEMS => {
-            return Err(format!("{at}: en çok {ITEMS} tane olabilir"));
+            return Err(format!("{at}: at most {ITEMS} items"));
         }
         Value::Array(items) => {
             if let Some(r) = rule.get("items") {
@@ -171,13 +168,13 @@ fn check(value: &Value, rule: &Value, at: &str, made: &Patterns) -> Result<(), S
             {
                 let name = name.as_str().unwrap_or_default();
                 if given.get(name).is_none_or(Value::is_null) {
-                    return Err(format!("{at}.{name}: gerekli"));
+                    return Err(format!("{at}.{name}: required"));
                 }
             }
             for (name, v) in given {
                 let r = fields(rule)
                     .find(|(n, _)| *n == name)
-                    .ok_or_else(|| format!("{at}.{name}: böyle bir alan yok"))?;
+                    .ok_or_else(|| format!("{at}.{name}: no such field"))?;
                 if !v.is_null() {
                     check(v, r.1, &format!("{at}.{name}"), made)?;
                 }
@@ -201,7 +198,7 @@ mod tests {
             "tür": {"enum": ["a", "b"]},
             "liste": {"type": "array", "items": {"type": "string", "pattern": "^x"}},
         }, "required": ["ad"]});
-        valid(&rule, "girdi", &mut 0).unwrap();
+        valid(&rule, "input", &mut 0).unwrap();
         for good in [
             json!({"ad": "x"}),
             json!({"ad": "x", "adet": 3, "tür": "b", "liste": ["x1"]}),
@@ -211,13 +208,13 @@ mod tests {
         }
         for (bad, says) in [
             (json!([]), "object"),
-            (json!({}), "ad: gerekli"),
-            (json!({"ad": "  "}), "çok kısa"),
+            (json!({}), "ad: required"),
+            (json!({"ad": "  "}), "too short"),
             (json!({"ad": "x", "adet": 1.5}), "integer"),
-            (json!({"ad": "x", "adet": 11}), "en çok 10"),
+            (json!({"ad": "x", "adet": 11}), "at most 10"),
             (json!({"ad": "x", "tür": "c"}), "a, b"),
-            (json!({"ad": "x", "liste": ["y"]}), "liste[0]: biçimi"),
-            (json!({"ad": "x", "başka": 1}), "böyle bir alan yok"),
+            (json!({"ad": "x", "liste": ["y"]}), "liste[0]: wrong format"),
+            (json!({"ad": "x", "başka": 1}), "no such field"),
         ] {
             let e = check_input(&bad, &rule).unwrap_err();
             assert!(e.contains(says), "{bad}: {e}");
@@ -227,15 +224,15 @@ mod tests {
             "no rule takes no field"
         );
         for huge in ["x{1000}{1000}", &"a".repeat(PATTERN + 1)] {
-            assert!(valid(&json!({ "pattern": huge }), "girdi", &mut 0).is_err());
+            assert!(valid(&json!({ "pattern": huge }), "input", &mut 0).is_err());
         }
         let many = json!({"ad": "x", "liste": vec!["x"; ITEMS + 1]});
-        assert!(check_input(&many, &rule).unwrap_err().contains("en çok"));
-        assert!(valid(&json!({"oneOf": []}), "girdi", &mut 0).is_err());
+        assert!(check_input(&many, &rule).unwrap_err().contains("at most"));
+        assert!(valid(&json!({"oneOf": []}), "input", &mut 0).is_err());
         assert!(
             valid(
                 &json!({"properties": {"a": {"pattern": "("}}}),
-                "girdi",
+                "input",
                 &mut 0
             )
             .is_err()

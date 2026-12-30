@@ -99,8 +99,10 @@ async fn olays_calendar_and_the_shoot_list_answer_without_a_strategy() {
             Method::PUT,
             "/api/studio/calendar/ramazan_bayrami/2027",
             Some(&owner),
-            Some(json!({"name":"Ramazan Bayramı","kind":"special_day",
-                "window_start":"2027-02-26","window_end":"2027-03-12","enabled":true})),
+            Some(
+                json!({"name":"Ramadan Feast (Eid al-Fitr)","kind":"special_day",
+                "window_start":"2027-02-26","window_end":"2027-03-12","enabled":true}),
+            ),
         )
         .await,
     )

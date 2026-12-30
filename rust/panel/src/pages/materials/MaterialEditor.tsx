@@ -44,7 +44,7 @@ export function MaterialEditor({
   /** The contents that use it, where the page knows them. */
   usedIn?: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useMaterialsKey();
   const [group, setGroup] = useState<'content' | 'review' | 'publishing' | 'history'>('content');
   const decider = useDecider();
@@ -91,17 +91,17 @@ export function MaterialEditor({
                 {material.captured_at && (
                   <>
                     <dt className="text-muted-foreground">{t('materials.editor.captured')}</dt>
-                    <dd>{formatInstant(material.captured_at, i18n.language)}</dd>
+                    <dd>{formatInstant(material.captured_at)}</dd>
                   </>
                 )}
                 <dt className="text-muted-foreground">{t('materials.editor.added')}</dt>
-                <dd>{formatInstant(material.created_at, i18n.language)}</dd>
+                <dd>{formatInstant(material.created_at)}</dd>
               </dl>
             </div>
           </div>
           {!material.erased_at && (
             <nav
-              aria-label={t('materials.editor.workbench.sections', { defaultValue: 'Materyal bölümleri' })}
+              aria-label={t('materials.editor.workbench.sections')}
               className="flex flex-wrap gap-2 border-b border-border pb-3"
             >
               {(
@@ -109,13 +109,13 @@ export function MaterialEditor({
                   ['content', t('materials.intelligence.title')],
                   [
                     'review',
-                    t('materials.editor.workbench.review', { defaultValue: 'Etiketler ve kişiler' }),
+                    t('materials.editor.workbench.review'),
                   ],
                   [
                     'publishing',
-                    t('materials.editor.workbench.publishing', { defaultValue: 'İzin ve yerleşim' }),
+                    t('materials.editor.workbench.publishing'),
                   ],
-                  ['history', t('materials.editor.workbench.history', { defaultValue: 'Kullanım geçmişi' })],
+                  ['history', t('materials.editor.workbench.history')],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -143,20 +143,14 @@ export function MaterialEditor({
               </div>
               <div hidden={group !== 'review'} className="space-y-4">
                 <p className="max-w-2xl text-sm text-muted-foreground">
-                  {t('materials.editor.workbench.reviewHelp', {
-                    defaultValue:
-                      'Materyalin içeriğini ve görünen kişileri kontrol edin. Her bölüm ayrı kaydedilir.',
-                  })}
+                  {t('materials.editor.workbench.reviewHelp')}
                 </p>
                 <TagsSection key={`tags-${material.id}`} material={material} />
                 <PeopleSection key={`people-${material.id}`} material={material} />
               </div>
               <div hidden={group !== 'publishing'} className="space-y-4">
                 <p className="max-w-2xl text-sm text-muted-foreground">
-                  {t('materials.editor.workbench.publishingHelp', {
-                    defaultValue:
-                      'Nerede kullanılabileceğini belirleyin. Paylaşım izni ve olay bağlantısı ayrı kararlardır.',
-                  })}
+                  {t('materials.editor.workbench.publishingHelp')}
                 </p>
                 <PermissionSection key={`share-${material.id}`} material={material} decider={decider} />
                 {material.origin.kind === 'real' && <MaterialRights key={`rights-${material.id}-${material.rights?.at ?? ''}`} detail={detail.data!} />}
@@ -540,7 +534,7 @@ function PeopleSection({ material }: { material: m.Material }) {
 }
 
 function PermissionSection({ material, decider }: { material: m.Material; decider: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [permission, setPermission] = useMaterialDraft<m.SharePermission | ''>(
     material.share?.permission ?? '',
   );
@@ -568,7 +562,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
         {share
           ? t(share.by ? 'materials.editor.permissionByPerson' : 'materials.editor.permissionByAgent', {
               permission: t(`materials.share.${share.permission}`),
-              at: formatInstant(share.at, i18n.language),
+              at: formatInstant(share.at),
             })
           : t('materials.noPermission')}
       </p>
@@ -619,7 +613,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
 }
 
 function FreeSection({ material }: { material: m.Material }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const free = useMaterialsMutation((value: boolean) =>
     m.materialFree(material.id, material.revision, value),
   );
@@ -631,7 +625,7 @@ function FreeSection({ material }: { material: m.Material }) {
       {material.freed ? (
         <>
           <p className="text-sm">
-            {t('materials.editor.freedAt', { at: formatInstant(material.freed.at, i18n.language) })}
+            {t('materials.editor.freedAt', { at: formatInstant(material.freed.at) })}
           </p>
           {genel ? (
             <p className="text-sm text-muted-foreground">{t('materials.editor.genelStaysFreed')}</p>

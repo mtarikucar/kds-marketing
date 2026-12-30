@@ -120,15 +120,15 @@ pub(crate) async fn status_labels(
 ) -> Result<StatusLabels, AppError> {
     let overrides = repos.workspace_policy().get().await?.inbox.status_labels;
     let mut effective: std::collections::BTreeMap<String, String> = [
-        ("new", "Yeni"),
-        ("contacted", "İletişim kuruldu"),
-        ("unreachable", "Ulaşılamadı"),
-        ("appointment", "Randevu"),
-        ("met", "Görüşüldü"),
-        ("quoted", "Teklif verildi"),
-        ("pending", "Beklemede"),
-        ("won", "Kazanıldı"),
-        ("lost", "Kaybedildi"),
+        ("new", "New"),
+        ("contacted", "Contacted"),
+        ("unreachable", "Unreachable"),
+        ("appointment", "Appointment"),
+        ("met", "Met"),
+        ("quoted", "Quoted"),
+        ("pending", "Pending"),
+        ("won", "Won"),
+        ("lost", "Lost"),
     ]
     .into_iter()
     .map(|(key, label)| (key.into(), label.into()))

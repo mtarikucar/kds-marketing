@@ -190,7 +190,7 @@ export const sections: Sections = {
   },
   audience: [{ key: 'students', name: 'Öğrenciler', description: 'kampüs çevresi' }],
   channels: [{ channel: 'instagram', rationale: 'görsel ürün', group_id: null }],
-  goals: { objective: 'ayda 40 sipariş', kpis: [{ name: 'sipariş', target: '40' }] },
+  goals: { objective: 'ayda 40 order', kpis: [{ name: 'orders', target: '40' }] },
   budget_frame: { lanes: [{ lane: 'organic', period: 'monthly', cap_minor: 0, currency: 'TRY' }] },
   prohibitions: ['indirim vaadi yok'],
   cadence: { per_week: 3, channel_mix: [{ channel: 'instagram', share_pct: 100 }] },

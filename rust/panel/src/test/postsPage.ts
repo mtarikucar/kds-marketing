@@ -31,7 +31,7 @@ export function postRow(id: string, patch: Partial<PostRow> = {}): PostRow {
     channel: INSTAGRAM,
     format: 'feed_post',
     media: { images: 1, video_seconds: null },
-    category: { olay_id: null, title: 'Genel' },
+    category: { olay_id: null, title: 'General' },
     publish_at: ahead(26 * HOUR),
     published_at: null,
     url: null,

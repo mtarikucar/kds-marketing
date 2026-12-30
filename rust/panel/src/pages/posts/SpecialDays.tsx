@@ -126,12 +126,12 @@ async function useAnyway(files: MaterialRef[]) {
 
 /** One special day with no usable photo yet (§2.7.5): its line follows its files' state. */
 function DayLine({ day }: { day: SpecialDayLine }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const refresh = useInvalidatePosts();
   const undoFailed = useUndoFailed();
   const name = day.name;
   // The day itself: a special day's window opens two weeks before it and a season's runs up to it.
-  const date = dayWords(day.window_end, i18n.language);
+  const date = dayWords(day.window_end);
   const target = { kind: 'special_day' as const, key: day.key, year: day.year };
   const sending = useSendProgress();
   const add = usePostsMutation(async (files: File[]) => {

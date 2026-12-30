@@ -8,15 +8,8 @@ import { AGENT_COPY, type AgentCopy } from './copy';
 import { UNUSED_DAYS, agentWorkByNeed, agentsOf } from './model';
 import { doesText, stateText } from './words';
 
-const copyOf = (language: 'tr' | 'en'): AgentCopy => {
-  const table = AGENT_COPY[language];
-  const copy = ((k: keyof typeof table, vars: Record<string, string | number> = {}) => table[k].replace(/\{(\w+)\}/g, (_, n: string) => String(vars[n] ?? ''))) as AgentCopy;
-  copy.language = language;
-  copy.isTurkish = language === 'tr';
-  return copy;
-};
-const tr = copyOf('tr');
-const t = i18n.getFixedT('tr') as TFunction;
+const copy: AgentCopy = (k, vars = {}) => AGENT_COPY[k].replace(/\{(\w+)\}/g, (_, n: string) => String(vars[n] ?? ''));
+const t = i18n.getFixedT('en') as TFunction;
 
 describe('agentsOf', () => {
   it('is one agent per key, with its connections newest first', () => {
@@ -96,20 +89,20 @@ describe('the sentences', () => {
     const k = key({ name: 'x', created_at: at(-DAY), scopes: (extra.scopes ?? ['workspace.read', 'materials.work']) as never });
     const w = wake(k, over);
     const [agent] = agentsOf({ keys: [k], connections: w.last_seen_at ? [connection(k, { last_seen_at: w.last_seen_at })] : [], wakes: [w], items: extra.items ?? [], modules: undefined, now: Date.now() });
-    return { text: stateText(tr, t, agent, Date.now()), agent };
+    return { text: stateText(copy, t, agent, Date.now()), agent };
   };
   it('says each state in words', () => {
-    expect(sentence({ last_seen_at: at(-30_000) }).text).toBe('Şu an çalışıyor.');
-    expect(sentence({ pending: { due_at: at(20_000), waiting_for: 'settle', reasons: [] } }).text).toBe('Şimdi çağrılıyor.');
-    expect(sentence({ last_seen_at: at(-HOUR), last: { at: at(-5 * MIN), reasons: [], outcome: 'fired', status: 200, session_id: null, session_url: null } }).text).toMatch(/çağrıldı; gelmesi bekleniyor\.$/);
-    expect(sentence({ last_seen_at: null, next_expected_at: null }).text).toBe('Henüz hiç uğramadı.');
-    expect(sentence({ last_seen_at: at(-17 * DAY), next_expected_at: at(-16 * DAY), address: routine() }).text).toBe('17 gündür uğramadı.');
-    expect(sentence({ last_seen_at: at(-51 * MIN), next_expected_at: at(9 * MIN) }).text).toMatch(/^51 dakika önce uğradı; saat başı uğrar, sıradaki \d\d:\d\d\.$/);
+    expect(sentence({ last_seen_at: at(-30_000) }).text).toBe('Working now.');
+    expect(sentence({ pending: { due_at: at(20_000), waiting_for: 'settle', reasons: [] } }).text).toBe('Being called now.');
+    expect(sentence({ last_seen_at: at(-HOUR), last: { at: at(-5 * MIN), reasons: [], outcome: 'fired', status: 200, session_id: null, session_url: null } }).text).toMatch(/^Called at .+; expected shortly\.$/);
+    expect(sentence({ last_seen_at: null, next_expected_at: null }).text).toBe('Has not come yet.');
+    expect(sentence({ last_seen_at: at(-17 * DAY), next_expected_at: at(-16 * DAY), address: routine() }).text).toBe('Has not come for 17 days.');
+    expect(sentence({ last_seen_at: at(-51 * MIN), next_expected_at: at(9 * MIN) }).text).toMatch(/^Came 51 minutes ago; comes every hour, next at \d\d:\d\d\.$/);
   });
   it('adds the work waiting, and asks for attention only when the agent stays away from it', () => {
     const items = [{ kind: 'studio_material_analysis', material_id: 'm', expected_revision: 1 }] as WorkItem[];
     const late = sentence({ last_seen_at: at(-3 * HOUR), next_expected_at: at(-2 * HOUR) }, { items });
-    expect(late.text).toMatch(/bekleniyordu\. 1 iş onu bekliyor\.$/);
+    expect(late.text).toMatch(/was expected at .+\. Work waiting for it: 1\.$/);
     expect(late.agent.attention).toBe('late');
     const onTime = sentence({ last_seen_at: at(-30 * MIN), next_expected_at: at(30 * MIN) }, { items });
     expect(onTime.agent.attention).toBeNull();
@@ -120,15 +113,15 @@ describe('the sentences', () => {
 
 describe('doesText', () => {
   it('says what a key lets an agent do, not how many permissions it has', () => {
-    expect(doesText(tr, ['workspace.read', 'materials.work', 'content.work', 'social.work'])).toBe('İçerik hazırlar, dosyaları inceleyip etiketler ve paylaşımları planlar.');
-    expect(doesText(tr, ['workspace.read', 'prospects.work'])).toBe('Aday araştırır.');
-    expect(doesText(tr, ['workspace.read', 'ledger.read'])).toBe('Yalnızca okur.');
-    expect(doesText(tr, [])).toBe('Hiçbir izni yok.');
-    expect(doesText(tr, ['content.work', 'materials.work', 'social.work', 'ads.work', 'prospects.work', 'inbox.work']))
-      .toBe('İçerik hazırlar, dosyaları inceleyip etiketler, paylaşımları planlar ve 3 iş daha yapar.');
-    expect(doesText(tr, ['team.manage', 'content.work', 'materials.work', 'social.work', 'ads.work', 'prospects.work']))
-      .toBe('Kurulum anahtarı: hemen her işi yapar ve ayarları değiştirebilir.');
-    expect(doesText(tr, ['content.manage', 'content.work'])).toBe('İçerik hazırlar. Ayarları da değiştirebilir.');
-    expect(doesText(copyOf('en'), ['content.work', 'social.work'])).toBe('Prepares content and plans posts.');
+    expect(doesText(copy, ['workspace.read', 'materials.work', 'content.work', 'social.work'])).toBe('Prepares content, reviews and tags files and plans posts.');
+    expect(doesText(copy, ['workspace.read', 'prospects.work'])).toBe('Researches prospects.');
+    expect(doesText(copy, ['workspace.read', 'ledger.read'])).toBe('Reads only.');
+    expect(doesText(copy, [])).toBe('Has no permissions.');
+    expect(doesText(copy, ['content.work', 'materials.work', 'social.work', 'ads.work', 'prospects.work', 'inbox.work']))
+      .toBe('Prepares content, reviews and tags files, plans posts and does 3 more things.');
+    expect(doesText(copy, ['team.manage', 'content.work', 'materials.work', 'social.work', 'ads.work', 'prospects.work']))
+      .toBe('A setup key: does almost any work and can change settings.');
+    expect(doesText(copy, ['content.manage', 'content.work'])).toBe('Prepares content. It can also change settings.');
+    expect(doesText(copy, ['content.work', 'social.work'])).toBe('Prepares content and plans posts.');
   });
 });

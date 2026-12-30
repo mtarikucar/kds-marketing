@@ -60,10 +60,10 @@ interface Attached {
 
 /** One stop of §2.8 as a line with its action. */
 function StopLine({ stop, onResume, onAccounts, canResume }: { stop: ComposerStop; onResume: () => void; onAccounts: () => void; canResume: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const wake = useNeedWake('content');
   const now = useNow(30_000);
-  const at = stop.at ? wakeTime(stop.at, i18n.language) : '';
+  const at = stop.at ? wakeTime(stop.at) : '';
   const link = (to: string, label: string) => <Link className="font-medium text-primary underline underline-offset-4" to={to}>{label}</Link>;
   let action: React.ReactNode = null;
   switch (stop.code) {
@@ -125,7 +125,7 @@ export function Composer({
   onAccounts: () => void;
   onCreated: (row: PostRow) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attached[]>([]);
   const [focused, setFocused] = useState(false);
@@ -232,7 +232,7 @@ export function Composer({
       requestKey.current = null;
       const sub = out.row.sub_state;
       const description = sub?.kind === 'queued'
-        ? sub.wakes_now ? t('postsPage.composer.wakesNow') : sub.next_at ? t('postsPage.composer.wakesAt', { at: wakeTime(sub.next_at, i18n.language) }) : undefined
+        ? sub.wakes_now ? t('postsPage.composer.wakesNow') : sub.next_at ? t('postsPage.composer.wakesAt', { at: wakeTime(sub.next_at) }) : undefined
         : undefined;
       toast.success(t('postsPage.composer.sent'), description ? { description } : undefined);
       onCreated(out.row);

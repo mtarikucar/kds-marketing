@@ -47,14 +47,14 @@ describe('Mesaj yaz on a person with no conversation yet', () => {
       'POST /api/inbox/people/person-1/send': { message_id: 'm-1', state: 'sent' },
     });
     renderAt('/inbox?person=person-1');
-    await user.click(await screen.findByRole('button', { name: 'Mesaj yaz' }, LOADED));
+    await user.click(await screen.findByRole('button', { name: 'Write a message' }, LOADED));
     const dialog = within(await screen.findByRole('dialog'));
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeChecked());
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked());
     // A person has no hand-offs here: email and SMS only.
     expect(dialog.queryByRole('radio', { name: 'WhatsApp' })).not.toBeInTheDocument();
-    await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Merhaba');
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Kısa bir tanışma.');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Merhaba');
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Kısa bir tanışma.');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/inbox/people/person-1/send')).toHaveLength(1));
     expect(calls.find((c) => c.path === '/api/inbox/people/person-1/send')?.body).toMatchObject({ channel: 'email', intent: 'commercial', subject: 'Merhaba' });
     expect(calls.some((c) => c.path.startsWith('/api/outreach') || c.path.startsWith('/api/prospects'))).toBe(false);
@@ -64,7 +64,7 @@ describe('Mesaj yaz on a person with no conversation yet', () => {
     mockFetch({ ...inboxAnswers, 'GET /api/inbox/people/person-1': { person, identities: [], open_journey: null, conversations: [] } });
     renderAt('/inbox?person=person-1');
     await screen.findByRole('heading', { level: 2, name: person.display_name }, LOADED);
-    expect(screen.queryByRole('button', { name: 'Mesaj yaz' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Write a message' })).not.toBeInTheDocument();
   });
 });
 
@@ -80,15 +80,15 @@ describe('Mesaj yaz refused for want of consent', () => {
       'POST /api/inbox/people/person-1/send': withStatus(403, { code: 'FORBIDDEN', message: 'IZIN_YOK', details: {} }),
     });
     renderAt('/inbox?person=person-1');
-    await user.click(await screen.findByRole('button', { name: 'Mesaj yaz' }, LOADED));
+    await user.click(await screen.findByRole('button', { name: 'Write a message' }, LOADED));
     const dialog = within(await screen.findByRole('dialog'));
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeChecked());
-    await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Merhaba');
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Kısa bir tanışma.');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
-    expect(await dialog.findByText('Bu kişinin ileti izni kayıtlı değil; ona ilk e-postayı gönderemezsin.')).toBeInTheDocument();
-    expect(dialog.queryByRole('button', { name: 'İzni aç' })).not.toBeInTheDocument();
-    expect(dialog.queryByText(/İzni hesap sahibi açar/)).not.toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked());
+    await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Merhaba');
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Kısa bir tanışma.');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    expect(await dialog.findByText('No consent from this person is on record, so you cannot send them a first email.')).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
+    expect(dialog.queryByText(/The owner opens it/)).not.toBeInTheDocument();
   });
 
   it('a business person refused is offered the business permission, as a prospect is', async () => {
@@ -102,12 +102,12 @@ describe('Mesaj yaz refused for want of consent', () => {
       'POST /api/inbox/people/person-1/send': withStatus(403, { code: 'FORBIDDEN', message: 'IZIN_YOK', details: {} }),
     });
     renderAt('/inbox?person=person-1');
-    await user.click(await screen.findByRole('button', { name: 'Mesaj yaz' }, LOADED));
+    await user.click(await screen.findByRole('button', { name: 'Write a message' }, LOADED));
     const dialog = within(await screen.findByRole('dialog'));
-    await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeChecked());
-    await user.type(dialog.getByRole('textbox', { name: 'Konu' }), 'Merhaba');
-    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Kısa bir tanışma.');
-    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
-    expect(await dialog.findByText(/Bu alıcıya bu kanaldan ticari mesaj izni yok/)).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked());
+    await user.type(dialog.getByRole('textbox', { name: 'Subject' }), 'Merhaba');
+    await user.type(dialog.getByRole('textbox', { name: 'Message' }), 'Kısa bir tanışma.');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    expect(await dialog.findByText(/There is no permission for a commercial message to this recipient on this channel/)).toBeInTheDocument();
   });
 });

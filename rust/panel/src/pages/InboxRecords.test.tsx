@@ -68,8 +68,8 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
       'GET /api/inbox/platforms': { items: [], keys: [] }, 'GET /api/inbox/conversations': { items: [], next_cursor: null } });
     renderAt('/inbox');
     expect(within(await screen.findByTestId('list-empty')).getByRole('link')).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
-    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }));
-    expect(await screen.findByRole('menuitem', { name: 'Şikâyet' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('menuitem', { name: 'Complaint' })).toBeInTheDocument();
   });
 
   it('keeps an answered comment of another site under the numbers', async () => {
@@ -81,30 +81,30 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
   it('adds a complaint from the one Add button', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records': community.cases[0] });
     renderAt('/inbox');
-    await userEvent.click(await screen.findByRole('button', { name: 'Ekle' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Şikâyet' }));
-    await userEvent.type(await screen.findByLabelText('Ne oldu?'), 'Kutu ezik geldi');
-    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ekle' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Complaint' }));
+    await userEvent.type(await screen.findByLabelText('What happened?'), 'Kutu ezik geldi');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ kind: 'case', title: 'Kutu ezik geldi' }));
   });
 
   it('closes a complaint only with how it ended', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/c1': community.cases[0] });
     renderAt('/inbox?record=c1');
-    await screen.findByRole('button', { name: 'Şikâyeti kapat' });
-    await userEvent.click(screen.getByRole('button', { name: 'Şikâyeti kapat' }));
+    await screen.findByRole('button', { name: 'Close the complaint' });
+    await userEvent.click(screen.getByRole('button', { name: 'Close the complaint' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Şikâyeti kapat' })).toBeDisabled();
-    await userEvent.type(within(dialog).getByLabelText('Nasıl bitti?'), 'Yenisi gönderildi');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Şikâyeti kapat' }));
+    expect(within(dialog).getByRole('button', { name: 'Close the complaint' })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText('How did it end?'), 'Yenisi gönderildi');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close the complaint' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/c1'))?.body).toEqual({ action: 'close', outcome: 'Yenisi gönderildi' }));
   });
 
   it('shows an open crisis with its level and raises it', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/k1': community.crises[0] });
     renderAt('/inbox?record=k1');
-    expect(await screen.findByText('Paylaşımlar durduruldu')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: '3. seviyeye çıkar' }));
+    expect(await screen.findByText('Posts are stopped')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Raise to level 3' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/k1'))?.body).toEqual({ action: 'raise', level: 3 }));
   });
 
@@ -112,7 +112,7 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
     const calls = mockFetch(answers());
     renderAt('/inbox/setup');
     await screen.findByText('İnceliyoruz');
-    await userEvent.click(screen.getByRole('button', { name: 'Onayla' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
       replies: [community.settings.replies[0], { ...community.settings.replies[1], approved: true }],
     }));
@@ -121,7 +121,7 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
   it('starts from examples: ten answers and the three crisis statements, none approved yet', async () => {
     const calls = mockFetch(answers({ settings: { ...community.settings, replies: [] } }));
     renderAt('/inbox/setup');
-    await userEvent.click(await screen.findByRole('button', { name: 'Örneklerle başla' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start with examples' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const { replies } = calls.find((c) => c.method === 'PUT')!.body as { replies: { situation: string; approved: boolean }[] };
     expect(replies).toHaveLength(13);
@@ -132,13 +132,13 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
   it('leads to the working hours when the after-hours text has none to go by', async () => {
     mockFetch(answers({ settings: { ...community.settings, away: { on: true, text: 'Kapalıyız' } } }));
     renderAt('/inbox/setup');
-    expect(await screen.findByRole('link', { name: 'Çalışma saatini seç' })).toHaveAttribute('href', '/capabilities');
+    expect(await screen.findByRole('link', { name: 'Choose working hours' })).toHaveAttribute('href', '/capabilities');
   });
 
   it('finishes a job left to the phone', async () => {
     const calls = mockFetch({ ...answers(), 'POST /api/inbox/community/records/h1': community.hands[0] });
     renderAt('/inbox?record=h1');
-    await userEvent.click(await screen.findByRole('button', { name: 'Bitti' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/records/h1'))?.body).toEqual({ action: 'close' }));
   });
 
@@ -146,7 +146,7 @@ describe('the inbox holds comments, complaints and crises beside the messages', 
     const [conversation] = (inboxAnswers['GET /api/inbox/conversations'] as { items: { id: string }[] }).items;
     mockFetch(answers({ cases: [row('case', 'c2', { title: 'Yanlış renk' }, { conversation_id: conversation.id })], crises: [], hands: [] }));
     renderAt(`/inbox/${conversation.id}`);
-    expect(await screen.findByRole('button', { name: 'Şikâyeti kapat' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Close the complaint' })).toBeInTheDocument();
     expect(screen.getByTestId('mark-complaint')).toBeInTheDocument();
     expect(screen.queryByTestId('record-row')).not.toBeInTheDocument();
   });

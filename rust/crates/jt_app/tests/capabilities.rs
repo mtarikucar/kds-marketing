@@ -738,9 +738,9 @@ async fn set_policy_validates_and_replaces_the_policy() {
 #[tokio::test]
 async fn link_budget_follows_the_kind_rules() {
     let w = world().await;
-    let ads = w.declare("meta_ads", "Meta reklam").await.capability.id;
+    let ads = w.declare("meta_ads", "Meta ads").await.capability.id;
     let claude = w.declare("claude_code", "Ofis Claude").await.capability.id;
-    let ad_budget = create_item(&w, "Reklam bütçesi", BudgetKind::AdBudget).await;
+    let ad_budget = create_item(&w, "Ad budget", BudgetKind::AdBudget).await;
     let cash = create_item(&w, "Kasa", BudgetKind::Cash).await;
 
     let rep = w.member("rep").await;
@@ -875,7 +875,7 @@ async fn retire_revokes_tenant_hosts_and_detaches() {
 #[tokio::test]
 async fn retired_capability_cannot_be_grouped_or_linked() {
     let w = world().await;
-    let ads = w.declare("meta_ads", "Meta reklam").await.capability.id;
+    let ads = w.declare("meta_ads", "Meta ads").await.capability.id;
     let cash = create_item(&w, "Kasa", BudgetKind::Cash).await;
     let group = groups::create(&w.deps, &w.owner_ctx, "Reklam".into(), None)
         .await
@@ -1290,7 +1290,7 @@ async fn declare_and_update_refuse_reserved_public_keys() {
                 &w.owner_ctx,
                 DeclareInput {
                     connector_public: json!({ "page_name": "Acme", *key: { "ok": true } }),
-                    ..declaring(kind, "Hesap")
+                    ..declaring(kind, "Account")
                 },
             )
             .await);
@@ -1311,7 +1311,7 @@ async fn declare_and_update_refuse_reserved_public_keys() {
         &w.owner_ctx,
         DeclareInput {
             connector_public: json!({ "health": true, "page_token": "x" }),
-            ..declaring("instagram", "Hesap")
+            ..declaring("instagram", "Account")
         },
     )
     .await);
@@ -1554,7 +1554,7 @@ async fn declare_refuses_a_non_public_host_and_writes_nothing() {
 #[tokio::test]
 async fn cross_workspace_group_member_and_budget_link_are_not_found() {
     let w = world().await;
-    let mine = w.declare("meta_ads", "Meta reklam").await.capability.id;
+    let mine = w.declare("meta_ads", "Meta ads").await.capability.id;
     let my_group = groups::create(&w.deps, &w.owner_ctx, "Marka A".into(), None)
         .await
         .unwrap()

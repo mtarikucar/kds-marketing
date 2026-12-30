@@ -25,29 +25,29 @@ describe('personName', () => {
     expect(personName(t, unnamed, [identity('messenger', '27325092857145601'), identity('phone', '+90 532 123 45 67')])).toBe(
       '+90 532 123 45 67',
     );
-    expect(personName(t, unnamed, [identity('email', 'ada@example.com', false)])).toBe('WhatsApp kişisi');
+    expect(personName(t, unnamed, [identity('email', 'ada@example.com', false)])).toBe('WhatsApp contact');
   });
 
   it('names an opaque contact by its channel and the end of its provider id', () => {
     const unnamed = { ...person, display_name: '', first_touch: { ...person.first_touch, source: { channel: 'messenger' } } };
-    expect(personName(t, unnamed, [identity('instagram_dm', '3000000000000001')])).toBe('Instagram kişisi · …0001');
-    expect(personName(t, unnamed)).toBe('Messenger kişisi');
+    expect(personName(t, unnamed, [identity('instagram_dm', '3000000000000001')])).toBe('Instagram contact · …0001');
+    expect(personName(t, unnamed)).toBe('Messenger contact');
   });
 
   it('names a WhatsApp customer known only by their user id by the channel and its end', () => {
     const unnamed = { ...person, display_name: '' };
-    expect(personName(t, unnamed, [identity('whatsapp_user', 'TR.1234567890123456789')])).toBe('WhatsApp kişisi · …6789');
+    expect(personName(t, unnamed, [identity('whatsapp_user', 'TR.1234567890123456789')])).toBe('WhatsApp contact · …6789');
   });
 
   it('names a contact of a kind it does not know without an id', () => {
     const unnamed = { ...person, display_name: '', first_touch: { ...person.first_touch, source: 'import' as const } };
-    expect(personName(t, unnamed, [identity('some_new_kind', '12345678')])).toBe('Adsız kişi');
+    expect(personName(t, unnamed, [identity('some_new_kind', '12345678')])).toBe('Unnamed person');
   });
 
   it('never shows an id, whatever is missing', () => {
     const imported = { ...person, display_name: '', first_touch: { ...person.first_touch, source: 'import' as const } };
-    expect(personName(t, imported)).toBe('Adsız kişi');
-    expect(personName(t, { ...person, display_name: '', erased_at: '2026-10-24T00:00:00Z' })).toBe('Silinmiş kişi');
+    expect(personName(t, imported)).toBe('Unnamed person');
+    expect(personName(t, { ...person, display_name: '', erased_at: '2026-10-24T00:00:00Z' })).toBe('Erased person');
     expect(personName(t, undefined)).toBe('…');
   });
 });

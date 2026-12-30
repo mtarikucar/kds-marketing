@@ -192,12 +192,22 @@ pub fn idea_request_key(id: IdeaId) -> String {
 }
 
 const MONTHS: [&str; 12] = [
-    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
-    "Kasım", "Aralık",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
-/// `day` as Turkish text, e.g. "16 Kasım".
-pub fn turkish_day(day: Date) -> String {
+/// `day` as text, e.g. "16 November".
+pub fn day_words(day: Date) -> String {
     format!(
         "{} {}",
         day.day(),
@@ -213,28 +223,28 @@ pub fn slot_request_text(hypothesis_title: &str, content_type: &str, need: &str)
         format!(" ({need})")
     };
     cut(format!(
-        "“{hypothesis_title}” için uygun materyal yok: {content_type}{need} fotoğraf veya video yükle."
+        "No suitable material for “{hypothesis_title}”: upload a photo or video for {content_type}{need}."
     ))
 }
 
 /// The request text for an occasion opening on `start` with nothing eligible.
 pub fn season_request_text(name: &str, start: Date) -> String {
     cut(format!(
-        "{name} penceresi {} tarihinde açılıyor: bu sezona ait ürün fotoğrafı veya video yükle.",
-        turkish_day(start)
+        "The window for {name} opens on {}: upload product photos or video for this season.",
+        day_words(start)
     ))
 }
 
 /// The request text for an occasion of `year` with no dates.
 pub fn season_dates_text(name: &str, year: i32) -> String {
-    cut(format!("{name} {year} tarihlerini takvime gir."))
+    cut(format!("Enter the {year} dates of {name} in the calendar."))
 }
 
 /// The request text for an olay starting on `start` with no anchor.
 pub fn olay_request_text(title: &str, start: Date) -> String {
     cut(format!(
-        "{} {title} için afiş veya hazırlık fotoğrafı yükle.",
-        turkish_day(start)
+        "Upload a poster or a preparation photo for {title} on {}.",
+        day_words(start)
     ))
 }
 

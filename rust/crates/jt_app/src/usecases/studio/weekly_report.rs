@@ -18,7 +18,7 @@ use jt_capability::{CapabilityId, StoredStatus};
 use jt_connector::{ConnectorError, Provider};
 use jt_studio::{
     IDEA_SHOOT_DAYS, IdeaStatus, Measurement, ShootReason, ShootStatus, SlotState,
-    WeeklyReportMark, supported_formats, turkish_day,
+    WeeklyReportMark, day_words, supported_formats,
 };
 use jt_tenancy::WorkspaceId;
 use time::{Date, Duration, OffsetDateTime, Weekday};
@@ -32,7 +32,7 @@ use crate::usecases::content::posts::{first_line, platform_name};
 use crate::usecases::inbox::notices::{SEND_TIMEOUT, recipients};
 use crate::usecases::results::facts::{self, Week};
 use crate::usecases::social::watch;
-use crate::usecases::{Deps, modules};
+use crate::usecases::{Deps, modules, plural};
 
 /// The local hour of Monday it goes out from.
 const FROM_HOUR: i64 = 9;
@@ -178,21 +178,14 @@ pub(crate) async fn mail_published_problem(
     note: &str,
 ) -> Result<bool, AppError> {
     let mut text = format!(
-        "{platform} paylaşımı yayına çıktıktan sonra yeniden incelendi. Görülen sorun:\n\n{note}\n"
+        "The {platform} post was looked at again after it went out. What was found:\n\n{note}\n"
     );
     if let Some(url) = url {
-        let _ = write!(text, "\nPaylaşım: {url}\n");
+        let _ = write!(text, "\nPost: {url}\n");
     }
-    text.push_str("\nPaylaşımı platformun kendisinde düzeltebilir veya kaldırabilirsiniz.");
+    text.push_str("\nYou can correct or remove the post on the platform itself.");
     let about = format!("post.{slot}");
-    mail_about_post(
-        d,
-        ws,
-        "yayındaki bir paylaşıma bakmanız gerekiyor",
-        &text,
-        &about,
-    )
-    .await
+    mail_about_post(d, ws, "a live post needs your attention", &text, &about).await
 }
 
 /// Tells the same people that a post Jeeta published is no longer on its account
@@ -210,17 +203,16 @@ pub(crate) async fn mail_published_removed(
         post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz)
     };
     let day = long_day(post_rules::local_day(tz, published_at));
-    let mut text =
-        format!("{day} günü yayınlanan {platform} paylaşımı artık hesapta görünmüyor.\n");
+    let mut text = format!("The {platform} post published on {day} is no longer on the account.\n");
     if !title.is_empty() {
         let _ = write!(text, "\n“{title}”\n");
     }
     let _ = write!(
         text,
-        "\nSiz kaldırdıysanız bir şey yapmanız gerekmez. Kaldırmadıysanız {platform} uygulamasındaki bildirimlere bakın: paylaşımı platform kaldırmış olabilir."
+        "\nIf you removed it, there is nothing to do. If you did not, look at the notifications in the {platform} app: the platform may have removed it."
     );
     let about = format!("removed.{slot}");
-    mail_about_post(d, ws, "bir paylaşım yayından kalkmış", &text, &about).await
+    mail_about_post(d, ws, "a post is no longer live", &text, &about).await
 }
 
 pub(crate) async fn mail_about_post(
@@ -532,24 +524,24 @@ impl Report {
     }
 }
 
-/// `day` as "25 Aralık Cuma".
+/// `day` as "25 December, Friday".
 pub(crate) fn long_day(day: Date) -> String {
     let weekday = match day.weekday() {
-        Weekday::Monday => "Pazartesi",
-        Weekday::Tuesday => "Salı",
-        Weekday::Wednesday => "Çarşamba",
-        Weekday::Thursday => "Perşembe",
-        Weekday::Friday => "Cuma",
-        Weekday::Saturday => "Cumartesi",
-        Weekday::Sunday => "Pazar",
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
     };
-    format!("{} {weekday}", turkish_day(day))
+    format!("{}, {weekday}", day_words(day))
 }
 
-/// "2 paylaşım, 105 kişiye ulaştı, 11 beğeni": only the numbers the platforms gave.
+/// "2 posts, reached 105 people, 11 likes": only the numbers the platforms gave.
 fn total(week: &[Sent]) -> String {
     if week.is_empty() {
-        return "paylaşım yok".to_owned();
+        return "no posts".to_owned();
     }
     let sum = |of: fn(&Reached) -> Option<i64>| {
         week.iter()
@@ -557,53 +549,53 @@ fn total(week: &[Sent]) -> String {
             .filter_map(of)
             .reduce(|a, b| a.saturating_add(b))
     };
-    let mut out = format!("{} paylaşım", week.len());
+    let mut out = plural(week.len(), "post");
     if let Some(n) = sum(|r| r.reach) {
-        let _ = write!(out, ", {n} kişiye ulaştı");
+        let _ = write!(out, ", reached {n} people");
     }
     if let Some(n) = sum(|r| r.likes) {
-        let _ = write!(out, ", {n} beğeni");
+        let _ = write!(out, ", {}", plural(n, "like"));
     }
     out
 }
 
-/// "72 takipçi (4 arttı), 31 profil ziyareti, 9 bağlantı tıklaması": only what the platform
+/// "72 followers (up 4), 31 profile visits, 9 link clicks": only what the platform
 /// counted; `None` when it counted nothing.
 fn account_words(w: &Week) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(n) = w.followers {
         parts.push(match w.gained {
-            Some(g) if g > 0 => format!("{n} takipçi ({g} arttı)"),
-            Some(g) if g < 0 => format!("{n} takipçi ({} azaldı)", -g),
-            Some(_) => format!("{n} takipçi (değişmedi)"),
-            None => format!("{n} takipçi"),
+            Some(g) if g > 0 => format!("{} (up {g})", plural(n, "follower")),
+            Some(g) if g < 0 => format!("{} (down {})", plural(n, "follower"), -g),
+            Some(_) => format!("{} (unchanged)", plural(n, "follower")),
+            None => plural(n, "follower"),
         });
     }
     if let Some(n) = w.profile_visits {
-        parts.push(format!("{n} profil ziyareti"));
+        parts.push(plural(n, "profile visit"));
     }
     if let Some(n) = w.link_clicks {
-        parts.push(format!("{n} bağlantı tıklaması"));
+        parts.push(plural(n, "link click"));
     }
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// The email's subject and its text.
 fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String) {
-    let subject = format!("{business}: geçen hafta {}", total(&report.last_week));
+    let subject = format!("{business}: last week, {}", total(&report.last_week));
     let mut t = format!(
-        "GEÇEN HAFTA ({} - {})\n{}.\nÖnceki hafta: {}.\n",
-        turkish_day(report.monday - Duration::days(7)),
-        turkish_day(report.monday - Duration::days(1)),
+        "LAST WEEK ({} - {})\n{}.\nThe week before: {}.\n",
+        day_words(report.monday - Duration::days(7)),
+        day_words(report.monday - Duration::days(1)),
         total(&report.last_week),
         total(&report.week_before),
     );
     if report.missed > 0 {
         let _ = writeln!(
             t,
-            "Plandaki {} paylaşımdan {} tanesi zamanında çıkmadı.",
-            report.last_week.len() + report.missed,
-            report.missed
+            "{} of the {} posts planned did not go out in time.",
+            report.missed,
+            report.last_week.len() + report.missed
         );
     }
     for s in &report.last_week {
@@ -615,16 +607,16 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
         for on in &s.on {
             let mut parts = Vec::new();
             if let Some(n) = on.reach {
-                parts.push(format!("{n} kişiye ulaştı"));
+                parts.push(format!("reached {n} people"));
             }
             if let Some(n) = on.likes {
-                parts.push(format!("{n} beğeni"));
+                parts.push(plural(n, "like"));
             }
             if on.removed {
-                parts.push("sonradan yayından kalktı".to_owned());
+                parts.push("later taken down".to_owned());
             }
             if parts.is_empty() {
-                parts.push("yayında, sayıları henüz gelmedi".to_owned());
+                parts.push("live, no numbers yet".to_owned());
             }
             let _ = write!(t, "  {}: {}", on.platform, parts.join(", "));
             if let Some(url) = on.url.as_ref().filter(|_| !on.removed) {
@@ -640,14 +632,14 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
         .filter_map(|(name, week)| Some(format!("{name}: {}\n", account_words(week)?)))
         .collect();
     if !accounts.is_empty() {
-        let _ = write!(t, "\nHESAPLAR\n{}", accounts.concat());
+        let _ = write!(t, "\nACCOUNTS\n{}", accounts.concat());
     }
 
-    t.push_str("\nBU HAFTA\n");
+    t.push_str("\nTHIS WEEK\n");
     let next = report.monday + Duration::days(7);
     let this_week: Vec<_> = report.ahead.iter().filter(|a| a.day < next).collect();
     if this_week.is_empty() {
-        t.push_str("Planlanmış paylaşım yok.\n");
+        t.push_str("No posts planned.\n");
     }
     for a in this_week {
         let _ = writeln!(t, "{}: “{}”", long_day(a.day), a.title);
@@ -661,19 +653,19 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
     if let Some(last) = later.last() {
         let _ = writeln!(
             t,
-            "Sonrasında {} paylaşım günü daha planlı, sonuncusu {}.",
-            later.len(),
-            turkish_day(*last)
+            "After that, {} planned, the last on {}.",
+            plural(later.len(), "more posting day"),
+            day_words(*last)
         );
     }
     if let Some(base) = base {
-        let _ = writeln!(t, "Takvim: {base}/social");
+        let _ = writeln!(t, "Calendar: {base}/social");
     }
 
     if !report.shoots.is_empty() || !report.reconnect.is_empty() || report.files_low.is_some() {
-        t.push_str("\nSİZDEN BEKLENEN\n");
+        t.push_str("\nWAITING FOR YOU\n");
         for name in &report.reconnect {
-            let _ = write!(t, "{name} hesabına yeniden giriş yapın");
+            let _ = write!(t, "Sign in to {name} again");
             match base {
                 Some(base) => {
                     let _ = writeln!(t, ": {base}/connect");
@@ -683,15 +675,22 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
         }
         if let Some(low) = report.files_low {
             t.push_str(&match low {
-                (0, _) => "Paylaşılacak yeni fotoğraf ve video kalmadı".to_owned(),
-                (n, 0) => format!("Paylaşılacak {n} yeni dosya kaldı, bir haftaya yetmez"),
+                (0, _) => "No new photos or videos left to post".to_owned(),
+                (n, 0) => format!(
+                    "{} left to post, not enough for a week",
+                    plural(n, "new file")
+                ),
                 (n, w) => {
-                    format!("Paylaşılacak {n} yeni dosya kaldı, yaklaşık {w} haftaya yeter")
+                    format!(
+                        "{} left to post, enough for about {}",
+                        plural(n, "new file"),
+                        plural(w, "week")
+                    )
                 }
             });
             match base {
                 Some(base) => {
-                    let _ = writeln!(t, ". Yenilerini ekleyin: {base}/materials");
+                    let _ = writeln!(t, ". Add new ones: {base}/materials");
                 }
                 None => t.push_str(".\n"),
             }
@@ -699,18 +698,18 @@ fn words(report: &Report, business: &str, base: Option<&str>) -> (String, String
         for (last, text) in report.shoots.iter().take(MAX_SHOOTS) {
             match last {
                 Some(day) => {
-                    let _ = writeln!(t, "Çekim, en geç {}: {text}", turkish_day(*day));
+                    let _ = writeln!(t, "To film by {}: {text}", day_words(*day));
                 }
                 None => {
-                    let _ = writeln!(t, "Çekim: {text}");
+                    let _ = writeln!(t, "To film: {text}");
                 }
             }
         }
         if report.shoots.len() > MAX_SHOOTS {
-            let _ = writeln!(t, "{} çekim daha var.", report.shoots.len() - MAX_SHOOTS);
+            let _ = writeln!(t, "{} more to film.", report.shoots.len() - MAX_SHOOTS);
         }
     }
-    t.push_str("\nBu e-postayı Sosyal medya → Ayarlar → Paylaşım kuralları'ndan kapatabilirsiniz.");
+    t.push_str("\nYou can turn this email off in Social media → Settings → Posting rules.");
     (subject, t)
 }
 
@@ -772,35 +771,35 @@ mod tests {
         let (subject, text) = words(&report, "Dükkân", Some("https://jeeta.example"));
         assert_eq!(
             subject,
-            "Dükkân: geçen hafta 1 paylaşım, 35 kişiye ulaştı, 3 beğeni"
+            "Dükkân: last week, 1 post, reached 35 people, 3 likes"
         );
         assert_eq!(
             text,
-            "GEÇEN HAFTA (21 Aralık - 27 Aralık)\n\
-             1 paylaşım, 35 kişiye ulaştı, 3 beğeni.\n\
-             Önceki hafta: paylaşım yok.\n\
-             Plandaki 2 paylaşımdan 1 tanesi zamanında çıkmadı.\n\
+            "LAST WEEK (21 December - 27 December)\n\
+             1 post, reached 35 people, 3 likes.\n\
+             The week before: no posts.\n\
+             1 of the 2 posts planned did not go out in time.\n\
              \n\
-             25 Aralık Cuma: “Masanın en tatlı köşesi”\n\
-             \u{20}\u{20}Instagram: 35 kişiye ulaştı, 3 beğeni\n\
+             25 December, Friday: “Masanın en tatlı köşesi”\n\
+             \u{20}\u{20}Instagram: reached 35 people, 3 likes\n\
              \u{20}\u{20}https://example.com/Instagram\n\
-             \u{20}\u{20}Facebook: yayında, sayıları henüz gelmedi\n\
+             \u{20}\u{20}Facebook: live, no numbers yet\n\
              \u{20}\u{20}https://example.com/Facebook\n\
              \n\
-             HESAPLAR\n\
-             Instagram: 72 takipçi (4 arttı), 31 profil ziyareti\n\
+             ACCOUNTS\n\
+             Instagram: 72 followers (up 4), 31 profile visits\n\
              \n\
-             BU HAFTA\n\
-             30 Aralık Çarşamba: “2027'de masanda kim dursun?”\n\
-             Sonrasında 1 paylaşım günü daha planlı, sonuncusu 5 Ocak.\n\
-             Takvim: https://jeeta.example/social\n\
+             THIS WEEK\n\
+             30 December, Wednesday: “2027'de masanda kim dursun?”\n\
+             After that, 1 more posting day planned, the last on 5 January.\n\
+             Calendar: https://jeeta.example/social\n\
              \n\
-             SİZDEN BEKLENEN\n\
-             Facebook (Dükkân) hesabına yeniden giriş yapın: https://jeeta.example/connect\n\
-             Paylaşılacak 7 yeni dosya kaldı, yaklaşık 2 haftaya yeter. Yenilerini ekleyin: https://jeeta.example/materials\n\
-             Çekim, en geç 2 Ocak: Boyama videosu çek\n\
+             WAITING FOR YOU\n\
+             Sign in to Facebook (Dükkân) again: https://jeeta.example/connect\n\
+             7 new files left to post, enough for about 2 weeks. Add new ones: https://jeeta.example/materials\n\
+             To film by 2 January: Boyama videosu çek\n\
              \n\
-             Bu e-postayı Sosyal medya → Ayarlar → Paylaşım kuralları'ndan kapatabilirsiniz."
+             You can turn this email off in Social media → Settings → Posting rules."
         );
     }
 }

@@ -18,16 +18,16 @@ use crate::proposal::ProposalKind;
 use crate::text::{cut, one_line};
 
 /// The reason of a proposal for a text a draft wrote and no approval applied.
-pub const DRAFT_REASON: &str = "Daha önce yazılmıştı ama uygulanmamıştı.";
+pub const DRAFT_REASON: &str = "Written before but never applied.";
 /// The reason of a proposal for a text of the strategy archived last.
-pub const ARCHIVED_REASON: &str = "Daha önce kullanılıyordu; istersen geri ekle.";
+pub const ARCHIVED_REASON: &str = "Used before; add it back if you like.";
 /// The reason of a proposal for a text an approval through the old strategy tools wrote for a
 /// card the owner had changed since (design §4.3.4).
-pub const RESYNC_REASON: &str = "Önceki sayfada onaylanan metin.";
+pub const RESYNC_REASON: &str = "The text approved on the earlier page.";
 /// The consultation log's note on a draft the seeding closes.
 pub const DRAFT_CLOSED_NOTE: &str = "closed: the knowledge base replaces drafts";
 /// The name of the general ad budget the seeding creates from a paid lane.
-pub const AD_BUDGET_NAME: &str = "Reklam bütçesi";
+pub const AD_BUDGET_NAME: &str = "Ad budget";
 /// The longest past conversation entry a card keeps, in characters.
 pub const PAST_ENTRY_CHARS: usize = 600;
 
@@ -123,18 +123,18 @@ pub fn platform_name(kind: &str) -> Option<&'static str> {
         "tiktok" => "TikTok",
         "youtube" => "YouTube",
         "pinterest" => "Pinterest",
-        "google_business" => "Google İşletme",
-        "mailbox" => "E-posta",
+        "google_business" => "Google Business",
+        "mailbox" => "Email",
         "whatsapp_cloud" => "WhatsApp",
         "sms_line" => "SMS",
-        "meta_ads" => "Meta reklam",
+        "meta_ads" => "Meta ads",
         _ => return None,
     })
 }
 
 /// A card's body from a paragraph (`head`, kept as written) and lines under it after a blank
 /// line. Longer than [`MAX_CARD_BODY_CHARS`], it keeps whole lines from the start and ends with
-/// `(+{n} satır daha)`.
+/// `(+{n} more lines)`.
 pub fn fit(head: Option<&str>, lines: &[String]) -> String {
     let head = head.map(str::trim).filter(|h| !h.is_empty());
     let join = |n: usize| {
@@ -150,7 +150,7 @@ pub fn fit(head: Option<&str>, lines: &[String]) -> String {
     }
     for n in (0..lines.len()).rev() {
         let kept = join(n);
-        let more = format!("(+{} satır daha)", lines.len() - n);
+        let more = format!("(+{} more lines)", lines.len() - n);
         let text = if kept.is_empty() {
             more
         } else {
@@ -174,13 +174,13 @@ fn sentence(text: &str) -> String {
     format!("{}.", text.trim_end_matches('.'))
 }
 
-/// "Biz kimiz": the positioning, then what sets the business apart, unless the positioning says
+/// "Who we are": the positioning, then what sets the business apart, unless the positioning says
 /// it already (a frame's positioning is the card's whole text, D34, so a version copied from a
 /// frame ends with that line).
 fn who_we_are(identity: &Identity) -> String {
     let usp = identity.usp.trim();
-    let line = format!("Bizi farklı kılan: {usp}");
-    let lines: Vec<String> = if usp.is_empty() || identity.positioning.contains(&line) {
+    let line = format!("What sets us apart: {usp}");
+    let lines: Vec<String> = if usp.is_empty() || identity.positioning.contains(usp) {
         Vec::new()
     } else {
         vec![line]
@@ -263,10 +263,10 @@ fn who_we_seek(icp: &[IcpEntry], audience: &[Segment]) -> String {
                     .join(sep)
             };
             for (label, text) in [
-                ("Şehirler", areas.join(", ")),
-                ("İşaretler", joined(&e.signals, "; ")),
-                ("Hariç", joined(&e.exclusions, "; ")),
-                ("Ölçek", one_line(&e.size_hint)),
+                ("Cities", areas.join(", ")),
+                ("Signals", joined(&e.signals, "; ")),
+                ("Excluded", joined(&e.exclusions, "; ")),
+                ("Size", one_line(&e.size_hint)),
             ] {
                 if !text.is_empty() {
                     line.push_str(&format!(" {label}: {}", sentence(&text)));

@@ -341,17 +341,17 @@ impl Rubric {
         };
         Rubric {
             criteria: vec![
-                c("fit", "Uygunluk", "Aranan işletme tarifine uyuyor", 40),
                 c(
-                    "need",
-                    "İhtiyaç",
-                    "İhtiyacı olduğunu gösteren bir işaret var",
-                    35,
+                    "fit",
+                    "Fit",
+                    "It fits the description of the business we look for",
+                    40,
                 ),
+                c("need", "Need", "There is a sign that it needs us", 35),
                 c(
                     "reachable",
-                    "Ulaşılabilirlik",
-                    "Yayımlanmış bir telefonu ya da e-postası var",
+                    "Reachable",
+                    "It has a published phone or email",
                     25,
                 ),
             ],

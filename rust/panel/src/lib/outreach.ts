@@ -96,7 +96,7 @@ export function linksOf(text: string): string[] {
   return out;
 }
 
-/** The footer Jeeta appends to every outreach email (`jt_outreach::Footer::render`). */
+/** The footer Jeeta appends to every outreach email (`jt_outreach::Footer::render`), in the template's language. */
 export function footerText(
   lang: TemplateLang,
   basis: 'public_business_data' | 'consent',

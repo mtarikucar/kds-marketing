@@ -8,7 +8,7 @@ import { useDeal } from './shared';
 
 /** Sending a module to the showcase: how it reads there and how it is given. An offer whose own module is gone goes on under one of `choices`. */
 export function OfferForm({ data, choices, before, onDone }: { data: Showcase; choices: { id: string; name: string; text: string }[]; before?: OwnOffer; onDone: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [module, setModule] = useState(choices[0]);
   const [title, setTitle] = useState(before?.title ?? module.name);
   const [summary, setSummary] = useState(before?.summary ?? module.text.slice(0, 600));
@@ -16,7 +16,7 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
   const [price, setPrice] = useState(before?.pricing.kind === 'price' ? minorToInput(before.pricing.price_minor, minorDigits('TRY')) : '');
   const [note, setNote] = useState('');
   const send = useDeal((body: OfferInput) => sendOffer(body), (o) => t(o.state === 'listed' ? 'showcase.sentListed' : 'showcase.sent'), onDone);
-  const minor = parseMinor(price, minorDigits('TRY'), i18n.language);
+  const minor = parseMinor(price, minorDigits('TRY'));
   const pricing: Pricing | null = kind !== 'price' ? { kind } : minor ? { kind, price_minor: minor } : null;
   const code = data.code_modules.includes(module.id);
   const [read, setRead] = useState(false);

@@ -14,7 +14,8 @@ use std::sync::OnceLock;
 use serde_json::Value;
 
 pub use literals::{
-    PLATFORM_WIDE_MARKER, SqlLiteral, mentions_word, rust_sources_in, sql_literals_in,
+    PLATFORM_WIDE_MARKER, SqlLiteral, mentions_word, rust_sources_in, shipped_literals_in,
+    sql_literals_in,
 };
 pub use migrations::{tenant_tables, up_migrations};
 

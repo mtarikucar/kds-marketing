@@ -14,9 +14,9 @@ it('opens the link to look only, until the owner lets its holder approve', async
     'POST /api/social/plan-link': { path: '/plan/abc', opened_at: '2026-12-26T09:00:00Z', may_approve: false },
   });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><PlanLinkButton /></MemoryRouter></QueryClientProvider>);
-  await user.click(await screen.findByRole('button', { name: 'Planı paylaş' }));
+  await user.click(await screen.findByRole('button', { name: 'Share the plan' }));
   expect(await screen.findByDisplayValue(`${window.location.origin}/plan/abc`)).toBeInTheDocument();
-  const may = screen.getByRole('switch', { name: 'Onay verebilsin' });
+  const may = screen.getByRole('switch', { name: 'Let them approve' });
   expect(may).not.toBeChecked();
   await user.click(may);
   await waitFor(() => expect(calls.filter((c) => c.path === '/api/social/plan-link').map((c) => c.body)).toEqual([{ renew: false }, { renew: false, may_approve: true }]));

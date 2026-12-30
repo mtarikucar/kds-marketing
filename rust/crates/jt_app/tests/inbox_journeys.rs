@@ -133,8 +133,8 @@ async fn lost_label_survives_relabel() {
     .await
     .unwrap();
     let out = journeys::get(&w.deps, &w.owner_ctx, id).await.unwrap();
-    assert_eq!(out.journey.lost_reason.unwrap().reason_label, "Fiyat");
-    assert_eq!(out.events[0].reason_label.as_deref(), Some("Fiyat"));
+    assert_eq!(out.journey.lost_reason.unwrap().reason_label, "Price");
+    assert_eq!(out.events[0].reason_label.as_deref(), Some("Price"));
 }
 #[tokio::test]
 async fn reopen_needs_manage_and_role() {
@@ -248,7 +248,7 @@ fn status_labels_cannot_add_status() {
         serde_json::from_value(json!({"labels":{"custom_stage":"Custom"}})).unwrap();
     assert_eq!(labels.validate().unwrap_err().code, ErrorCode::Validation);
     let labels: dictionaries::StatusLabelsInput =
-        serde_json::from_value(json!({"labels":{"new":"Yeni","won":"Kazanıldı"}})).unwrap();
+        serde_json::from_value(json!({"labels":{"new":"Yeni","won":"Won"}})).unwrap();
     assert!(labels.validate().is_ok());
 }
 
@@ -324,7 +324,7 @@ async fn journey_read_separates_overrides_from_effective_labels() {
     let (w, id) = setup().await;
     let out = journeys::get(&w.deps, &w.owner_ctx, id).await.unwrap();
     assert_eq!(out.status_labels.len(), 9);
-    assert_eq!(out.status_labels["contacted"], "İletişim kuruldu");
+    assert_eq!(out.status_labels["contacted"], "Contacted");
     assert!(out.status_label_overrides.is_empty());
     dictionaries::set_status_labels(
         &w.deps,
@@ -336,7 +336,7 @@ async fn journey_read_separates_overrides_from_effective_labels() {
     let out = journeys::get(&w.deps, &w.owner_ctx, id).await.unwrap();
     assert_eq!(out.status_labels.len(), 9);
     assert_eq!(out.status_labels["contacted"], "İlk temas bekleniyor");
-    assert_eq!(out.status_labels["won"], "Kazanıldı");
+    assert_eq!(out.status_labels["won"], "Won");
     assert_eq!(
         serde_json::to_value(&out.status_label_overrides).unwrap(),
         json!({"contacted":"İlk temas bekleniyor"})

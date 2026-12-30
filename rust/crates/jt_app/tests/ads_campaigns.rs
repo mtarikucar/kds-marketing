@@ -3435,7 +3435,7 @@ async fn a_meta_campaign_runs_a_video_a_carousel_and_a_published_reel() {
                  {"material_id":video,"headline":"İki","url":"https://ornek.example/iki"},
                  {"material_id":second,"headline":"Üç","description":"Son"}],
         "call_to_action":"LEARN_MORE","page":t.page,"hypothesis_id":hypothesis});
-    let reel = json!({"name":"Reels","format":"existing_post",
+    let reel = json!({"name":"Reel","format":"existing_post",
         "source_post":{"account":instagram,"post_id":"18000000000000001"},
         "page":t.page,"hypothesis_id":hypothesis});
     let mut plan = t.plan(vec![video_ad.clone(), carousel.clone(), reel.clone()]);
@@ -3854,7 +3854,7 @@ async fn an_x_campaign_shows_a_video_card_or_promotes_a_published_post() {
     );
     // A published post is of the X account the ads account speaks as.
     let poster = connection(&t.w, "x", "1700000000000000001", &["tweet.read"]).await;
-    let promoted = json!({"name":"Gönderi","format":"existing_post",
+    let promoted = json!({"name":"Post","format":"existing_post",
         "source_post":{"account":poster,"post_id":"1822333526255120384"},
         "hypothesis_id":hypothesis});
     let mut wrong = promoted.clone();
@@ -4148,7 +4148,7 @@ async fn an_added_ad_the_provider_refuses_fails_alone_and_the_campaign_runs_on()
         &t.w.d,
         &a,
         input(json!({"campaign_id":c.id,"request_key":"add-reel",
-            "move":{"kind":"add_ad","ad":t.ad("Reels"),"reason":"Reels'i de deneyelim"}})),
+            "move":{"kind":"add_ad","ad":t.ad("Reel"),"reason":"Reels'i de deneyelim"}})),
     )
     .await
     .unwrap();

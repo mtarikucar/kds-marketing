@@ -52,7 +52,7 @@ function Recent({ agent, ledger }: { agent: Agent; ledger: LedgerEntryOut[] | un
     <Group title={copy('recentTitle')}>
       <ul className="space-y-0.5">
         {lines.map((line) => (
-          <li key={line.id}><span className="tabular-nums text-muted-foreground">{formatWhen(line.at, copy.language)}</span> · {line.text}</li>
+          <li key={line.id}><span className="tabular-nums text-muted-foreground">{formatWhen(line.at)}</span> · {line.text}</li>
         ))}
       </ul>
     </Group>
@@ -62,12 +62,10 @@ function Recent({ agent, ledger }: { agent: Agent; ledger: LedgerEntryOut[] | un
 /** The opened row: what it does exactly, the work waiting, its latest actions, the key and its connections. */
 function Details({ agent, ledger, onRevoke, onEdit }: { agent: Agent; ledger: LedgerEntryOut[] | undefined; onRevoke?: () => void; onEdit?: () => void }) {
   const copy = useAgentCopy();
-  const { i18n } = useTranslation();
-  const lang = copy.language;
   const { key, connections } = agent;
   const [live, ...earlier] = connections;
   const waiting = Object.entries(agent.waiting ?? {}).filter(([, n]) => (n ?? 0) > 0) as [NeedKey, number][];
-  const line = (c: typeof live) => copy('connectionLine', { client: c.client_name, version: c.client_version, when: formatRelative(c.last_seen_at, lang) });
+  const line = (c: typeof live) => copy('connectionLine', { client: c.client_name, version: c.client_version, when: formatRelative(c.last_seen_at) });
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="min-w-0 space-y-4">
@@ -83,7 +81,7 @@ function Details({ agent, ledger, onRevoke, onEdit }: { agent: Agent; ledger: Le
         )}
         {waiting.length > 0 && (
           <Group title={copy('waitingTitle')}>
-            <p>{waiting.map(([need, n]) => `${capitalise(copy(NEED_WORD[need]), lang)}: ${formatNumber(n, i18n.language)}`).join(' · ')}</p>
+            <p>{waiting.map(([need, n]) => `${capitalise(copy(NEED_WORD[need]))}: ${formatNumber(n)}`).join(' · ')}</p>
           </Group>
         )}
         <Recent agent={agent} ledger={ledger} />
@@ -91,13 +89,13 @@ function Details({ agent, ledger, onRevoke, onEdit }: { agent: Agent; ledger: Le
       <div className="min-w-0 space-y-4">
         {live ? (
           <Group title={copy('connectionTitle')}>
-            <p title={formatDateTime(live.last_seen_at, lang)}>{line(live)}</p>
-            <p className="text-caption text-muted-foreground">{copy('toolCalls', { n: formatNumber(live.tool_calls, i18n.language) })}</p>
+            <p title={formatDateTime(live.last_seen_at)}>{line(live)}</p>
+            <p className="text-caption text-muted-foreground">{copy('toolCalls', { n: formatNumber(live.tool_calls) })}</p>
             {earlier.length > 0 && (
               <details className="mt-1">
                 <summary className="cursor-pointer text-caption text-muted-foreground hover:text-foreground">{copy('earlier', { n: earlier.length })}</summary>
                 <ul className="mt-1 space-y-0.5 text-caption text-muted-foreground">
-                  {earlier.map((c) => <li key={c.id} title={formatDateTime(c.last_seen_at, lang)}>{line(c)}</li>)}
+                  {earlier.map((c) => <li key={c.id} title={formatDateTime(c.last_seen_at)}>{line(c)}</li>)}
                 </ul>
               </details>
             )}
@@ -110,16 +108,16 @@ function Details({ agent, ledger, onRevoke, onEdit }: { agent: Agent; ledger: Le
         {key?.oauth ? (
           <Group title={copy('connectorTitle')}>
             <p>{copy(key.oauth.client_verified === false ? 'connectorBadgeUnverified' : 'connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</p>
-            <p className="text-muted-foreground" title={formatDateTime(key.oauth.approved_at, lang)}>
+            <p className="text-muted-foreground" title={formatDateTime(key.oauth.approved_at)}>
               {key.oauth.approved_by_name
-                ? copy('connectorApproved', { who: key.oauth.approved_by_name, when: formatRelative(key.oauth.approved_at, lang) })
-                : copy('connectorApprovedSomeone', { when: formatRelative(key.oauth.approved_at, lang) })}
+                ? copy('connectorApproved', { who: key.oauth.approved_by_name, when: formatRelative(key.oauth.approved_at) })
+                : copy('connectorApprovedSomeone', { when: formatRelative(key.oauth.approved_at) })}
             </p>
             <p className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{copy('connectorAddress', { url: key.oauth.resource })}</p>
           </Group>
         ) : key ? (
           <Group title={copy('keyTitle')}>
-            <p className="text-muted-foreground"><span className="font-mono text-caption">{key.prefix}…</span> · {copy('keyIssued', { when: formatDateTime(key.created_at, lang) })}</p>
+            <p className="text-muted-foreground"><span className="font-mono text-caption">{key.prefix}…</span> · {copy('keyIssued', { when: formatDateTime(key.created_at) })}</p>
           </Group>
         ) : null}
         {agent.group !== 'revoked' && (

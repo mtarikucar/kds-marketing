@@ -12,7 +12,7 @@ const TOAST_ID = 'release';
  * once the person is known: before that the shell may only be on its way to the sign-in page.
  */
 export function useReleaseNews(signedIn: boolean) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   // What was opened before this visit marks the new entries while the list is open.
   const [opened, setOpened] = useState(openedStep);
@@ -31,11 +31,11 @@ export function useReleaseNews(signedIn: boolean) {
     const newest = RELEASE.notes[0];
     toast(t('release.arrived', { version: RELEASE.version }), {
       id: TOAST_ID,
-      description: newest[i18n.language.startsWith('tr') ? 'tr' : 'en'].title,
+      description: newest.title,
       duration: 12_000,
       action: { label: t('release.news'), onClick: show },
     });
-    // Only on signing in: a language change must not announce it again.
+    // Only on signing in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn]);
   return { open, opened, show, onOpenChange, unseen: !!RELEASE && !open && opened !== RELEASE.step };
@@ -63,11 +63,10 @@ export function ReleaseLine({ news, collapsed = false, onOpen }: { news: News; c
 
 /** What each version brought, newest first; a version with no note of its own says so in a line. */
 export function ReleaseNews({ news }: { news: News }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (!RELEASE) return null;
-  const language = i18n.language.startsWith('tr') ? 'tr' : 'en';
   const { step, version, date, notes } = RELEASE;
-  const entries = notes.map((note) => ({ step: note.step, version: note.version, date: note.date, ...note[language] }));
+  const entries = notes.map((note) => ({ step: note.step, version: note.version, date: note.date, title: note.title, body: note.body }));
   if (notes[0]?.step !== step) entries.unshift({ step, version, date, title: t('release.small'), body: '' });
   return (
     <Sheet open={news.open} onOpenChange={news.onOpenChange}>
@@ -77,7 +76,7 @@ export function ReleaseNews({ news }: { news: News }) {
           {entries.map((entry) => (
             <li key={`${entry.step} ${entry.title}`} className="space-y-1 py-4 first:pt-0">
               <p className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
-                {entry.version} · {formatDate(entry.date, i18n.language)}
+                {entry.version} · {formatDate(entry.date)}
                 {news.opened !== null && entry.step > news.opened && <Badge tone="info">{t('release.new')}</Badge>}
               </p>
               <h3 className="text-sm font-medium text-foreground">{entry.title}</h3>

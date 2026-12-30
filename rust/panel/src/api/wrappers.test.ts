@@ -101,7 +101,7 @@ describe('api wrappers: bodies and answers', () => {
       [`PATCH /api/capabilities/${CAP}`]: { capability: {}, effective_status: 'declared', verification_reset: false },
       [`PATCH /api/budget/items/${ITEM}`]: { item: {}, spent_in_period: 0, remaining: 0 },
     });
-    await updateCapability(CAP, { name: 'Telefon' });
+    await updateCapability(CAP, { name: 'Phone' });
     await updateCapability(CAP, {
       description: '',
       external_id: 'SN-2',
@@ -114,7 +114,7 @@ describe('api wrappers: bodies and answers', () => {
       kind: 'cash',
     } as unknown as Parameters<typeof updateBudgetItem>[1]);
     expect(calls.map((c) => c.body)).toEqual([
-      { name: 'Telefon' },
+      { name: 'Phone' },
       { description: '', external_id: 'SN-2' },
       { cap: 0 },
       { name: 'Kasa', period: 'weekly' },
@@ -155,7 +155,7 @@ describe('api wrappers: connectors', () => {
     });
     await setCredentials({
       kind_key: 'sms_line',
-      name: 'Hat',
+      name: 'Line',
       credential: {
         kind: 'netgsm_sms',
         usercode: 'u',
@@ -166,7 +166,7 @@ describe('api wrappers: connectors', () => {
     });
     expect(calls.map((c) => c.body)).toEqual([
       { capability_id: CAP, credential: { kind: 'netgsm_pbx', username: 'u', password: 'p', pbxnum: '9' } },
-      { kind_key: 'sms_line', name: 'Hat', credential: { kind: 'netgsm_sms', usercode: 'u', password: 'p', msgheader: 'H' } },
+      { kind_key: 'sms_line', name: 'Line', credential: { kind: 'netgsm_sms', usercode: 'u', password: 'p', msgheader: 'H' } },
     ]);
     expect(calls[0].headers.get('x-requested-with')).toBe('jeeta-panel');
   });

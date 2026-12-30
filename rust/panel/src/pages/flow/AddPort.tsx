@@ -96,7 +96,7 @@ function PortForm({ moduleId, side, onDone }: { moduleId: string; side: 'input' 
     {fresh && !topic && type === OWN && !clash && <FormatEditor kind={typed.trim()} value={fields} onChange={setFields} disabled={busy} />}
     {(shown || others.length > 0) && <div className="flex flex-col gap-2 rounded-lg bg-surface-muted p-3 text-sm">
       {others.length > 0 && <p className="flex flex-wrap items-center gap-1.5 font-medium">{side === 'input' ? <>{others.join(', ')}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />{node?.name}</> : <>{node?.name}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />{others.join(', ')}</>}</p>}
-      {!!shown?.fields?.length && <p className="text-muted-foreground">{shown.fields.map(f => `${fieldLabel(f.name, words.tr)}${f.required ? '*' : ''}`).join(', ')}</p>}
+      {!!shown?.fields?.length && <p className="text-muted-foreground">{shown.fields.map(f => `${fieldLabel(f.name)}${f.required ? '*' : ''}`).join(', ')}</p>}
       {node?.builtin && <p className="text-muted-foreground">{copy(works.includes(typeOf(shown?.key ?? '')) ? 'workedItself' : 'workedBySeat')}</p>}
     </div>}
     {side === 'input' && topic && <div className="flex items-center gap-2"><Checkbox id="port-waiting" checked={waiting} onCheckedChange={v => setWaiting(v === true)} /><Label htmlFor="port-waiting">{copy('waitingToo')}</Label></div>}

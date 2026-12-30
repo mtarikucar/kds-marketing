@@ -772,7 +772,7 @@ async fn finish(
         let title = text
             .lines()
             .find(|l| !l.trim().is_empty())
-            .map_or("Gönderi yayınlandı", str::trim);
+            .map_or("Post published", str::trim);
         let url = post.url.as_ref().map(ToString::to_string);
         crate::usecases::flow::put_builtin(
             r.as_mut(),

@@ -79,13 +79,10 @@ Sürüm için `vX.Y.Z` etiketi itilmez: o etiketler eski sistemin `deploy.yml`'�
 Müşterinin göreceği bir değişiklik getiren PR `release-notes/<kısa-ad>.json` ekler:
 
 ```json
-{
-  "tr": { "title": "…", "body": "…" },
-  "en": { "title": "…", "body": "…" }
-}
+{ "title": "…", "body": "…" }
 ```
 
-Not, dosyayı ekleyen PR'ın sürümüne aittir; numara yazılmaz (`"version"`, geçmişe dönük notlarda
+Not İngilizcedir. Not, dosyayı ekleyen PR'ın sürümüne aittir; numara yazılmaz (`"version"`, geçmişe dönük notlarda
 adım numarasıdır). Açık sekmeler yeni derlemeyi kendisi yükler (`src/lib/freshBuild.ts`); notu olan yeni sürüm bir
 kez bildirimle duyurulur, notu olmayan yalnızca sürüm satırındaki noktayla.
 
@@ -118,12 +115,11 @@ kez bildirimle duyurulur, notu olmayan yalnızca sürüm satırındaki noktayla.
   diyalog ne Escape ile ne dışına tıklanarak kapanır, köşedeki kapatma simgesi de gizlenir: yalnızca
   açık "Kapat" düğmesi kapatır (`DialogContent`'in `dismissible={false}` kipi).
 
-## Diller (`src/i18n/`)
+## Dil (`src/i18n/`)
 
-`tr.json` ve `en.json` aynı anahtar kümesini taşır; varsayılan dil Türkçedir (seçim `localStorage`'da
-hatırlanır, `<html lang>` izler). `parity.test.ts` iki dosyayı düzleştirip anahtar kümelerinin aynı ve hiçbir
-değerin boş olmadığını doğrular. `i18next.d.ts` anahtarları derleme anında Türkçe kataloğa göre denetler;
-bileşenlerde sabit metin yoktur.
+Panel yalnızca İngilizcedir: bütün metinler `en.json`'dadır, dil seçimi yoktur. `english.test.ts` ekrana
+çıkan hiçbir metinde Türkçe kalmadığını doğrular; sunucudaki karşılığı `jt_archtest`'in `english_only.rs`
+testidir. `i18next.d.ts` anahtarları derleme anında bu dosyaya göre denetler; bileşenlerde sabit metin yoktur.
 
 ## Sayfalar
 
@@ -157,8 +153,6 @@ tasarım belirteçleri `frontend/src/index.css`'ten `src/index.css`'e, tema `fro
 
 Uyarlamalar (kitin dışına çıkan içe aktarmalar ve sabit İngilizce etiketler):
 
-- `LanguageSwitcher`: v1'in `@/i18n/localeMap` ve `@/i18n/localeCompleteness` bağımlılıkları yerine
-  yerel `@/i18n/languages` (tr, en); düğme etiketi çevrildi.
 - `ThemeToggle`: v1'in zustand tabanlı `@/store/themeStore`'u ve `@/lib/theme`'i yerine yerel
   `@/lib/theme` (aynı `useThemeStore()` biçimi, zustand yok, tercih `localStorage`'da); etiketler çevrildi.
 - `Disclosure`: `marketing` ad alanı yerine varsayılan ad alanı, anahtarlar `kit.disclosure.*`.

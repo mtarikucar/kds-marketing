@@ -2276,7 +2276,7 @@ async fn a_note_filed_into_a_card_bootstraps_the_frame_as_the_notes_persons() {
             note_id: n.id,
             claim_token: claim.claim_token,
             request_key: Some("f-1".into()),
-            summary: Some("Ürünler ve fiyat kartına eklendi".into()),
+            summary: Some("Products and prices kartına eklendi".into()),
             cards: vec![FiledCardInput::Existing(ExistingCardInput {
                 card_id: products.id,
                 expected_revision: products.revision,
@@ -2363,7 +2363,7 @@ async fn an_old_approval_of_the_frame_in_force_changes_no_card_it_did_not_change
         accounts.body.contains("• "),
         "the seed wrote the channel lines"
     );
-    let usp_lines = |c: &Card| c.body.matches("Bizi farklı kılan:").count();
+    let usp_lines = |c: &Card| c.body.matches("What sets us apart:").count();
     assert_eq!(usp_lines(&card_of(&w, "who_we_are").await), 1);
 
     // Twice: the frame's positioning is the card's whole text and its channels are `[any]`; a
@@ -2382,7 +2382,7 @@ async fn an_old_approval_of_the_frame_in_force_changes_no_card_it_did_not_change
     assert_eq!(usp_lines(&card_of(&w, "who_we_are").await), 1);
     assert!(resync_proposals(&w).await.is_empty(), "nothing to propose");
 
-    // The owner rewrites "Biz kimiz"; a Kurallar save writes the next frame, which mirrors it;
+    // The owner rewrites "Who we are"; a Kurallar save writes the next frame, which mirrors it;
     // an old approval of that frame leaves the owner's text and proposes nothing.
     let who = card_of(&w, "who_we_are").await;
     card_update(

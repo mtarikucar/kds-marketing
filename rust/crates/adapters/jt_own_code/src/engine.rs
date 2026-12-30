@@ -42,7 +42,7 @@ pub type Reader = Rc<dyn Fn(&str, &str, Value) -> Result<Value, String>>;
 
 /// No Jeeta behind the box: for reading code and for its tests.
 pub fn no_reader() -> Reader {
-    Rc::new(|_, _, _| Err("Burada Jeeta okunamaz".into()))
+    Rc::new(|_, _, _| Err("Jeeta cannot be read here".into()))
 }
 
 /// The records of a workspace's modules.
@@ -64,7 +64,7 @@ impl Records {
         };
         open()
             .map(|conn| Records(Rc::new(RefCell::new(conn))))
-            .map_err(|e| format!("Kayıtlar açılamadı: {e}"))
+            .map_err(|e| format!("The records could not be opened: {e}"))
     }
 
     /// What moves when anything here is written.
@@ -101,7 +101,7 @@ impl Records {
         // on as if nothing had happened.
         if self.0.borrow().is_autocommit() {
             return out.and(Err(
-                "Kayıtlar için ayrılan yer doldu (database is full)".into()
+                "The space kept for records is full (database is full)".into()
             ));
         }
         sql(if keep && out.is_ok() {
@@ -117,7 +117,10 @@ impl Records {
         let mut ran = Vec::new();
         for step in steps {
             if !step.id.starts_with(&format!("{key}-")) {
-                return Err(format!("Adım adı \"{key}-\" ile başlamalı: {}", step.id));
+                return Err(format!(
+                    "A step's id must start with \"{key}-\": {}",
+                    step.id
+                ));
             }
             let old: Option<String> = self
                 .0
@@ -130,7 +133,7 @@ impl Records {
                 Some(sql) if sql == step.sql => continue,
                 Some(_) => {
                     return Err(format!(
-                        "Çalışmış adım değiştirilemez, yenisini ekle: {}",
+                        "A step that has run cannot be changed, add a new one: {}",
                         step.id
                     ));
                 }
@@ -318,7 +321,7 @@ fn bind(value: &Value) -> Result<Sql, String> {
             .as_i64()
             .map_or_else(|| Sql::Real(n.as_f64().unwrap_or(0.0)), Sql::Integer),
         Value::String(s) => Sql::Text(s.clone()),
-        _ => return Err("SQL'e nesne ya da liste verilemez; JSON.stringify ile yaz".into()),
+        _ => return Err("SQL takes no object or list; write it with JSON.stringify".into()),
     })
 }
 
@@ -429,7 +432,7 @@ pub fn operate(
         .map_err(|e| e.to_string())?;
     if late() {
         return Err(format!(
-            "Kod {} saniyede bitmedi, durduruldu",
+            "The code did not finish in {} seconds and was stopped",
             TIME.as_secs()
         ));
     }
@@ -447,7 +450,7 @@ fn engine(
     until: &Arc<AtomicU64>,
     late: impl Fn() -> bool + Send + 'static,
 ) -> Result<Value, String> {
-    let ours = |e: rquickjs::Error| format!("Kod çalıştırılamadı: {e}");
+    let ours = |e: rquickjs::Error| format!("The code could not be run: {e}");
     let runtime = Runtime::new().map_err(ours)?;
     runtime.set_memory_limit(MEMORY);
     runtime.set_max_stack_size(STACK);
@@ -478,7 +481,7 @@ fn engine(
                 if asked.get() > ASKS {
                     return answer(
                         &js,
-                        Err(format!("Bir çalışmada Jeeta en çok {ASKS} kez okunabilir")),
+                        Err(format!("One run may read Jeeta at most {ASKS} times")),
                     );
                 }
                 let begun = Instant::now();
@@ -517,7 +520,7 @@ fn said(e: &CaughtError<'_>) -> String {
                     .find(|l| l.contains("box:module") || l.contains("box:tests"))
                     .map(|l| l.trim().trim_start_matches("at ").to_owned())
             });
-            let message = x.message().unwrap_or_else(|| "bilinmeyen hata".into());
+            let message = x.message().unwrap_or_else(|| "unknown error".into());
             at.map_or(message.clone(), |at| format!("{message}{AT}{at}"))
         }
         other => other.to_string(),

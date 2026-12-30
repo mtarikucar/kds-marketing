@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { MEDIA } from '@/test/postsStudio';
 import { CropEditor, defaultCrop, moveCrop, resizeCrop } from './CropEditor';
 
 // The framing of one aspect over a picture (design 2026-11-29 §6.2, §11.5, §14.5): locked to the
 // aspect, moved and resized by pointer and keys, `frame_set` on release.
 
-const label = tr.postsStudio.crop.label.replace('{{aspect}}', tr.postsStudio.aspect['4x5']);
+const label = en.postsStudio.crop.label.replace('{{aspect}}', en.postsStudio.aspect['4x5']);
 
 describe('the crop (pure)', () => {
   it('starts as the largest crop of the aspect, centred', () => {

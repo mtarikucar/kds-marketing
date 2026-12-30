@@ -2,12 +2,12 @@ import * as clipboard from '@/lib/clipboard';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { LedgerEntryOut, WorkItem } from '@/api/types';
 import { me, WS_ID } from '@/test/fixtures';
 import { DAY, HOUR, MIN, at, connection, key, routine, wake, wakesOf } from '@/test/agents';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
-import { wakeTime, wakeTimeIn } from '@/lib/wake';
+import { wakeTime } from '@/lib/wake';
 import { AGENT_COPY } from './agents/copy';
 
 // The agents page as the owner reads it: one row per agent (an API key), its state in a sentence,
@@ -23,7 +23,7 @@ afterAll(() => {
   vi.useRealTimers();
 });
 
-const c = AGENT_COPY.tr;
+const c = AGENT_COPY;
 const without = (...drop: string[]) => ({ ...me, memberships: [{ ...me.memberships[0], permissions: me.memberships[0].permissions.filter((p) => !drop.includes(p)) }] });
 const rowOf = async (name: string) => screen.findByRole('article', { name });
 const openRow = async (name: string) => {
@@ -36,7 +36,7 @@ const openRow = async (name: string) => {
 // agent that comes daily without one, a setup key and a codex key unused for weeks with their
 // stale connections, and a key issued yesterday that has not come yet.
 const content = key({ name: 'content-routine', prefix: 'jt_live_wYw_', scopes: ['workspace.read', 'materials.work', 'content.work', 'social.work'], created_at: '2026-11-13T12:15:00Z' });
-const research = key({ name: 'Aday araştırma', scopes: ['workspace.read', 'prospects.work'] });
+const research = key({ name: 'Prospect research', scopes: ['workspace.read', 'prospects.work'] });
 const setup = key({ name: 'setup', prefix: 'jt_live_8JDw', scopes: ['workspace.read', 'team.manage', 'api_keys.manage', 'content.work', 'social.work', 'ads.work', 'materials.work', 'prospects.work'] });
 const fresh = key({ name: 'Yeni ajan', created_at: at(-DAY), scopes: ['workspace.read', 'inbox.work'] });
 const contentConns = [
@@ -67,15 +67,15 @@ describe('the agents page', () => {
     renderAt('/agents');
     expect(await screen.findByRole('heading', { level: 1, name: c.title })).toBeInTheDocument();
     const row = await rowOf('content-routine');
-    expect(within(row).getByText('İçerik hazırlar, dosyaları inceleyip etiketler ve paylaşımları planlar.')).toBeInTheDocument();
-    expect(within(row).getByText(`51 dakika önce uğradı; saat başı uğrar, sıradaki ${wakeTime(at(9 * MIN), 'tr')}.`)).toBeInTheDocument();
-    const daily = await rowOf('Aday araştırma');
-    expect(within(daily).getByText('Aday araştırır.')).toBeInTheDocument();
-    expect(within(daily).getByText(/^5 saat önce uğradı; günde bir uğrar, sıradaki /)).toBeInTheDocument();
+    expect(within(row).getByText('Prepares content, reviews and tags files and plans posts.')).toBeInTheDocument();
+    expect(within(row).getByText(`Came 51 minutes ago; comes every hour, next at ${wakeTime(at(9 * MIN))}.`)).toBeInTheDocument();
+    const daily = await rowOf('Prospect research');
+    expect(within(daily).getByText('Researches prospects.')).toBeInTheDocument();
+    expect(within(daily).getByText(/^Came 5 hours ago; comes once a day, next at /)).toBeInTheDocument();
     expect(within(await rowOf('Yeni ajan')).getByText(c.never)).toBeInTheDocument();
     // No raw key, client version, tool count or lateness badge on a closed row.
     for (const article of screen.getAllByRole('article')) {
-      expect(article.textContent).not.toMatch(/jt_live|2\.1\.309|0\.63\.0|343|Gecikti|Zamanında/);
+      expect(article.textContent).not.toMatch(/jt_live|2\.1\.309|0\.63\.0|343|Late|On time/);
     }
     // One row per key, not one per connection that ever came.
     expect(screen.queryByRole('article', { name: 'ops' })).not.toBeInTheDocument();
@@ -86,11 +86,11 @@ describe('the agents page', () => {
     const calls = owner();
     renderAt('/agents');
     await rowOf('content-routine');
-    const fold = screen.getByText('Kullanılmayanlar (1)').closest('details') as HTMLElement;
+    const fold = screen.getByText('Unused (1)').closest('details') as HTMLElement;
     expect(fold).not.toHaveAttribute('open');
     expect(within(fold).getByText(c.unusedHelp)).toBeInTheDocument();
     const row = within(fold).getByRole('article', { name: 'setup' });
-    expect(within(row).getByText('8 gündür uğramadı.')).toBeInTheDocument();
+    expect(within(row).getByText('Has not come for 8 days.')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: c.revoke })).toBeInTheDocument();
     expect(calls.some((x) => x.method === 'DELETE')).toBe(false);
   });
@@ -115,13 +115,13 @@ describe('the agents page', () => {
     });
     renderAt('/agents');
     const row = await rowOf('Dosya ajanı');
-    const sentence = await within(row).findByText(`3 saat önce uğradı; ${wakeTimeIn(at(-2 * HOUR), 'tr', 'loc')} bekleniyordu. 2 iş onu bekliyor.`);
+    const sentence = await within(row).findByText(`Came 3 hours ago; was expected at ${wakeTime(at(-2 * HOUR))}. Work waiting for it: 2.`);
     expect(sentence).toHaveClass('text-danger');
     const refused = await rowOf('Rutin');
-    expect(within(refused).getByTestId('wake-line')).toHaveTextContent(`Çağrı adresi reddedildi (${wakeTime(at(-HOUR), 'tr')}). Yeni bir belirteçle değiştirin.`);
+    expect(within(refused).getByTestId('wake-line')).toHaveTextContent(`Wake address refused (${wakeTime(at(-HOUR))}). Change it with a new token.`);
     expect(within(refused).getByTestId('wake-line')).toHaveClass('text-danger');
     // A refused address has no "Şimdi çalıştır".
-    expect(within(refused).queryByRole('button', { name: tr.wake.line.runNow })).not.toBeInTheDocument();
+    expect(within(refused).queryByRole('button', { name: en.wake.line.runNow })).not.toBeInTheDocument();
   });
 
   it('keeps a late agent calm while no work waits for it', async () => {
@@ -132,7 +132,7 @@ describe('the agents page', () => {
       'GET /api/agents/wakes': wakesOf(wake(late, { last_seen_at: at(-3 * HOUR), next_expected_at: at(-2 * HOUR) })),
     });
     renderAt('/agents');
-    const sentence = await within(await rowOf('Geç ajan')).findByText(/bekleniyordu\.$/);
+    const sentence = await within(await rowOf('Geç ajan')).findByText(/was expected at .+\.$/);
     expect(sentence).not.toHaveClass('text-danger');
   });
 
@@ -142,11 +142,11 @@ describe('the agents page', () => {
     renderAt('/agents');
     await rowOf('content-routine');
     const chips = screen.getByRole('group', { name: c.filterLabel });
-    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(['Çalışan 3', 'Kullanılmayan 1']);
-    await user.click(within(chips).getByRole('button', { name: /Kullanılmayan/ }));
+    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(['Working 3', 'Unused 1']);
+    await user.click(within(chips).getByRole('button', { name: /Unused/ }));
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['setup']);
-    expect(screen.queryByText('Kullanılmayanlar (1)')).not.toBeInTheDocument();
-    await user.click(within(chips).getByRole('button', { name: /Kullanılmayan/ }));
+    expect(screen.queryByText('Unused (1)')).not.toBeInTheDocument();
+    await user.click(within(chips).getByRole('button', { name: /Unused/ }));
     expect(screen.getAllByRole('article')).toHaveLength(4);
   });
 
@@ -171,21 +171,21 @@ describe('the agents page', () => {
     const fold = detail.getByText(c.permissionsFold.replace('{n}', '4'));
     expect(fold.closest('details')).not.toHaveAttribute('open');
     await user.click(fold);
-    expect(detail.getByText(tr.permissions.content.work)).toBeVisible();
+    expect(detail.getByText(en.permissions.content.work)).toBeVisible();
     expect(detail.getByText('jt_live_wYw_…')).toBeInTheDocument();
-    expect(detail.getByText('content-routine 1 · son temas 51 dakika önce')).toBeInTheDocument();
-    expect(detail.getByText('343 araç çağrısı')).toBeInTheDocument();
-    const earlier = detail.getByText('Önceki bağlantılar (2)');
+    expect(detail.getByText('content-routine 1 · last contact 51 minutes ago')).toBeInTheDocument();
+    expect(detail.getByText('343 tool calls')).toBeInTheDocument();
+    const earlier = detail.getByText('Earlier connections (2)');
     expect(earlier.closest('details')).not.toHaveAttribute('open');
     await user.click(earlier);
-    expect(detail.getByText('ops 1 · son temas evvelsi gün')).toBeInTheDocument();
+    expect(detail.getByText('ops 1 · last contact 2 days ago')).toBeInTheDocument();
     // Only the agent as a whole can be late: no badge on any connection.
-    expect(row.textContent).not.toMatch(/Gecikti|Zamanında/);
+    expect(row.textContent).not.toMatch(/Late|On time/);
     // Its own worded actions, not the tool calls or another agent's.
     const recent = await detail.findByText(c.recentTitle);
     const list = recent.closest('section') as HTMLElement;
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    expect(list.textContent).not.toContain('bir araç kullandı');
+    expect(list.textContent).not.toContain('used a tool');
     expect(calls.find((x) => x.path === '/api/ledger')?.search).toContain('actor_kind=agent');
     expect(detail.getByRole('button', { name: c.revoke })).toBeInTheDocument();
   });
@@ -203,11 +203,11 @@ describe('the agents page', () => {
     const calls = owner({ [`DELETE /api/api-keys/${setup.id}`]: null });
     renderAt('/agents');
     await rowOf('content-routine');
-    const fold = screen.getByText('Kullanılmayanlar (1)').closest('details') as HTMLElement;
-    await user.click(within(fold).getByText('Kullanılmayanlar (1)'));
+    const fold = screen.getByText('Unused (1)').closest('details') as HTMLElement;
+    await user.click(within(fold).getByText('Unused (1)'));
     await user.click(within(within(fold).getByRole('article', { name: 'setup' })).getByRole('button', { name: c.revoke }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/setup anahtarı iptal edilecek/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/The key setup will be revoked/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: c.revoke }));
     await waitFor(() => expect(calls.some((x) => x.method === 'DELETE' && x.path === `/api/api-keys/${setup.id}`)).toBe(true));
     expect(await screen.findByText(c.revoked)).toBeInTheDocument();
@@ -236,24 +236,24 @@ describe('the agents page', () => {
     owner({ 'GET /api/api-keys': [content, gone], 'GET /api/agents': [...contentConns, connection(gone, { last_seen_at: at(-4 * DAY) })], 'GET /api/agents/wakes': wakesOf(wakes.agents[0]) });
     renderAt('/agents');
     await rowOf('content-routine');
-    const fold = screen.getByText('Erişimi kesilenler (1)').closest('details') as HTMLElement;
+    const fold = screen.getByText('Revoked (1)').closest('details') as HTMLElement;
     const row = within(fold).getByRole('article', { name: 'Eski ajan' });
-    expect(within(row).getByText('Erişimi 3 gün önce kesildi.')).toBeInTheDocument();
+    expect(within(row).getByText('Access revoked 3 days ago.')).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: c.revoke })).not.toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: tr.wake.line.runNow })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: en.wake.line.runNow })).not.toBeInTheDocument();
   });
 
   it('shows a member without key or team rights the agents, and nothing they cannot do', async () => {
     const calls = owner({ 'GET /api/auth/me': without('api_keys.manage', 'team.manage') });
     renderAt('/agents');
     const row = await rowOf('content-routine');
-    expect(within(row).getByText(/^51 dakika önce uğradı/)).toBeInTheDocument();
+    expect(within(row).getByText(/^Came 51 minutes ago/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: c.connect })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: c.revoke })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: c.wakeNone })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: c.wakeChange })).not.toBeInTheDocument();
     // The wake line still says how the agent is called.
-    expect(within(row).getByTestId('wake-line')).toHaveTextContent('Claude rutini trig_01ABC');
+    expect(within(row).getByTestId('wake-line')).toHaveTextContent('Claude routine trig_01ABC');
     expect(calls.some((x) => x.path === '/api/api-keys')).toBe(false);
   });
 
@@ -291,7 +291,7 @@ describe('Şimdi çalıştır', () => {
     const user = userEvent.setup();
     const calls = owner({ [`POST /api/agents/${content.id}/wake/run`]: wakes });
     renderAt('/agents');
-    await user.click(within(await rowOf('content-routine')).getByRole('button', { name: tr.wake.line.runNow }));
+    await user.click(within(await rowOf('content-routine')).getByRole('button', { name: en.wake.line.runNow }));
     await waitFor(() => expect(calls.some((x) => x.method === 'POST' && x.path === `/api/agents/${content.id}/wake/run`)).toBe(true));
   });
 
@@ -301,8 +301,8 @@ describe('Şimdi çalıştır', () => {
     owner({ 'GET /api/agents/wakes': limited });
     renderAt('/agents');
     const row = await rowOf('content-routine');
-    expect(within(row).getByRole('button', { name: tr.wake.line.runNow })).toBeDisabled();
-    expect(within(row).getByText(`${wakeTimeIn(after, 'tr', 'abl')} sonra çalıştırabilirsin.`)).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: en.wake.line.runNow })).toBeDisabled();
+    expect(within(row).getByText(`You can run it after ${wakeTime(after)}.`)).toBeInTheDocument();
   });
 
   it('says when the server holds the call back', async () => {
@@ -310,8 +310,8 @@ describe('Şimdi çalıştır', () => {
     const retry = at(5 * MIN);
     owner({ [`POST /api/agents/${content.id}/wake/run`]: withStatus(409, { code: 'CONFLICT', message: 'rate limited', details: { reason: 'rate_limited', retry_at: retry } }) });
     renderAt('/agents');
-    await user.click(within(await rowOf('content-routine')).getByRole('button', { name: tr.wake.line.runNow }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(`Ajan az önce çağrıldı; ${wakeTimeIn(retry, 'tr', 'abl')} sonra yeniden deneyebilirsin.`);
+    await user.click(within(await rowOf('content-routine')).getByRole('button', { name: en.wake.line.runNow }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(`The agent was just called; you can try again after ${wakeTime(retry)}.`);
   });
 });
 
@@ -328,25 +328,25 @@ describe('connecting an agent', () => {
     const dialog = await screen.findByRole('dialog');
     // Two choices up front: a name and what it does; the exact permissions behind "Ayrıntı".
     expect(within(dialog).getAllByRole('textbox')).toHaveLength(1);
-    expect(within(dialog).getByText('Ayrıntı: izinler (0)').closest('details')).not.toHaveAttribute('open');
+    expect(within(dialog).getByText('Details: permissions (0)').closest('details')).not.toHaveAttribute('open');
     await user.type(within(dialog).getByRole('textbox', { name: c.name }), 'İçerik ajanı');
     await user.click(within(dialog).getByRole('button', { name: c.presetContent }));
     expect(within(dialog).getByRole('button', { name: c.presetContent })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(dialog).getByText('Ayrıntı: izinler (3)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Details: permissions (3)')).toBeInTheDocument();
     // A preset the person's own role cannot give is not offered.
     expect(within(dialog).getByRole('button', { name: c.presetResearch })).toBeDisabled();
     await user.click(within(dialog).getByRole('button', { name: c.submit }));
     expect(calls.find((x) => x.method === 'POST')?.body).toEqual({ name: 'İçerik ajanı', scopes: ['workspace.read', 'materials.work', 'content.work'] });
 
     expect(await within(dialog).findByDisplayValue('jt_live_once_only_secret')).toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: 'İçerik ajanı bağlanmaya hazır' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'İçerik ajanı is ready to connect' })).toBeInTheDocument();
     expect(within(dialog).getByText(c.readyBody)).toBeInTheDocument();
     expect((within(dialog).getByLabelText(c.command) as HTMLInputElement).value).toContain('Authorization: Bearer jt_live_once_only_secret');
     // Only the explicit button closes it while the key shows.
     await user.keyboard('{Escape}');
     fireEvent.pointerDown(document.body);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    await user.click(within(dialog).getAllByRole('button', { name: tr.common.copy })[0]);
+    await user.click(within(dialog).getAllByRole('button', { name: en.common.copy })[0]);
     expect(copyText).toHaveBeenCalledWith('jt_live_once_only_secret');
     await user.click(within(dialog).getByRole('button', { name: c.close }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -365,8 +365,8 @@ describe('connecting an agent', () => {
     await user.click(await screen.findByRole('button', { name: c.connect }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByRole('textbox', { name: c.name }), 'Okuyucu');
-    await user.click(within(dialog).getByText('Ayrıntı: izinler (0)'));
-    await user.click(within(dialog).getByLabelText(tr.permissions.ledger.read, { exact: false }));
+    await user.click(within(dialog).getByText('Details: permissions (0)'));
+    await user.click(within(dialog).getByLabelText(en.permissions.ledger.read, { exact: false }));
     await user.click(within(dialog).getByRole('button', { name: c.submit }));
     await waitFor(() => expect(calls.find((x) => x.method === 'POST')?.body).toEqual({ name: 'Okuyucu', scopes: ['ledger.read'] }));
   });
@@ -382,17 +382,16 @@ describe('connecting an agent', () => {
     expect(within(dialog).getByText(c.eScopes)).toBeInTheDocument();
     // "Her şey" turns everything the person holds on, and off again.
     await user.click(within(dialog).getByRole('button', { name: c.presetAll }));
-    expect(within(dialog).getByText(`Ayrıntı: izinler (${me.memberships[0].permissions.length})`)).toBeInTheDocument();
+    expect(within(dialog).getByText(`Details: permissions (${me.memberships[0].permissions.length})`)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: c.presetAll }));
-    expect(within(dialog).getByText('Ayrıntı: izinler (0)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Details: permissions (0)')).toBeInTheDocument();
     expect(calls.some((x) => x.method === 'POST')).toBe(false);
   });
 });
 
 describe('the agents page’s words', () => {
-  it('has the same keys in both languages, none empty', () => {
-    expect(Object.keys(AGENT_COPY.en).sort()).toEqual(Object.keys(AGENT_COPY.tr).sort());
-    for (const table of [AGENT_COPY.tr, AGENT_COPY.en]) for (const value of Object.values(table)) expect(value.trim()).not.toBe('');
+  it('leaves none empty', () => {
+    for (const value of Object.values(AGENT_COPY)) expect(value.trim()).not.toBe('');
   });
 
   it('uses every key it defines', async () => {
@@ -401,6 +400,6 @@ describe('the agents page’s words', () => {
     const dir = resolve(__dirname, 'agents');
     const source = [resolve(__dirname, 'AgentsPage.tsx'), ...readdirSync(dir).filter((f) => !f.includes('.test.') && f !== 'copy.ts').map((f) => resolve(dir, f))]
       .map((f) => readFileSync(f, 'utf8')).join('\n');
-    expect(Object.keys(AGENT_COPY.tr).filter((k) => !source.includes(`'${k}'`))).toEqual([]);
+    expect(Object.keys(AGENT_COPY).filter((k) => !source.includes(`'${k}'`))).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, ConfirmDialog, Field, Input, SegmentedControl, cn, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { WAKE_META, putWakes, routineIdOf, wakeTime, wakeTimeIn } from '@/lib/wake';
+import { WAKE_META, putWakes, routineIdOf, wakeTime } from '@/lib/wake';
 import { useAgentCopy, type AgentCopyKey } from './copy';
 
 /** The fields `agents.wake_set` names in a `VALIDATION` refusal, and the panel checks first. */
@@ -218,7 +218,7 @@ const OUTCOME: Record<WakeOutcome, AgentCopyKey> = {
  * with the time it may go; a refusal says why under it.
  */
 export function RunNowButton({ wake, now }: { wake: AgentWakeOut; now: number }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const session = useSession();
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -229,7 +229,7 @@ export function RunNowButton({ wake, now }: { wake: AgentWakeOut; now: number })
     onSuccess: (out) => putWakes(client, session.data?.current_workspace, out),
     onError: (err) => {
       const retry = isApiError(err) && err.details.reason === 'rate_limited' && typeof err.details.retry_at === 'string' ? err.details.retry_at : null;
-      setRefusal(retry ? t('wake.line.rateLimited', { at: wakeTimeIn(retry, i18n.language, 'abl') }) : errorMessage(t, err));
+      setRefusal(retry ? t('wake.line.rateLimited', { at: wakeTime(retry) }) : errorMessage(t, err));
     },
   });
   if (!wake.run_now) return null;
@@ -240,7 +240,7 @@ export function RunNowButton({ wake, now }: { wake: AgentWakeOut; now: number })
         <Zap aria-hidden="true" className="h-3.5 w-3.5" />
         {t('wake.line.runNow')}
       </Button>
-      {after && <span className="text-caption text-muted-foreground">{t('wake.line.runAfter', { at: wakeTimeIn(after, i18n.language, 'abl') })}</span>}
+      {after && <span className="text-caption text-muted-foreground">{t('wake.line.runAfter', { at: wakeTime(after) })}</span>}
       {refusal && <span role="alert" className="text-caption font-medium text-warning">{refusal}</span>}
     </span>
   );
@@ -269,13 +269,12 @@ export function WakeLine({ wake, manage, onEdit }: { wake: AgentWakeOut; manage:
   });
   const address = wake.address;
   if (!address) return null;
-  const lang = copy.language;
   const refused = !!address.refused_at;
   const parts: string[] = [];
-  if (refused) parts.push(copy('wakeRefused', { time: wakeTime(address.refused_at!, lang) }));
+  if (refused) parts.push(copy('wakeRefused', { time: wakeTime(address.refused_at!) }));
   else {
     parts.push(copy(address.kind === 'claude_routine' ? 'wakeRoutine' : 'wakeWebhook', { target: address.target }));
-    if (wake.last) parts.push(copy('wakeLast', { time: wakeTime(wake.last.at, lang), outcome: copy(OUTCOME[wake.last.outcome]) }));
+    if (wake.last) parts.push(copy('wakeLast', { time: wakeTime(wake.last.at), outcome: copy(OUTCOME[wake.last.outcome]) }));
   }
   const sessionUrl = !refused ? wake.last?.session_url : null;
   return (

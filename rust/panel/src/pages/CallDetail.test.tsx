@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { CallOut } from '@/api/calls';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
@@ -28,7 +28,7 @@ describe('CallDetail', () => {
   it('renders_turns_timeline', async () => {
     mockFetch({ 'GET /api/auth/me': caller, [`GET /api/calls/${call.id}`]: open });
     renderAt(`/calls/${call.id}`);
-    const flow = await screen.findByRole('list', { name: tr.calls.detail.turns });
+    const flow = await screen.findByRole('list', { name: en.calls.detail.turns });
     const items = within(flow).getAllByRole('listitem');
     expect(items.map((i) => i.getAttribute('data-speaker'))).toEqual(['line', 'counterpart', 'agent']);
     expect(within(flow).getByText('Evet, buyurun')).toBeInTheDocument();
@@ -42,8 +42,8 @@ describe('CallDetail', () => {
     // Without calls.manage: no way to close the call here.
     mockFetch({ 'GET /api/auth/me': caller, [`GET /api/calls/${call.id}`]: open });
     const first = renderAt(`/calls/${call.id}`);
-    await screen.findByRole('list', { name: tr.calls.detail.turns });
-    expect(screen.queryByRole('button', { name: tr.calls.detail.end })).toBeNull();
+    await screen.findByRole('list', { name: en.calls.detail.turns });
+    expect(screen.queryByRole('button', { name: en.calls.detail.end })).toBeNull();
     first.unmount();
     // With it: the outcome is recorded, and the manager sees the number.
     const ended: CallOut = { ...open, call: { ...open.call, state: 'ended', outcome: 'appointment' } };
@@ -55,9 +55,9 @@ describe('CallDetail', () => {
     });
     renderAt(`/calls/${call.id}`);
     expect(await screen.findByText('+905321234567')).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: tr.calls.outcomes.appointment }));
-    await user.type(screen.getByLabelText(tr.calls.detail.summary), 'Perşembe 14:00');
-    await user.click(screen.getByRole('button', { name: tr.calls.detail.end }));
+    await user.click(screen.getByRole('radio', { name: en.calls.outcomes.appointment }));
+    await user.type(screen.getByLabelText(en.calls.detail.summary), 'Perşembe 14:00');
+    await user.click(screen.getByRole('button', { name: en.calls.detail.end }));
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
         { outcome: 'appointment', summary: 'Perşembe 14:00' },
@@ -71,8 +71,8 @@ describe('CallDetail', () => {
     // Who does not manage calls sees no recording.
     mockFetch({ 'GET /api/auth/me': caller, [`GET /api/calls/${call.id}`]: stored });
     const first = renderAt(`/calls/${call.id}`);
-    await screen.findByRole('list', { name: tr.calls.detail.turns });
-    expect(screen.queryByRole('button', { name: tr.calls.detail.listen })).toBeNull();
+    await screen.findByRole('list', { name: en.calls.detail.turns });
+    expect(screen.queryByRole('button', { name: en.calls.detail.listen })).toBeNull();
     first.unmount();
     const calls = mockFetch({
       'GET /api/auth/me': manager,
@@ -84,14 +84,14 @@ describe('CallDetail', () => {
       [`DELETE /api/calls/${call.id}/recording`]: { deleted: true },
     });
     renderAt(`/calls/${call.id}`);
-    const listen = await screen.findByRole('button', { name: tr.calls.detail.listen });
+    const listen = await screen.findByRole('button', { name: en.calls.detail.listen });
     // Nothing is asked of the server (and nothing ledgered) until someone listens.
     expect(calls.some((c) => c.path.endsWith('/recording'))).toBe(false);
     await user.click(listen);
-    expect(await screen.findByLabelText(tr.calls.detail.recording)).toHaveAttribute('src', 'https://files.example.com/a');
-    await user.click(screen.getByRole('button', { name: tr.calls.detail.deleteRecording }));
+    expect(await screen.findByLabelText(en.calls.detail.recording)).toHaveAttribute('src', 'https://files.example.com/a');
+    await user.click(screen.getByRole('button', { name: en.calls.detail.deleteRecording }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.calls.detail.deleteRecording }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.calls.detail.deleteRecording }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
   });
 
@@ -117,10 +117,10 @@ describe('CallDetail', () => {
     };
     mockFetch({ 'GET /api/auth/me': manager, [`GET /api/calls/${call.id}`]: timed });
     renderAt(`/calls/${call.id}`);
-    expect(await screen.findByText(tr.calls.detail.latencyTitle)).toBeInTheDocument();
+    expect(await screen.findByText(en.calls.detail.latencyTitle)).toBeInTheDocument();
     expect(screen.getByText('620 / 640 ms')).toBeInTheDocument();
     expect(screen.getByText('— / — ms')).toBeInTheDocument();
-    expect(screen.getByText(tr.calls.detail.alerts.content_p95_over_3s)).toBeInTheDocument();
+    expect(screen.getByText(en.calls.detail.alerts.content_p95_over_3s)).toBeInTheDocument();
   });
 
   it('shows_no_latency_for_a_call_without_traces', async () => {
@@ -145,7 +145,7 @@ describe('CallDetail', () => {
     };
     mockFetch({ 'GET /api/auth/me': caller, [`GET /api/calls/${call.id}`]: untimed });
     renderAt(`/calls/${call.id}`);
-    await screen.findByRole('list', { name: tr.calls.detail.turns });
-    expect(screen.queryByText(tr.calls.detail.latencyTitle)).toBeNull();
+    await screen.findByRole('list', { name: en.calls.detail.turns });
+    expect(screen.queryByText(en.calls.detail.latencyTitle)).toBeNull();
   });
 });

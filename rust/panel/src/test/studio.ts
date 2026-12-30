@@ -84,7 +84,7 @@ export const studioAnswers = {
   'GET /api/capabilities': [],
   'GET /api/studio/slots/s1': {
     slot,
-    piece: { text: 'Örnek içerik', media: [], adaptations: {} },
+    piece: { text: 'Sample piece', media: [], adaptations: {} },
     hypothesis: h,
     brand_rules: { identity: { voice: 'Sade' }, prohibitions: [] },
     learned: overview.learned.arms[0].arm,

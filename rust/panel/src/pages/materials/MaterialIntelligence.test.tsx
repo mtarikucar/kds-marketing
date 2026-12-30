@@ -49,11 +49,11 @@ describe('Material intelligence workflow', () => {
     });
     const user = userEvent.setup();
     open();
-    expect(await screen.findByText('Ajan analizi bekleniyor')).toBeVisible();
-    expect(screen.getByText(/İnceleme, bağlı ajan/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Analizi yeniden sıraya al' })).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText('Grup'), 'Kafe açılışı');
-    await user.click(screen.getByRole('button', { name: 'Bilgileri kaydet' }));
+    expect(await screen.findByText('Waiting for agent analysis')).toBeVisible();
+    expect(screen.getByText(/The review starts when your connected agent/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Queue analysis again' })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Group'), 'Kafe açılışı');
+    await user.click(screen.getByRole('button', { name: 'Save details' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
         expected_revision: 2,
@@ -74,7 +74,7 @@ describe('Material intelligence workflow', () => {
     });
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole('button', { name: 'Analizi yeniden sıraya al' }));
+    await user.click(await screen.findByRole('button', { name: 'Queue analysis again' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ expected_revision: 2 }),
     );
@@ -88,13 +88,13 @@ describe('Material intelligence workflow', () => {
     });
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByText('Bu dosyadan yeni görsel üret'));
-    await user.selectOptions(screen.getByLabelText('Ne hazırlayalım?'), 'poster');
+    await user.click(await screen.findByText('Create a new image from this file'));
+    await user.selectOptions(screen.getByLabelText('What should we create?'), 'poster');
     await user.type(
-      screen.getByLabelText('Nasıl bir sonuç istiyorsunuz?'),
+      screen.getByLabelText('Describe the result you want'),
       'Kahve atölyesi için sade bir afiş hazırla.',
     );
-    await user.click(screen.getByRole('button', { name: 'Üretim isteğini gönder' }));
+    await user.click(screen.getByRole('button', { name: 'Send production request' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
         kind: 'poster',
@@ -103,7 +103,7 @@ describe('Material intelligence workflow', () => {
       }),
     );
     expect(calls.find((c) => c.method === 'POST')?.body).toHaveProperty('request_key');
-    expect(screen.getByText(/asıl dosya korunur/)).toBeVisible();
+    expect(screen.getByText(/The original stays intact/)).toBeVisible();
     expect(calls.filter((c) => c.method !== 'GET')).toHaveLength(1);
   });
 });
@@ -112,11 +112,11 @@ it('renaming a material does not lock unknown quality or unchanged automatic lab
   const calls = mockFetch({ ...detailAnswers, 'PATCH /api/studio/materials/source/tags': source });
   const user = userEvent.setup();
   open();
-  await user.click(await screen.findByRole('button', { name: 'Etiketler ve kişiler' }));
-  const title = screen.getByLabelText('Dosya adı');
+  await user.click(await screen.findByRole('button', { name: 'Tags and people' }));
+  const title = screen.getByLabelText('File name');
   await user.clear(title);
   await user.type(title, 'Sabah kahvesi');
-  await user.click(screen.getByRole('button', { name: 'Etiketleri kaydet' }));
+  await user.click(screen.getByRole('button', { name: 'Save the tags' }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
       expected_revision: 2,
@@ -129,10 +129,10 @@ it('refreshes analyzed material details while preserving and flagging a conflict
   mockFetch(detailAnswers);
   const user = userEvent.setup();
   const page = open();
-  await screen.findByText('Ajan analizi bekleniyor');
-  await user.click(screen.getByRole('button', { name: 'Etiketler ve kişiler' }));
-  await user.type(screen.getByLabelText('Yeni etiket'), 'espresso');
-  await user.click(screen.getByRole('button', { name: 'Ekle' }));
+  await screen.findByText('Waiting for agent analysis');
+  await user.click(screen.getByRole('button', { name: 'Tags and people' }));
+  await user.type(screen.getByLabelText('New label'), 'espresso');
+  await user.click(screen.getByRole('button', { name: 'Add' }));
   const query = page.client
     .getQueryCache()
     .getAll()
@@ -149,10 +149,10 @@ it('refreshes analyzed material details while preserving and flagging a conflict
     });
   });
   expect(await screen.findByRole('heading', { name: 'Ajanın güncel başlığı' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'espresso etiketini kaldır' })).toBeVisible();
-  expect(screen.getByText(/Siz düzenlerken bu bilgiler güncellendi/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Etiketleri kaydet' })).toBeDisabled();
-  await user.click(screen.getByRole('button', { name: 'Taslağı bırak, güncel bilgileri yükle' }));
-  expect(screen.queryByRole('button', { name: 'espresso etiketini kaldır' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'latte etiketini kaldır' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Remove label espresso' })).toBeVisible();
+  expect(screen.getByText(/These details changed while you were editing/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save the tags' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Discard draft and load current details' }));
+  expect(screen.queryByRole('button', { name: 'Remove label espresso' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove label latte' })).toBeVisible();
 });

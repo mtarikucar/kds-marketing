@@ -235,7 +235,7 @@ function AddPeopleDialog({ queue, onClose }: { queue: CallQueue; onClose: () => 
 
 /** The item a worker took: who to call, what to say, how the last calls went, and the call itself. */
 function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: string; onDone: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const navigate = useNavigate();
   const [ext, setExt] = useState(extension);
@@ -333,7 +333,7 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
         <ul className="flex flex-col gap-1 text-sm" aria-label={t('calls.queues.history')}>
           {taken.history.map((h) => (
             <li key={h.id} className="flex flex-wrap items-center gap-2">
-              <span className="tabular-nums text-muted-foreground">{formatDateTime(h.started_at, i18n.language)}</span>
+              <span className="tabular-nums text-muted-foreground">{formatDateTime(h.started_at)}</span>
               {h.outcome && <Badge size="sm" tone="neutral">{t(`calls.outcomes.${h.outcome}`)}</Badge>}
               {h.topic && <Tag size="sm" label={h.topic} />}
               {h.summary && <span className="min-w-0 flex-1 truncate">{h.summary}</span>}
@@ -429,7 +429,7 @@ function WorkerRow({ worker, canManage }: { worker: CallWorker; canManage: boole
 
 /** The call queues: the worker's own state, the next item, the queues with their counts, the waiting items and the workers. */
 export function CallsQueues({ canManage }: { canManage: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy });
   const items = useQuery({ queryKey: QUEUE_ITEMS_KEY, queryFn: () => listCallQueueItems({ limit: 100 }), refetchInterval: 30_000 });
@@ -537,7 +537,7 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
                     <Tag size="sm" label={nameOf(i.queue)} />
                     {i.state === 'taken' && <Badge size="sm" tone="primary">{t('calls.queues.takenBadge')}</Badge>}
                     {i.attempts > 0 && <Badge size="sm" tone="neutral">{t('calls.queues.attempts', { n: i.attempts })}</Badge>}
-                    <span className="tabular-nums text-muted-foreground">{formatDateTime(i.due_at, i18n.language)}</span>
+                    <span className="tabular-nums text-muted-foreground">{formatDateTime(i.due_at)}</span>
                     {i.note && <span className="max-w-xs truncate text-muted-foreground">{i.note}</span>}
                     {canManage && (
                       <select

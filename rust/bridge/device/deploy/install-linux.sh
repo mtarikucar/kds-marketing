@@ -84,9 +84,9 @@ echo "Installed. It starts with the computer and restarts on its own."
 if [ -s "$code_file" ]; then
   echo
   echo "  ┌───────────────────────────────────────────────┐"
-  printf "  │  Eşleştirme kodu / pairing code:  %-11s │\n" "$(tr -d '\n' < "$code_file")"
+  printf "  │  Pairing code:  %-11s                    │\n" "$(tr -d '\n' < "$code_file")"
   echo "  └───────────────────────────────────────────────┘"
-  echo "  Jeeta → Kabiliyetler → Cihazlar → Köprü eşleştir: write this code there (valid 30 minutes)."
+  echo "  Jeeta → Connections → Devices → Pair a bridge: write this code there (valid 30 minutes)."
   echo "  It is also in $code_file until the bridge is paired."
 else
   systemctl --user --no-pager status "$unit" | head -n 5 || true

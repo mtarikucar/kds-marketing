@@ -84,7 +84,7 @@ type Change = { kind: StudioKind } | { aspects: Aspect[] };
 
 /** The kind word and the aspect chips (§11.2 item 1); with `content.manage` they open a small popover that changes them. */
 function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   // A kind or a format taken away drops what stood at its nodes: one line says what (§7.2).
   const sayDropped = (out: StudioSetOut) => {
     const line = droppedLine(t, out.dropped, graph.kind);
@@ -112,7 +112,7 @@ function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boole
     </>
   );
   if (!allowed) return <span data-testid="studio-kind" className="inline-flex flex-wrap items-center gap-1.5 text-[13px] font-medium">{summary}</span>;
-  const lines = consequenceLines(t, graph.consequence, i18n.language);
+  const lines = consequenceLines(t, graph.consequence);
   const pending = setKind.isPending || setAspects.isPending;
   // The kind is the document's once there is one (`kind_fixed`): no kind to choose then.
   const kindFixed = graph.nodes.some((n) => n.actions.commands);
@@ -199,7 +199,7 @@ function Where({ projectId }: { projectId: string }) {
 }
 
 export function StudioView({ place, go, rows, actions, top, brake, onResume }: StudioViewProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const projectId = place.studio!;
   const graph = useStudioGraph(projectId);
   const desk = useMedia('(min-width: 1024px)');
@@ -259,7 +259,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
   const data = graph.data;
   const allowed = data.actions.set;
   const node = place.node ? data.nodes.find((n) => n.id === place.node) : undefined;
-  const total = moneyWords(t, data.total, i18n.language);
+  const total = moneyWords(t, data.total);
   const panelProps = { projectId, graph: data, rows, brake, place, go, onClose: close, onResume };
   const panel = node ? <NodePanel key={node.id} node={node} {...panelProps} /> : null;
   const name = node ? nodeName(t, node, data.kind, rows.find((r) => r.id === node.row_id)) : '';

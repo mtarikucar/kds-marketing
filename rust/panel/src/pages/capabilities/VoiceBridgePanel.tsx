@@ -43,7 +43,7 @@ export function bridgeFactsOf(capability: Capability): BridgeFacts | null {
  * verifies it; the setup is in `docs/operations/voice-bridge.md`.
  */
 export function VoiceBridgePanel({ capability }: { capability: Capability }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const id = useId();
   const facts = bridgeFactsOf(capability);
   const rows: [string, string][] = facts
@@ -54,7 +54,7 @@ export function VoiceBridgePanel({ capability }: { capability: Capability }) {
         [t('capabilities.bridge.version'), facts.version],
         [t('capabilities.bridge.lines'), facts.max_calls === null ? '' : String(facts.max_calls)],
         [t('capabilities.bridge.codecs'), facts.codecs.join(', ')],
-        [t('capabilities.bridge.heartbeat'), formatRelative(capability.last_verified_at, i18n.language)],
+        [t('capabilities.bridge.heartbeat'), formatRelative(capability.last_verified_at)],
       ]
     : [];
   return (

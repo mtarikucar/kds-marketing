@@ -85,7 +85,6 @@ function noteOf(note: string, copy: ReturnType<typeof useFlowCopy>): string {
 function JobRow({ job, busy, onCancel }: { job: FlowJob; busy: boolean; onCancel?: () => void }) {
   const copy = useFlowCopy();
   const nameOf = useEndName();
-  const { tr } = useKindWords();
   const going = OPEN.includes(job.state);
   const note = noteOf(job.note, copy);
   // An id says nothing to a person.
@@ -99,7 +98,7 @@ function JobRow({ job, busy, onCancel }: { job: FlowJob; busy: boolean; onCancel
     </div>
     <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">{job.asker && <>{nameOf(job.asker)}<ArrowRight className="h-3 w-3" aria-hidden="true" /></>}{nameOf(job.provider)}</p>
     {going && job.progress !== null && <Progress value={job.progress} aria-label={job.title} />}
-    {answer.length > 0 && <dl className="space-y-0.5 text-xs">{answer.map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="shrink-0 text-muted-foreground">{k === 'found' ? copy('found') : fieldLabel(k, tr)}</dt><dd className="line-clamp-2 min-w-0">{Array.isArray(v) ? v.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>)}</dl>}
+    {answer.length > 0 && <dl className="space-y-0.5 text-xs">{answer.map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="shrink-0 text-muted-foreground">{k === 'found' ? copy('found') : fieldLabel(k)}</dt><dd className="line-clamp-2 min-w-0">{Array.isArray(v) ? v.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>)}</dl>}
     {note && <p className="line-clamp-2 text-xs text-muted-foreground">{note}</p>}
   </li>;
 }

@@ -9,22 +9,13 @@ import { errorMessage } from '@/lib/errors';
 import { uploadFile } from '../content/uploads';
 
 const COPY = {
-  tr: {
-    ask: 'Teslimden sonra müşteriden video ve yorum iste', asked: 'İstendi, cevap bekleniyor', refused: 'İstemedi', unreachable: 'Mesaj ulaşmadı',
-    title: 'Müşterinin videosu ve yorumu', review: 'Ne dedi?', file: 'Video ya da fotoğraf ekle', files: (n: number) => `${n} dosya`,
-    share: 'Paylaşmamıza izin verdi', said: 'İzin verirken yazdığı', save: 'Kaydet', no: 'İstemedi', markAsked: 'İstedim', reviews: 'Müşteri yorumları',
-    shareable: 'Paylaşılabilir', until: (d: string) => `${d} tarihine kadar`, stars: (n: number) => `${n} yıldız`,
-  },
-  en: {
-    ask: 'Ask customers for a video and a review after delivery', asked: 'Asked, waiting for an answer', refused: 'Said no', unreachable: 'The message did not get through',
-    title: 'The customer’s video and review', review: 'What did they say?', file: 'Add a video or photo', files: (n: number) => `${n} file(s)`,
-    share: 'They allowed us to share it', said: 'What they wrote when allowing it', save: 'Save', no: 'Said no', markAsked: 'I asked', reviews: 'Customer reviews',
-    shareable: 'May be shared', until: (d: string) => `until ${d}`, stars: (n: number) => `${n} star${n === 1 ? '' : 's'}`,
-  },
+  ask: 'Ask customers for a video and a review after delivery', asked: 'Asked, waiting for an answer', refused: 'Said no', unreachable: 'The message did not get through',
+  title: 'The customer’s video and review', review: 'What did they say?', file: 'Add a video or photo', files: (n: number) => `${n} file(s)`,
+  share: 'They allowed us to share it', said: 'What they wrote when allowing it', save: 'Save', no: 'Said no', markAsked: 'I asked', reviews: 'Customer reviews',
+  shareable: 'May be shared', until: (d: string) => `until ${d}`, stars: (n: number) => `${n} star${n === 1 ? '' : 's'}`,
 };
 const useCopy = () => {
-  const { i18n } = useTranslation();
-  return i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  return COPY;
 };
 
 /** Whether customers are asked at all: off until a person turns it on, because it writes to them. */
@@ -61,7 +52,6 @@ function Stars({ n, onPick }: { n: number; onPick?: (n: number) => void }) {
 
 /** What the customer gave, as it is kept. */
 function Given({ thanks }: { thanks: Thanks }) {
-  const { i18n } = useTranslation();
   const copy = useCopy();
   return (
     <div className="space-y-1.5 text-sm">
@@ -70,7 +60,7 @@ function Given({ thanks }: { thanks: Thanks }) {
       <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {!!thanks.material_ids?.length && <span className="inline-flex items-center gap-1"><Paperclip aria-hidden="true" className="h-3.5 w-3.5" />{copy.files(thanks.material_ids.length)}</span>}
         {thanks.may_share && <Badge size="sm" tone="success">{copy.shareable}</Badge>}
-        {thanks.may_share && thanks.until && <span>{copy.until(new Date(`${thanks.until}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year: 'numeric' }))}</span>}
+        {thanks.may_share && thanks.until && <span>{copy.until(new Date(`${thanks.until}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}</span>}
       </p>
     </div>
   );

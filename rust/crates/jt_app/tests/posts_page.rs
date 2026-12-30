@@ -81,7 +81,7 @@ async fn page_world() -> World {
     let role = RoleDef {
         id: RoleId::new_v7(),
         key: SystemRole::Owner.key().to_owned(),
-        name: "Sahip".into(),
+        name: "Owner".into(),
         permissions: SystemRole::Owner.permissions(),
         is_system: true,
     };
@@ -655,7 +655,7 @@ async fn a_version_with_no_post_is_cancelled_and_its_content_archived_when_nothi
         .clone()
         .unwrap();
     assert_eq!(cancel.slot_id, None);
-    assert_eq!(cancel.reason, "Sahibi iptal etti");
+    assert_eq!(cancel.reason, "The owner cancelled it");
     let page = read(&w, &w.ctx, json!({})).await;
     assert!(
         page.rows.iter().all(|r| r.area_id != Some(p.id)),

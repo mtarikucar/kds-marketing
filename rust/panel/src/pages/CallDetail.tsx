@@ -48,7 +48,7 @@ function speaker(turn: CallTurn): 'counterpart' | 'agent' | 'script' | 'rep' | '
 }
 
 function Timeline({ turns }: { turns: CallTurn[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (turns.length === 0) return <p className="text-sm text-muted-foreground">{t('calls.detail.noTurns')}</p>;
   return (
     <ol className="flex max-h-[65dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain py-1 pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('calls.detail.turns')}>
@@ -63,7 +63,7 @@ function Timeline({ turns }: { turns: CallTurn[] }) {
           >
             <div className={`text-sm ${who === 'counterpart' ? 'border-l-2 border-brand-accent py-1 pl-4' : who === 'line' ? 'py-2 text-center' : 'rounded-md bg-surface-muted px-4 py-3'}`}>
               <span className="mb-2 block text-xs text-muted-foreground">
-                {t(`calls.detail.speakers.${who}`)} · {formatDateTime(turn.at, i18n.language)}
+                {t(`calls.detail.speakers.${who}`)} · {formatDateTime(turn.at)}
                 {turn.meta.latency_ms !== undefined &&
                   ` · ${t('calls.detail.latency', { s: (turn.meta.latency_ms / 1000).toFixed(1) })}`}
               </span>
@@ -242,7 +242,7 @@ function Approval({ id }: { id: string }) {
 
 /** The call's stored recording: played on demand (each listen is on the ledger), or deleted early. */
 function Recording({ callId }: { callId: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const onError = (err: unknown) => toast.error(errorMessage(t, err));
@@ -273,7 +273,7 @@ function Recording({ callId }: { callId: string }) {
       </div>
       {listen.data && (
         <p className="mt-2 text-caption text-muted-foreground">
-          {t('calls.detail.keptUntil', { date: formatDateTime(listen.data.kept_until, i18n.language) })}
+          {t('calls.detail.keptUntil', { date: formatDateTime(listen.data.kept_until) })}
         </p>
       )}
       <ConfirmDialog
@@ -291,7 +291,7 @@ function Recording({ callId }: { callId: string }) {
 
 /** `/calls/:callId`: one call, its turns, and recording its outcome (calls.manage). */
 export function CallDetail() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { callId = '' } = useParams();
   const session = useSession();
   const canManage = can(session.data, 'calls.manage');
@@ -319,7 +319,7 @@ export function CallDetail() {
                   <dt className="text-muted-foreground">{t('calls.columns.purpose')}</dt>
                   <dd>{t(`calls.purposes.${c.purpose}`)}</dd>
                   <dt className="text-muted-foreground">{t('calls.columns.started')}</dt>
-                  <dd>{formatDateTime(c.started_at, i18n.language)}</dd>
+                  <dd>{formatDateTime(c.started_at)}</dd>
                   <dt className="text-muted-foreground">{t('calls.columns.duration')}</dt>
                   <dd>{duration(c.duration_s)}</dd>
                   <dt className="text-muted-foreground">{t('calls.columns.outcome')}</dt>

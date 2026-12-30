@@ -18,13 +18,13 @@ describe('the plan page', () => {
       [`POST /api/plan/${TOKEN}/posts/slot%3A1/approve`]: { ...page, items: [{ ...waits, state: 'ready' }, planned] },
     });
     renderAt(`/plan/${TOKEN}`);
-    expect(await screen.findByRole('heading', { name: 'Onayını bekliyor' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Waiting for your approval' })).toBeInTheDocument();
     expect(screen.getByText('Kutu açılışı')).toBeInTheDocument();
     // Nothing of the signed-in panel is asked.
     expect(calls.map((c) => c.path)).toEqual([`/api/plan/${TOKEN}`]);
     await user.click(screen.getByRole('button', { name: /Gri figür renk alıyor/ }));
-    await user.click(await screen.findByRole('button', { name: 'Onayla' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Onayını bekliyor' })).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Waiting for your approval' })).not.toBeInTheDocument());
     expect(calls.find((c) => c.path.endsWith('/approve'))?.body).toEqual({ revision: 3 });
   });
 
@@ -37,9 +37,9 @@ describe('the plan page', () => {
     });
     renderAt(`/plan/${TOKEN}`);
     await user.click(await screen.findByRole('button', { name: /Gri figür renk alıyor/ }));
-    await user.click(await screen.findByRole('button', { name: 'Değişiklik iste' }));
-    await user.type(screen.getByRole('textbox', { name: 'Ne değişsin?' }), 'İlk görsel daha aydınlık olsun');
-    await user.click(screen.getByRole('button', { name: 'Gönder' }));
+    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }));
+    await user.type(screen.getByRole('textbox', { name: 'What should change?' }), 'İlk görsel daha aydınlık olsun');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/change'))?.body).toEqual({ revision: 3, note: 'İlk görsel daha aydınlık olsun' }));
   });
 
@@ -53,12 +53,12 @@ describe('the plan page', () => {
     });
     renderAt(`/plan/${TOKEN}`);
     await user.click(await screen.findByRole('button', { name: /Gri figür renk alıyor/ }));
-    await user.click(await screen.findByRole('button', { name: 'Değişiklik iste' }));
-    await user.click(screen.getByRole('button', { name: '3. görsel / 3' }));
-    await user.click(screen.getByRole('button', { name: '1. görsel / 3' }));
-    await user.type(screen.getByRole('textbox', { name: 'Ne değişsin?' }), 'Yazı küçülsün');
-    await user.click(screen.getByRole('button', { name: 'Gönder' }));
-    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/change'))?.body).toEqual({ revision: 3, note: 'Görsel 1, 3: Yazı küçülsün' }));
+    await user.click(await screen.findByRole('button', { name: 'Ask for a change' }));
+    await user.click(screen.getByRole('button', { name: 'Image 3 of 3' }));
+    await user.click(screen.getByRole('button', { name: 'Image 1 of 3' }));
+    await user.type(screen.getByRole('textbox', { name: 'What should change?' }), 'Yazı küçülsün');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/change'))?.body).toEqual({ revision: 3, note: 'Image 1, 3: Yazı küçülsün' }));
   });
 
   it('a link that only shows offers no answer', async () => {
@@ -70,14 +70,14 @@ describe('the plan page', () => {
     renderAt(`/plan/${TOKEN}`);
     await user.click(await screen.findByRole('button', { name: /Gri figür renk alıyor/ }));
     expect(await screen.findByText(/#figür/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Onayla' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Değişiklik iste' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask for a change' })).not.toBeInTheDocument();
   });
 
   it('a closed link says so and never sends anyone to the sign-in', async () => {
     mockFetch({ [`GET /api/plan/${TOKEN}`]: withStatus(404, { code: 'NOT_FOUND', message: 'x', details: {} }) });
     const { router } = renderAt(`/plan/${TOKEN}`);
-    expect(await screen.findByRole('heading', { name: 'Bu bağlantı artık açık değil' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This link is no longer open' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/plan/${TOKEN}`);
   });
 });

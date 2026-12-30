@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { mockFetch } from '@/test/render';
 import { renderMaterialHold } from '@/test/materialHold';
 import { materialsAnswers, repMe, shoot } from '@/test/materials';
-import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
 import { FINDING_CODES } from './MaterialsShared';
 
@@ -18,7 +17,7 @@ const slot = { id: 's1', chain, capability_id: 'c1', scheduled_at: new Date(Date
 function overview(details: unknown[], nextAction = 'fix_piece', shoots: unknown[] = []) {
   return {
     strategy: { id: 'v1', number: 3 },
-    goals: { objective: 'Daha çok sipariş', kpis: [] },
+    goals: { objective: 'Daha çok order', kpis: [] },
     hypotheses: [h],
     control: { revision: 2, brake_engaged: false, lanes: {} },
     lane_support: { organic: { visible: true, supported: true }, paid: { visible: false, supported: false } },
@@ -53,12 +52,12 @@ const base = {
 
 describe('Material check hold component', () => {
   it.each([
-    ['other_olay', 'Bu dosya başka bir kategoriye ait.'],
-    ['out_of_season', 'Sezon penceresinin dışında.'],
-    ['share_unset', 'Paylaşım izni verilmedi.'],
-    ['no_material', 'Bu paylaşım hiçbir dosyaya dayanmıyor.'],
-    ['olay_unconfirmed', 'Bağlı olduğu kategori henüz onaylanmadı.'],
-    ['names_other_olay', 'Metin başka bir kategorinin adını, yerini ya da müşterisini anıyor.'],
+    ['other_olay', 'This file belongs to another category.'],
+    ['out_of_season', 'Outside the season window.'],
+    ['share_unset', 'No share permission was given.'],
+    ['no_material', 'This post rests on no file.'],
+    ['olay_unconfirmed', 'Its category is not confirmed yet.'],
+    ['names_other_olay', "The text names another category's title, place or client."],
   ])('says %s in plain Turkish', async (code, sentence) => {
     mockFetch({
       ...base,
@@ -66,9 +65,9 @@ describe('Material check hold component', () => {
     });
     renderMaterialHold();
     const hold = await screen.findByTestId('material-hold-s1');
-    expect(within(hold).getByText('Dosya kontrolü bu içeriği durduruyor')).toBeInTheDocument();
+    expect(within(hold).getByText('The file check is holding this content')).toBeInTheDocument();
     expect(within(hold).getByText(sentence, { exact: false })).toBeInTheDocument();
-    expect(within(hold).getByRole('link', { name: 'Dosyayı aç' })).toHaveAttribute(
+    expect(within(hold).getByRole('link', { name: 'Open the file' })).toHaveAttribute(
       'href',
       '/materials?files=1&file=m1',
     );
@@ -76,7 +75,7 @@ describe('Material check hold component', () => {
 
   it('has a sentence for every finding code, in Turkish and English', () => {
     for (const code of FINDING_CODES) {
-      expect(tr.materials.finding[code]).toBeTruthy();
+      expect(en.materials.finding[code]).toBeTruthy();
       expect(en.materials.finding[code]).toBeTruthy();
     }
   });
@@ -91,10 +90,10 @@ describe('Material check hold component', () => {
     });
     const { router } = renderMaterialHold();
     const hold = await screen.findByTestId('material-hold-s1');
-    expect(within(hold).getByText(/Çekim listesinde 2 açık istek var\./)).toBeInTheDocument();
+    expect(within(hold).getByText(/2 open requests on the shot list\./)).toBeInTheDocument();
     // A hard finding is never released.
-    expect(within(hold).queryByRole('button', { name: 'Metni bu hâliyle yayınla' })).not.toBeInTheDocument();
-    await userEvent.click(within(hold).getByRole('link', { name: 'Çekim listesini aç' }));
+    expect(within(hold).queryByRole('button', { name: 'Publish the text as it is' })).not.toBeInTheDocument();
+    await userEvent.click(within(hold).getByRole('link', { name: 'Open the shot list' }));
     await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/content?f=you'));
   });
 
@@ -118,10 +117,10 @@ describe('Material check hold component', () => {
     });
     renderMaterialHold();
     const hold = await screen.findByTestId('material-hold-s1');
-    expect(within(hold).getByText(/Metindeki tarih kategorinin günlerinin dışında\. \(“16 kasım”\)/)).toBeInTheDocument();
-    await userEvent.click(await within(hold).findByRole('button', { name: 'Metni bu hâliyle yayınla' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Metin bu hâliyle yayınlansın mı?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Yayınlanabilir' }));
+    expect(within(hold).getByText(/The text's date is outside the category's days\. \(“16 kasım”\)/)).toBeInTheDocument();
+    await userEvent.click(await within(hold).findByRole('button', { name: 'Publish the text as it is' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publish the text as it is?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Publish as it is' }));
     await waitFor(() =>
       expect(calls.find((c) => c.path === '/api/studio/slots/s1/material-check/release')?.body).toEqual({
         expected_revision: 4,
@@ -139,7 +138,7 @@ describe('Material check hold component', () => {
     });
     renderMaterialHold();
     const hold = await screen.findByTestId('material-hold-s1');
-    expect(within(hold).getByText(/kategorinin yılı metinde geçmiyor/)).toBeInTheDocument();
-    expect(within(hold).queryByRole('button', { name: 'Metni bu hâliyle yayınla' })).not.toBeInTheDocument();
+    expect(within(hold).getByText(/the category's year is missing from the text/)).toBeInTheDocument();
+    expect(within(hold).queryByRole('button', { name: 'Publish the text as it is' })).not.toBeInTheDocument();
   });
 });

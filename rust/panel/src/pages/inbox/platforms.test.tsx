@@ -8,7 +8,6 @@ const t = i18n.t.bind(i18n);
 describe('The TikTok platform', () => {
   it('is named TikTok in both languages', async () => {
     expect(platformName(t, 'tiktok_dm')).toBe('TikTok');
-    await i18n.changeLanguage('en');
     expect(platformName(t, 'tiktok_dm')).toBe('TikTok');
   });
 

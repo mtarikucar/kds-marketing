@@ -188,7 +188,7 @@ impl AppError {
     pub fn strategy_required() -> Self {
         Self::new(
             ErrorCode::StrategyRequired,
-            "the knowledge base is empty: the owner fills it in Bilgi bankasi first",
+            "the knowledge base is empty: the owner fills it in Knowledge base first",
             json!({}),
         )
     }

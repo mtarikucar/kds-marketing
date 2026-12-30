@@ -193,7 +193,7 @@ fn filing(note: KnowledgeNoteId, token: &str, key: &str) -> NoteFileInput {
         note_id: note,
         claim_token: token.into(),
         request_key: Some(key.into()),
-        summary: Some("Ürünler ve fiyat kartına eklendi".into()),
+        summary: Some("Products and prices kartına eklendi".into()),
         cards: vec![],
         attachments: vec![],
         rules: vec![],
@@ -256,7 +256,7 @@ async fn a_card_has_an_owner_and_a_day_to_be_looked_at_again() {
     let card = card_create(
         &w.deps,
         o,
-        serde_json::from_value(json!({ "title": "Teslimat", "body": "Üç iş günü" })).unwrap(),
+        serde_json::from_value(json!({ "title": "Delivery", "body": "Üç iş günü" })).unwrap(),
     )
     .await
     .unwrap();
@@ -423,7 +423,7 @@ async fn the_owners_strategy_seeds_its_texts_caps_and_nothing_to_derive() {
         who.body
             .starts_with("Kavrulmuş Kahve Atölyesi: Taze kavrulur, aynı hafta içilir.")
     );
-    assert!(who.body.contains("\n\nBizi farklı kılan: "));
+    assert!(who.body.contains("\n\nWhat sets us apart: "));
     assert_eq!(
         card_of(&w, "products_prices").await.body,
         sections.identity.product
@@ -446,7 +446,7 @@ async fn the_owners_strategy_seeds_its_texts_caps_and_nothing_to_derive() {
     assert_eq!(
         (g.name.as_str(), g.kind, g.cap, g.period, &g.unit),
         (
-            "Reklam bütçesi",
+            "Ad budget",
             BudgetKind::AdBudget,
             0,
             Period::Monthly,
@@ -705,7 +705,7 @@ async fn a_draft_alone_gives_blank_cards_proposals_and_no_frame() {
     assert_eq!(
         count(ProposalKind::CardEdit),
         7,
-        "every seed card the draft gives text to, Hesaplar ve kanallar too"
+        "every seed card the draft gives text to, Accounts and channels too"
     );
     let channels = card_of(&w, "accounts_channels").await;
     assert!(list.iter().any(|p| p.kind == ProposalKind::CardEdit
@@ -719,7 +719,7 @@ async fn a_draft_alone_gives_blank_cards_proposals_and_no_frame() {
         .unwrap();
     assert_eq!(
         (log.title.as_deref(), log.body.as_str()),
-        (Some("Önceki görüşmeler"), "• Önce kurumsal müşteriler")
+        (Some("Past conversations"), "• Önce kurumsal müşteriler")
     );
     let mut t = w.uow.tenant(w.ws).await.unwrap();
     assert!(
@@ -773,7 +773,7 @@ async fn the_answers_of_an_approved_strategy_become_a_card() {
     assert_eq!(
         (past.title.as_str(), past.position, past.body.as_str()),
         (
-            "Önceki görüşmeler",
+            "Past conversations",
             8,
             "• Kargo dahil\n• Toplu siparişte öncelik kurumsal"
         )
@@ -1052,7 +1052,7 @@ async fn the_owner_adds_edits_removes_and_restores_a_card() {
     assert_eq!(last.payload["cause"], "owner");
     assert_eq!(last.payload["revision"], 4);
     assert!(
-        !last.payload.to_string().contains("Kargo"),
+        !last.payload.to_string().contains("Shipping"),
         "texts stay in the revisions"
     );
     let e = err(card_history(&w.deps, &w.owner_ctx, KnowledgeCardId::new_v7(), None).await);
@@ -1719,7 +1719,7 @@ async fn a_note_is_claimed_and_filed_as_the_owners_words() {
         }),
         FiledCardInput::New(NewCardInput {
             new: NewCard {
-                title: "Kargo".into(),
+                title: "Shipping".into(),
                 body: "2 gün".into(),
             },
         }),
@@ -1745,7 +1745,7 @@ async fn a_note_is_claimed_and_filed_as_the_owners_words() {
     assert_eq!(outcome.goals, input.goals);
     assert_eq!(
         outcome.summary.as_deref(),
-        Some("Ürünler ve fiyat kartına eklendi")
+        Some("Products and prices kartına eklendi")
     );
     let replay = note_file(&w.deps, &agent, input.clone()).await.unwrap();
     assert_eq!(replay, filed, "a replay answers the same note");
@@ -1763,7 +1763,7 @@ async fn a_note_is_claimed_and_filed_as_the_owners_words() {
     let new = cards(&w)
         .await
         .into_iter()
-        .find(|c| c.title == "Kargo")
+        .find(|c| c.title == "Shipping")
         .unwrap();
     assert_eq!(new.attachments.len(), 1);
     let s = settings(&w).await;
@@ -1875,7 +1875,7 @@ async fn a_note_with_nothing_to_act_on_is_dismissed_with_a_reason() {
     let n = note_add(
         &w.deps,
         &w.owner_ctx,
-        note("n-3", "Reklam bütçesini 10 bine çıkar"),
+        note("n-3", "Ad budgetni 10 bine çıkar"),
     )
     .await
     .unwrap();
@@ -1892,7 +1892,7 @@ async fn a_note_with_nothing_to_act_on_is_dismissed_with_a_reason() {
     .unwrap();
     let mut input = filing(n.id, &claim.claim_token, "d-1");
     input.dismiss = Some(DismissInput {
-        reason: "Reklam bütçesini Kurallar'dan sen değiştirirsin.".into(),
+        reason: "Ad budgetni Kurallar'dan sen değiştirirsin.".into(),
     });
     input.rules = vec!["x".into()];
     let e = err(note_file(&w.deps, &agent, input.clone()).await);
@@ -1902,7 +1902,7 @@ async fn a_note_with_nothing_to_act_on_is_dismissed_with_a_reason() {
     assert_eq!(done.status, NoteStatus::Dismissed);
     assert_eq!(
         done.outcome.unwrap().dismissed.as_deref(),
-        Some("Reklam bütçesini Kurallar'dan sen değiştirirsin.")
+        Some("Ad budgetni Kurallar'dan sen değiştirirsin.")
     );
     assert_eq!(
         settings(&w).await.revision,
@@ -2444,7 +2444,7 @@ fn a_version_cancelled_before_it_had_a_planned_post_reads() {
         "id": uuid::Uuid::now_v7(),
         "format": "feed_post",
         "capability_id": null,
-        "text": "Yılbaşı",
+        "text": "New Year",
         "title": null,
         "tags": [],
         "link": null,
@@ -2455,7 +2455,7 @@ fn a_version_cancelled_before_it_had_a_planned_post_reads() {
         "cancelled": {
             "by": UserId::new_v7(),
             "at": "2026-11-19T12:00:00Z",
-            "reason": "Sahibi iptal etti",
+            "reason": "The owner cancelled it",
         },
     }))
     .expect("a cancel without a planned post reads");
@@ -2491,7 +2491,7 @@ async fn the_brand_scan_proposes_its_cards_and_only_the_owner_writes_them() {
         (e.code, reason(&e)),
         (ErrorCode::Forbidden, "human_required")
     );
-    let e = err(card_create(&w.deps, &agent, create("Görsel stil", "Açık zemin.")).await);
+    let e = err(card_create(&w.deps, &agent, create("Visual style", "Açık zemin.")).await);
     assert_eq!(e.code, ErrorCode::Forbidden);
     assert_eq!(card_of(&w, "voice").await.body, "Samimi konuşuruz.");
 
@@ -2548,7 +2548,7 @@ async fn the_brand_scan_proposes_its_cards_and_only_the_owner_writes_them() {
     .await
     .unwrap();
     assert_eq!(style.card_key.as_deref(), Some("visual_style"));
-    assert_eq!(style.title.as_deref(), Some("Görsel stil"));
+    assert_eq!(style.title.as_deref(), Some("Visual style"));
     let replay = proposal_create(
         &w.deps,
         &agent,
@@ -2588,7 +2588,7 @@ async fn the_brand_scan_proposes_its_cards_and_only_the_owner_writes_them() {
     let card = card_of(&w, "visual_style").await;
     assert_eq!(
         (card.title.as_str(), card.body.as_str()),
-        ("Görsel stil", "Açık zemin.")
+        ("Visual style", "Açık zemin.")
     );
 
     // A later scan finds the card and proposes an edit of it instead.

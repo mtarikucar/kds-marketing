@@ -40,7 +40,7 @@ export function OpenCampaignDialog({
   held: number;
   onClose: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const key = useAdsKey();
   const [requestKey] = useState(() => crypto.randomUUID());
@@ -105,7 +105,7 @@ export function OpenCampaignDialog({
             hint={
               general
                 ? t('adCampaigns.remaining', {
-                    amount: formatMoney(Math.max(0, general.remaining - held), currency, i18n.language),
+                    amount: formatMoney(Math.max(0, general.remaining - held), currency),
                   })
                 : t('adCampaigns.noBudget')
             }

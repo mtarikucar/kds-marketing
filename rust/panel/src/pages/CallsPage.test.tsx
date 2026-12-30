@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import i18n from '@/i18n/config';
 import type { CallView } from '@/api/calls';
 import type { MeOut } from '@/api/types';
@@ -47,10 +47,10 @@ describe('CallsPage', () => {
   it('lists_calls_with_masked_numbers', async () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [call] });
     const { container } = renderAt('/calls');
-    const table = await screen.findByRole('table', { name: tr.calls.title });
+    const table = await screen.findByRole('table', { name: en.calls.title });
     expect(within(table).getByText('+90 5** *** ** 67')).toBeInTheDocument();
     expect(within(table).getByText('1:35')).toBeInTheDocument();
-    expect(within(table).getByText(tr.calls.outcomes.connected)).toBeInTheDocument();
+    expect(within(table).getByText(en.calls.outcomes.connected)).toBeInTheDocument();
     // No unmasked number anywhere on the page.
     expect(container.innerHTML).not.toMatch(/\+?90\s?5\d{9}/);
     expect(screen.getByRole('link', { name: /2026|22/ })).toHaveAttribute('href', `/calls/${call.id}`);
@@ -60,18 +60,18 @@ describe('CallsPage', () => {
     const user = userEvent.setup();
     const requests = mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [call] });
     renderAt('/calls');
-    await screen.findByRole('table', { name: tr.calls.title });
-    const directions = screen.getByRole('group', { name: tr.calls.columns.direction });
+    await screen.findByRole('table', { name: en.calls.title });
+    const directions = screen.getByRole('group', { name: en.calls.columns.direction });
     const readsBefore = requests.filter((request) => request.method === 'GET' && request.path === '/api/calls').length;
 
-    await user.click(within(directions).getByRole('button', { name: tr.calls.directions.inbound }));
-    expect(screen.getByText(tr.calls.filterEmpty)).toBeInTheDocument();
+    await user.click(within(directions).getByRole('button', { name: en.calls.directions.inbound }));
+    expect(screen.getByText(en.calls.filterEmpty)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(within(directions).getByRole('button', { name: tr.calls.directions.inbound })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(directions).getByRole('button', { name: en.calls.directions.inbound })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByRole('button', { name: tr.calls.showAll }));
-    expect(within(screen.getByRole('table', { name: tr.calls.title })).getByText(call.counterpart)).toBeInTheDocument();
-    expect(within(directions).getByRole('button', { name: tr.inbox.queue.all })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: en.calls.showAll }));
+    expect(within(screen.getByRole('table', { name: en.calls.title })).getByText(call.counterpart)).toBeInTheDocument();
+    expect(within(directions).getByRole('button', { name: en.inbox.queue.all })).toHaveAttribute('aria-pressed', 'true');
     expect(requests.filter((request) => request.method === 'GET' && request.path === '/api/calls')).toHaveLength(readsBefore);
   });
 
@@ -87,14 +87,14 @@ describe('CallsPage', () => {
       }),
     });
     renderAt('/calls');
-    await user.click(await screen.findByRole('button', { name: tr.calls.place.open }));
+    await user.click(await screen.findByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(tr.calls.place.target), '05321234567');
-    await user.type(within(dialog).getByLabelText(tr.calls.place.extension), '101');
-    await user.click(within(dialog).getByRole('radio', { name: new RegExp(tr.calls.purposes.commercial) }));
-    await user.click(within(dialog).getByRole('button', { name: tr.calls.place.submit }));
+    await user.type(within(dialog).getByLabelText(en.calls.place.target), '05321234567');
+    await user.type(within(dialog).getByLabelText(en.calls.place.extension), '101');
+    await user.click(within(dialog).getByRole('radio', { name: new RegExp(en.calls.purposes.commercial) }));
+    await user.click(within(dialog).getByRole('button', { name: en.calls.place.submit }));
     expect(
-      await within(dialog).findByText(i18n.t('calls.place.refused', { reason: tr.calls.refusals.consent_missing })),
+      await within(dialog).findByText(i18n.t('calls.place.refused', { reason: en.calls.refusals.consent_missing })),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/calls').map((c) => c.body)).toEqual([
@@ -115,34 +115,34 @@ describe('CallsPage', () => {
       'POST /api/calls': failed('permanent: netgsm: the PBX trunk is not set'),
     });
     renderAt('/calls');
-    await user.click(await screen.findByRole('button', { name: tr.calls.place.open }));
+    await user.click(await screen.findByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(tr.calls.place.target), '05321234567');
-    await user.type(within(dialog).getByLabelText(tr.calls.place.extension), '101');
-    await user.click(within(dialog).getByRole('button', { name: tr.calls.place.submit }));
+    await user.type(within(dialog).getByLabelText(en.calls.place.target), '05321234567');
+    await user.type(within(dialog).getByLabelText(en.calls.place.extension), '101');
+    await user.click(within(dialog).getByRole('button', { name: en.calls.place.submit }));
     expect(
-      await within(dialog).findByText(i18n.t('calls.place.failed', { reason: tr.calls.failures.noNumber })),
+      await within(dialog).findByText(i18n.t('calls.place.failed', { reason: en.calls.failures.noNumber })),
     ).toBeInTheDocument();
-    expect(screen.queryByText(tr.calls.place.placed)).toBeNull();
+    expect(screen.queryByText(en.calls.place.placed)).toBeNull();
   });
 
   it('reads the failure line of a call', () => {
-    expect(failureText(i18n.t, 'auth: netgsm: refused')).toBe(tr.calls.failures.auth);
-    expect(failureText(i18n.t, 'throttle: netgsm')).toBe(tr.calls.failures.throttle);
+    expect(failureText(i18n.t, 'auth: netgsm: refused')).toBe(en.calls.failures.auth);
+    expect(failureText(i18n.t, 'throttle: netgsm')).toBe(en.calls.failures.throttle);
     expect(failureText(i18n.t, 'permanent: netgsm: odd: thing')).toBe('odd: thing');
     expect(failureText(i18n.t, 'permanent: pbx: the call was not started')).toBe(
-      tr.calls.failures.notStarted,
+      en.calls.failures.notStarted,
     );
     expect(
       failureText(i18n.t, 'permanent: netgsm: Netsantral refused the linkup: No registration Or Busy'),
-    ).toBe(tr.calls.failures.notStarted);
-    expect(failureText(i18n.t, undefined)).toBe(tr.calls.causes.failed);
+    ).toBe(en.calls.failures.notStarted);
+    expect(failureText(i18n.t, undefined)).toBe(en.calls.causes.failed);
   });
 
   it('asks for the calls permission instead of listing', async () => {
     mockFetch({ 'GET /api/auth/me': noCalls });
     renderAt('/calls');
-    expect(await screen.findByText(tr.calls.noPermission)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.calls.place.open })).toBeNull();
+    expect(await screen.findByText(en.calls.noPermission)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.calls.place.open })).toBeNull();
   });
 });

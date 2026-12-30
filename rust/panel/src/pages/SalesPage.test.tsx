@@ -15,7 +15,7 @@ const modules = {
   ...legacyModules,
   modules: [
     ...legacyModules.modules,
-    { blueprint: { id: 'sales', name: 'Satış ve sipariş', description: '', version: '1', requirements: [], workflow: [], builtin: true }, required: false, installed: true, config: { brief: '', agent_ids: [], capability_ids: [] }, revision: 1 },
+    { blueprint: { id: 'sales', name: 'Sales and orders', description: '', version: '1', requirements: [], workflow: [], builtin: true }, required: false, installed: true, config: { brief: '', agent_ids: [], capability_ids: [] }, revision: 1 },
   ],
 };
 const stage = (key: string, label: string, rules: Partial<StagesOut['stages'][number]> = {}) => ({
@@ -23,12 +23,12 @@ const stage = (key: string, label: string, rules: Partial<StagesOut['stages'][nu
 });
 const template = {
   key: 'custom_product', label: 'Kişiye özel ürün',
-  stages: [stage('deposit', 'Kapora', { needs_payment: true }), stage('proof', 'Önizleme onayı', { needs_approval: true })],
+  stages: [stage('deposit', 'Deposit', { needs_payment: true }), stage('proof', 'the approval at Preview', { needs_approval: true })],
 };
 const unset: StagesOut = { set: false, stages: [], templates: [template] };
 const set: StagesOut = {
   set: true,
-  stages: [{ ...stage('won', 'Kazanıldı'), inbox: true }, stage('deposit', 'Kapora', { needs_payment: true }), stage('proof', 'Önizleme onayı', { needs_approval: true }), stage('production', 'Üretim')],
+  stages: [{ ...stage('won', 'Won'), inbox: true }, stage('deposit', 'Deposit', { needs_payment: true }), stage('proof', 'the approval at Preview', { needs_approval: true }), stage('production', 'Production')],
   templates: [template],
 };
 const order = (id: string, at: string, paid: number, blocked: OrderOut['blocked_by'], next: string): OrderOut => ({
@@ -54,7 +54,7 @@ describe('SalesPage', () => {
   it('offers_the_ready_made_stage_lists_until_one_is_chosen', async () => {
     const calls: FetchCall[] = mockFetch(answers(unset));
     renderAt('/sales');
-    const list = await screen.findByRole('region', { name: 'Satıştan sonraki aşamaları seç' }, LOADED);
+    const list = await screen.findByRole('region', { name: 'Choose the stages after the sale' }, LOADED);
     await userEvent.click(within(list).getByRole('button', { name: /Kişiye özel ürün/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/sales/stages')).toBe(true));
   });
@@ -62,13 +62,13 @@ describe('SalesPage', () => {
   it('shows_each_order_under_its_stage_with_what_keeps_it', async () => {
     const calls: FetchCall[] = mockFetch(answers(set, [order('a', 'deposit', 0, 'needs_payment', 'proof'), order('b', 'proof', 100_000, null, 'production')]));
     renderAt('/sales');
-    const deposit = await screen.findByRole('region', { name: 'Kapora' }, LOADED);
+    const deposit = await screen.findByRole('region', { name: 'Deposit' }, LOADED);
     expect(within(deposit).getByText('Figür a')).toBeInTheDocument();
-    expect(within(deposit).getByText('Kapora bekliyor')).toBeInTheDocument();
+    expect(within(deposit).getByText('Needs a deposit')).toBeInTheDocument();
     // Held: the way on is what frees it, not a button that refuses.
-    expect(within(deposit).queryByRole('button', { name: 'Önizleme onayı aşamasına geçir' })).not.toBeInTheDocument();
-    const proof = screen.getByRole('region', { name: 'Önizleme onayı' });
-    await userEvent.click(within(proof).getByRole('button', { name: 'Üretim aşamasına geçir' }));
+    expect(within(deposit).queryByRole('button', { name: 'Move to the approval at Preview' })).not.toBeInTheDocument();
+    const proof = screen.getByRole('region', { name: 'the approval at Preview' });
+    await userEvent.click(within(proof).getByRole('button', { name: 'Move to Production' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sales/orders/b/move')).toBe(true));
   });
 
@@ -80,8 +80,8 @@ describe('SalesPage', () => {
     renderAt('/sales');
     await userEvent.click(await screen.findByText('Figür a', undefined, LOADED));
     expect(await screen.findByText('Instagram · Yılbaşı figürü')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('combobox', { name: 'Bizi nereden duymuş?' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Tavsiye' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'How they heard of you' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Word of mouth' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/sales/orders/a/heard')?.body).toEqual({ heard_from: 'friend' }));
   });
 
@@ -94,21 +94,21 @@ describe('SalesPage', () => {
     });
     const sent = (path: string) => calls.filter((c) => c.method === 'PUT' && c.path === path).map((c) => c.body);
     renderAt('/sales');
-    await userEvent.click((await screen.findAllByRole('button', { name: 'Kapananlar' }, LOADED))[0]!);
-    const ask = await screen.findByRole('switch', { name: 'Teslimden sonra müşteriden video ve yorum iste' });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Closed' }, LOADED))[0]!);
+    const ask = await screen.findByRole('switch', { name: 'Ask customers for a video and a review after delivery' });
     expect(ask).not.toBeChecked();
     await userEvent.click(ask);
     await waitFor(() => expect(sent('/api/sales/stages')).toEqual([{ ask_customers: true }]));
 
     await userEvent.click(screen.getAllByText('Figür c')[0]!);
-    const given = within(await screen.findByRole('region', { name: 'Müşterinin videosu ve yorumu' }));
-    await userEvent.type(given.getByRole('textbox', { name: 'Ne dedi?' }), 'Çok beğendik');
-    await userEvent.click(given.getByRole('button', { name: '5 yıldız' }));
-    await userEvent.click(given.getByRole('checkbox', { name: 'Paylaşmamıza izin verdi' }));
+    const given = within(await screen.findByRole('region', { name: 'The customer’s video and review' }));
+    await userEvent.type(given.getByRole('textbox', { name: 'What did they say?' }), 'Çok beğendik');
+    await userEvent.click(given.getByRole('button', { name: '5 stars' }));
+    await userEvent.click(given.getByRole('checkbox', { name: 'They allowed us to share it' }));
     // A yes is kept with the words it was given in.
-    expect(given.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
-    await userEvent.type(given.getByRole('textbox', { name: 'İzin verirken yazdığı' }), 'Paylaşabilirsiniz');
-    await userEvent.click(given.getByRole('button', { name: 'Kaydet' }));
+    expect(given.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.type(given.getByRole('textbox', { name: 'What they wrote when allowing it' }), 'Paylaşabilirsiniz');
+    await userEvent.click(given.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('/api/sales/orders/c/thanks')).toEqual([{ state: 'given', review: 'Çok beğendik', stars: 5, may_share: true, said: 'Paylaşabilirsiniz' }]));
   });
 });

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '@/i18n/config';
-import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
 import type { KnowledgeOut } from '@/api/knowledge';
 import type { MeOut, NeedWake, WakesOut } from '@/api/types';
@@ -30,7 +29,7 @@ import { cardMatches } from './knowledge/Cards';
 import { KNOWLEDGE_BUSY_MS, KNOWLEDGE_IDLE_MS, knowledgeRefresh } from './knowledge/queries';
 import { measuredPosts } from './knowledge/Learned';
 
-const k = tr.knowledge;
+const k = en.knowledge;
 const routes = (over: FetchRoutes = {}, data: KnowledgeOut = knowledge): FetchRoutes => ({
   'GET /api/auth/me': me,
   'GET /api/knowledge': data,
@@ -77,14 +76,14 @@ describe('KnowledgePage', () => {
     expect(within(rules).getByText(k.rules.aside)).toBeInTheDocument();
     expect(within(rules).getByText('Sitede yazmayan fiyat sözü verilmez.')).toBeInTheDocument();
     expect(within(rules).queryByText('Başka atölyelerin adı anılmaz.')).not.toBeInTheDocument();
-    expect(within(rules).getByText('Reklama ayda en çok ₺5.000.')).toBeInTheDocument();
-    expect(within(rules).getByText('Ücretli mesajlara ayda en çok ₺0.')).toBeInTheDocument();
-    expect(within(rules).getByText("Paylaşımlar onay beklemeden çıkar; Alfa Instagram hariç. TikTok'ta her paylaşımı sen onaylarsın.")).toBeInTheDocument();
+    expect(within(rules).getByText('Ads: at most TRY 5,000 a month.')).toBeInTheDocument();
+    expect(within(rules).getByText('Paid messages: at most TRY 0 a month.')).toBeInTheDocument();
+    expect(within(rules).getByText("Posts go out without waiting for approval, except on Alfa Instagram. You approve every TikTok post yourself.")).toBeInTheDocument();
     await user.click(within(rules).getByRole('button', { name: i18n.t('knowledge.rules.more', { n: 1 }) }));
     expect(within(rules).getByText('Başka atölyelerin adı anılmaz.')).toBeInTheDocument();
 
     const goals = screen.getByRole('region', { name: k.goals.title });
-    expect(within(goals).getByText('Ayda 20 kupa siparişi')).toBeInTheDocument();
+    expect(within(goals).getByText('20 kupa siparişi a month')).toBeInTheDocument();
     expect(within(goals).queryByText('3 ayda 2 kahve dükkânı ortaklığı')).not.toBeInTheDocument();
     expect(within(goals).getByRole('button', { name: i18n.t('knowledge.goals.more', { n: 1 }) })).toBeInTheDocument();
 
@@ -100,7 +99,7 @@ describe('KnowledgePage', () => {
     const heading = within(grid).getByRole('heading', { level: 3, name: 'Ürünler ve fiyat' });
     expect(within(heading).getByRole('button', { name: 'Ürünler ve fiyat' })).toHaveAccessibleDescription(PRODUCTS_BODY);
     // No internal word on the owner's page (the whole check is `i18n/ownerWords.test.tsx`).
-    expect(screen.getByRole('main').textContent ?? '').not.toMatch(/strateji|hipotez|sürüm/i);
+    expect(screen.getByRole('main').textContent ?? '').not.toMatch(/strategy|hypothesis|version/i);
   });
 
   it('builds the approval line from the switch, the account list and TikTok', () => {
@@ -184,7 +183,7 @@ describe('KnowledgePage', () => {
     const calls = mockFetch(routes({ 'PUT /api/knowledge/rules': weekly }, { ...knowledge, rules: weekly }));
     renderAt('/knowledge');
     await page();
-    expect(within(screen.getByRole('region', { name: k.rules.title })).getByText('Ücretli mesajlara haftada en çok ₺200.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: k.rules.title })).getByText('Paid messages: at most TRY 200 a week.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: k.rules.editLabel }));
     const dialog = await screen.findByRole('dialog', { name: k.rules.title });
     const field = within(dialog).getByRole('group', { name: k.rules.dialog.message });
@@ -256,12 +255,12 @@ describe('KnowledgePage', () => {
     const dialog = await screen.findByRole('dialog', { name: k.goals.title });
     await user.click(within(dialog).getByRole('button', { name: i18n.t('knowledge.goals.dialog.remove', { n: 1 }) }));
     await user.click(within(dialog).getByRole('button', { name: k.goals.dialog.add }));
-    await user.type(within(dialog).getByRole('textbox', { name: i18n.t('knowledge.goals.dialog.item', { n: 4 }) }), 'Ayda 5 kurumsal sipariş');
+    await user.type(within(dialog).getByRole('textbox', { name: i18n.t('knowledge.goals.dialog.item', { n: 4 }) }), '5 kurumsal a month order');
     await user.click(within(dialog).getByRole('button', { name: k.save }));
     await waitFor(() => expect(writes(calls, 'PUT', '/api/knowledge/goals')).toHaveLength(1));
     expect(writes(calls, 'PUT', '/api/knowledge/goals')[0].body).toEqual({
       expected_revision: 2,
-      items: ['Ayda 2 atölye dersi', 'Haftada 3 paylaşım', '3 ayda 2 kahve dükkânı ortaklığı', 'Ayda 5 kurumsal sipariş'],
+      items: ['2 atölye dersi a month', 'Haftada 3 paylaşım', '3 ayda 2 kahve dükkânı ortaklığı', '5 kurumsal a month order'],
     });
   });
 
@@ -306,7 +305,7 @@ describe('KnowledgePage', () => {
     await waitFor(() => expect(writes(calls, 'PUT', path)[0]?.body).toEqual({ right: true }));
     await user.click(cardButton('Biz kimiz'));
     await user.click(screen.getByRole('combobox', { name: k.cards.check.often }));
-    await user.click(await screen.findByRole('option', { name: '180 günde bir' }));
+    await user.click(await screen.findByRole('option', { name: 'Every 180 days' }));
     await waitFor(() => expect(writes(calls, 'PUT', path)[1]?.body).toEqual({ every_days: 180 }));
   });
 
@@ -437,9 +436,9 @@ describe('KnowledgePage', () => {
     }));
     renderAt(`/knowledge?card=${CARD_PRODUCTS}&history=${CARD_PRODUCTS}`);
     const sheet = await screen.findByRole('dialog', { name: k.history.title });
-    expect(await within(sheet).findByText(/Ajan \(not\)/)).toBeInTheDocument();
-    expect(within(sheet).getByText(/· Sen$/)).toBeInTheDocument();
-    expect(within(sheet).getByText(/İlk kurulum/)).toBeInTheDocument();
+    expect(await within(sheet).findByText(/Agent \(note\)/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/· You$/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/First setup/)).toBeInTheDocument();
     // The text in force has nothing to go back to; an older one does.
     expect(within(sheet).getAllByRole('button', { name: k.history.restore })).toHaveLength(2);
     await user.click(within(sheet).getAllByRole('button', { name: k.history.restore })[0]);
@@ -452,7 +451,7 @@ describe('KnowledgePage', () => {
   it('names a teammate in a card’s history from the team list', async () => {
     mockFetch(routes({
       'GET /api/team': [
-        { membership_id: 'm2', user_id: 'u-2', email: 'ayse@alfa.example', display_name: 'Ayşe', role_key: 'manager', role_name: 'Yönetici', status: 'active', created_at: '2026-11-01T09:00:00Z' },
+        { membership_id: 'm2', user_id: 'u-2', email: 'ayse@alfa.example', display_name: 'Ayşe', role_key: 'manager', role_name: 'Manager', status: 'active', created_at: '2026-11-01T09:00:00Z' },
       ],
       [`GET /api/knowledge/cards/${CARD_PRODUCTS}/history`]: {
         revisions: [
@@ -501,13 +500,13 @@ describe('KnowledgePage', () => {
     expect(within(list).getByText(k.notes.waiting)).toBeInTheDocument();
     expect(within(list).getByText(i18n.t('knowledge.notes.card', { card: 'Ürünler ve fiyat', summary: 'Ders fiyatı eklendi' }))).toBeInTheDocument();
     expect(within(list).getByText(i18n.t('knowledge.notes.rule', { line: 'İndirim sözü verilmez.' }), { exact: false })).toBeInTheDocument();
-    expect(within(list).getByText(i18n.t('knowledge.notes.goal', { line: 'Ayda bir atölye dersi' }), { exact: false })).toBeInTheDocument();
+    expect(within(list).getByText(i18n.t('knowledge.notes.goal', { line: 'bir atölye dersi a month' }), { exact: false })).toBeInTheDocument();
     expect(within(list).getByText(k.notes.post, { exact: false })).toBeInTheDocument();
     expect(within(list).getByRole('link', { name: k.notes.postLink })).toHaveAttribute('href', `/content?content=${AREA_ID}`);
     expect(within(list).getByRole('link', { name: k.rules.title })).toHaveAttribute('href', '#kurallar');
     expect(within(list).getByRole('link', { name: k.goals.title })).toHaveAttribute('href', '#hedefler');
     expect(within(list).getByText(k.notes.proposals, { exact: false })).toBeInTheDocument();
-    expect(within(list).getByText(i18n.t('knowledge.notes.dismissed', { reason: "Reklam bütçesini Kurallar'dan sen değiştirirsin." }))).toBeInTheDocument();
+    expect(within(list).getByText(i18n.t('knowledge.notes.dismissed', { reason: "Ad bütçesini Kurallar'dan sen değiştirirsin." }))).toBeInTheDocument();
     expect(within(list).getByText(k.notes.withdrawn)).toBeInTheDocument();
 
     const input = screen.getByRole('textbox', { name: k.composer.label });
@@ -565,8 +564,8 @@ describe('KnowledgePage', () => {
 
   it.each([
     ['none', null, () => k.composer.stops.none],
-    ['asleep', '2026-11-21T09:00:00Z', (at: string) => i18n.t('knowledge.composer.stops.asleep', { time: wakeTime(at, 'tr') })],
-    ['late', '2026-11-19T09:00:00Z', (at: string) => i18n.t('knowledge.composer.stops.late', { time: wakeTime(at, 'tr') })],
+    ['asleep', '2026-11-21T09:00:00Z', (at: string) => i18n.t('knowledge.composer.stops.asleep', { time: wakeTime(at) })],
+    ['late', '2026-11-19T09:00:00Z', (at: string) => i18n.t('knowledge.composer.stops.late', { time: wakeTime(at) })],
   ] as const)('says before sending what stands before a note is filed (%s), and still sends', async (state, nextAt, text) => {
     const user = userEvent.setup();
     const calls = mockFetch(routes({ 'POST /api/knowledge/notes': knowledge.notes[0] }, { ...knowledge, notes_agent: { state, next_at: nextAt } }));
@@ -771,7 +770,7 @@ describe('KnowledgePage', () => {
       { text: 'Kupa ₺450. ', added: false },
       { text: 'Hediye kutusu ₺50.', added: true },
     ]);
-    expect(markAdded('', 'Yeni')).toEqual([{ text: 'Yeni', added: true }]);
+    expect(markAdded('', 'New')).toEqual([{ text: 'New', added: true }]);
   });
 
   it('says there is no proposal in the mockup’s words', async () => {
@@ -887,7 +886,7 @@ describe('KnowledgePage', () => {
     mockFetch(routes({ 'GET /api/knowledge': delayed(10_000, knowledge) }));
     renderAt('/knowledge');
     await screen.findByRole('heading', { level: 1, name: k.title });
-    expect(screen.getByRole('status', { name: tr.common.loading })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: en.common.loading })).toBeInTheDocument();
   });
 
   it('says the knowledge base could not be read, and reads again on "Yeniden dene"', async () => {
@@ -897,7 +896,7 @@ describe('KnowledgePage', () => {
     renderAt('/knowledge');
     expect(await screen.findByText(k.loadError)).toBeInTheDocument();
     answers['GET /api/knowledge'] = knowledge;
-    await user.click(screen.getByRole('button', { name: tr.common.retry }));
+    await user.click(screen.getByRole('button', { name: en.common.retry }));
     expect(await screen.findByRole('region', { name: k.rules.title })).toBeInTheDocument();
   });
 
@@ -927,7 +926,7 @@ describe('KnowledgePage automatic replies', () => {
     renderAt('/knowledge');
     await page();
     const rules = screen.getByRole('region', { name: k.rules.title });
-    expect(within(rules).getByText('Mesajlara otomatik yanıt: WhatsApp · ₺1.000–₺5.000.')).toBeInTheDocument();
+    expect(within(rules).getByText('Automatic replies to messages: WhatsApp · TRY 1,000–TRY 5,000.')).toBeInTheDocument();
   });
 
   it('says what keeps them waiting, and shows no line while they are off', async () => {
@@ -994,7 +993,7 @@ describe('KnowledgePage automatic replies', () => {
       renderAt('/knowledge');
       await page();
       const rules = screen.getByRole('region', { name: k.rules.title });
-      expect(within(rules).getByText('Mesajlara otomatik yanıt: WhatsApp, Instagram · ₺1.000–₺5.000.')).toBeInTheDocument();
+      expect(within(rules).getByText('Automatic replies to messages: WhatsApp, Instagram · TRY 1,000–TRY 5,000.')).toBeInTheDocument();
     });
 
     it('names Instagram alone while only the account is on', async () => {
@@ -1002,7 +1001,7 @@ describe('KnowledgePage automatic replies', () => {
       renderAt('/knowledge');
       await page();
       const rules = screen.getByRole('region', { name: k.rules.title });
-      expect(within(rules).getByText('Mesajlara otomatik yanıt: Instagram · ₺1.000–₺5.000.')).toBeInTheDocument();
+      expect(within(rules).getByText('Automatic replies to messages: Instagram · TRY 1,000–TRY 5,000.')).toBeInTheDocument();
     });
   });
 
@@ -1012,7 +1011,7 @@ describe('KnowledgePage automatic replies', () => {
     renderAt('/knowledge');
     await page();
     const rules = screen.getByRole('region', { name: k.rules.title });
-    expect(within(rules).getByText('E-posta bildirimi: iletisim@alfa.test')).toBeInTheDocument();
+    expect(within(rules).getByText('Email notices: iletisim@alfa.test')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: k.rules.editLabel }));
     const dialog = await screen.findByRole('dialog', { name: k.rules.title });
     const section = within(dialog).getByRole('region', { name: k.rules.dialog.autoReply });
@@ -1031,7 +1030,7 @@ describe('KnowledgePage automatic replies', () => {
     mockFetch(routes({}, { ...knowledge, rules: withShop }));
     renderAt('/knowledge');
     await page();
-    expect(within(screen.getByRole('region', { name: k.rules.title })).getByText('Sipariş: shop.example.test üzerinden ödeme bağlantısı')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: k.rules.title })).getByText('Orders: payment link through shop.example.test')).toBeInTheDocument();
   });
 
   it('shows no order line without a shop', async () => {
@@ -1098,19 +1097,14 @@ describe('KnowledgePage automatic replies', () => {
 
   it('reads the wait in English too', async () => {
     const user = userEvent.setup();
-    await i18n.changeLanguage('en');
-    try {
-      mockFetch(routes({}, { ...knowledge, rules: onRules }));
-      renderAt('/knowledge');
-      await screen.findByRole('heading', { level: 1, name: en.knowledge.title });
-      await user.click(await screen.findByRole('button', { name: en.knowledge.rules.editLabel }));
-      const dialog = await screen.findByRole('dialog', { name: en.knowledge.rules.title });
-      expect(within(dialog).getByLabelText(en.knowledge.rules.dialog.quiet)).toHaveValue(30);
-      expect(en.knowledge.rules.dialog.quiet).toBe('Wait after someone on your team writes');
-      expect(within(dialog).getByText('minutes')).toBeInTheDocument();
-    } finally {
-      await i18n.changeLanguage('tr');
-    }
+    mockFetch(routes({}, { ...knowledge, rules: onRules }));
+    renderAt('/knowledge');
+    await screen.findByRole('heading', { level: 1, name: en.knowledge.title });
+    await user.click(await screen.findByRole('button', { name: en.knowledge.rules.editLabel }));
+    const dialog = await screen.findByRole('dialog', { name: en.knowledge.rules.title });
+    expect(within(dialog).getByLabelText(en.knowledge.rules.dialog.quiet)).toHaveValue(30);
+    expect(en.knowledge.rules.dialog.quiet).toBe('Wait after someone on your team writes');
+    expect(within(dialog).getByText('minutes')).toBeInTheDocument();
   });
 
   it('shows no email line and no checkbox without a verified mailbox', async () => {

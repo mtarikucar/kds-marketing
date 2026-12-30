@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { isCrisisSituation, SITUATIONS, type SavedReply, type Situation } from '@/api/community';
@@ -64,7 +63,6 @@ function AwayText({ away, hoursSet }: { away: { on: boolean; text: string }; hou
 /** The answers the business would give, by situation; the crisis statements carry their approval. */
 export function Answers({ data, manage }: PartProps) {
   const w = useWords();
-  const { i18n } = useTranslation();
   const all = data.settings.replies;
   const [editing, setEditing] = useState<SavedReply | 'new' | null>(null);
   const save = useSettings();
@@ -76,7 +74,7 @@ export function Answers({ data, manage }: PartProps) {
             <p className="text-muted-foreground">{w.answers.none}</p>
             {manage && (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" loading={save.isPending} onClick={() => save.mutate({ replies: starterReplies(!!i18n.language?.startsWith('en')) })}>{w.answers.start}</Button>
+                <Button size="sm" loading={save.isPending} onClick={() => save.mutate({ replies: starterReplies() })}>{w.answers.start}</Button>
                 <Button size="sm" variant="outline" onClick={() => setEditing('new')}>{w.answers.add}</Button>
               </div>
             )}

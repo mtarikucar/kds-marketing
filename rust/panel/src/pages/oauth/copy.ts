@@ -1,42 +1,10 @@
-import { useTranslation } from 'react-i18next';
 import type { Permission } from '@/api/types';
 
-// The consent page's own words (the agents page's way): one table per language, the parity test
-// holds them to the same keys. Turkish addresses the person as "sen". Every permission is said as
+// The consent page's own words (the agents page's way): one table. Every permission is said as
 // a sentence about what the connection could do: a permission a person cannot read is one they
 // cannot meaningfully refuse.
 
-const tr = {
-  title: '{client} Jeeta’ya bağlanmak istiyor',
-  loading: 'Bağlantı isteği okunuyor…',
-  verifiedHost: 'Doğrulanmış adres',
-  unverifiedClient: 'Doğrulanmamış uygulama',
-  unverifiedHelp: 'Bu uygulama kendini kaydetti: adını kendisi söylüyor, hiçbir alan adı ona kefil değil. Kesin olan yalnızca döneceği adres: {host}. Uygulamayı sen başlatmadıysan onaylama.',
-  identity: 'Kimlik belgesi',
-  returnTo: 'Kararından sonra {host} adresine döneceksin.',
-  signedInAs: '{name} olarak oturum açtın.',
-  workspaceLegend: 'Hangi çalışma alanında çalışacak?',
-  workspaceHelp: 'Bir bağlantı tek bir çalışma alanında çalışır. Başka bir alan için bağlantıyı o alanın kendi adresiyle yeniden ekle.',
-  workspaceLocked: 'Bu bağlantı adresi yalnızca {name} çalışma alanı için.',
-  roleLine: 'Rolün: {role}',
-  notMember: 'Bu bağlantı adresi, ajan bağlayabileceğin çalışma alanlarından birine ait değil. İsteği reddedebilirsin.',
-  noWorkspace: 'Ajan bağlayabileceğin etkin bir çalışma alanın yok. Bunun için bir sahipten “API anahtarlarını yönetme” iznini istemen gerekir.',
-  permissionsLegend: 'Neler yapabilecek?',
-  permissionsHelp: 'Yalnızca rolünün bu çalışma alanında taşıdığı izinler listelenir; istediğini kaldırabilirsin. Ekibi yönetmek ve anahtar çıkarmak hiçbir bağlantıya kendi başına verilmez; ajan bunları yalnızca sen sohbette isteyince, sözlerin kayda geçerek yapar. Rolün daralırsa bağlantı da hemen daralır.',
-  nothingOffered: 'Bu çalışma alanında bu bağlantıya verilebilecek bir izin yok.',
-  startedHere: 'Bu bağlantı isteğini az önce sen başlattıysan devam et. Sana gönderilen bir bağlantıyla buraya geldiysen onaylama.',
-  approve: 'İzin ver',
-  refuse: 'Reddet',
-  noneChosen: 'En az bir izin seç.',
-  revokeLater: 'Bu bağlantıyı istediğin zaman Ajanlar sayfasından kesebilirsin.',
-  redirecting: '{host} adresine dönülüyor…',
-  missing: 'Bu adreste bir bağlantı isteği yok. Bağlanmak istediğin uygulamaya dön ve yeniden dene.',
-  gone: 'Bu bağlantı isteğinin süresi doldu ya da isteğe zaten yanıt verildi. Bağlanmak istediğin uygulamaya dön ve yeniden dene.',
-  taken: 'Bu bağlantı isteğini başka bir hesap açtı. Bağlanmak istediğin uygulamadan yeniden başlat.',
-  stale: 'Bu sayfa eskidi. Sayfayı yenileyip yeniden dene.',
-};
-
-const en: typeof tr = {
+const WORDS = {
   title: '{client} wants to connect to Jeeta',
   loading: 'Reading the connection request…',
   verifiedHost: 'Verified address',
@@ -67,37 +35,7 @@ const en: typeof tr = {
 };
 
 /** What a connection with each permission could do, as a sentence. */
-const PERMISSION_TR: Record<Permission, string> = {
-  'workspace.read': 'Çalışma alanının adını, durumunu ve ayarlarını görebilir.',
-  'team.manage': 'Ekibi yönetebilir.',
-  'api_keys.manage': 'API anahtarı çıkarıp kesebilir.',
-  'ledger.read': 'Çalışma alanının günlüğünü (kim ne yaptı) okuyabilir.',
-  'capabilities.manage': 'Kanalları ve bağlı hesapları ekleyip değiştirebilir.',
-  'budget.manage': 'Bütçe kalemlerini açıp değiştirebilir.',
-  'inbox.work': 'Gelen kutusundaki konuşmaları okuyup yanıtlayabilir, görev ve not ekleyebilir.',
-  'inbox.manage': 'Gelen kutusunun ayarlarını ve sözlüğünü değiştirebilir.',
-  'materials.work': 'Materyal kütüphanesindeki dosyaları inceleyip etiketleyebilir.',
-  'content.work': 'İçerik hazırlayabilir.',
-  'content.manage': 'İçerik üretiminin ayarlarını yönetebilir.',
-  'social.work': 'Sosyal medya paylaşımlarını planlayabilir.',
-  'social.manage': 'Sosyal medya hesaplarını ve paylaşım kurallarını yönetebilir.',
-  'ads.work': 'Reklamları hazırlayıp yürütebilir.',
-  'ads.manage': 'Reklam bütçelerini ve kurallarını yönetebilir.',
-  'calls.work': 'Telefon araması yapabilir ve arama kayıtlarını görebilir.',
-  'calls.manage': 'Arama kurallarını değiştirebilir ve aranan numaraları görebilir.',
-  'calls.bridge': 'Santral köprüsü olarak çalışabilir.',
-  'devices.work': 'Çalışma alanının telefonlarını görebilir ve onlara komut gönderebilir.',
-  'devices.bridge': 'Telefon köprüsü olarak çalışabilir.',
-  'prospects.work': 'Aday havuzunda araştırma yapabilir, adayları kaydedip puanlayabilir.',
-  'prospects.manage': 'Aday havuzunu yönetebilir: adayları yeniden açabilir, silebilir, saklama sürelerini değiştirebilir.',
-  'outreach.work': 'E-posta kampanyaları yazıp başlatabilir.',
-  'outreach.manage': 'E-posta kampanyalarını onaylayabilir, iptal edebilir ve gönderim ayarlarını değiştirebilir.',
-  'design.work': 'Tasarımları kaydedebilir, dosyalarını yükleyebilir ve atölyeye gönderebilir.',
-  'flow.work': 'Modüller arasında akan kayıtları bırakabilir ve işlendi diye işaretleyebilir.',
-  'person.relay': 'Sen ona evet deyince, normalde yalnız senin yapabildiğin adımları da yapabilir: onay, bütçe, reklam, paylaşım izni. Söylediğin söz günlüğe yazılır.',
-};
-
-const PERMISSION_EN: Record<Permission, string> = {
+const PERMISSIONS: Record<Permission, string> = {
   'workspace.read': 'See the workspace’s name, status and settings.',
   'team.manage': 'Manage the team.',
   'api_keys.manage': 'Issue and revoke API keys.',
@@ -127,24 +65,17 @@ const PERMISSION_EN: Record<Permission, string> = {
   'person.relay': 'Once you tell it yes, also take the steps only you could take: approvals, budgets, ads, permission to share. What you said is written in the ledger.',
 };
 
-export type ConsentCopyKey = keyof typeof tr;
+export type ConsentCopyKey = keyof typeof WORDS;
 export type ConsentCopy = ((key: ConsentCopyKey, vars?: Record<string, string | number>) => string) & {
-  language: string;
   permission: (p: Permission) => string;
 };
 
 export function useConsentCopy(): ConsentCopy {
-  const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
-  const isTurkish = language.startsWith('tr');
-  const table = isTurkish ? tr : en;
-  const sentences = isTurkish ? PERMISSION_TR : PERMISSION_EN;
   const copy = ((key: ConsentCopyKey, vars: Record<string, string | number> = {}) =>
-    table[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''))) as ConsentCopy;
-  copy.language = language;
-  copy.permission = (p) => sentences[p] ?? p;
+    WORDS[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''))) as ConsentCopy;
+  copy.permission = (p) => PERMISSIONS[p] ?? p;
   return copy;
 }
 
-/** Both tables, for the parity test. */
-export const CONSENT_COPY = { tr, en, PERMISSION_TR, PERMISSION_EN };
+/** The words and every permission's sentence, for the tests. */
+export const CONSENT_COPY = { ...WORDS, PERMISSIONS };

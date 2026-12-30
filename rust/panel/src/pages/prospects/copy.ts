@@ -1,117 +1,14 @@
-import { useTranslation } from 'react-i18next';
 
 // The prospect workspace's own words (spec 2026-11-10-prospects-pool-redesign-design.md). The
 // labels the pool already had (statuses, fields, reasons, dialogs) stay in the i18n files.
 
-const tr = {
-  thisMonth: 'Bu ay', found: 'bulundu', qualified: 'nitelikli', inContact: 'iletişimde', replied: 'yanıt verdi', won: 'satış',
-  funnel: 'Bu ayın hunisi',
-  playbook: 'Ajan talimatları', listLabel: 'Adaylar', score: 'Puan {score}', noScore: 'Puansız',
-  scoreWord: 'Puan', total: '{n} aday', select: 'Seç', pages: 'Sayfalar', range: '{from}–{to}', rangeOf: '{from}–{to} / {n}',
-  searchLabel: 'Aday ara', searchHint: 'İşletme adı ara', searchClear: 'Aramayı temizle',
-  back: 'Aday havuzu', close: 'Listeye dön', source: 'Kaynak', more: 'Diğer işlemler', openConversation: 'Konuşmayı aç',
-  notes: 'Notlar', edit: 'Düzenle', addNote: 'Not ekle', noNotes: 'Henüz not yok.',
-  save: 'Kaydet', cancel: 'Vazgeç',
-  notesSaved: 'Notlar kaydedildi.', notesField: 'Not metni', notesLeft: '{n} karakter kaldı',
-  notesLocked: 'İletişime geçilen adayın yeni notları gelen kutusundaki süreçte tutulur.',
-  timeline: 'Akış', showAll: 'Tümünü göster ({n})', showLess: 'Daha az göster', noTimeline: 'Henüz kayıt yok.',
-  contact: 'İletişim', noContact: 'İletişim bilgisi yok.', business: 'İşletme', scoreCard: 'Puan', record: 'Kayıt',
-  scoreOf: '{score} / 100', threshold: 'Nitelik eşiği {n}', olderRubric: 'Eski ölçütlerle puanlandı.',
-  steps: 'Aşama', stepFound: 'Bulundu', stepScored: 'Puanlandı', stepQualified: 'Nitelikli', stepContacted: 'Mesaj atıldı',
-  stepReplied: 'Yanıt', stepMeeting: 'Görüşme', stepWon: 'Satış', stepDone: 'tamam', stepNow: 'şu an', stepNext: 'sırada',
-  closedRejected: 'Reddedildi', closedBlocked: 'İletişim yasağı', closedLost: 'Kaybedildi',
-  // Timeline entries.
-  tlCreated: '{who} kaydetti', tlUpdated: '{who} bilgileri güncelledi', tlNotes: '{who} notları güncelledi',
-  tlScored: 'Puanlandı: {score}', tlQualifiedAuto: 'Nitelikli sayıldı', tlQualifiedAutoBody: 'otomatik · puan {score}',
-  tlQualified: '{who} nitelikli saydı', tlRejected: '{who} reddetti', tlReopened: '{who} yeniden açtı',
-  tlPromoted: 'İletişime alındı', tlPromotedBody: 'Gelen kutusunda süreci açıldı',
-  tlBlocked: 'İletişim yasağı kondu', tlUnblocked: 'İletişim yasağı kaldırıldı', tlErased: 'Kişisel veriler silindi',
-  tlMessageIn: 'Mesaj geldi', tlMessageOut: 'Mesaj gönderildi', tlOutreach: 'Kampanya e-postası gitti', tlOutreachBody: '{n}. adım',
-  tlCallOk: 'Arandı, görüşüldü', tlCallMiss: 'Arandı, ulaşılamadı', tlAppointment: 'Randevu alındı', tlMeeting: 'Görüşme yapıldı',
-  tlQuote: 'Teklif gönderildi', tlQuoteOk: 'Teklif kabul edildi', tlWon: 'Satış kazanıldı', tlLost: 'Kaybedildi',
-  tlSnoozed: 'Ertelendi', tlJourneyReopened: 'Süreç yeniden açıldı', tlMerged: 'Başka bir kişiyle birleştirildi',
-  tlNote: '{who} not ekledi', tlHandoff: '{who} {way} üzerinden yazdı', tlOther: 'Kayıt',
-  system: 'Sistem', agent: 'Ajan', someone: 'Ekip üyesi',
-  task: 'Görev: {label}',
-  // "Mesaj gönder".
-  sendMessage: 'Mesaj gönder', msgTitle: '{name} için mesaj', msgChannel: 'Kanal',
-  wayEmail: 'E-posta', waySms: 'SMS', wayWhatsapp: 'WhatsApp', wayInstagram: 'Instagram',
-  viaAccount: '“{name}” üzerinden gönderilir',
-  viaPhone: '“{name}” telefonundan gider', phoneOffline: '“{name}” telefonu bağlı değil · sohbet açılır', phoneFailed: 'Telefon gönderemedi. Sohbeti açıp kendin gönder:',
-  noWhatsapp: 'Bu numarada WhatsApp yok, mesaj gitmedi.', landline: 'Sabit hat · WhatsApp olmayabilir',
-  handoffWhatsapp: 'WhatsApp açılır, mesaj hazır gelir; gönder tuşuna sen basarsın.',
-  handoffInstagram: 'Mesaj panoya kopyalanır, Instagram mesajları açılır; yapıştırıp gönderirsin.',
-  noEmail: 'E-posta adresi yok', noPhone: 'Telefon numarası yok', noHandle: 'Instagram hesabı yok',
-  noMailbox: 'Bağlı ve doğrulanmış e-posta kutusu yok', noSmsLine: 'Bağlı ve doğrulanmış SMS hattı yok',
-  basisOff: 'Bu kanalda işletmelere ilk mesaj izni kapalı', platformOff: 'Sunucuda soğuk gönderim kapalı',
-  identityMissing: 'Gönderen bilgileri eksik', fillIdentity: 'Tamamla', identityStep: 'Her e-postanın altına eklenir:',
-  openBasis: 'İzni aç', ownerOnly: 'İzni hesap sahibi açar', connectChannel: 'Kanal bağla',
-  subject: 'Konu', message: 'Mesaj', drafting: 'Taslak yazılıyor…', chars: '{n} karakter',
-  afterSend: 'Gönderince aday “İletişimde” durumuna geçer; yanıtı Gelen kutusunda görürsün.',
-  send: 'Gönder', openWhatsapp: 'Hazırla ve WhatsApp’ı aç', openInstagram: 'Kopyala ve Instagram’ı aç',
-  sent: 'Mesaj gönderildi.', queued: 'Mesaj sıraya alındı.', held: 'Mesaj onay bekliyor.', sendState: 'Mesajın durumu: {state}',
-  handedOff: '{way} açıldı; mesajı oradan gönder.',
-  popupBlocked: 'Tarayıcı yeni sekmeyi engelledi. Aday iletişime alındı; sohbeti buradan aç:', openLink: '{way} sohbetini aç',
-  noPermission: 'Bu alıcıya bu kanaldan ticari mesaj izni yok.',
-  noConsent: 'Bu kişinin ileti izni kayıtlı değil; ona ilk e-postayı gönderemezsin.',
-  noWay: 'Bu adaya ulaşılabilecek bir kanal yok.', noWayPerson: 'Bu kişiye ulaşılabilecek bir kanal yok.', writeEmail: 'Mesaj yaz',
-  // The person's own form: adding a prospect, editing one's details.
-  addProspect: 'Aday ekle', addTitle: 'Yeni aday',
-  addBody: 'Kendi bildiğin bir işletmeyi havuza ekle. Yalnızca işletme adı zorunlu; gerisini sonra da doldurabilirsin.',
-  editDetails: 'Bilgileri düzenle', editTitle: '{name}: bilgiler',
-  editBody: 'Değiştirdiğin alan kaydedilir, boşalttığın alan silinir. İşletme adı ve türü sonradan değiştirilemez.',
-  fName: 'İşletme adı', fKind: 'İşletme türü', fSegment: 'Kitle', fPurpose: 'Amaç', fNoSegment: 'Seçilmedi',
-  fSector: 'Sektör', fCity: 'Şehir', fDistrict: 'İlçe', fLabelsHint: 'Virgülle ayır.',
-  fContactName: 'İlgili kişi', fContactRole: 'Görevi',
-  fWebsiteHint: 'İşletmenin kendi sitesi; sosyal medya profili değil.', fHandleHint: 'Kullanıcı adı ya da profil bağlantısı.',
-  fSource: 'Bu bilgiyi nereden biliyorsun?', fSourceHint: 'Yazdığın iletişim bilgilerinin yanında kaynak olarak görünür.',
-  sourceDefault: 'Elle girildi',
-  pRequired: 'Bu alan zorunlu.', pTooLong: 'Bu alan için çok uzun.', pEmail: 'Geçerli bir e-posta adresi yaz.',
-  pTooManyLabels: 'En çok 20 etiket girilebilir.', pLabelTooLong: 'Bir etiket en çok 40 karakter olabilir.',
-  pNameFirst: 'Görev yazmak için önce kişinin adını gir.', pServer: 'Bu değer kabul edilmedi. Yazımını kontrol et.',
-  added: 'Aday eklendi.', detailsSaved: 'Bilgiler kaydedildi.',
-  similar: 'Havuzda benzer bir kayıt olabilir. Aday sayfasındaki olası mükerrerlere bak.',
-  openExisting: 'Var olan kaydı aç',
-  // Classification and reasoning: what a candidate is for, where it came from, what it advanced on.
-  // The list's fields: their orders and their values.
-  sort: 'Sırala',
-  sortGroup: 'Sıralama',
-  fields: 'Filtre ve sıralama',
-  bestFirst: 'En yüksek önce',
-  worstFirst: 'En düşük önce',
-  newestFirst: 'En yeni önce',
-  oldestFirst: 'En eski önce',
-  aToZ: 'A’dan Z’ye',
-  zToA: 'Z’den A’ya',
-  stageUp: 'Yeniden sona doğru',
-  stageDown: 'Sondan yeniye doğru',
-  fltStatus: 'Durum',
-  fltSector: 'Sektör',
-  fltCreated: 'Kaydedildi',
-  fltBusiness: 'İşletme',
-  fltSearch: '{name} ara',
-  fltSearchHint: 'Ara',
-  fltNone: 'Eşleşen yok',
-  notGiven: 'Belirtilmemiş',
-  today: 'Bugün',
-  last7: 'Son 7 gün',
-  last30: 'Son 30 gün',
-  fltPurpose: 'Amaç', fltSegment: 'Kitle', fltScore: 'Puan', fltCity: 'Şehir', fltTask: 'Görev', fltClear: 'Temizle', filters: 'Filtreler',
-  filter: 'Filtrele', fltClearAll: 'Tümünü temizle', fltShow: '{n} adayı göster', fltDone: 'Kapat', fltMore: '+{n} daha',
-  fltChosen: 'Seçili filtreler', fltRemove: '{label} filtresini kaldır', olderTask: 'Eski görev',
-  why: 'Neden burada', unknown: 'Bilinmiyor', whyTask: 'Görev', whyFoundBy: 'Bulan', whyFoundOn: 'Bulunduğu sayfa',
-  whyVerdict: 'Karar', noTask: 'Görevsiz', taskProspects: 'Bu görevin adayları',
-  verdictPassed: 'Eşiği geçti · {score}/{n}', verdictBelow: 'Eşiğin altında · {score}/{n}', verdictShort: 'Eksik: {list}',
-  verdictUnscored: 'Puan bekliyor', verdictScored: 'Puan {score}', verdictBy: '{who} · {when}',
-};
-
-const en: typeof tr = {
+const WORDS = {
   thisMonth: 'This month', found: 'found', qualified: 'qualified', inContact: 'in contact', replied: 'replied', won: 'won',
   funnel: 'This month’s funnel',
   playbook: 'Agent instructions', listLabel: 'Prospects', score: 'Score {score}', noScore: 'Unscored',
   scoreWord: 'Score', total: '{n} prospects', select: 'Select', pages: 'Pages', range: '{from}–{to}', rangeOf: '{from}–{to} of {n}',
   searchLabel: 'Search prospects', searchHint: 'Search by business name', searchClear: 'Clear the search',
-  back: 'Prospect pool', close: 'Back to the list', source: 'Source', more: 'More actions', openConversation: 'Open conversation',
+  back: 'Prospects', close: 'Back to the list', source: 'Source', more: 'More actions', openConversation: 'Open conversation',
   notes: 'Notes', edit: 'Edit', addNote: 'Add a note', noNotes: 'No notes yet.',
   save: 'Save', cancel: 'Cancel',
   notesSaved: 'Notes saved.', notesField: 'Note text', notesLeft: '{n} characters left',
@@ -202,15 +99,12 @@ const en: typeof tr = {
   verdictUnscored: 'Awaiting a score', verdictScored: 'Score {score}', verdictBy: '{who} · {when}',
 };
 
-export type PoolCopyKey = keyof typeof tr;
-export type PoolCopy = ((key: PoolCopyKey, vars?: Record<string, string | number>) => string) & { isTurkish: boolean };
+export type PoolCopyKey = keyof typeof WORDS;
+export type PoolCopy = ((key: PoolCopyKey, vars?: Record<string, string | number>) => string);
 
 export function usePoolCopy(): PoolCopy {
-  const { i18n } = useTranslation();
-  const isTurkish = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr');
-  const table = isTurkish ? tr : en;
+  const table = WORDS;
   const copy = ((key: PoolCopyKey, vars: Record<string, string | number> = {}) =>
     table[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''))) as PoolCopy;
-  copy.isTurkish = isTurkish;
   return copy;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { CallOut, Desk } from '@/api/calls';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
@@ -19,13 +19,13 @@ const manager: MeOut = {
 const desk: Desk = {
   outcomes: [
     { key: 'satildi', label: 'Satıldı', base: 'connected', note_required: false, follow_up_required: false },
-    { key: 'mesgul', label: 'Meşgul', base: 'no_answer', note_required: false, follow_up_required: false },
-    { key: 'sonra', label: 'Sonra', base: 'callback_requested', note_required: false, follow_up_required: true },
+    { key: 'mesgul', label: 'Busy', base: 'no_answer', note_required: false, follow_up_required: false },
+    { key: 'sonra', label: 'Later', base: 'callback_requested', note_required: false, follow_up_required: true },
   ],
-  topics: ['Fiyat'],
+  topics: ['Price'],
   scenarios: [
     {
-      key: 'yenileme', name: 'Yenileme', version: 3, purpose: null, language: 'tr', opening: '', goal: 'Yenileyecek mi sor',
+      key: 'yenileme', name: 'Yenileme', version: 3, purpose: null, language: 'en', opening: '', goal: 'Yenileyecek mi sor',
       guide: [], closing: '', active: true, outcomes: ['satildi', 'mesgul'],
       fields: [{ key: 'yeniler', label: 'Yeniler', kind: 'yes_no', required: true }],
     },
@@ -52,24 +52,24 @@ describe('the call desk', () => {
     const requests = mockFetch({
       'GET /api/auth/me': manager,
       [`GET /api/calls/${call.id}`]: open,
-      'GET /api/calls/policy': { desk, languages: ['tr'] },
+      'GET /api/calls/policy': { desk, languages: ['en'] },
       [`POST /api/calls/${call.id}/end`]: { ...open, call: { ...open.call, state: 'ended', outcome: 'connected', result: 'satildi' } },
       'GET /api/calls': [],
     });
     renderAt(`/calls/${call.id}`);
-    const form = await screen.findByRole('form', { name: tr.calls.detail.endTitle });
+    const form = await screen.findByRole('form', { name: en.calls.detail.endTitle });
     // Only the outcomes the scenario allows are offered, by the workspace's own names.
     await within(form).findByRole('radio', { name: 'Satıldı' });
-    expect(within(form).queryByRole('radio', { name: 'Sonra' })).toBeNull();
-    expect(within(form).queryByRole('radio', { name: tr.calls.outcomes.connected })).toBeNull();
-    expect(within(form).getByRole('button', { name: tr.calls.detail.end })).toBeDisabled();
+    expect(within(form).queryByRole('radio', { name: 'Later' })).toBeNull();
+    expect(within(form).queryByRole('radio', { name: en.calls.outcomes.connected })).toBeNull();
+    expect(within(form).getByRole('button', { name: en.calls.detail.end })).toBeDisabled();
     await user.click(within(form).getByRole('radio', { name: 'Satıldı' }));
     await user.selectOptions(within(form).getByLabelText(/Yeniler/), 'true');
-    await user.selectOptions(within(form).getByLabelText(tr.calls.desk.topic), 'Fiyat');
-    await user.click(within(form).getByRole('button', { name: tr.calls.detail.end }));
+    await user.selectOptions(within(form).getByLabelText(en.calls.desk.topic), 'Price');
+    await user.click(within(form).getByRole('button', { name: en.calls.detail.end }));
     await waitFor(() =>
       expect(requests.filter((r) => r.method === 'POST').map((r) => r.body)).toEqual([
-        { result: 'satildi', topic: 'Fiyat', fields: { yeniler: true } },
+        { result: 'satildi', topic: 'Price', fields: { yeniler: true } },
       ]),
     );
   });

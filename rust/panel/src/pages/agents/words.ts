@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { Permission } from '@/api/types';
 import { formatRelative } from '@/lib/format';
-import { capitalise, everyPhrase, wakeTime, wakeTimeIn } from '@/lib/wake';
+import { capitalise, everyPhrase, wakeTime } from '@/lib/wake';
 import type { AgentCopy } from './copy';
 import { DOES, DOES_SHOWN, MANAGES, type Agent } from './model';
 
@@ -26,15 +26,14 @@ export function doesText(copy: AgentCopy, scopes: readonly Permission[]): string
   // A key that may do most kinds of work and change settings is a setup key: say that, not a list.
   if (manages && work.length > DOES_SHOWN + 1) return copy('doesAll');
   const shown = work.length > DOES_SHOWN + 1 ? [...work.slice(0, DOES_SHOWN), copy('doesMore', { n: work.length - DOES_SHOWN })] : work;
-  const sentence = `${capitalise(list(copy, shown), copy.language)}.`;
+  const sentence = `${capitalise(list(copy, shown))}.`;
   return manages ? `${sentence} ${copy('doesManage')}` : sentence;
 }
 
 /** The agent's state as one calm sentence, then how much work waits for it. */
 export function stateText(copy: AgentCopy, t: TFunction, agent: Agent, now: number): string {
-  const lang = copy.language;
-  const rel = (iso: string) => formatRelative(iso, lang, new Date(now));
-  const at = (iso: string) => wakeTimeIn(iso, lang, 'loc');
+  const rel = (iso: string) => formatRelative(iso, new Date(now));
+  const at = (iso: string) => wakeTime(iso);
   const p = agent.presence;
   let text: string;
   switch (p.kind) {
@@ -46,14 +45,14 @@ export function stateText(copy: AgentCopy, t: TFunction, agent: Agent, now: numb
     case 'never': text = p.old && p.issuedAt ? copy('neverOld', { when: rel(p.issuedAt) }) : copy('never'); break;
     case 'onSchedule':
       text = p.next && p.interval > 0
-        ? copy('onSchedule', { when: rel(p.last), phrase: everyPhrase(t, p.interval), time: wakeTime(p.next, lang) })
+        ? copy('onSchedule', { when: rel(p.last), phrase: everyPhrase(t, p.interval), time: wakeTime(p.next) })
         : copy('came', { when: rel(p.last) });
       break;
     case 'late': text = p.expected ? copy('late', { when: rel(p.last), at: at(p.expected) }) : copy('came', { when: rel(p.last) }); break;
     case 'away': text = copy('away', { n: p.days }); break;
     case 'revoked': text = p.at ? copy('revokedState', { when: rel(p.at) }) : ''; break;
   }
-  text = capitalise(text, lang);
+  text = capitalise(text);
   if (agent.waitingTotal > 0 && p.kind !== 'working' && p.kind !== 'revoked') text = `${text} ${copy('waitingWork', { n: agent.waitingTotal })}`;
   return text;
 }

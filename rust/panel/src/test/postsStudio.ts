@@ -387,7 +387,7 @@ export function everyHistory(): HistoryItem[] {
     { at: at(3), who: AGENT, code: 'run', facts: { summary: 'Çekimleri inceledi: 9 klip, 6 dk', status: 'done', tool: 'ffmpeg', deviation: false, count: 0 }, model: 'Yazar-2', cost: { amount_minor: 180, currency: 'TRY', estimated: true } },
     { at: at(4), who: AGENT, code: 'run', facts: { summary: null, status: 'failed', tool: 'kil', deviation: true, count: 0 }, model: 'Kil-1', cost: null },
     { at: at(5), who: PERSON, code: 'step_edit', facts: { step: 7 }, model: null, cost: null },
-    { at: at(6), who: AGENT, code: 'step_report', facts: { step: 6, note: 'Ana mesaj', output: 'Elde boyanan kupa, sıcak bir hediye' }, model: null, cost: null },
+    { at: at(6), who: AGENT, code: 'step_report', facts: { step: 6, note: 'Main message', output: 'Elde boyanan kupa, sıcak bir hediye' }, model: null, cost: null },
     { at: at(6.5), who: AGENT, code: 'proposal', facts: { step: 7, output: 'Çark döner', state: 'open' }, model: null, cost: null },
     { at: at(7), who: PERSON, code: 'request', facts: { request: 'note', note: 'Girişi kısalt', answered: true }, model: null, cost: null },
     { at: at(8), who: PERSON, code: 'request', facts: { request: 'edited', note: 'The person changed this content by hand from edit on; redo what follows and keep what they changed.', answered: false }, model: null, cost: null },
@@ -426,12 +426,12 @@ export function nodeOut(node: StudioNode, patch: Partial<StudioNodeOut> = {}): S
 /** The steps of the idea and script nodes (§7.3): every step of the span, reported or not. */
 export const IDEA_STEPS: StudioNodeOut['steps'] = [
   ...[1, 2, 3, 4].map((step) => ({ step, at: null, note: '', output: null, text: null, edited: null, proposal: null })),
-  { step: 5, at: ago(5 * HOUR), note: 'Fikir', output: 'Kupanın fırından çıktığı an', text: null, edited: null, proposal: null },
-  { step: 6, at: ago(4 * HOUR), note: 'Ana mesaj', output: 'Elde boyanan kupa, sıcak bir hediye', text: null, edited: null, proposal: null },
+  { step: 5, at: ago(5 * HOUR), note: 'Idea', output: 'Kupanın fırından çıktığı an', text: null, edited: null, proposal: null },
+  { step: 6, at: ago(4 * HOUR), note: 'Main message', output: 'Elde boyanan kupa, sıcak bir hediye', text: null, edited: null, proposal: null },
 ];
 export const SCRIPT_STEPS: StudioNodeOut['steps'] = [
-  { step: 7, at: ago(3 * HOUR), note: 'Açılış', output: 'Fırının kapağı açılır', text: 'Fırının kapağı açılır, buhar yükselir.', edited: { by_name: 'Ada Sahip', at: ago(2 * HOUR) }, proposal: { output: 'Çark döner', text: null, at: ago(HOUR) } },
-  { step: 8, at: ago(3 * HOUR), note: 'Senaryo', output: 'Dört sahne', text: 'Boyama, fırça, fırın, raf.', edited: null, proposal: null },
+  { step: 7, at: ago(3 * HOUR), note: 'Opening', output: 'Fırının kapağı açılır', text: 'Fırının kapağı açılır, buhar yükselir.', edited: { by_name: 'Ada Sahip', at: ago(2 * HOUR) }, proposal: { output: 'Çark döner', text: null, at: ago(HOUR) } },
+  { step: 8, at: ago(3 * HOUR), note: 'Script', output: 'Dört sahne', text: 'Boyama, fırça, fırın, raf.', edited: null, proposal: null },
 ];
 
 /** `content.models_list`: `defaults` names only the kinds that have one. */

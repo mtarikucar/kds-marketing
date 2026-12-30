@@ -334,6 +334,12 @@ pub(crate) fn acting_user(actor: &Actor) -> Option<UserId> {
     }
 }
 
+/// "1 post", "2 posts": a count with its noun, for texts a person reads.
+pub(crate) fn plural(n: impl TryInto<i64>, noun: &str) -> String {
+    let n = n.try_into().unwrap_or(i64::MAX);
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

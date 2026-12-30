@@ -16,7 +16,7 @@ import { jobKindWord, liveModels, modelOption, refusalText } from './studio/word
  * in the agent's account, so only an owner or a manager in person sets it.
  */
 export function ModelsSettings() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const id = useId();
   const session = useSession();
   const models = useModels();
@@ -49,7 +49,7 @@ export function ModelsSettings() {
                 onChange={(e) => set.mutate({ kind, model: e.target.value || null })}
               >
                 <option value="">{t('postsStudio.models.agentPicks')}</option>
-                {options.map((m) => <option key={m.id} value={m.id}>{modelOption(t, m, i18n.language)}</option>)}
+                {options.map((m) => <option key={m.id} value={m.id}>{modelOption(t, m)}</option>)}
               </select>
             </li>
           );

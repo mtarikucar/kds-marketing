@@ -1,17 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { Link2Off, PartyPopper } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import { intakePage, intakeSend } from '@/api/setup';
-import { Button, Callout, Field, Input, LanguageSwitcher, Skeleton, Textarea } from '@/components/ui';
+import { Button, Callout, Field, Input, Skeleton, Textarea } from '@/components/ui';
 import { setupWords } from './setup/words';
 
-const COPY = {
-  tr: { title: 'Seni tanıyalım', lead: 'Bildiklerini yaz, gerisini boş bırak.', name: 'Adın', send: 'Gönder', thanks: 'Teşekkürler, ulaştı', more: 'Bir şey daha ekle', gone: 'Bu bağlantı artık açık değil', goneNext: 'Yenisini sana gönderen kişiden iste.', failed: 'Açılamadı', retry: 'Yeniden dene', notSent: 'Gönderilemedi. İnternetini kontrol edip yeniden dene.', empty: 'En az bir soruyu yanıtla.' },
-  en: { title: 'Let us get to know you', lead: 'Write what you know and leave the rest empty.', name: 'Your name', send: 'Send', thanks: 'Thank you, it arrived', more: 'Add something', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', failed: 'It did not open', retry: 'Try again', notSent: 'It could not be sent. Check your connection and try again.', empty: 'Answer at least one question.' },
-};
+const COPY = { title: 'Let us get to know you', lead: 'Write what you know and leave the rest empty.', name: 'Your name', send: 'Send', thanks: 'Thank you, it arrived', more: 'Add something', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', failed: 'It did not open', retry: 'Try again', notSent: 'It could not be sent. Check your connection and try again.', empty: 'Answer at least one question.' };
 
 /** What was typed and not sent yet, kept on this phone: a call in the middle loses nothing. */
 function useDraft(token: string) {
@@ -36,9 +32,8 @@ function useDraft(token: string) {
 
 /** `/tanisma/:token`: what a new business tells about itself, on a phone, with no account. */
 export function IntakePage() {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
-  const w = setupWords(i18n.language);
+  const copy = COPY;
+  const w = setupWords();
   const { token = '' } = useParams();
   const client = useQueryClient();
   const page = useQuery({ queryKey: ['intake', token], queryFn: () => intakePage(token), retry: false, refetchOnWindowFocus: false });
@@ -70,7 +65,6 @@ export function IntakePage() {
   return (
     <div className="min-h-screen bg-background">
       <main id="main-content" className="mx-auto w-full max-w-xl px-4 pb-16 pt-5">
-        <LanguageSwitcher />
         {page.isPending ? <Skeleton className="mt-8 h-64 w-full" /> : !p || gone(send.error) ? (
           <div className="flex flex-col items-center gap-2 py-20 text-center">
             <Link2Off aria-hidden="true" className="h-10 w-10 text-muted-foreground" />

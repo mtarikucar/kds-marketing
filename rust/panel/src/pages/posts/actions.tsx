@@ -43,14 +43,14 @@ export interface ActionContext {
 const fieldClass = 'min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** The consequence line of "Düzenleme iste" (§2.7.1), from the server's siblings. */
-function siblingsLine(t: TFunction, row: PostRow, language: string): string[] {
+function siblingsLine(t: TFunction, row: PostRow): string[] {
   const unsent = row.siblings.filter((s) => s.status !== 'published' && s.status !== 'failed');
   const published = row.siblings.filter((s) => s.status === 'published');
   const lines: string[] = [];
   if (unsent.length) {
     lines.push(t('postsPage.redo.siblings', {
       count: unsent.length,
-      list: unsent.map((s) => channelAndTime(t, s.channel, s.publish_at, language)).join(', '),
+      list: unsent.map((s) => channelAndTime(t, s.channel, s.publish_at)).join(', '),
     }));
   }
   if (published.length) lines.push(t('postsPage.redo.published'));
@@ -59,7 +59,7 @@ function siblingsLine(t: TFunction, row: PostRow, language: string): string[] {
 
 /** "Düzenleme iste" and "Tekrar hazırlat" (§2.7.1): what should change, with what else it takes back. */
 export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: string; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [note, setNote] = useState(prefill ?? '');
   const [picked, setPicked] = useState<number[]>([]);
   const slides = usePostDetail(row.id).data?.materials ?? [];
@@ -72,7 +72,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
     },
   );
   const text = note.trim() && aboutSlides(note.trim(), picked, t('postsPage.redo.slide'));
-  const lines = siblingsLine(t, row, i18n.language);
+  const lines = siblingsLine(t, row);
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !send.isPending) onClose(); }}>
       <DialogContent className="max-w-lg">
@@ -106,7 +106,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
 
 /** "İptal" (§2.7.2): the body by what is cancelled, an optional reason, and for a content `Geri al`. */
 export function CancelDialog({ row, cancel, onClose, onGone }: { row: PostRow; cancel: CancelRef; onClose: () => void; onGone?: (rowId: string, gone: boolean) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const refresh = useInvalidatePosts();
   const undoFailed = useUndoFailed();
   const [reason, setReason] = useState('');
@@ -143,7 +143,7 @@ export function CancelDialog({ row, cancel, onClose, onGone }: { row: PostRow; c
     },
   );
   const body = cancel.kind === 'post'
-    ? t('postsPage.cancel.post', { post: channelAndTime(t, row.channel, row.publish_at, i18n.language) })
+    ? t('postsPage.cancel.post', { post: channelAndTime(t, row.channel, row.publish_at) })
     : t(`postsPage.cancel.${cancel.kind}`);
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !run.isPending) onClose(); }}>
@@ -173,7 +173,7 @@ interface Act {
 }
 
 function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [dialog, setDialog] = useState<null | { kind: 'redo'; prefill?: string } | { kind: 'cancel' } | { kind: 'release' } | { kind: 'pick' }>(null);
   const a = row.actions;
   const wait: Wait | undefined = row.waits[0];
@@ -184,7 +184,7 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
 
   const approve = usePostsMutation(
     () => studio.approve({ slot: a.approve!.slot_id }, a.approve!.expected_revision),
-    () => { toast.success(row.publish_at ? t('postsPage.panel.approved', { at: whenWords(t, row.publish_at, i18n.language) }) : t('postsPage.panel.approvedNow')); },
+    () => { toast.success(row.publish_at ? t('postsPage.panel.approved', { at: whenWords(t, row.publish_at) }) : t('postsPage.panel.approvedNow')); },
   );
   const permit = usePostsMutation(async () => { for (const f of files) await m.materialPermission(f.material_id, f.expected_revision, 'shareable'); });
   const useAnyway = usePostsMutation(async () => { for (const f of files) await m.materialTag(f.material_id, f.expected_revision, { quality: 'publishable' }); });

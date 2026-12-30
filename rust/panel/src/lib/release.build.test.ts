@@ -10,9 +10,9 @@ let panel: string;
 const git = (...args: string[]) =>
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
 const commit = (message: string) => { git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', message); };
-const words = { title: 'Başlık', body: 'Gövde' };
+const words = { title: 'Title', body: 'Body' };
 const note = (name: string, extra: object = {}) =>
-  writeFileSync(join(panel, 'release-notes', `${name}.json`), JSON.stringify({ tr: words, en: words, ...extra }));
+  writeFileSync(join(panel, 'release-notes', `${name}.json`), JSON.stringify({ ...words, ...extra }));
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), 'jeeta-release-'));
@@ -36,11 +36,11 @@ describe('the release read from Git', () => {
     git('checkout', '-q', 'trunk');
     git('merge', '-q', '--no-ff', '-m', 'three', 'change');
     expect(readRelease(panel, '')!.version).toBe('v3.1.0');
-    note('first', { tr: { title: 'Düzeltildi', body: 'Gövde' } });
+    note('first', { title: 'Corrected', body: 'Body' });
     commit('four: rewording a note keeps its version');
     const release = readRelease(panel, '')!;
     expect([release.step, release.version]).toEqual([4, 'v3.1.1']);
-    expect(release.notes.map((n) => [n.version, n.tr.title])).toEqual([['v3.1.0', 'Başlık'], ['v3.0.0', 'Düzeltildi']]);
+    expect(release.notes.map((n) => [n.version, n.title])).toEqual([['v3.1.0', 'Title'], ['v3.0.0', 'Corrected']]);
     expect(release.notes[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
@@ -70,8 +70,8 @@ describe('the release read from Git', () => {
     expect(release.notes.map((n) => n.version)).toEqual(['v4.1.0', 'v4.0.0', 'v3.0.0']);
   });
 
-  it('refuses a note without both languages', () => {
-    note('half', { en: { title: 'Only a title' } });
+  it('refuses a note without a body', () => {
+    writeFileSync(join(panel, 'release-notes/half.json'), JSON.stringify({ title: 'Only a title' }));
     expect(() => readRelease(panel, '')).toThrow('half.json');
   });
 

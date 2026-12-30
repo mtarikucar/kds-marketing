@@ -111,7 +111,7 @@ async fn an_offer_waits_for_a_person_and_its_orders_are_counted() {
     let c = put(
         &w,
         &agent,
-        json!({"kind": "campaign", "title": "Sevgililer Günü", "data": {
+        json!({"kind": "campaign", "title": "Valentine's Day", "data": {
             "type": "sale_day", "goal": "20 sipariş", "message": "14 Şubat'a yetişir",
             "from": day(&w, 5), "to": day(&w, 12), "measure": "sipariş",
             "discount": 10, "code": "KALP10"}}),

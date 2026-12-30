@@ -1102,7 +1102,7 @@ async fn the_panels_decisions_are_an_owners_or_a_managers_in_person() {
             &w.d,
             &ctx,
             input(json!({"key":"ramazan_bayrami","year":2027,
-            "name":"Ramazan Bayramı","kind":"special_day","enabled":true})),
+            "name":"Ramadan Feast (Eid al-Fitr)","kind":"special_day","enabled":true})),
         )
         .await
         .unwrap_err();
@@ -1223,7 +1223,7 @@ async fn the_calendar_and_the_policy_are_the_owners_to_set() {
         &w.d,
         &w.ctx,
         input(
-            json!({"key":"ramazan_bayrami","year":2027,"name":"Ramazan Bayramı",
+            json!({"key":"ramazan_bayrami","year":2027,"name":"Ramadan Feast (Eid al-Fitr)",
             "kind":"special_day","window_start":"2027-02-26","window_end":"2027-03-12",
             "lead_days":14,"enabled":true}),
         ),

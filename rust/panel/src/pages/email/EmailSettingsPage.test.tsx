@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { mockFetch, renderAt } from '@/test/render';
 import { coreModules } from '@/test/modules';
 import { LOADED, leadsManager, leadsMe, leadsRep, outreachSettings } from '@/test/leads';
@@ -34,12 +34,12 @@ describe('EmailSettingsPage', () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers());
     renderAt('/settings/email');
-    const sender = within(await screen.findByRole('group', { name: tr.leads.settings.identity }, LOADED));
-    expect(screen.queryByText('Bu modül çalışma alanına eklenmemiş')).not.toBeInTheDocument();
-    const company = sender.getByRole('textbox', { name: tr.leads.settings.company });
+    const sender = within(await screen.findByRole('group', { name: en.leads.settings.identity }, LOADED));
+    expect(screen.queryByText('This module is not installed')).not.toBeInTheDocument();
+    const company = sender.getByRole('textbox', { name: en.leads.settings.company });
     await user.clear(company);
     await user.type(company, 'Beta Atölye');
-    await user.click(sender.getByRole('button', { name: tr.common.save }));
+    await user.click(sender.getByRole('button', { name: en.common.save }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
       sender_company: 'Beta Atölye',
       sender_address: settings.sender_address,
@@ -53,11 +53,11 @@ describe('EmailSettingsPage', () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers());
     const view = renderAt('/settings/email');
-    const form = within(await screen.findByRole('form', { name: tr.leads.settings.b2b.title }, LOADED));
-    expect(form.queryByRole('checkbox', { name: tr.leads.settings.b2b.counsel })).not.toBeInTheDocument();
-    const save = form.getByRole('button', { name: tr.leads.settings.b2b.save });
+    const form = within(await screen.findByRole('form', { name: en.leads.settings.b2b.title }, LOADED));
+    expect(form.queryByRole('checkbox', { name: en.leads.settings.b2b.counsel })).not.toBeInTheDocument();
+    const save = form.getByRole('button', { name: en.leads.settings.b2b.save });
     expect(save).toBeDisabled();
-    await user.click(form.getByRole('checkbox', { name: tr.leads.settings.b2b.email }));
+    await user.click(form.getByRole('checkbox', { name: en.leads.settings.b2b.email }));
     await user.click(save);
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -69,8 +69,8 @@ describe('EmailSettingsPage', () => {
     // A manager is no owner: no basis section (the server refuses it anyway).
     mockFetch(answers({ 'GET /api/auth/me': leadsManager }));
     const second = renderAt('/settings/email');
-    await screen.findByRole('group', { name: tr.leads.settings.identity }, LOADED);
-    expect(screen.queryByRole('form', { name: tr.leads.settings.b2b.title })).not.toBeInTheDocument();
+    await screen.findByRole('group', { name: en.leads.settings.identity }, LOADED);
+    expect(screen.queryByRole('form', { name: en.leads.settings.b2b.title })).not.toBeInTheDocument();
     second.unmount();
   });
 
@@ -82,14 +82,14 @@ describe('EmailSettingsPage', () => {
       'GET /api/inbox/email-settings': { ...settings, sender_address: '', sender_identity_complete: false },
     }));
     renderAt('/settings/email');
-    const sender = within(await screen.findByRole('group', { name: tr.leads.settings.identity }, LOADED));
+    const sender = within(await screen.findByRole('group', { name: en.leads.settings.identity }, LOADED));
     // A value already there is a manager's to change; the empty field is the member's to fill.
-    expect(sender.getByRole('textbox', { name: tr.leads.settings.company })).toHaveAttribute('readonly');
-    const address = sender.getByRole('textbox', { name: tr.leads.settings.address });
+    expect(sender.getByRole('textbox', { name: en.leads.settings.company })).toHaveAttribute('readonly');
+    const address = sender.getByRole('textbox', { name: en.leads.settings.address });
     expect(address).not.toHaveAttribute('readonly');
     await user.type(address, 'Deneme Sk. 2, İzmir');
-    await user.click(sender.getByRole('button', { name: tr.common.save }));
+    await user.click(sender.getByRole('button', { name: en.common.save }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
-    expect(screen.queryByRole('form', { name: tr.leads.settings.b2b.title })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: en.leads.settings.b2b.title })).not.toBeInTheDocument();
   });
 });

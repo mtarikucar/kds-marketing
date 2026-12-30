@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Raporlar ajanın listesinde öne geçti",
-    "body": "Günü gelen rapor, ajanın iş listesinde artık bitmeyen işlerin üstünde duruyor. Ajanın yapamayacağı çekim istekleri de listenin sonuna indi."
-  },
-  "en": {
-    "title": "Reports moved up the agent's list",
-    "body": "A report whose day has come now stands above the work that never runs out. Filming requests, which an agent cannot do, went to the end of its list."
-  }
+  "title": "Reports moved up the agent's list",
+  "body": "A report whose day has come now stands above the work that never runs out. Filming requests, which an agent cannot do, went to the end of its list."
 }

@@ -40,7 +40,7 @@ function RecordRow({ record, view, moduleId, canWork, nameOf }: { record: FlowRe
       ]);
     },
   });
-  const when = new Date(record.created_at).toLocaleString(words.tr ? 'tr-TR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const when = new Date(record.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   return <li className="flex min-w-0 flex-col gap-2 py-4">
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <Badge tone="primary" size="sm">{words.name(record.kind)}</Badge>

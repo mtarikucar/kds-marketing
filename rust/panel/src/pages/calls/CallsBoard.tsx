@@ -224,10 +224,10 @@ function Bars({ title, slices, label }: { title: string; slices: MeasureSlice[];
 }
 
 function Heat({ heat }: { heat: number[][] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const top = Math.max(1, ...heat.flat());
   // 2026-12-21 is a Monday.
-  const day = (d: number) => new Intl.DateTimeFormat(i18n.language, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 11, 21 + d)));
+  const day = (d: number) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 11, 21 + d)));
   return (
     <section className="border-b border-border bg-surface px-5 py-5" aria-label={t('calls.board.heat')}>
       <h3 className="mb-3 text-sm font-medium">{t('calls.board.heat')}</h3>
@@ -258,9 +258,9 @@ function Heat({ heat }: { heat: number[][] }) {
 }
 
 function Measured({ m }: { m: CallMeasures }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy });
-  const number = (v: number | null, unit = '') => (v === null ? '—' : unit === '%' ? new Intl.NumberFormat(i18n.language, { style: 'percent', maximumFractionDigits: 1 }).format(v / 100) : formatNumber(v, i18n.language) + unit);
+  const number = (v: number | null, unit = '') => (v === null ? '—' : unit === '%' ? new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 }).format(v / 100) : formatNumber(v) + unit);
   const time = (v: number | null) => (v === null ? '—' : clock(v));
   const missed = (key: string) => m.missed.includes(key);
   const outcome = (key: string) => policy.data?.desk.outcomes.find((o) => o.key === key)?.label ?? t(`calls.outcomes.${key}`, { defaultValue: key });

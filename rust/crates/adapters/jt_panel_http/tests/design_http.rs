@@ -44,7 +44,7 @@ async fn install(p: &Panel, cookie: &str) {
         .find(|m| m["blueprint"]["id"] == "design")
         .unwrap();
     assert_eq!(design["installed"], true, "{design}");
-    assert_eq!(design["blueprint"]["name"], "Tasarım");
+    assert_eq!(design["blueprint"]["name"], "Design");
 }
 
 fn dimension(code: &str, result: &str) -> Value {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { me, members, repMe, roles } from '@/test/fixtures';
 import { mockFetch, renderAt } from '@/test/render';
 
@@ -9,10 +9,10 @@ describe('TeamPage', () => {
   it('lists the members', async () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/team': members, 'GET /api/roles': roles });
     renderAt('/users');
-    expect(await screen.findByRole('heading', { level: 1, name: tr.nav.users })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: tr.team.members })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: en.nav.users })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: en.team.members })).toBeInTheDocument();
     expect(await screen.findByText('invitee@alpha.example')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: tr.team.invite })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.team.invite })).toBeInTheDocument();
   });
 });
 
@@ -30,16 +30,16 @@ describe('TeamPage invite dialog', () => {
       },
     });
     renderAt('/team');
-    await user.click(await screen.findByRole('button', { name: tr.team.invite }));
+    await user.click(await screen.findByRole('button', { name: en.team.invite }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(tr.fields.email, { exact: false }), 'new@alpha.example');
-    await user.click(within(dialog).getByRole('button', { name: tr.team.dialog.submit }));
+    await user.type(within(dialog).getByLabelText(en.fields.email, { exact: false }), 'new@alpha.example');
+    await user.click(within(dialog).getByRole('button', { name: en.team.dialog.submit }));
 
     expect(
       await within(dialog).findByDisplayValue(`${window.location.origin}/invite/ornek-davet-jetonu`),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText(tr.team.dialog.linkWarning)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: tr.common.copy })).toBeInTheDocument();
+    expect(within(dialog).getByText(en.team.dialog.linkWarning)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: en.common.copy })).toBeInTheDocument();
     const post = calls.find((c) => c.method === 'POST');
     // The fixture roles have no "rep", so the default is the first role the server listed.
     expect(post?.body).toEqual({ email: 'new@alpha.example', role_key: 'owner' });
@@ -48,8 +48,8 @@ describe('TeamPage invite dialog', () => {
     await user.keyboard('{Escape}');
     fireEvent.pointerDown(document.body);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(within(dialog).getAllByRole('button', { name: tr.common.close })).toHaveLength(1);
-    await user.click(within(dialog).getByRole('button', { name: tr.common.close }));
+    expect(within(dialog).getAllByRole('button', { name: en.common.close })).toHaveLength(1);
+    await user.click(within(dialog).getByRole('button', { name: en.common.close }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });
@@ -58,13 +58,13 @@ describe('TeamPage invite dialog', () => {
 it('offers an invitation from the empty team state only to managers', async () => {
   mockFetch({ 'GET /api/auth/me': me, 'GET /api/team': [], 'GET /api/roles': roles });
   const view = renderAt('/team');
-  await screen.findByText(tr.team.empty);
-  await waitFor(() => expect(screen.getByRole('button', { name: tr.team.invite })).toBeEnabled());
-  await userEvent.click(screen.getByRole('button', { name: tr.team.invite }));
+  await screen.findByText(en.team.empty);
+  await waitFor(() => expect(screen.getByRole('button', { name: en.team.invite })).toBeEnabled());
+  await userEvent.click(screen.getByRole('button', { name: en.team.invite }));
   expect(await screen.findByRole('dialog')).toBeVisible();
   view.unmount();
   mockFetch({ 'GET /api/auth/me': repMe, 'GET /api/team': [], 'GET /api/roles': roles });
   renderAt('/team');
-  await screen.findByText(tr.team.empty);
-  expect(screen.queryByRole('button', { name: tr.team.invite })).not.toBeInTheDocument();
+  await screen.findByText(en.team.empty);
+  expect(screen.queryByRole('button', { name: en.team.invite })).not.toBeInTheDocument();
 });

@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Textarea } from '@/components/ui';
 import { boardWords } from './words';
 
 /** Why something is turned down: asked before it is, so whoever proposed it learns. */
 export function ReasonDialog({ title, action, onClose, onSend }: { title: string; action: string; onClose: () => void; onSend: (reason: string) => void }) {
-  const { i18n } = useTranslation();
-  const w = boardWords(i18n.language);
+  const w = boardWords();
   const [reason, setReason] = useState('');
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>

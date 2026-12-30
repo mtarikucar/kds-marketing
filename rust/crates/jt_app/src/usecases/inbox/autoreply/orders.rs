@@ -1113,14 +1113,14 @@ async fn note(
 /// what to look for at the shop (an order may exist there whatever the outcome).
 fn failure_note(o: &OrderRow) -> String {
     let mut text = format!(
-        "Sipariş oluşturulamadı ({}).",
+        "The order could not be opened ({}).",
         o.reason.as_deref().unwrap_or("order_failed")
     );
     if let Some(reference) = &o.reference {
-        text.push_str(&format!(" Mağaza referansı: {reference}."));
+        text.push_str(&format!(" Shop reference: {reference}."));
     }
     text.push_str(&format!(
-        " Mağazada jeeta_ref {} ile oluşmuş bir sipariş olup olmadığına bakın.",
+        " Look in the shop for an order opened with jeeta_ref {}.",
         o.id
     ));
     text
@@ -1287,8 +1287,8 @@ async fn finish_order(
                 Err(_) => {
                     // Nothing went out: the person sends the link.
                     let text = format!(
-                        "Sipariş oluşturuldu ama ödeme bağlantısı otomatik gönderilemedi. Mağaza \
-                         referansı: {}. Bağlantı: {}",
+                        "The order is open but its payment link could not be sent automatically. Shop \
+                         reference: {}. Link: {}",
                         o.reference.as_deref().unwrap_or("-"),
                         created.url
                     );

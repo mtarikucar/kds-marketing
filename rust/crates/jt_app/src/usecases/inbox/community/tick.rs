@@ -317,7 +317,7 @@ async fn watch(deps: &Deps, ctx: &Ctx, settings: &CommunitySettings) -> Result<u
                 person_id: None,
                 conversation_id: None,
                 data: RecordData {
-                    title: format!("Son 24 saatte {} olumsuz ses", s.now),
+                    title: format!("{} negative voices in the last 24 hours", s.now),
                     level: Some(s.level),
                     signals: Some(s.now),
                     ..RecordData::default()
@@ -409,7 +409,7 @@ fn words(
     let mut lines = Vec::new();
     if let Some(c) = crisis {
         lines.push(format!(
-            "Kriz, {}. seviye: {}",
+            "Crisis, level {}: {}",
             c.data.level.unwrap_or(1),
             c.data.title
         ));
@@ -420,7 +420,7 @@ fn words(
     }
     for c in cases {
         lines.push(format!(
-            "Şikâyet: {}",
+            "Complaint: {}",
             c.data.topic.as_deref().unwrap_or(&c.data.title)
         ));
         if let Some(id) = c.conversation_id {
@@ -428,12 +428,12 @@ fn words(
         }
     }
     let subject = match (crisis, cases) {
-        (Some(c), _) => format!("Kriz: {}. seviye", c.data.level.unwrap_or(1)),
-        (None, [_]) => "Yeni bir şikâyet var".to_owned(),
-        (None, many) => format!("{} yeni şikâyet var", many.len()),
+        (Some(c), _) => format!("Crisis: level {}", c.data.level.unwrap_or(1)),
+        (None, [_]) => "There is a new complaint".to_owned(),
+        (None, many) => format!("There are {} new complaints", many.len()),
     };
     lines.push(String::new());
-    lines.push(format!("Hepsi: {base}/inbox"));
-    lines.push(format!("Bu e-postaları kapat: {base}/inbox/setup"));
+    lines.push(format!("All of them: {base}/inbox"));
+    lines.push(format!("Turn these emails off: {base}/inbox/setup"));
     (subject, lines.join("\n"))
 }

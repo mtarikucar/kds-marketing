@@ -26,7 +26,7 @@ export function StudioLearned({
   lane?: LaneKind;
   onLane: (l: LaneKind | undefined) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [hypothesis, setHypothesis] = useState(query.hypothesis_id ?? '');
   const h = query.hypothesis_id || hypothesis || data?.hypotheses[0]?.id || '';
   const judgment = useStudioMutation((f: FormData) =>
@@ -117,8 +117,8 @@ export function StudioLearned({
           {t('studio.spend')} ({t(`studio.${c.lane}`)}):{' '}
           {c.observed_minor === null
             ? t('studio.notMeasured')
-            : formatMoney(c.observed_minor, c.currency, i18n.language)}{' '}
-          / {formatMoney(c.cap_minor, c.currency, i18n.language)}
+            : formatMoney(c.observed_minor, c.currency)}{' '}
+          / {formatMoney(c.cap_minor, c.currency)}
         </p>
       ))}
       {data && (

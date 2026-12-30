@@ -130,7 +130,7 @@ async fn an_olays_new_materials_open_one_area_for_an_agent_and_ask_nobody_for_po
     let area = &areas[0];
     assert_eq!(
         area.brief,
-        "“Atölye” olayının yeni materyallerinden paylaşım hazırla"
+        "Prepare a post from the new materials of the event “Atölye”"
     );
     assert_eq!(area.start_at, Some(minutes(31)));
     assert_eq!(
@@ -205,7 +205,7 @@ async fn a_quiet_channel_gets_one_area_until_it_is_made_and_no_one_is_asked_to_s
     assert_eq!(area.hints.capability_ids, [w.f.slot.capability_id]);
     assert!(
         area.brief
-            .ends_with("hesabında henüz paylaşım yok; ilk paylaşımı hazırla"),
+            .ends_with("has no post yet; prepare the first one"),
         "{}",
         area.brief
     );
@@ -1078,8 +1078,8 @@ async fn the_week_is_reported_once_on_monday_morning_and_not_when_turned_off() {
     assert!(!send(monday + Duration::hours(2)).await);
     let mails = sent();
     assert_eq!(mails.len(), 2);
-    assert!(mails[1].text.contains("30 Ekim Cuma: “Boyama”"));
-    assert!(mails[1].text.contains("Çekim, en geç 27 Ekim"));
+    assert!(mails[1].text.contains("30 October, Friday: “Boyama”"));
+    assert!(mails[1].text.contains("To film by 27 October"));
     assert!(mails[1].auto_submitted);
 
     // Turned off: the next week brings none.
@@ -1179,7 +1179,7 @@ async fn who_films_is_reminded_a_week_and_two_days_before() {
     assert_eq!(send(week + Duration::days(3)).await, 0);
     let mails = sent();
     assert_eq!(mails.len(), 1);
-    assert!(mails[0].text.contains("Merhaba Usta"));
+    assert!(mails[0].text.contains("Hello Usta"));
     assert!(mails[0].text.contains("Boyama videosu") && mails[0].text.contains("Kalıp videosu"));
     ok();
     assert_eq!(send(week + Duration::days(5)).await, 1);

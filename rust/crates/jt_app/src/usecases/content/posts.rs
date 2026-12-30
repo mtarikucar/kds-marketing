@@ -535,25 +535,25 @@ pub(crate) fn platform_name(kind: &str) -> &'static str {
         "youtube" => "YouTube",
         "pinterest" => "Pinterest",
         "google_business" => "Google",
-        "instagram_dm" => "Instagram mesajları",
+        "instagram_dm" => "Instagram messages",
         "messenger" => "Messenger",
         "whatsapp_cloud" => "WhatsApp",
-        "tiktok_dm" => "TikTok mesajları",
-        "meta_ads" => "Meta reklam",
-        "tiktok_ads" => "TikTok reklam",
-        "google_ads" => "Google reklam",
+        "tiktok_dm" => "TikTok messages",
+        "meta_ads" => "Meta ads",
+        "tiktok_ads" => "TikTok ads",
+        "google_ads" => "Google ads",
         "telegram" => "Telegram",
-        "mailbox" => "E-posta",
-        _ => "Hesap",
+        "mailbox" => "Email",
+        _ => "Account",
     }
 }
 
 fn format_word(f: PostFormat) -> &'static str {
     match f {
-        PostFormat::Story => "Hikâye",
-        PostFormat::FeedPost => "Gönderi",
-        PostFormat::Carousel => "Kaydırmalı",
-        PostFormat::Reel => "Reels",
+        PostFormat::Story => "Story",
+        PostFormat::FeedPost => "Post",
+        PostFormat::Carousel => "Carousel",
+        PostFormat::Reel => "Reel",
         PostFormat::TiktokVideo => "Video",
     }
 }
@@ -1611,8 +1611,8 @@ fn post_row(
         t if !t.is_empty() => t,
         _ => format!(
             "{} · {}",
-            format.map_or("Paylaşım", format_word),
-            kind.as_deref().map_or("Hesap", platform_name)
+            format.map_or("Post", format_word),
+            kind.as_deref().map_or("Account", platform_name)
         ),
     };
     let shows: Vec<MaterialId> = post
@@ -2623,7 +2623,7 @@ async fn gone_row(
             };
             let title = match first_line(&text) {
                 t if !t.is_empty() => t,
-                _ => "Paylaşım".into(),
+                _ => "Post".into(),
             };
             Ok(Some(Built {
                 row: PostRow {

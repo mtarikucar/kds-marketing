@@ -25,12 +25,12 @@ export function customerLoss(list: Pick<WorkspaceAdminOut, 'customer_since' | 'l
 }
 
 function Loss({ list }: { list: WorkspaceAdminOut[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { active, left, percent } = customerLoss(list);
   const facts: [string, string, string?][] = [
-    [t('platform.workspaces.loss.active'), formatNumber(active, i18n.language)],
-    [t('platform.workspaces.loss.left'), formatNumber(left, i18n.language)],
-    [t('platform.workspaces.loss.percent'), percent == null ? '—' : percentWords(Math.round(percent * 10) / 10, i18n.language), percent == null ? '' : percent > MOST_LEFT ? 'text-danger' : 'text-success'],
+    [t('platform.workspaces.loss.active'), formatNumber(active)],
+    [t('platform.workspaces.loss.left'), formatNumber(left)],
+    [t('platform.workspaces.loss.percent'), percent == null ? '—' : percentWords(Math.round(percent * 10) / 10), percent == null ? '' : percent > MOST_LEFT ? 'text-danger' : 'text-success'],
   ];
   return (
     <dl className="grid grid-cols-3 rounded-lg border border-border bg-surface">
@@ -43,7 +43,7 @@ function Loss({ list }: { list: WorkspaceAdminOut[] }) {
 
 /** Entitlement-preserving suspension and resumption; payment activation is a separate flow. */
 export function WorkspacesPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const workspaces = useQuery({ queryKey: PLATFORM_WORKSPACES_KEY, queryFn: listWorkspaces });
 
@@ -89,7 +89,7 @@ export function WorkspacesPage() {
         header: t('platform.workspaces.columns.members'),
         accessorKey: 'member_count',
         cell: ({ row }) => (
-          <span className="tabular-nums">{formatNumber(row.original.member_count, i18n.language)}</span>
+          <span className="tabular-nums">{formatNumber(row.original.member_count)}</span>
         ),
       },
       {
@@ -104,7 +104,7 @@ export function WorkspacesPage() {
         accessorKey: 'created_at',
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-muted-foreground">
-            {formatDateTime(row.original.created_at, i18n.language)}
+            {formatDateTime(row.original.created_at)}
           </span>
         ),
       },
@@ -139,7 +139,7 @@ export function WorkspacesPage() {
         },
       },
     ],
-    [t, i18n.language, mutate, isPending, variables],
+    [t, mutate, isPending, variables],
   );
 
   return (

@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Kendi kodunla kurduğun modülü de sun",
-    "body": "Kendi kodunu çalıştıran modülünü de vitrinde başka işletmelere sunabilirsin. Alan işletmenin sahibi, modülün neler yapabileceğini görüp onay vermeden hiçbir şey çalışmaz; modül orada kendi kayıtlarıyla başlar, senin kayıtların gitmez. Alan işletme kodu okuyabilir."
-  },
-  "en": {
-    "title": "Offer the modules you built with your own code",
-    "body": "A module that runs your own code can now be offered to other businesses too. Nothing runs before the owner there has seen what it may do and said yes; it starts with its own records, and yours never leave. Whoever takes it can read the code."
-  }
+  "title": "Offer the modules you built with your own code",
+  "body": "A module that runs your own code can now be offered to other businesses too. Nothing runs before the owner there has seen what it may do and said yes; it starts with its own records, and yours never leave. Whoever takes it can read the code."
 }

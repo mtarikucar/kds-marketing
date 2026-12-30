@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Check, Undo2 } from 'lucide-react';
 import { areaRedo } from '@/api/content';
 import type { DeliveryOut, MediaRef, StudioNode } from '@/api/postsStudio';
@@ -8,18 +7,14 @@ import { formatDateTime } from '@/lib/format';
 import { Poster } from './ClipList';
 import { useStudioWrite } from './queries';
 
-const COPY = {
-  tr: { title: 'Sürümler', now: 'Şimdiki', version: (n: number) => `${n}. sürüm`, back: 'Buna dön', asked: 'Ajana iletildi', note: (n: number, text: string) => `${n}. sürüme geri dön: aynı görseller ve aynı metin. Metni şöyle başlıyordu: “${text}”` },
-  en: { title: 'Versions', now: 'Current', version: (n: number) => `Version ${n}`, back: 'Go back to this', asked: 'Passed to the agent', note: (n: number, text: string) => `Go back to version ${n}: the same pictures and the same text. Its text began: “${text}”` },
-};
+const COPY = { title: 'Versions', now: 'Current', version: (n: number) => `Version ${n}`, back: 'Go back to this', asked: 'Passed to the agent', note: (n: number, text: string) => `Go back to version ${n}: the same pictures and the same text. Its text began: “${text}”` };
 
 function Side({ delivery, media, label, children }: { delivery: DeliveryOut; media: Record<string, MediaRef>; label: string; children?: React.ReactNode }) {
-  const { i18n } = useTranslation();
   return (
     <section aria-label={label} className="min-w-0 space-y-2 rounded-lg border border-border p-2.5">
       <header>
         <h4 className="text-sm font-semibold">{label}</h4>
-        <p className="text-xs text-muted-foreground">{formatDateTime(delivery.delivered_at, i18n.language)}</p>
+        <p className="text-xs text-muted-foreground">{formatDateTime(delivery.delivered_at)}</p>
       </header>
       <div className="grid grid-cols-2 gap-1.5">
         {delivery.material_ids.map((id, i) => <Poster key={`${id}-${i}`} media={media[id]} className={cn('aspect-[4/5] w-full', delivery.material_ids.length === 1 && 'col-span-2')} />)}
@@ -32,8 +27,7 @@ function Side({ delivery, media, label, children }: { delivery: DeliveryOut; med
 
 /** Two deliveries of the content side by side, the current one and a picked earlier one, and the way back to it. */
 export function Deliveries({ projectId, node, items, media, canAsk }: { projectId: string; node: StudioNode; items: DeliveryOut[]; media: Record<string, MediaRef>; canAsk: boolean }) {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const [current, ...earlier] = items;
   const [picked, setPicked] = useState<number | null>(null);
   const back = useStudioWrite(

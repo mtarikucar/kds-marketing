@@ -137,14 +137,14 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_7rem_minmax(0,19rem)] items-center g
  * behind a sibling that is fine.
  */
 export function VersionChip({ row, withFormat = false }: { row: PostRow; withFormat?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const format = withFormat ? formatName(t, row.format) : '';
   return (
     <span data-version={row.id} className="inline-flex max-w-full flex-wrap items-center gap-1.5">
       <ChannelBadge channel={row.channel} />
       {format && <span data-testid="version-format" className="text-xs font-semibold">{format}</span>}
       <StatusPill row={row} />
-      <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{whenWords(t, row.published_at ?? row.publish_at, i18n.language)}</span>
+      <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{whenWords(t, row.published_at ?? row.publish_at)}</span>
     </span>
   );
 }

@@ -24,7 +24,7 @@ const AUTO_CLOSE_NOTE = 'target reached';
 /** A task's state as one short line with its icon and tone. */
 function StateLine({ state, who, quietWaiting }: { state: TaskState; who: (s: Extract<TaskState, { kind: 'held' }>) => string; quietWaiting?: boolean }) {
   const copy = useTaskCopy();
-  const when = (at: string | null) => formatWhen(at, copy.language);
+  const when = (at: string | null) => formatWhen(at);
   let text: string;
   let Icon = Clock;
   let tone = 'text-muted-foreground';
@@ -106,7 +106,7 @@ function BriefView({ item, segments, named }: { item: ListedTask; segments: Read
           </Group>
         )}
         {brief.size_hint && <Group title={copy('size')}>{brief.size_hint}</Group>}
-        {brief.language && <Group title={copy('language')}>{languageName(brief.language, copy.language)}</Group>}
+        {brief.language && <Group title={copy('language')}>{languageName(brief.language)}</Group>}
         {segment && !named && <Group title={copy('segment')}>{segment}</Group>}
         {brief.note && <Group title={copy('note')}><p className="whitespace-pre-wrap">{brief.note}</p></Group>}
       </div>
@@ -126,7 +126,7 @@ function Claim({ item, state, who }: { item: ListedTask; state: TaskState; who: 
     },
   });
   if (state.kind === 'held' && state.by !== 'you')
-    return <p className="text-sm text-muted-foreground">{copy('heldOther', { name: who(state), until: formatWhen(state.until, copy.language) })}</p>;
+    return <p className="text-sm text-muted-foreground">{copy('heldOther', { name: who(state), until: formatWhen(state.until) })}</p>;
   const mine = state.kind === 'held';
   return (
     <div className="space-y-2">
@@ -201,14 +201,14 @@ function Newest({ item }: { item: ListedTask }) {
               <Link className="min-w-0 flex-1 truncate font-medium hover:underline" to={`/prospects/${encodeURIComponent(p.id)}`}>
                 {p.business_name}
               </Link>
-              <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{formatRelative(p.created_at, copy.language)}</span>
+              <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{formatRelative(p.created_at)}</span>
               <ProspectStatusBadge status={p.status} />
             </li>
           ))}
         </ul>
       )}
       <Link className="mt-2 inline-flex min-h-8 items-center text-sm font-medium text-primary underline underline-offset-4" to={`/prospects?task=${encodeURIComponent(id)}`}>
-        {copy('poolLink', { n: formatNumber(item.found, copy.language) })}
+        {copy('poolLink', { n: formatNumber(item.found) })}
       </Link>
     </Group>
   );
@@ -216,7 +216,7 @@ function Newest({ item }: { item: ListedTask }) {
 
 /** What a task found, on the row's end: the count (of its target, for a one-off task) and the qualified. */
 /**
- * Where a standing task's brief is changed: the knowledge base's "Kimi arıyoruz" card (design
+ * Where a standing task's brief is changed: the knowledge base's "Who we look for" card (design
  * 2026-11-19 §4.12), opened in its editor when the read names it.
  */
 function KnowledgeLink({ copy }: { copy: TaskCopy }) {
@@ -230,7 +230,7 @@ function KnowledgeLink({ copy }: { copy: TaskCopy }) {
 
 function Numbers({ item, copy }: { item: ListedTask; copy: TaskCopy }) {
   const { kind } = item.task;
-  const n = (v: number) => formatNumber(v, copy.language);
+  const n = (v: number) => formatNumber(v);
   return (
     <span className="flex w-24 shrink-0 flex-col items-end gap-1 text-end sm:w-28">
       <span className="text-sm">
@@ -279,7 +279,7 @@ export function TaskRow({
   const open = task.status === 'open';
   const meta = [
     open ? copy('today', { n: item.found_today, cap: task.daily_cap }) : '',
-    item.last_found_at ? copy('lastFound', { when: formatRelative(item.last_found_at, copy.language) }) : copy('noneYet'),
+    item.last_found_at ? copy('lastFound', { when: formatRelative(item.last_found_at) }) : copy('noneYet'),
   ].filter(Boolean);
   return (
     <article

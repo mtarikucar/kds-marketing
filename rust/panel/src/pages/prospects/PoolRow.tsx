@@ -66,7 +66,7 @@ export function PoolRow({
   checked: boolean;
   onToggle: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { search } = useLocation();
   const place = [row.district, row.city].filter(Boolean).join(', ');
   const about = [row.sector, place].filter(Boolean).join(' · ');
@@ -106,7 +106,7 @@ export function PoolRow({
           <span className={cn('shrink-0', wide && 'xl:w-32')}>
             <StatusWord status={row.status} />
           </span>
-          <span className={cn('order-3 ms-auto shrink-0 whitespace-nowrap text-xs', wide && 'xl:order-none xl:ms-0 xl:w-24 xl:text-end')}>{formatRelative(row.created_at, i18n.language)}</span>
+          <span className={cn('order-3 ms-auto shrink-0 whitespace-nowrap text-xs', wide && 'xl:order-none xl:ms-0 xl:w-24 xl:text-end')}>{formatRelative(row.created_at)}</span>
         </div>
       </div>
     </li>

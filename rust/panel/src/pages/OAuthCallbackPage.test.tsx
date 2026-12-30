@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '@/i18n/config';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { PAGE_ID, PENDING_ID, budgetItems, capabilities, groups, me, pendingAssets, smsLine } from '@/test/fixtures';
 import { rememberFlow, rememberStart } from '@/lib/oauthFlow';
 import { delayed, mockFetch, renderAt, withStatus } from '@/test/render';
@@ -48,18 +48,18 @@ describe('OAuthCallbackPage', () => {
     expect(
       screen.getByText(i18n.t('oauthCallback.scopes', { scopes: 'pages_manage_posts, pages_read_engagement' })),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('Facebook sayfası').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Facebook page').length).toBeGreaterThan(0);
 
-    const confirm = screen.getByRole('button', { name: tr.oauthCallback.confirm });
+    const confirm = screen.getByRole('button', { name: en.oauthCallback.confirm });
     expect(confirm).toBeDisabled();
     await user.click(page);
     await user.click(confirm);
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ selected: ['page-1'] });
     expect(await screen.findByText(i18n.t('oauthCallback.connected', { count: 1 }))).toBeInTheDocument();
     // Before moving on: what stands between the new account and a post there, with its one action.
-    expect(await screen.findByText(tr.stops.knowledge_empty)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: tr.stops.act.open_knowledge })).toHaveAttribute('href', '/knowledge');
-    await user.click(screen.getByRole('button', { name: tr.stops.continue }));
+    expect(await screen.findByText(en.stops.knowledge_empty)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.stops.act.open_knowledge })).toHaveAttribute('href', '/knowledge');
+    await user.click(screen.getByRole('button', { name: en.stops.continue }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/capabilities'));
   });
 
@@ -74,7 +74,7 @@ describe('OAuthCallbackPage', () => {
     });
     const { router } = renderAt('/oauth/callback/meta?state=signed-state&code=one-time-code');
     await userEvent.click(await screen.findByRole('checkbox', { name: /Kahve Evi/ }));
-    await userEvent.click(screen.getByRole('button', { name: tr.oauthCallback.confirm }));
+    await userEvent.click(screen.getByRole('button', { name: en.oauthCallback.confirm }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/ads'));
   });
 
@@ -100,17 +100,17 @@ describe('OAuthCallbackPage', () => {
   it("shows the provider's refusal in its own words, never the provider's text", async () => {
     const calls = mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/meta?error=access_denied&error_description=%3Cb%3Eraw%20provider%20text%3C%2Fb%3E');
-    expect(await screen.findByText(tr.oauthCallback.providerDenied)).toBeInTheDocument();
+    expect(await screen.findByText(en.oauthCallback.providerDenied)).toBeInTheDocument();
     expect(screen.queryByText(/raw provider text/)).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain('raw provider text');
     expect(calls.some((c) => c.path === CALLBACK)).toBe(false);
-    expect(screen.getByRole('link', { name: tr.oauthCallback.restart })).toHaveAttribute('href', '/connect');
+    expect(screen.getByRole('link', { name: en.oauthCallback.restart })).toHaveAttribute('href', '/connect');
   });
 
   it('maps any other provider error to the generic refusal', async () => {
     mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/x?error=server_error&error_description=boom');
-    expect(await screen.findByText(tr.oauthCallback.providerError)).toBeInTheDocument();
+    expect(await screen.findByText(en.oauthCallback.providerError)).toBeInTheDocument();
     expect(screen.queryByText('boom')).not.toBeInTheDocument();
   });
 
@@ -124,14 +124,14 @@ describe('OAuthCallbackPage', () => {
       }),
     });
     renderAt('/oauth/callback/meta?state=old&code=c');
-    expect(await screen.findByText(tr.oauthCallback.stateRefused)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: tr.oauthCallback.restart })).toHaveAttribute('href', '/connect');
+    expect(await screen.findByText(en.oauthCallback.stateRefused)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.oauthCallback.restart })).toHaveAttribute('href', '/connect');
   });
 
   it('says so when it was opened without the provider’s answer', async () => {
     const calls = mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/meta');
-    expect(await screen.findByText(tr.oauthCallback.missingParams)).toBeInTheDocument();
+    expect(await screen.findByText(en.oauthCallback.missingParams)).toBeInTheDocument();
     expect(calls.some((c) => c.path === CALLBACK)).toBe(false);
   });
 
@@ -147,9 +147,9 @@ describe('OAuthCallbackPage', () => {
     renderAt('/oauth/callback/meta?state=s&code=c');
     expect(await screen.findByText(i18n.t('errors.upstreamRetryAfter', { seconds: 30 }))).toBeInTheDocument();
     // The provider's reason is never read as one of the panel's own.
-    expect(screen.queryByText(tr.errors.accountMismatch)).not.toBeInTheDocument();
+    expect(screen.queryByText(en.errors.accountMismatch)).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain('account_mismatch');
-    expect(screen.getByRole('link', { name: tr.oauthCallback.restart })).toHaveAttribute('href', '/connect');
+    expect(screen.getByRole('link', { name: en.oauthCallback.restart })).toHaveAttribute('href', '/connect');
     expect(calls.filter((c) => c.path === CALLBACK)).toHaveLength(1);
   });
 
@@ -160,22 +160,22 @@ describe('OAuthCallbackPage', () => {
       [`GET ${CALLBACK}`]: withStatus(422, {
         code: 'VALIDATION',
         message: 'the account signed in with does not reach this capability’s account',
-        details: { reason: 'account_mismatch', kind_key: 'facebook_page', account: 'Dükkân', found: ['Kafe'] },
+        details: { reason: 'account_mismatch', kind_key: 'facebook_page', account: 'Dükkân', found: ['Café'] },
       }),
     });
     renderAt('/oauth/callback/meta?state=s&code=c');
-    expect(await screen.findByText("Dükkân Facebook'ta seçilmedi")).toBeInTheDocument();
-    expect(screen.getByText('Facebook yalnızca Kafe için izin verdi.')).toBeInTheDocument();
-    expect(screen.getByText(/Dükkân, Kafe/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: tr.oauthCallback.pageMissing.again })).toHaveAttribute('href', expect.stringContaining(PAGE_ID));
+    expect(await screen.findByText("Dükkân was not selected on Facebook")).toBeInTheDocument();
+    expect(screen.getByText('Facebook gave access to Café only.')).toBeInTheDocument();
+    expect(screen.getByText(/Dükkân, Café/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.oauthCallback.pageMissing.again })).toHaveAttribute('href', expect.stringContaining(PAGE_ID));
   });
 
   it('starts a failed reconnection again for its capability', async () => {
     rememberFlow({ pending_id: PENDING_ID, capability_id: PAGE_ID, expires_at: '2099-01-01T00:00:00Z' });
     mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/meta?error=access_denied');
-    expect(await screen.findByText(tr.oauthCallback.providerDenied)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: tr.oauthCallback.restart })).toHaveAttribute(
+    expect(await screen.findByText(en.oauthCallback.providerDenied)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.oauthCallback.restart })).toHaveAttribute(
       'href',
       `/connect?capability=${PAGE_ID}`,
     );
@@ -201,13 +201,13 @@ describe('OAuthCallbackPage', () => {
     // Two accounts, two choices: the Page's row names both kinds it connects.
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
     expect(
-      screen.getByText(i18n.t('oauthCallback.together', { kinds: 'Facebook sayfası + Messenger' })),
+      screen.getByText(i18n.t('oauthCallback.together', { kinds: 'Facebook page + Messenger' })),
     ).toBeInTheDocument();
     expect(screen.getByText('Messenger')).toBeInTheDocument();
     await user.click(pageChoice);
     expect(pageChoice).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /kahveevi/ })).not.toBeChecked();
-    await user.click(screen.getByRole('button', { name: tr.oauthCallback.confirm }));
+    await user.click(screen.getByRole('button', { name: en.oauthCallback.confirm }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ selected: ['page-1'] }));
   });
 
@@ -219,14 +219,14 @@ describe('OAuthCallbackPage', () => {
     });
     renderAt('/oauth/callback/meta?state=s&code=c');
     expect(await screen.findByRole('checkbox', { name: /Kahve Evi/ })).toBeChecked();
-    expect(screen.getByRole('button', { name: tr.oauthCallback.confirm })).toBeEnabled();
+    expect(screen.getByRole('button', { name: en.oauthCallback.confirm })).toBeEnabled();
   });
 
   it('says that the first account chosen becomes the capability the flow was started for', async () => {
     rememberFlow({ pending_id: PENDING_ID, capability_id: PAGE_ID, expires_at: '2099-01-01T00:00:00Z' });
     mockFetch({ 'GET /api/auth/me': me, [`GET ${CALLBACK}`]: pendingAssets });
     renderAt('/oauth/callback/meta?state=s&code=c');
-    expect(await screen.findByText(tr.oauthCallback.firstBinds)).toBeInTheDocument();
+    expect(await screen.findByText(en.oauthCallback.firstBinds)).toBeInTheDocument();
   });
 
   // Development renders the panel under StrictMode, which runs the page's effect, cleans it up and
@@ -245,9 +245,9 @@ describe('OAuthCallbackPage', () => {
         ),
       });
       renderAt('/oauth/callback/meta?state=s&code=c', { strict: true });
-      expect(await screen.findByText(tr.oauthCallback.stateRefused)).toBeInTheDocument();
-      expect(screen.queryByText(tr.oauthCallback.loading)).not.toBeInTheDocument();
-      expect(screen.getByRole('link', { name: tr.oauthCallback.restart })).toHaveAttribute('href', '/connect');
+      expect(await screen.findByText(en.oauthCallback.stateRefused)).toBeInTheDocument();
+      expect(screen.queryByText(en.oauthCallback.loading)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: en.oauthCallback.restart })).toHaveAttribute('href', '/connect');
       expect(calls.filter((c) => c.path === CALLBACK)).toHaveLength(1);
     });
 
@@ -265,7 +265,7 @@ describe('OAuthCallbackPage', () => {
       });
       renderAt('/oauth/callback/meta?state=s&code=c', { strict: true });
       expect(await screen.findByText(i18n.t('errors.upstreamRetryAfter', { seconds: 30 }))).toBeInTheDocument();
-      expect(screen.queryByText(tr.oauthCallback.loading)).not.toBeInTheDocument();
+      expect(screen.queryByText(en.oauthCallback.loading)).not.toBeInTheDocument();
       expect(calls.filter((c) => c.path === CALLBACK)).toHaveLength(1);
     });
 
@@ -340,7 +340,7 @@ describe('OAuthCallbackPage', () => {
   it('refuses a callback address the panel does not know, without asking the API', async () => {
     const calls = mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/netgsm?state=s&code=c');
-    expect(await screen.findByText(tr.oauthCallback.unknownCallback)).toBeInTheDocument();
+    expect(await screen.findByText(en.oauthCallback.unknownCallback)).toBeInTheDocument();
     expect(calls.some((c) => c.path.startsWith('/api/connectors/oauth/callback/'))).toBe(false);
   });
 
@@ -348,7 +348,7 @@ describe('OAuthCallbackPage', () => {
     rememberFlow({ pending_id: PENDING_ID, capability_id: PAGE_ID, expires_at: '2000-01-01T00:00:00Z' });
     mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/meta?error=access_denied');
-    expect(await screen.findByRole('link', { name: tr.oauthCallback.restart })).toHaveAttribute('href', '/connect');
+    expect(await screen.findByRole('link', { name: en.oauthCallback.restart })).toHaveAttribute('href', '/connect');
   });
 
   it('says a TikTok sign-in renews itself and a Meta one tries to, never a raw instant', async () => {
@@ -357,14 +357,14 @@ describe('OAuthCallbackPage', () => {
       pending_id: PENDING_ID, assets: [{ kind_key: 'tiktok', external_id: 'open-1', name: 'atolye.video', public: { expires_at: at, scopes: ['video.publish'] } }],
     }, [`GET ${CALLBACK}`]: pendingAssets });
     renderAt('/oauth/callback/tiktok?state=s&code=c');
-    expect(await screen.findByText('Bu bağlantı kendini yeniler; sizin bir şey yapmanız gerekmez. TikTok yılda bir kez yeniden bağlanmanızı ister.')).toBeInTheDocument();
+    expect(await screen.findByText('This connection renews itself; nothing needs doing. TikTok asks you to connect again about once a year.')).toBeInTheDocument();
     expect(screen.queryByText(/2026-11-20T07:24/)).not.toBeInTheDocument();
   });
 
   it('gives a Meta access end as a date and says Jeeta tries to renew it', async () => {
     mockFetch({ 'GET /api/auth/me': me, [`GET ${CALLBACK}`]: pendingAssets });
     renderAt('/oauth/callback/meta?state=s&code=c');
-    const shown = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-12-21T09:00:00Z'));
-    expect(await screen.findByText(`Erişim ${shown} tarihinde sona erer. Jeeta bundan önce yenilemeyi dener; yenileyemezse yeniden bağlamanızı ister.`)).toBeInTheDocument();
+    const shown = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-12-21T09:00:00Z'));
+    expect(await screen.findByText(`Access ends on ${shown}. Jeeta tries to renew it before then; if it cannot, it asks you to connect again.`)).toBeInTheDocument();
   });
 });

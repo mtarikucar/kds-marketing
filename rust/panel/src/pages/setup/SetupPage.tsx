@@ -62,7 +62,6 @@ function CallDialog({ setup, save, onClose }: { setup: SetupOut; save: Save; onC
 
 function StartTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boolean }) {
   const w = useSetupWords();
-  const { i18n } = useTranslation();
   const client = useQueryClient();
   const modules = useModules();
   const [calling, setCalling] = useState(false);
@@ -96,7 +95,7 @@ function StartTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: bo
               {s.done ? <Check aria-label={w.done} className="h-4 w-4 shrink-0 text-success" /> : s.late ? <Clock aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" /> : <CircleDashed aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />}
               <span className={cn('min-w-0 flex-1', s.done && 'text-muted-foreground')}>
                 {w.steps[s.key] ?? s.key}
-                {!s.done && s.due && <span className={cn('block text-xs', s.late ? 'font-medium text-warning' : 'text-muted-foreground')}>{formatDate(s.due, i18n.language)}{s.late && ` · ${w.late}`}</span>}
+                {!s.done && s.due && <span className={cn('block text-xs', s.late ? 'font-medium text-warning' : 'text-muted-foreground')}>{formatDate(s.due)}{s.late && ` · ${w.late}`}</span>}
               </span>
               {action(s.key, s.done)}
             </div>
@@ -141,7 +140,7 @@ function AccountRow({ account: a, save, runs }: { account: SetupAccount; save: S
 
 function AccessTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boolean }) {
   const w = useSetupWords();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useSession().data;
   const client = useQueryClient();
   const modules = useModules();
@@ -181,7 +180,7 @@ function AccessTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: b
           <ul className="text-sm">
             {(all ? setup.agent_keys : setup.agent_keys.slice(0, 6)).map((k) => (
               <li key={k.key_id} className="flex items-center gap-2 border-t border-border py-2 first:border-t-0">
-                <span className="min-w-0 flex-1"><span className="block truncate">{k.name}</span><span className={cn('text-xs', k.idle ? 'text-warning' : 'text-muted-foreground')}>{k.seen_at ? `${w.lastSeen}: ${formatWhen(k.seen_at, i18n.language)}` : w.never}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{k.name}</span><span className={cn('text-xs', k.idle ? 'text-warning' : 'text-muted-foreground')}>{k.seen_at ? `${w.lastSeen}: ${formatWhen(k.seen_at)}` : w.never}</span></span>
                 {k.idle && revokes && <Button size="sm" variant="ghost" aria-label={`${k.name}: ${w.closeOne}`} loading={close.isPending && close.variables?.length === 1 && close.variables[0] === k.key_id} onClick={() => close.mutate([k.key_id])}>{w.closeOne}</Button>}
               </li>
             ))}
@@ -205,8 +204,8 @@ function AccessTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: b
       </Section>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 shadow-xs lg:col-span-2">
         <span className="min-w-0 flex-1 text-sm">
-          <span className="font-medium">{w.checked}: </span>{setup.access_reviewed_at ? formatWhen(setup.access_reviewed_at, i18n.language) : w.neverChecked}
-          <span className={cn('block text-xs', overdue ? 'text-warning' : 'text-muted-foreground')}>{w.checkDue}: {formatDate(setup.access_due.slice(0, 10), i18n.language)}</span>
+          <span className="font-medium">{w.checked}: </span>{setup.access_reviewed_at ? formatWhen(setup.access_reviewed_at) : w.neverChecked}
+          <span className={cn('block text-xs', overdue ? 'text-warning' : 'text-muted-foreground')}>{w.checkDue}: {formatDate(setup.access_due.slice(0, 10))}</span>
         </span>
         {runs && <Button size="sm" variant={overdue ? 'primary' : 'outline'} loading={save.isPending && save.variables?.access_reviewed} onClick={() => save.mutate({ access_reviewed: true })}><Check aria-hidden="true" className="h-4 w-4" />{w.checkNow}</Button>}
       </div>
@@ -249,7 +248,6 @@ function RequestDialog({ onClose }: { onClose: () => void }) {
 
 function DataTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boolean }) {
   const w = useSetupWords();
-  const { i18n } = useTranslation();
   const session = useSession().data;
   const client = useQueryClient();
   const manages = can(session, 'inbox.manage');
@@ -272,7 +270,7 @@ function DataTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boo
             <li key={q.id} className="border-t border-border py-3 first:border-t-0">
               <p className="font-medium">{w.kinds[q.kind]}</p>
               <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{q.note}</p>
-              <p className={cn('text-xs', new Date(q.due).getTime() - Date.now() < 10 * 86_400_000 ? 'font-medium text-warning' : 'text-muted-foreground')}>{w.lastDay}: {formatDate(q.due.slice(0, 10), i18n.language)}</p>
+              <p className={cn('text-xs', new Date(q.due).getTime() - Date.now() < 10 * 86_400_000 ? 'font-medium text-warning' : 'text-muted-foreground')}>{w.lastDay}: {formatDate(q.due.slice(0, 10))}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {q.person_id && <Button size="sm" variant="outline" asChild><Link to={`/inbox?person=${encodeURIComponent(q.person_id)}`}>{w.person}</Link></Button>}
                 {manages && (q.kind === 'delete' && q.person_id
@@ -281,7 +279,7 @@ function DataTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boo
               </div>
             </li>
           ))}
-          {answered.map((q) => <li key={q.id} className="flex items-center gap-2 border-t border-border py-2 text-muted-foreground"><Check aria-hidden="true" className="h-4 w-4 text-success" /><span className="min-w-0 flex-1">{w.kinds[q.kind]}</span><span className="text-xs">{w.answered}: {formatWhen(q.closed_at, i18n.language)}</span></li>)}
+          {answered.map((q) => <li key={q.id} className="flex items-center gap-2 border-t border-border py-2 text-muted-foreground"><Check aria-hidden="true" className="h-4 w-4 text-success" /><span className="min-w-0 flex-1">{w.kinds[q.kind]}</span><span className="text-xs">{w.answered}: {formatWhen(q.closed_at)}</span></li>)}
         </ul>
       </Section>
       <Section title={w.keep}>
@@ -300,7 +298,6 @@ function DataTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boo
 
 function HandoverTab({ setup, save }: { setup: SetupOut; save: Save }) {
   const w = useSetupWords();
-  const { i18n } = useTranslation();
   const workspace = useSession().data?.current_workspace;
   const pack = useQuery({ queryKey: ['setup-handover', workspace], queryFn: getHandover });
   return (
@@ -314,13 +311,13 @@ function HandoverTab({ setup, save }: { setup: SetupOut; save: Save }) {
                 {(['posts', 'cards', 'reports', 'files'] as const).map((k) => <div key={k}><dd className="text-2xl font-semibold tabular-nums">{pack.data[k]}</dd><dt className="text-xs text-muted-foreground">{w[k]}</dt></div>)}
               </dl>
               <div className="flex flex-wrap gap-2">
-                {pack.data.parts.map((p) => <Button key={p.part} asChild><a href={handoverHref(p.part)} download><Download aria-hidden="true" className="h-4 w-4" />{pack.data.parts.length > 1 ? w.part(p.part, pack.data.parts.length) : w.download}{p.bytes > 0 && ` (${formatBytes(p.bytes, i18n.language)})`}</a></Button>)}
+                {pack.data.parts.map((p) => <Button key={p.part} asChild><a href={handoverHref(p.part)} download><Download aria-hidden="true" className="h-4 w-4" />{pack.data.parts.length > 1 ? w.part(p.part, pack.data.parts.length) : w.download}{p.bytes > 0 && ` (${formatBytes(p.bytes)})`}</a></Button>)}
               </div>
             </>
           )}
         </QueryState>
       </Section>
-      <Section title={w.leaving} aside={setup.handed_over_at ? <Badge size="sm" tone="success">{w.handedOn}: {formatWhen(setup.handed_over_at, i18n.language)}</Badge> : <Button size="sm" variant="outline" loading={save.isPending} onClick={() => save.mutate({ handed_over: true })}>{w.handed}</Button>}>
+      <Section title={w.leaving} aside={setup.handed_over_at ? <Badge size="sm" tone="success">{w.handedOn}: {formatWhen(setup.handed_over_at)}</Badge> : <Button size="sm" variant="outline" loading={save.isPending} onClick={() => save.mutate({ handed_over: true })}>{w.handed}</Button>}>
         <ol className="list-decimal space-y-2 ps-5 text-sm">
           <li>{w.leave.pack}</li>
           <li><Link className="hover:underline" to="/setup?tab=access">{w.leave.accounts}</Link></li>

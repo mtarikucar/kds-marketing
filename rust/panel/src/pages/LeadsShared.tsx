@@ -385,7 +385,7 @@ export function HoursFields({
   onChange: (hours: Hours | null) => void;
   optional?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const h: Hours = value ?? { tz: localZone(), from: 9, to: 18, days: [1, 2, 3, 4, 5] };
   const set = (patch: Partial<Hours>) => onChange({ ...h, ...patch });
   return (
@@ -433,7 +433,7 @@ export function HoursFields({
                     set({ days: (e.target.checked ? [...h.days, d] : h.days.filter((x) => x !== d)).sort((a, b) => a - b) })
                   }
                 />
-                {weekdayName(d, i18n.language)}
+                {weekdayName(d)}
               </label>
             ))}
           </div>

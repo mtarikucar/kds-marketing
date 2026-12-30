@@ -340,7 +340,7 @@ async fn a_document_is_kept_as_a_download_only() {
     // Nothing of the file reaches the ledger.
     for entry in t.w.uow.snapshot().ledger {
         assert!(!entry.entry.payload.to_string().contains("PRIVATE-OFFER"));
-        assert!(!entry.entry.payload.to_string().contains("teklif"));
+        assert!(!entry.entry.payload.to_string().contains("quote"));
     }
 }
 

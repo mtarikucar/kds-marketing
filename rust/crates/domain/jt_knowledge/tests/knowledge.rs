@@ -54,7 +54,7 @@ fn card(body: &str, archived: bool) -> Card {
 
 #[test]
 fn titles_bodies_and_links_keep_their_limits() {
-    assert_eq!(validate_title("  Biz kimiz ").unwrap(), "Biz kimiz");
+    assert_eq!(validate_title("  Who we are ").unwrap(), "Who we are");
     let e = validate_title("   ").unwrap_err();
     assert_eq!((e.field.as_str(), e.reason), ("title", "empty"));
     assert!(validate_title(&"a".repeat(80)).is_ok());
@@ -331,7 +331,7 @@ fn stored_rows_read_tolerantly() {
     let user = UserId::new_v7();
     let card: Card = serde_json::from_value(json!({
         "id": KnowledgeCardId::new_v7(),
-        "title": "Ses tonu",
+        "title": "Voice",
         "revision": 3,
         "created_at": "2026-11-19T12:00:00Z",
         "created_by": {"kind": "human", "user_id": user},
@@ -378,12 +378,12 @@ fn stored_rows_read_tolerantly() {
         "revision": 2,
         "created_at": "2026-11-19T12:00:00Z",
         "created_by": user,
-        "outcome": {"summary": "Ürünler ve fiyat kartına eklendi", "a_later_outcome": {}},
+        "outcome": {"summary": "Products and prices kartına eklendi", "a_later_outcome": {}},
     }))
     .expect("a note reads");
     assert_eq!(
         note.outcome.unwrap().summary.as_deref(),
-        Some("Ürünler ve fiyat kartına eklendi")
+        Some("Products and prices kartına eklendi")
     );
 
     let p: Proposal = serde_json::from_value(json!({
@@ -495,22 +495,22 @@ fn the_owners_strategy_seeds_these_cards() {
     assert_eq!(
         titles,
         vec![
-            "Biz kimiz",
-            "Ürünler ve fiyat",
-            "Ses tonu",
-            "Müşterilerimiz",
-            "Paylaşım fikirleri",
-            "Kimi arıyoruz",
-            "Hesaplar ve kanallar",
-            "Referanslar"
+            "Who we are",
+            "Products and prices",
+            "Voice",
+            "Our customers",
+            "Post ideas",
+            "Who we look for",
+            "Accounts and channels",
+            "References"
         ]
     );
 
-    // Biz kimiz: the positioning, then what sets it apart.
+    // Who we are: the positioning, then what sets it apart.
     assert_eq!(
         parts.body("who_we_are"),
         format!(
-            "{}\n\nBizi farklı kılan: {}",
+            "{}\n\nWhat sets us apart: {}",
             s.identity.positioning, s.identity.usp
         )
     );
@@ -518,10 +518,10 @@ fn the_owners_strategy_seeds_these_cards() {
         "Kavrulmuş Kahve Atölyesi: Taze kavrulur, aynı hafta içilir. Mahallenin kavurma atölyesi; \
          tek kökenli ve harman çekirdekleri küçük partilerle kavurup ofislere, kafelere ve evlere \
          aynı hafta ulaştırır. 250 gramlık paketten haftalık toptan siparişe, dükkândan ve \
-         kargoyla.\n\nBizi farklı kılan: Kavrulduğu hafta teslim + tek kökenli çekirdeklerde açık \
+         kargoyla.\n\nWhat sets us apart: Kavrulduğu hafta teslim + tek kökenli çekirdeklerde açık \
          köken bilgisi + "
     ));
-    // Ürünler ve fiyat, Ses tonu: as written.
+    // Products and prices, Ses tonu: as written.
     assert_eq!(parts.body("products_prices"), s.identity.product);
     assert!(parts.body("products_prices").starts_with(
         "Çekirdeği küçük partilerle kavurur, kavrulduğu hafta teslim eder. Ürün grupları: (1) \
@@ -540,7 +540,7 @@ fn the_owners_strategy_seeds_these_cards() {
             .ends_with("Kısa slogan: 'Taze kavrulur, aynı hafta içilir.'")
     );
 
-    // Müşterilerimiz: the objective, a blank line, then the ten segments.
+    // Our customers: the objective, a blank line, then the ten segments.
     let customers = parts.body("customers");
     let (objective, segments) = customers.split_once("\n\n").unwrap();
     assert_eq!(objective, s.goals.objective);
@@ -574,7 +574,7 @@ fn the_owners_strategy_seeds_these_cards() {
         );
     }
 
-    // Paylaşım fikirleri: the seven live topics, in order.
+    // Post ideas: the seven live topics, in order.
     let ideas: Vec<&str> = parts.body("post_ideas").lines().collect();
     assert_eq!(ideas.len(), 7);
     for (line, h) in ideas.iter().zip(&hypotheses) {
@@ -585,13 +585,13 @@ fn the_owners_strategy_seeds_these_cards() {
     ));
     assert!(ideas[6].starts_with("• Yılbaşı hediye kutusu (TikTok): "));
 
-    // Kimi arıyoruz: the seven ICP entries; the rubric is not written.
+    // Who we look for: the seven ICP entries; the rubric is not written.
     let seek: Vec<&str> = parts.body("who_we_seek").lines().collect();
     assert_eq!(seek.len(), 7);
     let first = &s.prospecting.icp[0];
     assert_eq!(first.segment_key, "toptan");
     let expected = format!(
-        "• Kafe ve restoran toptan satışı: {}. Şehirler: {}. İşaretler: {}. Hariç: {}. Ölçek: {}.",
+        "• Kafe ve restoran toptan satışı: {}. Cities: {}. Signals: {}. Excluded: {}. Size: {}.",
         first.sectors.join(", "),
         first
             .areas
@@ -606,16 +606,16 @@ fn the_owners_strategy_seeds_these_cards() {
     assert_eq!(seek[0], expected);
     assert!(seek[0].starts_with(
         "• Kafe ve restoran toptan satışı: Bağımsız kafe ve kahve dükkânı, Kahvaltı salonu ve \
-         brunch mekânı, Restoran ve bistro, Pastane ve fırın. Şehirler: İzmir, Manisa, Aydın, \
-         Muğla, Denizli, Balıkesir, Uşak, Çanakkale. İşaretler: "
+         brunch mekânı, Restoran ve bistro, Pastane ve fırın. Cities: İzmir, Manisa, Aydın, \
+         Muğla, Denizli, Balıkesir, Uşak, Çanakkale. Signals: "
     ));
     assert!(!parts.body("who_we_seek").contains("uygunluk"), "no rubric");
 
-    // Hesaplar ve kanallar: one line per choice, `any` without a platform.
+    // Accounts and channels: one line per choice, `any` without a platform.
     let channels: Vec<&str> = parts.body("accounts_channels").lines().collect();
     assert_eq!(channels.len(), 7);
     assert!(channels[0].starts_with("• Instagram: Ana vitrin. "));
-    assert!(channels[1].starts_with("• E-posta: Ofis ve kafe görüşmelerinde birebir e-posta"));
+    assert!(channels[1].starts_with("• Email: Ofis ve kafe görüşmelerinde birebir e-posta"));
     assert!(channels[2].starts_with("• TikTok: Kavurma makinesinin başından kısa videolar: "));
     assert!(channels[3].starts_with("• LinkedIn şirket sayfası "));
     assert!(channels[4].starts_with("• WhatsApp Business hattı: "));
@@ -679,7 +679,7 @@ fn a_long_body_keeps_whole_lines_and_says_how_many_are_left() {
     assert!(body.starts_with("Baş\n\n• 000 "));
     let kept: Vec<&str> = body.lines().filter(|l| l.starts_with("• ")).collect();
     let more = 100 - kept.len();
-    assert!(body.ends_with(&format!("\n(+{more} satır daha)")), "{body}");
+    assert!(body.ends_with(&format!("\n(+{more} more lines)")), "{body}");
     assert!(
         kept.iter().all(|l| l.chars().count() == 101),
         "only whole lines"
@@ -854,7 +854,7 @@ fn what_a_draft_wrote_and_no_approval_applied_becomes_proposals() {
         (log.kind, log.title.as_deref(), log.body.as_str()),
         (
             ProposalKind::CardNew,
-            Some("Önceki görüşmeler"),
+            Some("Past conversations"),
             "• Öncelik kurumsal"
         )
     );
@@ -883,11 +883,11 @@ fn platforms_have_the_owners_names() {
         ("tiktok", "TikTok"),
         ("youtube", "YouTube"),
         ("pinterest", "Pinterest"),
-        ("google_business", "Google İşletme"),
-        ("mailbox", "E-posta"),
+        ("google_business", "Google Business"),
+        ("mailbox", "Email"),
         ("whatsapp_cloud", "WhatsApp"),
         ("sms_line", "SMS"),
-        ("meta_ads", "Meta reklam"),
+        ("meta_ads", "Meta ads"),
     ] {
         assert_eq!(platform_name(kind), Some(name));
     }

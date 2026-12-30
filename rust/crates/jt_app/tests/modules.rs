@@ -506,9 +506,9 @@ async fn builtin_catalog_has_four_studio_modules_and_only_strategy_is_required()
         .blueprint
         .workflow;
     assert_eq!(steps.len(), 14);
-    assert!(steps[0].starts_with("Amacı belirle:"));
-    assert!(steps[8].starts_with("Materyali üret ya da topla:"));
-    assert!(steps[13].starts_with("Paketle:"));
+    assert!(steps[0].starts_with("Set the purpose:"));
+    assert!(steps[8].starts_with("Make or gather the material:"));
+    assert!(steps[13].starts_with("Package:"));
     assert!(steps.iter().all(|s| s.chars().count() <= 500));
 }
 

@@ -1,105 +1,9 @@
-import { useTranslation } from 'react-i18next';
 
 type Words = {
   [key: string]: string | ((...args: never[]) => string);
 };
 
-const tr = {
-  title: 'Akış',
-  wholeFlow: 'Bütün akış', comesIn: 'Gelen', goesOut: 'Giden', rightNow: 'Şu an', working: 'çalışıyor', ready: 'hazır', notYet: 'son 7 günde çalışmadı', moreWork: (n: number) => `${n} tane daha`, nothingWaits: 'Bekleyen iş yok',
-  hubSources: 'Kaynaklar', oneSource: 'Kaynak', seatAgent: 'Ajan oturt', standUp: (n: string) => `${n}: yerinden kaldır`, connectIn: 'Gelen bağla', connectOut: 'Giden bağla',
-  showOthers: 'Eklenebilecekleri de göster',
-  mapLabel: 'Modül haritası', notInstalled: 'Ekli değil',
-  waitingN: (n: number) => `${n} kayıt bekliyor`, workN: (n: number) => `${n} iş bekliyor`,
-  needsConnection: 'Bağlantı gerekiyor', builtin: 'Hazır modül', own: 'Kendi modülün', ownShort: 'SENİN',
-  legendNative: 'Hazır modüller arası akış', legendShared: 'Kendi modülünle ortak kayıtlar üzerinden akış',
-  legendMaybe: 'Eklenirse bağlanır', legendUnfed: 'Beslenmeyen girdi',
-  legendHow: 'Ortada bilgi bankası var; neredeyse her şey ondan beslenir. Oklardaki sayı son 7 günde gerçekten geçen kayıtlardır, turuncu rozet bekleyenlerdir. Noktalı çizgiler kaynaklardır (bağlı hesaplar, araçlar). Kutuları istediğin yere sürükle, iki parmakla ya da tekerlekle yakınlaştır. Bir modüle dokununca yalnızca o ve ona bağlı olanlar kalır.',
-  legendStalled: 'Son 7 günde hiçbir şey geçmedi',
-  stalledTitle: 'Takılanlar', stalledLine: (from: string, to: string, kind: string) => `${from} → ${to}: ${kind} 7 günden uzun bekliyor`,
-  movedN: (n: number) => n ? `7 günde ${n}` : '7 günde yok', notCounted: 'Bu yol henüz sayılmıyor',
-  pickTitle: 'Bir modül seç', pickBody: 'Ne aldığını, ne ürettiğini ve nerede bir şeyin beklediğini görmek için haritada bir modüle tıkla.',
-  consumes: 'Aldıkları', source: 'Başka modülden bir şey almıyor; akışın başı.',
-  fedBy: (list: string) => `Besleyen: ${list}`, nobodyMakes: 'Bunu üreten ekli bir modül yok.',
-  produces: 'Ürettikleri', sink: 'Başka modüle bir şey üretmiyor; akışın sonu.',
-  goesTo: (list: string) => `Gidiyor: ${list}`, nobodyTakes: 'Bunu alan ekli bir modül yok.',
-  workLabel: 'Bekleyen iş', agentsLabel: 'Atanmış ajan', anyAgent: 'Herkes',
-  openScreen: 'Ekranını aç', install: 'Ekle', settings: 'Ayarlar',
-  close: 'Kapat', removeModule: 'Kaldır',
-  linkTitle: (from: string, to: string) => `${from} → ${to}`, carries: (kinds: string) => `Taşıdığı: ${kinds}`,
-  feedbackNote: 'Geri besleme: yayınların ve reklamların sonuçları geçmiş sonuçlara döner, fikirler onlardan öğrenir.',
-  approvalNote: 'Kesikli çizgi: burada harcama ancak bir kişi onaylayınca yapılır.',
-  cut: 'Bağlantıyı sök', restore: 'Geri tak', cutsTitle: 'Söktüğün bağlantılar',
-  linkRefused: 'Hazır bir modül yalnızca kendi işinin ürettiği türleri verebilir.',
-  noLink: 'Bu iki modül arasında akan bir şey yok.',
-  formatOf: (kind: string) => `${kind} biçimi`, fieldName: 'Alan adı', fieldType: 'Türü', fieldRequired: 'Zorunlu',
-  addField: 'Alan ekle', removeField: 'Alanı kaldır',
-  type_text: 'metin', type_number: 'sayı', type_date: 'tarih', type_boolean: 'evet/hayır', type_list: 'liste', type_object: 'nesne', type_any: 'herhangi',
-  linkingTitle: 'Bağlantı kur', linkingFrom: 'Besleyecek kutuya dokun.',
-  linkingTo: (from: string) => `${from} seçildi. Şimdi beslenecek kutuya dokun.`,
-  pickKind: (from: string, to: string) => `${from} → ${to}: bu bağlantı ne taşısın?`,
-  feedbackToggle: 'Geri besleme okları', linkStart: 'Bağla', stateButton: 'Durum',
-  zoomIn: 'Yakınlaştır', zoomOut: 'Uzaklaştır', fit: 'Ekrana sığdır', resetLayout: 'Yerleşimi sıfırla',
-  group: 'Grupla', groupMake: 'Grubu kur', groupName: 'Grup adı', groupColor: (c: string) => `Renk: ${c}`,
-  unlinkFrom: (m: string) => `${m} bağlantısını sök`, addSourceTo: (m: string) => `${m}: kaynak ekle`, connectedSources: 'Bağlı kaynaklar',
-  workerModel: 'Yapay zekâ modeli', modelReply: 'Otomatik yanıt', modelDraft: 'İlk mesaj taslağı', workerScheduled: 'Zamanlanmış ajan', workerAgent: 'Ajan', workerCalls: 'Son 7 günde işlem', workerSeen: 'Son çalışma', workerFeeds: 'Çalıştığı modüller', seatsTitle: 'Oturduğu yer', seatLabel: 'Koltukta', seatIn: 'Bir modüle oturt', unseat: (m: string) => `${m} koltuğundan kaldır`,
-  groupNoun: 'Grup', selection: 'Seçilenler', menu: 'Harita menüsü', hide: 'Haritadan kaldır', showHidden: (n: number) => `Kaldırılanları geri getir (${n})`,
-  undo: 'Geri al', redo: 'Yinele', selectAll: 'Tümünü seç', toolSelect: 'Seçme (V)', toolHand: 'Kaydırma (H)', layoutShort: 'Düzenli', bend: 'Kırılma noktası',
-  lineStraight: 'Düz çizgiler', lineSquare: 'Devre çizgileri', removeBends: 'Kırılmaları kaldır',
-  tray: 'Bir modülde yeri yok', looseOut: (k: string) => `${k}: alan modül yok`, looseIn: (k: string) => `${k}: veren modül yok`,
-  alignLeft: 'Sola hizala', alignHCenter: 'Yatay ortala', alignRight: 'Sağa hizala', alignTop: 'Üste hizala', alignVCenter: 'Dikey ortala', alignBottom: 'Alta hizala',
-  spaceH: 'Yatayda eşit aralık', spaceV: 'Dikeyde eşit aralık',
-  details: 'Ayrıntılar', collapse: 'Katla', expand: 'Aç', ungroup: 'Grubu çöz', groupPicked: (n: number) => `${n} kutu seçili`, groupMembers: 'İçindekiler',
-  toolbar: 'Harita araçları', linkFromHere: 'Buradan bağla', sameModule: 'Bir kutu kendini besleyemez.',
-  linking: 'Bağlanıyor…', nothingToGive: 'Bu modül başka bir kutuya verecek bir şey üretmiyor.',
-  addSource: 'Kaynak ekle', fromShowcase: 'Vitrinden modül', fromShowcaseHint: 'Jeeta’nın ve işletmelerin modülleri', ownModule: 'Kendi modülün', ownModuleHint: 'Ajanına yaptır ya da kendin tanımla', accountOrAgent: 'Hesap ya da ajan', accountOrAgentHint: 'Bir modüle bağlanır',
-  mcpTitle: 'Kendi kaynağın', mcpBody: '', sourceAbout: 'Ne için, nasıl kullanılır', sourceAboutHint: 'Örn. İşletme arar; şehir ve sektörle sor.',
-  mcpName: 'Adı', mcpNameHint: 'Örn. Sipariş veritabanı', mcpEndpoint: 'Adresi (MCP, varsa)', mcpToken: 'Erişim anahtarı',
-  mcpModule: 'Bağlandığı modül', mcpNoModule: 'Şimdilik hiçbiri', mcpConnect: 'Ekle',
-  otherPlatform: 'Başka platform', notHere: 'Bu bağlantı buradan kurulamıyor.', allConnections: 'Tüm bağlantılar',
-  sourcesTitle: 'Kaynakları', wantLine: (kinds: string) => `Bağlanmadı: ${kinds}`,
-  sourceOk: 'Bağlı ve çalışıyor.', sourceBroken: 'Bağlantı koptu; yeniden bağla.', sourcePending: 'Henüz doğrulanmadı.',
-  feedsTitle: 'Beslediği modüller', feedsNone: 'Henüz hiçbir modül kullanmıyor.',
-  retire: 'Kaynağı kaldır', retireSure: 'Evet, kaldır',
-  wantTitle: (module: string) => `${module} için bağlantı gerekli`, wantBody: 'Bu modülün çalışması için aşağıdakilerden birini bağla.',
-  wantsTitle: 'Bağlantı bekleyenler', connectShort: 'Bağla', noManage: 'Bağlantı kurmak için yönetim yetkisi gerekiyor.',
-  allGood: 'Her şey akıyor; bekleyen bir sorun yok.',
-  // Module screen: its records.
-  tab: 'Gelen ve giden kayıtlar', tabBody: 'Bu modüle diğer modüllerden gelenler ve bu modülün ürettikleri.',
-  inbox: 'Bekleyenler', received: 'İşlenenler', producedTab: 'Üretilenler',
-  emptyInbox: 'Bekleyen kayıt yok.', emptyReceived: 'Henüz işlenen kayıt yok.', emptyProduced: 'Bu modül henüz kayıt üretmedi.',
-  noConsumes: 'Bu modül başka modülden kayıt almıyor. Ayarlardan aldığı türleri seçebilirsin.',
-  noProduces: 'Bu modül kayıt üretmiyor. Ayarlardan ürettiği türleri seçebilirsin.',
-  from: (module: string) => `Gönderen: ${module}`, used: 'Kullanıldı', skipped: 'Atlandı',
-  // Why a module left a record out, by the reason its own rules gave.
-  why: (reason: string) => (({ format: 'Biçimi yanlış: feed_post, carousel, reel ya da story olarak yeniden gönder', material_ids: 'Dosya seçilmemiş: kütüphaneden dosyasıyla yeniden gönder', look_required: 'Görseline bakılmamış: bakıp yeniden gönder', nothing_to_shoot: 'Çekilecek bir şey istemiyor', already_asked: 'Çekimi zaten istendi', not_open: 'Fikir kenara ayrılmış: önce yeniden aç', in_production: 'İçeriği zaten hazırlanıyor', duplicate: 'Zaten var', already_a_prospect: 'Zaten bir aday', do_not_contact: 'Aranmayacaklar listesinde', already_an_order: 'Siparişi zaten açık', told_twice: 'Aynı satış zaten bildirildi', journey_lost: 'Bu müşteriyle iş kaybedilmişti: önce yolculuğu yeniden aç', out_of_range: 'Tutar fiyat aralığının dışında', phone: 'Telefon numarası yanlış: düzeltip yeniden gönder', email: 'E-posta adresi yanlış: düzeltip yeniden gönder', amount_minor: 'Tutar yok ya da yanlış: düzeltip yeniden gönder', currency: 'Para birimi yanlış: düzeltip yeniden gönder' } as Record<string, string>)[reason.split(':')[0] ?? ''] ?? (/^[a-z]+_[a-z_]+(:|$)/.test(reason) ? 'Modülün kuralına uymadı: düzeltip yeniden gönder' : '')),
-  use: 'Kullanıldı', skip: 'Atla',
-  open: 'Aç', marked: 'İşaretlendi.',
-  emit: 'Sonraki modüle gönder', give: 'Elle ver', given: 'Eklendi', byHand: 'elle verildi', goneOutside: 'Bağlantısı kaldırılan ajan', moreFields: 'Diğer alanlar', onePerLine: 'Her satıra bir tane', pairPerLine: 'Her satıra bir tane, örneğin tıklama: 120',
-  kind: 'Tür', recordTitle: 'Başlık', summary: 'Özet', link: 'Bağlantı', linkHint: 'İsteğe bağlı: /content gibi bir panel yolu ya da https adresi.',
-  send: 'Gönder', sent: (n: number) => n ? `Gönderildi, ${n} modül alacak.` : 'Gönderildi. Bu türü alan ekli bir modül yok.',
-  noPermission: 'Kayıt göndermek ve işaretlemek için akış yetkisi gerekiyor.',
-  declares: 'Akıştaki yeri', consumesKinds: 'Aldığı türler', producesKinds: 'Ürettiği türler', none: 'Yok',
-  viewOnMap: 'Haritada gör',
-  save: 'Kaydet', cancel: 'Vazgeç', edit: 'Değiştir',
-  consumesHint: 'Bu modüle hangi kayıtlar gelsin?', producesHint: 'Bu modül hangi kayıtları üretir?',
-  jobs: 'İşler', running: 'Süren', ended: 'Biten', noJobs: 'Süren iş yok.', cancelJob: (t: string) => `${t}: iptal et`, aPerson: 'Bir kişi',
-  state_asked: 'Bekliyor', state_accepted: 'Yapılıyor', state_cancelling: 'Durduruluyor', state_done: 'Bitti', state_refused: 'Kabul edilmedi', state_failed: 'Olmadı', state_cancelled: 'İptal edildi', state_timed_out: 'Süresi doldu',
-  found: 'Bulunan', note_tool_unreachable: 'Araca ulaşılamadı.', note_tool_disconnected: 'Aracın bağlantısı kaldırılmış.', note_tool_refused: 'Araç kabul etmedi.', note_tool_error: 'Araç hata verdi.', note_tool_answer_unfit: 'Gelen cevap beklenen biçimde değil.', note_tool_no_answer: 'Araçtan cevap gelmedi.', note_source_changed: 'Kaynak dosya değişti.', note_target_reached: 'İstenen sayıya ulaşıldı.',
-  services: 'Servisler', addService: 'Servis ekle', serviceName: 'Adı', serviceNameHint: 'Örn. Görsel üret', asksWith: 'Ne sorulur', answersWith: 'Ne döner', longJob: 'Uzun sürer, ilerlemesi görünür', whoAnswers: (s: string) => `${s}: kim cevaplıyor`, nobody: 'Cevaplayan yok', modulesGroup: 'Modüller', agentsGroup: 'Ajanlar', toolsGroup: 'Bağlı araçlar', serviceTool: 'Çağrılacak aracın adı, örn. get_price', removeService: (s: string) => `${s}: kaldır`, askIt: 'Sor', askOf: (s: string) => `${s}: sor`, serviceThere: 'Bu adda bir servis var.', openCalls: 'Süren işleri var; önce onlar bitsin ya da iptal et.',
-  addInput: 'Giriş ekle', addOutput: 'Çıkış ekle', addInputTo: (m: string) => `${m}: giriş ekle`, addOutputTo: (m: string) => `${m}: çıkış ekle`,
-  addedPorts: 'Eklediklerin', takeOff: (k: string) => `${k}: kaldır`, topics: 'Ne gelsin ya da gitsin', newTopic: 'Yeni bir şey yaz', topicType: 'Alanları', ownFields: 'Kendi alanları',
-  sameAs: (k: string) => `${k} gibi`, topicThere: 'Bu adda biri zaten var.', workedItself: 'Modül bunu kendisi işler.', workedBySeat: 'Bunu modülün yerinde oturan işler.', waitingToo: 'Şimdiye kadar yazılanlar da gelsin',
-  newKind: 'Yeni tür', toolsN: (n: number) => `${n} araç`, moduleAddress: 'Bu modülün MCP adresi', addKind: 'Türü ekle', createModule: 'Yeni modül', moduleName: 'Adı', moduleJob: 'İşi', moduleJobHint: 'Her satır bir adım; oturan ajan bunu okur.', create: 'Oluştur', runHere: 'Bu modülde ne yapsın?',
-  runner: 'Bağlı araç çalıştırsın', runnerBody: 'Bekleyen her kayıt beş dakikada bir bağlı MCP aracına gönderilir; cevabı bu modülün kaydı olur.',
-  runnerNoTool: 'Önce Bağlantılar\'dan bir MCP aracı bağla (tür: Kendi aracın).', runnerTool: 'Bağlantı', runnerToolName: 'Aracın adı',
-  runnerProduces: 'Cevap ne olarak kaydedilsin?', runnerNothing: 'Kaydedilmesin', runnerArgs: 'Argümanlar (JSON, isteğe bağlı)',
-  runnerArgsHint: '{{title}}, {{summary}}, {{data}} gibi alanlar kaydın değeriyle doldurulur. Boş bırakırsan başlık, özet, tür ve veri gider.',
-  runnerArgsBad: 'Argümanlar bir JSON nesnesi olmalı.', runnerOn: 'Açık', runnerSaved: 'Çalıştırıcı kaydedildi.',
-  runnerActive: (tool: string, name: string) => `${name} üzerinden ${tool} çalışıyor.`, runnerOff: (tool: string) => `${tool} kapalı.`,
-};
-
-const en: typeof tr = {
+const WORDS = {
   title: 'Flow',
   wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not in the last 7 days', moreWork: (n: number) => `${n} more`, nothingWaits: 'Nothing waits',
   hubSources: 'Sources', oneSource: 'Source', seatAgent: 'Seat an agent', standUp: (n: string) => `${n}: take out of the seat`, connectIn: 'Connect an input', connectOut: 'Connect an output',
@@ -192,12 +96,11 @@ const en: typeof tr = {
   runnerActive: (tool: string, name: string) => `${tool} runs through ${name}.`, runnerOff: (tool: string) => `${tool} is off.`,
 };
 
-export type FlowCopy = typeof tr;
+export type FlowCopy = typeof WORDS;
 type Args<K extends keyof FlowCopy> = FlowCopy[K] extends (...args: infer A) => string ? A : [];
 
 export function useFlowCopy() {
-  const { i18n } = useTranslation();
-  const words: FlowCopy = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr') ? tr : en;
+  const words: FlowCopy = WORDS;
   return <K extends keyof FlowCopy>(key: K, ...args: Args<K>): string => {
     const value = words[key] as Words[string];
     return typeof value === 'function' ? (value as (...a: unknown[]) => string)(...args) : value;

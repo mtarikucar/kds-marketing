@@ -5,31 +5,23 @@ import { useParams } from 'react-router-dom';
 import { CalendarDays, Check, Clock, Link2Off, PencilLine } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import { planApprove, planChange, planPage, planPost, type PlanPage as Page, type PlanPageItem } from '@/api/planPage';
-import { Button, Callout, cn, Dialog, DialogContent, DialogDescription, DialogTitle, LanguageSwitcher, Skeleton, Textarea } from '@/components/ui';
+import { Button, Callout, cn, Dialog, DialogContent, DialogDescription, DialogTitle, Skeleton, Textarea } from '@/components/ui';
 import { aboutSlides, SlidePicker } from './posts/SlidePicker';
 import { formatName } from './posts/words';
 
 const COPY = {
-  tr: {
-    title: 'Paylaşım planı', none: 'Şu an planda paylaşım yok', gone: 'Bu bağlantı artık açık değil', goneNext: 'Yenisini sana gönderen kişiden iste.', failed: 'Açılamadı', retry: 'Yeniden dene',
-    waitingList: 'Onayını bekliyor', state: { planned: 'Planlandı', ready: 'Hazır', waiting: 'Onay bekliyor' }, until: (d: string) => `En geç ${d}`,
-    approve: 'Onayla', change: 'Değişiklik iste', what: 'Ne değişsin?', slide: 'Görsel', send: 'Gönder', back: 'Vazgeç', changed: 'Bu paylaşım az önce değişti. Yeniden aç.', refused: 'Gönderilemedi. Yeniden dene.',
-  },
-  en: {
-    title: 'Posting plan', none: 'No posts are planned right now', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', failed: 'It could not be opened', retry: 'Try again',
-    waitingList: 'Waiting for your approval', state: { planned: 'Planned', ready: 'Ready', waiting: 'Waiting for approval' }, until: (d: string) => `By ${d}`,
-    approve: 'Approve', change: 'Ask for a change', what: 'What should change?', slide: 'Image', send: 'Send', back: 'Cancel', changed: 'This post has just changed. Open it again.', refused: 'It could not be sent. Try again.',
-  },
+  title: 'Posting plan', none: 'No posts are planned right now', gone: 'This link is no longer open', goneNext: 'Ask whoever sent it for a new one.', failed: 'It could not be opened', retry: 'Try again',
+  waitingList: 'Waiting for your approval', state: { planned: 'Planned', ready: 'Ready', waiting: 'Waiting for approval' }, until: (d: string) => `By ${d}`,
+  approve: 'Approve', change: 'Ask for a change', what: 'What should change?', slide: 'Image', send: 'Send', back: 'Cancel', changed: 'This post has just changed. Open it again.', refused: 'It could not be sent. Try again.',
 };
-type Copy = typeof COPY.tr;
+type Copy = typeof COPY;
 
 const LOOK = { planned: { icon: CalendarDays, tone: 'text-muted-foreground' }, ready: { icon: Check, tone: 'text-success' }, waiting: { icon: Clock, tone: 'text-warning' } };
 
 function useWhen() {
-  const { i18n } = useTranslation();
   return {
-    day: (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', weekday: 'long' }),
-    time: (at: string) => new Date(at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }),
+    day: (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', weekday: 'long' }),
+    time: (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
   };
 }
 
@@ -114,8 +106,7 @@ function PostView({ token, row, copy, onClose }: { token: string; row: string; c
  * waits for their answer comes first.
  */
 export function PlanPage() {
-  const { i18n } = useTranslation();
-  const copy = i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  const copy = COPY;
   const when = useWhen();
   const { token = '' } = useParams();
   const page = useQuery({ queryKey: ['plan-page', token], queryFn: () => planPage(token), retry: false, refetchOnWindowFocus: true });
@@ -146,7 +137,7 @@ export function PlanPage() {
   return (
     <div className="min-h-screen bg-background">
       <main id="main-content" className="mx-auto w-full max-w-lg px-4 pb-16 pt-5">
-        <div className="flex items-center justify-between gap-3"><p className="font-semibold [overflow-wrap:anywhere]">{business}</p><LanguageSwitcher /></div>
+        <div className="flex items-center justify-between gap-3"><p className="font-semibold [overflow-wrap:anywhere]">{business}</p></div>
         {page.isPending ? <Skeleton className="mt-8 h-40 w-full" />
           : gone ? notice(copy.gone, copy.goneNext)
             : !page.data ? notice(copy.failed, undefined, true)

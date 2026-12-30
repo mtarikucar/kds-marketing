@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import {
   capabilities,
   connectorHealth,
@@ -21,7 +21,7 @@ const routes = {
   'GET /api/connectors/health': connectorHealth,
   'GET /api/connectors/hooks': hooks,
 };
-const copy = tr.capabilities.workbench;
+const copy = en.capabilities.workbench;
 const row = (name: string) => screen.queryByRole('button', { name: new RegExp(`^${name}`) });
 const shown = (name: string) => waitFor(() => expect(row(name)).toBeInTheDocument());
 describe('purpose-driven connections', () => {
@@ -41,10 +41,10 @@ describe('purpose-driven connections', () => {
     mockFetch(routes);
     const { router } = renderAt('/capabilities');
     await shown('Atölye Instagram');
-    await user.click(screen.getByRole('button', { name: tr.connections.new }));
+    await user.click(screen.getByRole('button', { name: en.connections.new }));
     expect(router.state.location.search).toBe('?new=1');
     const sheet = within(await screen.findByRole('dialog'));
-    expect(sheet.getByRole('button', { name: /^Kendi kaynağın/ })).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: /^Your own source/ })).toBeInTheDocument();
     expect(sheet.getByRole('button', { name: 'Instagram' })).toBeInTheDocument();
   });
   it('combines search and status, and resets an empty result', async () => {
@@ -74,7 +74,7 @@ describe('purpose-driven connections', () => {
     renderAt('/capabilities?goal=publishing');
     await shown('Atölye Instagram');
     expect(screen.queryByRole('tab', { name: copy.technicalTab })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.connections.new })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.connections.new })).not.toBeInTheDocument();
   });
   it('pages long lists and resets the page when searching', async () => {
     const user = userEvent.setup();
@@ -99,13 +99,13 @@ describe('purpose-driven connections', () => {
   it('offers one setup step instead of empty filters, respecting management permission', async () => {
     mockFetch({ ...routes, 'GET /api/capabilities': [] });
     const view = renderAt('/capabilities');
-    await waitFor(() => expect(screen.getAllByRole('button', { name: tr.connections.new }).length).toBe(2));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: en.connections.new }).length).toBe(2));
     expect(screen.queryByRole('textbox', { name: copy.search })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: copy.statusLabel })).not.toBeInTheDocument();
     view.unmount();
     mockFetch({ ...routes, 'GET /api/capabilities': [], 'GET /api/auth/me': repMe });
     renderAt('/capabilities');
     expect(await screen.findByText(copy.managerNeeded)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.connections.new })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.connections.new })).not.toBeInTheDocument();
   });
 });

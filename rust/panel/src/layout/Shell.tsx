@@ -37,7 +37,6 @@ import { QueryState } from '@/components/QueryState';
 import {
   Button,
   EmptyState,
-  LanguageSwitcher,
   Select,
   SelectContent,
   SelectItem,
@@ -397,7 +396,7 @@ export function Shell() {
               <DropdownMenuContent align="end" side="top" className="min-w-[14rem]">
                 {current && <div className="flex items-center justify-between px-2 py-1.5"><span className="text-sm">{t('shell.workspace')}</span><WorkspaceStatusBadge status={current.workspace_status} /></div>}
                 {collapsed && me.memberships.length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}
-                <div className="flex items-center justify-between px-1 py-1"><ThemeToggle /><LanguageSwitcher /></div>
+                <div className="flex items-center justify-between px-1 py-1"><ThemeToggle /></div>
                 <DropdownMenuItem onSelect={toggleSidebar}>{collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}{t(collapsed ? 'nav.expand' : 'nav.collapse')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => signOut.mutate()}><LogOut className="h-4 w-4" aria-hidden="true" />{t('shell.logout')}</DropdownMenuItem>
               </DropdownMenuContent>
@@ -417,7 +416,7 @@ export function Shell() {
                 <SheetTitle><Brand /></SheetTitle>
                 <Businesses me={me} />
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
-                <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><LanguageSwitcher /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
+                <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
                 <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>
               </SheetContent>
             </Sheet>

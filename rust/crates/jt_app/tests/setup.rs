@@ -182,7 +182,7 @@ async fn the_welcome_form_is_filled_in_without_an_account_until_it_is_closed() {
     assert_eq!(s.intake.unwrap().answers["never"], "Rakip adı");
     let told = notes(&w).await;
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].contains("Asla söylenmeyecek") && told[0].contains("Rakip adı"));
+    assert!(told[0].contains("What must never be said or shown") && told[0].contains("Rakip adı"));
 
     // Renewed, closed and mistyped links answer alike, and so does one of a person who left.
     let second = token(link(true, true).await);
@@ -308,9 +308,9 @@ async fn the_package_holds_the_posts_the_words_and_the_files() {
     while let Some(chunk) = f.bytes.next_chunk().await.unwrap() {
         zip.extend_from_slice(&chunk);
     }
-    // For opening by hand: `target/tmp/devir.zip`.
+    // For opening by hand: `target/tmp/handover.zip`.
     std::fs::write(
-        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("devir.zip"),
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("handover.zip"),
         &zip,
     )
     .unwrap();
@@ -319,6 +319,6 @@ async fn the_package_holds_the_posts_the_words_and_the_files() {
     let entries = usize::from(u16::from_le_bytes([zip[end + 10], zip[end + 11]]));
     let has = |name: &str| zip.windows(name.len()).any(|x| x == name.as_bytes());
     assert!(entries > what.files);
-    assert!(has("paylasimlar.csv") && has("dosyalar/"));
+    assert!(has("posts.csv") && has("files/"));
     assert!(material.erased_at.is_none());
 }

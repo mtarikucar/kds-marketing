@@ -9,10 +9,10 @@ import { errorMessage } from '@/lib/errors';
 import { formatBytes, formatDateTime } from '@/lib/format';
 
 export function HealthPage() {
-  const {t,i18n}=useTranslation();const health=useQuery({queryKey:['platform','health'],queryFn:getHealth});
+  const { t }=useTranslation();const health=useQuery({queryKey:['platform','health'],queryFn:getHealth});
   const [operator,setOperator]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);
   const h=health.data;
-  const date=(value:string|null)=>formatDateTime(value,i18n.language)||t('platform.health.unknown');
+  const date=(value:string|null)=>formatDateTime(value)||t('platform.health.unknown');
   async function reset() {
     setBusy(true);const value=password;setPassword('');
     try{await resetOperatorPassword(operator.trim(),value);toast.success(t('platform.health.resetDone'));}
@@ -24,14 +24,14 @@ export function HealthPage() {
       <dl className="grid gap-x-8 gap-y-6 border-y border-border py-6 text-sm [&_dt]:text-muted-foreground [&_dd]:mt-1 [&_dd]:font-medium sm:grid-cols-3">
         {(['database','files','disk','connectors_state'] as const).map(k=><div key={k}><dt>{t(`platform.health.${k}`)}</dt><dd>{t(`platform.health.${h[k]}`)}</dd></div>)}
         <div><dt>{t('platform.health.boot')}</dt><dd>{t(h.boot_complete?'platform.health.ok':'platform.health.degraded')}</dd></div>
-        <div><dt>{t('platform.health.diskBytes')}</dt><dd>{h.disk_available_bytes==null?t('platform.health.unknown'):formatBytes(h.disk_available_bytes,i18n.language)}</dd></div>
+        <div><dt>{t('platform.health.diskBytes')}</dt><dd>{h.disk_available_bytes==null?t('platform.health.unknown'):formatBytes(h.disk_available_bytes)}</dd></div>
         <div><dt>{t('platform.health.pool')}</dt><dd>{h.database_pool_idle} / {h.database_pool_size}</dd></div>
         <div><dt>{t('platform.health.observed')}</dt><dd>{date(h.observed_at)}</dd></div>
         <div><dt>{t('platform.health.started')}</dt><dd>{date(h.process_started_at)}</dd></div>
       </dl>
       <p className="text-sm text-muted-foreground">{t('platform.health.history')}</p>
       <details className="space-y-4 border-t border-border pt-5">
-      <summary className="cursor-pointer text-sm font-medium">{t('platform.health.workbench.details', { defaultValue: 'İşler, bağlantılar ve yedekleme' })}</summary>
+      <summary className="cursor-pointer text-sm font-medium">{t('platform.health.workbench.details')}</summary>
       <section className="space-y-2 border-t border-border pt-5 text-sm leading-6"><h2 className="font-display text-h3">{t('platform.health.jobs')}</h2>{h.jobs.map(j=><p key={j.name}>{j.name} · {date(j.last_success_at)} · {t('platform.health.failures')}: {j.failed_total}</p>)}</section>
       <section className="space-y-2 border-t border-border pt-5 text-sm leading-6"><h2 className="font-display text-h3">{t('platform.health.connectors')}</h2>{h.connectors.map(c=><p key={`${c.workspace_id}:${c.kind_key}`}>{c.workspace_id} · {c.kind_key} · {t('platform.health.reconnect')}: {c.reconnect_required} · {date(c.expires_before)}</p>)}</section>
       <section className="space-y-2 border-t border-border pt-5 text-sm leading-6"><h2 className="font-display text-h3">{t('platform.health.webhooks')}</h2><p>{t('platform.health.accepted')}: {h.webhooks.accepted} · {t('platform.health.unrouted')}: {h.webhooks.unrouted} · {t('platform.health.unresolved')}: {h.webhooks.unresolved}</p></section>

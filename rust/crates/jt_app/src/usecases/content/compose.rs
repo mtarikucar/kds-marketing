@@ -38,7 +38,7 @@ use uuid::Uuid;
 /// The most files one write attaches.
 pub const MAX_FILES: usize = 10;
 /// What an empty cancellation reason is saved as.
-pub const DEFAULT_CANCEL_REASON: &str = "Sahibi iptal etti";
+pub const DEFAULT_CANCEL_REASON: &str = "The owner cancelled it";
 
 fn invalid(field: &str, reason: &str, message: &str) -> AppError {
     AppError::validation(message, json!({"field": field, "reason": reason}))

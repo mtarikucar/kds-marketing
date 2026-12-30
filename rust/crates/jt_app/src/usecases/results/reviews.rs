@@ -62,8 +62,8 @@ pub enum Shape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Section {
     pub key: &'static str,
-    /// Its heading in Turkish, for the email.
-    pub tr: &'static str,
+    /// Its heading, for the email.
+    pub title: &'static str,
     /// What to write in it, in English, for its writer.
     pub ask: &'static str,
     pub shape: Shape,
@@ -89,8 +89,8 @@ enum Reads {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kind {
     pub key: &'static str,
-    /// Its name in Turkish, for the email.
-    pub tr: &'static str,
+    /// Its name, for the email.
+    pub name: &'static str,
     pub every: Every,
     /// Mailed to the people who run the workspace, who may answer it.
     pub report: bool,
@@ -115,17 +115,17 @@ impl Kind {
     }
 }
 
-const fn text(key: &'static str, tr: &'static str, ask: &'static str, max: usize) -> Section {
+const fn text(key: &'static str, title: &'static str, ask: &'static str, max: usize) -> Section {
     Section {
         key,
-        tr,
+        title,
         ask,
         shape: Shape::Text { max_sentences: max },
     }
 }
 const fn rows(
     key: &'static str,
-    tr: &'static str,
+    title: &'static str,
     ask: &'static str,
     (min, max): (usize, usize),
     fields: &'static [&'static str],
@@ -133,7 +133,7 @@ const fn rows(
 ) -> Section {
     Section {
         key,
-        tr,
+        title,
         ask,
         shape: Shape::Rows {
             min,
@@ -146,23 +146,23 @@ const fn rows(
 
 const SUMMARY: Section = text(
     "summary",
-    "Özet",
+    "Summary",
     "At most five sentences a busy owner reads first: what went out, what it brought against the \
      period before, what comes next. Say plainly when it went badly.",
     5,
 );
 const GOALS: Section = rows(
     "goals",
-    "Hedefler",
+    "Goals",
     "One row for each of facts.goals, in its order: text the goal, now the number today (or \
-     'ölçülemiyor' and why).",
+     'cannot be measured' and why).",
     (0, 20),
     &["now"],
     &["next"],
 );
 const DECISIONS: Section = rows(
     "decisions",
-    "Kararlar",
+    "Decisions",
     "At most three things that will be done differently, each with the learning it follows from \
      (because) and the idea it became (idea_id, from jeeta_ideas_propose) when it is one.",
     (1, 3),
@@ -171,9 +171,9 @@ const DECISIONS: Section = rows(
 );
 const LEARNED: Section = rows(
     "learned",
-    "Öğrenilenler",
+    "Learned",
     "What the period taught, each with the numbers it rests on (evidence). Two at least when \
-     anything went out; say 'henüz kesin değil' when a few posts are all there is.",
+     anything went out; say 'not certain yet' when a few posts are all there is.",
     (0, 6),
     &["evidence"],
     &[],
@@ -193,7 +193,7 @@ pub const ADS_WEEK: &str = "ads_week";
 pub const KINDS: &[Kind] = &[
     Kind {
         key: FIRST_MONTH,
-        tr: "İlk 30 gün",
+        name: "First 30 days",
         every: Every::Once { after: 30 },
         report: true,
         asks_satisfaction: true,
@@ -208,7 +208,7 @@ pub const KINDS: &[Kind] = &[
             GOALS,
             text(
                 "kept",
-                "Başta konuştuklarımız",
+                "What we agreed at the start",
                 "What was agreed at the start (the welcome form, the first call) and what of it \
                  was done and was not. Say plainly what is late and why.",
                 6,
@@ -217,13 +217,13 @@ pub const KINDS: &[Kind] = &[
             DECISIONS,
             text(
                 "plan",
-                "Gelecek ay",
+                "What comes next",
                 "What goes out next month and why, from the calendar.",
                 6,
             ),
             rows(
                 "questions",
-                "Sana sorularımız",
+                "Our questions for you",
                 "One to three questions only the owner can answer and the work needs.",
                 (1, 3),
                 &[],
@@ -233,7 +233,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "month",
-        tr: "Aylık rapor",
+        name: "Monthly report",
         every: Every::Months(1),
         report: true,
         asks_satisfaction: false,
@@ -249,7 +249,7 @@ pub const KINDS: &[Kind] = &[
             GOALS,
             rows(
                 "best",
-                "En iyi paylaşımlar",
+                "Best posts",
                 "Up to three of facts.best: source, and because, the reason you can point at in \
                  the post itself.",
                 (0, 3),
@@ -258,7 +258,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "worst",
-                "En zayıf paylaşımlar",
+                "Weakest posts",
                 "Up to three of facts.worst, the same way.",
                 (0, 3),
                 &["source", "because"],
@@ -266,7 +266,7 @@ pub const KINDS: &[Kind] = &[
             ),
             text(
                 "audience",
-                "Kitle",
+                "Audience",
                 "Who follows and who responds: ages, places, the hours they are there, and what \
                  changed. Below 100 followers the platform tells nothing: say that.",
                 6,
@@ -274,7 +274,7 @@ pub const KINDS: &[Kind] = &[
             LEARNED,
             rows(
                 "experiment",
-                "Sıradaki deneme",
+                "Next experiment",
                 "The one thing tried next month: variable (one, everything else kept the same), \
                  a and b (its two values), measure (the number that decides) and last_result \
                  (what last month's told).",
@@ -285,13 +285,13 @@ pub const KINDS: &[Kind] = &[
             DECISIONS,
             text(
                 "plan",
-                "Gelecek ay",
+                "What comes next",
                 "What goes out next month and why, from the calendar.",
                 6,
             ),
             rows(
                 "competitors",
-                "Rakipler ve akımlar",
+                "Competitors and trends",
                 "Up to five things worth knowing from the last review of the competitors \
                  (jeeta_results_reviews, review rivals) and the trends on the board \
                  (jeeta_ideas_board), each with where (its address).",
@@ -301,7 +301,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "questions",
-                "Sana sorularımız",
+                "Our questions for you",
                 "One to three questions only the owner can answer and the work needs.",
                 (1, 3),
                 &[],
@@ -311,7 +311,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "quarter",
-        tr: "Üç aylık değerlendirme",
+        name: "Quarterly review",
         every: Every::Months(3),
         report: true,
         asks_satisfaction: true,
@@ -324,7 +324,7 @@ pub const KINDS: &[Kind] = &[
             GOALS,
             rows(
                 "trends",
-                "Üç ayın gidişi",
+                "How the period went",
                 "What rose and what fell over the three months, with its numbers (evidence).",
                 (1, 6),
                 &["evidence"],
@@ -334,7 +334,7 @@ pub const KINDS: &[Kind] = &[
             DECISIONS,
             text(
                 "plan",
-                "Gelecek üç ay",
+                "What comes next",
                 "What the next three months are about.",
                 6,
             ),
@@ -342,7 +342,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "year",
-        tr: "Yıllık değerlendirme",
+        name: "Yearly review",
         every: Every::Months(12),
         report: true,
         asks_satisfaction: true,
@@ -355,7 +355,7 @@ pub const KINDS: &[Kind] = &[
             GOALS,
             rows(
                 "highlights",
-                "Yılın öne çıkanları",
+                "Highlights of the year",
                 "The posts, campaigns or changes that mattered most, with their numbers \
                  (evidence).",
                 (1, 8),
@@ -366,7 +366,7 @@ pub const KINDS: &[Kind] = &[
             DECISIONS,
             text(
                 "plan",
-                "Gelecek yıl",
+                "What comes next",
                 "The year ahead in a few sentences.",
                 8,
             ),
@@ -374,7 +374,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: ADS_WEEK,
-        tr: "Haftalık reklam özeti",
+        name: "Weekly ad summary",
         every: Every::Days { days: 7, look: 7 },
         report: true,
         asks_satisfaction: false,
@@ -390,14 +390,14 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             text(
                 "summary",
-                "Özet",
+                "Summary",
                 "At most four sentences: what was spent, what it brought, what a customer cost \
                  against last week, what you change. Say plainly when it went badly.",
                 4,
             ),
             rows(
                 "campaigns",
-                "Reklamlar",
+                "Ads",
                 "One row for each of facts.campaigns: campaign its id, text what happened, next \
                  what is done about it.",
                 (0, 40),
@@ -406,7 +406,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "learned",
-                "Öğrenilenler",
+                "Learned",
                 "What the breakdowns told: which ages, hours and places brought results for the \
                  least (evidence: the numbers). Nothing from a row with few results.",
                 (0, 4),
@@ -415,7 +415,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "decisions",
-                "Kararlar",
+                "Decisions",
                 "At most three changes for next week, each with why (because). Moving budget \
                  between campaigns two or three times a month is enough; more restarts their \
                  learning.",
@@ -427,7 +427,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "ads_audit",
-        tr: "Reklam hesabı denetimi",
+        name: "Ad account audit",
         every: Every::Days { days: 90, look: 90 },
         report: false,
         asks_satisfaction: false,
@@ -440,7 +440,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "headings",
-                "Başlıklar",
+                "Headings",
                 "Ten rows, one per heading: heading (signals, match_quality, structure, \
                  test_share, audiences, exclusions, placements, creatives, landing_page, bills), \
                  state (good, weak or missing) and text what you saw.",
@@ -450,7 +450,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "todo",
-                "Yapılacaklar",
+                "To do",
                 "What to put right, the most important first, and who can (who: agent or \
                  person).",
                 (0, 10),
@@ -461,7 +461,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "audit",
-        tr: "Hesap denetimi",
+        name: "Account audit",
         every: Every::Days { days: 90, look: 90 },
         report: false,
         asks_satisfaction: false,
@@ -476,7 +476,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "headings",
-                "Başlıklar",
+                "Headings",
                 "Eleven rows, one per heading: heading (profile, link, look, posts, formats, \
                  rhythm, audience, conversation, fake_followers, impostors, order_path), state \
                  (good, weak or missing) and text what you saw.",
@@ -486,7 +486,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "best",
-                "En iyi paylaşımlar",
+                "Best posts",
                 "Up to five of facts.best: source and because.",
                 (0, 5),
                 &["source", "because"],
@@ -494,7 +494,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "worst",
-                "En zayıf paylaşımlar",
+                "Weakest posts",
                 "Up to five of facts.worst: source and because.",
                 (0, 5),
                 &["source", "because"],
@@ -502,7 +502,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "todo",
-                "Yapılacaklar",
+                "To do",
                 "What to put right, the most important first, and who can (who: agent or \
                  person).",
                 (0, 10),
@@ -513,7 +513,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "search_week",
-        tr: "Haftalık tarama",
+        name: "Weekly look around",
         every: Every::Days { days: 7, look: 7 },
         report: false,
         asks_satisfaction: false,
@@ -529,7 +529,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "trends",
-                "Akımlar",
+                "Trends",
                 "Each trend of the week that is on the board (record_id): text what was decided.",
                 (0, 6),
                 &["record_id"],
@@ -537,7 +537,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "asked",
-                "Müşteri sorularından konular",
+                "Topics from customer questions",
                 "What customers asked about this week, never a name or their words: text the \
                  question, idea_id the idea it became (jeeta_ideas_propose).",
                 (0, 6),
@@ -546,7 +546,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "mentions",
-                "Senden söz edenler",
+                "Who mentions you",
                 "Posts by others that name, tag or show the business: text who and what, where \
                  its address.",
                 (0, 20),
@@ -555,7 +555,7 @@ pub const KINDS: &[Kind] = &[
             ),
             text(
                 "looked",
-                "Nerelere bakıldı",
+                "Where we looked",
                 "Where you looked and with which words; what you could not see, said as such.",
                 5,
             ),
@@ -563,7 +563,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: RIVALS,
-        tr: "Rakip raporu",
+        name: "Competitor report",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -577,18 +577,18 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "rivals",
-                "Rakipler",
+                "Competitors",
                 "One row for each competitor of facts.rival (record_id): text what changed this \
                  month, rhythm (posts a week and in which formats), best (its post people \
                  answered most, with its address and why), ads (how many run and what they \
-                 promise, or 'reklam yok', or 'görülemedi').",
+                 promise, or 'no ads', or 'could not be seen').",
                 (0, 12),
                 &["record_id", "rhythm", "best", "ads"],
                 &["followers"],
             ),
             rows(
                 "decisions",
-                "Bize ne söylüyor",
+                "What it tells us",
                 "What this business does because of it, each with because and the idea it became \
                  (idea_id) when it is one.",
                 (0, 5),
@@ -599,7 +599,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "market",
-        tr: "Aylık pazar notu",
+        name: "Monthly market note",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -613,7 +613,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "rules",
-                "Platform kuralları",
+                "Platform rules",
                 "What changed on the platforms in use, where (the announcement), and does, what \
                  this business does about it.",
                 (0, 8),
@@ -622,7 +622,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "brand",
-                "Adın nerede geçiyor",
+                "Where your name appears",
                 "Where the business's name was found: text what was said, where, tone (good, bad \
                  or neutral). One that needs an answer goes to jeeta_inbox_community_open.",
                 (0, 20),
@@ -631,7 +631,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "examples",
-                "İlham örnekleri",
+                "Examples",
                 "The examples added this month (record_id), text what this business could take \
                  from it.",
                 (0, 12),
@@ -640,7 +640,7 @@ pub const KINDS: &[Kind] = &[
             ),
             text(
                 "looked",
-                "Nerelere bakıldı",
+                "Where we looked",
                 "Where you looked; what you could not see, said as such.",
                 5,
             ),
@@ -648,7 +648,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "words",
-        tr: "Aranan kelimeler ve etiketler",
+        name: "Searched words and hashtags",
         every: Every::Days { days: 90, look: 90 },
         report: false,
         asks_satisfaction: false,
@@ -664,7 +664,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "words",
-                "Aranan kelimeler",
+                "Searched words",
                 "The words kept (record_id): text how it was found, new or kept.",
                 (5, 20),
                 &["record_id"],
@@ -672,7 +672,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "tags",
-                "Etiket kümeleri",
+                "Hashtag sets",
                 "The sets kept (record_id): text what changed in it.",
                 (1, 15),
                 &["record_id"],
@@ -682,7 +682,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "profile",
-        tr: "Profil kontrolü",
+        name: "Profile check",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -699,7 +699,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "accounts",
-                "Hesaplar",
+                "Accounts",
                 "One row per account looked at (record_id): text what is right and what is not, \
                  state (good or change).",
                 (1, 12),
@@ -708,7 +708,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "differences",
-                "Hesaplar arası farklar",
+                "Differences between accounts",
                 "What does not say the same on two accounts or on the site: text what, where.",
                 (0, 10),
                 &["where"],
@@ -718,7 +718,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "order_path",
-        tr: "Siparişe giden yol",
+        name: "The way to an order",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -730,7 +730,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "steps",
-                "Adımlar",
+                "Steps",
                 "Each step in order: text what you did and saw, state (good, slow or broken).",
                 (2, 12),
                 &["state"],
@@ -738,7 +738,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "todo",
-                "Yapılacaklar",
+                "To do",
                 "What to put right, and who can (who: agent or person).",
                 (0, 6),
                 &["who"],
@@ -748,7 +748,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "strategy",
-        tr: "Strateji değerlendirmesi",
+        name: "Strategy review",
         every: Every::Days { days: 90, look: 90 },
         report: false,
         asks_satisfaction: false,
@@ -761,7 +761,7 @@ pub const KINDS: &[Kind] = &[
             SUMMARY,
             rows(
                 "keep",
-                "Kalacaklar",
+                "Stays",
                 "What works and stays.",
                 (1, 5),
                 &["because"],
@@ -769,7 +769,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "change",
-                "Değişecekler",
+                "Changes",
                 "What should change, and because.",
                 (0, 5),
                 &["because"],
@@ -777,7 +777,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "channels",
-                "Kanalların rolü",
+                "What each channel is for",
                 "One row per channel in use (text its name): purpose, rhythm (posts a week) and \
                  measure (the number it is judged by).",
                 (1, 10),
@@ -786,7 +786,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "budget",
-                "Bütçe payı",
+                "Budget share",
                 "How the money should be shared between advertising, production and tools (text \
                  the item, share in percent), a proposal for the owner.",
                 (0, 6),
@@ -797,7 +797,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "swot",
-        tr: "Güçlü ve zayıf yanlar",
+        name: "Strengths and weaknesses",
         every: Every::Days {
             days: 182,
             look: 182,
@@ -813,7 +813,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "strengths",
-                "Güçlü yanlar",
+                "Strengths",
                 "Each with its evidence.",
                 (1, 6),
                 &["evidence"],
@@ -821,7 +821,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "weaknesses",
-                "Zayıf yanlar",
+                "Weaknesses",
                 "Each with its evidence.",
                 (1, 6),
                 &["evidence"],
@@ -829,7 +829,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "opportunities",
-                "Fırsatlar",
+                "Opportunities",
                 "Each with its evidence.",
                 (1, 6),
                 &["evidence"],
@@ -837,7 +837,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "threats",
-                "Tehditler",
+                "Threats",
                 "Each with its evidence.",
                 (1, 6),
                 &["evidence"],
@@ -847,7 +847,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "questions",
-        tr: "Sık gelen sorular ve itirazlar",
+        name: "Frequent questions and objections",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -859,9 +859,9 @@ pub const KINDS: &[Kind] = &[
                (jeeta_strategy_proposal_create).",
         sections: &[rows(
             "questions",
-            "Sorular ve itirazlar",
+            "Questions and objections",
             "The ten most frequent (fewer when there are fewer): text the question or objection, \
-             kind (question or objection), answer (or 'yanıtı yok'), times about how often.",
+             kind (question or objection), answer (or 'no answer'), times about how often.",
             (0, 10),
             &["kind", "answer"],
             &["times"],
@@ -869,7 +869,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "knowledge",
-        tr: "Bilgi bankası denetimi",
+        name: "Knowledge check",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -880,7 +880,7 @@ pub const KINDS: &[Kind] = &[
                Offer each correction (jeeta_strategy_proposal_create); the owner decides.",
         sections: &[rows(
             "findings",
-            "Bulgular",
+            "Findings",
             "One row per finding: text what is wrong, card (its title), kind (stale, \
              contradiction or missing), fix. None when all is well.",
             (0, 20),
@@ -890,7 +890,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         key: "quality",
-        tr: "İş kalitesi denetimi",
+        name: "Work quality check",
         every: Every::Days { days: 30, look: 30 },
         report: false,
         asks_satisfaction: false,
@@ -902,7 +902,7 @@ pub const KINDS: &[Kind] = &[
         sections: &[
             rows(
                 "checked",
-                "Bakılan işler",
+                "Work looked at",
                 "One row per piece looked at: work (its id in facts.sample), state (good or \
                  poor), text what you saw.",
                 (0, 20),
@@ -911,7 +911,7 @@ pub const KINDS: &[Kind] = &[
             ),
             rows(
                 "decisions",
-                "Kararlar",
+                "Decisions",
                 "What the work should do differently from now on, and because.",
                 (0, 3),
                 &["because"],
@@ -1767,13 +1767,13 @@ pub async fn review_answer(
     r.commit().await?;
     if knowledge {
         let mut note = format!(
-            "{} ({}), {} tarihli yanıt.",
-            k.tr,
+            "{} ({}), answered on {}.",
+            k.name,
             super::mail::span(row.from, row.to),
             super::day_text(ctx.now)
         );
         if let Some(n) = input.satisfaction {
-            note.push_str(&format!("\nMemnuniyet: {n}/5"));
+            note.push_str(&format!("\nSatisfaction: {n}/5"));
         }
         if !text.is_empty() {
             note.push('\n');

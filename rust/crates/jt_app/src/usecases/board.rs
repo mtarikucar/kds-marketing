@@ -1555,7 +1555,7 @@ pub async fn put(d: &Deps, ctx: &Ctx, i: PutInput) -> Result<BoardRecord, AppErr
         (Some(t), _) => title_ok(&t)?,
         (None, Some(o)) => o.title.clone(),
         (None, None) => match (k.one_by, account) {
-            (OneBy::Workspace, _) => "Yazım kuralları".to_owned(),
+            (OneBy::Workspace, _) => "Writing rules".to_owned(),
             (_, Some(name)) => title_ok(&name.chars().take(160).collect::<String>())?,
             _ => return Err(invalid("title", "a new record needs a title")),
         },
@@ -2196,13 +2196,13 @@ pub(crate) async fn offers_in_force(
             c.text("message").unwrap_or_default()
         ));
         if let Some(n) = c.data.get("discount").and_then(Value::as_i64) {
-            out.push_str(&format!("%{n} indirim\n"));
+            out.push_str(&format!("%{n} indirim, {n}% discount\n"));
         }
         if let Some(prize) = c.text("prize") {
-            out.push_str(&format!("çekiliş ödülü {prize}\n"));
+            out.push_str(&format!("çekiliş ödülü, giveaway prize {prize}\n"));
         }
         if let Some(code) = c.text("code") {
-            out.push_str(&format!("indirim kodu {code}\n"));
+            out.push_str(&format!("indirim kodu, discount code {code}\n"));
         }
     }
     Ok(out)

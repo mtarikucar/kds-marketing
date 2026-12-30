@@ -13,7 +13,7 @@ import { useEntryCopy } from './entryCopy';
 export const MIN_PASSWORD_CHARS = 10;
 
 export function RegisterPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useEntryCopy();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -37,7 +37,7 @@ export function RegisterPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    signUp.mutate({ ...form, lang: i18n.language });
+    signUp.mutate(form);
   };
 
   if (sentTo) {

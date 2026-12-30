@@ -143,8 +143,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
 }
 
 function InstalledModule({ module }: { module: WorkspaceModule }) {
-  const { t, i18n } = useTranslation();
-  const tr = i18n.language.startsWith('tr');
+  const { t } = useTranslation();
   const missing = moduleMissing(useModules().data, module.blueprint.id);
   const copy = useModuleCopy();
   const session = useSession();
@@ -190,8 +189,8 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
         const gating = requirementTerms(requirement) !== null;
         const unmet = missing.includes(requirement.split('|').map(term => term.trim()).join('|'));
         return <li key={index} className={cn('flex items-start gap-2 break-words border-s-2 ps-3 text-sm', !gating ? 'border-border text-muted-foreground' : unmet ? 'border-warning text-foreground' : 'border-success text-foreground')}>
-          {gating && (unmet ? <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-label={tr ? 'Bağlı değil' : 'Not connected'} /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-label={tr ? 'Bağlı' : 'Connected'} />)}
-          <span>{requirementLabel(t, requirement, tr ? 'veya' : 'or')}</span>
+          {gating && (unmet ? <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-label={'Not connected'} /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-label={'Connected'} />)}
+          <span>{requirementLabel(t, requirement, 'or')}</span>
         </li>;
       })}</ul> : <p className="text-sm text-muted-foreground">{copy('requirementsEmpty')}</p>}</section></aside>
     </div> : tab === 'flow' ? <ModuleRecords key={module.blueprint.id} module={module} /> : <ModuleSettings key={module.blueprint.id} module={module} />}

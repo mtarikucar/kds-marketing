@@ -555,7 +555,7 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.shoot_list",
-            "Read the shoot list (cekim listesi): what Studio needs shot or uploaded. status open \
+            "Read the shoot list: what Studio needs shot or uploaded. status open \
              (the default), done, dismissed or all; newest week first. Each says by (the last day \
              it can be filmed) and person (who films it). Returns {requests: [...]}. \
              [risk: READ]",
@@ -565,7 +565,7 @@ fn library_definitions() -> Vec<ToolDef> {
         def(
             "studio.shoot_request",
             "Add a request to the shoot list, with request_key (replayed): text (what to shoot \
-             or upload, in Turkish, for the owner) and week_start (a Monday; this week when left \
+             or upload, in English, for the owner) and week_start (a Monday; this week when left \
              out). You cannot shoot: the owner reads it. [risk: WRITE]",
             || library_schema("shoot_request"),
             shoot_request,

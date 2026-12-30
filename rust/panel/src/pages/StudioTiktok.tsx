@@ -8,7 +8,7 @@ import * as api from '@/api/studio';
 import { isApiError } from '@/api/client';
 import { failureText } from '@/lib/delivery';
 import { formatDateTime, formatNumber } from '@/lib/format';
-import type tr from '@/i18n/tr.json';
+import type en from '@/i18n/en.json';
 import { StudioError, StudioReadStatus, buttonClass, inputClass, useStudioKey, useStudioMutation } from './StudioShared';
 
 // The TikTok posting screen, as TikTok's Content Sharing Guidelines ask for it
@@ -28,8 +28,8 @@ import { StudioError, StudioReadStatus, buttonClass, inputClass, useStudioKey, u
 const MUSIC_USAGE = 'https://www.tiktok.com/legal/page/global/music-usage-confirmation/en';
 const BRANDED_CONTENT_POLICY = 'https://www.tiktok.com/legal/page/global/bc-policy/en';
 
-type Refusal = keyof typeof tr.studio.tiktok.refused;
-type Counter = keyof typeof tr.studio.tiktok.counter;
+type Refusal = keyof typeof en.studio.tiktok.refused;
+type Counter = keyof typeof en.studio.tiktok.counter;
 
 /** The account's counters (`user.info.stats`) and a post's (`video.list`), by TikTok's names. */
 const ACCOUNT_COUNTERS: Counter[] = ['follower_count', 'following_count', 'likes_count', 'video_count'];
@@ -45,14 +45,14 @@ function Counters({
   names: Counter[];
   label?: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const given = names.filter((name) => typeof metrics[name] === 'number');
   if (!given.length) return null;
   return (
     <ul aria-label={label} className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
       {given.map((name) => (
         <li key={name}>
-          {t(`studio.tiktok.counter.${name}`)}: {formatNumber(metrics[name], i18n.language)}
+          {t(`studio.tiktok.counter.${name}`)}: {formatNumber(metrics[name])}
         </li>
       ))}
     </ul>
@@ -88,7 +88,7 @@ function Cover({ url }: { url: string | null }) {
 
 /** The account's latest public videos, each linking to its TikTok page. */
 function RecentVideos({ posts }: { posts: api.RecentPost[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (!posts.length) {
     return <p className="text-xs text-muted-foreground">{t('studio.tiktok.noRecentVideos')}</p>;
   }
@@ -116,7 +116,7 @@ function RecentVideos({ posts }: { posts: api.RecentPost[] }) {
                 )}
                 {post.created_at && (
                   <time dateTime={post.created_at} className="block text-xs text-muted-foreground">
-                    {formatDateTime(post.created_at, i18n.language)}
+                    {formatDateTime(post.created_at)}
                   </time>
                 )}
                 <Counters metrics={post.metrics} names={POST_COUNTERS} />
@@ -151,7 +151,7 @@ function AccountView({ posting }: { posting: api.TiktokPosting }) {
  * measurement's; nothing when the slot has no post, and recovery when its read fails.
  */
 export function TiktokPostCounters({ slotId }: { slotId: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useStudioKey();
   const counters = useQuery({
     queryKey: [...key, 'tiktok', 'metrics', slotId],
@@ -173,7 +173,7 @@ export function TiktokPostCounters({ slotId }: { slotId: string }) {
       <Counters metrics={data.metrics} names={POST_COUNTERS} label={t('studio.tiktok.postCounters')} />
       <p className="text-xs text-muted-foreground">
         {data.source === 'measurement'
-          ? t('studio.tiktok.measuredCounters', { time: formatDateTime(data.read_at, i18n.language) })
+          ? t('studio.tiktok.measuredCounters', { time: formatDateTime(data.read_at) })
           : t('studio.tiktok.liveCounters')}
       </p>
     </div>
@@ -250,8 +250,8 @@ function Creator({ creator }: { creator: api.TiktokCreator }) {
 }
 
 /** When the slot is sent, in the owner's time zone. */
-function when(slot: api.Slot, language: string): string {
-  return api.instant(slot.scheduled_at).toLocaleString(language, {
+function when(slot: api.Slot): string {
+  return api.instant(slot.scheduled_at).toLocaleString('en-GB', {
     timeZone: 'Europe/Istanbul',
     day: 'numeric',
     month: 'short',
@@ -311,7 +311,7 @@ function statusOf(
  * while it is being sent and TikTok is still working on it.
  */
 export function TiktokPostStatus({ slot }: { slot: api.Slot }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useStudioKey();
   // Whether the choice was a draft: no TikTok call before the slot is sent.
   const sent = useQuery({
@@ -321,7 +321,7 @@ export function TiktokPostStatus({ slot }: { slot: api.Slot }) {
   const draft = sent.data?.draft ?? false;
   // Read at each render and each refetch: the time passes while the screen is open.
   const due = () => api.instant(slot.scheduled_at).getTime() <= Date.now();
-  const time = when(slot, i18n.language);
+  const time = when(slot);
   const detail = useQuery({
     queryKey: [...key, 'slot', slot.id],
     queryFn: () => api.slotGet(slot.id),
@@ -350,7 +350,7 @@ export function TiktokPostStatus({ slot }: { slot: api.Slot }) {
 
 /** The posting screen of a TikTok slot awaiting its human (see the file's head). */
 export function TiktokPostingScreen({ slot }: { slot: api.Slot }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useStudioKey();
   const ids = useId();
   // Read fresh whenever the screen renders: TikTok's settings may have changed since.
@@ -429,7 +429,7 @@ export function TiktokPostingScreen({ slot }: { slot: api.Slot }) {
   if (post.isSuccess) {
     return (
       <div className="space-y-1 rounded-md border border-border bg-surface-muted p-3 text-sm">
-        <p role="status">{approvedText(t, when(slot, i18n.language), draft, api.instant(slot.scheduled_at).getTime() <= Date.now())}</p>
+        <p role="status">{approvedText(t, when(slot), draft, api.instant(slot.scheduled_at).getTime() <= Date.now())}</p>
       </div>
     );
   }

@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Her sekme kendi çalışma alanında kalır",
-    "body": "Bir sekmede çalışma alanını değiştirdiğinde açık öbür Jeeta sekmeleri artık yerinde kalır. Böylece iki alanda yan yana çalışabilirsin ve kaydettiğin her şey ekranda gördüğün alana yazılır."
-  },
-  "en": {
-    "title": "Every tab stays in its own workspace",
-    "body": "When you switch workspace in one tab, your other open Jeeta tabs now stay where they are. You can work in two workspaces side by side, and whatever you save goes to the one on the screen."
-  }
+  "title": "Every tab stays in its own workspace",
+  "body": "When you switch workspace in one tab, your other open Jeeta tabs now stay where they are. You can work in two workspaces side by side, and whatever you save goes to the one on the screen."
 }

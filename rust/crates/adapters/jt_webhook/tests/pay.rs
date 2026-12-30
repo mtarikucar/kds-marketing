@@ -51,10 +51,10 @@ async fn an_order_is_paid_from_its_page_to_the_companys_notice() {
     let page = show(&app, path).await;
     for part in [
         "Kargo takibi",
-        "1.000,00 TL",
+        "TRY 1,000.00",
         "Acme Ltd",
         "Konya",
-        "Kartla öde",
+        "Pay by card",
     ] {
         assert!(page.contains(part), "{part}: {page}");
     }
@@ -64,9 +64,9 @@ async fn an_order_is_paid_from_its_page_to_the_companys_notice() {
     }
 
     let back = show(&app, &format!("{path}?paid")).await;
-    assert!(back.contains("Ödemen işleniyor") && !back.contains("<form"));
+    assert!(back.contains("Your payment is being processed") && !back.contains("<form"));
     let back = show(&app, &format!("{path}?failed")).await;
-    assert!(back.contains("Ödeme tamamlanmadı") && back.contains("<form"));
+    assert!(back.contains("The payment did not go through") && back.contains("<form"));
 
     let mut press = Request::post(path).body(Body::empty()).unwrap();
     press
@@ -99,7 +99,7 @@ async fn an_order_is_paid_from_its_page_to_the_companys_notice() {
     assert!(m.refunds().is_empty());
 
     let page = show(&app, path).await;
-    assert!(page.contains("Ödeme alındı"), "{page}");
+    assert!(page.contains("Payment received"), "{page}");
     assert!(!page.contains("<form"), "{page}");
     // The button pressed on an older copy of the page leads back to it.
     let again = ask(&app, Request::post(path).body(Body::empty()).unwrap()).await;

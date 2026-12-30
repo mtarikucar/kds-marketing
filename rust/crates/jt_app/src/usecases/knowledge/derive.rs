@@ -184,8 +184,8 @@ pub async fn frame_apply(
             "strategy",
             crate::usecases::flow::kind::KNOWLEDGE,
             &format!("frame:{number}"),
-            &format!("Bilgi bankası çerçevesi {number}"),
-            &format!("{} konu", out.topics.len()),
+            &format!("Knowledge base frame {number}"),
+            &format!("{} topics", out.topics.len()),
             Some("/knowledge".into()),
             serde_json::json!({"frame": number, "topics": out.topics.len()}),
         )

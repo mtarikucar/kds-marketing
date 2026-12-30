@@ -130,7 +130,7 @@ const REFUSALS = [
   'proposal_expired',
 ] as const;
 export function CampaignError({ error, currency }: { error: unknown; currency: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   // An end the chosen ad account's platform does not run a campaign for.
   if (isApiError(error) && error.details.reason === 'duration_not_supported') {
     return (
@@ -151,7 +151,7 @@ export function CampaignError({ error, currency }: { error: unknown; currency: s
         {t(`adCampaigns.errors.${reason}`, {
           amount:
             typeof error.details.left === 'number'
-              ? formatMoney(error.details.left, currency, i18n.language)
+              ? formatMoney(error.details.left, currency)
               : '—',
         })}
         {rules && (
@@ -181,15 +181,15 @@ export function validEnd(start: string, end: string) {
   return run >= 24 * 60 * 60 * 1000 && run <= 90 * 24 * 60 * 60 * 1000;
 }
 export function CampaignNumbers({ campaign: c }: { campaign: Campaign }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const result = c.totals.results;
   return (
     <dl className="grid min-w-0 gap-3 sm:grid-cols-3">
       <div>
         <dt className="text-xs text-muted-foreground">{t('adCampaigns.spentBudget')}</dt>
         <dd className="text-sm tabular-nums">
-          {formatMoney(c.totals.spent_minor, c.currency, i18n.language)} /{' '}
-          {formatMoney(c.budget_minor, c.currency, i18n.language)}
+          {formatMoney(c.totals.spent_minor, c.currency)} /{' '}
+          {formatMoney(c.budget_minor, c.currency)}
           <Progress aria-label={t("adCampaigns.spentBudget")} className="mt-1.5 h-1.5" value={Math.round((Math.min(c.totals.spent_minor, c.budget_minor) / Math.max(1, c.budget_minor)) * 100)} />
         </dd>
       </div>
@@ -197,7 +197,7 @@ export function CampaignNumbers({ campaign: c }: { campaign: Campaign }) {
         <dt className="text-xs text-muted-foreground">{t('adCampaigns.results')}</dt>
         <dd>
           {result !== null && c.totals.result_kind
-            ? t(`adCampaigns.${c.totals.result_kind}`, { n: formatNumber(result, i18n.language) })
+            ? t(`adCampaigns.${c.totals.result_kind}`, { n: formatNumber(result) })
             : t('adCampaigns.unmeasured')}
         </dd>
       </div>
@@ -205,7 +205,7 @@ export function CampaignNumbers({ campaign: c }: { campaign: Campaign }) {
         <dt className="text-xs text-muted-foreground">{t('adCampaigns.cost')}</dt>
         <dd className="tabular-nums">
           {result !== null && result > 0
-            ? formatMoney(c.totals.spent_minor / result, c.currency, i18n.language)
+            ? formatMoney(c.totals.spent_minor / result, c.currency)
             : '—'}
         </dd>
       </div>

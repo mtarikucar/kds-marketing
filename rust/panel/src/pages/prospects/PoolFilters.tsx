@@ -16,6 +16,7 @@ import {
 import { usePoolCopy } from './copy';
 import type { FilterChoice } from './purpose';
 import { sameSort, type PoolSort } from './view';
+import { plain } from '@/lib/search';
 
 /** One order of the list, in the words of its field ("highest first"). */
 export interface SortChoice {
@@ -54,14 +55,6 @@ function usePhone(): boolean {
   }, []);
   return phone;
 }
-
-/** Letters as a person means them in a search: `İ`, `I` and `ı` are all `i`, accents count for nothing. */
-const plain = (text: string) =>
-  text
-    .toLocaleLowerCase('tr')
-    .replace(/ı/g, 'i')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '');
 
 /** The choices worth showing: those some prospect holds, and those chosen. */
 const offered = (field: PoolField) => field.choices.filter((c) => c.count !== 0 || field.values.includes(c.value));

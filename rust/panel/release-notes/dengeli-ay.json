@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Her ayın bir teması ve dengesi var",
-    "body": "Planlanan paylaşımlar artık ayın temasını ve ne için yapıldığını taşıyor: tanıtım, ilgi ya da satış. Bilgi bankanda yazmayan bir çekiliş, müşteri yorumu ya da senin kullanılmasın dediğin bir söz paylaşıma giremiyor."
-  },
-  "en": {
-    "title": "Every month has a theme and a balance",
-    "body": "Planned posts now carry the month's theme and what they are for: to introduce, to interest or to sell. A prize draw or a customer review your knowledge base does not hold, or a word you ruled out, cannot get into a post."
-  }
+  "title": "Every month has a theme and a balance",
+  "body": "Planned posts now carry the month's theme and what they are for: to introduce, to interest or to sell. A prize draw or a customer review your knowledge base does not hold, or a word you ruled out, cannot get into a post."
 }

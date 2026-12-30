@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { StudioGraph, StudioNodeOut } from '@/api/postsStudio';
 import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
 import { setViewport } from '@/test/postsPage';
@@ -15,7 +15,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // kind with every pill word, a node opened through the address, the desk panel, the tablet sheet,
 // the phone's bottom sheet, and every state of §11.7.
 
-const S = tr.postsStudio;
+const S = en.postsStudio;
 const canvas = () => screen.findByRole('region', { name: S.canvas.label }, { timeout: 5000 });
 const sent = (calls: FetchCall[], method: string, path: string) => calls.find((c) => c.method === method && c.path === path);
 
@@ -35,8 +35,8 @@ describe('the header', () => {
     const mode = screen.getByRole('group', { name: S.mode.label });
     expect(within(mode).getByRole('button', { name: S.mode.auto })).toHaveAttribute('aria-pressed', 'true');
     expect(within(mode).getByRole('button', { name: S.mode.guided })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByTestId('studio-kind')).toHaveTextContent('Video· Dikey 9:16 · Yatay 16:9');
-    expect(screen.getByTestId('studio-header-total')).toHaveTextContent(/Toplam\s₺19,50/);
+    expect(screen.getByTestId('studio-kind')).toHaveTextContent('Video· Vertical 9:16 · Horizontal 16:9');
+    expect(screen.getByTestId('studio-header-total')).toHaveTextContent(/Total\sTRY\s19\.50/);
   });
 
   it('switches to Ben yöneteyim at once, naming the area revision it saw', async () => {
@@ -77,36 +77,36 @@ describe('the canvas', () => {
     open();
     const c = await canvas();
     const names = [
-      'Ham çekim: Sen yaptın · kilitli',
-      'Fikir: Ajan · bitti',
-      'Senaryo: Sen düzelttin · kilitli',
-      'Malzeme: Ajan · bitti',
-      'Kurgu: Sıra sende',
-      'Ses ve altyazı: Ajan çalışıyor',
-      'Kapak: Bekliyor',
-      'Dikey 9:16: Bekliyor',
-      'Yatay 16:9: Güncel değil',
-      'Instagram · TikTok: Bekliyor',
-      'Paylaşım: Takıldı',
-      'Kil-1: Video üretimi',
-      'Yazar-2: Metin',
-      'Ses-3: Seslendirme',
-      'Ezgi-1: Müzik',
+      'Raw footage: You made it · locked',
+      'Idea: Agent · done',
+      'Script: You changed it · locked',
+      'Material: Agent · done',
+      'Edit: Your turn',
+      'Voice and captions: Agent at work',
+      'Cover: Waiting',
+      'Vertical 9:16: Waiting',
+      'Horizontal 16:9: Out of date',
+      'Instagram · TikTok: Waiting',
+      'Post: Stuck',
+      'Kil-1: Video generation',
+      'Yazar-2: Text',
+      'Ses-3: Narration',
+      'Ezgi-1: Music',
     ];
     for (const name of names) expect(await within(c).findByRole('button', { name })).toBeVisible();
-    expect(within(c).getByRole('button', { name: 'Paylaşım: Takıldı' })).toHaveAttribute('data-status', 'blocked');
+    expect(within(c).getByRole('button', { name: 'Post: Stuck' })).toHaveAttribute('data-status', 'blocked');
     // A chosen model not used yet is drawn dashed; one the runs used, solid.
-    expect(within(c).getByRole('button', { name: 'Yazar-2: Metin' }).className).toContain('border-dashed');
-    expect(within(c).getByRole('button', { name: 'Kil-1: Video üretimi' }).className).not.toContain('border-dashed');
+    expect(within(c).getByRole('button', { name: 'Yazar-2: Text' }).className).toContain('border-dashed');
+    expect(within(c).getByRole('button', { name: 'Kil-1: Video generation' }).className).not.toContain('border-dashed');
     // The screen reader's list mirrors the nodes in reading order.
     const list = within(c).getByRole('list', { name: S.canvas.list });
-    expect(within(list).getAllByRole('listitem').map((li) => li.textContent).slice(0, 3)).toEqual(['Ham çekim: Sen yaptın · kilitli', 'Fikir: Ajan · bitti', 'Senaryo: Sen düzelttin · kilitli']);
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent).slice(0, 3)).toEqual(['Raw footage: You made it · locked', 'Idea: Agent · done', 'Script: You changed it · locked']);
   });
 
   it('draws the edges of the layout', async () => {
     open();
     const c = await canvas();
-    await within(c).findByRole('button', { name: 'Fikir: Ajan · bitti' });
+    await within(c).findByRole('button', { name: 'Idea: Agent · done' });
     await waitFor(() => expect(c.querySelectorAll('.react-flow__edge').length).toBe(14));
     expect(c.querySelector('[data-id="model:edit:text->edit"] path')?.getAttribute('style')).toContain('stroke-dasharray');
   });
@@ -114,17 +114,17 @@ describe('the canvas', () => {
   it('draws a photo production, a production whose kind is not decided and one made before the studio', async () => {
     const photo = open('/content?studio=area-s1', photoGraph());
     const p = await canvas();
-    expect(await within(p).findByRole('button', { name: 'Fotoğraflar: Ajan · bitti' })).toBeInTheDocument();
-    expect(within(p).getByRole('button', { name: 'Görsel: Sıra sende' })).toBeInTheDocument();
-    expect(within(p).getByRole('button', { name: 'Kare 1:1: Bekliyor' })).toBeInTheDocument();
-    expect(within(p).getByRole('button', { name: 'Rötuş-1: Görsel düzeltme' })).toBeInTheDocument();
+    expect(await within(p).findByRole('button', { name: 'Photos: Agent · done' })).toBeInTheDocument();
+    expect(within(p).getByRole('button', { name: 'Picture: Your turn' })).toBeInTheDocument();
+    expect(within(p).getByRole('button', { name: 'Square 1:1: Waiting' })).toBeInTheDocument();
+    expect(within(p).getByRole('button', { name: 'Rötuş-1: Image editing' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: S.mode.guided })).toHaveAttribute('aria-pressed', 'true');
     photo.unmount();
 
     const undecided = open('/content?studio=area-s1', undecidedGraph());
     const u = await canvas();
-    expect(await within(u).findByRole('button', { name: 'Devamı: Bekliyor' })).toBeInTheDocument();
-    expect(within(u).getByRole('button', { name: 'Ham çekim: Gerek yok' })).toBeInTheDocument();
+    expect(await within(u).findByRole('button', { name: 'What follows: Waiting' })).toBeInTheDocument();
+    expect(within(u).getByRole('button', { name: 'Raw footage: Not needed' })).toBeInTheDocument();
     expect(screen.queryByTestId('studio-header-total')).not.toBeInTheDocument();
     // The chip says what it is for until a kind is chosen.
     expect(screen.getByTestId('studio-kind')).toHaveTextContent(S.kind.label);
@@ -132,17 +132,17 @@ describe('the canvas', () => {
 
     open('/content?studio=area-s1', legacyGraph());
     const l = await canvas();
-    expect(await within(l).findByRole('button', { name: 'Kurgu: Ajan · bitti' })).toBeInTheDocument();
+    expect(await within(l).findByRole('button', { name: 'Edit: Agent · done' })).toBeInTheDocument();
     // No format branch yet (§10.7); the delivered post says its row's account and pill.
-    expect(within(l).queryByRole('button', { name: /^Biçimler/ })).not.toBeInTheDocument();
-    expect(within(l).getByRole('button', { name: 'Instagram: Yayında' })).toBeInTheDocument();
-    expect(within(l).queryByRole('button', { name: /Ses ve altyazı/ })).not.toBeInTheDocument();
+    expect(within(l).queryByRole('button', { name: /^Formats/ })).not.toBeInTheDocument();
+    expect(within(l).getByRole('button', { name: 'Instagram: Live' })).toBeInTheDocument();
+    expect(within(l).queryByRole('button', { name: /Voice and captions/ })).not.toBeInTheDocument();
   });
 
   it('transposes on a phone so the page scrolls downward', async () => {
     open('/content?studio=area-s1', graphOf(), {}, {}, 'phone');
     const c = await canvas();
-    await within(c).findByRole('button', { name: 'Fikir: Ajan · bitti' });
+    await within(c).findByRole('button', { name: 'Idea: Agent · done' });
     const flow = screen.getByTestId('studio-canvas');
     expect(flow).toHaveAttribute('data-orientation', 'phone');
     expect(Number.parseInt(flow.style.height, 10)).toBeGreaterThan(400);
@@ -154,7 +154,7 @@ describe('the states the canvas draws (§11.7)', () => {
   it('a production composed without a document reads finished, its picture showing what was delivered, nothing to edit', async () => {
     open(`/content?studio=${COMPOSED}&node=image`, composedGraph());
     const c = await canvas();
-    for (const name of ['Fikir: Ajan · bitti', 'Görsel: Ajan · bitti', 'Metin: Ajan · bitti', 'Kare 1:1: Ajan · bitti', 'Instagram: Planlandı']) {
+    for (const name of ['Idea: Agent · done', 'Picture: Agent · done', 'Text: Agent · done', 'Square 1:1: Agent · done', 'Instagram: Scheduled']) {
       expect(await within(c).findByRole('button', { name })).toBeInTheDocument();
     }
     const panel = await screen.findByRole('complementary', { name: S.panel.label });
@@ -167,15 +167,15 @@ describe('the states the canvas draws (§11.7)', () => {
   it('a delivered video shows its posts with their rows’ pills, scheduled and waiting', async () => {
     open('/content?studio=area-s1', deliveredGraph());
     const c = await canvas();
-    expect(await within(c).findByRole('button', { name: 'Instagram: Planlandı' })).toBeInTheDocument();
-    expect(within(c).getByRole('button', { name: 'Facebook: Seni bekliyor' })).toBeInTheDocument();
-    expect(within(c).getByRole('button', { name: 'Kurgu: Ajan · bitti' })).toBeInTheDocument();
+    expect(await within(c).findByRole('button', { name: 'Instagram: Scheduled' })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Facebook: Waiting for you' })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Edit: Agent · done' })).toBeInTheDocument();
   });
 
   it('an archived production says it is no longer listed and draws its line to read', async () => {
     open('/content?studio=area-s1', archivedGraph());
     expect(await screen.findByText(S.gone, {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(await within(await canvas()).findByRole('button', { name: 'Kurgu: Sıra sende' })).toBeInTheDocument();
+    expect(await within(await canvas()).findByRole('button', { name: 'Edit: Your turn' })).toBeInTheDocument();
     for (const b of within(screen.getByRole('group', { name: S.mode.label })).getAllByRole('button')) expect(b).toBeDisabled();
   });
 
@@ -193,13 +193,13 @@ describe('a node opened in place', () => {
   it('writes the node into the address as a new history entry and opens its panel beside the canvas', async () => {
     const user = userEvent.setup();
     const { router } = open();
-    await user.click(await within(await canvas()).findByRole('button', { name: 'Kurgu: Sıra sende' }));
+    await user.click(await within(await canvas()).findByRole('button', { name: 'Edit: Your turn' }));
     await waitFor(() => expect(router.state.location.search).toBe(`?studio=${AREA}&node=edit`));
     expect(router.state.historyAction).toBe('PUSH');
     const panel = await screen.findByRole('complementary', { name: S.panel.label });
     expect(await within(panel).findByRole('heading', { name: S.node.edit })).toBeInTheDocument();
     expect(within(panel).getByTestId('node-why')).toHaveTextContent(S.why.edit_conflict);
-    expect(within(await canvas()).getByRole('button', { name: 'Kurgu: Sıra sende' })).toHaveAttribute('aria-current', 'true');
+    expect(within(await canvas()).getByRole('button', { name: 'Edit: Your turn' })).toHaveAttribute('aria-current', 'true');
   });
 
   it('opens as a right sheet on a tablet', async () => {
@@ -222,9 +222,9 @@ describe('a node opened in place', () => {
     open(`/content?studio=${AREA}&node=${encodeURIComponent(`publish:${LEGACY_ROW}`)}`, legacyGraph());
     const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
     expect(await within(panel).findByRole('heading', { name: 'Çarkta bir kupanın doğuşu' })).toBeInTheDocument();
-    expect(within(panel).getByRole('list', { name: tr.postsPage.panel.versions })).toBeInTheDocument();
+    expect(within(panel).getByRole('list', { name: en.postsPage.panel.versions })).toBeInTheDocument();
     // Inside the studio the post panel offers no way back into it.
-    expect(within(panel).queryByRole('link', { name: tr.postsPage.actions.studio })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('link', { name: en.postsPage.actions.studio })).not.toBeInTheDocument();
   });
 
   it('opens a legacy edit with no clip list and no notice', async () => {
@@ -256,7 +256,7 @@ describe('the states of §11.7', () => {
     const user = userEvent.setup();
     const { calls } = open('/content?studio=area-s1', graphOf(), {}, { [`GET /api/content/areas/${AREA}/studio`]: withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
     expect(await screen.findByText(S.error, {}, { timeout: 5000 })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: tr.common.retry }));
+    await user.click(screen.getByRole('button', { name: en.common.retry }));
     await waitFor(() => expect(calls.filter((c) => c.path === `/api/content/areas/${AREA}/studio`).length).toBe(2));
   });
 

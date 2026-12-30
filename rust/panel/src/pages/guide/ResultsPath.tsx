@@ -1,5 +1,4 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { Banknote, FileText, MessageCircle, ShoppingBag, type LucideIcon } from 'lucide-react';
 import { getCompare, setGoal, type Goal } from '@/api/results';
 import { useSession } from '@/auth/useSession';
@@ -40,7 +39,6 @@ export function ResultsStep({ step, done }: StepProps) {
 }
 
 export function ResultsResult() {
-  const { i18n } = useTranslation();
   const sources = useSources();
   const rows = (sources.data?.sources ?? []).filter((row) => row.kind !== 'unknown').slice(0, 3);
   return (
@@ -51,7 +49,7 @@ export function ResultsResult() {
           return (
             <li key={row.source} className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm">
               <span className="min-w-0 text-h3 [overflow-wrap:anywhere]">{row.kind === 'channel' ? platformName(row.label) : row.label}</span>
-              {minor != null && <span className="shrink-0 text-h3 tabular-nums">{formatMoney(minor, row.currency ?? 'TRY', i18n.language)}</span>}
+              {minor != null && <span className="shrink-0 text-h3 tabular-nums">{formatMoney(minor, row.currency ?? 'TRY')}</span>}
             </li>
           );
         })}

@@ -63,7 +63,7 @@ export const notes: NoteOut[] = [
     outcome: {
       cards: [{ card_id: CARD_PRODUCTS, revision: 3 }],
       rules: ['İndirim sözü verilmez.'],
-      goals: ['Ayda bir atölye dersi'],
+      goals: ['bir atölye dersi a month'],
       post_request: { area_id: AREA_ID },
       proposals: [PROPOSAL_NEW],
       summary: 'Ders fiyatı eklendi',
@@ -75,7 +75,7 @@ export const notes: NoteOut[] = [
     status: 'dismissed',
     created_at: ago(30 * HOUR),
     closed_at: ago(29 * HOUR),
-    outcome: { dismissed: "Reklam bütçesini Kurallar'dan sen değiştirirsin." },
+    outcome: { dismissed: "Ad bütçesini Kurallar'dan sen değiştirirsin." },
   }),
   note({ id: NOTE_WITHDRAWN, text: 'Pazartesi kapalıyız', status: 'withdrawn', created_at: ago(50 * HOUR), closed_at: ago(49 * HOUR) }),
 ];
@@ -102,7 +102,7 @@ export const proposals: ProposalOut[] = [
     reason: 'Hediye kutusu soruluyor.',
   }),
   proposal({ id: PROPOSAL_RULE, kind: 'rule_add', body: 'Teslim tarihi sözü verilmez.', reason: 'Bir müşteri tarih istedi.' }),
-  proposal({ id: PROPOSAL_GOAL, kind: 'goal_add', body: 'Ayda 5 kurumsal sipariş', reason: 'Kurumsal sorular arttı.' }),
+  proposal({ id: PROPOSAL_GOAL, kind: 'goal_add', body: '5 kurumsal a month order', reason: 'Kurumsal sorular arttı.' }),
 ];
 
 /** A knowledge base with text, rules, goals, every kind of note and of proposal. */
@@ -121,7 +121,7 @@ export const knowledge: KnowledgeOut = {
     metered: false,
     auto_reply: { available: true, off_reason: null, capability_ids: [], price: null, accounts: [{ capability_id: WHATSAPP_ID, name: 'Alfa WhatsApp', kind: 'whatsapp_cloud' }], notify: { available: true, on: true, from: 'iletisim@alfa.test' }, order: { available: false, host: null, off_reason: 'no_shop' }, discount_preferred_pct: 0, discount_max_pct: 0, person_quiet_minutes: 30 },
   },
-  goals: { revision: 2, items: ['Ayda 20 kupa siparişi', 'Ayda 2 atölye dersi', 'Haftada 3 paylaşım', '3 ayda 2 kahve dükkânı ortaklığı'] },
+  goals: { revision: 2, items: ['20 kupa siparişi a month', '2 atölye dersi a month', 'Haftada 3 paylaşım', '3 ayda 2 kahve dükkânı ortaklığı'] },
   notes,
   notes_agent: { state: 'ok', next_at: null },
   proposals,

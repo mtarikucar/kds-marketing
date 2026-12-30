@@ -19,25 +19,16 @@ import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { formatName, statusLine } from './words';
 
 const COPY = {
-  tr: {
-    state: { shoot: 'Çekim gerek', checking: 'Dosyaya bakılıyor', ready: 'Malzeme var', planned: 'Planlandı', making: 'Hazırlanıyor', late: 'Günü geçti' },
-    shoots: 'Çekilecekler', upload: 'Yükle', by: (d: string) => `En geç ${d}`,
-    add: 'Bu güne fikir ekle', newIdea: 'Yeni fikir', title: 'Ne paylaşılacak?', angle: 'Nasıl anlatılacak?', shoot: 'Çekilecek bir şey var mı?', day: 'Yayın günü', format: 'Biçim', purpose: { introduce: 'Tanıtım', interest: 'İlgi', sell: 'Satış' },
-    save: 'Kaydet', close: 'Vazgeç', drop: 'Plandan çıkar',
-  },
-  en: {
-    state: { shoot: 'To shoot', checking: 'Checking the file', ready: 'Material ready', planned: 'Planned', making: 'Being made', late: 'Day has passed' },
-    shoots: 'To shoot', upload: 'Upload', by: (d: string) => `By ${d}`,
-    add: 'Add an idea to this day', newIdea: 'New idea', title: 'What will be posted?', angle: 'How will it be told?', shoot: 'Anything to shoot?', day: 'Posting day', format: 'Format', purpose: { introduce: 'Introduce', interest: 'Interest', sell: 'Sell' },
-    save: 'Save', close: 'Cancel', drop: 'Take off the plan',
-  },
+  state: { shoot: 'To shoot', checking: 'Checking the file', ready: 'Material ready', planned: 'Planned', making: 'Being made', late: 'Day has passed' },
+  shoots: 'To shoot', upload: 'Upload', by: (d: string) => `By ${d}`,
+  add: 'Add an idea to this day', newIdea: 'New idea', title: 'What will be posted?', angle: 'How will it be told?', shoot: 'Anything to shoot?', day: 'Posting day', format: 'Format', purpose: { introduce: 'Introduce', interest: 'Interest', sell: 'Sell' },
+  save: 'Save', close: 'Cancel', drop: 'Take off the plan',
 };
 function useCopy() {
-  const { i18n } = useTranslation();
-  return i18n.language?.startsWith('en') ? COPY.en : COPY.tr;
+  return COPY;
 }
 
-type PlanState = keyof typeof COPY.tr.state;
+type PlanState = keyof typeof COPY.state;
 const LOOK: Record<PlanState, { icon: typeof Check; card: string; text: string }> = {
   shoot: { icon: Camera, card: 'border-warning/60 bg-warning-subtle/50', text: 'text-warning' },
   checking: { icon: Clock, card: 'border-primary/40 bg-primary/5', text: 'text-primary' },
@@ -107,7 +98,7 @@ export function IdeaChip({ plan, onOpen }: { plan: PlannedIdea; onOpen: (idea: I
 }
 
 function ShootItem({ row, idea, ask, onSelect }: { row: PostRow; idea?: Idea; ask?: ShootRequest; onSelect: (row: PostRow) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = useCopy();
   const sending = useSendProgress();
   const target = row.actions.add_files;
@@ -120,12 +111,12 @@ function ShootItem({ row, idea, ask, onSelect }: { row: PostRow; idea?: Idea; as
   });
   const waitsFile = row.waits.some((w) => w.code === 'need_photo');
   const by = ask?.by ?? null;
-  const when = by ? copy.by(new Date(`${by}T12:00:00`).toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' })) : '';
+  const when = by ? copy.by(new Date(`${by}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })) : '';
   return (
     <li className="rounded-lg border border-border bg-background p-2 text-xs">
       <button type="button" onClick={() => onSelect(row)} className="block w-full text-left text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere] hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{row.title}</button>
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-        <span>{waitsFile ? [when, ask?.person?.name, formatName(t, idea?.format)].filter(Boolean).join(' · ') : statusLine(t, row, i18n.language)}</span>
+        <span>{waitsFile ? [when, ask?.person?.name, formatName(t, idea?.format)].filter(Boolean).join(' · ') : statusLine(t, row)}</span>
         {target && waitsFile && <PickFiles label={copy.upload} loading={add.isPending} onFiles={(f) => add.mutate(f)} limits={SHOOT_LIMITS} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />}
       </div>
       <StudioError error={add.error} />

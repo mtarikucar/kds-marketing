@@ -22,24 +22,24 @@ describe('what waits in a module', () => {
 });
 
 describe('the page bar', () => {
-  const place: Place = { up: null, Icon: Layers, waiting: '7 mesaj', from: [{ id: 'ads', name: 'Reklam', to: '/ads' }], next: [{ id: 'sales', name: 'Satış', to: '/sales' }] };
-  const bar = (over: Partial<Place>, title = 'Gelen kutusu') => render(
+  const place: Place = { up: null, Icon: Layers, waiting: '7 message', from: [{ id: 'ads', name: 'Ad', to: '/ads' }], next: [{ id: 'sales', name: 'Sales', to: '/sales' }] };
+  const bar = (over: Partial<Place>, title = 'Inbox') => render(
     <MemoryRouter><PlaceContext.Provider value={{ ...place, ...over }}><PageFrameContext.Provider value><PageHeader title={title} /></PageFrameContext.Provider></PlaceContext.Provider></MemoryRouter>,
   );
 
   it('says what waits, where work comes from and where it goes', () => {
     bar({});
-    expect(screen.getByText('7 mesaj bekliyor')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Reklam' })).toHaveAttribute('href', '/ads');
-    expect(screen.getByRole('link', { name: 'Satış' })).toHaveAttribute('href', '/sales');
+    expect(screen.getByText('7 message waiting')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ad' })).toHaveAttribute('href', '/ads');
+    expect(screen.getByRole('link', { name: 'Sales' })).toHaveAttribute('href', '/sales');
   });
 
   it('leads back up on an inner page, and not to the page it already is', () => {
-    const up = { id: 'inbox', name: 'Gelen kutusu', to: '/inbox' };
-    const inner = bar({ up }, 'Birleştirmeler');
-    expect(screen.getByRole('link', { name: 'Gelen kutusu' })).toHaveAttribute('href', '/inbox');
+    const up = { id: 'inbox', name: 'Inbox', to: '/inbox' };
+    const inner = bar({ up }, 'Merges');
+    expect(screen.getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/inbox');
     inner.unmount();
     bar({ up });
-    expect(screen.queryByRole('link', { name: 'Gelen kutusu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Inbox' })).not.toBeInTheDocument();
   });
 });

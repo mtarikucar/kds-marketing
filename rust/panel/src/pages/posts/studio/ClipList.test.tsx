@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { EditView } from '@/api/postsStudio';
 import { delayed, mockFetch, renderAt, withStatus } from '@/test/render';
 import { setViewport } from '@/test/postsPage';
@@ -17,7 +17,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // person saw (`expect`); and over the page, a change shows at once and an `edit_changed` answer
 // reads the document again.
 
-const S = tr.postsStudio;
+const S = en.postsStudio;
 
 function setup(edit: EditView = videoEdit(), props: Partial<Parameters<typeof ClipList>[0]> = {}) {
   const send = vi.fn();
@@ -50,7 +50,7 @@ describe('the changes', () => {
   it('trim with the slider’s keys, naming the values the person saw', async () => {
     const user = userEvent.setup();
     const send = setup();
-    const head = within(within(row('c1')).getByRole('group', { name: `1. klip: ${S.clip.range}` })).getByRole('slider', { name: S.clip.head });
+    const head = within(within(row('c1')).getByRole('group', { name: `Clip 1: ${S.clip.range}` })).getByRole('slider', { name: S.clip.head });
     head.focus();
     await user.keyboard('{ArrowRight}');
     expect(send).toHaveBeenLastCalledWith([{ op: 'trim', item: 'c1', in_ms: 100, expect: { in_ms: 0, out_ms: 4000 } }]);
@@ -64,16 +64,16 @@ describe('the changes', () => {
   it('move by the buttons and by the handle’s arrow keys, each with the place it saw', async () => {
     const user = userEvent.setup();
     const send = setup();
-    expect(within(row('c1')).getByRole('button', { name: `1. klip: ${S.clip.up}` })).toBeDisabled();
+    expect(within(row('c1')).getByRole('button', { name: `Clip 1: ${S.clip.up}` })).toBeDisabled();
     // A removed clip has no place to move; the last live one goes no lower.
     expect(within(row('c4')).queryByRole('button', { name: /Aşağı/ })).not.toBeInTheDocument();
-    expect(within(row('c3')).getByRole('button', { name: `4. klip: ${S.clip.down}` })).toBeDisabled();
-    await user.click(within(row('c2')).getByRole('button', { name: `2. klip: ${S.clip.up}` }));
+    expect(within(row('c3')).getByRole('button', { name: `Clip 4: ${S.clip.down}` })).toBeDisabled();
+    await user.click(within(row('c2')).getByRole('button', { name: `Clip 2: ${S.clip.up}` }));
     expect(send).toHaveBeenLastCalledWith([{ op: 'move', item: 'c2', after: null, expect: 'c1' }]);
-    await user.click(within(row('c1')).getByRole('button', { name: `1. klip: ${S.clip.down}` }));
+    await user.click(within(row('c1')).getByRole('button', { name: `Clip 1: ${S.clip.down}` }));
     expect(send).toHaveBeenLastCalledWith([{ op: 'move', item: 'c1', after: 'c2', expect: null }]);
     // Up from the last clip passes the removed one: it then follows the first.
-    fireEvent.keyDown(within(row('c3')).getByRole('button', { name: `4. klip: ${S.clip.drag}` }), { key: 'ArrowUp' });
+    fireEvent.keyDown(within(row('c3')).getByRole('button', { name: `Clip 4: ${S.clip.drag}` }), { key: 'ArrowUp' });
     expect(send).toHaveBeenLastCalledWith([{ op: 'move', item: 'c3', after: 'c1', expect: 'c2' }]);
   });
 
@@ -82,7 +82,7 @@ describe('the changes', () => {
     document.querySelectorAll<HTMLElement>('li[data-item]').forEach((li, i) => {
       li.getBoundingClientRect = () => ({ top: i * 60, height: 60, bottom: i * 60 + 60, left: 0, right: 300, width: 300, x: 0, y: i * 60, toJSON: () => ({}) });
     });
-    const handle = within(row('c1')).getByRole('button', { name: `1. klip: ${S.clip.drag}` });
+    const handle = within(row('c1')).getByRole('button', { name: `Clip 1: ${S.clip.drag}` });
     fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientY: 30 });
     fireEvent.pointerMove(handle, { pointerId: 1, clientY: 230 });
     fireEvent.pointerUp(handle, { pointerId: 1, clientY: 230 });
@@ -92,7 +92,7 @@ describe('the changes', () => {
   it('remove with ×, and bring back with Geri al', async () => {
     const user = userEvent.setup();
     const send = setup();
-    await user.click(within(row('c3')).getByRole('button', { name: `4. klip: ${S.clip.remove}` }));
+    await user.click(within(row('c3')).getByRole('button', { name: `Clip 4: ${S.clip.remove}` }));
     expect(send).toHaveBeenLastCalledWith([{ op: 'remove', item: 'c3', expect: false }]);
     await user.click(within(row('c4')).getByRole('button', { name: S.clip.undo }));
     // `restore` names no expect: the server refuses one.
@@ -102,7 +102,7 @@ describe('the changes', () => {
   it('replace from the area’s files, naming the source it saw', async () => {
     const user = userEvent.setup();
     const send = setup();
-    await user.click(within(row('c2')).getByRole('button', { name: `2. klip: ${S.clip.more}` }));
+    await user.click(within(row('c2')).getByRole('button', { name: `Clip 2: ${S.clip.more}` }));
     await user.click(await screen.findByRole('menuitem', { name: S.clip.replace }));
     const dialog = await screen.findByRole('dialog', { name: S.clip.pick });
     expect(within(dialog).queryByRole('button', { name: 'Masa başında boyama' })).not.toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('the changes', () => {
   it('give a locked clip back to the agent with Kilidi aç, every field the person holds', async () => {
     const user = userEvent.setup();
     const send = setup();
-    await user.click(within(row('c2')).getByRole('button', { name: `2. klip: ${S.clip.more}` }));
+    await user.click(within(row('c2')).getByRole('button', { name: `Clip 2: ${S.clip.more}` }));
     await user.click(await screen.findByRole('menuitem', { name: S.clip.unlock }));
     expect(send).toHaveBeenLastCalledWith([
       { op: 'unlock', target: { kind: 'item', id: 'c2' }, field: 'in_ms' },
@@ -130,7 +130,7 @@ describe('the changes', () => {
     setup(photoEdit(), { kind: 'photo', selected: 'k1', onSelect });
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(within(row('k1')).getByTestId('clip-maker')).toHaveTextContent(S.candidates.youPicked);
-    await user.click(screen.getByRole('button', { name: '2. görsel · Tabak' }));
+    await user.click(screen.getByRole('button', { name: 'Picture 2 · Tabak' }));
     expect(onSelect).toHaveBeenCalledWith('k2');
   });
 });
@@ -145,7 +145,7 @@ describe('a change on the page', () => {
     expect(applyLocal(edit, { op: 'remove', item: 'c1', expect: false }).items[0].removed).toBe(true);
     expect(applyLocal(edit, { op: 'restore', item: 'c4' }).items[2]).toMatchObject({ id: 'c4', removed: false, locked: [] });
     expect(applyLocal(edit, { op: 'proposal_dismiss', proposal: 'p15.0' }).proposals).toEqual([]);
-    expect(applyLocal(edit, { op: 'caption_edit', target: { kind: 'cue', id: 'q1' }, text: 'Yeni', expect: 'x' }).captions[0]).toMatchObject({ text: 'Yeni', locked: true });
+    expect(applyLocal(edit, { op: 'caption_edit', target: { kind: 'cue', id: 'q1' }, text: 'New', expect: 'x' }).captions[0]).toMatchObject({ text: 'New', locked: true });
     expect(applyLocal(edit, { op: 'caption_edit', target: { kind: 'voice' }, text: 'Ses', expect: 'x' }).voice).toEqual({ text: 'Ses', locked: true });
     expect(applyLocal(edit, { op: 'lock', target: { kind: 'item', id: 'c1' }, field: 'in_ms', expect: 0 }).items[0].locked).toEqual(['in_ms']);
     expect(applyLocal(edit, { op: 'unlock', target: { kind: 'cue', id: 'q2' }, field: 'text' }).captions[1].locked).toBe(false);
@@ -182,7 +182,7 @@ describe('a change on the page', () => {
     await within(panel).findByRole('heading', { name: S.history.title }, { timeout: 5000 });
     const reads = () => calls.filter((c) => c.method === 'GET' && c.path === nodePath('edit')).length;
     const before = reads();
-    await user.click(within(panel).getByRole('button', { name: `1. klip: ${S.clip.remove}` }));
+    await user.click(within(panel).getByRole('button', { name: `Clip 1: ${S.clip.remove}` }));
     // At once: the row says it is removed before any answer.
     expect(within(panel.querySelector<HTMLElement>('[data-item="c1"]')!).getByText(S.clip.removed)).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST' && c.path === `/api/content/edits/${EDIT}/commands`)?.body).toMatchObject({ expected_revision: 14 });

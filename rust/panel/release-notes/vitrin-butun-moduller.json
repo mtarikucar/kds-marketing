@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Vitrin bütün modülleri tek yerde gösteriyor",
-    "body": "Vitrin’de Jeeta’nın hazır modülleri ile işletmelerin sundukları yan yana duruyor; her kartta ne aldığı, ne verdiği ve fiyatı yazıyor. “Akışıma uyan” süzgeci, akışından devam edebilecekleri bulur. “Benim modüllerim” sekmesinde modülünü ajanına yaptırır ya da kendin tanımlar, aynı satırdan başka işletmelere sunarsın."
-  },
-  "en": {
-    "title": "The Showcase holds every module in one place",
-    "body": "Jeeta’s own modules now stand beside the ones businesses offer; each card says what it takes, what it gives and its price. “Fits my flow” finds the ones that can go on from what you have. Under “My modules” you have your agent make a module or define it yourself, and offer it to other businesses from the same row."
-  }
+  "title": "The Showcase holds every module in one place",
+  "body": "Jeeta’s own modules now stand beside the ones businesses offer; each card says what it takes, what it gives and its price. “Fits my flow” finds the ones that can go on from what you have. Under “My modules” you have your agent make a module or define it yourself, and offer it to other businesses from the same row."
 }

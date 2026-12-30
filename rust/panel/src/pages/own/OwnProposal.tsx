@@ -75,7 +75,6 @@ function Preview({ proposal, onOpenChange }: { proposal: OwnProposal; onOpenChan
 
 /** One change to the business's own modules, with everything needed to say yes or no. */
 export function ProposalCard({ proposal, mayDecide }: { proposal: OwnProposal; mayDecide: boolean }) {
-  const { i18n } = useTranslation();
   const copy = useOwnWords();
   const nameOf = useNames();
   const kinds = useKindWords();
@@ -93,7 +92,7 @@ export function ProposalCard({ proposal, mayDecide }: { proposal: OwnProposal; m
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold">{proposal.title}</h3>
-          <p className="text-xs text-muted-foreground">{from ? fill(copy.offeredBy, { seller: from.seller }) : proposal.by} · {formatRelative(proposal.at, i18n.language)}</p>
+          <p className="text-xs text-muted-foreground">{from ? fill(copy.offeredBy, { seller: from.seller }) : proposal.by} · {formatRelative(proposal.at)}</p>
         </div>
       </div>
       <p className="max-w-3xl whitespace-pre-line text-sm leading-6">{proposal.reason}</p>
@@ -105,7 +104,7 @@ export function ProposalCard({ proposal, mayDecide }: { proposal: OwnProposal; m
         <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="underline underline-offset-4">{fill(copy.passed, { n: report.steps.length })}</span></summary>
         <div className="mt-3 flex flex-col gap-3 border-s-2 border-border ps-3">
           <ul className="space-y-1.5">{report.steps.map((s) => <li key={s.step}><span className="font-medium">{s.step}</span> <span className="text-muted-foreground">{plainly(s.detail)}</span></li>)}</ul>
-          {report.changes.length > 0 && <div><p className="text-xs font-medium text-muted-foreground">{copy.changes}</p><ul className="mt-1 space-y-1">{report.changes.map((c) => <li key={c}>{c.replace(/(kayıt türü: )(\w+)$/, (_, said: string, kind: string) => said + kinds.name(kind))}</li>)}</ul></div>}
+          {report.changes.length > 0 && <div><p className="text-xs font-medium text-muted-foreground">{copy.changes}</p><ul className="mt-1 space-y-1">{report.changes.map((c) => <li key={c}>{c.replace(/(record type it [a-z ]*by itself: )(\w+)$/i, (_, said: string, kind: string) => said + kinds.name(kind))}</li>)}</ul></div>}
         </div>
       </details>}
       {refusing ? (

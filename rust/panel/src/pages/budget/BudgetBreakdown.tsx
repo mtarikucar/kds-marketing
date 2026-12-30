@@ -83,13 +83,13 @@ export function BreakdownPeriod({ view }: { view: ReturnType<typeof useBudgetBre
   );
 }
 export function ItemSpending({ item, unit }: { item: ItemBreakdown | undefined; unit: Unit }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <div className="max-w-[calc(100vw-4rem)] space-y-2 text-sm md:max-w-none">
       {!!item?.held_minor && (
         <p className="flex flex-wrap justify-between gap-2">
           <span>{t('budgetSpending.held')}</span>
-          <span className="tabular-nums">{formatAmount(t, item.held_minor, unit, i18n.language)}</span>
+          <span className="tabular-nums">{formatAmount(t, item.held_minor, unit)}</span>
         </p>
       )}
       <h3 className="font-medium">{t('budgetSpending.breakdown')}</h3>
@@ -102,7 +102,7 @@ export function ItemSpending({ item, unit }: { item: ItemBreakdown | undefined; 
               <div className="flex flex-wrap justify-between gap-2">
                 <span>{t(`budgetSpending.modules.${module.module}`)}</span>
                 <span className="tabular-nums">
-                  {formatAmount(t, module.spent_minor, unit, i18n.language)}
+                  {formatAmount(t, module.spent_minor, unit)}
                 </span>
               </div>
               <ul className="mt-1 space-y-1 border-s border-border ps-4">
@@ -115,7 +115,7 @@ export function ItemSpending({ item, unit }: { item: ItemBreakdown | undefined; 
                       {c.title}
                     </Link>
                     <span className="tabular-nums">
-                      {formatAmount(t, c.spent_minor, unit, i18n.language)}
+                      {formatAmount(t, c.spent_minor, unit)}
                     </span>
                   </li>
                 ))}
@@ -126,7 +126,7 @@ export function ItemSpending({ item, unit }: { item: ItemBreakdown | undefined; 
             <li className="flex flex-wrap justify-between gap-2">
               <span>{t('budgetSpending.byHand')}</span>
               <span className="tabular-nums">
-                {formatAmount(t, item.unattributed_minor, unit, i18n.language)}
+                {formatAmount(t, item.unattributed_minor, unit)}
               </span>
             </li>
           )}

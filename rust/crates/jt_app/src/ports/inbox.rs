@@ -33,12 +33,12 @@ pub const INBOX_STATUS_KEYS: &[&str] = &[
 ];
 /// Initial dictionary, shared by registration and the adapters. Migration 0006 backfills the same keys.
 pub const LOST_REASON_DEFAULTS: &[(&str, &str)] = &[
-    ("fiyat", "Fiyat"),
-    ("zaman", "Zaman"),
-    ("rakip", "Rakip"),
-    ("ulasilamadi", "Ulaşılamadı"),
-    ("ilgisiz", "İlgisiz"),
-    ("diger", "Diğer"),
+    ("fiyat", "Price"),
+    ("zaman", "Timing"),
+    ("rakip", "Competitor"),
+    ("ulasilamadi", "Unreachable"),
+    ("ilgisiz", "Not interested"),
+    ("diger", "Other"),
 ];
 
 #[async_trait]

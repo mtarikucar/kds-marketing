@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { me } from '@/test/fixtures';
 import { knowledge } from '@/test/knowledge';
 import { material, olay } from '@/test/materials';
@@ -14,7 +14,7 @@ import { accountDetail, socialAccount, socialSettings, tiktokAccount } from '@/t
 // while Kurallar' switch is off, the read-only comment-reply line, Sayılar on demand) and Ayarlar
 // (three sections, the brake).
 
-const P = tr.postsPage;
+const P = en.postsPage;
 const sent = (calls: FetchCall[], method: string, path: string) => calls.find((c) => c.method === method && c.path === path);
 
 function open(path: string, extra: FetchRoutes = {}) {
@@ -48,10 +48,10 @@ describe('Dosyalar', () => {
     const drawer = await screen.findByRole('region', { name: P.files.title });
     expect(await within(drawer).findByText('Raf fotoğrafı')).toBeInTheDocument();
     expect(within(drawer).getByText('Fırın önü')).toBeInTheDocument();
-    expect(within(drawer).getByText(P.files.state.unshared)).toBeInTheDocument();
-    await user.click(within(drawer).getByRole('button', { name: /İzin bekleyen/ }));
+    expect(within(drawer).getAllByText(P.files.state.unshared)[0]).toBeInTheDocument();
+    await user.click(within(drawer).getAllByRole('button', { name: /Waiting for permission/ })[0]);
     expect(within(drawer).queryByText('Fırın önü')).not.toBeInTheDocument();
-    await user.click(within(drawer).getByRole('button', { name: /İnceleniyor/ }));
+    await user.click(within(drawer).getByRole('button', { name: /Being checked/ }));
     await waitFor(() => expect(router.state.location.search).toBe('?files=1&queue=1'));
     expect(await within(drawer).findByText('Yeni yükleme')).toBeInTheDocument();
     expect(within(drawer).getByText(P.files.state.waiting)).toBeInTheDocument();
@@ -77,14 +77,14 @@ describe('Dosyalar', () => {
     const drawer = await screen.findByRole('region', { name: P.files.title });
     const block = await within(drawer).findByRole('region', { name: P.files.proposed });
     expect(within(block).getByText(/^Yılbaşı pazarı · /)).toBeInTheDocument();
-    await user.click(within(block).getByRole('button', { name: tr.materials.olay.confirm }));
+    await user.click(within(block).getByRole('button', { name: en.materials.olay.confirm }));
     await waitFor(() => expect(sent(calls, 'POST', '/api/studio/olays/o2/confirm')).toBeDefined());
-    await user.selectOptions(within(drawer).getByLabelText(/Kategori/), 'o1');
+    await user.selectOptions(within(drawer).getByLabelText(/Category/), 'o1');
     await waitFor(() => expect(router.state.location.search).toBe('?files=1&category=o1'));
     expect(await within(drawer).findByText('Kadıköy masası')).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: P.files.edit })).toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: P.files.addCategory }));
-    expect(await screen.findByRole('dialog', { name: tr.materials.olay.new })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: en.materials.olay.new })).toBeInTheDocument();
   });
 
   it('opens a file in the library’s editor and goes back to the grid', async () => {
@@ -148,7 +148,7 @@ describe('Hesaplar', () => {
     await user.click(within(ig).getByRole('button', { name: P.accounts.numbers }));
     await waitFor(() => expect(router.state.location.search).toBe('?accounts=1&account=ig1'));
     expect(await within(ig).findByTestId('metric-followers')).toBeInTheDocument();
-    await user.click(within(ig).getByRole('button', { name: '7 gün' }));
+    await user.click(within(ig).getByRole('button', { name: '7 days' }));
     await waitFor(() => expect(router.state.location.search).toBe('?accounts=1&account=ig1&days=7'));
   });
 });

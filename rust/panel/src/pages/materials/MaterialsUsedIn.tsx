@@ -14,7 +14,7 @@ export function UsedInList({
   uses: m.UsedIn[];
   onOpenSlot: (id: string) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (!uses.length) return <p className="text-sm text-muted-foreground">{t('materials.usedIn.none')}</p>;
   return (
     <ul className="divide-y divide-border">
@@ -26,7 +26,7 @@ export function UsedInList({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
               {t(`materials.role.${u.role}`)}
-              {u.scheduled_at ? ` · ${formatInstant(u.scheduled_at, i18n.language)}` : ''}
+              {u.scheduled_at ? ` · ${formatInstant(u.scheduled_at)}` : ''}
               {u.slot_state ? ` · ${t(`studio.${u.slot_state}`)}` : ''}
             </span>
             <button
@@ -46,12 +46,12 @@ export function UsedInList({
                 rel="noreferrer noopener"
                 className="block min-h-11 py-2 underline"
               >
-                {t('materials.usedIn.post', { at: formatInstant(p.published_at, i18n.language) })}
+                {t('materials.usedIn.post', { at: formatInstant(p.published_at) })}
               </a>
             ) : (
               <p key={p.publication_id}>
                 {t('materials.usedIn.postNoLink', {
-                  at: formatInstant(p.published_at, i18n.language),
+                  at: formatInstant(p.published_at),
                   id: p.external_id,
                 })}
               </p>

@@ -288,7 +288,7 @@ pub(crate) async fn match_or_create_with(
             "inbox",
             crate::usecases::flow::kind::PERSON,
             &format!("person:{}", person.id),
-            "Yeni kişi",
+            "New person",
             "",
             None,
             json!({ "person_id": person.id }),

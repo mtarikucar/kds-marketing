@@ -24,7 +24,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.list",
             description: "Read the showcase: modules other businesses built and offer. offers: \
                           each with offer_id, title, summary, seller, pricing ({kind: free}, \
-                          {kind: quote} or {kind: price, price_minor} in kurus, VAT included), version, consumes and \
+                          {kind: quote} or {kind: price, price_minor} in minor units, VAT included), version, consumes and \
                           produces (the kinds it takes in and puts out), taken (the version this workspace got, also after it \
                           was removed here: jeeta_modules_list says what is installed; its \
                           module_id here, newer: true when a newer one is listed, trial_until \
@@ -67,7 +67,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           now, or send its next version (the same module_id again; or, for a \
                           module changed under a new id, that id with the offer_id it follows). pricing: \
                           {kind: free}, {kind: quote} (each business asks and you name a \
-                          price) or {kind: price, price_minor} (kurus, VAT included; paid on \
+                          price) or {kind: price, price_minor} (minor units, VAT included; paid on \
                           Jeeta, which keeps 20 percent; needs prices_open and \
                           jeeta_showcase_payout_set). What goes out is the module's definition: its description, \
                           steps and record kinds; no record, brief, member or connection of this \
@@ -170,7 +170,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "showcase.quote_answer",
             description: "Answer a request for a price asked of this workspace (state asked, or \
                           answered to change it before the buyer said yes): price_minor in \
-                          kurus (0 gives it free of charge), or turn_down: true to say no, which \
+                          minor units (0 gives it free of charge), or turn_down: true to say no, which \
                           also ends an accepted one that was never paid. answer: a word beside \
                           it, at most 1000 characters. A person decides it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -246,7 +246,7 @@ enum PricingKind {
 #[schemars(inline)]
 struct PricingArgs {
     kind: PricingKind,
-    /// For kind price: the price in kurus, VAT included.
+    /// For kind price: the price in minor units, VAT included.
     #[serde(default)]
     price_minor: Option<i64>,
 }
@@ -285,7 +285,7 @@ struct TakeArgs {
 #[serde(deny_unknown_fields)]
 struct BuyArgs {
     offer_id: Uuid,
-    /// The price in kurus, as the offer shows it.
+    /// The price in minor units, as the offer shows it.
     price_minor: i64,
     /// The payer's full name or company name, at most 60 characters.
     name: String,
@@ -299,7 +299,7 @@ struct BuyArgs {
 #[serde(deny_unknown_fields)]
 struct RefundArgs {
     order_id: Uuid,
-    /// The order's whole price in kurus, as its amount_minor says.
+    /// The order's whole price in minor units, as its amount_minor says.
     amount_minor: i64,
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { StudioGraph, StudioNodeOut } from '@/api/postsStudio';
 import { me } from '@/test/fixtures';
 import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
@@ -38,7 +38,7 @@ import { KEEP_MARGIN_MS, steadyMedia } from './signed';
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const S = tr.postsStudio;
+const S = en.postsStudio;
 const COMMANDS = `/api/content/edits/${EDIT}/commands`;
 const STUDIO = `/api/content/areas/${AREA}/studio`;
 const sentAll = (calls: FetchCall[], method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
@@ -169,7 +169,7 @@ describe('a node’s own file, checked before a byte goes', () => {
     await user.click(within(await within(p).findByTestId('node-upload-progress')).getByRole('button', { name: S.upload.cancel }));
     await waitFor(() => expect(sent(calls, 'DELETE', '/api/studio/files/stream')).toBeDefined());
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText(tr.postsPage.upload.cancelled)).not.toBeInTheDocument();
+    expect(screen.queryByText(en.postsPage.upload.cancelled)).not.toBeInTheDocument();
     expect(screen.queryByText(S.refusals.field)).not.toBeInTheDocument();
   });
 });
@@ -187,8 +187,8 @@ describe('what the person did is never lost or shown wrong', () => {
     open(`/content?studio=${AREA}&node=edit`, graphOf(), {}, extra);
     const p = await ready();
     const removed = (id: string) => !!within(p.querySelector<HTMLElement>(`[data-item="${id}"]`)!).queryByText(S.clip.removed);
-    await user.click(within(p).getByRole('button', { name: `1. klip: ${S.clip.remove}` }));
-    await user.click(within(p).getByRole('button', { name: `2. klip: ${S.clip.remove}` }));
+    await user.click(within(p).getByRole('button', { name: `Clip 1: ${S.clip.remove}` }));
+    await user.click(within(p).getByRole('button', { name: `Clip 2: ${S.clip.remove}` }));
     expect(removed('c1') && removed('c2')).toBe(true);
     // The first refused while the second waits: the first goes back, the second stays.
     await waitFor(() => expect(removed('c1')).toBe(false), { timeout: 2000 });
@@ -231,7 +231,7 @@ describe('what the person did is never lost or shown wrong', () => {
     const { calls } = open(`/content?studio=${AREA}&node=idea`, graphOf(), {}, extra);
     const p = await ready();
     const step = p.querySelector<HTMLElement>('[data-step="6"]')!;
-    await user.click(within(step).getByRole('button', { name: /Düzenle/ }));
+    await user.click(within(step).getByRole('button', { name: /Edit/ }));
     const output = within(step).getByRole('textbox');
     await user.clear(output);
     await user.type(output, 'Elden çıkan bir hediye');
@@ -286,7 +286,7 @@ describe('a node’s reason', () => {
     const p = await ready();
     expect(within(p).getByTestId('node-why')).toHaveTextContent(S.why.unknown.blocked);
     expect(p.textContent).not.toContain('some_new_reason');
-    expect(within(screen.getByTestId('studio-canvas')).getByRole('button', { name: `Malzeme: ${S.status.blocked}` })).toBeInTheDocument();
+    expect(within(screen.getByTestId('studio-canvas')).getByRole('button', { name: `Material: ${S.status.blocked}` })).toBeInTheDocument();
   });
 });
 
@@ -347,8 +347,8 @@ describe('the header’s choices', () => {
     const nodes = videoNodes().map((n) => (n.id === 'script' ? { ...n, by: [{ kind: 'person' as const, name: 'Bora Usta', you: false }] } : n));
     open(`/content?studio=${AREA}`, graphOf({ nodes }));
     const canvas = await screen.findByTestId('studio-canvas', {}, { timeout: 5000 });
-    expect(await within(canvas).findByRole('button', { name: `Senaryo: ${S.status.done_other.replace('{{name}}', 'Bora Usta')}` })).toBeInTheDocument();
-    expect(within(canvas).getByRole('button', { name: `Ham çekim: ${S.status.done_person}` })).toBeInTheDocument();
+    expect(await within(canvas).findByRole('button', { name: `Script: ${S.status.done_other.replace('{{name}}', 'Bora Usta')}` })).toBeInTheDocument();
+    expect(within(canvas).getByRole('button', { name: `Raw footage: ${S.status.done_person}` })).toBeInTheDocument();
   });
 
   it('say what a format taken away dropped with it', async () => {
@@ -358,7 +358,7 @@ describe('the header’s choices', () => {
     });
     await user.click(await screen.findByRole('button', { name: S.aspects.change }, { timeout: 5000 }));
     await user.click(within(await screen.findByRole('group', { name: S.aspects.label })).getByRole('button', { name: S.aspect['16x9'] }));
-    expect(await screen.findByText('Bununla birlikte kalktı: “Yazıyı büyüt” isteğin ve Yatay 16:9 onayı.')).toBeInTheDocument();
+    expect(await screen.findByText('Dropped with it: your request “Yazıyı büyüt” and the approval at Horizontal 16:9.')).toBeInTheDocument();
   });
 });
 
@@ -366,7 +366,7 @@ describe('guided mode on a production with no studio document', () => {
   it('a legacy production’s step waits for the person’s approval on the canvas and in its panel', async () => {
     const { calls } = open(`/content?studio=${AREA}&node=script`, legacyGuidedGraph());
     const p = await ready();
-    expect(within(screen.getByTestId('studio-canvas')).getByRole('button', { name: `Senaryo: ${tr.postsStudio.status.person_turn}` })).toBeInTheDocument();
+    expect(within(screen.getByTestId('studio-canvas')).getByRole('button', { name: `Script: ${en.postsStudio.status.person_turn}` })).toBeInTheDocument();
     const approve = within(p).getByRole('button', { name: S.approve });
     fireEvent.click(approve);
     await waitFor(() => expect(sent(calls, 'POST', `/api/content/areas/${AREA}/studio/nodes/script/approve`) ?? sent(calls, 'PUT', `/api/content/areas/${AREA}/studio/nodes/script/approve`)).toBeDefined());
@@ -383,7 +383,7 @@ describe('access, focus and the phone', () => {
   it('a viewer the server refuses is told so, not asked to retry', async () => {
     open(`/content?studio=${AREA}`, graphOf(), {}, { [`GET ${STUDIO}`]: withStatus(403, { code: 'FORBIDDEN', message: 'x', details: {} }) });
     expect(await screen.findByText(S.noAccess, {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.common.retry })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.common.retry })).not.toBeInTheDocument();
   });
 
   it('shows no why action the viewer cannot take', async () => {
@@ -404,7 +404,7 @@ describe('access, focus and the phone', () => {
   it('a clip moved by the keyboard keeps the focus on its handle', async () => {
     open(`/content?studio=${AREA}&node=edit`);
     const p = await ready();
-    const handle = within(p).getByRole('button', { name: `1. klip: ${S.clip.drag}` });
+    const handle = within(p).getByRole('button', { name: `Clip 1: ${S.clip.drag}` });
     handle.focus();
     fireEvent.keyDown(handle, { key: 'ArrowDown' });
     await waitFor(() => expect(document.activeElement?.getAttribute('data-handle')).toBe('c1'));

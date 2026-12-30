@@ -85,7 +85,7 @@ describe('a line and the siblings agree', () => {
       postRow('content:area-r', { kind: 'content', title: 'Yeniden hazırlanan', channel: null, status: 'revising' }),
       postRow('slot:old-ig', { title: 'İlk hali', status: 'published', published_at: ago(86_400_000) }),
     ]);
-    const other = area('area-s', [postRow('slot:s1', { title: 'Başka içerik' })]);
+    const other = area('area-s', [postRow('slot:s1', { title: 'Other piece' })]);
     const listed = [...redone, ...other];
     agree(listed);
     expect(groupRows(listed).map((g) => g.members.map((m) => m.id))).toEqual([['content:area-r', 'slot:old-ig'], ['slot:s1']]);

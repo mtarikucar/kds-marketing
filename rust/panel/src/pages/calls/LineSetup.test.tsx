@@ -3,12 +3,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { LineOut, LineView } from '@/api/callLine';
 import type { ReadinessCheck } from '@/api/readiness';
-import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import { me } from '@/test/fixtures';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { call, caller, noCalls } from '../CallsPage.test';
 
-const text = tr.calls.line;
+const text = en.calls.line;
 const LINE = '0193b000-0000-7000-8000-0000000000e1';
 const strategy: ReadinessCheck = { key: 'strategy', state: 'ok', blocks: true };
 
@@ -24,7 +24,7 @@ const none: LineOut = {
     { kind: 'netgsm_pbx', brand: 'NetGSM Netsantral', gives: ['outbound', 'inbound', 'recording', 'business_number'], account_url: 'https://portal.example.test', papers: [] },
   ],
 };
-const ownPhone: LineView = { capability_id: LINE, kind: 'own_phone', name: 'Kendi telefonum', number: null, ready: true, checks: [{ key: 'account', state: 'ok', blocks: true }], checked_at: null };
+const ownPhone: LineView = { capability_id: LINE, kind: 'own_phone', name: 'My own phone', number: null, ready: true, checks: [{ key: 'account', state: 'ok', blocks: true }], checked_at: null };
 const byHand: LineOut = { ...none, ready: true, line: LINE, lines: [ownPhone] };
 const netgsm = (balance: ReadinessCheck): LineView => ({
   capability_id: LINE,
@@ -56,7 +56,7 @@ describe('phone line setup', () => {
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ kind: 'own_phone' });
     // No extension to know about: the person says whom, and calls.
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByLabelText(tr.calls.place.extension)).toBeNull();
+    expect(within(dialog).queryByLabelText(en.calls.place.extension)).toBeNull();
   });
 
   describe('with Verimor', () => {
@@ -79,7 +79,7 @@ describe('phone line setup', () => {
       expect(await screen.findByRole('button', { name: text.apply.undo })).toBeInTheDocument();
       expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ kind: 'verimor_pbx', stage: 'applied' });
       // The key can be typed in as soon as the number opens.
-      expect(screen.getByLabelText(tr.connect.verimor.key)).toBeInTheDocument();
+      expect(screen.getByLabelText(en.connect.verimor.key)).toBeInTheDocument();
     });
 
     it('takes one key, and asks which number only when there are several', async () => {
@@ -90,11 +90,11 @@ describe('phone line setup', () => {
         'POST /api/connectors/credentials': withStatus(400, { code: 'VALIDATION', message: 'several', details: { field: 'credential.number', reason: 'number_needed', numbers: ['908500000001', '908500000002'] } }),
       });
       renderAt('/calls');
-      await user.type(await screen.findByLabelText(tr.connect.verimor.key), 'K-1');
-      await user.click(screen.getByRole('button', { name: tr.connect.verimor.submit }));
+      await user.type(await screen.findByLabelText(en.connect.verimor.key), 'K-1');
+      await user.click(screen.getByRole('button', { name: en.connect.verimor.submit }));
       await user.click(await screen.findByRole('radio', { name: '0850 000 00 02' }));
       expect(screen.queryByRole('alert')).toBeNull();
-      await user.click(screen.getByRole('button', { name: tr.connect.verimor.useNumber }));
+      await user.click(screen.getByRole('button', { name: en.connect.verimor.useNumber }));
       await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2));
       expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
         { kind_key: 'verimor_pbx', name: recipe.brand, credential: { kind: 'verimor_pbx', key: 'K-1' } },
@@ -133,20 +133,20 @@ describe('phone line setup', () => {
     const calls = mockFetch({
       'GET /api/auth/me': caller,
       'GET /api/calls/line': { ...none, recipes: [...none.recipes, recipe], setup: { kind: recipe.kind, stage: 'chosen', at: '2026-12-25T09:00:00Z' } },
-      'POST /api/connectors/credentials': withStatus(400, { code: 'VALIDATION', message: 'several', details: { field: 'credential.trunk', reason: 'number_needed', numbers: ['Ana hat', 'Satış'] } }),
+      'POST /api/connectors/credentials': withStatus(400, { code: 'VALIDATION', message: 'several', details: { field: 'credential.trunk', reason: 'number_needed', numbers: ['Ana hat', 'Sales'] } }),
     });
     renderAt('/calls');
     expect(await screen.findByText(text.apply.twoLines)).toBeInTheDocument();
-    const save = screen.getByRole('button', { name: tr.connect.verimor.submit });
-    await user.type(screen.getByLabelText(tr.connect.verimor.key), 'K-1');
+    const save = screen.getByRole('button', { name: en.connect.verimor.submit });
+    await user.type(screen.getByLabelText(en.connect.verimor.key), 'K-1');
     expect(save).toBeDisabled();
-    await user.type(screen.getByLabelText(tr.connect.netsipp.service), '850 000 00 09');
+    await user.type(screen.getByLabelText(en.connect.netsipp.service), '850 000 00 09');
     await user.click(save);
-    await user.click(await screen.findByRole('radio', { name: 'Satış' }));
-    await user.click(screen.getByRole('button', { name: tr.connect.netsipp.useLine }));
+    await user.click(await screen.findByRole('radio', { name: 'Sales' }));
+    await user.click(screen.getByRole('button', { name: en.connect.netsipp.useLine }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
       { kind_key: 'netsipp_pbx', name: recipe.brand, credential: { kind: 'netsipp_pbx', service: '8500000009', key: 'K-1' } },
-      { kind_key: 'netsipp_pbx', name: recipe.brand, credential: { kind: 'netsipp_pbx', service: '8500000009', key: 'K-1', trunk: 'Satış' } },
+      { kind_key: 'netsipp_pbx', name: recipe.brand, credential: { kind: 'netsipp_pbx', service: '8500000009', key: 'K-1', trunk: 'Sales' } },
     ]));
   });
 
@@ -165,10 +165,10 @@ describe('phone line setup', () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': pbx(empty) });
     renderAt('/calls');
     await screen.findByText(text.notReady);
-    await user.click(screen.getByRole('button', { name: tr.calls.place.open }));
+    await user.click(screen.getByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('0 TL')).toBeInTheDocument();
-    expect(within(dialog).queryByLabelText(tr.calls.place.target)).toBeNull();
+    expect(within(dialog).queryByLabelText(en.calls.place.target)).toBeNull();
   });
 
   it('asks whether the phone rang, and does not take the line for the person', async () => {
@@ -212,13 +212,13 @@ describe('phone line setup', () => {
     });
     renderAt('/calls');
     await screen.findByText(text.ready);
-    await user.click(screen.getByRole('button', { name: tr.calls.place.open }));
+    await user.click(screen.getByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(tr.calls.place.target), '05321234567');
-    await user.click(within(dialog).getByRole('button', { name: tr.calls.place.submit }));
-    expect(await screen.findByRole('link', { name: tr.calls.dial.call })).toHaveAttribute('href', 'tel:+905321234567');
-    expect(screen.getByRole('img', { name: tr.calls.dial.qr })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: tr.calls.detail.end })).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(en.calls.place.target), '05321234567');
+    await user.click(within(dialog).getByRole('button', { name: en.calls.place.submit }));
+    expect(await screen.findByRole('link', { name: en.calls.dial.call })).toHaveAttribute('href', 'tel:+905321234567');
+    expect(screen.getByRole('img', { name: en.calls.dial.qr })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.calls.detail.end })).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ phone: '05321234567', purpose: 'service', mode: 'human' });
   });
 
@@ -227,18 +227,18 @@ describe('phone line setup', () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': byHand, 'POST /api/calls': withStatus(404, { code: 'NOT_FOUND', message: 'no such person', details: {} }) });
     renderAt('/calls');
     await screen.findByText(text.ready);
-    await user.click(screen.getByRole('button', { name: tr.calls.place.open }));
+    await user.click(screen.getByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(tr.calls.place.target), '05321234567');
-    await user.click(within(dialog).getByRole('button', { name: tr.calls.place.submit }));
-    expect(await within(dialog).findByText(tr.calls.place.stranger)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(tr.peoplePicker.new.phone)).toHaveValue('05321234567');
+    await user.type(within(dialog).getByLabelText(en.calls.place.target), '05321234567');
+    await user.click(within(dialog).getByRole('button', { name: en.calls.place.submit }));
+    expect(await within(dialog).findByText(en.calls.place.stranger)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(en.peoplePicker.new.phone)).toHaveValue('05321234567');
   });
 
   it('keeps the page for a member without the call permission', async () => {
     const calls = mockFetch({ 'GET /api/auth/me': noCalls });
     renderAt('/calls');
-    expect(await screen.findByText(tr.calls.noPermission)).toBeInTheDocument();
+    expect(await screen.findByText(en.calls.noPermission)).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/api/calls/line')).toBe(false);
   });
 });

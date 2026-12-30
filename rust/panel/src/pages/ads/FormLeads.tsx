@@ -17,7 +17,7 @@ const SHOWN = 20;
  * are read from the person, where an erasure reaches them.
  */
 export function FormLeads() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useSession();
   const workspaceId = session.data?.current_workspace;
   const allowed = can(session.data, 'inbox.work');
@@ -43,7 +43,7 @@ export function FormLeads() {
               {inbox ? <Link className="font-medium underline underline-offset-4" to={`/inbox?person=${encodeURIComponent(lead.person)}`}>{name}</Link> : <span className="font-medium">{name}</span>}
               {phone && <a className="text-primary underline underline-offset-4" href={`tel:${phone}`}>{phone}</a>}
               {email && <a className="text-primary underline underline-offset-4 [overflow-wrap:anywhere]" href={`mailto:${email}`}>{email}</a>}
-              <time className="ms-auto text-xs text-muted-foreground" dateTime={lead.at}>{formatDateTime(lead.at, i18n.language)}</time>
+              <time className="ms-auto text-xs text-muted-foreground" dateTime={lead.at}>{formatDateTime(lead.at)}</time>
             </li>
           );
         })}

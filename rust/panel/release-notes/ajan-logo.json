@@ -1,10 +1,4 @@
 {
-  "tr": {
-    "title": "Ajanınız logonuzu kendisi ekleyebiliyor",
-    "body": "Ajanınıza logonuzu verin ya da sitenizden almasını isteyin. Hazırlanan görsellerde marka adınızın baş harfi yerine logonuz çıkar; ayrıca izin vermeniz gerekmez."
-  },
-  "en": {
-    "title": "Your agent can add your logo itself",
-    "body": "Give your agent your logo, or ask it to take it from your website. Prepared images then show your logo instead of the first letter of your brand name, with no extra permission step."
-  }
+  "title": "Your agent can add your logo itself",
+  "body": "Give your agent your logo, or ask it to take it from your website. Prepared images then show your logo instead of the first letter of your brand name, with no extra permission step."
 }

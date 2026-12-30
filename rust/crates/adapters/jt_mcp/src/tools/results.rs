@@ -76,7 +76,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           characters), sources (1 to 5, as jeeta_results_compare names them), \
                           window_days, request_key (your key: the same key answers the same \
                           insight). The numbers are measured again now and go with it as a \
-                          learning record to Fikir ve kampanya. Refused: unknown_source when the \
+                          learning record to Ideas and campaigns. Refused: unknown_source when the \
                           window holds no such source, small_sample when a named source has \
                           fewer results than min_sample; then wait for more, never round up. \
                           [risk: WRITE]",

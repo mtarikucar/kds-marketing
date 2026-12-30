@@ -1,11 +1,5 @@
 {
-  "version": 1434,
-  "tr": {
-    "title": "Ajan bağlamak kolaylaştı",
-    "body": "Yapay zekâ ajanları elle anahtar üretmeden, onay ekranından bağlanır."
-  },
-  "en": {
-    "title": "Connecting an agent is easier",
-    "body": "AI agents connect through a consent screen, with no key to make by hand."
-  }
+  "title": "Connecting an agent is easier",
+  "body": "AI agents connect through a consent screen, with no key to make by hand.",
+  "version": 1434
 }

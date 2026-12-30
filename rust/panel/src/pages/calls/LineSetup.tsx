@@ -26,11 +26,11 @@ const GIVES_ICON: Record<LineGives, LucideIcon> = {
 
 /** What a way costs a month, as its provider lists it. */
 function usePrice() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return ({ price }: LineRecipe): string | undefined => {
     if (!price) return undefined;
     if (price.monthly_minor === 0) return t('calls.line.free');
-    const month = t(price.vat_included === false ? 'calls.line.monthlyNoVat' : 'calls.line.monthly', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
+    const month = t(price.vat_included === false ? 'calls.line.monthlyNoVat' : 'calls.line.monthly', { price: formatMoney(price.monthly_minor, 'TRY') });
     return price.paid_yearly ? t('calls.line.paidYearly', { price: month }) : month;
   };
 }

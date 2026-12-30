@@ -143,7 +143,7 @@ function Card({ title, action, children, className }: { title: string; action?: 
  * when it was seen, who recorded it.
  */
 function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIcon; label: string; field: ProspectField<T>; text: string; href?: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = usePoolCopy();
   const names = useLeadsNames();
   return (
@@ -178,7 +178,7 @@ function FieldRow<T>({ icon: Icon, label, field, text, href }: { icon: LucideIco
           </ul>
           <span className="text-xs text-muted-foreground">
             {t('leads.prospect.evidence', {
-              at: formatDateTime(field.evidence.captured_at, i18n.language),
+              at: formatDateTime(field.evidence.captured_at),
               by: recorderText(t, names, field.evidence.recorder),
             })}
           </span>
@@ -493,7 +493,6 @@ const TONE_DOT: Record<TimelineTone, string> = {
 
 /** The prospect's progress: one line an entry, newest first. */
 function TimelineCard({ entries }: { entries: TimelineEntry[] }) {
-  const { i18n } = useTranslation();
   const copy = usePoolCopy();
   const [all, setAll] = useState(false);
   const shown = all ? entries : entries.slice(0, TIMELINE_SHOWN);
@@ -517,7 +516,7 @@ function TimelineCard({ entries }: { entries: TimelineEntry[] }) {
                 {entry.detail && <span className="line-clamp-2 block text-xs text-muted-foreground">{entry.detail}</span>}
               </div>
               <time dateTime={entry.at} className="whitespace-nowrap pt-0.5 text-[11px] tabular-nums text-muted-foreground">
-                {formatWhen(entry.at, i18n.language)}
+                {formatWhen(entry.at)}
               </time>
             </li>
           ))}
@@ -537,7 +536,6 @@ function TimelineCard({ entries }: { entries: TimelineEntry[] }) {
  * else the current one when the score's digest is the current digest; `null` when neither.
  */
 function useScoringRubric(data: ProspectGetOut): { rubric: Rubric | null; older: boolean; nameOfCriterion: (key: string) => string } {
-  const { i18n } = useTranslation();
   const key = useLeadsKey();
   const playbook = useQuery({ queryKey: [...key, 'prospects', 'playbook'], queryFn: getPlaybook, retry: false });
   const latest = data.scores[0];
@@ -546,13 +544,13 @@ function useScoringRubric(data: ProspectGetOut): { rubric: Rubric | null; older:
   const rubric = data.scored_under ?? (current ? (playbook.data?.workspace.rubric ?? null) : null);
   // A score made before criteria had names reads under the names they have now.
   const nameOfCriterion = (k: string) =>
-    nameOf(k, i18n.resolvedLanguage ?? i18n.language, rubric?.criteria, playbook.data?.workspace.rubric?.criteria);
+    nameOf(k, rubric?.criteria, playbook.data?.workspace.rubric?.criteria);
   return { rubric, older: !!latest && !!digest && !current, nameOfCriterion };
 }
 
 /** The latest score criterion by criterion, and every score below it. */
 function ScoreCard({ data }: { data: ProspectGetOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = usePoolCopy();
   const names = useLeadsNames();
   const latest = data.scores[0];
@@ -609,7 +607,7 @@ function ScoreCard({ data }: { data: ProspectGetOut }) {
                   <div className="flex flex-wrap items-baseline gap-2">
                     <span className="text-base font-semibold tabular-nums">{s.score}</span>
                     <span className="text-xs text-muted-foreground">
-                      {t('leads.prospect.scoredBy', { at: formatDateTime(s.at, i18n.language), by: recorderText(t, names, s.recorder) })}
+                      {t('leads.prospect.scoredBy', { at: formatDateTime(s.at), by: recorderText(t, names, s.recorder) })}
                     </span>
                     <span className="font-mono text-xs text-muted-foreground" title={s.rubric_digest}>
                       {t('leads.prospect.digest', { digest: s.rubric_digest.slice(0, 12) })}
@@ -657,22 +655,21 @@ function ScoreCard({ data }: { data: ProspectGetOut }) {
  * the reason it was rejected or blocked. What nobody recorded reads "Bilinmiyor".
  */
 function WhyCard({ data }: { data: ProspectGetOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = usePoolCopy();
   const taskCopy = useTaskCopy();
   const names = useLeadsNames();
   const segmentNames = useSegmentNames();
   const p = data.prospect;
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const purposes = usePoolPurposes([p.icp_key]);
   const segments = usePoolSegments([p.segment_key]);
   const { rubric, nameOfCriterion } = useScoringRubric(data);
   const unknown = <span className="text-muted-foreground">{copy('unknown')}</span>;
-  const purpose = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, language)) : null;
+  const purpose = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key)) : null;
   const segment = p.segment_key ? (segments.find((x) => x.key === p.segment_key)?.name ?? p.segment_key) : null;
   const task = data.research_task;
   const taskText = task
-    ? [taskName(taskCopy, task, segmentNames), taskCopy(task.kind.type === 'standing' ? 'fromKnowledge' : 'oneOff'), shortDate(task.created_at, language)].join(' · ')
+    ? [taskName(taskCopy, task, segmentNames), taskCopy(task.kind.type === 'standing' ? 'fromKnowledge' : 'oneOff'), shortDate(task.created_at)].join(' · ')
     : null;
   const taskValue = task ? (
     <Link to={`/prospects?task=${encodeURIComponent(task.id)}`} className="text-primary hover:underline" title={copy('taskProspects')}>
@@ -683,14 +680,14 @@ function WhyCard({ data }: { data: ProspectGetOut }) {
   ) : (
     t(`leads.originVia.${p.origin.via}`)
   );
-  const found = [recorderText(t, names, p.origin.recorder), formatWhen(p.origin.at, i18n.language)].filter(Boolean).join(' · ');
+  const found = [recorderText(t, names, p.origin.recorder), formatWhen(p.origin.at)].filter(Boolean).join(' · ');
   const decision = p.decision
     ? [
         'rejected' in p.decision.kind
           ? t('leads.prospect.rejectedFor', { reason: t(`leads.rejectReasons.${p.decision.kind.rejected}`) })
           : t('leads.prospect.blockedFor', { reason: t(`leads.dncReasons.${p.decision.kind.do_not_contact}`) }),
         p.decision.note || null,
-        copy('verdictBy', { who: recorderText(t, names, p.decision.by), when: formatWhen(p.decision.at, i18n.language) }),
+        copy('verdictBy', { who: recorderText(t, names, p.decision.by), when: formatWhen(p.decision.at) }),
       ]
         .filter(Boolean)
         .join(' · ')
@@ -732,7 +729,7 @@ function WhyCard({ data }: { data: ProspectGetOut }) {
             ) : null,
           ],
           [copy('whyVerdict'), <span data-testid="prospect-verdict">{decision ?? verdictText}</span>],
-          [t('leads.prospect.purgeAfter'), p.purge_after ? formatDateTime(p.purge_after, i18n.language) : null],
+          [t('leads.prospect.purgeAfter'), p.purge_after ? formatDateTime(p.purge_after) : null],
         ]}
       />
     </Card>
@@ -756,7 +753,7 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
 
 /** One prospect: keyed by the prospect, so nothing typed for one carries over to another. */
 function ProspectBody({ data }: { data: ProspectGetOut }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = usePoolCopy();
   const session = useSession();
   const key = useLeadsKey();
@@ -811,7 +808,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
       rejectReason: (reason) => t(`leads.rejectReasons.${reason}` as never),
       dncReason: (reason) => t(`leads.dncReasons.${reason}` as never),
       via: (via) => t(`leads.originVia.${via}` as never),
-      money: (minor, currency) => formatMoney(minor, currency, i18n.language),
+      money: (minor, currency) => formatMoney(minor, currency),
     },
     data,
     journey.data,
@@ -821,7 +818,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
   const hasContact = CONTACT_KEYS.some((k) => p.contact[k]) || !!contactPerson || !!p.size;
   const place = [p.district, p.city].filter(Boolean).join(', ');
   const purposes = usePoolPurposes([p.icp_key]);
-  const purposeName = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key, i18n.resolvedLanguage ?? i18n.language)) : null;
+  const purposeName = p.icp_key ? (purposes.find((x) => x.key === p.icp_key)?.name ?? keyWords(p.icp_key)) : null;
   const segments = usePoolSegments([p.segment_key]);
   const audience = segments.find((x) => x.key === p.segment_key)?.name ?? purposeName;
   // Back to the list as it was left: its filters, order and page are in the address.

@@ -166,7 +166,7 @@ function EntryRow({
   /** The day a link named: scrolled to and marked. */
   focused?: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const item = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -190,7 +190,7 @@ function EntryRow({
       </div>
       <p className="text-sm">
         {dated ? (
-          formatRange(entry.window_start!, entry.window_end!, i18n.language)
+          formatRange(entry.window_start!, entry.window_end!)
         ) : (
           <Badge tone="warning">{t('materials.calendar.needsDates')}</Badge>
         )}

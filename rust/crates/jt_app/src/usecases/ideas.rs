@@ -725,7 +725,7 @@ pub(crate) async fn shoot_dismissed(
     let from = idea.status;
     idea.decide(
         IdeaStatus::Parked,
-        Some("Çekimi yapılmayacak".into()),
+        Some("It will not be filmed".into()),
         ctx.now,
     )
     .map_err(refused)?;
@@ -1343,7 +1343,7 @@ pub(crate) async fn for_new_area(
                 updated_at: ctx.now,
             };
             if idea.title.trim().is_empty() {
-                idea.title = "İçerik".into();
+                idea.title = "Content".into();
             }
             idea.started(area.id, ctx.now).map_err(refused)?;
             idea.revision = 1;

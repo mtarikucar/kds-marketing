@@ -62,6 +62,7 @@ import { PersonSearch } from './people/PersonSearch';
 import { repLine } from './calls/repLine';
 import { selectClass } from './InboxShared';
 import { TourHere, pageShown } from '@/tour/TourProvider';
+import { plain } from '@/lib/search';
 
 export const CALLS_KEY = ['calls'] as const;
 type CallQueue = 'all' | 'open' | 'unrecorded';
@@ -248,20 +249,20 @@ function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenCha
 }
 
 function CallRow({ call, canManage }: { call: CallView; canManage: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const unrecorded = inQueue(call, 'unrecorded');
   return (
     <TR className="hover:bg-surface-muted">
       <TD className="whitespace-nowrap">
         <Link to={`/calls/${encodeURIComponent(call.id)}`} className="rounded-sm font-medium text-foreground underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {formatDateTime(call.started_at, i18n.language)}
+          {formatDateTime(call.started_at)}
         </Link>
         <div className="mt-2">
           <Button asChild size="sm" variant={unrecorded && canManage ? 'outline' : 'ghost'} className="h-7 px-2">
             <Link to={`/calls/${encodeURIComponent(call.id)}`}>
               {unrecorded && canManage
-                ? t('calls.workbench.recordOutcome', { defaultValue: 'Sonuç kaydet' })
-                : t('calls.workbench.openCall', { defaultValue: 'Aramayı incele' })}
+                ? t('calls.workbench.recordOutcome')
+                : t('calls.workbench.openCall')}
             </Link>
           </Button>
         </div>
@@ -278,7 +279,7 @@ function CallRow({ call, canManage }: { call: CallView; canManage: boolean }) {
         </Badge>
       </TD>
       <TD className="whitespace-nowrap tabular-nums">{duration(call.duration_s)}</TD>
-      <TD>{call.outcome ? t(`calls.outcomes.${call.outcome}`) : unrecorded ? <span className="text-warning">{t('calls.workbench.outcomeMissing', { defaultValue: 'Sonuç kaydedilmemiş' })}</span> : '—'}</TD>
+      <TD>{call.outcome ? t(`calls.outcomes.${call.outcome}`) : unrecorded ? <span className="text-warning">{t('calls.workbench.outcomeMissing')}</span> : '—'}</TD>
       <TD>{call.mode.kind === 'human' ? (call.mode.rep_extension ? t('calls.modes.human', { ext: call.mode.rep_extension }) : t('calls.modes.byHand')) : t('calls.modes.agent')}</TD>
     </TR>
   );
@@ -286,7 +287,7 @@ function CallRow({ call, canManage }: { call: CallView; canManage: boolean }) {
 
 /** `/calls`: the call log, "Place a call" for whoever may call, and the call policy. */
 export function CallsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useSession();
   const canCall = can(session.data, 'calls.work');
   const canManage = can(session.data, 'calls.manage');
@@ -307,11 +308,11 @@ export function CallsPage() {
   const mine = ownLine(line.data);
   // Without a line the call log is refused: nothing to read until the setup is over.
   const calls = useQuery({ queryKey: CALLS_KEY, queryFn: () => listCalls(), enabled: canCall && !line.isPending && !settingUp });
-  const query = search.trim().toLocaleLowerCase(i18n.language);
+  const query = plain(search.trim());
   const matchingCalls = (calls.data ?? []).filter((call) => {
     if (direction !== 'all' && call.direction !== direction) return false;
     const searchable = [call.counterpart, call.mode.kind === 'human' ? call.mode.rep_extension : '', call.summary ?? ''];
-    return !query || searchable.some((value) => value.toLocaleLowerCase(i18n.language).includes(query));
+    return !query || searchable.some((value) => plain(value).includes(query));
   });
   const filteredCalls = matchingCalls.filter((call) => inQueue(call, queue));
   const lastPage = Math.max(0, Math.ceil(filteredCalls.length / CALLS_PER_PAGE) - 1);
@@ -323,9 +324,9 @@ export function CallsPage() {
     if (page > lastPage) setPage(lastPage);
   }, [page, lastPage]);
   const queueLabels = {
-    all: t('calls.workbench.allCalls', { defaultValue: 'Tüm aramalar' }),
-    open: t('calls.workbench.openCalls', { defaultValue: 'Açık aramalar' }),
-    unrecorded: t('calls.workbench.unrecordedCalls', { defaultValue: 'Sonuç bekleyenler' }),
+    all: t('calls.workbench.allCalls'),
+    open: t('calls.workbench.openCalls'),
+    unrecorded: t('calls.workbench.unrecordedCalls'),
   };
   const clearFilters = () => {
     setDirection('all');
@@ -362,13 +363,13 @@ export function CallsPage() {
       />
       {canCall && line.data && mine && <LineLights out={line.data} line={mine} quiet className="mb-5" />}
       <Tabs value={selectedView} onValueChange={(value) => { setView(value); if (value === 'settings') setSettingsOpened(true); }}>
-        <TabsList data-tour="calls-tabs" aria-label={t('calls.workbench.views', { defaultValue: 'Arama görünümleri' })}>
+        <TabsList data-tour="calls-tabs" aria-label={t('calls.workbench.views')}>
           {canCall && <TabsTrigger value="board">{t('calls.board.tab')}</TabsTrigger>}
-          <TabsTrigger value="calls">{t('calls.workbench.conversationsTab', { defaultValue: 'Görüşmeler' })}</TabsTrigger>
+          <TabsTrigger value="calls">{t('calls.workbench.conversationsTab')}</TabsTrigger>
           {canCall && <TabsTrigger value="queues">{t('calls.queues.tab')}</TabsTrigger>}
           {canCall && <TabsTrigger value="inbound">{t('calls.inbound.tab')}</TabsTrigger>}
           {canManage && <TabsTrigger value="desk">{t('calls.desk.tab')}</TabsTrigger>}
-          {canManage && <TabsTrigger value="settings">{t('calls.workbench.settingsTab', { defaultValue: 'Arama ayarları' })}</TabsTrigger>}
+          {canManage && <TabsTrigger value="settings">{t('calls.workbench.settingsTab')}</TabsTrigger>}
         </TabsList>
         <TabsContent value="calls" className="mt-0">
       {!canCall ? (
@@ -379,7 +380,7 @@ export function CallsPage() {
             <EmptyState className="rounded-none border-x-0" title={t('calls.empty')} description={t('calls.emptyBody')} />
           ) : (
             <section data-tour="calls-list" className="min-w-0 border-b border-border bg-surface">
-              <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border px-5 py-2" role="group" aria-label={t('calls.workbench.queues', { defaultValue: 'Arama iş kuyruğu' })}>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border px-5 py-2" role="group" aria-label={t('calls.workbench.queues')}>
                 {(['all', 'open', 'unrecorded'] as const).map((value) => (
                   <Button key={value} size="sm" variant="ghost" aria-pressed={queue === value} className={`h-10 rounded-none border-b-2 px-0 ${queue === value ? 'border-brand-accent text-foreground' : 'border-transparent'}`} onClick={() => { setQueue(value); setPage(0); }}>
                     {queueLabels[value]}
@@ -389,7 +390,7 @@ export function CallsPage() {
               </div>
               <div className="flex flex-wrap items-end gap-x-8 gap-y-4 border-b border-border px-5 py-4">
                 <div className="min-w-0 flex-1 basis-64">
-                  <Field label={t('calls.workbench.search', { defaultValue: 'Numara, dahili veya özet ara' })}>
+                  <Field label={t('calls.workbench.search')}>
                     {(ids) => <Input id={ids.id} type="search" autoComplete="off" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />}
                   </Field>
                 </div>
@@ -405,13 +406,13 @@ export function CallsPage() {
                 </div>
               </div>
               <div className="flex flex-col gap-1 px-5 py-3 text-caption text-muted-foreground">
-                <p role="status" aria-live="polite">{t('calls.workbench.resultCount', { defaultValue: 'Yüklenen {{total}} aramadan {{count}} kayıt eşleşiyor', total: calls.data?.length ?? 0, count: filteredCalls.length })}</p>
-                {queue === 'unrecorded' && <p>{t('calls.workbench.unrecordedHint', { defaultValue: 'Biten ama sonucu kaydedilmemiş aramalar. Görüşmeyi açıp sonucu kontrol edin.' })}</p>}
+                <p role="status" aria-live="polite">{t('calls.workbench.resultCount', { total: calls.data?.length ?? 0, count: filteredCalls.length })}</p>
+                {queue === 'unrecorded' && <p>{t('calls.workbench.unrecordedHint')}</p>}
               </div>
             {visibleCalls.length === 0 ? (
               <EmptyState className="rounded-none border-0"
-                title={directionOnly ? t('calls.filterEmpty') : t('calls.workbench.filteredEmpty', { defaultValue: 'Bu filtrelerle eşleşen arama yok' })}
-                description={directionOnly ? t('calls.filterEmptyBody') : t('calls.workbench.filteredEmptyBody', { defaultValue: 'Aramayı veya seçili kuyruğu değiştirin; tüm kayıtları görmek için filtreleri temizleyin.' })}
+                title={directionOnly ? t('calls.filterEmpty') : t('calls.workbench.filteredEmpty')}
+                description={directionOnly ? t('calls.filterEmptyBody') : t('calls.workbench.filteredEmptyBody')}
                 action={<Button variant="outline" onClick={clearFilters}>{t('calls.showAll')}</Button>} />
             ) : (
             <>
@@ -436,11 +437,11 @@ export function CallsPage() {
               </TBody>
             </Table>
             </div>
-            <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3" aria-label={t('calls.workbench.pagination', { defaultValue: 'Arama sayfaları' })}>
-              <span className="text-caption tabular-nums text-muted-foreground" aria-live="polite">{t('calls.workbench.pageRange', { defaultValue: '{{first}}–{{last}} / {{total}} kayıt', first: first + 1, last: first + visibleCalls.length, total: filteredCalls.length })}</span>
+            <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3" aria-label={t('calls.workbench.pagination')}>
+              <span className="text-caption tabular-nums text-muted-foreground" aria-live="polite">{t('calls.workbench.pageRange', { first: first + 1, last: first + visibleCalls.length, total: filteredCalls.length })}</span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t('calls.workbench.previousPage', { defaultValue: 'Önceki' })}</Button>
-                <Button size="sm" variant="outline" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{t('calls.workbench.nextPage', { defaultValue: 'Sonraki' })}</Button>
+                <Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t('calls.workbench.previousPage')}</Button>
+                <Button size="sm" variant="outline" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{t('calls.workbench.nextPage')}</Button>
               </div>
             </nav>
             </>

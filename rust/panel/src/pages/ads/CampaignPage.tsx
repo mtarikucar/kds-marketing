@@ -188,10 +188,10 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
   );
 }
 function DailyResults({ data }: { data: CampaignDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   // A day's sum of a number is missing while no ad of the day has that number: never zero.
   const add = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : a + b);
-  const shown = (n: number | null) => (n === null ? '—' : formatNumber(n, i18n.language));
+  const shown = (n: number | null) => (n === null ? '—' : formatNumber(n));
   const days = new Map<string, Omit<AdDay, 'ad'>>();
   for (const day of data.days) {
     const old = days.get(day.day) ?? { day: day.day, spent_minor: null, impressions: null, clicks: null, results: null };
@@ -213,13 +213,13 @@ function DailyResults({ data }: { data: CampaignDetail }) {
           .map((day) => (
             <li key={day.day} className="grid gap-2 border-b border-border py-3 sm:grid-cols-3">
               <time dateTime={day.day}>
-                {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(
+                {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(
                   new Date(`${day.day}T12:00:00`),
                 )}
               </time>
               <p>
                 {t('adCampaigns.spent')}:{' '}
-                {day.spent_minor === null ? '—' : formatMoney(day.spent_minor, data.campaign.currency, i18n.language)}
+                {day.spent_minor === null ? '—' : formatMoney(day.spent_minor, data.campaign.currency)}
               </p>
               <p>
                 {data.campaign.totals.result_kind
@@ -292,7 +292,7 @@ const PERSON_FINDINGS = [
 ] as const;
 /** Why the agent's last plan was turned down, while the campaign still has no plan. */
 function PlanRefusal({ campaign: c }: { campaign: Campaign }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (c.plan || isClosed(c) || !c.refusal?.length) return null;
   return (
     <section className="space-y-2 border-s-2 border-warning bg-warning-subtle p-3 text-sm">
@@ -305,7 +305,7 @@ function PlanRefusal({ campaign: c }: { campaign: Campaign }) {
               {known
                 ? t(`adCampaigns.findings.${known}`, {
                     amount:
-                      typeof f.least === 'number' ? formatMoney(f.least, c.currency, i18n.language) : '—',
+                      typeof f.least === 'number' ? formatMoney(f.least, c.currency) : '—',
                     account: f.account_currency ?? '—',
                     budget: f.budget_currency ?? '—',
                     needs: f.needs?.join(', ') ?? '—',
@@ -322,7 +322,7 @@ function PlanRefusal({ campaign: c }: { campaign: Campaign }) {
 }
 export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
   const copy = useAdsCopy();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const key = useAdsKey();
   const detail = useQuery({
     queryKey: [...key, 'campaign', id],
@@ -347,15 +347,15 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
               <p className="text-sm">{t(`adCampaigns.states.${c.state.state}`)}</p>
               <StateNote campaign={c} />
               <p className="text-xs text-muted-foreground">
-                {t('adCampaigns.starts', { at: formatDateTime(c.start_at, i18n.language) })}
+                {t('adCampaigns.starts', { at: formatDateTime(c.start_at) })}
                 {(c.end_at || c.plan?.end_at) &&
-                  ` — ${formatDateTime(c.end_at || c.plan?.end_at, i18n.language)}`}
+                  ` — ${formatDateTime(c.end_at || c.plan?.end_at)}`}
               </p>
             </header>
             {c.state.state === 'proposed' && (
               <p className="border-s-2 border-warning bg-warning-subtle p-3">
                 {t('adCampaigns.proposalCost', {
-                  amount: formatMoney(c.budget_minor, c.currency, i18n.language),
+                  amount: formatMoney(c.budget_minor, c.currency),
                 })}
               </p>
             )}
@@ -400,8 +400,8 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                         <h3 className="pt-2 text-sm font-medium">{copy.rule}</h3>
                         <p className="text-sm">
                           {copy.ruleSays(
-                            formatMoney(c.plan.stop_rule.after_spend_minor, c.currency, i18n.language),
-                            formatMoney(c.plan.stop_rule.max_cost_per_result_minor, c.currency, i18n.language),
+                            formatMoney(c.plan.stop_rule.after_spend_minor, c.currency),
+                            formatMoney(c.plan.stop_rule.max_cost_per_result_minor, c.currency),
                           )}
                         </p>
                       </>
@@ -444,12 +444,12 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                 <DailyResults data={data} />
                 <p className="text-xs text-muted-foreground">
                   {t('adCampaigns.impressions')}:{' '}
-                  {c.totals.impressions === null ? '—' : formatNumber(c.totals.impressions, i18n.language)} ·{' '}
+                  {c.totals.impressions === null ? '—' : formatNumber(c.totals.impressions)} ·{' '}
                   {t('adCampaigns.clicks')}:{' '}
-                  {c.totals.clicks === null ? '—' : formatNumber(c.totals.clicks, i18n.language)} ·{' '}
+                  {c.totals.clicks === null ? '—' : formatNumber(c.totals.clicks)} ·{' '}
                   {t('adCampaigns.ctr')}:{' '}
                   {c.totals.impressions && c.totals.clicks !== null
-                    ? `${formatNumber(Math.round((c.totals.clicks / c.totals.impressions) * 10000) / 100, i18n.language)}%`
+                    ? `${formatNumber(Math.round((c.totals.clicks / c.totals.impressions) * 10000) / 100)}%`
                     : '—'}
                 </p>
               </div>
@@ -461,7 +461,7 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                 {c.moves.map((move, i) => (
                   <li key={i} className="space-y-1 border-s-2 border-border ps-4">
                     <p className="text-sm">
-                      <time dateTime={move.at}>{formatDateTime(move.at, i18n.language)}</time> ·{' '}
+                      <time dateTime={move.at}>{formatDateTime(move.at)}</time> ·{' '}
                       {t(`adCampaigns.${move.kind}`)}
                       {move.ad !== null && ` · ${t('adCampaigns.adNumber', { n: move.ad + 1 })}`} ·{' '}
                       {t(`adCampaigns.${move.outcome}`)}

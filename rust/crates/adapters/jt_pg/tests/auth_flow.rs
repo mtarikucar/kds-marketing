@@ -162,7 +162,10 @@ async fn register_login_resolve_and_switch_through_postgres() {
         .into_iter()
         .map(|r| format!("{}:{}", r.key, r.name))
         .collect();
-    assert_eq!(roles, ["owner:Sahip", "manager:Yönetici", "rep:Temsilci"]);
+    assert_eq!(
+        roles,
+        ["owner:Owner", "manager:Manager", "rep:Representative"]
+    );
     drop(t);
 
     let principal = auth::resolve_session(&deps, &alpha.token).await.unwrap();
@@ -386,7 +389,6 @@ async fn a_password_reset_through_postgres() {
         &deps,
         ForgotPasswordInput {
             email: "OWNER@reset.example".into(),
-            lang: Some("tr".into()),
         },
     )
     .await
@@ -500,7 +502,7 @@ async fn an_email_verification_through_postgres() {
         clock: Arc::new(FixedClock(t)),
         ..deps.clone()
     };
-    let out = auth::sign_up(&deps, input("new@verify.example", "Verify Ajans"), None)
+    let out = auth::sign_up(&deps, input("new@verify.example", "Verify Ajans"))
         .await
         .unwrap();
     assert!(matches!(out, RegisterOut::VerificationSent { .. }));
@@ -518,7 +520,6 @@ async fn an_email_verification_through_postgres() {
         &at(t0 + Duration::seconds(10)),
         auth::ResendVerificationInput {
             email: "new@verify.example".into(),
-            lang: None,
         },
     )
     .await
@@ -528,7 +529,6 @@ async fn an_email_verification_through_postgres() {
         &later,
         auth::ResendVerificationInput {
             email: "new@verify.example".into(),
-            lang: None,
         },
     )
     .await

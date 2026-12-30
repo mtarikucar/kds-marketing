@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { NeedWake, WakesOut } from '@/api/types';
 import { me } from '@/test/fixtures';
 import { mockFetch, withStatus } from '@/test/render';
-import { everyPhrase, routineIdOf, trSuffix, wakeTime, wakeTimeIn } from '@/lib/wake';
+import { everyPhrase, routineIdOf, wakeTime } from '@/lib/wake';
 import i18n from '@/i18n/config';
 import { AgentWakeLine } from './AgentWakeLine';
 
@@ -41,57 +41,57 @@ const line = () => screen.findByTestId('agent-wake-line');
 describe('AgentWakeLine', () => {
   it('says the agent is at work, in seconds then minutes', async () => {
     show({ state: 'working', api_key_id: KEY, last_seen_at: at(-20_000) });
-    expect(await line()).toHaveTextContent(/^Ajan çalışıyor · son uğrama 2\d sn önce$/);
+    expect(await line()).toHaveTextContent(/^The agent is at work · last seen 2\d s ago$/);
   });
 
   it('says how long the agent has been at work in minutes past one', async () => {
     show({ state: 'working', api_key_id: KEY, last_seen_at: at(-90_000) });
-    expect(await line()).toHaveTextContent('Ajan çalışıyor · son uğrama 1 dk önce');
+    expect(await line()).toHaveTextContent('The agent is at work · last seen 1 min ago');
   });
 
   it('counts down to the call, then says it is calling', async () => {
     const first = show({ state: 'calling', api_key_id: KEY, due_at: at(40_000), waiting_for: 'settle' });
-    expect(await line()).toHaveTextContent(/^Ajan (39|40) sn içinde çağrılacak$/);
+    expect(await line()).toHaveTextContent(/^The agent will be called in (39|40) s$/);
     first.unmount();
     show({ state: 'calling', api_key_id: KEY, due_at: at(-1000), waiting_for: 'settle' });
-    expect(await line()).toHaveTextContent('Ajan çağrılıyor…');
+    expect(await line()).toHaveTextContent('Calling the agent…');
   });
 
   it('says when a call held back by the rate limits goes out, and when a failed one is tried again', async () => {
     const due = at(5 * MIN);
     const first = show({ state: 'calling', api_key_id: KEY, due_at: due, waiting_for: 'rate' });
-    expect(await line()).toHaveTextContent(`Ajan az önce çağrıldı; yeni çağrı ${wakeTimeIn(due, 'tr', 'loc')} gidecek`);
+    expect(await line()).toHaveTextContent(`The agent was just called; the next call goes out at ${wakeTime(due)}`);
     first.unmount();
     show({ state: 'calling', api_key_id: KEY, due_at: due, waiting_for: 'retry' });
-    expect(await line()).toHaveTextContent(`Ajana ulaşılamadı; ${wakeTimeIn(due, 'tr', 'loc')} yeniden denenecek`);
+    expect(await line()).toHaveTextContent(`The agent could not be reached; trying again at ${wakeTime(due)}`);
   });
 
   it('says the agent was called and takes a minute or two', async () => {
     const called = at(-30_000);
     show({ state: 'called', api_key_id: KEY, at: called });
-    expect(await line()).toHaveTextContent(`Ajan çağrıldı (${wakeTime(called, 'tr')}); çalışmaya başlaması bir iki dakika sürer`);
+    expect(await line()).toHaveTextContent(`The agent was called (${wakeTime(called)}); it takes a minute or two to start`);
   });
 
   it('gives the schedule and "Şimdi çalıştır" when the agent can be woken', async () => {
     const next = at(40 * MIN);
     show(schedule({ next_expected_at: next }));
     const shown = await line();
-    expect(shown).toHaveTextContent(`Ajan saat başı uğruyor; sıradaki ${wakeTime(next, 'tr')}. Hemen başlasın istersen: Şimdi çalıştır`);
-    expect(within(shown).getByRole('button', { name: 'Şimdi çalıştır' })).toBeEnabled();
+    expect(shown).toHaveTextContent(`The agent comes every hour; next at ${wakeTime(next)}. To start it now: Run now`);
+    expect(within(shown).getByRole('button', { name: 'Run now' })).toBeEnabled();
   });
 
   it('keeps "Şimdi çalıştır" off until the rate limits allow it, and says from when', async () => {
     const after = at(4 * MIN);
     show(schedule({ run_now: { api_key_id: KEY, after } }));
     const shown = await line();
-    expect(within(shown).getByRole('button', { name: 'Şimdi çalıştır' })).toBeDisabled();
-    expect(shown).toHaveTextContent(`${wakeTimeIn(after, 'tr', 'abl')} sonra çalıştırabilirsin.`);
+    expect(within(shown).getByRole('button', { name: 'Run now' })).toBeDisabled();
+    expect(shown).toHaveTextContent(`You can run it after ${wakeTime(after)}.`);
   });
 
   it('says nothing of running now without the permission to', async () => {
     show(schedule({ run_now: null }));
     const shown = await line();
-    expect(shown).toHaveTextContent(/^Ajan saat başı uğruyor; sıradaki [^.]+\.$/);
+    expect(shown).toHaveTextContent(/^The agent comes every hour; next at [^.]+\.$/);
     expect(within(shown).queryByRole('button')).not.toBeInTheDocument();
   });
 
@@ -99,8 +99,8 @@ describe('AgentWakeLine', () => {
     const next = at(2 * 60 * MIN);
     show(schedule({ has_address: false, run_now: null, interval_minutes: 180, next_expected_at: next }));
     const shown = await line();
-    expect(shown).toHaveTextContent(`Ajan 3 saatte bir uğruyor; sıradaki ${wakeTime(next, 'tr')}. Hemen başlaması için ajanlar sayfasından bir çağrı adresi ekle.`);
-    expect(within(shown).getByRole('link', { name: 'ajanlar sayfasından' })).toHaveAttribute('href', '/agents');
+    expect(shown).toHaveTextContent(`The agent comes every 3 hours; next at ${wakeTime(next)}. To start it at once, add a wake address on the agents page.`);
+    expect(within(shown).getByRole('link', { name: 'agents page' })).toHaveAttribute('href', '/agents');
   });
 
   it('says the last call failed, then the schedule, with "Şimdi çalıştır"', async () => {
@@ -108,24 +108,24 @@ describe('AgentWakeLine', () => {
     const next = at(20 * MIN);
     show(schedule({ failed_at: failed, next_expected_at: next }));
     const shown = await line();
-    expect(shown).toHaveTextContent(`Son çağrı (${wakeTime(failed, 'tr')}) ajana ulaşmadı. Ajan saat başı uğruyor; sıradaki ${wakeTime(next, 'tr')}. Şimdi çalıştır`);
-    expect(within(shown).getByRole('button', { name: 'Şimdi çalıştır' })).toBeEnabled();
+    expect(shown).toHaveTextContent(`The last call (${wakeTime(failed)}) did not reach the agent. The agent comes every hour; next at ${wakeTime(next)}. Run now`);
+    expect(within(shown).getByRole('button', { name: 'Run now' })).toBeEnabled();
   });
 
   it('says a late agent is late, and an agent never seen has not come', async () => {
     const expected = at(-15 * MIN);
     const first = show(schedule({ next_expected_at: expected, run_now: null, interval_minutes: 30 }));
-    expect(await line()).toHaveTextContent(`Ajan 30 dakikada bir uğruyor; ${wakeTimeIn(expected, 'tr', 'loc')} bekleniyordu, gecikti.`);
+    expect(await line()).toHaveTextContent(`The agent comes every 30 minutes; it was expected at ${wakeTime(expected)} and is late.`);
     first.unmount();
     show(schedule({ next_expected_at: null, has_address: false, run_now: null }));
-    expect(await line()).toHaveTextContent('Ajan henüz uğramadı. Hemen başlaması için ajanlar sayfasından bir çağrı adresi ekle.');
+    expect(await line()).toHaveTextContent('The agent has not come yet. To start it at once, add a wake address on the agents page.');
   });
 
   it('says a refused address must be connected again', async () => {
     show({ state: 'refused', api_key_id: KEY });
     const shown = await line();
-    expect(shown).toHaveTextContent('Ajanın çağrı adresi reddedildi; ajanlar sayfasından yeniden bağla.');
-    expect(within(shown).getByRole('link', { name: 'ajanlar sayfasından' })).toHaveAttribute('href', '/agents');
+    expect(shown).toHaveTextContent('The agent’s wake address was refused; reconnect it on the agents page.');
+    expect(within(shown).getByRole('link', { name: 'agents page' })).toHaveAttribute('href', '/agents');
   });
 
   it('says nothing while nothing waits, or when no agent may take the work', async () => {
@@ -144,8 +144,8 @@ describe('AgentWakeLine', () => {
     const { calls } = show(schedule(), 2, {
       [`POST /api/agents/${KEY}/wake/run`]: wakes({ state: 'calling', api_key_id: KEY, due_at: at(0), waiting_for: 'settle' }),
     });
-    await user.click(within(await line()).getByRole('button', { name: 'Şimdi çalıştır' }));
-    await waitFor(() => expect(screen.getByTestId('agent-wake-line')).toHaveTextContent('Ajan çağrılıyor…'));
+    await user.click(within(await line()).getByRole('button', { name: 'Run now' }));
+    await waitFor(() => expect(screen.getByTestId('agent-wake-line')).toHaveTextContent('Calling the agent…'));
     expect(calls.filter((c) => c.method === 'POST' && c.path === `/api/agents/${KEY}/wake/run`)).toHaveLength(1);
     // The answer is the read: the page did not read the states again.
     expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/agents/wakes')).toHaveLength(1);
@@ -157,21 +157,15 @@ describe('AgentWakeLine', () => {
     show(schedule(), 2, {
       [`POST /api/agents/${KEY}/wake/run`]: withStatus(409, { code: 'CONFLICT', message: 'the agent was woken a moment ago', details: { reason: 'rate_limited', retry_at: retry } }),
     });
-    await user.click(within(await line()).getByRole('button', { name: 'Şimdi çalıştır' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(`Ajan az önce çağrıldı; ${wakeTimeIn(retry, 'tr', 'abl')} sonra yeniden deneyebilirsin.`);
+    await user.click(within(await line()).getByRole('button', { name: 'Run now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(`The agent was just called; you can try again after ${wakeTime(retry)}.`);
   });
 });
 
 describe('wake words', () => {
-  it('puts the case ending a time takes as it is read aloud', () => {
-    expect(['14:00', '14:30', '09:05', '10:40', '13:20', '16:00', '00:00', '12:50', '10 Kas 11:00'].map((x) => x + trSuffix(x, 'loc')))
-      .toEqual(["14:00'te", "14:30'da", "09:05'te", "10:40'ta", "13:20'de", "16:00'da", "00:00'da", "12:50'de", "10 Kas 11:00'de"]);
-    expect(['14:05', '15:00', '09:30'].map((x) => x + trSuffix(x, 'abl'))).toEqual(["14:05'ten", "15:00'ten", "09:30'dan"]);
-  });
-
   it('says how often an agent comes', () => {
-    const t = i18n.getFixedT('tr');
-    expect([60, 30, 180, 1440, 90, 15].map((m) => everyPhrase(t, m))).toEqual(['saat başı', '30 dakikada bir', '3 saatte bir', 'günde bir', '90 dakikada bir', '15 dakikada bir']);
+    const t = i18n.getFixedT('en');
+    expect([60, 30, 180, 1440, 90, 15].map((m) => everyPhrase(t, m))).toEqual(['every hour', 'every 30 minutes', 'every 3 hours', 'once a day', 'every 90 minutes', 'every 15 minutes']);
   });
 
   it('takes a routine id from the trigger URL claude.ai shows', () => {

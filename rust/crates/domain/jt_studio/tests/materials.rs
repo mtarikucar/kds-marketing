@@ -270,7 +270,7 @@ fn a_workspace_row_replaces_its_default_and_adds_its_own_keys() {
     let ramazan = CalendarEntry {
         key: "ramazan_bayrami".into(),
         year: 2027,
-        name: "Ramazan Bayramı".into(),
+        name: "Ramadan Feast (Eid al-Fitr)".into(),
         kind: OccasionKind::SpecialDay,
         window_start: Some(date!(2027 - 02 - 25)),
         window_end: Some(date!(2027 - 03 - 11)),
@@ -896,12 +896,12 @@ fn shoot_request_keys_and_texts() {
         format!("slot:{h}:bitmis_urun:2026-11-02")
     );
     assert_eq!(season_request_key("yilbasi", 2026), "season:yilbasi:2026");
-    assert_eq!(turkish_day(date!(2026 - 11 - 16)), "16 Kasım");
+    assert_eq!(day_words(date!(2026 - 11 - 16)), "16 November");
     assert_eq!(
         olay_request_text("atölyesi", date!(2026 - 11 - 16)),
-        "16 Kasım atölyesi için afiş veya hazırlık fotoğrafı yükle."
+        "Upload a poster or a preparation photo for atölyesi on 16 November."
     );
-    assert!(season_request_text("Yılbaşı", date!(2026 - 12 - 01)).contains("1 Aralık"));
+    assert!(season_request_text("New Year", date!(2026 - 12 - 01)).contains("1 December"));
 }
 
 /// An unfiled material (design 2026-11-18 §3) is refused before anything else, whatever its
