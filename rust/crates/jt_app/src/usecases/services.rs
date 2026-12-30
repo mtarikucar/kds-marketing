@@ -124,7 +124,7 @@ pub enum JobState {
 }
 
 impl JobState {
-    fn open(self) -> bool {
+    pub(crate) fn open(self) -> bool {
         matches!(
             self,
             JobState::Asked | JobState::Accepted | JobState::Cancelling

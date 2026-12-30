@@ -103,6 +103,29 @@ pub struct WaitingCount {
     pub count: u64,
 }
 
+/// What `producer` put down on topic `kind` since some moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenCount {
+    pub producer: String,
+    pub kind: String,
+    pub count: u64,
+    /// When the last of them was put down.
+    pub last_at: OffsetDateTime,
+}
+
+/// What passed since `since`, for [`FlowRepo::last_written`] and [`FlowRepo::last_marked`].
+#[derive(Clone, Copy, Debug)]
+pub struct Passed<'a> {
+    pub since: OffsetDateTime,
+    /// Only on this topic.
+    pub topic: Option<&'a str>,
+    /// Only what one of these producers and consumers put down or marked; anyone's when `None`.
+    pub ends: Option<&'a [String]>,
+    /// With `ends`, for [`FlowRepo::last_written`]: also what anyone wrote to these topics, but
+    /// not what was given straight to a module.
+    pub heard: &'a [String],
+}
+
 /// One topic a consumer listens to: whoever writes to it is heard, known or not, except those
 /// named. The consumer itself never is, and a record given straight to a module
 /// ([`GIVEN`]) only by that module.
@@ -241,7 +264,20 @@ pub trait FlowRepo: Send + Sync {
     async fn produced_counts(
         &mut self,
         since: time::OffsetDateTime,
-    ) -> Result<Vec<WaitingCount>, AppError>;
+    ) -> Result<Vec<WrittenCount>, AppError>;
+    /// At most `limit` (capped) records put down, whoever by, the newest first.
+    async fn last_written(
+        &mut self,
+        what: Passed<'_>,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError>;
+    /// At most `limit` (capped) marks, whoever's, each with its record, the latest first; with
+    /// `ends`, also the marks on what those put down.
+    async fn last_marked(
+        &mut self,
+        what: Passed<'_>,
+        limit: u32,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError>;
     /// At most `limit` (capped) records `producer` put down, the newest first.
     async fn produced(
         &mut self,
