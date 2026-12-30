@@ -3,7 +3,7 @@
 -- anew. The platform alone reads and writes it. Repeatable.
 
 create table if not exists seller_checks (
-    workspace_id uuid primary key references workspaces (id) on delete cascade,
+    seller_workspace_id uuid primary key references workspaces (id) on delete cascade,
     who text not null check (char_length(who) between 1 and 500),
     owners jsonb not null,
     by_user uuid not null,
