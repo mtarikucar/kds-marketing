@@ -483,6 +483,24 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: stopped versions 0103 (going back to the release before it)
+
+`0103_module_stops` adds one table, the versions of store modules that run nowhere any more and why.
+The release before refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0103_module_stops.down.sql
+delete from _sqlx_migrations where version = 103;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 102 applied. What
+was stopped runs again; read the table first and close those modules by hand where they must not.
+
 ### Release note: English labels 0102 (going back to the release before it)
 
 `0102_english_labels` renames the labels Jeeta itself had written in the workspaces (system roles,

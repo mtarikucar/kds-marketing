@@ -193,8 +193,7 @@ pub struct Taking {
 pub struct Stop {
     pub offer_id: Uuid,
     pub version: i32,
-    /// The seller.
-    pub workspace_id: WorkspaceId,
+    pub seller_workspace_id: WorkspaceId,
     pub why: String,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,

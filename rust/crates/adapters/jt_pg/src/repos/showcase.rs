@@ -189,7 +189,7 @@ impl ShowcaseRepo for PgTenantRepos {
     async fn stops(&mut self) -> Result<Vec<Stop>, AppError> {
         rows(
             sqlx::query_scalar(
-                "select to_jsonb(s) from module_stops s where s.workspace_id=$1 or exists \
+                "select to_jsonb(s) from module_stops s where s.seller_workspace_id=$1 or exists \
                  (select 1 from module_takings t where t.offer_id=s.offer_id and t.workspace_id=$1) \
                  order by s.at desc,s.offer_id",
             )
@@ -480,8 +480,8 @@ pub(crate) async fn any_version(
     offer: Uuid,
     version: i32,
 ) -> Result<Option<OfferVersion>, AppError> {
-    // archtest: platform-wide
     let found: Option<serde_json::Value> = sqlx::query_scalar(
+        // archtest: platform-wide
         "select to_jsonb(v) from module_offer_versions v where v.offer_id=$1 and v.version=$2",
     )
     .bind(offer)
@@ -504,10 +504,10 @@ pub(crate) async fn all_stops(conn: &mut PgConnection) -> Result<Vec<Stop>, AppE
 
 pub(crate) async fn stop(conn: &mut PgConnection, s: &Stop) -> Result<(), AppError> {
     sqlx::query(
-        "insert into module_stops (workspace_id,offer_id,version,why,at) values ($1,$2,$3,$4,$5) \
+        "insert into module_stops (seller_workspace_id,offer_id,version,why,at) values ($1,$2,$3,$4,$5) \
          on conflict (offer_id,version) do update set why=$4",
     )
-    .bind(s.workspace_id.as_uuid())
+    .bind(s.seller_workspace_id.as_uuid())
     .bind(s.offer_id)
     .bind(s.version)
     .bind(&s.why)

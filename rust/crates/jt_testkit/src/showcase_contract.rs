@@ -416,7 +416,7 @@ pub async fn a_stopped_version_is_known_where_it_is(uow: Arc<dyn UnitOfWork>) {
     let mut stop = Stop {
         offer_id: o.id,
         version: 1,
-        workspace_id: f.ws,
+        seller_workspace_id: f.ws,
         why: "Slow".into(),
         at: FIXED_NOW,
     };

@@ -242,7 +242,7 @@ impl ShowcaseRepo for MemTenant {
         let ours = s
             .stops
             .iter()
-            .filter(|x| x.workspace_id == ws || took(x.offer_id));
+            .filter(|x| x.seller_workspace_id == ws || took(x.offer_id));
         Ok(ours.cloned().collect())
     }
     async fn save_taking(&mut self, taking: &Taking) -> Result<(), AppError> {

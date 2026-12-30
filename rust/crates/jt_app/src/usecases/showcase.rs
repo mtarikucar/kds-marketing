@@ -1578,7 +1578,7 @@ pub async fn stop(
         let stop = Stop {
             offer_id: id,
             version: v.version,
-            workspace_id: v.workspace_id,
+            seller_workspace_id: v.workspace_id,
             why: why.clone(),
             at: ctx.now,
         };

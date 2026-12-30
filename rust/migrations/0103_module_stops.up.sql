@@ -5,8 +5,7 @@
 create table if not exists module_stops (
     offer_id uuid not null,
     version int not null,
-    -- The seller.
-    workspace_id uuid not null references workspaces (id),
+    seller_workspace_id uuid not null references workspaces (id),
     why text not null check (char_length(why) between 1 and 500),
     at timestamptz not null,
     primary key (offer_id, version),
