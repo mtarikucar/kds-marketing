@@ -483,6 +483,24 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: kept versions 0104 (going back to the release before it)
+
+`0104_kept_versions` adds one column, whether a business keeps the version of a store module it has.
+The release before refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0104_kept_versions.down.sql
+delete from _sqlx_migrations where version = 104;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 103 applied. Which
+versions were kept is lost; the release before brings no version by itself.
+
 ### Release note: stopped versions 0103 (going back to the release before it)
 
 `0103_module_stops` adds one table, the versions of store modules that run nowhere any more and why.

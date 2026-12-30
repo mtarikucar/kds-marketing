@@ -877,7 +877,8 @@ pub(super) fn agreed(deps: &Deps, ctx: &Ctx, uses: &[String]) -> Ctx {
 }
 
 /// Puts a waiting proposal live without its being asked again: the owner's yes was given when
-/// they bought it ([`super::showcase_sales::buy`]).
+/// they bought it ([`super::showcase_sales::buy`]), or covers all this version may do
+/// ([`super::showcase_updates`]).
 pub(super) async fn put_live(deps: &Deps, ctx: &Ctx, id: i64) -> Result<ProposalOut, AppError> {
     let (deps, ctx) = (deps.clone(), ctx.clone());
     uncut(async move { answer(&deps, &ctx, id, true, "").await }).await
@@ -1210,7 +1211,12 @@ fn mark(ctx: &Ctx, m: &ModuleInfo, record: Uuid, outcome: ReceiptOutcome) -> Flo
 
 /// Jeeta itself, for what no person presses: it may do what the tools the owner approved need,
 /// and nothing else.
-fn itself(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime, modules: &[ModuleInfo]) -> Ctx {
+pub(super) fn itself(
+    deps: &Deps,
+    ws: WorkspaceId,
+    now: OffsetDateTime,
+    modules: &[ModuleInfo],
+) -> Ctx {
     let tools: BTreeSet<&String> = modules.iter().flat_map(|m| &m.uses).collect();
     let needed = tools
         .into_iter()

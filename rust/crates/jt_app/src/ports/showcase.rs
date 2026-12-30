@@ -182,6 +182,9 @@ pub struct Taking {
     /// The module was taken out again: the trial was over, or the money went back. The row stays,
     /// so that an offer is tried once.
     pub ended: bool,
+    /// The business keeps this version: newer ones do not arrive by themselves.
+    #[serde(default)]
+    pub keeps_version: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]

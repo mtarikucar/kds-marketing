@@ -10,6 +10,7 @@ use jt_app::usecases::showcase::{
 };
 use jt_app::usecases::showcase_numbers;
 use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
+use jt_app::usecases::showcase_updates::{self, KeepInput};
 use jt_tenancy::Permission;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -242,6 +243,19 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<ReviewArgs>,
             run: review,
+        },
+        ToolDef {
+            use_case: "showcase.keep",
+            description: "Keep the version of a taken module that runs its own code (keep: \
+                          true), or let newer ones arrive again (keep: false, as every taken \
+                          module starts). A newer version that may do no more than the one here \
+                          arrives by itself once it holds on a copy of the records, and \
+                          jeeta_code_undo takes it back; one that may do more waits for \
+                          the owner's yes (jeeta_code_decide). Answers the showcase. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<KeepArgs>,
+            run: keep,
         },
         ToolDef {
             use_case: "showcase.stop",
@@ -541,6 +555,21 @@ fn reviews<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(v)?;
         to_json(&showcase::reviews(d, c).await?)
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct KeepArgs {
+    offer_id: Uuid,
+    keep: bool,
+}
+
+fn keep<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: KeepArgs = args(v)?;
+        let input = KeepInput { keep: a.keep };
+        to_json(&showcase_updates::keep(d, c, a.offer_id, input).await?)
     })
 }
 
