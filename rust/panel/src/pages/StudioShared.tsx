@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/useSession';
 import { isApiError } from '@/api/client';
+import { say, type Said } from '@/lib/said';
 import type en from '@/i18n/en.json';
 /** A Studio label: a `studio.*` key whose value is a sentence (not a nested group). */
 export type StudioKey = {
@@ -40,13 +41,15 @@ export function useStudioKey() {
 export function useStudioMutation<T = void>(
   fn: (value: T) => Promise<unknown>,
   onSuccess?: () => void,
+  said?: Said<T>,
 ) {
   const client = useQueryClient();
   const key = useStudioKey();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async () => {
+    onSuccess: async (_, value) => {
       onSuccess?.();
+      say(said, value);
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['work'] }),

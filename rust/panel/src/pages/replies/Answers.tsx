@@ -12,7 +12,7 @@ function Editor({ reply, all, onClose }: { reply: SavedReply | null; all: SavedR
   const w = useWords();
   const [situation, setSituation] = useState<Situation>(reply?.situation ?? 'question');
   const [text, setText] = useState(reply?.text ?? '');
-  const save = useSettings(onClose);
+  const save = useSettings(onClose, w.saved);
   const submit = () => {
     if (!text.trim() || save.isPending) return;
     // Whoever writes the words here is a person: a crisis statement they save is approved.

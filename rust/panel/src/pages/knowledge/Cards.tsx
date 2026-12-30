@@ -700,6 +700,7 @@ export function Cards({
           open={removing !== null}
           onOpenChange={(o) => !o && setRemoving(null)}
           title={t('knowledge.cards.removeTitle')}
+          description={removing?.title}
           confirmLabel={t('knowledge.cards.remove')}
           cancelLabel={t('knowledge.cancel')}
           tone="danger"

@@ -646,7 +646,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
       <div className="min-w-0">
         <QueryState query={list}>
           {items.length === 0 ? (
-            <EmptyState title={t('leads.enrollments.empty')} />
+            <EmptyState title={t('leads.enrollments.empty')} description={t('leads.enrollments.emptyBody')} />
           ) : (
             <div className="w-full overflow-x-auto">
               <table className="dt-responsive w-full text-left text-sm" aria-label={t('leads.enrollments.title')}>

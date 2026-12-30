@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
 import * as api from '@/api/community';
 import type { CommentRule, CommunitySettings, Guard } from '@/api/community';
 import { getPerson } from '@/api/inbox';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, IconButton, Input, Switch, Textarea } from '@/components/ui';
+import { Badge, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, IconButton, Input, Switch, Textarea, toast } from '@/components/ui';
 import { useInboxKey, useInboxMutation } from '../InboxShared';
 import { fresh, Section, useSettings, type PartProps } from './shared';
 import { useWords } from './words';
@@ -51,14 +52,20 @@ function GuardForm({ guard, manage }: { guard: Guard; manage: boolean }) {
 
 const plain = ({ funnel: _, ...rule }: CommentRule & { funnel?: unknown }): CommentRule => rule;
 
-function RuleEditor({ rule, all, onClose }: { rule: CommentRule | null; all: CommentRule[]; onClose: () => void }) {
+function RuleEditor({ rule, all, onRestore, onClose }: { rule: CommentRule | null; all: CommentRule[]; onRestore: (rule: CommentRule) => void; onClose: () => void }) {
   const w = useWords();
   const [name, setName] = useState(rule?.key ?? '');
   const [keywords, setKeywords] = useState(rule?.keywords.join(', ') ?? '');
   const [privateText, setPrivate] = useState(rule?.private_text ?? '');
   const [publicText, setPublic] = useState(rule?.public_text ?? '');
   const [auto, setAuto] = useState(rule?.auto ?? false);
-  const save = useInboxMutation((rules: CommentRule[]) => api.setCommentRules(rules), onClose);
+  const save = useInboxMutation((rules: CommentRule[]) => api.setCommentRules(rules), onClose, w.saved);
+  const { t } = useTranslation();
+  // Taken away at one press, so the way back stands in the message that says so.
+  const remove = useInboxMutation(() => api.setCommentRules(all.filter((r) => r.key !== rule?.key)), () => {
+    onClose();
+    if (rule) toast.success(t('said.ruleRemoved', { name: rule.key }), { action: { label: t('said.undo'), onClick: () => onRestore(rule) } });
+  });
   const list = keywords.split(',').map((k) => k.trim()).filter(Boolean);
   const ready = !!name.trim() && !!list.length && !!privateText.trim() && !save.isPending;
   const submit = () => {
@@ -76,9 +83,9 @@ function RuleEditor({ rule, all, onClose }: { rule: CommentRule | null; all: Com
           <Field label={w.rules.privateText}>{({ id }) => <Textarea id={id} rows={3} maxLength={1000} value={privateText} onChange={(e) => setPrivate(e.target.value)} />}</Field>
           <Field label={w.rules.publicText}>{({ id }) => <Textarea id={id} rows={2} maxLength={300} value={publicText} onChange={(e) => setPublic(e.target.value)} />}</Field>
           <label className="flex min-h-11 items-center gap-3 text-sm"><Switch checked={auto} onCheckedChange={setAuto} aria-label={w.rules.auto} />{w.rules.auto}</label>
-          <ErrorCallout error={save.error} />
+          <ErrorCallout error={save.error ?? remove.error} />
           <DialogFooter>
-            {rule && <Button type="button" variant="ghost" className="text-danger" disabled={save.isPending} onClick={() => save.mutate(all.filter((r) => r.key !== rule.key))}>{w.remove}</Button>}
+            {rule && <Button type="button" variant="ghost" className="text-danger" disabled={save.isPending} onClick={() => remove.mutate()}>{w.remove}</Button>}
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>{w.cancel}</Button>
             <Button type="submit" loading={save.isPending} disabled={!ready}>{w.save}</Button>
           </DialogFooter>
@@ -88,13 +95,15 @@ function RuleEditor({ rule, all, onClose }: { rule: CommentRule | null; all: Com
   );
 }
 
-function KeywordRules({ manage }: { manage: boolean }) {
+export function KeywordRules({ manage }: { manage: boolean }) {
   const w = useWords();
   const key = useInboxKey();
   const query = useQuery({ queryKey: [...key, 'comment-rules'], queryFn: api.listCommentRules });
   const rules = (query.data?.rules ?? []).map(plain);
   const [editing, setEditing] = useState<CommentRule | 'new' | null>(null);
-  const save = useInboxMutation((next: CommentRule[]) => api.setCommentRules(next));
+  const save = useInboxMutation((next: CommentRule[]) => api.setCommentRules(next), undefined, w.saved);
+  // Put back into the list as it is now, which someone may have changed since.
+  const restore = useInboxMutation(async (rule: CommentRule) => api.setCommentRules([...(await api.listCommentRules()).rules.map(plain).filter((r) => r.key !== rule.key), rule]), undefined, w.saved);
   return (
     <Section title={w.rules.keyword} action={manage && query.data && <Button size="sm" onClick={() => setEditing('new')}><Plus className="h-4 w-4" aria-hidden="true" />{w.rules.addRule}</Button>}>
       <QueryState query={query}>
@@ -113,8 +122,8 @@ function KeywordRules({ manage }: { manage: boolean }) {
           </ul>
         )}
       </QueryState>
-      {save.error && <div className="p-4"><ErrorCallout error={save.error} /></div>}
-      {editing && <RuleEditor rule={editing === 'new' ? null : editing} all={rules} onClose={() => setEditing(null)} />}
+      {(save.error ?? restore.error) && <div className="p-4"><ErrorCallout error={save.error ?? restore.error} /></div>}
+      {editing && <RuleEditor rule={editing === 'new' ? null : editing} all={rules} onRestore={restore.mutate} onClose={() => setEditing(null)} />}
     </Section>
   );
 }

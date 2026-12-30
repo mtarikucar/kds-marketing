@@ -10,6 +10,7 @@ import { useSession } from '@/auth/useSession';
 import { Badge } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { can, isOwnerOrManager } from '@/lib/roles';
+import { say, type Said } from '@/lib/said';
 import { useStudioKey } from '../StudioShared';
 
 /** Inputs and buttons a thumb can hit on a phone (44 px). */
@@ -43,6 +44,7 @@ export function useDecider(permission: Permission = 'materials.work'): boolean {
 export function useMaterialsMutation<T, R>(
   fn: (value: T) => Promise<R>,
   onSuccess?: (result: R, value: T) => void,
+  said?: Said<T>,
 ) {
   const client = useQueryClient();
   const key = useStudioKey();
@@ -50,6 +52,7 @@ export function useMaterialsMutation<T, R>(
     mutationFn: fn,
     onSuccess: async (result, value) => {
       onSuccess?.(result, value);
+      say(said, value);
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['work'] }),

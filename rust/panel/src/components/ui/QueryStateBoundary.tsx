@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
-import { Spinner } from './Spinner';
+import { Skeleton } from './Skeleton';
 import { Button } from './Button';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
@@ -11,7 +11,7 @@ export interface QueryStateBoundaryProps {
   onRetry?: () => void;
   errorMessage?: string;
   retryLabel?: string;
-  /** Custom loading node (defaults to a centered spinner). */
+  /** Custom loading node (defaults to the shape of a heading and rows). */
   loading?: ReactNode;
   className?: string;
   /** Rendered when not loading and not errored. Optional so the boundary can
@@ -54,9 +54,10 @@ export function QueryStateBoundary({
   if (isLoading) {
     return (
       loading ?? (
-            <div className={cn('flex items-center justify-center gap-3 py-12 text-muted-foreground', className)}>
-          <Spinner />
-              <span className="text-sm" aria-hidden="true">{t('kit.loading')}</span>
+        <div role="status" aria-label={t('kit.loading')} className={cn('min-w-0 space-y-3 py-1', className)}>
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
         </div>
       )
     );

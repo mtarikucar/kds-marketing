@@ -4285,7 +4285,10 @@
         "empty": "No assignments",
         "slaDue": "First contact due {{at}}",
         "acted": "Acted on {{at}}",
-        "superseded": "Replaced by a later decision"
+        "superseded": "Replaced by a later decision",
+        "emptyBody": "Each prospect handed to someone shows up here.",
+        "everyone": "Show everyone",
+        "toProspects": "Open prospects"
       },
       "workbench": {
         "sections": "Distribution sections",
@@ -4449,7 +4452,8 @@
       "next": "Next send",
       "basis": "Basis",
       "stop": "Stop",
-      "stopped": "The campaign stopped for this recipient."
+      "stopped": "The campaign stopped for this recipient.",
+      "emptyBody": "They show up here as the campaign reaches them."
     },
     "templates": {
       "title": "Templates",
@@ -4506,7 +4510,8 @@
         "company": "[company name]",
         "address": "[address]",
         "privacy": "[privacy notice link]"
-      }
+      },
+      "emptyBody": "Write the first one, then use it in a campaign."
     },
     "settings": {
       "title": "Email settings",
@@ -6838,5 +6843,32 @@
     "waitsFor_other": "{{count}} businesses wait for it in {{names}}",
     "buildIt": "Build it",
     "agentAskFor": "Make me a Jeeta module that gives “{{kind}}” ({{key}}). Read jeeta_modules_guide first, ask me what you need to know, then build it."
+  },
+  "said": {
+    "saved": "Saved",
+    "done": "Done",
+    "undo": "Undo",
+    "confirmed": "Confirmed",
+    "released": "The text goes out as it is",
+    "fileDeleted": "File deleted",
+    "filed": "File put in its category",
+    "campaign": {
+      "approve": "Approved",
+      "decline": "Declined",
+      "pause": "Ad campaign paused",
+      "resume": "Ad campaign running again",
+      "end": "Ad campaign ended"
+    },
+    "campaignOpened": "Ad campaign opened",
+    "billSaved": "Bill {{number}} saved",
+    "movedTo": "Moved to {{stage}}",
+    "paymentRecorded": "Payment recorded",
+    "orderCancelled": "Order cancelled",
+    "orderOpened": "Order opened",
+    "answerRecorded": "Answer recorded",
+    "keysClosed_one": "{{count}} connection closed",
+    "keysClosed_other": "{{count}} connections closed",
+    "requestOpened": "Request opened",
+    "ruleRemoved": "{{name}} removed"
   }
 }

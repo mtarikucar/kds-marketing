@@ -652,6 +652,9 @@ export function BudgetPage() {
   // The open sheet follows the list as it is read again (after a spend is recorded).
   const current = spendFor ? (items.data?.find((e) => e.item.id === spendFor.item.id) ?? spendFor) : null;
 
+  // The first step stands once, where the first one will be; the header takes it over from then on.
+  // While it is not known which, neither shows it: a button must not move from under the pointer.
+  const none = items.data?.length === 0;
   return (
     <>
       <TourHere tour="budget" {...pageShown(items)} />
@@ -659,7 +662,7 @@ export function BudgetPage() {
         title={t('budget.title')}
         description={t('budget.description')}
         actions={
-          canManage ? (
+          canManage && !items.isPending && !none ? (
             <Button data-tour="budget-create" onClick={() => setCreating('cash')}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               {t('budget.create')}
@@ -670,8 +673,9 @@ export function BudgetPage() {
       <WaitingExpenses items={items.data ?? []} manage={canManage} />
       <BudgetShares items={items.data ?? []} onSet={canManage ? setCreating : undefined} />
       <QueryState query={items}>
-        {(items.data ?? []).length === 0 ? (
-          <EmptyState title={t('budget.empty')} description={t('budget.emptyBody')} />
+        {none ? (
+          <EmptyState title={t('budget.empty')} description={t('budget.emptyBody')}
+            action={canManage && <Button data-tour="budget-create" onClick={() => setCreating('cash')}><Plus className="h-4 w-4" aria-hidden="true" />{t('budget.create')}</Button>} />
         ) : (
           <div data-tour="budget-items" className="min-w-0 space-y-2">
             <p className="text-caption text-muted-foreground md:hidden">{t('budget.workbench.scrollHint')}</p>
