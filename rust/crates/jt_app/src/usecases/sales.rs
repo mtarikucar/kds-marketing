@@ -22,6 +22,8 @@
 //!
 //! The work needs `inbox.work`; the stage list and a cancellation need `inbox.manage`.
 
+use std::collections::BTreeMap;
+
 use jt_capability::BudgetItemId;
 use jt_inbox::{IdentityChannel, JourneyId, JourneyStatus, PersonId, Source};
 use jt_ledger::Actor;
@@ -495,18 +497,48 @@ pub(super) async fn order_out(
     repos: &mut dyn TenantRepos,
     order: OrderRow,
 ) -> Result<OrderOut, AppError> {
+    let mut out = orders_out(repos, vec![order]).await?;
+    out.pop()
+        .ok_or_else(|| AppError::internal("an order was not answered"))
+}
+
+/// `orders` in their order, each with what [`OrderOut`] says of it; one read per kind.
+async fn orders_out(
+    repos: &mut dyn TenantRepos,
+    orders: Vec<OrderRow>,
+) -> Result<Vec<OrderOut>, AppError> {
     let stages = after_sale(repos).await?.unwrap_or_default();
-    let approvals = repos
-        .sales()
-        .approvals_for("order", &order.id.to_string())
-        .await?;
+    let mut approvals: BTreeMap<String, Vec<ApprovalRow>> = BTreeMap::new();
+    let ids: Vec<String> = orders.iter().map(|o| o.id.to_string()).collect();
+    for a in repos.sales().approvals_of("order", &ids).await? {
+        approvals.entry(a.subject_id.clone()).or_default().push(a);
+    }
+    let journeys: Vec<_> = orders.iter().map(|o| o.journey_id).collect();
+    let mut came_by = BTreeMap::new();
+    // The earliest first: the one kept is what brought the customer.
+    for t in repos.touches().for_journeys(&journeys).await? {
+        came_by
+            .entry(t.journey_id)
+            .or_insert_with(|| crate::usecases::inbox::touches::as_record(&t));
+    }
+    let view = |order: OrderRow| {
+        let approvals = approvals.remove(&order.id.to_string()).unwrap_or_default();
+        let came_by = came_by.get(&order.journey_id).cloned();
+        order_view(&stages, order, approvals, came_by)
+    };
+    Ok(orders.into_iter().map(view).collect())
+}
+
+fn order_view(
+    stages: &[StageRow],
+    order: OrderRow,
+    approvals: Vec<ApprovalRow>,
+    came_by: Option<Value>,
+) -> OrderOut {
     let at = stages.iter().position(|s| s.key == order.stage);
     let here = at.map(|i| &stages[i]);
     let closed = order.closed_at.is_some();
-    let came_by = crate::usecases::inbox::touches::first(repos, order.journey_id)
-        .await?
-        .map(|t| crate::usecases::inbox::touches::as_record(&t));
-    Ok(OrderOut {
+    OrderOut {
         came_by,
         stage_label: here.map_or_else(|| order.stage.clone(), |s| s.label.clone()),
         next: if closed {
@@ -522,7 +554,7 @@ pub(super) async fn order_out(
         },
         approvals,
         order,
-    })
+    }
 }
 
 /// The amount an order may have: inside the knowledge base's price range less its largest
@@ -1117,12 +1149,8 @@ pub async fn orders_list(
         Some(j) => repos.sales().orders_for_journey(j).await?,
         None => repos.sales().orders(!input.all, limit).await?,
     };
-    let mut items = Vec::with_capacity(rows.len());
-    for o in rows {
-        items.push(order_out(repos.as_mut(), o).await?);
-    }
     Ok(OrdersOut {
-        items,
+        items: orders_out(repos.as_mut(), rows).await?,
         stages: stages_out(repos.as_mut()).await?,
     })
 }

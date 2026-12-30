@@ -235,4 +235,16 @@ pub trait SalesRepo: Send + Sync {
         subject_kind: &str,
         subject_id: &str,
     ) -> Result<Vec<ApprovalRow>, AppError>;
+    /// [`Self::approvals_for`] of several subjects of one kind; one read in the database.
+    async fn approvals_of(
+        &mut self,
+        subject_kind: &str,
+        subject_ids: &[String],
+    ) -> Result<Vec<ApprovalRow>, AppError> {
+        let mut out = Vec::new();
+        for id in subject_ids {
+            out.extend(self.approvals_for(subject_kind, id).await?);
+        }
+        Ok(out)
+    }
 }

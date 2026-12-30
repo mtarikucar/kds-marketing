@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { CalendarClock } from 'lucide-react';
 import { isApiError } from '@/api/client';
-import { postsList, type PostFormat } from '@/api/posts';
+import { postsAll, type PostFormat } from '@/api/posts';
 import type { PickRef } from '@/api/postsPage';
 import * as social from '@/api/social';
 import { Button, cn } from '@/components/ui';
@@ -36,7 +36,7 @@ export function PickTime({ pick, format }: { pick: PickRef; format: PostFormat |
   const [account, setAccount] = useState(pick.accounts[0] ?? '');
   const [at, setAt] = useState('');
   const accounts = useQuery({ queryKey: ['social', 'accounts', 'names'], queryFn: social.accountsList, staleTime: 60_000 });
-  const posts = useQuery({ queryKey: [...studioKey, 'posts', 'pick'], queryFn: () => postsList({ from: new Date(Date.now() - 100 * 86_400_000).toISOString() }), staleTime: 60_000 });
+  const posts = useQuery({ queryKey: [...studioKey, 'posts', 'pick'], queryFn: () => postsAll(new Date(Date.now() - 100 * 86_400_000).toISOString()), staleTime: 60_000 });
   // One key per attempt: a retry of the same choice replays, a new choice is a new request.
   const requestKey = useRef<{ choice: string; key: string } | null>(null);
   const schedule = useMutation({

@@ -599,6 +599,55 @@ async fn a_package_breaking_any_rule_is_refused_whole_with_each_posts_reason() {
 }
 
 #[tokio::test]
+async fn the_planned_posts_are_read_a_page_at_a_time_the_latest_first() {
+    let (w, o, ms, q) = requested().await;
+    let s = Subject::Olay { olay_id: o.id };
+    let out = propose(
+        &w,
+        NOW,
+        q,
+        "package",
+        vec![
+            post(datetime!(2026-10-24 07:00 UTC), &[&ms[0]], s, &w),
+            post(datetime!(2026-10-24 10:30 UTC), &[&ms[2]], s, &w),
+        ],
+    )
+    .await
+    .unwrap();
+    let (early, late) = (out.posts[0].slot.id, out.posts[1].slot.id);
+    let read = |limit, after, until| {
+        let q = posts::PostsQuery {
+            limit,
+            after,
+            until,
+            ..Default::default()
+        };
+        posts::posts_list(&w.d, &w.ctx, q)
+    };
+    let ids = |out: &posts::PostsOut| out.posts.iter().map(|p| p.slot.id).collect::<Vec<_>>();
+    let first = read(Some(1), None, None).await.unwrap();
+    assert_eq!((ids(&first), first.total), (vec![late], 2));
+    assert_eq!(first.next_after, Some(late));
+    let last = read(Some(1), first.next_after, None).await.unwrap();
+    assert_eq!((ids(&last), last.total), (vec![early], 2));
+    assert_eq!(last.next_after, None);
+    // The count is of the window that was asked for.
+    let window = read(None, None, Some(datetime!(2026-10-24 08:00 UTC)))
+        .await
+        .unwrap();
+    assert_eq!((ids(&window), window.total), (vec![early], 1));
+    assert_eq!(window.next_after, None);
+    for (limit, after, field) in [
+        (Some(0), None, "limit"),
+        (Some(201), None, "limit"),
+        (None, Some(SlotId(uuid::Uuid::from_u128(1))), "after"),
+    ] {
+        let e = read(limit, after, None).await.unwrap_err();
+        assert_eq!(e.details["field"], field);
+    }
+}
+
+#[tokio::test]
 async fn a_post_is_pending_from_its_prep_start_and_retired_past_its_grace() {
     let (w, o, ms, q) = requested().await;
     let s = Subject::Olay { olay_id: o.id };

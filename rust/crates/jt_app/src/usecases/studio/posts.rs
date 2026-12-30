@@ -34,6 +34,7 @@ use jt_strategy::{Hypothesis, HypothesisId, LaneKind, StrategyVersion};
 use jt_studio::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use url::Url;
@@ -1200,7 +1201,17 @@ pub struct PostsQuery {
     pub from: Option<OffsetDateTime>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub until: Option<OffsetDateTime>,
+    /// How many to answer: 1..=[`MAX_POSTS_PAGE`], [`POSTS_PAGE`] unless said.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// The previous page's `next_after`, with the same window.
+    #[serde(default)]
+    pub after: Option<SlotId>,
 }
+
+/// How many posts a page holds unless said.
+pub const POSTS_PAGE: usize = 30;
+pub const MAX_POSTS_PAGE: usize = 200;
 
 /// The planned posts with their slots, and the posting settings they were planned under.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1212,6 +1223,12 @@ pub struct PostsOut {
     /// `studio.slot_get` shows a post's content to such a reader only.
     #[serde(default)]
     pub contents: Vec<PostContent>,
+    /// How many posts are in the window, on every page together.
+    #[serde(default)]
+    pub total: usize,
+    /// While more follow: the next page's `after`.
+    #[serde(default)]
+    pub next_after: Option<SlotId>,
 }
 
 /// A planned post and the content (production area) whose version it was made of.
@@ -1221,12 +1238,20 @@ pub struct PostContent {
     pub project_id: Uuid,
 }
 
-/// The planned posts, by `publish_at`, each with its slot and whether it is pending: a post
-/// before its preparation start is listed here only (spec §14.3).
+/// A page of the planned posts, the latest `publish_at` first (what is still to go out, then what
+/// went), each with its slot and whether it is pending: a post before its preparation start is
+/// listed here only (spec §14.3).
 pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, AppError> {
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.posts_list",
     ))?;
+    let limit = q.limit.unwrap_or(POSTS_PAGE);
+    if !(1..=MAX_POSTS_PAGE).contains(&limit) {
+        return Err(AppError::validation(
+            "limit is 1..=200",
+            json!({"field": "limit"}),
+        ));
+    }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     gated(
         r.as_mut(),
@@ -1250,16 +1275,42 @@ pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, 
     } else {
         BTreeMap::new()
     };
+    let place = |p: &PlannedPost| Reverse((p.publish_at, p.slot_id));
+    let all = r.studio_posts().list_posts().await?;
+    let after = match q.after {
+        Some(id) => Some(
+            all.iter()
+                .find(|p| p.slot_id == id)
+                .map(place)
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "after is the previous page's next_after",
+                        json!({"field": "after"}),
+                    )
+                })?,
+        ),
+        None => None,
+    };
+    let mut fits: Vec<PlannedPost> = all
+        .into_iter()
+        .filter(|p| q.from.is_none_or(|f| p.publish_at >= f))
+        .filter(|p| q.until.is_none_or(|u| p.publish_at < u))
+        .collect();
+    fits.sort_by_key(place);
+    let total = fits.len();
+    let mut rest = fits
+        .into_iter()
+        .filter(|p| after.is_none_or(|last| place(p) > last));
+    let page: Vec<PlannedPost> = rest.by_ref().take(limit).collect();
+    let next_after = rest.next().and(page.last()).map(|p| p.slot_id);
+    let ids: Vec<SlotId> = page.iter().map(|p| p.slot_id).collect();
+    let slots = r.studio().get_slots(&ids).await?;
+    let mut slots: BTreeMap<SlotId, Slot> = slots.into_iter().map(|s| (s.id, s)).collect();
     let mut posts = Vec::new();
     let mut contents = Vec::new();
-    for p in r.studio_posts().list_posts().await? {
-        if q.from.is_some_and(|f| p.publish_at < f) || q.until.is_some_and(|u| p.publish_at >= u) {
-            continue;
-        }
-        let slot = r
-            .studio()
-            .get_slot(p.slot_id)
-            .await?
+    for p in page {
+        let slot = slots
+            .remove(&p.slot_id)
             .ok_or_else(|| AppError::internal("a post's slot is missing"))?;
         if let Some(project_id) = keys
             .get(&p.package_request_id)
@@ -1276,6 +1327,8 @@ pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, 
         posts,
         settings: r.studio_posts().posting_settings().await?,
         contents,
+        total,
+        next_after,
     })
 }
 

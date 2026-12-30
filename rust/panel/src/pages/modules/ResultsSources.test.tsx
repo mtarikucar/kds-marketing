@@ -64,4 +64,20 @@ describe('Results sources', () => {
     expect(within(region).getByRole('columnheader', { name: 'Reach' })).toBeTruthy();
     expect(within(region).queryByRole('columnheader', { name: 'Spend' })).toBeNull();
   });
+
+  it('draws_twenty_five_sources_at_a_time', async () => {
+    mockFetch({
+      'GET /api/auth/me': active,
+      ...resultsRoutes,
+      'GET /api/results/goal': goal,
+      'GET /api/results/compare': { ...compare, sources: Array.from({ length: 30 }, (_, i) => source(String(i), 10_000, 40 - i, true)) },
+    });
+    renderAt('/results');
+    const region = await screen.findByRole('region', { name: 'Sources' }, LOADED);
+    expect(await within(region).findByText('Showing 25 of 30')).toBeTruthy();
+    expect(within(region).getAllByRole('row')).toHaveLength(26);
+    await userEvent.click(within(region).getByRole('button', { name: 'Load more' }));
+    expect(within(region).getAllByRole('row')).toHaveLength(31);
+    expect(within(region).queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
 });

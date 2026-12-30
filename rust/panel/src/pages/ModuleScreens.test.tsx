@@ -29,6 +29,13 @@ const registry = {
 const record = (id: string, kind: string, producer: string, title: string, data: Record<string, unknown> = {}, summary = ''): FlowRecord => ({
   id, kind, producer, title, summary, link: null, data, inputs: [], created_by: null, created_at: new Date().toISOString(),
 });
+/** An idea as `GET /api/ideas` lists it. */
+const idea = (id: string, title: string, status: string, stage: string, extra: Record<string, unknown> = {}) => ({
+  id, title, angle: '', status, created_by: { kind: 'system', component: 'planner' }, revision: 1,
+  created_at: '2026-12-12T09:00:00Z', updated_at: '2026-12-12T09:00:00Z',
+  trace: { stage, posts: [], results: [] }, ...extra,
+});
+
 describe('Stüdyo', () => {
   it('lays the contents in the making out by step, and a card opens that content’s production', async () => {
     setViewport('desk');
@@ -135,24 +142,23 @@ describe('Takvim', () => {
 
 describe('the modules of the content chain', () => {
   it('Ideas and campaigns lists its ideas with how far each got, decides them and adds a new one', async () => {
-    const idea = (id: string, title: string, status: string, stage: string, extra: Record<string, unknown> = {}) => ({
-      id, title, angle: '', status, created_by: { kind: 'system', component: 'planner' }, revision: 1,
-      created_at: '2026-12-12T09:00:00Z', updated_at: '2026-12-12T09:00:00Z',
-      trace: { stage, posts: [], results: [] }, ...extra,
-    });
+    const counts = { new: 1, in_production: 1, parked: 1 };
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': registry,
-      'GET /api/ideas?limit=100': {
+      'GET /api/ideas?status=accepted%2Cin_production%2Cparked&limit=30': {
         ideas: [
           idea('i1', 'Yılbaşı kurumsal hediye', 'in_production', 'measured', {
             format: 'reel', channel: 'instagram', angle: 'Şirketlere toplu sipariş.',
             trace: { stage: 'measured', area: { id: 'a1', title: 'Yılbaşı reel', state: 'done' }, posts: [{ row_id: 'p1', status: 'published', format: 'reel' }], results: [{ row_id: 'p1', window: 'd7', measured_at: '2026-12-15T09:00:00Z', metrics: { reach: 4120 } }] },
           }),
-          idea('i2', 'Evcil hayvan figürü', 'new', 'idea'),
         ],
-        counts: { new: 1, in_production: 1 },
+        counts, total: 2, next_after: 'i1',
       },
+      'GET /api/ideas?status=accepted%2Cin_production%2Cparked&limit=30&after=i1': {
+        ideas: [idea('i0', 'Kupa boyama', 'parked', 'idea')], counts, total: 2, next_after: null,
+      },
+      'GET /api/ideas?status=new&limit=30': { ideas: [idea('i2', 'Evcil hayvan figürü', 'new', 'idea')], counts, total: 1, next_after: null },
       'GET /api/flow/modules/ideas/records?view=arrived&limit=20': { module_id: 'ideas', view: 'arrived', records: [record('l1', 'learning', 'results', 'Reel öne çıktı')] },
       'GET /api/flow/modules/ideas/records?view=inbox&limit=20': { module_id: 'ideas', view: 'inbox', records: [] },
       'POST /api/ideas/i2/decide': idea('i2', 'Evcil hayvan figürü', 'accepted', 'idea'),
@@ -167,8 +173,12 @@ describe('the modules of the content chain', () => {
     const [waits, decided] = screen.getAllByRole('region', { name: /Waits for your decision|Decided/ });
     expect(within(waits).getByText('Evcil hayvan figürü')).toBeInTheDocument();
     expect(within(decided).getByText('Yılbaşı kurumsal hediye')).toBeInTheDocument();
+    // The older ones come on demand; how many there are is said from the start.
+    expect(within(decided).getByText('Showing 1 of 2')).toBeInTheDocument();
+    await userEvent.click(within(decided).getByRole('button', { name: 'Load more' }));
+    expect(await within(decided).findByText('Kupa boyama')).toBeInTheDocument();
     expect(await screen.findByText('Reel öne çıktı')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await userEvent.click(within(waits).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/ideas/i2/decide')?.body).toEqual({ status: 'accepted' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Idea' }), 'Düğün figürü');
     await userEvent.type(screen.getByLabelText('What it says, to whom, from which angle'), 'Gelin damat');
@@ -178,15 +188,34 @@ describe('the modules of the content chain', () => {
   });
 
   it('an idea whose hook rule holds it says so before its production is started', async () => {
+    const counts = { new: 1, accepted: 0, in_production: 0, parked: 0, rejected: 0 };
     mockFetch({
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': registry,
-      'GET /api/ideas?limit=100': { ideas: [{ id: 'i2', title: 'Evcil hayvan figürü', angle: '', status: 'new', created_by: { kind: 'agent' }, revision: 1, created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', trace: { stage: 'idea', posts: [], results: [] }, start_blocked: 'hook_score_missing' }], counts: { new: 1 } },
+      'GET /api/ideas?status=new&limit=30': { ideas: [{ id: 'i2', title: 'Evcil hayvan figürü', angle: '', status: 'new', created_by: { kind: 'agent' }, revision: 1, created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', trace: { stage: 'idea', posts: [], results: [] }, start_blocked: 'hook_score_missing' }], counts, total: 1, next_after: null },
+      'GET /api/ideas?status=accepted%2Cin_production%2Cparked&limit=30': { ideas: [], counts, total: 0, next_after: null },
     });
     renderAt('/ideas');
     expect(await screen.findByText(/Its opening has no score yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start production' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled();
+  });
+
+  it('keeps the ideas on screen when the next page cannot be read', async () => {
+    const counts = { new: 2, accepted: 0, in_production: 0, parked: 0, rejected: 0 };
+    const waiting = idea('i2', 'Evcil hayvan figürü', 'new', 'idea');
+    mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/ideas?status=new&limit=30': { ideas: [waiting], counts, total: 2, next_after: 'i2' },
+      'GET /api/ideas?status=accepted%2Cin_production%2Cparked&limit=30': { ideas: [], counts, total: 0, next_after: null },
+      'GET /api/ideas?status=new&limit=30&after=i2': withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }),
+    });
+    renderAt('/ideas');
+    expect(await screen.findByText('Evcil hayvan figürü')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('The rest could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByText('Evcil hayvan figürü')).toBeInTheDocument();
   });
 
   it('Past results says what rose and what fell, with the chance before and after', async () => {

@@ -12,17 +12,13 @@ import { formatNumber } from '@/lib/format';
 import { fieldClass, MaterialsError, useDecider } from '../materials/MaterialsShared';
 import { useStudioKey } from '../StudioShared';
 
-/**
- * The planned posts from a hundred days back on, and the posting settings with them (one read).
- * Under Studio's key, so a write there refreshes it.
- */
+/** The posting settings, which the list of planned posts answers with: one post comes along. Under Studio's key, so a write there refreshes it. */
 export function usePostsKey() {
-  const from = `${new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10)}T00:00:00Z`;
-  return [...useStudioKey(), 'posts', 'list', from] as const;
+  return [...useStudioKey(), 'posts', 'settings'] as const;
 }
 export function usePostsRead(enabled: boolean) {
   const key = usePostsKey();
-  return useQuery({ queryKey: key, queryFn: () => p.postsList({ from: key[4] }), enabled, refetchInterval: 60_000 });
+  return useQuery({ queryKey: key, queryFn: () => p.postsList({ limit: 1 }), enabled, refetchInterval: 60_000 });
 }
 
 /** The zones offered first; any IANA zone is taken. */
@@ -225,7 +221,7 @@ function useSave() {
   const client = useQueryClient();
   const key = usePostsKey();
   return async (shown: Settings, change: (fresh: Settings) => Settings | null): Promise<'saved' | 'stale' | 'invalid'> => {
-    const fresh = await client.fetchQuery({ queryKey: key, queryFn: () => p.postsList({ from: key[4] }), staleTime: 0 });
+    const fresh = await client.fetchQuery({ queryKey: key, queryFn: () => p.postsList({ limit: 1 }), staleTime: 0 });
     if (fresh.settings.revision !== shown.revision) return 'stale';
     const next = change(fresh.settings);
     if (!next) return 'invalid';

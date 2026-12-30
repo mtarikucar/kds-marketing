@@ -82,13 +82,29 @@ export interface PostsOut {
   posts: PostOut[];
   /** The content each post made of a content version came from; empty unless the session reads the production line. */
   contents?: { slot_id: string; project_id: string }[];
+  /** How many posts are in the window, on every page together. */
+  total?: number;
+  /** While more follow: the next page's `after`. */
+  next_after?: string | null;
   /** With the settings' revision and the accounts a person paused (`social.account_pause`). */
   settings: PostingSettings & { revision?: number; paused_capability_ids?: string[] };
 }
 
 const root = '/api/studio';
-export const postsList = (q: { from?: string; until?: string } = {}) =>
+/** A page of the planned posts, the latest first (30 unless `limit` says, at most 200). */
+export const postsList = (q: { from?: string; until?: string; limit?: number; after?: string } = {}) =>
   request<PostsOut>('GET', `${root}/posts`, { query: { ...q } });
+/** Every planned post from `from` on, read 200 at a time. */
+export async function postsAll(from: string): Promise<PostsOut> {
+  const out = await postsList({ from, limit: 200 });
+  while (out.next_after) {
+    const page = await postsList({ from, limit: 200, after: out.next_after });
+    out.posts.push(...page.posts);
+    out.contents = [...(out.contents ?? []), ...(page.contents ?? [])];
+    out.next_after = page.next_after;
+  }
+  return out;
+}
 /** An owner or manager, in person (panel only). */
 export const postingPolicySet = (settings: PostingSettings) =>
   request<PostingSettings>('PUT', `${root}/posting-policy`, { body: settings });

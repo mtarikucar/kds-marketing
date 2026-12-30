@@ -1861,7 +1861,7 @@ kez yazılamaz (`idea_repeats`); park ve ret gerekçe ister. Her fikir `idea` ka
 
 | İşlem | Rota / araç | Ne yapar |
 |---|---|---|
-| `ideas.list` | `GET /api/ideas`, `jeeta_ideas_list` | Fikirler, en yenisi önce, her biri iziyle (`status`, `limit`) ve durum sayıları |
+| `ideas.list` | `GET /api/ideas`, `jeeta_ideas_list` | Fikirler, en yenisi önce, her biri iziyle (`status`, `limit`, `after`), toplam, sonraki sayfa (`next_after`) ve durum sayıları |
 | `ideas.get` | `GET /api/ideas/{idea_id}`, `jeeta_ideas_get` | Bir fikir ve izi |
 | `ideas.propose` | `POST /api/ideas`, `jeeta_ideas_propose` | Yeni fikir (`new`); tekrar ise `idea_repeats` |
 | `ideas.decide` | `POST /api/ideas/{idea_id}/decide`, `jeeta_ideas_decide` | Kabul, park, ret (gerekçeli) ya da parktan geri |

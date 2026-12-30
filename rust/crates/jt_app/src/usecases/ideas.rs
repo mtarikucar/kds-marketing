@@ -157,6 +157,10 @@ pub struct IdeasOut {
     pub ideas: Vec<IdeaOut>,
     /// How many ideas each status holds.
     pub counts: BTreeMap<&'static str, usize>,
+    /// How many fit the filter, on every page together.
+    pub total: usize,
+    /// While more follow: the next page's `after`.
+    pub next_after: Option<IdeaId>,
 }
 
 fn rfc(at: OffsetDateTime) -> String {
@@ -1077,9 +1081,13 @@ pub struct ListInput {
     /// The most ideas, newest first: 1 to 200, 50 when left out.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// The previous page's `next_after`, with the same statuses.
+    #[serde(default)]
+    pub after: Option<Uuid>,
 }
 
-/// The ideas, newest first, each with its trace.
+/// A page of the ideas, newest first, each with its trace. A page starts after an idea's place in
+/// time, so one written or decided on in between repeats and hides none.
 pub async fn list(d: &Deps, ctx: &Ctx, i: ListInput) -> Result<IdeasOut, AppError> {
     ctx.require_any(READ)?;
     let limit = i.limit.unwrap_or(50);
@@ -1093,11 +1101,26 @@ pub async fn list(d: &Deps, ctx: &Ctx, i: ListInput) -> Result<IdeasOut, AppErro
     for idea in &all {
         *counts.entry(idea.status.key()).or_default() += 1;
     }
-    let ideas: Vec<Idea> = all
+    let place = |idea: &Idea| (idea.created_at, idea.id);
+    let after = match i.after {
+        Some(id) => Some(
+            all.iter()
+                .find(|idea| idea.id.0 == id)
+                .map(place)
+                .ok_or_else(|| invalid("after", "after is the previous page's next_after"))?,
+        ),
+        None => None,
+    };
+    let fits: Vec<Idea> = all
         .into_iter()
         .filter(|idea| i.status.is_empty() || i.status.contains(&idea.status))
-        .take(limit)
         .collect();
+    let total = fits.len();
+    let mut rest = fits
+        .into_iter()
+        .filter(|idea| after.is_none_or(|last| place(idea) < last));
+    let ideas: Vec<Idea> = rest.by_ref().take(limit).collect();
+    let next_after = rest.next().and(ideas.last()).map(|idea| idea.id);
     let traces = traces(d, r.as_mut(), ctx, &ideas).await?;
     let min = min_hook_score(r.as_mut()).await?;
     Ok(IdeasOut {
@@ -1107,6 +1130,8 @@ pub async fn list(d: &Deps, ctx: &Ctx, i: ListInput) -> Result<IdeasOut, AppErro
             .map(|(idea, trace)| IdeaOut::new(idea, trace, min))
             .collect(),
         counts,
+        total,
+        next_after,
     })
 }
 
