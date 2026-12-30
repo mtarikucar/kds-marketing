@@ -811,7 +811,7 @@ impl DiskFiles {
     /// The small picture of file `id`, made from it and kept beside it.
     fn small_make(&self, ws: WorkspaceId, id: FileId) -> Result<Vec<u8>, AppError> {
         let (_, file) = self.load(ws, id)?;
-        let bytes = small::small(&file.bytes, &file.mime)?;
+        let bytes = small::shrink(&file.bytes, &file.mime)?;
         let parent = Arc::new(self.tenant(ws, false)?);
         let temp = Temp::new(&parent);
         io(temp.create()?.write_all(&bytes))?;
@@ -1517,6 +1517,13 @@ impl jt_app::ports::files::FileMaintenance for DiskFiles {
                 let Some(name) = e.file_name().to_str().map(str::to_owned) else {
                     continue;
                 };
+                // A small copy whose file is gone: a crash came between making it and looking.
+                if let Some(of) = name.strip_suffix(".small")
+                    && uuid::Uuid::parse_str(of).is_ok()
+                    && !anchored(&parent).join(of).try_exists().unwrap_or(true)
+                {
+                    let _ = std::fs::remove_file(e.path());
+                }
                 let Ok(id) = uuid::Uuid::parse_str(&name) else {
                     continue;
                 };

@@ -86,7 +86,9 @@ pub const READS_PER_WORKSPACE: usize = 8;
 pub const PREVIEWS_PER_WORKSPACE: usize = 12;
 /// How many small pictures one workspace is served at once: a pool of their own, so a list full
 /// of them never waits on a video somebody plays.
-pub const SMALL_PER_WORKSPACE: usize = 24;
+pub const SMALL_PER_WORKSPACE: usize = 48;
+/// How many small pictures the route serves at once, process-wide: apart from every other read.
+const MAX_CONCURRENT_SMALL: usize = 192;
 /// How many reads of one file run at once.
 pub const READS_PER_FILE: usize = 3;
 /// How many files the route serves at once, process-wide: a backstop under the workspaces' pools.
@@ -175,6 +177,9 @@ enum Use {
     Small,
 }
 
+/// A file's turns: a preview's and a small picture's apart from every other use's.
+type FileKey = (WorkspaceId, FileId, Option<Use>);
+
 /// The turns of every read: one semaphore per file (previews of it apart), one per workspace and
 /// [`Use`], and the ceiling (previews' apart). A file's or a pool's semaphore is made when it is
 /// first asked for, and dropped once no read holds or waits for it.
@@ -182,8 +187,9 @@ struct Turns {
     limits: ReadLimits,
     global: Arc<Semaphore>,
     previews: Arc<Semaphore>,
+    small: Arc<Semaphore>,
     pools: StdMutex<HashMap<(WorkspaceId, Use), Arc<Semaphore>>>,
-    files: StdMutex<HashMap<(WorkspaceId, FileId, bool), Arc<Semaphore>>>,
+    files: StdMutex<HashMap<FileKey, Arc<Semaphore>>>,
 }
 
 /// The three turns a response holds (see the module docs).
@@ -215,6 +221,7 @@ impl Turns {
             limits,
             global: Arc::new(Semaphore::new(limits.global)),
             previews: Arc::new(Semaphore::new(limits.previews_global)),
+            small: Arc::new(Semaphore::new(MAX_CONCURRENT_SMALL)),
             pools: StdMutex::default(),
             files: StdMutex::default(),
         }
@@ -223,18 +230,18 @@ impl Turns {
     /// The turns of a read of file `id` of workspace `ws` for `use_`, within
     /// [`ReadLimits::turn_wait`]; `None` when they do not come in time.
     async fn take(&self, ws: WorkspaceId, id: FileId, use_: Use) -> Option<Turn> {
-        let preview = matches!(use_, Use::Preview | Use::Small);
-        let file = semaphore(&self.files, (ws, id, preview), self.limits.per_file);
+        let apart = matches!(use_, Use::Preview | Use::Small).then_some(use_);
+        let file = semaphore(&self.files, (ws, id, apart), self.limits.per_file);
         let permits = match use_ {
             Use::Preview => self.limits.previews_per_workspace,
             Use::Small => SMALL_PER_WORKSPACE,
             Use::Provider | Use::Device | Use::Attachment => self.limits.per_workspace,
         };
         let pool = semaphore(&self.pools, (ws, use_), permits);
-        let global = if preview {
-            self.previews.clone()
-        } else {
-            self.global.clone()
+        let global = match use_ {
+            Use::Preview => self.previews.clone(),
+            Use::Small => self.small.clone(),
+            Use::Provider | Use::Device | Use::Attachment => self.global.clone(),
         };
         let all = async move {
             let file = file.acquire_owned().await.ok()?;

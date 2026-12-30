@@ -1325,3 +1325,37 @@ async fn a_small_address_reads_nothing_else() {
         StatusCode::NOT_FOUND
     );
 }
+
+/// A phone keeps a photo as its sensor saw it and says how to turn it: the small copy is upright.
+#[tokio::test]
+async fn a_small_picture_is_upright() {
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let mut photo = picture(300, 200, image::ImageFormat::Jpeg);
+    // EXIF with one entry, orientation 6: turn a quarter clockwise.
+    let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    photo.splice(2..2, exif.iter().copied());
+    let id = stored(&d, ws, photo, "image/jpeg").await;
+    let seen = d.small_picture(ws, id).await.unwrap();
+    let seen = image::load_from_memory(&seen).unwrap();
+    assert_eq!((seen.width(), seen.height()), (200, 300));
+}
+
+/// A small copy a crash left without its file goes when the files nothing owns are looked for.
+#[tokio::test]
+async fn a_small_picture_without_its_file_is_cleaned_up() {
+    use jt_app::ports::files::FileMaintenance;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let photo = picture(300, 200, image::ImageFormat::Jpeg);
+    let kept = stored(&d, ws, photo, "image/jpeg").await;
+    d.small_picture(ws, kept).await.unwrap();
+    let dir = p.join(ws.to_string());
+    let left = dir.join(format!("{}.small", FileId::new_v7()));
+    std::fs::write(&left, b"left").unwrap();
+    d.orphan_candidates(ws, FIXED_NOW).await.unwrap();
+    assert!(!left.exists());
+    assert!(dir.join(format!("{kept}.small")).exists());
+}

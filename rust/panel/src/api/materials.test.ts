@@ -26,7 +26,10 @@ describe('materials API', () => {
       ['POST', '/api/studio/shoot-requests/r1/resolve'],
       ['POST', '/api/studio/slots/s1/material-check/release'],
     ];
-    const calls = mockFetch(Object.fromEntries(expected.map(([a, b]) => [`${a} ${b}`, {}])));
+    const calls = mockFetch({
+      ...Object.fromEntries(expected.map(([a, b]) => [`${a} ${b}`, {}])),
+      'GET /api/studio/materials': { materials: [], total: 0, next_after: null },
+    });
     await m.olaysList('proposed');
     await m.olayCreate({ request_key: 'k', kind: 'workshop', title: 'A', starts_on: '2026-11-16', ends_on: '2026-11-16' });
     await m.olayUpdate('o1', 3, { place: null });
@@ -62,7 +65,7 @@ describe('materials API', () => {
       calls.find((c) => c.path === path && c.method === method)?.body;
     expect(calls[0].search).toBe('?status=proposed');
     expect(body('/api/studio/olays/o1', 'PATCH')).toEqual({ place: null, expected_revision: 3 });
-    expect(calls[4].search).toBe('?olay_id=o1&state=needs_review');
+    expect(calls[4].search).toBe('?olay_id=o1&state=needs_review&small=true');
     expect(calls[7].body).toEqual({ request_key: 'k2', file_id: 'f2', origin: { kind: 'real' } });
     expect(body('/api/studio/materials/m1/tags', 'PATCH')).toEqual({ quality: null, expected_revision: 2 });
     expect(body('/api/studio/materials/m1/delete')).toEqual({ expected_revision: 2, confirm: true });
