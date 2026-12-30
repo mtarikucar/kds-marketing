@@ -32,7 +32,7 @@ export interface ShowcaseCard {
   consumes: string[];
   produces: string[];
   /** What this workspace has of it; `newer` when the listed version is a later one, `waits` the proposal its owner answers. */
-  taken: { version: number; module_id: string; newer: boolean; runs: boolean; waits: number | null; trial_until: string | null } | null;
+  taken: { version: number; module_id: string; newer: boolean; runs: boolean; waits: number | null; trial_until: string | null; keeps_version: boolean } | null;
   /** It runs its own code: the owner here says yes to it before it runs. */
   runs_code: boolean;
   can_take: boolean;
@@ -191,6 +191,10 @@ export function withdrawOffer(id: string): Promise<OwnOffer> {
 }
 export function takeOffer(id: string): Promise<Put> {
   return request('POST', `${offer(id)}/take`, { body: {} });
+}
+/** Keeps the version of a taken module, or lets newer ones arrive again. */
+export function keepVersion(id: string, keep: boolean): Promise<unknown> {
+  return request('POST', `${offer(id)}/keep`, { body: { keep } });
 }
 export function tryOffer(id: string): Promise<Put> {
   return request('POST', `${offer(id)}/try`, { body: {} });

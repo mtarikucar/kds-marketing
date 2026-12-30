@@ -46,7 +46,7 @@ const VERSIONS: i64 = 20;
 const KEPT: i64 = 3;
 /// How many decided or failed proposals stay, and how many may wait at once.
 const PROPOSALS: i64 = 50;
-const WAITING: usize = 5;
+use jt_app::ports::own_code::WAITING;
 const MAX_MODULES: usize = 30;
 /// The longest a module's code or its tests may be, and all modules of a workspace together.
 const MAX_CODE: usize = 200_000;

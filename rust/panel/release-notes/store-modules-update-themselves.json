@@ -1,0 +1,4 @@
+{
+  "title": "Store modules now update themselves",
+  "body": "A new version of a store module that runs its own code now arrives by itself when it may do no more than the one you have, and you can take it back in one step. If it wants to do more, it waits for your yes. To stay on your version, turn this off on the module's page."
+}

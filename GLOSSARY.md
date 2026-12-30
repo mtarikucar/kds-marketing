@@ -104,6 +104,11 @@ Kendi kodunu çalıştıran bir **Vitrin** **Modülünün**, onaycının nedenin
 durdurduğu sürümü. **Kayıtlar** kalır; onaycı izin verince ya da yeni sürüm gelince yine çalışır.
 _Avoid_: kaldırılan, geri çevrilen (bunlar satışı bitirir, çalışanı durdurmaz)
 
+**Sürümünde kalan modül** (`kept version`):
+Alan işletmenin yeni sürümlerini kendiliğinden almadığı, **Vitrinden** gelen **Modül**. Öbürlerine, yapabileceği
+artmayan yeni sürüm kendiliğinden gelir; artanı sahibin evetini bekler.
+_Avoid_: sabitlenen modül (o, menüde duran modüldür)
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol

@@ -11,6 +11,7 @@ use jt_app::usecases::showcase_numbers::{self, NumbersOut};
 use jt_app::usecases::showcase_sales::{
     self, BuyInput, OrderOut, PayoutInput, PayoutOut, RefundInput,
 };
+use jt_app::usecases::showcase_updates::{self, KeepInput};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiJson, ApiPath};
@@ -189,4 +190,16 @@ pub async fn stop(
     ApiJson(body): ApiJson<StopInput>,
 ) -> Result<Json<ReviewsOut>, ApiError> {
     Ok(Json(showcase::stop(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the showcase; `404` when the module was not taken here.
+pub async fn keep(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<KeepInput>,
+) -> Result<Json<ShowcaseOut>, ApiError> {
+    Ok(Json(
+        showcase_updates::keep(&state.deps, &ctx, id, body).await?,
+    ))
 }

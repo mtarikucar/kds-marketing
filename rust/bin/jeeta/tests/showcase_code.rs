@@ -15,6 +15,7 @@ use jt_app::usecases::showcase::{self, OfferInput, ReviewInput, StopInput, TRIAL
 use jt_app::usecases::showcase_sales::{
     self, BuyInput, DELIVER_WITHIN, HOLD, PayoutInput, RefundInput,
 };
+use jt_app::usecases::showcase_updates::{self, KeepInput};
 use jt_ledger::Actor;
 use jt_mcp::McpState;
 use jt_own_code::{FileOwnCode, closed::Closed};
@@ -141,10 +142,13 @@ impl World {
         self.build_at(&self.seller, KEY, code(title, place)).await;
     }
     async fn build_at(&self, ctx: &Ctx, key: &str, code: String) {
+        self.build_with(ctx, key, code, TESTS.into()).await;
+    }
+    async fn build_with(&self, ctx: &Ctx, key: &str, code: String, tests: String) {
         let input = ProposeInput {
             module: key.into(),
             code: Some(code.replace(KEY, key)),
-            tests: TESTS.replace(KEY, key),
+            tests: tests.replace(KEY, key),
             reason: "Notlar dağınık".into(),
             replaces: None,
         };
@@ -241,6 +245,38 @@ impl World {
         showcase_sales::payout_set(&self.deps, &self.seller, account)
             .await
             .unwrap();
+    }
+    /// The buyer has version 1 of what is listed, with one record of their own.
+    async fn taken(&self) -> Uuid {
+        let offer = self.listed(Pricing::Free).await;
+        let taken = showcase::take(&self.deps, &self.buyer, offer, TakeInput::default());
+        let asked = taken.await.unwrap().proposal.unwrap();
+        own_code::decide(&self.deps, &self.buyer, asked, yes())
+            .await
+            .unwrap();
+        self.run(&self.buyer, "ekle", json!({"ad": "B"}))
+            .await
+            .unwrap();
+        offer
+    }
+    /// The seller lists `code` as the next version; answers how many versions then arrived.
+    async fn next(&mut self, code: String) -> u64 {
+        self.next_with(code, TESTS.into()).await
+    }
+    async fn next_with(&mut self, code: String, tests: String) -> u64 {
+        self.seller.now += time::Duration::minutes(5);
+        self.build_with(&self.seller, KEY, code, tests).await;
+        self.listed(Pricing::Free).await;
+        self.arrive().await
+    }
+    async fn arrive(&self) -> u64 {
+        showcase_updates::arrive(&self.deps, self.buyer.workspace_id, self.seller.now)
+            .await
+            .unwrap()
+    }
+    async fn here(&self, offer: Uuid) -> showcase::TakenOut {
+        let seen = showcase::get(&self.deps, &self.buyer, offer).await;
+        seen.unwrap().card.taken.unwrap()
     }
     async fn undo(&self) -> Result<(), AppError> {
         let last = self.deps.own_code.history(self.buyer.workspace_id).await?;
@@ -548,4 +584,138 @@ async fn the_reviewer_stops_a_version_everywhere_and_sees_what_ran() {
         showcase::stop(&w.deps, &w.seller, offer, stop(false)).await,
         "not_stopped",
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_version_that_may_do_no_more_arrives_by_itself_and_can_be_undone() {
+    let mut w = world("arrives").await;
+    let offer = w.taken().await;
+    assert_eq!(w.next(code("Defter 2", "null")).await, 1);
+    let here = w.here(offer).await;
+    assert_eq!((here.version, here.newer, here.waits), (2, false, None));
+    let ran = w.run(&w.buyer, "ekle", json!({"ad": "C"})).await.unwrap();
+    assert_eq!(ran, "Defter 2");
+    assert_eq!(w.arrive().await, 0, "once");
+    w.undo().await.unwrap();
+    assert_eq!(w.here(offer).await.version, 1);
+    assert_eq!(w.arrive().await, 0, "what was taken back stays back");
+    // The next one arrives again.
+    assert_eq!(w.next(code("Defter 3", "null")).await, 1);
+    assert_eq!(w.here(offer).await.version, 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_that_may_do_more_waits_for_the_owner() {
+    let mut w = world("grows").await;
+    let offer = w.taken().await;
+    let tool = r#"["jeeta_flow_records", "jeeta_flow_graph"]"#;
+    let more = code("Defter 2", "null").replace(r#"["jeeta_flow_records"]"#, tool);
+    assert_eq!(w.next(more).await, 0);
+    let here = w.here(offer).await;
+    assert!(here.version == 1 && here.newer);
+    assert_eq!(w.arrive().await, 0, "asked once");
+    own_code::decide(&w.deps, &w.buyer, here.waits.unwrap(), yes())
+        .await
+        .unwrap();
+    assert_eq!(w.here(offer).await.version, 2);
+    // So does one that opens to everybody what only some could press.
+    let shut = |t| {
+        code(t, "null").replace(
+            "write: true,",
+            r#"write: true, needs: ["capabilities.manage"],"#,
+        )
+    };
+    let mut w = world("opens").await;
+    w.seller.now += time::Duration::minutes(1);
+    w.build_at(&w.seller, KEY, shut("Defter")).await;
+    let offer = w.taken().await;
+    // The same door under another name.
+    let renamed = code("Defter 2", "null").replace("    ekle:", "    yaz:");
+    let renamed = renamed.replace(r#"return "Defter 2""#, r#"return "yaz""#);
+    let tests = TESTS.replace(r#""ekle""#, r#""yaz""#);
+    assert_eq!(w.next_with(renamed, tests).await, 0);
+    let here = w.here(offer).await;
+    assert!(here.version == 1 && here.waits.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_that_does_not_hold_stays_out_and_the_old_one_runs() {
+    let mut w = world("breaks").await;
+    let offer = w.taken().await;
+    // It holds on the seller's empty records and not on the buyer's.
+    let step = r#"{ id: "defter-2", sql: "create table tek(x integer check (x = 0)); insert into tek select count(*) from defter_not" }],"#;
+    let broken = code("Defter 2", "null").replace("}],", &format!("}}, {step}"));
+    assert_eq!(w.next(broken).await, 0);
+    let here = w.here(offer).await;
+    assert_eq!((here.version, here.newer), (1, true));
+    assert_eq!(w.notes(&w.buyer).await.unwrap(), json!([{"ad": "B"}]));
+    let tries = |all: Vec<jt_app::ports::own_code::Proposal>| all.len();
+    let ws = w.buyer.workspace_id;
+    let tried = tries(w.deps.own_code.history(ws).await.unwrap().proposals);
+    assert_eq!(w.arrive().await, 0);
+    let again = tries(w.deps.own_code.history(ws).await.unwrap().proposals);
+    assert_eq!((tried, again), (2, 2), "not tried again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_kept_at_its_version_and_one_changed_here_stay_as_they_are() {
+    let mut w = world("pinned").await;
+    let offer = w.taken().await;
+    let keep = |keep| KeepInput { keep };
+    let nobody = showcase_updates::keep(&w.deps, &w.seller, offer, keep(true)).await;
+    refused(nobody, "not_taken");
+    showcase_updates::keep(&w.deps, &w.buyer, offer, keep(true))
+        .await
+        .unwrap();
+    assert_eq!(w.next(code("Defter 2", "null")).await, 0);
+    assert!(w.here(offer).await.keeps_version);
+    showcase_updates::keep(&w.deps, &w.buyer, offer, keep(false))
+        .await
+        .unwrap();
+    assert_eq!(w.arrive().await, 1);
+    w.buyer.now = w.seller.now;
+    w.build_at(&w.buyer, KEY, code("Benim defterim", "null"))
+        .await;
+    assert_eq!(w.next(code("Defter 3", "null")).await, 0);
+    let ran = w.run(&w.buyer, "ekle", json!({"ad": "C"})).await.unwrap();
+    assert_eq!(ran, "Benim defterim");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_waits_behind_a_change_the_owner_has_not_answered() {
+    let mut w = world("behind").await;
+    w.taken().await;
+    let change = ProposeInput {
+        module: KEY.into(),
+        code: Some(code("Benim defterim", "null")),
+        tests: TESTS.into(),
+        reason: "Adı bizim olsun".into(),
+        replaces: None,
+    };
+    let asked = own_code::propose(&w.deps, &w.buyer, change).await.unwrap();
+    assert_eq!(w.next(code("Defter 2", "null")).await, 0);
+    let id = asked.proposal.id;
+    let back = own_code::take_back(&w.deps, &w.buyer, id, "vazgeçtim").await;
+    back.unwrap();
+    assert_eq!(w.arrive().await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_bought_during_its_trial_gets_the_version_listed_meanwhile() {
+    let mut w = world("bought").await;
+    w.paid_to().await;
+    let price = Pricing::Price { price_minor: PRICE };
+    let offer = w.listed(price.clone()).await;
+    let tried = showcase::try_module(&w.deps, &w.buyer, offer, TakeInput::default()).await;
+    let asked = tried.unwrap().proposal.unwrap();
+    own_code::decide(&w.deps, &w.buyer, asked, yes())
+        .await
+        .unwrap();
+    w.seller.now += time::Duration::minutes(5);
+    w.build("Defter 2", "null").await;
+    w.listed(price).await;
+    assert_eq!(w.arrive().await, 0, "a trial stays as it is");
+    w.paid(offer).await;
+    w.arrive().await;
+    assert_eq!(w.here(offer).await.version, 2);
 }

@@ -322,6 +322,9 @@ pub enum Status {
     Stale,
 }
 
+/// How many proposals may wait for the owner of a workspace at once.
+pub const WAITING: usize = 5;
+
 /// A change put before the owner, without its code.
 #[derive(Clone, Debug, Serialize)]
 pub struct Proposal {
