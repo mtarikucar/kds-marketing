@@ -113,6 +113,7 @@ use super::{Deps, agents, connector, events, invalid, ledger_entry, wake};
 use crate::catalog::status_exemption;
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
+use crate::ports::flow::WaitingCount;
 use crate::ports::{
     CHECKIN_ACTION, CapabilityFilter, MAX_AGENT_CHECKIN_INTERVAL_MINUTES,
     MIN_AGENT_CHECKIN_INTERVAL_MINUTES, TenantRepos, WorkspacePolicy,
@@ -761,7 +762,18 @@ const CLOSED_DRAFT_HINT: &str = "The channel takes no answer now (closed says wh
 /// caller who can clear it). Needs `workspace.read`.
 pub async fn pending(deps: &Deps, ctx: &Ctx) -> Result<PendingOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
-    pending_as_seen(deps, ctx, None).await
+    pending_as_seen(deps, ctx, None, None).await
+}
+
+/// [`pending`] for the map, which has counted what waits between modules (`flow::inbox_counts`)
+/// for itself: counted once.
+pub(crate) async fn pending_with_counts(
+    deps: &Deps,
+    ctx: &Ctx,
+    inbox_counts: &[(String, Vec<WaitingCount>)],
+) -> Result<PendingOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    pending_as_seen(deps, ctx, None, Some(inbox_counts)).await
 }
 
 /// [`pending`], with `seen_now` (the time a checking-in caller is seen at, if any) counted among
@@ -770,6 +782,7 @@ async fn pending_as_seen(
     deps: &Deps,
     ctx: &Ctx,
     seen_now: Option<OffsetDateTime>,
+    inbox_counts: Option<&[(String, Vec<WaitingCount>)]>,
 ) -> Result<PendingOut, AppError> {
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     // The frame and the knowledge base. Reading never seeds (seeding archives an older routine's
@@ -1360,20 +1373,22 @@ async fn pending_as_seen(
         });
     }
     let mut offered = std::collections::BTreeMap::new();
-    let installed = super::seats::installed_ids(repos.as_mut()).await?;
+    let work = OfferedWork::read(repos.as_mut(), ctx).await?;
+    let installed = work.installed();
     for module in ["content", "social", "ads", "materials", "ideas", "results"] {
-        offered.insert(
-            module,
-            module_work_offered(repos.as_mut(), ctx, module).await?,
-        );
+        offered.insert(module, work.offers(module));
     }
     // A module's records in the graph: offered to a caller who can mark them, for a module whose
     // work is offered to it (an agent assigned elsewhere does not see another module's).
     let mut flow_items = Vec::new();
     if ctx.permissions.contains(&Permission::FlowWork) {
-        for (module_id, waiting) in super::flow::inbox_counts(repos.as_mut()).await? {
+        let counted = match inbox_counts {
+            Some(counted) => counted.to_vec(),
+            None => super::flow::inbox_counts(repos.as_mut()).await?,
+        };
+        for (module_id, waiting) in counted {
             let count: u64 = waiting.iter().map(|w| w.count).sum();
-            if count == 0 || !module_work_offered(repos.as_mut(), ctx, &module_id).await? {
+            if count == 0 || !work.offers(&module_id) {
                 continue;
             }
             let mut kinds: Vec<String> = waiting.into_iter().map(|w| w.kind).collect();
@@ -1397,7 +1412,7 @@ async fn pending_as_seen(
         for (module_id, services, count) in
             super::services::waiting(repos.as_mut(), ctx.now).await?
         {
-            if !module_work_offered(repos.as_mut(), ctx, &module_id).await? {
+            if !work.offers(&module_id) {
                 continue;
             }
             flow_items.push(WorkItem {
@@ -1836,7 +1851,7 @@ pub async fn checkin(deps: &Deps, ctx: &Ctx) -> Result<PendingOut, AppError> {
         repos.commit().await?;
         pending
     };
-    let out = pending_as_seen(deps, ctx, Some(ctx.now)).await?;
+    let out = pending_as_seen(deps, ctx, Some(ctx.now), None).await?;
     // The agent has read its work: a wake asked for before the check-in began is not needed.
     if let Some((key, seq)) = seen {
         wake::checkin_seen(deps, ctx.workspace_id, key, seq).await?;
@@ -2205,7 +2220,7 @@ async fn agent_state(
 ) -> Result<AgentState, AppError> {
     let fallback = repos
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     let intervals = wake::intervals(repos, fallback).await?;
@@ -2716,33 +2731,51 @@ const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content pac
     go out on any account it lists. A version a person already scheduled, approved or passed on \
     TikTok's posting screen is theirs: never schedule it again or replace it.";
 
-/// Assignment limits the offered work, never a human's visibility or underlying permissions.
-async fn module_work_offered(
-    r: &mut dyn TenantRepos,
-    ctx: &Ctx,
-    module: &str,
-) -> Result<bool, AppError> {
-    // An agent's own inbox is its own (`usecases::outside`).
-    if super::outside::who(module).is_some() {
-        return Ok(super::outside::own(r, ctx).await?.as_deref() == Some(module));
+/// Whose work is offered to the caller, read once for every module. Assignment limits the offered
+/// work, never a human's visibility or underlying permissions.
+struct OfferedWork {
+    agent: Option<(jt_tenancy::AgentConnectionId, Option<jt_tenancy::ApiKeyId>)>,
+    /// An agent's own inbox is its own (`usecases::outside`).
+    own: Option<String>,
+    modules: Vec<super::modules::WorkspaceModule>,
+}
+
+impl OfferedWork {
+    async fn read(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<OfferedWork, AppError> {
+        let mut modules = super::modules::load(r).await?.modules;
+        let Some(connection) = ctx.agent_connection_id else {
+            return Ok(OfferedWork {
+                agent: None,
+                own: None,
+                modules,
+            });
+        };
+        let key = super::seats::key_of(r, ctx).await?;
+        super::seats::release_absent(r, &mut modules, ctx.now).await?;
+        Ok(OfferedWork {
+            agent: Some((connection, key)),
+            own: key.map(|k| super::outside::Who::Agent(k).node()),
+            modules,
+        })
     }
-    if !super::modules::installed(r, module).await? {
-        return Ok(false);
+
+    fn installed(&self) -> Vec<String> {
+        let installed = self.modules.iter().filter(|m| m.installed);
+        installed.map(|m| m.blueprint.id.clone()).collect()
     }
-    let Some(agent) = ctx.agent_connection_id else {
-        return Ok(true);
-    };
-    let key = super::seats::key_of(r, ctx).await?;
-    let mut registry = super::modules::resolve(r.workspace().module_registry().await?)?;
-    let Some(m) = registry
-        .modules
-        .iter_mut()
-        .find(|m| m.blueprint.id == module)
-    else {
-        return Ok(false);
-    };
-    super::seats::release_absent(r, [&mut *m], ctx.now).await?;
-    Ok(super::seats::works(m, agent, key))
+
+    fn offers(&self, module: &str) -> bool {
+        if super::outside::who(module).is_some() {
+            return self.own.as_deref() == Some(module);
+        }
+        self.modules
+            .iter()
+            .find(|m| m.installed && m.blueprint.id == module)
+            .is_some_and(|m| {
+                self.agent
+                    .is_none_or(|(agent, key)| super::seats::works(m, agent, key))
+            })
+    }
 }
 /// What the showcase waits for from whoever asks.
 async fn showcase_items(deps: &Deps, ctx: &Ctx) -> Result<Vec<WorkItem>, AppError> {

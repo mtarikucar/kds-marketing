@@ -1,7 +1,7 @@
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ModuleGate } from '@/layout/ModuleGate';
-import { useModules } from '@/lib/modules';
-import { InboxPage, INBOX_MODULES } from './InboxPage';
+import { INBOX_MODULES, useModules } from '@/lib/modules';
+import { InboxPage } from './InboxPage';
 
 /**
  * The inbox behind its gate. It opens without an account: a complaint heard on the phone, a crisis

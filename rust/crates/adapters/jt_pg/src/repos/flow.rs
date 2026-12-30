@@ -11,7 +11,7 @@ use jt_app::ports::flow::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -138,7 +138,7 @@ impl ReceivedRecord {
 
 /// What consumer `$2` hears: the records of its feeds (`$4`, `Feed`s), those given to another
 /// module (a `given-` producer that is not `$3`) and its own aside.
-const HEARD: &str = "from jsonb_to_recordset($4) as f(kind text, not_from jsonb, \
+const HEARD: &str = "jsonb_to_recordset($4) as f(kind text, not_from jsonb, \
                      since timestamptz) join flow_records r on r.kind = f.kind \
                      where r.workspace_id = $1 and r.producer <> $2 \
                      and (r.producer = $3 or not starts_with(r.producer, 'given-')) \
@@ -304,7 +304,7 @@ impl FlowRepo for PgTenantRepos {
             return Ok(Vec::new());
         }
         let sql = format!(
-            "select {RECORD_COLUMNS} {HEARD} {UNMARKED} order by r.created_at, r.id limit $5"
+            "select {RECORD_COLUMNS} from {HEARD} {UNMARKED} order by r.created_at, r.id limit $5"
         );
         let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
@@ -318,30 +318,57 @@ impl FlowRepo for PgTenantRepos {
         rows.into_iter().map(RecordRecord::into_row).collect()
     }
 
-    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError> {
-        if to.feeds.is_empty() {
-            return Ok(Vec::new());
+    async fn waiting_counts_each(
+        &mut self,
+        to: &[Listening<'_>],
+    ) -> Result<Vec<Vec<WaitingCount>>, AppError> {
+        let mut out: Vec<Vec<WaitingCount>> = to.iter().map(|_| Vec::new()).collect();
+        if to.iter().all(|t| t.feeds.is_empty()) {
+            return Ok(out);
         }
+        let asks = to
+            .iter()
+            .enumerate()
+            .map(|(n, t)| {
+                Ok(json!({
+                    "n": n,
+                    "consumer": t.consumer,
+                    "given": t.given,
+                    "feeds": encode(&t.feeds, "flow feeds")?,
+                }))
+            })
+            .collect::<Result<Vec<Value>, AppError>>()?;
+        // `HEARD` and `UNMARKED` for every consumer at once: their `$2`, `$3` and `$4`, the only
+        // parameters they have beside `$1`, come from its row of `a`.
+        let own = |sql: &str| {
+            sql.replace("$4", "a.feeds")
+                .replace("$3", "a.given")
+                .replace("$2", "a.consumer")
+        };
         let sql = format!(
-            "select r.producer, r.kind, count(*) as n {HEARD} {UNMARKED} \
-             group by r.producer, r.kind order by r.producer, r.kind"
+            "select a.n, r.producer, r.kind, count(*) \
+             from jsonb_to_recordset($2) as a(n int, consumer text, given text, feeds jsonb) \
+             cross join lateral {} {} \
+             group by a.n, r.producer, r.kind order by a.n, r.producer, r.kind",
+            own(HEARD),
+            own(UNMARKED)
         );
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(&sql)
+        let rows: Vec<(i32, String, String, i64)> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
-            .bind(to.consumer)
-            .bind(to.given)
-            .bind(encode(&to.feeds, "flow feeds")?)
+            .bind(Value::Array(asks))
             .fetch_all(self.tx.conn())
             .await
-            .map_err(|e| map_sqlx(e, "count flow inbox"))?;
-        Ok(rows
-            .into_iter()
-            .map(|(producer, kind, n)| WaitingCount {
-                producer,
-                kind,
-                count: u64::try_from(n).unwrap_or(0),
-            })
-            .collect())
+            .map_err(|e| map_sqlx(e, "count flow inboxes"))?;
+        for (n, producer, kind, waiting) in rows {
+            if let Some(counts) = usize::try_from(n).ok().and_then(|n| out.get_mut(n)) {
+                counts.push(WaitingCount {
+                    producer,
+                    kind,
+                    count: u64::try_from(waiting).unwrap_or(0),
+                });
+            }
+        }
+        Ok(out)
     }
 
     async fn produced_counts(
@@ -445,7 +472,7 @@ impl FlowRepo for PgTenantRepos {
             "select {RECORD_COLUMNS}, c.consumer as c_consumer, c.outcome, c.note, c.acked_by, \
              c.acked_at from flow_receipts c join flow_records r on r.workspace_id = \
              c.workspace_id and r.id = c.record_id where c.workspace_id = $1 and c.consumer = $2 \
-             and c.outcome = 'used' and r.id in (select r.id {HEARD}) \
+             and c.outcome = 'used' and r.id in (select r.id from {HEARD}) \
              order by c.acked_at, r.id"
         );
         let rows: Vec<ReceivedRecord> = sqlx::query_as(&sql)
@@ -517,7 +544,7 @@ impl FlowRepo for PgTenantRepos {
         }
         let sql = format!(
             "insert into flow_receipts (workspace_id, record_id, consumer, outcome, note, \
-             acked_by, acked_at) select r.workspace_id, r.id, $2, $5, $6, $7, $8 {HEARD} {UNMARKED} \
+             acked_by, acked_at) select r.workspace_id, r.id, $2, $5, $6, $7, $8 from {HEARD} {UNMARKED} \
              and r.created_at <= $9 on conflict do nothing"
         );
         sqlx::query(&sql)

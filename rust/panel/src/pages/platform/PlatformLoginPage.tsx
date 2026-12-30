@@ -3,11 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isApiError } from '@/api/client';
-import { platformLogin } from '@/api/platform';
+import { PLATFORM_WORKSPACES_KEY, platformLogin } from '@/api/platform';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, Callout, Field, Input, PasswordInput, PageHeader } from '@/components/ui';
 import { returnTarget } from '@/lib/navigation';
-import { PLATFORM_WORKSPACES_KEY } from './WorkspacesPage';
 
 /** The operator's sign-in; its session is the separate `jt_platform` cookie. */
 export function PlatformLoginPage() {

@@ -3,9 +3,13 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::gate::StrategyGate;
+use jt_app::gate::{ModuleState, StrategyGate};
+use jt_app::usecases::modules::{catalog, installed_in, stops_when_removed};
+use jt_capability::{StoredStatus, missing_requirements};
 use jt_tenancy::WorkspaceId;
+use serde_json::Value;
 use sqlx::PgPool;
+use sqlx::types::Json;
 
 use crate::repos::map_sqlx;
 use crate::tx::TenantTx;
@@ -21,6 +25,54 @@ impl PgStrategyGate {
     /// A gate over `pool`, which must connect as a role row-level security binds.
     pub fn new(pool: PgPool) -> PgStrategyGate {
         PgStrategyGate { pool }
+    }
+
+    /// What a workspace holds of its modules, in one read.
+    async fn stored(&self, ws: WorkspaceId) -> Result<Stored, AppError> {
+        let mut tx = TenantTx::begin(&self.pool, ws)
+            .await
+            .map_err(|e| map_sqlx(e, "begin tenant transaction"))?;
+        let (registry, capabilities): (Option<Value>, Json<Vec<(String, String)>>) =
+            sqlx::query_as(
+                "select (select data from workspace_modules where workspace_id = $1), \
+                 (select coalesce(jsonb_agg(jsonb_build_array(kind_key, status)), '[]') \
+                  from capabilities where workspace_id = $1)",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "read the modules and their capabilities"))?;
+        tx.rollback()
+            .await
+            .map_err(|e| map_sqlx(e, "end tenant transaction"))?;
+        Ok(Stored {
+            registry,
+            capabilities: capabilities.0,
+        })
+    }
+}
+
+/// The module registry (`None`: the workspace has no row) and each capability's kind and status.
+struct Stored {
+    registry: Option<Value>,
+    capabilities: Vec<(String, String)>,
+}
+
+impl Stored {
+    fn missing(&self, module: &str) -> Vec<String> {
+        let Some(blueprint) = catalog().into_iter().find(|b| b.id == module) else {
+            return Vec::new();
+        };
+        let states: Vec<(&str, StoredStatus)> = self
+            .capabilities
+            .iter()
+            .filter_map(|(kind, status)| StoredStatus::parse(status).map(|s| (kind.as_str(), s)))
+            .collect();
+        missing_requirements(blueprint.requirements.iter().map(String::as_str), &states)
+    }
+
+    fn installed(&self, module: &str) -> Result<bool, AppError> {
+        installed_in(self.registry.as_ref(), module)
     }
 }
 
@@ -49,52 +101,27 @@ impl StrategyGate for PgStrategyGate {
         ws: WorkspaceId,
         module: &str,
     ) -> Result<Vec<String>, AppError> {
-        let Some(blueprint) = jt_app::usecases::modules::catalog()
-            .into_iter()
-            .find(|b| b.id == module)
-        else {
-            return Ok(Vec::new());
-        };
-        if blueprint.requirements.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut tx = TenantTx::begin(&self.pool, ws)
-            .await
-            .map_err(|e| map_sqlx(e, "begin tenant transaction"))?;
-        let rows: Vec<(String, String)> =
-            sqlx::query_as("select kind_key, status from capabilities where workspace_id = $1")
-                .bind(ws.as_uuid())
-                .fetch_all(tx.conn())
-                .await
-                .map_err(|e| map_sqlx(e, "read the capabilities a module needs"))?;
-        tx.rollback()
-            .await
-            .map_err(|e| map_sqlx(e, "end tenant transaction"))?;
-        let states: Vec<(&str, jt_capability::StoredStatus)> = rows
-            .iter()
-            .filter_map(|(kind, status)| {
-                jt_capability::StoredStatus::parse(status).map(|s| (kind.as_str(), s))
-            })
-            .collect();
-        Ok(jt_capability::missing_requirements(
-            blueprint.requirements.iter().map(String::as_str),
-            &states,
-        ))
+        Ok(self.stored(ws).await?.missing(module))
     }
 
     async fn module_installed(&self, ws: WorkspaceId, module: &str) -> Result<bool, AppError> {
-        let mut tx = TenantTx::begin(&self.pool, ws)
-            .await
-            .map_err(|e| map_sqlx(e, "begin tenant transaction"))?;
-        let data: Option<serde_json::Value> =
-            sqlx::query_scalar("select data from workspace_modules where workspace_id = $1")
-                .bind(ws.as_uuid())
-                .fetch_optional(tx.conn())
-                .await
-                .map_err(|e| map_sqlx(e, "read the module registry"))?;
-        tx.rollback()
-            .await
-            .map_err(|e| map_sqlx(e, "end tenant transaction"))?;
-        jt_app::usecases::modules::installed_in(data.as_ref(), module)
+        self.stored(ws).await?.installed(module)
+    }
+
+    async fn module_states(
+        &self,
+        ws: WorkspaceId,
+        modules: &[&str],
+    ) -> Result<Vec<ModuleState>, AppError> {
+        let stored = self.stored(ws).await?;
+        modules
+            .iter()
+            .map(|module| {
+                Ok(ModuleState {
+                    installed: !stops_when_removed(module) || stored.installed(module)?,
+                    missing: stored.missing(module),
+                })
+            })
+            .collect()
     }
 }

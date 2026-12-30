@@ -29,6 +29,7 @@ it('reports evidence with configured instructions and a read-only reference', as
   expect(post.body).not.toHaveProperty('code');
   expect(post.search).toBe('');
   await act(() => router.navigate('/agents'));
+  await waitFor(() => expect(screen.queryByDisplayValue(billing.payment_reference)).not.toBeInTheDocument());
   expect(JSON.stringify(client.getQueryCache().getAll())).not.toContain(billing.payment_reference);
   expect(JSON.stringify(client.getMutationCache().getAll())).not.toContain(billing.payment_reference);
 });

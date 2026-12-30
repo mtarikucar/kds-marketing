@@ -26,7 +26,8 @@ pnpm build        # tsc --noEmit && vite build → dist/
 
 - `pnpm build` → `rust/panel/dist/` (git'e girmez). İçinde `index.html` ve içerik özetli adlarla
   `assets/*.js|css` bulunur; kütüphaneler ayrı parçalardadır (`react`, `router`, `tanstack`, `i18n`,
-  `vendor`), böylece bir panel sürümü yalnızca kendi parçasını yeniden indirtir. Paylaşımlar'ın
+  `vendor`), böylece bir panel sürümü yalnızca kendi parçasını yeniden indirtir. Her sayfa da kendi
+  parçasıdır (`App.tsx`, `lib/lazyPage.tsx`): açılınca iner, ötekiler tarayıcı boştayken. Paylaşımlar'ın
   stüdyosu (`/posts?studio=…`, `src/pages/posts/studio/`) kendi parçasıyla ve React Flow ile
   bağımlılıklarını taşıyan `canvas` parçasıyla yalnızca açıldığında yüklenir; lisansları
   `docs/operations/licenses/` içindedir.

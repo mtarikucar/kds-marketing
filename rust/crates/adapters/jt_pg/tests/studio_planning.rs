@@ -212,3 +212,30 @@ async fn the_businesss_own_logo_is_set_and_erased() {
     .await
     .unwrap();
 }
+
+/// What waits is read by every open panel and every agent's check-in: it stands behind nobody's
+/// change of the policy or of the Studio's controls.
+#[tokio::test]
+async fn pending_work_is_read_while_the_policy_and_the_controls_are_being_changed() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let f = ready(uow.as_ref()).await;
+    let d = deps(uow.clone());
+    let mut change = uow.tenant(f.ws).await.unwrap();
+    let approved = change.strategy().current_approved().await.unwrap().unwrap();
+    change.workspace_policy().get().await.unwrap();
+    change.studio_control().lock_control().await.unwrap();
+    let ctx = Ctx {
+        workspace_id: f.ws,
+        actor: approved.created_by.clone(),
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: FIXED_NOW,
+        agent_connection_id: None,
+    };
+    let read = jt_app::usecases::work::pending(&d, &ctx);
+    tokio::time::timeout(std::time::Duration::from_secs(10), read)
+        .await
+        .expect("waits for no one")
+        .unwrap();
+}

@@ -45,7 +45,7 @@ it('console_code_reissue_and_reason_forms', async () => {
   await user.click(screen.getByRole('button',{name:'Confirm transfer'}));
   await screen.findByText('ABCD1234');
   await act(()=>router.navigate('/platform/workspaces'));
-  expect(screen.queryByText('ABCD1234')).not.toBeInTheDocument();
+  await waitFor(()=>expect(screen.queryByText('ABCD1234')).not.toBeInTheDocument());
   expect(client.getQueryData(PLATFORM_PAYMENTS_KEY)).toBeUndefined();
   await act(()=>router.navigate('/platform/payments'));
   await screen.findByText('SYNTHETIC-TRANSFER');

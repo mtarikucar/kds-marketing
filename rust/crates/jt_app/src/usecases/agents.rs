@@ -263,7 +263,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<AgentConnectionOut>, App
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let fallback = repos
         .workspace_policy()
-        .get()
+        .read()
         .await?
         .agent_checkin_interval_minutes;
     let intervals = super::wake::intervals(repos.as_mut(), fallback).await?;

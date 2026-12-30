@@ -677,19 +677,24 @@ pub(crate) async fn inbox_counts(
     repos: &mut dyn TenantRepos,
 ) -> Result<Vec<(String, Vec<WaitingCount>)>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let mut out = Vec::new();
-    for m in ends(&r).iter().filter(|m| !m.blueprint.consumes.is_empty()) {
-        let counts = repos
-            .flow()
-            .waiting_counts(Listening {
-                consumer: &m.blueprint.id,
-                given: &given_to(&m.blueprint.id),
-                feeds: &feeds(&r, m),
-            })
-            .await?;
-        out.push((m.blueprint.id.clone(), counts));
-    }
-    Ok(out)
+    let asks: Vec<(String, String, Vec<Feed>)> = ends(&r)
+        .iter()
+        .filter(|m| !m.blueprint.consumes.is_empty())
+        .map(|m| {
+            let id = m.blueprint.id.clone();
+            (id.clone(), given_to(&id), feeds(&r, m))
+        })
+        .collect();
+    let to: Vec<Listening<'_>> = asks
+        .iter()
+        .map(|(consumer, given, feeds)| Listening {
+            consumer,
+            given,
+            feeds,
+        })
+        .collect();
+    let counts = repos.flow().waiting_counts_each(&to).await?;
+    Ok(asks.into_iter().map(|(id, ..)| id).zip(counts).collect())
 }
 
 /// The map: every module, the edges their declarations give between the installed ones, what
@@ -698,7 +703,6 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     // Each of these opens and ends its own bundle: never two at once.
     let listed = modules::list(deps, ctx).await?;
-    let pending = super::work::pending(deps, ctx).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let waiting = inbox_counts(repos.as_mut()).await?;
     let runners = super::flow_run::runners(repos.as_mut()).await?;
@@ -738,6 +742,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         0
     };
     drop(repos);
+    let pending = super::work::pending_with_counts(deps, ctx, &waiting).await?;
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
     let builtin: BTreeSet<&str> = listed

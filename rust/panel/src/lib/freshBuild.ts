@@ -6,7 +6,8 @@ export function entryOf(html: string): string | null {
   return html.match(/src="(\/assets\/index-[^"]+\.js)"/)?.[1] ?? null;
 }
 
-function runningEntry(): string | null {
+/** The entry script this tab runs: it names the build. */
+export function runningEntry(): string | null {
   const src = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/index-"]')?.getAttribute('src');
   if (!src) return null;
   try { return new URL(src, window.location.origin).pathname; } catch { return src; }

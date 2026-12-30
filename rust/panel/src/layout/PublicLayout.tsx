@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { PageLoading } from '@/lib/lazyPage';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ThemeToggle } from '@/components/ui';
@@ -37,7 +39,7 @@ export function PublicLayout() {
           </picture>
         </section>
         <div className="mx-auto w-full max-w-[390px] py-10 lg:py-12">
-          <Outlet />
+          <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
         </div>
       </main>
     </div>

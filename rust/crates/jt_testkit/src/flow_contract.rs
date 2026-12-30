@@ -85,6 +85,29 @@ pub async fn an_inbox_is_what_its_topics_bring(uow: Arc<dyn UnitOfWork>) {
             ("given-prospects".to_owned(), "raw_lead".to_owned(), 1),
         ]
     );
+    // Asked at once, each consumer has its own answer: another's topics, nothing without one.
+    let ads = Listening {
+        consumer: "ads",
+        given: "given-ads",
+        feeds: &feeds[..1],
+    };
+    let deaf = Listening {
+        consumer: "inbox",
+        given: "given-inbox",
+        feeds: &[],
+    };
+    let alone = [
+        r.flow().waiting_counts(ads.clone()).await.unwrap(),
+        Vec::new(),
+        r.flow().waiting_counts(to()).await.unwrap(),
+    ];
+    assert_ne!(alone[0], alone[2]);
+    let each = r
+        .flow()
+        .waiting_counts_each(&[ads, deaf, to()])
+        .await
+        .unwrap();
+    assert_eq!(each, alone);
 }
 
 const CONSUMER: &str = "teslim";

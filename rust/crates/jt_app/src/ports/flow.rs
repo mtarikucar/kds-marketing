@@ -225,7 +225,18 @@ pub trait FlowRepo: Send + Sync {
         limit: u32,
     ) -> Result<Vec<FlowRecordRow>, AppError>;
     /// How many records of what `to` listens to wait for it, by producer and kind.
-    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError>;
+    async fn waiting_counts(&mut self, to: Listening<'_>) -> Result<Vec<WaitingCount>, AppError> {
+        Ok(self
+            .waiting_counts_each(&[to])
+            .await?
+            .pop()
+            .unwrap_or_default())
+    }
+    /// [`FlowRepo::waiting_counts`] of each of `to`, in its order, read at once.
+    async fn waiting_counts_each(
+        &mut self,
+        to: &[Listening<'_>],
+    ) -> Result<Vec<Vec<WaitingCount>>, AppError>;
     /// How many records were put down at or after `since`, by producer and kind.
     async fn produced_counts(
         &mut self,

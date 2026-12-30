@@ -319,7 +319,7 @@ async fn read(d: &Deps, r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Whole, App
     let members = r.memberships().list().await?;
     let roles = r.roles().list().await?;
     let managers = managers(&members, &roles);
-    let recovery = r.workspace_policy().get().await?.inbox.community.recovery;
+    let recovery = r.workspace_policy().read().await?.inbox.community.recovery;
     let accounts: Vec<AccountOut> = r
         .capabilities()
         .list(CapabilityFilter::default())
