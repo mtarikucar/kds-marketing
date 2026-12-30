@@ -1970,7 +1970,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx, query: ListQuery) -> Result<Vec<Value>
             Some(c) => Some((c.started_at, id)),
             None => {
                 return Err(AppError::validation(
-                    "before is the last call of the previous page",
+                    "before is the id of the last call you read; leave it out to start from the newest",
                     json!({ "field": "before" }),
                 ));
             }

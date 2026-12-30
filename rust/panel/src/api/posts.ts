@@ -100,6 +100,7 @@ export async function postsAll(from: string): Promise<PostsOut> {
   while (out.next_after) {
     const page = await postsList({ from, limit: 200, after: out.next_after });
     out.posts.push(...page.posts);
+    out.contents = [...(out.contents ?? []), ...(page.contents ?? [])];
     out.next_after = page.next_after;
   }
   return out;

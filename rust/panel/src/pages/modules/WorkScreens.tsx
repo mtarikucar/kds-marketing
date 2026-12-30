@@ -99,7 +99,6 @@ function dateWords(iso: unknown, withTime = false): string {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
 }
 
-/** The ideas' own list: the newest first, with their counts per status. */
 /** The ideas of `statuses`, newest first, a page at a time. */
 function useIdeas(statuses: IdeaStatus[], enabled = true) {
   const workspaceId = useSession().data?.current_workspace;
@@ -294,8 +293,8 @@ export function IdeasScreen() {
   const incoming = [...(waiting.data?.records ?? []), ...(feed.data?.records ?? [])];
   const seen = new Set<string>();
   const fed = incoming.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))).slice(0, 12);
-  // A list off the screen is not read again: the one on it knows best.
-  const counts = { ...decidedIdeas.counts, ...waitingIdeas.counts, ...lists[0]!.counts };
+  // Each read counts every status, one with none left out: the list on screen knows best, whole.
+  const counts = (lists.find((l) => l.data) ?? (waitingIdeas.data ? waitingIdeas : decidedIdeas)).counts;
   const fit = lists.reduce((n, l) => n + l.total, 0);
   return (
     <Frame id="ideas" fallback={copy.ideas} summary={total > 0 && <span className="font-medium text-warning">{t('place.waits', { what: t('place.units.job', { count: total, shown: total }) })}</span>} main={canWork && tab === 'ideas' && (
@@ -332,7 +331,7 @@ export function IdeasScreen() {
               ))}
             </div>
           )}
-          <QueryState query={unread}>
+          <QueryState query={unread} keepOnError>
             {lists.every((l) => l.ideas.length === 0) ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
               <div className="flex flex-col gap-6">
                 {lists.map((l) => <IdeaSection key={l === waitingIdeas ? 'waiting' : 'decided'} list={l} mine={l === waitingIdeas} canWork={canWork} names={names} />)}
