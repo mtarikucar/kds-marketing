@@ -31,6 +31,7 @@ import * as api from '@/api/inbox';
 import { isApiError } from '@/api/client';
 import type { InboxAttachment, InboxMessage } from '@/api/types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui';
+import { MailText } from './MailText';
 
 /*
  * A chat message's stored text starts with a marker line when it carries a file or content the
@@ -286,9 +287,13 @@ export function MessageText({ message }: { message: InboxMessage }) {
       ) : marker?.name === 'reel' || marker?.name === 'shared post' ? (
         <SharedText rest={rest} />
       ) : (
-        text.trim() !== '' && (
+        text.trim() !== '' &&
+        // A reply held for approval is shown exactly as it would go.
+        (message.mail && !message.held ? (
+          <MailText body={text} subject={message.mail.subject} />
+        ) : (
           <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</p>
-        )
+        ))
       )}
     </>
   );
