@@ -420,11 +420,12 @@ pub async fn access_log(
             .map(MatchedPath::as_str),
     )
     .to_owned();
+    let waits = asked_to_wait(req.uri().query());
     let started = Instant::now();
     let resp = next.run(req).await;
     let took = started.elapsed();
     signals.http(&route, resp.status().as_u16(), took.as_secs_f64());
-    if is_slow_read(&method, &route, took) && SLOW_READS.due(&route, Instant::now()) {
+    if !waits && is_slow_read(&method, &route, took) && SLOW_READS.due(&route, Instant::now()) {
         report_slow_read(&route, took);
     }
     tracing::info!(
@@ -442,8 +443,13 @@ pub async fn access_log(
 const SLOW_READ: Duration = Duration::from_secs(2);
 /// One route is reported at most once in this time.
 const SLOW_READ_EVERY: Duration = Duration::from_secs(60 * 60);
-/// Reads that wait on purpose for something to happen, so their time says nothing.
-const WAITS: &[&str] = &["/api/voice/bridge/commands", "/api/devices/bridge/commands"];
+/// Reads that wait on purpose for something to happen even when the caller names no `wait_s`, so
+/// their time says nothing.
+const WAITS: &[&str] = &[
+    "/api/voice/bridge/commands",
+    "/api/devices/bridge/commands",
+    "/api/calls/{call_id}/events",
+];
 
 static SLOW_READS: SlowReads = SlowReads(std::sync::Mutex::new(std::collections::BTreeMap::new()));
 
@@ -462,6 +468,11 @@ impl SlowReads {
         last.insert(route.to_owned(), now);
         true
     }
+}
+
+/// Whether the caller asked the read to wait for something (`?wait_s=`).
+fn asked_to_wait(query: Option<&str>) -> bool {
+    query.is_some_and(|q| q.split('&').any(|p| p.starts_with("wait_s=")))
 }
 
 fn is_slow_read(method: &axum::http::Method, route: &str, took: Duration) -> bool {
@@ -561,6 +572,13 @@ mod slow_reads {
         assert!(!is_slow_read(&Method::POST, "/api/ideas", slow));
         assert!(!is_slow_read(&Method::GET, "-", slow));
         assert!(!is_slow_read(&Method::GET, WAITS[0], slow));
+    }
+
+    #[test]
+    fn a_read_asked_to_wait_is_not_slow() {
+        assert!(asked_to_wait(Some("call_id=1&wait_s=20")));
+        assert!(!asked_to_wait(Some("limit=20")));
+        assert!(!asked_to_wait(None));
     }
 
     #[test]

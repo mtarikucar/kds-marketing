@@ -124,9 +124,9 @@ export interface SendDesignInput {
   manual_checks_confirmed_by?: string | null;
 }
 
-/** `GET /api/designs`: the workspace's parts, the one changed last first. */
-export function listDesigns(): Promise<{ items: Design[] }> {
-  return request('GET', '/api/designs');
+/** `GET /api/designs`: the workspace's parts, the one changed last first, 50 at a time. */
+export function listDesigns(cursor?: string): Promise<{ items: Design[]; next_cursor: string | null }> {
+  return request('GET', '/api/designs', { query: { limit: 50, cursor } });
 }
 /** `GET /api/designs/{key}`: a part with one of its versions (the latest when none is named). */
 export function getDesign(key: string, version?: number | null): Promise<DesignOut> {
@@ -139,4 +139,8 @@ export function sendDesign(key: string, input: SendDesignInput): Promise<DesignO
 /** Where a design file's bytes are read from (`GET /api/design-files/{file_id}`). */
 export function designFilePath(id: string): string {
   return tabAddress(`/api/design-files/${seg(id)}`);
+}
+/** The same picture as the small copy a list shows. */
+export function designSmallPath(id: string): string {
+  return tabAddress(`/api/design-files/${seg(id)}?small=true`);
 }

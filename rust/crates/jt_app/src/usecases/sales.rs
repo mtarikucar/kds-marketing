@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Deps, invalid, ledger_entry};
+use super::{Deps, invalid, ledger_entry, pages};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -1125,11 +1125,16 @@ pub struct OrdersListInput {
     /// 1 to 200; 200 when left out.
     #[serde(default)]
     pub limit: Option<u32>,
+    /// The `next_cursor` of the page before.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct OrdersOut {
     pub items: Vec<OrderOut>,
+    /// While more follow: the next page's `cursor`. A journey's orders come at once.
+    pub next_cursor: Option<String>,
     pub stages: StagesOut,
 }
 
@@ -1144,12 +1149,25 @@ pub async fn orders_list(
     if !(1..=MAX_ORDER_PAGE).contains(&limit) {
         return Err(invalid("limit", "limit is 1 to 200"));
     }
+    let after = pages::place(input.cursor.as_deref())?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut next_cursor = None;
     let rows = match input.journey_id {
         Some(j) => repos.sales().orders_for_journey(j).await?,
-        None => repos.sales().orders(!input.all, limit).await?,
+        None => {
+            let mut rows = repos
+                .sales()
+                .orders_after(!input.all, limit + 1, after)
+                .await?;
+            let more = rows.len() > limit as usize;
+            rows.truncate(limit as usize);
+            let last = rows.last().filter(|_| more);
+            next_cursor = last.map(|o| pages::cursor(o.updated_at, o.id));
+            rows
+        }
     };
     Ok(OrdersOut {
+        next_cursor,
         items: orders_out(repos.as_mut(), rows).await?,
         stages: stages_out(repos.as_mut()).await?,
     })

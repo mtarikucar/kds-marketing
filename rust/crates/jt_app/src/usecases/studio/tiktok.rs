@@ -515,22 +515,19 @@ pub async fn tiktok_metrics(
         };
         let Some(publication) = r
             .studio()
-            .list_publications()
+            .publications_of(&[slot.id])
             .await?
             .into_iter()
-            .filter(|p| p.slot_id == slot.id)
             .max_by_key(|p| p.published_at)
         else {
             return Ok(none);
         };
         let measured = r
             .studio()
-            .list_measurements()
+            .measurements_of(&[publication.id])
             .await?
             .into_iter()
-            .filter(|m| {
-                m.publication_id == Some(publication.id) && m.status == MeasurementStatus::Complete
-            })
+            .filter(|m| m.status == MeasurementStatus::Complete)
             .max_by_key(|m| m.measured_at);
         // The post's own read authority, as the measurement job reads it; without it (the
         // account changed or lost access) only a measurement can stand in.

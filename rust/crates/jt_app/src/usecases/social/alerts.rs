@@ -141,7 +141,7 @@ async fn news(
 
     let posts: Vec<_> = r
         .studio_posts()
-        .list_posts()
+        .posts_from(now - NEWS_FOR)
         .await?
         .into_iter()
         .filter(|p| {

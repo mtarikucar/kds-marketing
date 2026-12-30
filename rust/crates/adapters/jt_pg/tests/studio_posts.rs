@@ -187,6 +187,19 @@ async fn a_post_round_trips_lists_by_publish_time_and_retires_once() {
         tx.studio_posts().list_posts().await.unwrap(),
         [earlier.clone(), later.clone()]
     );
+    // A period holds its first instant and nothing before it.
+    let posts = tx.studio_posts();
+    assert_eq!(
+        posts.posts_from(earlier.publish_at).await.unwrap(),
+        [earlier.clone(), later.clone()]
+    );
+    assert_eq!(
+        posts
+            .posts_from(earlier.publish_at + Duration::SECOND)
+            .await
+            .unwrap(),
+        std::slice::from_ref(&later)
+    );
     let retirement = PostRetirement {
         reason: RetirementReason::MissedGrace,
         at: FIXED_NOW + Duration::days(4),

@@ -36,7 +36,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           and score it). \
                           counts gives how many ideas each status holds, total how many fit; \
                           while next_after is not null more follow, pass it as after with \
-                          the same status. Read it before you \
+                          the same status. hook_options and sources come only with \
+                          jeeta_ideas_get. Read it before you \
                           propose, so you do not write the same idea again. [risk: READ]",
             permissions: READ,
             schema: list_schema,
@@ -44,7 +45,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "ideas.get",
-            description: "Read one idea (idea_id) with its trace, as jeeta_ideas_list gives it. \
+            description: "Read one idea (idea_id) with its trace, as jeeta_ideas_list gives it, \
+                          and what the list leaves out: hook_options, sources. \
                           [risk: READ]",
             permissions: READ,
             schema: get_schema,

@@ -134,6 +134,13 @@ pub trait StudioRepo: Send + Sync {
     /// Tenant-scoped planning and work projections; never a second queue.
     /// Historical evidence reads and weekly posterior persistence, within the tenant transaction.
     async fn list_publications(&mut self) -> Result<Vec<Publication>, AppError>;
+    /// The publications of [`Self::list_publications`] published at `from` or later and before
+    /// `until`, in the same order.
+    async fn publications_between(
+        &mut self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Vec<Publication>, AppError>;
     async fn list_measurements(&mut self) -> Result<Vec<Measurement>, AppError>;
     async fn list_trends(&mut self) -> Result<Vec<TrendSignal>, AppError>;
     async fn save_arm_weights(&mut self, arms: Vec<Arm>) -> Result<(), AppError>;
@@ -279,6 +286,16 @@ pub trait StudioRepo: Send + Sync {
         attempts.sort_by_key(|a| a.id());
         measurements.sort_by_key(|m| m.id);
         Ok((attempts, measurements))
+    }
+    /// The measurements of the publications of `ids`, by id; one read in the database.
+    async fn measurements_of(
+        &mut self,
+        ids: &[PublicationId],
+    ) -> Result<Vec<Measurement>, AppError> {
+        let mut out = self.list_measurements().await?;
+        out.retain(|m| m.publication_id.is_some_and(|id| ids.contains(&id)));
+        out.sort_by_key(|m| m.id);
+        Ok(out)
     }
     /// The publications of the slots of `ids`, by id; one read in the database.
     async fn publications_of(&mut self, ids: &[SlotId]) -> Result<Vec<Publication>, AppError> {

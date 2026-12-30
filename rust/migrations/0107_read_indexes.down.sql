@@ -1,0 +1,12 @@
+drop index if exists messages_conversation_at;
+drop index if exists identities_person;
+drop index if exists journeys_person;
+drop index if exists people_merged_into;
+drop index if exists journey_events_journey;
+drop index if exists tasks_journey;
+drop index if exists tasks_open;
+drop index if exists notes_journey;
+drop index if exists merges_at;
+drop index if exists studio_measurements_publication;
+drop index if exists studio_measurements_binding;
+drop index if exists studio_materials_newest;

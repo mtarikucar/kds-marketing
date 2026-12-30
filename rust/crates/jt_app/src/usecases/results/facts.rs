@@ -123,10 +123,9 @@ async fn work(
     // An idea and its post meet on the idea's day.
     let out: BTreeSet<Date> = r
         .studio()
-        .list_publications()
+        .publications_between(start, end)
         .await?
         .into_iter()
-        .filter(|p| within(p.published_at))
         .map(|p| post_rules::local_day(tz, p.published_at))
         .collect();
     sums.idea_days = middle(
@@ -230,11 +229,8 @@ pub(crate) async fn posts_between(
 ) -> Result<Vec<SourceRow>, AppError> {
     let published: Vec<Publication> = r
         .studio()
-        .list_publications()
-        .await?
-        .into_iter()
-        .filter(|p| p.published_at >= from - EARLIER && p.published_at < until)
-        .collect();
+        .publications_between(from - EARLIER, until)
+        .await?;
     let slots: Vec<_> = published.iter().map(|p| p.slot_id).collect();
     let (_, measurements) = r.studio().slots_evidence(&slots).await?;
     let mut rows: Vec<SourceRow> = published

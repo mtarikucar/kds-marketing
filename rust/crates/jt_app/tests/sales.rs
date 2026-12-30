@@ -148,6 +148,15 @@ async fn listed_orders_each_keep_their_own_approvals() {
         .await
         .unwrap();
     assert_eq!(list.items.len(), 2);
+    // A page at a time they are the same, and the last page names no other.
+    let page = |v| sales::orders_list(&w.deps, &w.owner_ctx, input(v));
+    let one = page(json!({"limit": 1})).await.unwrap();
+    let cursor = one.next_cursor.unwrap();
+    let two = page(json!({"limit": 1, "cursor": cursor})).await.unwrap();
+    assert_eq!(two.next_cursor, None);
+    let paged = [one.items[0].order.id, two.items[0].order.id];
+    assert_eq!(paged, [list.items[0].order.id, list.items[1].order.id]);
+    assert!(page(json!({"cursor": "mine"})).await.is_err());
     for (id, version) in ids.into_iter().zip(["o-1", "o-2"]) {
         let listed = list.items.iter().find(|i| i.order.id == id).unwrap();
         let versions: Vec<_> = listed.approvals.iter().map(|a| &a.version).collect();

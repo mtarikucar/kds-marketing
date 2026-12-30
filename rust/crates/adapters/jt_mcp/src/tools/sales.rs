@@ -51,7 +51,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "List the orders, the one changed last first: open ones only, unless \
                           all: true; or only one journey's (journey_id). Each item is what \
                           jeeta_sales_order_get answers, so you see what each order waits for. \
-                          Answers {items, stages}. [risk: READ]",
+                          Answers {items, stages, next_cursor}; while next_cursor is not \
+                          null more follow, pass it as cursor. [risk: READ]",
             permissions: &[Permission::InboxWork],
             schema: orders_list_schema,
             run: orders_list,
@@ -229,6 +230,7 @@ fn orders_list_schema() -> Schema {
             "all": { "type": "boolean", "description": "Closed orders too." },
             "journey_id": uuid("Only this journey's orders."),
             "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+            "cursor": text(80, "The next_cursor of the page before."),
         },
         "additionalProperties": false,
     })

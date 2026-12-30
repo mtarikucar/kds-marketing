@@ -253,25 +253,6 @@ async fn accounts(r: &mut dyn TenantRepos) -> Result<Vec<Capability>, AppError> 
     Ok(list)
 }
 
-/// The posts still to go out on each account (planned or ready, not retired), earliest first.
-async fn queued(
-    r: &mut dyn TenantRepos,
-) -> Result<Vec<(jt_studio::PlannedPost, jt_studio::Slot)>, AppError> {
-    let mut out = Vec::new();
-    for p in r.studio_posts().list_posts().await? {
-        if p.retired.is_some() {
-            continue;
-        }
-        if let Some(s) = r.studio().get_slot(p.slot_id).await?
-            && matches!(s.state, SlotState::Planned | SlotState::Ready)
-        {
-            out.push((p, s));
-        }
-    }
-    out.sort_by_key(|(p, _)| (p.publish_at, p.slot_id));
-    Ok(out)
-}
-
 fn account_of(
     c: &Capability,
     settings: &PostingSettings,
@@ -318,7 +299,7 @@ pub async fn accounts_list(
     chain::active(r.as_mut()).await?;
     let settings = r.studio_posts().posting_settings().await?;
     let latest = r.studio_posts().latest_account_days().await?;
-    let queue = queued(r.as_mut()).await?;
+    let queue = crate::usecases::studio::posts::unsent(r.as_mut()).await?;
     let ready = super::ready::Reader::load(r.as_mut()).await?;
     let mut out = Vec::new();
     for c in accounts(r.as_mut()).await? {
@@ -358,7 +339,7 @@ pub async fn account_get(d: &Deps, ctx: &Ctx, q: AccountQuery) -> Result<Account
         .find(|c| c.id == q.capability_id)
         .ok_or_else(|| AppError::not_found("social account"))?;
     let latest = r.studio_posts().latest_account_days().await?;
-    let queue = queued(r.as_mut()).await?;
+    let queue = crate::usecases::studio::posts::unsent(r.as_mut()).await?;
     let days = r
         .studio_posts()
         .account_days(c.id, from, until)
@@ -439,7 +420,17 @@ pub async fn account_get(d: &Deps, ctx: &Ctx, q: AccountQuery) -> Result<Account
         .filter(|p| p.capability_id == c.id)
         .collect();
     published.sort_by_key(|p| std::cmp::Reverse((p.published_at, p.id.0)));
-    let measurements = r.studio().list_measurements().await?;
+    // Only the posts told below: those of the period and the newest few.
+    let told: Vec<_> = published
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| {
+            let day = local_day(tz, p.published_at);
+            *i < MAX_LISTED || (day >= from && day <= until)
+        })
+        .map(|(_, p)| p.id)
+        .collect();
+    let measurements = r.studio().measurements_of(&told).await?;
     let reached = |id| {
         let latest = measurements
             .iter()

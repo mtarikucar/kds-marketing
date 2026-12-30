@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { listCampaigns, type Campaign, type Platform } from '@/api/ads';
+import { listCampaigns, type CampaignRow, type Platform } from '@/api/ads';
 import { listBudgetItems } from '@/api/budget';
 import { Button } from '@/components/ui';
 import { QueryState } from '@/components/QueryState';
@@ -22,9 +22,9 @@ import { OpenCampaignDialog } from './OpenCampaignDialog';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** A proposal to answer, or a campaign that was held: the person's next step. */
-const forYou = (c: Campaign) => c.state.state === 'proposed' || c.state.state === 'held';
+const forYou = (c: CampaignRow) => c.state.state === 'proposed' || c.state.state === 'held';
 
-function CampaignRow({ campaign: c }: { campaign: Campaign }) {
+function QueueRow({ campaign: c }: { campaign: CampaignRow }) {
   const { t } = useTranslation();
   return (
     <li className="grid min-w-0 gap-4 items-center border-t border-border px-4 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_7rem]">
@@ -77,7 +77,7 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
     getNextPageParam: (last) => last.next_before ?? undefined,
     enabled: closedVisible,
   });
-  const rows = (items: Campaign[]) =>
+  const rows = (items: CampaignRow[]) =>
     [...new Map(items.map((c) => [c.id, c])).values()].filter(
       (c) => !platform || platforms(c).includes(platform),
     );
@@ -137,7 +137,7 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
         <section className="overflow-hidden rounded-lg border border-border bg-surface"><h2 className="flex items-center gap-2 px-4 py-3 text-sm font-semibold">{t('adCampaigns.queue')}<span className="rounded-full bg-surface-muted px-2 text-xs font-medium leading-5 text-muted-foreground">{openRows.length}</span></h2>
         <ul aria-label={t('adCampaigns.queue')}>
           {openRows.map((c) => (
-            <CampaignRow key={c.id} campaign={c} />
+            <QueueRow key={c.id} campaign={c} />
           ))}
         </ul></section>
         {!openRows.length && (
@@ -165,7 +165,7 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
           <QueryState query={closed} keepOnError>
             <ul aria-label={t('adCampaigns.closed')}>
               {closedRows.map((c) => (
-                <CampaignRow key={c.id} campaign={c} />
+                <QueueRow key={c.id} campaign={c} />
               ))}
             </ul>
             {closed.hasNextPage && (

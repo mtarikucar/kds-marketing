@@ -127,10 +127,21 @@ pub async fn parts_versions_files_and_work_orders(uow: Arc<dyn UnitOfWork>) {
     assert_eq!(t.designs().find_by_key("yok").await.unwrap(), None);
     // The part changed last comes first, and the limit holds.
     assert_eq!(
-        t.designs().list(10).await.unwrap(),
+        t.designs().list(10, None).await.unwrap(),
         vec![second.clone(), first.clone()]
     );
-    assert_eq!(t.designs().list(1).await.unwrap(), vec![second.clone()]);
+    assert_eq!(
+        t.designs().list(1, None).await.unwrap(),
+        vec![second.clone()]
+    );
+    // The next page starts after the last part of the one before.
+    let after = Some((second.updated_at, second.id));
+    assert_eq!(
+        t.designs().list(1, after).await.unwrap(),
+        vec![first.clone()]
+    );
+    let after = Some((first.updated_at, first.id));
+    assert!(t.designs().list(1, after).await.unwrap().is_empty());
     drop(t);
 
     // A second part of a taken key.
@@ -177,7 +188,7 @@ pub async fn parts_versions_files_and_work_orders(uow: Arc<dyn UnitOfWork>) {
     );
     assert_eq!(t.designs().find_by_key("another-key").await.unwrap(), None);
     assert_eq!(
-        t.designs().list(10).await.unwrap(),
+        t.designs().list(10, None).await.unwrap(),
         vec![expected.clone(), second.clone()]
     );
     // The versions, the newest first.
@@ -457,7 +468,7 @@ pub async fn rows_are_workspace_scoped(uow: Arc<dyn UnitOfWork>) {
     t.commit().await.unwrap();
 
     let mut t = f.uow.tenant(f.other).await.unwrap();
-    assert!(t.designs().list(10).await.unwrap().is_empty());
+    assert!(t.designs().list(10, None).await.unwrap().is_empty());
     assert_eq!(
         t.designs().find_by_key("motor-braketi").await.unwrap(),
         None
@@ -502,6 +513,9 @@ pub async fn rows_are_workspace_scoped(uow: Arc<dyn UnitOfWork>) {
         .unwrap();
     t.commit().await.unwrap();
     let mut t = f.uow.tenant(f.ws).await.unwrap();
-    assert_eq!(t.designs().list(10).await.unwrap(), vec![mine.clone()]);
+    assert_eq!(
+        t.designs().list(10, None).await.unwrap(),
+        vec![mine.clone()]
+    );
     assert_eq!(t.designs().file(step.id).await.unwrap(), Some(step));
 }

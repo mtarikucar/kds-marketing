@@ -400,10 +400,10 @@ async fn numbers_and_jumps(
     let posts = facts::posts_between(r, now - POSTS_BACK, now).await?;
     let published: Vec<_> = r
         .studio()
-        .list_publications()
+        .publications_between(now - POSTS_BACK, now + Duration::SECOND)
         .await?
         .into_iter()
-        .filter(|p| p.published_at >= now - POSTS_BACK && readable.contains(&p.capability_id))
+        .filter(|p| readable.contains(&p.capability_id))
         .collect();
     let slots: Vec<_> = published.iter().map(|p| p.slot_id).collect();
     let (_, measurements) = r.studio().slots_evidence(&slots).await?;

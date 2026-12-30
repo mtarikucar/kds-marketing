@@ -13,6 +13,7 @@ use jt_app::{error::AppError, ports::posts::*};
 use jt_capability::CapabilityId;
 use jt_studio::SlotId;
 use serde_json::Value;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 fn checked<E: std::fmt::Display>(table: &str, result: Result<(), E>) -> Result<(), AppError> {
@@ -140,6 +141,19 @@ impl PostRepo for PgTenantRepos {
             "select data from studio_posts where workspace_id=$1 order by publish_at, slot_id",
         )
         .bind(self.workspace_id().0)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read posts"))?;
+        rows.into_iter().map(decode).collect()
+    }
+
+    async fn posts_from(&mut self, from: OffsetDateTime) -> Result<Vec<PlannedPost>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from studio_posts where workspace_id=$1 and publish_at >= $2 \
+             order by publish_at, slot_id",
+        )
+        .bind(self.workspace_id().0)
+        .bind(from)
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "read posts"))?;

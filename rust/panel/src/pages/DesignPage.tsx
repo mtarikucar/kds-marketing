@@ -1,17 +1,17 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Download, DraftingCompass, Send } from 'lucide-react';
 import {
-  designFilePath, getDesign, listDesigns, sendDesign,
+  designFilePath, designSmallPath, getDesign, listDesigns, sendDesign,
   type CheckResult, type Design, type DesignFile, type DesignProcess, type DesignVersion,
   type Measurements, type OpenItem,
 } from '@/api/designs';
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, EmptyState, Field, Input, LoadMore, PageHeader, Textarea, cn, toast, useShown, SideScroll } from '@/components/ui';
+import { Badge, Button, Callout, EmptyState, Field, Input, LoadMore, PageHeader, Textarea, cn, toast, SideScroll } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { useTabTitle } from '@/lib/tabTitle';
@@ -444,9 +444,14 @@ export function DesignPage() {
   const copy = useDesignCopy();
   const workspaceId = useSession().data?.current_workspace;
   const { key: routeKey } = useParams();
-  const list = useQuery({ queryKey: ['designs', workspaceId, 'list'], queryFn: listDesigns, refetchInterval: SCREEN_REFRESH_MS });
-  const items = list.data?.items ?? [];
-  const drawn = useShown(items, 50);
+  const list = useInfiniteQuery({
+    queryKey: ['designs', workspaceId, 'list'],
+    queryFn: ({ pageParam }) => listDesigns(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    refetchInterval: SCREEN_REFRESH_MS,
+  });
+  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   const selected = routeKey ?? items[0]?.key;
   return (
     <>
@@ -464,7 +469,7 @@ export function DesignPage() {
             <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               <nav aria-label={copy('listLabel')}>
                 <ul className="flex flex-col gap-1">
-                  {drawn.shown.map((d) => (
+                  {items.map((d) => (
                     <li key={d.id}>
                       <Link
                         to={`/designs/${encodeURIComponent(d.key)}`} aria-current={d.key === selected ? 'page' : undefined}
@@ -475,7 +480,7 @@ export function DesignPage() {
                       >
                         <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-surface-muted text-muted-foreground">
                           {d.image_file_id
-                            ? <img src={designFilePath(d.image_file_id)} alt="" loading="lazy" className="h-full w-full object-contain" />
+                            ? <img src={designSmallPath(d.image_file_id)} alt="" loading="lazy" className="h-full w-full object-contain" />
                             : <DraftingCompass aria-hidden="true" className="h-5 w-5" />}
                         </span>
                         <span className="flex min-w-0 flex-col gap-0.5">
@@ -489,7 +494,7 @@ export function DesignPage() {
                     </li>
                   ))}
                 </ul>
-                <LoadMore query={drawn.query} shown={drawn.shown.length} total={items.length} />
+                <LoadMore query={list} shown={items.length} />
               </nav>
               {selected && <Detail key={selected} partKey={selected} workspaceId={workspaceId} copy={copy} />}
             </div>

@@ -125,6 +125,9 @@ pub trait PostRepo: Send + Sync {
     }
     /// Every post of the workspace, by `publish_at`, then slot id.
     async fn list_posts(&mut self) -> Result<Vec<PlannedPost>, AppError>;
+    /// The posts of [`Self::list_posts`] that go out at `from` or later, in the same order: what
+    /// a screen or a check of a period reads instead of every post there ever was.
+    async fn posts_from(&mut self, from: OffsetDateTime) -> Result<Vec<PlannedPost>, AppError>;
     /// Records why and when the post of `slot` was retired, once: `false` (nothing written) when
     /// it was recorded already, `NOT_FOUND` when the slot has no post. Nothing else of a post
     /// ever changes.

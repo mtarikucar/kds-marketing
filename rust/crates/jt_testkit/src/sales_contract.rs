@@ -122,6 +122,13 @@ pub async fn stages_orders_and_approvals(uow: Arc<dyn UnitOfWork>) {
         r.sales().orders(true, 10).await.unwrap(),
         vec![order.clone()]
     );
+    // The page after the only order is empty; from a later place it is there again.
+    let after = Some((order.updated_at, order.id));
+    let next = r.sales().orders_after(true, 10, after).await.unwrap();
+    assert!(next.is_empty());
+    let after = Some((order.updated_at + time::Duration::SECOND, order.id));
+    let next = r.sales().orders_after(true, 10, after).await.unwrap();
+    assert_eq!(next, vec![order.clone()]);
     assert_eq!(
         r.sales().quietest_orders(10).await.unwrap(),
         vec![order.clone()]

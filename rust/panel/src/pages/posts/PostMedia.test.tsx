@@ -6,6 +6,7 @@ import type { Cover } from '@/api/postsPage';
 import { postRow } from '@/test/postsPage';
 import { PostMedia } from './PostMedia';
 import { Thumb } from './PostsTable';
+import { SlidePicker } from './SlidePicker';
 
 const M = en.postsPage.media;
 const pic = (id: string, url: string): Cover => ({ material_id: id, mime: 'image/jpeg', preview_url: url, preview_expires_at: null, ai_generated: false });
@@ -31,6 +32,17 @@ describe('a file that cannot be signed (preview_url: null)', () => {
     expect(shown()).toBe('/whole.jpg');
     fireEvent.error(container.querySelector('img')!);
     expect(shown()).toBeUndefined();
+  });
+
+  it('a slide to pick shows the small copy, and the file as it is when that cannot be read', () => {
+    const slide = { url: '/small.jpg', fallback: '/whole.jpg', video: false };
+    const { container } = render(<SlidePicker slides={[slide, slide]} picked={[]} onPick={() => {}} />);
+    const img = container.querySelector('img')!;
+    fireEvent.error(img);
+    expect(img.getAttribute('src')).toBe('/whole.jpg');
+    expect(img.hidden).toBe(false);
+    fireEvent.error(img);
+    expect(img.hidden).toBe(true);
   });
 
   it('a post’s materials draw the placeholder, one of them or all', () => {

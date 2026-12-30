@@ -24,6 +24,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { selectClass } from '../InboxShared';
 import { POLICY_KEY } from './CallsDesk';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 export const INBOUND_KEY = ['calls', 'inbound'] as const;
 
@@ -426,7 +427,7 @@ function CallLine({ call }: { call: InboundCall }) {
 /** The calls that come in: whether the workspace is open, the rules, a trial, and what came in. */
 export function CallsInbound({ canManage }: { canManage: boolean }) {
   const { t } = useTranslation();
-  const inbound = useQuery({ queryKey: INBOUND_KEY, queryFn: () => listInboundCalls(), refetchInterval: 30_000 });
+  const inbound = useQuery({ queryKey: INBOUND_KEY, queryFn: () => listInboundCalls(), refetchInterval: SCREEN_REFRESH_MS });
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy });
   const data = inbound.data;
   return (

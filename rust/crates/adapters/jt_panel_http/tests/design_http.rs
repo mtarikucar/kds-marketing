@@ -127,7 +127,7 @@ async fn a_part_goes_from_its_first_version_to_the_workshop_in_its_own_workspace
     install(&p, &a).await;
     assert_eq!(
         ok_json(p.get("/api/designs", &a).await).await,
-        json!({"items": []})
+        json!({"items": [], "next_cursor": null})
     );
     // One workspace's installation is not another's.
     expect_error(
@@ -270,7 +270,7 @@ async fn a_part_goes_from_its_first_version_to_the_workshop_in_its_own_workspace
     install(&p, &b).await;
     assert_eq!(
         ok_json(p.get("/api/designs", &b).await).await,
-        json!({"items": []})
+        json!({"items": [], "next_cursor": null})
     );
     for path in ["/api/designs/motor-braketi", file_path.as_str()] {
         expect_error(p.get(path, &b).await, StatusCode::NOT_FOUND, "NOT_FOUND").await;

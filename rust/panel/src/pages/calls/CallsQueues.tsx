@@ -57,6 +57,7 @@ import { selectClass } from '../InboxShared';
 import { PeoplePicker } from '../people/PeoplePicker';
 import { POLICY_KEY, keyFrom } from './CallsDesk';
 import { WeekHours, hoursOf, weekOf, type Week } from './CallsInbound';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 export const QUEUE_ITEMS_KEY = ['calls', 'queue-items'] as const;
 export const WORKERS_KEY = ['calls', 'workers'] as const;
@@ -436,8 +437,8 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy });
-  const items = useQuery({ queryKey: QUEUE_ITEMS_KEY, queryFn: () => listCallQueueItems({ limit: 100 }), refetchInterval: 30_000 });
-  const workers = useQuery({ queryKey: WORKERS_KEY, queryFn: listCallWorkers, refetchInterval: 30_000 });
+  const items = useQuery({ queryKey: QUEUE_ITEMS_KEY, queryFn: () => listCallQueueItems({ limit: 100 }), refetchInterval: SCREEN_REFRESH_MS });
+  const workers = useQuery({ queryKey: WORKERS_KEY, queryFn: listCallWorkers, refetchInterval: SCREEN_REFRESH_MS });
   const [taken, setTaken] = useState<NextItem | null>(null);
   const [editing, setEditing] = useState<CallQueue | 'new' | null>(null);
   const [adding, setAdding] = useState<CallQueue | null>(null);

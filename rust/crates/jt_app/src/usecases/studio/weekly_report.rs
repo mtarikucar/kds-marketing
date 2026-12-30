@@ -318,14 +318,10 @@ async fn read(
     let (from, until) = (start(monday - Duration::days(14)), start(monday));
     let mut published: Vec<_> = r
         .studio()
-        .list_publications()
+        .publications_between(from, until)
         .await?
         .into_iter()
-        .filter(|p| {
-            p.published_at >= from
-                && p.published_at < until
-                && accounts.contains_key(&p.capability_id)
-        })
+        .filter(|p| accounts.contains_key(&p.capability_id))
         .collect();
     published.sort_by_key(|p| (p.published_at, p.slot_id));
     let slots: Vec<_> = published.iter().map(|p| p.slot_id).collect();
@@ -377,14 +373,13 @@ async fn read(
     let out: BTreeSet<_> = published.iter().map(|p| p.slot_id).collect();
     let missed = r
         .studio_posts()
-        .list_posts()
+        .posts_from(until - Duration::days(7))
         .await?
         .into_iter()
         .filter(|p| {
             p.retired
                 .as_ref()
                 .is_some_and(|x| x.reason == jt_studio::RetirementReason::MissedGrace)
-                && p.publish_at >= until - Duration::days(7)
                 && p.publish_at < until
                 && !out.contains(&p.slot_id)
         })
@@ -404,13 +399,10 @@ async fn read(
         .filter(|s| matches!(s.state, SlotState::Planned | SlotState::Ready))
         .map(|s| (s.id, s.revision))
         .collect();
-    let posts: Vec<_> = r
-        .studio_posts()
-        .list_posts()
-        .await?
-        .into_iter()
-        .filter(|p| p.retired.is_none() && planned.contains_key(&p.slot_id))
-        .collect();
+    let ids: Vec<_> = planned.keys().copied().collect();
+    let mut posts = r.studio_posts().get_posts(&ids).await?;
+    posts.retain(|p| p.retired.is_none());
+    posts.sort_by_key(|p| (p.publish_at, p.slot_id));
     let wanted: Vec<_> = posts
         .iter()
         .map(|p| (p.slot_id, planned[&p.slot_id]))

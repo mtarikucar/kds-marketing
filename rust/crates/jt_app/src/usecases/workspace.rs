@@ -137,15 +137,10 @@ async fn customer_week(deps: &Deps, ctx: &Ctx) -> Result<CustomerWeek, AppError>
     let out: BTreeSet<_> = published.iter().map(|p| p.slot_id).collect();
     let planned = r
         .studio_posts()
-        .list_posts()
+        .posts_from(now)
         .await?
         .into_iter()
-        .filter(|p| {
-            p.retired.is_none()
-                && p.publish_at >= now
-                && p.publish_at < now + WEEK
-                && !out.contains(&p.slot_id)
-        })
+        .filter(|p| p.retired.is_none() && p.publish_at < now + WEEK && !out.contains(&p.slot_id))
         .count();
     let orders = r
         .sales()

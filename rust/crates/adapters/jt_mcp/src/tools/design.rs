@@ -25,7 +25,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           (ready: nothing keeps it from the workshop; open_items: a check \
                           failed or was not made; sent: its work order went), latest_version, \
                           open_items (how many), image_file_id, created_at, updated_at}. \
-                          Answers {items}. [risk: READ]",
+                          Answers {items, next_cursor}; while next_cursor is not null \
+                          more follow, pass it as cursor. [risk: READ]",
             permissions: &[Permission::DesignWork],
             schema: list_schema,
             run: list,
@@ -195,7 +196,10 @@ fn lines(description: &str) -> Value {
 fn list_schema() -> Schema {
     json_schema!({
         "type": "object",
-        "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200 } },
+        "properties": {
+            "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+            "cursor": { "type": "string", "description": "The next_cursor of the page before." },
+        },
         "additionalProperties": false,
     })
 }

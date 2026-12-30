@@ -33,7 +33,7 @@ pub async fn stages_set(
     Ok(Json(sales::stages_set(&state.deps, &ctx, body).await?))
 }
 
-/// `200` with the orders: `?all`, `?journey_id`, `?limit`.
+/// `200` with the orders: `?all`, `?journey_id`, `?limit`, `?cursor`.
 pub async fn orders_list(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

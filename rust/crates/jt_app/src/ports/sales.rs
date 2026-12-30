@@ -222,7 +222,16 @@ pub trait SalesRepo: Send + Sync {
     /// Writes order `row.id` as `row` says. `NOT_FOUND` when there is none.
     async fn save_order(&mut self, row: &OrderRow) -> Result<(), AppError>;
     /// At most `limit` orders, the one changed last first: open ones only when `open`.
-    async fn orders(&mut self, open: bool, limit: u32) -> Result<Vec<OrderRow>, AppError>;
+    async fn orders(&mut self, open: bool, limit: u32) -> Result<Vec<OrderRow>, AppError> {
+        self.orders_after(open, limit, None).await
+    }
+    /// [`SalesRepo::orders`], those that follow the order changed at `after`'s time with its id.
+    async fn orders_after(
+        &mut self,
+        open: bool,
+        limit: u32,
+        after: Option<(OffsetDateTime, Uuid)>,
+    ) -> Result<Vec<OrderRow>, AppError>;
     /// The open orders, the longest untouched first.
     async fn quietest_orders(&mut self, limit: u32) -> Result<Vec<OrderRow>, AppError>;
     async fn orders_for_journey(&mut self, journey: JourneyId) -> Result<Vec<OrderRow>, AppError>;

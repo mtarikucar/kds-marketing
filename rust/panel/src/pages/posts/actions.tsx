@@ -80,7 +80,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
         <DialogTitle>{t('postsPage.redo.title')}</DialogTitle>
         <DialogDescription className="sr-only">{row.title}</DialogDescription>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (text && text.length <= 2000 && !send.isPending) send.mutate(text); }}>
-          <SlidePicker slides={slides.map((c) => ({ url: c.small_url ?? c.preview_url ?? null, video: c.mime.startsWith('video/') }))} picked={picked} onPick={setPicked} />
+          <SlidePicker slides={slides.map((c) => ({ url: c.small_url ?? c.preview_url ?? null, fallback: c.preview_url, video: c.mime.startsWith('video/') }))} picked={picked} onPick={setPicked} />
           <label className="block">
             <span className="sr-only">{t('postsPage.redo.title')}</span>
             <textarea

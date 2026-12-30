@@ -177,14 +177,9 @@ pub(crate) async fn traces(
 ) -> Result<Vec<Trace>, AppError> {
     let areas: Vec<Uuid> = ideas.iter().filter_map(|i| i.area_id).collect();
     let rows = crate::usecases::content::posts::rows_of_areas(d, r, ctx, &areas).await?;
-    let (measurements, publications) = if rows.iter().any(|row| row.slot_id.is_some()) {
-        (
-            r.studio().list_measurements().await?,
-            r.studio().list_publications().await?,
-        )
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let slots: Vec<_> = rows.iter().filter_map(|row| row.slot_id).collect();
+    let publications = r.studio().publications_of(&slots).await?;
+    let (_, measurements) = r.studio().slots_evidence(&slots).await?;
     let mut out = Vec::with_capacity(ideas.len());
     for idea in ideas {
         let mut t = Trace {
@@ -1127,7 +1122,12 @@ pub async fn list(d: &Deps, ctx: &Ctx, i: ListInput) -> Result<IdeasOut, AppErro
         ideas: ideas
             .into_iter()
             .zip(traces)
-            .map(|(idea, trace)| IdeaOut::new(idea, trace, min))
+            .map(|(mut idea, trace)| {
+                // Weighed once, when the hook was chosen: `ideas.get` has them.
+                idea.hook_options.clear();
+                idea.sources.clear();
+                IdeaOut::new(idea, trace, min)
+            })
             .collect(),
         counts,
         total,
