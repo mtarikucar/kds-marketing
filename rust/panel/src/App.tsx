@@ -50,6 +50,7 @@ const OutreachTemplates = lazyPage(() => import('@/pages/OutreachTemplates'), 'O
 const InboxMerges = lazyPage(() => import('@/pages/InboxMerges'), 'InboxMerges');
 const ModuleDetailPage = lazyPage(() => import('@/pages/modules/ModuleDetailPage'), 'ModuleDetailPage');
 const StartOr = lazyPage(() => import('@/pages/guide/StartScreen'), 'StartOr');
+const LivePage = lazyPage(() => import('@/pages/flow/LivePage'), 'LivePage');
 const FlowPage = lazyPage(() => import('@/pages/flow/FlowPage'), 'FlowPage');
 const LoginPage = lazyPage(() => import('@/pages/LoginPage'), 'LoginPage');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
@@ -134,6 +135,7 @@ export const routes: RouteObject[] = [
           // Modules other businesses offer, and the ones this workspace offers them.
           { path: 'showcase', element: <ShowcasePage /> },
           { path: 'showcase/:id', element: <ShowcaseModulePage /> },
+          { path: 'live', element: <LivePage /> },
           { path: 'flow', element: <Navigate to="/" replace /> },
           { path: 'activity', element: <LegacyRedirect to="/" /> },
           { path: 'billing', element: <BillingPage /> },

@@ -61,6 +61,7 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_flow_module_context",
     "jeeta_flow_records",
     "jeeta_flow_pieces",
+    "jeeta_flow_live",
     "jeeta_flow_emit",
     "jeeta_flow_give",
     "jeeta_flow_ack",

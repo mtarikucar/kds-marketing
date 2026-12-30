@@ -489,6 +489,11 @@ pub const RECORDED: &[(&str, &str)] = &[
     ("sales", kind::ORDER),
 ];
 
+/// Whether what `b` gives to topic `kind` is put down as shared records, so that it can be counted.
+pub(crate) fn is_recorded(b: &modules::Blueprint, kind: &str) -> bool {
+    !b.builtin || RECORDED.contains(&(b.id.as_str(), kind))
+}
+
 /// A loose end of an installed module: an input nothing installed feeds, or an output nothing
 /// installed takes.
 #[derive(Clone, Debug, Serialize)]
@@ -762,7 +767,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .collect();
 
     let moved = |b: &modules::Blueprint, k: &str| -> Option<u64> {
-        (!b.builtin || RECORDED.contains(&(b.id.as_str(), k))).then(|| {
+        is_recorded(b, k).then(|| {
             made.iter()
                 .filter(|c| c.producer == b.id && c.kind == k)
                 .map(|c| c.count)
@@ -2720,6 +2725,17 @@ struct Agents<'a> {
     wakes: &'a [crate::ports::wake::AgentWakeRow],
 }
 
+/// The module `calls` were for: what they said, else the module that is `on` whose tool it is.
+pub(crate) fn module_of_calls(
+    calls: &crate::ports::ToolCallCount,
+    on: impl Fn(&str) -> bool,
+) -> Option<&str> {
+    calls.module.as_deref().filter(|m| on(m)).or_else(|| {
+        let theirs = super::seats::modules_of_tool(&calls.tool);
+        theirs.into_iter().find(|m| on(m))
+    })
+}
+
 /// The agents that worked the installed modules in the last days, by API key, and the platform's
 /// models the modules ask.
 fn workers(
@@ -2749,12 +2765,7 @@ fn workers(
             .filter(|t| mine.iter().any(|c| c.id == t.connection_id))
         {
             calls += t.calls;
-            // What the call said, else the installed module whose tool it is.
-            let module = t.module.as_deref().filter(|m| on(m)).or_else(|| {
-                let theirs = super::seats::modules_of_tool(&t.tool);
-                theirs.into_iter().find(|m| on(m))
-            });
-            if let Some(m) = module {
+            if let Some(m) = module_of_calls(t, on) {
                 let last = by.entry(m).or_insert(t.last_at);
                 *last = t.last_at.max(*last);
             }

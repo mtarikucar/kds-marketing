@@ -4,7 +4,7 @@ import {
   Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, Bot, Boxes, BoxSelect, Clock,
   ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, Group, Hand, Info, Ungroup,
-  Link2, ListChecks, Maximize2, Minus, MousePointer2, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Server, 
+  Link2, ListChecks, Maximize2, Minus, MousePointer2, Plug, Plus, Radio, Redo2, RotateCcw, Route, Scissors, Server,
   Armchair, Settings2, Store, Sparkles, Spline, Undo2, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -1541,6 +1541,7 @@ export function FlowPage() {
         {!flowMode && <Tool label={copy('lineSquare')} icon={Route} pressed={doc.route === 'square'} onClick={toggleRoute} />}
         <Tool label={copy('showOthers')} icon={Eye} pressed={showAll} onClick={() => setShowAll(v => !v)} />
         <Tool label={copy('stateButton')} icon={Activity} pressed={panel === 'state'} onClick={() => togglePanel('state')} />
+        <Tool label={copy('live')} icon={Radio} onClick={() => navigate('/live')} />
         <Tool label={openCalls > 0 ? `${copy('jobs')}: ${openCalls}` : copy('jobs')} icon={ListChecks} pressed={panel === 'jobs'} badge={openCalls} onClick={() => togglePanel('jobs')} />
         <span aria-hidden="true" className="mx-0.5 hidden w-px self-stretch bg-border md:block" />
         <Tool label={copy('undo')} icon={Undo2} disabled={past.current.length === 0} onClick={undo} />
