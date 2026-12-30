@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CalendarClock, ExternalLink, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { materialsList, type Material } from '@/api/materials';
+import { materialGet, type Material } from '@/api/materials';
 import type { PostFormat } from '@/api/posts';
 import * as social from '@/api/social';
 import { QueryState } from '@/components/QueryState';
@@ -33,8 +33,13 @@ function useAccounts() {
 function useChosen(draft: StepProps['draft']) {
   const ids = draft.value('files').split(',').filter(Boolean);
   const [fresh, setFresh] = useState<Material[]>([]);
-  const library = useQuery({ queryKey: [...useMaterialsKey(), 'guide-chosen'], queryFn: () => materialsList(), enabled: ids.some((id) => !fresh.some((f) => f.id === id)) });
-  const files = ids.flatMap((id) => fresh.find((f) => f.id === id) ?? library.data?.find((f) => f.id === id && !f.erased_at) ?? []);
+  const missing = ids.filter((id) => !fresh.some((f) => f.id === id));
+  const kept = useQuery({
+    queryKey: [...useMaterialsKey(), 'guide-chosen', missing],
+    queryFn: async () => (await Promise.all(missing.map(materialGet))).map((d) => d.material),
+    enabled: missing.length > 0,
+  });
+  const files = ids.flatMap((id) => fresh.find((f) => f.id === id) ?? kept.data?.find((f) => f.id === id && !f.erased_at) ?? []);
   const choose = (next: Material[]) => { setFresh(next); draft.set('files', next.map((f) => f.id).join(',')); };
   return { files, choose };
 }

@@ -1,3 +1,4 @@
+import { materialsPage } from '@/test/materials';
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -28,11 +29,7 @@ const material = {
 function answers(extra: Record<string, unknown> = {}) {
   return {
     ...inboxAnswers,
-    'GET /api/studio/materials': [
-      material,
-      { ...material, id: 'mat-2', share: { ...material.share, permission: 'not_shareable' } },
-      { ...material, id: 'mat-3', title: 'Hareketli', mime: 'image/gif' },
-    ],
+    'GET /api/studio/materials?state=shared': materialsPage(material, { ...material, id: 'mat-3', title: 'Hareketli', mime: 'image/gif' }),
     'GET /api/studio/materials/mat-1/preview': { url: 'https://files.example/files/file-9', expires_at: '2026-10-23T11:00:00Z' },
     'POST /api/inbox/conversations/conv-1/reply': { message_id: 'm-out', state: 'sent' },
     ...extra,

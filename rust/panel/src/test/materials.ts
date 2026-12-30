@@ -74,6 +74,9 @@ export function material(id: string, patch: Record<string, unknown> = {}) {
   };
 }
 
+/** `GET /api/studio/materials` answering `materials`, all on one page. */
+export const materialsPage = (...materials: unknown[]) => ({ materials, total: materials.length, next_after: null });
+
 export function shoot(id: string, patch: Record<string, unknown> = {}) {
   return {
     id,
@@ -98,6 +101,6 @@ export const materialsAnswers = {
   'GET /api/capabilities': [],
   'GET /api/studio/ledger': { entries: [], next_before: null },
   'GET /api/studio/olays': [],
-  'GET /api/studio/materials': [],
+  'GET /api/studio/materials': materialsPage(),
   'GET /api/studio/shoot-requests': [],
 };

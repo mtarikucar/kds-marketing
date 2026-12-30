@@ -14,7 +14,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   IconButton,
+  LoadMore,
 } from '@/components/ui';
+import { useMaterials } from '../materials/useMaterials';
 import { acceptAttr, channelFiles, localRefusal, sendType, sizeText, webpAs, type LocalRefusal } from './sendFiles';
 
 /** A file a reply carries: one from the computer (uploaded on send) or a library material. */
@@ -203,11 +205,11 @@ function Thumb({ file }: { file: ReplyFile }) {
 
 function LibraryPicker({ accepts, onPick }: { accepts: (material: Material) => boolean; onPick: (material: Material) => void }) {
   const { t } = useTranslation();
-  const list = useQuery({ queryKey: ['inbox-attach-materials'], queryFn: () => m.materialsList() });
-  const items = (list.data ?? []).filter(accepts).slice(0, 60);
+  const list = useMaterials({ state: 'shared' });
+  const items = list.files.filter(accepts);
   if (list.isPending) return <p className="text-sm text-muted-foreground">…</p>;
-  if (!items.length) return <p className="text-sm text-muted-foreground">{t('inbox.media.noMaterials')}</p>;
-  return (
+  if (!items.length && !list.hasNextPage) return <p className="text-sm text-muted-foreground">{t('inbox.media.noMaterials')}</p>;
+  return (<>
     <ul className="grid max-h-[60dvh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
       {items.map((x) => (
         <li key={x.id}>
@@ -229,7 +231,8 @@ function LibraryPicker({ accepts, onPick }: { accepts: (material: Material) => b
         </li>
       ))}
     </ul>
-  );
+    <LoadMore query={list} shown={list.files.length} total={list.total} />
+  </>);
 }
 
 function MaterialThumb({ material, className }: { material: Material; className: string }) {

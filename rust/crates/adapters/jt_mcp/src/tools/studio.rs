@@ -397,14 +397,17 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.materials_list",
-            "List the materials, newest first: state live (the default), erased, needs_review, \
-             reference (the fixed example of a product or character) or \
-             all; olay_id filters; q finds words in a file's name, labels, collection, \
+            "List the materials, newest first, 40 at a time (limit 1..=100): state live (the \
+             default), erased, needs_review, reference (the fixed example of a product or \
+             character), unshared (no share permission yet), shared, postable (shared, filed and \
+             of publishable quality) or all; olay_id or genel filters; q finds words in a file's name, labels, collection, \
              description, what is said in it and what was asked to be filmed, the closest first \
              (ask in the words of what you look for: \"boyanan kedi\"). Each names its file_id, origin, binding (olay or genel), \
              freed, share permission, tags and people. needs_review: no share permission, a \
              depicting AI image whose permission an agent set, no quality, or tags no person \
-             reviewed. Returns {materials: [...]}. [risk: READ]",
+             reviewed. Returns {materials: [...], total, next_after}: total counts all that fit; \
+             while next_after is not null more follow, pass it as after with the same filters. \
+             Narrow with q, olay_id or state before reading every page. [risk: READ]",
             || library_schema("materials_list"),
             materials_list,
         ),
@@ -611,7 +614,7 @@ fn olay_update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&library::olay_update(d, c, args(v)?).await?) })
 }
 fn materials_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(async move { listed("materials", &library::materials_list(d, c, args(v)?).await?) })
+    Box::pin(async move { to_json(&library::materials_list(d, c, args(v)?).await?) })
 }
 fn material_rights<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&library::material_rights(d, c, args(v)?).await?) })

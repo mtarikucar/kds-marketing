@@ -121,7 +121,7 @@ async fn a_claim_names_the_fixed_picture_of_each_product() {
         library::materials_list(&w.d, &w.ctx, input(json!({"state":"reference"})))
             .await
             .unwrap()
-            .len()
+            .total
     };
     assert_eq!(list().await, 1);
     let none = tag(&kept, Value::Null).await.unwrap();

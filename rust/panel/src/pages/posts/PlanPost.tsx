@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -7,10 +7,11 @@ import * as m from '@/api/materials';
 import type { PostFormat } from '@/api/posts';
 import * as social from '@/api/social';
 import { useSession } from '@/auth/useSession';
-import { Button, cn, Sheet, SheetContent, SheetDescription, SheetTitle, Textarea, toast } from '@/components/ui';
+import { Button, cn, LoadMore, Sheet, SheetContent, SheetDescription, SheetTitle, Textarea, toast } from '@/components/ui';
 import { can } from '@/lib/roles';
 import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
 import { MaterialPreview, materialLabel, materialsErrorText, useMaterialsKey } from '../materials/MaterialsShared';
+import { useMaterials } from '../materials/useMaterials';
 import { inputClass } from '../StudioShared';
 import { refusalText } from './PickTime';
 import { useInvalidatePosts } from './queries';
@@ -34,12 +35,6 @@ export function formatsFor(kind: social.AccountKind | undefined, files: { mime: 
   if (files.length > 1) return all.filter((f) => f === 'carousel');
   const video = files[0].mime.startsWith('video/');
   return all.filter((f) => f !== 'carousel' && (f === 'story' || VIDEO.includes(f) === video));
-}
-
-/** Whether a post may show the file as it stands: filed, allowed to be shared, good enough. */
-export function usable(material: m.Material): boolean {
-  return !material.erased_at && material.binding.kind !== 'unfiled' && !!material.share
-    && material.share.permission !== 'not_shareable' && material.tags.quality === 'publishable';
 }
 
 /**
@@ -79,8 +74,8 @@ function PlanForm({ onDone }: { onDone: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const accounts = useQuery({ queryKey: ['social', 'accounts', 'names'], queryFn: social.accountsList, staleTime: 60_000 });
   const takes = (accounts.data ?? []).filter((a) => FORMATS[a.kind] && a.status === 'verified' && !a.paused);
-  const library = useQuery({ queryKey: [...key, 'plan'], queryFn: () => m.materialsList(), staleTime: 30_000 });
-  const files = useMemo(() => (library.data ?? []).filter(usable).slice(0, 60), [library.data]);
+  const library = useMaterials({ state: 'postable' });
+  const files = library.files;
   const [chosen, setChosen] = useState('');
   const [picked, setPicked] = useState<m.Material[]>([]);
   const [format, setFormat] = useState<PostFormat | null>(null);
@@ -176,6 +171,7 @@ function PlanForm({ onDone }: { onDone: () => void }) {
             );
           })}
         </ul>
+        <LoadMore query={library} shown={files.length} total={library.total} />
         {upload.error != null && <p role="alert" className="text-sm text-danger">{materialsErrorText(t, upload.error)}</p>}
       </section>
       {formats.length > 1 && (
