@@ -2,18 +2,21 @@
 //! brought, read from what the module's connections bring, and no winner on a small sample.
 mod support;
 use jt_app::{
+    ctx::Ctx,
     error::ErrorCode,
     ports::{UnitOfWork, results::GoalRow},
     usecases::{
         flow::{self, EmitInput, RecordOut},
+        jobs::Job,
         modules::{self, Blueprint, InstallInput},
-        results,
+        results::{self, reviews},
+        topics,
     },
 };
 use jt_ledger::Actor;
 use serde_json::{Value, json};
 use support::*;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 fn input<T: serde::de::DeserializeOwned>(v: Value) -> T {
@@ -177,9 +180,13 @@ fn tracker() -> Blueprint {
 }
 
 async fn emit(w: &World, kind: &str, key: &str, data: Value) {
+    emit_at(w, &w.owner_ctx, kind, key, data).await;
+}
+
+async fn emit_at(w: &World, at: &Ctx, kind: &str, key: &str, data: Value) {
     flow::emit(
         &w.deps,
-        &w.owner_ctx,
+        at,
         EmitInput {
             module_id: "tracker".into(),
             kind: kind.into(),
@@ -297,4 +304,90 @@ async fn any_connected_module_feeds_the_comparison_and_insights_wait_for_a_sampl
     let p = results::pending(&w.deps, &w.owner_ctx).await.unwrap();
     assert!(p.last_insight_at.is_some());
     assert_eq!(p.waiting.get("sale"), Some(&3));
+}
+
+/// With no account of Jeeta's own, what another module measures is watched and reported as
+/// Jeeta's own numbers are, on every topic of the type; without that module nothing is.
+#[tokio::test]
+async fn another_modules_numbers_are_watched_and_reported_like_our_own() {
+    let w = world().await;
+    jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    let install = async |id: &str, blueprint| {
+        modules::install(&w.deps, &w.owner_ctx, id, InstallInput { blueprint }).await
+    };
+    let _ = install("results", None).await;
+    let _ = modules::remove(&w.deps, &w.owner_ctx, "social").await;
+    let topic = json!({"topic":"fair_result","type":"result","label":"Fair results"});
+    topics::topic_save(&w.deps, &w.owner_ctx, input(topic))
+        .await
+        .unwrap();
+    let mut own = tracker();
+    own.produces = vec!["result".into(), "fair_result".into()];
+    install("tracker", Some(own)).await.unwrap();
+    let port = json!({"module_id":"results","topic":"fair_result","side":"input",
+        "connected":true,"waiting":false});
+    topics::port_set(&w.deps, &w.owner_ctx, input(port))
+        .await
+        .unwrap();
+
+    let start = w.owner_ctx.now;
+    let at = |days: i64| Ctx {
+        now: start + Duration::days(days),
+        ..w.owner_ctx.clone()
+    };
+    for day in 0..=10 {
+        let reach = if day == 10 { 900 } else { 100 };
+        let data = json!({"channel":"Telegram","metrics":{"reach":reach}});
+        emit_at(&w, &at(day), "fair_result", &format!("c-{day}"), data).await;
+    }
+    for (n, reach) in [100, 110, 90, 100, 105, 700].into_iter().enumerate() {
+        let data = json!({"post_id":format!("P{n}"),"metrics":{"reach":reach}});
+        emit_at(&w, &at(9), "result", &format!("p-{n}"), data).await;
+    }
+    // A first count of this morning is no fall yet.
+    let data = json!({"post_id":"P9","metrics":{"reach":3}});
+    emit_at(&w, &at(11), "result", "p-9", data).await;
+    let notices = async |day: i64| {
+        Job::ResultsWatch.run(&w.deps, at(day).now).await;
+        let mut kinds: Vec<_> = reviews::reviews(&w.deps, &at(day))
+            .await
+            .unwrap()
+            .notices
+            .into_iter()
+            .filter(|n| ["reach_jump", "post_jump", "account_unread"].contains(&n.kind.as_str()))
+            .map(|n| (n.kind, n.data["value"].as_i64()))
+            .collect();
+        kinds.sort();
+        kinds
+    };
+    let jumps = [
+        ("post_jump".to_owned(), Some(700)),
+        ("reach_jump".to_owned(), Some(900)),
+    ];
+    assert_eq!(notices(11).await, jumps);
+    let quiet = notices(13).await;
+    assert_eq!(quiet[0], ("account_unread".to_owned(), None), "{quiet:?}");
+
+    // The month's report is due over them, and holds them.
+    let today = at(0).now.date();
+    let next = (today.replace_day(28).unwrap() + Duration::days(10))
+        .replace_day(2)
+        .unwrap();
+    let days = (next - today).whole_days();
+    let due = async || {
+        let out = reviews::reviews(&w.deps, &at(days)).await.unwrap();
+        out.due.iter().any(|d| d.review == "month")
+    };
+    assert!(due().await);
+    let opened = reviews::review_open(&w.deps, &at(days), input(json!({"review":"month"})))
+        .await
+        .unwrap();
+    let facts = serde_json::to_value(&opened).unwrap()["facts"].clone();
+    // The seventh came up in the month after.
+    assert_eq!(facts["now"]["posts"], 6, "{facts}");
+    assert_eq!(facts["best"][0]["source"], "post:P5");
+    modules::remove(&w.deps, &w.owner_ctx, "tracker")
+        .await
+        .unwrap();
+    assert!(!due().await, "nothing comes in any more");
 }

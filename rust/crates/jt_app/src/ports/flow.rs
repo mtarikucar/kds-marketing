@@ -26,6 +26,8 @@ use crate::error::AppError;
 pub const MAX_FLOW_PAGE: u32 = 200;
 /// How many of a kind's last records [`FlowRepo::find_about`] looks through.
 pub const ABOUT_LAST: u32 = 2_000;
+/// The most records one read of a span of time takes ([`FlowRepo::written`]).
+pub const MAX_FLOW_SPAN: u32 = 1_000;
 /// The most records one record names as its inputs, and one mark covers.
 pub const MAX_FLOW_INPUTS: usize = 100;
 /// The largest `data` object, as JSON text.
@@ -235,14 +237,28 @@ pub trait FlowRepo: Send + Sync {
         producer: &str,
         limit: u32,
     ) -> Result<Vec<FlowRecordRow>, AppError>;
+    /// The records `producer` wrote to topic `kind` at or after `span.0` and before `span.1`, at
+    /// most `limit` (capped at [`MAX_FLOW_SPAN`]), the oldest (`oldest`) or the newest first.
+    async fn written(
+        &mut self,
+        producer: &str,
+        kind: &str,
+        span: (OffsetDateTime, OffsetDateTime),
+        oldest: bool,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError>;
     /// At most `limit` (capped) records `consumer` marked, with its mark, the latest mark first.
     async fn received(
         &mut self,
         consumer: &str,
         limit: u32,
     ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError>;
-    /// The notes of the marks `to`'s consumer put as used on what its feeds bring, however many.
-    async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError>;
+    /// What `to`'s consumer marked as used of what its feeds bring, however many, each with its
+    /// mark, the earliest mark first.
+    async fn used(
+        &mut self,
+        to: Listening<'_>,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError>;
     /// Every mark on record `record_id`, the earliest first.
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError>;
     /// Every mark on the records named, the earliest first.

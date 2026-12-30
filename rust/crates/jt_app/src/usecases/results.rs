@@ -34,6 +34,7 @@ use uuid::Uuid;
 pub(crate) mod facts;
 pub(crate) mod mail;
 pub mod numbers;
+pub(crate) mod others;
 pub mod reviews;
 pub mod share;
 pub mod site;

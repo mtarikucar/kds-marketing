@@ -19,7 +19,7 @@
 //!
 //! A module a connected tool works for (`usecases::flow_run`) is left to that tool.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jt_inbox::{IdentityChannel, JourneyId, Person, PersonId, Source, Task, TaskId, TaskStatus};
 use jt_prospects::{CreateInput, EntityKind, FieldInput, Recorder, SourceRefInput};
@@ -602,17 +602,23 @@ async fn known(deps: &Deps, ctx: &Ctx, record: &RecordOut) -> Result<Took, AppEr
 /// How the mark of a record taken as somebody names their journey.
 const JOURNEY: &str = "journey:";
 
-/// The journeys [`known`] opened or found for `module` from records the map still brings it: whom
-/// it may name when nobody else hands it people.
+/// The journeys [`known`] opened or found for `module`, each with the records the map still brings
+/// it: whom it may name when nobody else hands it people, and what was said of them.
 pub(crate) async fn brought(
     repos: &mut dyn TenantRepos,
     module: &str,
-) -> Result<BTreeSet<JourneyId>, AppError> {
-    Ok(flow::used_notes(repos, module)
-        .await?
-        .iter()
-        .filter_map(|note| note.strip_prefix(JOURNEY)?.parse().ok())
-        .collect())
+) -> Result<BTreeMap<JourneyId, Vec<RecordOut>>, AppError> {
+    let mut out: BTreeMap<JourneyId, Vec<RecordOut>> = BTreeMap::new();
+    for (record, mark) in flow::used(repos, module).await? {
+        if let Some(id) = mark
+            .note
+            .strip_prefix(JOURNEY)
+            .and_then(|id| id.parse().ok())
+        {
+            out.entry(id).or_default().push(record);
+        }
+    }
+    Ok(out)
 }
 
 fn parsed<T: serde::de::DeserializeOwned>(data: &Value, field: &str) -> Option<T> {

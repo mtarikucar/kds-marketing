@@ -17,6 +17,9 @@ the other module. The owner asked for ROS 2's architecture as it is, so:
   `flow::arrived`). The rows Jeeta keeps in its own tables come in while a line brings their type. A test
   reads the source and fails on another module's name (`jt_archtest/tests/modules_by_topic.rs`); its short
   list of exceptions says why each stays.
+- **What a module reads of others it reads by type too**: past results watch and report the numbers any module
+  measured (`results::others`), and a campaign's lead filter reads the city, sector and score of a lead whoever
+  brought it (`intake::brought`). Every topic of a type counts, not only the one that carries its name.
 - **A record's writer is a module that is here** (`modules::speaker`). The inbox receives comments, messages and
   form leads that count as the calendar's, the campaigns' or the ads' work; without those modules it declares
   and writes the type itself. So does the knowledge base with a post a note asks for (`brief`).

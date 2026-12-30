@@ -17,7 +17,7 @@ const WORDS = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
   answered: 'You answered', wrote: 'written', answer: 'Your answer', answerHint: 'Answers to the questions, objections, anything to add', send: 'Send the answer', again: 'Change the answer', content: 'How content are you with the work of this period?',
   share: 'Share', open: 'Create a link', close: 'Close the link', renew: 'Renew the link', link: 'Report link', shareBody: 'Anyone with the link opens the report without an account and can save it as a PDF.',
-  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget', setup: 'Setup', ads: 'Advertising',
+  connect: 'Connections', work: 'Waiting work', agents: 'Agents', knowledge: 'Knowledge base', budget: 'Budget', setup: 'Setup', ads: 'Advertising', module: 'Module',
   notice: {
     account_reconnect: (d) => `${d.s('account')} needs you to sign in again`,
     account_unread: (d) => `No numbers from ${d.s('account')} since ${d.day('since')}`,
@@ -74,7 +74,8 @@ function NoticeRow({ notice }: { notice: Notice }) {
   const v = notice.data;
   const text = noticeWords(notice);
   if (!text) return null;
-  const fix = FIX[notice.kind];
+  // Another module's own numbers stopped: that module is looked at, not Jeeta's connections.
+  const fix = typeof v.module === 'string' ? { to: `/modules/${v.module}`, label: 'module' as const } : FIX[notice.kind];
   const items = Array.isArray(v.items) ? v.items as { title?: string; url?: string }[] : [];
   const url = typeof v.url === 'string' ? v.url : null;
   return (

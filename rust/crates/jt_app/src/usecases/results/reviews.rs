@@ -22,7 +22,7 @@ use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::facts::{self, Facts};
-use super::refused;
+use super::{others, refused};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -243,7 +243,8 @@ pub const KINDS: &[Kind] = &[
                numbers given. Read the posts named in best and worst (jeeta_social_own_post) \
                before you say why, jeeta_social_audience for the audience, \
                jeeta_inbox_community_report for how fast people were answered and what they \
-               complained of, and the calendar for what comes next.",
+               complained of, and the calendar for what comes next. A tool refused because its \
+               module is not installed is left out: go by the numbers given.",
         sections: &[
             SUMMARY,
             GOALS,
@@ -981,6 +982,9 @@ fn due_of(
     (last.is_none_or(|l| l < to)).then_some(Due { kind, from, to })
 }
 
+/// How far back other modules' numbers are looked for: a year and what a late report may wait.
+const OTHERS_BACK: i64 = 400;
+
 /// The reviews due today, in the order of [`KINDS`].
 pub(crate) async fn due(
     r: &mut dyn TenantRepos,
@@ -996,8 +1000,13 @@ pub(crate) async fn due(
     let started = crate::usecases::setup::first_month(r, tz, now).await?;
     let mut out = Vec::new();
     let mut looked = None;
+    // What other modules measured is something to report too, with no account of Jeeta's own.
+    let others_first = others::first_at(r, now - Duration::days(OTHERS_BACK), now)
+        .await?
+        .map(|at| post_rules::local_day(tz, at));
     for k in KINDS {
-        if !modules::installed_in(registry.as_ref(), k.module)? {
+        let on_others = others_first.is_some() && k.report && k.reads == Reads::Numbers;
+        if !on_others && !modules::installed_in(registry.as_ref(), k.module)? {
             continue;
         }
         let until = last.iter().find(|(key, _)| key == k.key).map(|(_, d)| *d);
@@ -1012,11 +1021,12 @@ pub(crate) async fn due(
             continue;
         }
         // A period nothing was seen in has nothing to report: neither a post, nor an account
-        // that was read, nor a conversation.
+        // that was read, nor another module's numbers.
         let first = match looked {
             Some(first) => first,
             None => {
-                let first = first_day(r, tz).await?;
+                let own = first_day(r, tz).await?;
+                let first = [own, others_first].into_iter().flatten().min();
                 looked = Some(first);
                 first
             }

@@ -9,7 +9,7 @@ use uuid::Uuid;
 /// How many of the account's posts before a post its reach is held against.
 pub const OWN_POSTS: usize = 10;
 /// Fewer earlier posts than this say nothing yet.
-const OWN_POSTS_MIN: usize = 3;
+pub(super) const OWN_POSTS_MIN: usize = 3;
 
 /// Median reach of an Instagram post by the account's followers: the tier's upper bound (not
 /// included), and the reach. Buffer's public benchmarks (27 million posts, 273,000 accounts; the
@@ -110,7 +110,7 @@ pub fn median(mut values: Vec<f64>) -> Option<f64> {
     }
 }
 
-fn whole(v: f64) -> i64 {
+pub(super) fn whole(v: f64) -> i64 {
     v.round() as i64
 }
 fn tenth(v: f64) -> f64 {

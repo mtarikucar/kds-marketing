@@ -6,8 +6,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
-    ABOUT_LAST, FlowReceiptRow, FlowRecordRow, FlowRepo, Listening, MAX_FLOW_PAGE, ReceiptOutcome,
-    WaitingCount, receipt_row_valid, record_row_valid,
+    ABOUT_LAST, FlowReceiptRow, FlowRecordRow, FlowRepo, Listening, MAX_FLOW_PAGE, MAX_FLOW_SPAN,
+    ReceiptOutcome, WaitingCount, receipt_row_valid, record_row_valid,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -120,6 +120,20 @@ struct ReceivedRecord {
     note: String,
     acked_by: Value,
     acked_at: OffsetDateTime,
+}
+
+impl ReceivedRecord {
+    fn into_rows(self) -> Result<(FlowRecordRow, FlowReceiptRow), AppError> {
+        let mark = ReceiptRecord {
+            record_id: self.record.id,
+            consumer: self.consumer,
+            outcome: self.outcome,
+            note: self.note,
+            acked_by: self.acked_by,
+            acked_at: self.acked_at,
+        };
+        Ok((self.record.into_row()?, mark.into_row()?))
+    }
 }
 
 /// What consumer `$2` hears: the records of its feeds (`$4`, `Feed`s), those given to another
@@ -372,6 +386,33 @@ impl FlowRepo for PgTenantRepos {
         rows.into_iter().map(RecordRecord::into_row).collect()
     }
 
+    async fn written(
+        &mut self,
+        producer: &str,
+        kind: &str,
+        span: (OffsetDateTime, OffsetDateTime),
+        oldest: bool,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        let order = if oldest { "asc" } else { "desc" };
+        let sql = format!(
+            "select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 \
+             and r.producer = $2 and r.kind = $3 and r.created_at >= $4 and r.created_at < $5 \
+             order by r.created_at {order}, r.id limit $6"
+        );
+        let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(producer)
+            .bind(kind)
+            .bind(span.0)
+            .bind(span.1)
+            .bind(i64::from(limit.min(MAX_FLOW_SPAN)))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow records of a span"))?;
+        rows.into_iter().map(RecordRecord::into_row).collect()
+    }
+
     async fn received(
         &mut self,
         consumer: &str,
@@ -390,42 +431,32 @@ impl FlowRepo for PgTenantRepos {
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list flow receipts"))?;
-        rows.into_iter()
-            .map(|r| {
-                let record_id = r.record.id;
-                Ok((
-                    r.record.into_row()?,
-                    ReceiptRecord {
-                        record_id,
-                        consumer: r.consumer,
-                        outcome: r.outcome,
-                        note: r.note,
-                        acked_by: r.acked_by,
-                        acked_at: r.acked_at,
-                    }
-                    .into_row()?,
-                ))
-            })
-            .collect()
+        rows.into_iter().map(ReceivedRecord::into_rows).collect()
     }
 
-    async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError> {
+    async fn used(
+        &mut self,
+        to: Listening<'_>,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError> {
         if to.feeds.is_empty() {
             return Ok(Vec::new());
         }
         let sql = format!(
-            "select u.note from (select r.workspace_id, r.id {HEARD}) h \
-             join flow_receipts u on u.workspace_id = h.workspace_id and u.record_id = h.id \
-             where u.consumer = $2 and u.outcome = 'used' order by u.acked_at, u.record_id"
+            "select {RECORD_COLUMNS}, c.consumer as c_consumer, c.outcome, c.note, c.acked_by, \
+             c.acked_at from flow_receipts c join flow_records r on r.workspace_id = \
+             c.workspace_id and r.id = c.record_id where c.workspace_id = $1 and c.consumer = $2 \
+             and c.outcome = 'used' and r.id in (select r.id {HEARD}) \
+             order by c.acked_at, r.id"
         );
-        sqlx::query_scalar(&sql)
+        let rows: Vec<ReceivedRecord> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
             .bind(to.consumer)
             .bind(to.given)
             .bind(encode(&to.feeds, "flow feeds")?)
             .fetch_all(self.tx.conn())
             .await
-            .map_err(|e| map_sqlx(e, "list flow notes"))
+            .map_err(|e| map_sqlx(e, "list used flow records"))?;
+        rows.into_iter().map(ReceivedRecord::into_rows).collect()
     }
 
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError> {

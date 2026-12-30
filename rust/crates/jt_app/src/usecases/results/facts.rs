@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::numbers::{self, FormatRow};
 use super::site::{self, SiteCount};
-use super::{SourceRow, goal_of, tally};
+use super::{SourceRow, goal_of, others, tally};
 use crate::error::AppError;
 use crate::ports::flow::MAX_FLOW_PAGE;
 use crate::ports::sales::MAX_ORDER_PAGE;
@@ -475,7 +475,7 @@ async fn period(
         post_rules::day_start(tz, from),
         post_rules::day_start(tz, to + Duration::days(1)),
     );
-    let posts = posts_between(r, start, end).await?;
+    let mut posts = posts_between(r, start, end).await?;
     let accounts = accounts(r, from, to).await?;
     let (goal, _) = goal_of(r).await?;
     let records: Vec<_> = flow::arrived(
@@ -491,6 +491,12 @@ async fn period(
     .collect();
     let (mut rows, totals) = tally(&records, &goal);
     super::named_posts(r, &mut rows).await?;
+    // The posts other modules measured stand beside Jeeta's own, in the period they came up in.
+    let own_posts = posts.len();
+    let measured = others::results(r, (start - EARLIER, end)).await?;
+    let mut measured = others::posts(r, &measured, &goal).await?;
+    measured.retain(|p| p.published_at.is_some_and(|at| at >= start));
+    posts.extend(measured);
     let feed = || posts.iter().filter(|p| !story(p));
     let mut sums = Sums {
         posts: feed().count(),
@@ -508,7 +514,7 @@ async fn period(
         ..Sums::default()
     };
     sums.site = site::by_source(&r.results().site_days(from, to).await?);
-    work(r, tz, (start, end), posts.len(), &mut sums).await?;
+    work(r, tz, (start, end), own_posts, &mut sums).await?;
     Ok(Period {
         sums,
         sources: rows
