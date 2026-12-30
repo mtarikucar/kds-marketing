@@ -2854,3 +2854,85 @@ async fn the_plan_is_shown_and_answered_by_its_link_alone() {
         );
     }
 }
+
+/// A post an agent planned straight into the calendar is looked at as one made in the studio is:
+/// with no content to go back to it comes off the plan and people are told; a person's stays.
+#[tokio::test]
+async fn a_post_planned_without_a_content_is_looked_at_too() {
+    let (mut w, _) = social_world().await;
+    let m = material(&w, true).await;
+    let a = agent(&w);
+    let plan = async |w: &World, ctx: &Ctx, days: i64, key: &str| {
+        let at = WHEN + time::Duration::days(days);
+        let at = at
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+        let i = json!({"capability_id": w.f.slot.capability_id, "publish_at": at,
+            "format": "feed_post", "material_ids": [m.id], "text": "Yeni sezon",
+            "request_key": key});
+        social::plan::post_plan(&w.d, ctx, input(i))
+            .await
+            .unwrap()
+            .slot
+    };
+    let slot = plan(&w, &a, 0, "agents").await;
+    let owners = plan(&w, &w.ctx, 1, "owners").await;
+    let look = Ctx {
+        now: FIXED_NOW + time::Duration::hours(1),
+        ..a.clone()
+    };
+    let due = checks(&w, &a, look.now).await;
+    assert_eq!(due.len(), 1);
+    assert_eq!((due[0].0, due[0].1), (slot.id, slot.revision));
+    let e = social::post_check(&w.d, &look, verdict(owners.id, owners.revision, "fix"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "not_an_agents_post");
+
+    let mail = mailbox(&mut w);
+    let told = || {
+        mail.push_mail(Ok(SendReceipt {
+            provider_id: "smtp-1".into(),
+            cost_minor: None,
+        }));
+    };
+    let state = |w: &World, id: SlotId| {
+        let s = w.uow.snapshot();
+        s.studio.slots.iter().find(|x| x.id == id).unwrap().state
+    };
+    let before = w.uow.snapshot();
+    told();
+    let out = social::post_check(&w.d, &look, verdict(slot.id, slot.revision, "fix"))
+        .await
+        .unwrap();
+    assert!(out.told && !out.held && out.project_id.is_none());
+    assert!(!matches!(
+        state(&w, slot.id),
+        SlotState::Ready | SlotState::Planned
+    ));
+    assert_eq!(state(&w, owners.id), SlotState::Ready);
+    let sent = mails(&mail);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].text.contains("yüzü kapatıyor"), "{}", sent[0].text);
+
+    // Good, and its day is looked at; on a bad day it comes off the plan as well.
+    w.uow.edit(|s| *s = before);
+    social::post_check(&w.d, &look, passed(slot.id, slot.revision, m.id, "baktım"))
+        .await
+        .unwrap();
+    assert_eq!(state(&w, slot.id), SlotState::Ready);
+    let morning = Ctx {
+        now: WHEN - time::Duration::hours(4),
+        ..a.clone()
+    };
+    assert_eq!(checks(&w, &a, morning.now).await.len(), 1);
+    told();
+    let out = social::post_check(&w.d, &morning, verdict(slot.id, slot.revision, "wait"))
+        .await
+        .unwrap();
+    assert!(out.told && out.moved_to.is_none() && out.project_id.is_none());
+    assert!(!matches!(
+        state(&w, slot.id),
+        SlotState::Ready | SlotState::Planned
+    ));
+}

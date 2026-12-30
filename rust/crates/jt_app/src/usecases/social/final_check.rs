@@ -5,6 +5,10 @@
 //! taken back and its content goes back to its maker with what to fix; one nobody looked at still
 //! goes out at its time, so a workspace whose agent stopped does not fall silent.
 //!
+//! A post an agent planned straight into the calendar (`social.post_plan`) has no content to go
+//! back to: it is looked at the same way, and one found wanting is taken off the plan, which the
+//! people who run the workspace are told by email.
+//!
 //! A post that is out is looked at once more within two days, as its platform shows it
 //! (cut, blurred, a wrong picture, a broken caption: what only the published post tells). Nothing
 //! is taken back by an agent then: a problem goes to the people who run the workspace by email.
@@ -26,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono_tz::Tz;
 use jt_capability::CapabilityId;
+use jt_ledger::Actor;
 use jt_studio::{MaterialId, PlannedPost, PostFormat, Slot, SlotId};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -70,6 +75,8 @@ const AHEAD: Duration = Duration::days(60);
 /// How many times a content goes back to its maker before a person has to look at it.
 const MAX_SENT_BACK: usize = 3;
 
+/// What the ledger calls a post getting its text and pictures (`studio::pieces::store_piece`).
+const PIECE: &str = "studio.piece_submit";
 const ACTIONS: &str = "social.post_check.";
 const GOOD: &str = "social.post_check.good";
 const FIX: &str = "social.post_check.fix";
@@ -146,7 +153,8 @@ pub struct PostCheckOut {
     /// The day the posts of today were moved to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_to: Option<String>,
-    /// The post was already out, and the people who run the workspace were told what is wrong.
+    /// The people who run the workspace were told by email: the post was already out, or it was
+    /// taken off the plan with no content to go back to.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub told: bool,
 }
@@ -225,33 +233,103 @@ async fn looks(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Looks, Ap
     }
 }
 
-/// The content of `post` when an agent made it and no person took it over: what a person made,
-/// released or approved is theirs, never sent back by an agent.
-async fn agents_content(
-    r: &mut dyn TenantRepos,
-    slot: &Slot,
-) -> Result<Option<ProductionProject>, AppError> {
-    let Some(id) = area_of(r, slot.id).await? else {
-        return Ok(None);
-    };
-    let Some(p) = r.studio_projects().get_project(id).await? else {
-        return Ok(None);
-    };
-    let made_by_agent = !p.archived
-        && p.packages.last().is_some_and(|k| {
-            k.by.is_some()
-                && k.released.is_none()
-                && k.versions.iter().any(|v| v.slot_id == Some(slot.id))
-        });
-    if !made_by_agent
-        || r.studio()
-            .get_approval(ApprovalTarget::Slot(slot.id), slot.revision)
-            .await?
-            .is_some()
-    {
-        return Ok(None);
+/// What stands behind a post an agent made.
+enum Made {
+    /// A content of the studio: it goes back to its maker.
+    Content(Box<ProductionProject>),
+    /// Nothing: the post was planned straight into the calendar.
+    Planned,
+}
+
+impl Made {
+    fn content(&self) -> Option<&ProductionProject> {
+        match self {
+            Made::Content(p) => Some(p),
+            Made::Planned => None,
+        }
     }
-    Ok(Some(p))
+}
+
+/// The posts whose text and pictures as they are now came from an agent, of those given them
+/// since `now - AHEAD`: what a person wrote or changed last is theirs.
+async fn agents_pieces(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+) -> Result<BTreeSet<String>, AppError> {
+    let mut last: BTreeMap<String, bool> = BTreeMap::new();
+    let mut before = None;
+    loop {
+        let page = r
+            .ledger()
+            .list(LedgerFilter {
+                action_prefix: Some(PIECE.into()),
+                actor_kind: None,
+                agent_connection_id: None,
+                limit: LEDGER_PAGE,
+                before_id: before,
+            })
+            .await?;
+        let full = page.len() as u32 == LEDGER_PAGE;
+        before = page.last().map(|row| row.id);
+        let past = page.last().is_some_and(|row| row.entry.at < now - AHEAD);
+        for row in page {
+            if let Some(slot) = row.entry.subject {
+                let agent = matches!(row.entry.actor, Actor::Agent { .. });
+                last.entry(slot.id).or_insert(agent);
+            }
+        }
+        if !full || past {
+            break;
+        }
+    }
+    Ok(last
+        .into_iter()
+        .filter_map(|(slot, agent)| agent.then_some(slot))
+        .collect())
+}
+
+/// What stands behind the post of `slot` when an agent made it and no person took it over: what a
+/// person made, released or approved is theirs, never taken back by an agent. `pieces`: the posts
+/// agents wrote, read once ([`agents_pieces`]).
+async fn made_by_agent(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+    slot: &Slot,
+    pieces: &mut Option<BTreeSet<String>>,
+) -> Result<Option<Made>, AppError> {
+    let made = match area_of(r, slot.id).await? {
+        Some(id) => {
+            let Some(p) = r.studio_projects().get_project(id).await? else {
+                return Ok(None);
+            };
+            let agents = !p.archived
+                && p.packages.last().is_some_and(|k| {
+                    k.by.is_some()
+                        && k.released.is_none()
+                        && k.versions.iter().any(|v| v.slot_id == Some(slot.id))
+                });
+            if !agents {
+                return Ok(None);
+            }
+            Made::Content(Box::new(p))
+        }
+        None => {
+            if pieces.is_none() {
+                *pieces = Some(agents_pieces(r, now).await?);
+            }
+            let id = slot.id.to_string();
+            if !pieces.as_ref().is_some_and(|p| p.contains(&id)) {
+                return Ok(None);
+            }
+            Made::Planned
+        }
+    };
+    let approved = r
+        .studio()
+        .get_approval(ApprovalTarget::Slot(slot.id), slot.revision)
+        .await?
+        .is_some();
+    Ok((!approved).then_some(made))
 }
 
 /// The posts agents made that wait to go out after `now`, with their slots, the soonest first.
@@ -276,6 +354,7 @@ async fn agents_posts(
         return Ok(Vec::new());
     }
     let posts: Vec<PlannedPost> = r.studio_posts().posts_from(now).await?;
+    let mut pieces = None;
     let mut out = Vec::new();
     for post in posts {
         let Some(slot) = slots.remove(&post.slot_id) else {
@@ -283,7 +362,7 @@ async fn agents_posts(
         };
         if post.retired.is_some()
             || post.publish_at <= now
-            || agents_content(r, &slot).await?.is_none()
+            || made_by_agent(r, now, &slot, &mut pieces).await?.is_none()
         {
             continue;
         }
@@ -347,7 +426,8 @@ async fn day_checked(r: &mut dyn TenantRepos, day: Date) -> Result<bool, AppErro
 }
 
 /// An agent's look at the day the post `i` names goes out: `wait` moves every post agents have
-/// planned for it, each to be given its time again on a day [`WAITS`] on.
+/// planned for it, each to be given its time again on a day [`WAITS`] on. One with no content
+/// behind it cannot wait for a new time: it comes off the plan and people are told.
 async fn check_day(
     d: &Deps,
     ctx: &Ctx,
@@ -383,15 +463,17 @@ async fn check_day(
     let (today, slots) = of_today(r.as_mut()).await?;
     let to = today + WAITS;
     let mut moved = Vec::new();
+    let mut taken = Vec::new();
     let mut project_id = None;
     if i.verdict == Verdict::Wait {
         for slot in &slots {
-            let Some(area) = area_of(r.as_mut(), slot.id).await? else {
-                continue;
-            };
             if !withdraw(r.as_mut(), ctx, Some(frame.id), slot.id, "day_check").await? {
                 continue;
             }
+            let Some(area) = area_of(r.as_mut(), slot.id).await? else {
+                taken.push(slot);
+                continue;
+            };
             let mut p = projects::load(r.as_mut(), area, None, true).await?;
             for v in p.packages.iter_mut().flat_map(|k| &mut k.versions) {
                 if v.slot_id == Some(slot.id) {
@@ -417,18 +499,41 @@ async fn check_day(
             },
             "studio_slot",
             i.slot_id,
-            json!({"day": today.to_string(), "note": note, "by": by, "moved": moved}),
+            json!({"day": today.to_string(), "note": note, "by": by, "moved": moved,
+                   "taken": taken.iter().map(|s| s.id).collect::<Vec<_>>()}),
         )?)
         .await?;
     r.commit().await?;
+    let mut told = false;
+    for slot in taken {
+        told |= tell_taken(d, ctx, slot, note).await?;
+    }
     Ok(PostCheckOut {
         slot_id: i.slot_id,
         verdict: i.verdict,
         project_id,
         held: false,
         moved_to: (!moved.is_empty()).then(|| to.to_string()),
-        told: false,
+        told,
     })
+}
+
+/// Tells the people who run the workspace that the post of `slot` came off the plan.
+async fn tell_taken(d: &Deps, ctx: &Ctx, slot: &Slot, note: &str) -> Result<bool, AppError> {
+    let platform = {
+        let mut r = d.uow.tenant(ctx.workspace_id).await?;
+        let c = r.capabilities().find(slot.capability_id).await?;
+        platform_name(c.as_ref().map_or("", |c| &c.kind_key))
+    };
+    weekly_report::mail_post_taken_back(
+        d,
+        ctx.workspace_id,
+        slot.id,
+        platform,
+        slot.scheduled_at,
+        note,
+    )
+    .await
 }
 
 /// The posts that went out within [`PUBLISHED_FOR`] (a story: [`STORY_FOR`]) and nobody looked at since, the newest first.
@@ -649,12 +754,12 @@ async fn describe(
 /// `social.post_check`: an agent's second look at a scheduled post. `good` lets it go out; `fix`
 /// takes back the posts of its content that have not gone out and stands `note` on the content as
 /// what has to change, so its maker makes it again. The third time a content is sent back it is
-/// held for a person.
+/// held for a person. A post with no content behind it comes off the plan, and people are told.
 pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCheckOut, AppError> {
     ctx.require(Permission::SocialWork)?;
     let agent = content::areas::agent(ctx)?;
     let user = match ctx.actor {
-        jt_ledger::Actor::Agent { user_id, .. } | jt_ledger::Actor::Human { user_id } => user_id,
+        Actor::Agent { user_id, .. } | Actor::Human { user_id } => user_id,
         _ => return Err(AppError::forbidden("only an agent can check a post")),
     };
     let note = projects::text(&i.note, "note", MAX_GOAL_CHARS, true)?;
@@ -682,43 +787,52 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
             drop(r);
             return check_day(d, ctx, &i, &note, agent.0).await;
         }
-        let (_, p) = checkable(r.as_mut(), ctx, &i).await?;
+        let (_, made) = checkable(r.as_mut(), ctx, &i).await?;
         drop(r);
         // A post waiting at its platform's scheduler is taken back there first, as for a person's
         // redo: cancelled here and still going out there would be the worst of both.
         if i.verdict == Verdict::Fix {
-            let slots: Vec<SlotId> = p
-                .packages
-                .last()
-                .map(|k| k.versions.iter().filter_map(|v| v.slot_id).collect())
-                .unwrap_or_default();
+            let slots: Vec<SlotId> = match made.content() {
+                Some(p) => p
+                    .packages
+                    .last()
+                    .map(|k| k.versions.iter().filter_map(|v| v.slot_id).collect())
+                    .unwrap_or_default(),
+                None => vec![i.slot_id],
+            };
             for slot in slots {
                 publish::withdraw_for_person(d, ctx.workspace_id, slot, "content_redo").await?;
             }
         }
     }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    gated(r.as_mut(), ctx, &[Permission::SocialWork]).await?;
+    let frame = gated(r.as_mut(), ctx, &[Permission::SocialWork]).await?;
     r.studio_control().lock_control().await?;
-    let (slot, p) = checkable(r.as_mut(), ctx, &i).await?;
-    let project_id = p.id;
+    let (slot, made) = checkable(r.as_mut(), ctx, &i).await?;
+    let project_id = made.content().map(|p| p.id);
     let (action, held) = match i.verdict {
         Verdict::Good | Verdict::Wait => {
             looked_at(r.as_mut(), ctx.now, &slot, &i.framing, &note).await?;
             describe(r.as_mut(), ctx.now, &slot, i.alt_texts).await?;
             (GOOD, false)
         }
-        Verdict::Fix => {
-            let before = looks(r.as_mut(), ctx.now)
-                .await?
-                .sent_back
-                .get(&project_id.to_string())
-                .copied()
-                .unwrap_or(0);
-            let held = before + 1 >= MAX_SENT_BACK;
-            send_back(d, r.as_mut(), ctx, project_id, &note, user, held).await?;
-            (FIX, held)
-        }
+        Verdict::Fix => match project_id {
+            Some(id) => {
+                let before = looks(r.as_mut(), ctx.now)
+                    .await?
+                    .sent_back
+                    .get(&id.to_string())
+                    .copied()
+                    .unwrap_or(0);
+                let held = before + 1 >= MAX_SENT_BACK;
+                send_back(d, r.as_mut(), ctx, id, &note, user, held).await?;
+                (FIX, held)
+            }
+            None => {
+                withdraw(r.as_mut(), ctx, Some(frame.id), slot.id, "post_check").await?;
+                (FIX, false)
+            }
+        },
     };
     r.ledger()
         .append(ledger_entry(
@@ -731,22 +845,24 @@ pub async fn post_check(d: &Deps, ctx: &Ctx, i: PostCheckInput) -> Result<PostCh
         )?)
         .await?;
     r.commit().await?;
+    let fix = i.verdict == Verdict::Fix;
+    let told = fix && project_id.is_none() && tell_taken(d, ctx, &slot, &note).await?;
     Ok(PostCheckOut {
         slot_id: slot.id,
         verdict: i.verdict,
-        project_id: (i.verdict == Verdict::Fix).then_some(project_id),
+        project_id: project_id.filter(|_| fix),
         held,
         moved_to: None,
-        told: false,
+        told,
     })
 }
 
-/// The post `i` names with its content, when it can still be looked at.
+/// The post `i` names with what stands behind it, when it can still be looked at.
 async fn checkable(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     i: &PostCheckInput,
-) -> Result<(Slot, ProductionProject), AppError> {
+) -> Result<(Slot, Made), AppError> {
     let slot = r
         .studio()
         .get_slot(i.slot_id)
@@ -774,14 +890,15 @@ async fn checkable(
              later visit (jeeta_work_pending social_final_check)",
         ));
     }
-    let p = agents_content(r, &slot).await?.ok_or_else(|| {
-        refused(
-            "not_an_agents_post",
-            "a person made or approved this post, or no agent's content stands behind it: it \
-             stays as it is",
-        )
-    })?;
-    Ok((slot, p))
+    let made = made_by_agent(r, ctx.now, &slot, &mut None)
+        .await?
+        .ok_or_else(|| {
+            refused(
+                "not_an_agents_post",
+                "a person made or approved this post: it stays as it is",
+            )
+        })?;
+    Ok((slot, made))
 }
 
 fn refused(reason: &'static str, message: &str) -> AppError {
