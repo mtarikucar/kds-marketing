@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleOff, Undo2 } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleOff, Database, Download, Undo2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { undoVersion, type OwnCodeState, type OwnProposal } from '@/api/ownCode';
+import { allRecords, undoVersion, type OwnCodeState, type OwnProposal } from '@/api/ownCode';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, ConfirmDialog, PageHeader, cn, toast } from '@/components/ui';
-import { formatRelative } from '@/lib/format';
+import { formatDateTime, formatRelative } from '@/lib/format';
 import { useModules } from '@/lib/modules';
-import { ownPath, plainly, useOwnCodeState } from '@/lib/ownCode';
+import { saveFile } from '@/lib/save';
+import { ownCodeError, ownPath, plainly, useOwnCodeState } from '@/lib/ownCode';
 import { fill } from '@/pages/guide/words';
 import { ProposalCard, useAnswer, useNames } from './OwnProposal';
 import { useOwnWords } from './words';
@@ -71,6 +74,27 @@ function Stopped({ state }: { state: OwnCodeState }) {
         <li key={m.key} className={ROW}>
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{state.stopped[m.key]}</span></span>
+        </li>
+      ))}</ul>
+    </Section>
+  );
+}
+
+/** What modules from the store keep here: to take along, and when it ends for one that is gone. */
+function Records({ state }: { state: OwnCodeState }) {
+  const copy = useOwnWords();
+  const { t } = useTranslation();
+  const save = useMutation({ onError: (error) => { toast.error(ownCodeError(t, error)); }, mutationFn: async (r: OwnCodeState['records'][number]) => {
+    const name = r.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'records';
+    saveFile(`${name}.json`, 'application/json', JSON.stringify(await allRecords(r.offer_id), null, 2));
+  } });
+  return (
+    <Section title={copy.records}>
+      <ul className={LIST}>{state.records.map((r) => (
+        <li key={r.offer_id} className={cn(ROW, 'items-center')}>
+          <Database className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{r.title}</span>{r.deleted_at && <span className="block text-xs text-warning">{fill(copy.deletedAt, { when: formatDateTime(r.deleted_at) })}</span>}</span>
+          <Button variant="outline" size="sm" aria-label={`${copy.download}: ${r.title}`} disabled={save.isPending} onClick={() => save.mutate(r)}><Download className="h-4 w-4" aria-hidden="true" />{copy.download}</Button>
         </li>
       ))}</ul>
     </Section>
@@ -157,6 +181,7 @@ export function OwnModulesPage() {
           {state.modules.length > state.removed.length + stopped && <Running state={state} />}
           {stopped > 0 && <Stopped state={state} />}
           {state.removed.length > 0 && <Removed state={state} />}
+          {state.records.length > 0 && <Records state={state} />}
           {state.faults.length > 0 && <Faults state={state} />}
           {state.versions.length > 0 && <History state={state} />}
           {others.length > 0 && <Others decided={others} />}

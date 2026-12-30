@@ -84,6 +84,8 @@ export interface OwnCodeState {
   versions: { n: number; at: string; by: string; title: string; reason: string }[];
   /** What the modules could not do lately. */
   faults: { module: string; what: string; error: string; times: number; at: string }[];
+  /** What modules from the store keep here; `deleted_at` for one that is not in use any more. */
+  records: { offer_id: string; title: string; deleted_at: string | null }[];
 }
 export interface RunOut {
   result: unknown;
@@ -106,3 +108,20 @@ export const runOwn = (module: string, fn: string, input: unknown, proposal?: nu
 export const decideProposal = (id: number, yes: boolean, why: string) =>
   request<OwnProposal>('POST', `/api/code/proposals/${seg(String(id))}/decision`, { body: { yes, why } });
 export const undoVersion = (version: number) => request<OwnCodeState>('POST', `/api/code/versions/${seg(String(version))}/undo`);
+
+interface RecordsPage { tables: { name: string; rows: number }[]; rows: unknown[]; next: number | null }
+/** Everything a module from the store keeps here, table by table. */
+export async function allRecords(offer: string): Promise<Record<string, unknown[]>> {
+  const page = (query: Record<string, string | number>) => request<RecordsPage>('GET', `/api/code/records/${seg(offer)}`, { query });
+  const all: Record<string, unknown[]> = {};
+  for (const { name } of (await page({})).tables) {
+    const rows: unknown[] = [];
+    for (let after: number | null = 0; after !== null;) {
+      const part: RecordsPage = await page({ table: name, after, limit: 1000 });
+      rows.push(...part.rows);
+      after = part.next;
+    }
+    all[name] = rows;
+  }
+  return all;
+}

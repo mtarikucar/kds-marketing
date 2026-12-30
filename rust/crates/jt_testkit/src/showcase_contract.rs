@@ -89,6 +89,7 @@ fn taking(f: &Fixture, o: &Offer) -> Taking {
         trial_until: Some(FIXED_NOW),
         ended: false,
         keeps_version: true,
+        gone_at: Some(FIXED_NOW),
         taken_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     }

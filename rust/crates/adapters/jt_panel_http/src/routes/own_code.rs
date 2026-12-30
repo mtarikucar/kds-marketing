@@ -6,12 +6,14 @@ use crate::{
     state::AppState,
 };
 use axum::{Json, extract::State};
-use jt_app::ports::own_code::{Screen, Source};
+use jt_app::ports::own_code::{Records, Screen, Source};
 use jt_app::usecases::own_code::{
     self, DecideInput, GuideOut, ListOut, ProposalOut, ProposeInput, RunOut, StateOut,
 };
+use jt_app::usecases::showcase_records::{self, PageInput};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 /// The waiting proposal that is looked at or tried instead of what runs.
 #[derive(Deserialize)]
@@ -50,6 +52,14 @@ pub async fn guide(
     WorkspaceCtx(c): WorkspaceCtx,
 ) -> Result<Json<GuideOut>, ApiError> {
     Ok(Json(own_code::guide(&s.deps, &c).await?))
+}
+pub async fn records(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(offer): ApiPath<Uuid>,
+    ApiQuery(of): ApiQuery<PageInput>,
+) -> Result<Json<Records>, ApiError> {
+    Ok(Json(showcase_records::page(&s.deps, &c, offer, of).await?))
 }
 pub async fn read(
     State(s): State<AppState>,

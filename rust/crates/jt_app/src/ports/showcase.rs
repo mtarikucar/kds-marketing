@@ -185,6 +185,9 @@ pub struct Taking {
     /// The business keeps this version: newer ones do not arrive by themselves.
     #[serde(default)]
     pub keeps_version: bool,
+    /// Since when it is not in use here, as far as its records count.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub gone_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]

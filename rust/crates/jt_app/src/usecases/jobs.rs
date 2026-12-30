@@ -1155,6 +1155,9 @@ pub async fn run_own_code(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 if let Err(e) = super::showcase_updates::arrive(&deps, ws, now).await {
                     tracing::warn!(error = %e, "newer versions of store modules did not arrive");
                 }
+                if let Err(e) = super::showcase_records::clear_up(&deps, ws, now).await {
+                    tracing::warn!(error = %e, "records of modules that are gone were not looked at");
+                }
                 (ws, super::own_code::turn(&deps, ws, now).await)
             });
         }

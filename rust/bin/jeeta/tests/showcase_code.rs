@@ -12,6 +12,7 @@ use jt_app::usecases::auth::{self, RegisterInput};
 use jt_app::usecases::modules::{self, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposeInput};
 use jt_app::usecases::showcase::{self, OfferInput, ReviewInput, StopInput, TRIAL, TakeInput};
+use jt_app::usecases::showcase_records::{self, KEPT_FOR, PageInput};
 use jt_app::usecases::showcase_sales::{
     self, BuyInput, DELIVER_WITHIN, HOLD, PayoutInput, RefundInput,
 };
@@ -173,7 +174,9 @@ impl World {
         }
     }
     async fn listed(&self, pricing: Pricing) -> Uuid {
-        let input = self.offering(pricing, true);
+        self.listed_as(self.offering(pricing, true)).await
+    }
+    async fn listed_as(&self, input: OfferInput) -> Uuid {
         let o = showcase::offer(&self.deps, &self.seller, input)
             .await
             .unwrap();
@@ -273,6 +276,29 @@ impl World {
         showcase_updates::arrive(&self.deps, self.buyer.workspace_id, self.seller.now)
             .await
             .unwrap()
+    }
+    async fn page(&self, offer: Uuid, table: Option<&str>, after: u64) -> Result<Value, AppError> {
+        let input = PageInput {
+            table: table.map(str::to_owned),
+            after,
+            limit: Some(1),
+        };
+        let page = showcase_records::page(&self.deps, &self.buyer, offer, input).await?;
+        Ok(json!(page))
+    }
+    async fn clear_up(&self, at: OffsetDateTime) -> u64 {
+        showcase_records::clear_up(&self.deps, self.buyer.workspace_id, at)
+            .await
+            .unwrap()
+    }
+    /// When the records of `offer` are deleted, as the buyer reads it.
+    async fn deleted_at(&self, offer: Uuid) -> Option<OffsetDateTime> {
+        let state = own_code::state(&self.deps, &self.buyer).await.unwrap();
+        let mut kept = state.records.into_iter();
+        kept.find(|r| r.offer_id == offer).unwrap().deleted_at
+    }
+    async fn remove(&self) {
+        modules::remove(&self.deps, &self.buyer, KEY).await.unwrap();
     }
     async fn here(&self, offer: Uuid) -> showcase::TakenOut {
         let seen = showcase::get(&self.deps, &self.buyer, offer).await;
@@ -718,4 +744,153 @@ async fn a_module_bought_during_its_trial_gets_the_version_listed_meanwhile() {
     w.paid(offer).await;
     w.arrive().await;
     assert_eq!(w.here(offer).await.version, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_records_of_a_taken_module_are_read_out_page_by_page() {
+    let w = world("pages").await;
+    let offer = w.taken().await;
+    w.run(&w.buyer, "ekle", json!({"ad": "C"})).await.unwrap();
+    let tables = json!([{"name": "defter_not", "rows": 2}]);
+    assert_eq!(
+        w.page(offer, None, 0).await.unwrap(),
+        json!({"tables": tables, "rows": [], "next": null})
+    );
+    let first = w.page(offer, Some("defter_not"), 0).await.unwrap();
+    assert_eq!(first["rows"], json!([{"no": 1, "ad": "B"}]));
+    assert_eq!(first["next"], 1);
+    let last = w.page(offer, Some("defter_not"), 1).await.unwrap();
+    assert_eq!(last["rows"], json!([{"no": 2, "ad": "C"}]));
+    assert!(w.page(offer, Some("_migrations"), 0).await.is_err());
+    let stranger = PageInput::default();
+    let other = showcase_records::page(&w.deps, &w.seller, offer, stranger).await;
+    assert!(other.is_err(), "they are not the seller's");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_records_of_a_removed_module_stay_thirty_days_and_go_with_every_copy() {
+    let mut w = world("ends").await;
+    // The buyer's own module is none of it.
+    w.build_at(&w.buyer, "ajanda", code("Ajanda", "null")).await;
+    let own = |w: &World| {
+        let (deps, buyer) = (w.deps.clone(), w.buyer.clone());
+        async move {
+            let ran = own_code::run(&deps, &buyer, None, "ajanda", "liste", json!({})).await;
+            ran.unwrap().result
+        }
+    };
+    let offer = w.taken().await;
+    assert_eq!(w.next(code("Defter 2", "null")).await, 1);
+    assert_eq!(w.deleted_at(offer).await, None);
+    w.remove().await;
+    let gone = FIXED_NOW + time::Duration::hours(1);
+    assert_eq!(w.clear_up(gone).await, 0);
+    assert_eq!(w.deleted_at(offer).await, Some(gone + KEPT_FOR));
+    let day = time::Duration::DAY;
+    assert_eq!(w.clear_up(gone + KEPT_FOR - day).await, 0);
+    assert!(w.page(offer, Some("defter_not"), 0).await.is_ok());
+
+    assert_eq!(w.clear_up(gone + KEPT_FOR).await, 1);
+    assert!(w.page(offer, None, 0).await.is_err());
+    let state = own_code::state(&w.deps, &w.buyer).await.unwrap();
+    assert!(state.records.is_empty());
+    let dir = w.dir.join(w.buyer.workspace_id.to_string());
+    for left in [dir.clone(), dir.join("kept")] {
+        for f in std::fs::read_dir(left).unwrap().flatten() {
+            let of = std::fs::read(f.path()).unwrap_or_default();
+            let theirs = f.file_name() != "state.sqlite" && f.path().is_file();
+            let found = of.windows(10).any(|b| b == b"defter_not");
+            assert!(!(theirs && found), "{:?}", f.path());
+        }
+    }
+    assert_eq!(own(&w).await, json!([]));
+    assert_eq!(w.clear_up(gone + KEPT_FOR + day).await, 0);
+    // Taken again, it begins empty.
+    let taken = showcase::take(&w.deps, &w.buyer, offer, TakeInput::default());
+    let asked = taken.await.unwrap().proposal.unwrap();
+    own_code::decide(&w.deps, &w.buyer, asked, yes())
+        .await
+        .unwrap();
+    assert_eq!(w.notes(&w.buyer).await.unwrap(), json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_taken_again_in_time_has_its_records() {
+    let w = world("again").await;
+    let offer = w.taken().await;
+    w.remove().await;
+    w.clear_up(FIXED_NOW).await;
+    let taken = showcase::take(&w.deps, &w.buyer, offer, TakeInput::default());
+    taken.await.unwrap();
+    assert_eq!(w.clear_up(FIXED_NOW + KEPT_FOR).await, 0);
+    assert_eq!(w.deleted_at(offer).await, None);
+    assert_eq!(w.notes(&w.buyer).await.unwrap(), json!([{"ad": "B"}]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_trial_wrote_goes_thirty_days_after_it() {
+    let w = world("trialends").await;
+    w.paid_to().await;
+    let offer = w.listed(Pricing::Price { price_minor: PRICE }).await;
+    let tried = showcase::try_module(&w.deps, &w.buyer, offer, TakeInput::default()).await;
+    let asked = tried.unwrap().proposal.unwrap();
+    own_code::decide(&w.deps, &w.buyer, asked, yes())
+        .await
+        .unwrap();
+    w.run(&w.buyer, "ekle", json!({"ad": "B"})).await.unwrap();
+    let over = FIXED_NOW + TRIAL;
+    w.tick(over).await;
+    assert_eq!(w.clear_up(over).await, 0);
+    assert_eq!(w.deleted_at(offer).await, Some(over + KEPT_FOR));
+    assert!(w.page(offer, Some("defter_not"), 0).await.is_ok());
+    assert_eq!(w.clear_up(over + KEPT_FOR).await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_taken_again_with_a_version_of_the_same_code_is_in_use() {
+    let w = world("samecode").await;
+    let offer = w.taken().await;
+    w.remove().await;
+    w.clear_up(FIXED_NOW).await;
+    // Only what the seller says of it is new, not its code.
+    let mut input = w.offering(Pricing::Free, true);
+    input.summary = "Bütün notlarını tutar.".into();
+    assert_eq!(w.listed_as(input).await, offer);
+    let taken = showcase::take(&w.deps, &w.buyer, offer, TakeInput::default());
+    let asked = taken.await.unwrap().proposal.unwrap();
+    own_code::decide(&w.deps, &w.buyer, asked, yes())
+        .await
+        .unwrap();
+    assert_eq!(w.clear_up(FIXED_NOW + KEPT_FOR).await, 0);
+    assert_eq!(w.deleted_at(offer).await, None);
+    assert_eq!(w.notes(&w.buyer).await.unwrap(), json!([{"ad": "B"}]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_put_inside_one_of_jeetas_pages_is_in_use() {
+    let w = world("inside").await;
+    let offer = w.taken().await;
+    let as_it_is = modules::InstallInput { blueprint: None };
+    modules::install(&w.deps, &w.buyer, "inbox", as_it_is)
+        .await
+        .unwrap();
+    let inside = code("Defter", "\"inbox\"");
+    w.build_at(&w.buyer, KEY, inside).await;
+    assert!(!w.on_list(&w.buyer).await);
+    assert_eq!(w.clear_up(FIXED_NOW).await, 0);
+    assert_eq!(w.clear_up(FIXED_NOW + KEPT_FOR).await, 0);
+    assert_eq!(w.deleted_at(offer).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_modules_unanswered_version_goes_with_its_records() {
+    let mut w = world("unanswered").await;
+    let offer = w.taken().await;
+    let more = code("Defter", "null").replace("jeeta_flow_records", "jeeta_calls_list");
+    assert_eq!(w.next(more).await, 0);
+    assert!(w.here(offer).await.waits.is_some());
+    w.remove().await;
+    assert_eq!(w.clear_up(FIXED_NOW).await, 0);
+    assert_eq!(w.clear_up(FIXED_NOW + KEPT_FOR).await, 1);
+    assert!(w.page(offer, None, 0).await.is_err());
 }
