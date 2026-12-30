@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FileText, Paperclip } from 'lucide-react';
 import * as m from '@/api/materials';
 import { Button, Input, Textarea } from '@/components/ui';
@@ -14,6 +15,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /** The permission behind a file: who gave it, for what, on which paper and until when. */
 export function MaterialRights({ detail }: { detail: m.MaterialDetail }) {
   const copy = COPY;
+  const { t } = useTranslation();
   const { material } = detail;
   const held = material.rights ?? undefined;
   const [form, setForm] = useState({ given_by: held?.given_by ?? '', scope: held?.scope ?? '', said: held?.said ?? '', until: held?.until ?? '' });
@@ -25,7 +27,7 @@ export function MaterialRights({ detail }: { detail: m.MaterialDetail }) {
     return m.materialRights(material.id, material.revision, {
       given_by: form.given_by.trim(), scope: form.scope.trim() || null, said: form.said.trim() || null, until: form.until || null, document,
     });
-  });
+  }, undefined, t('said.saved'));
   const over = !!held?.until && held.until < m.istanbulDay(new Date());
   const label = 'flex flex-col gap-1 text-sm font-medium';
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [field]: e.target.value });

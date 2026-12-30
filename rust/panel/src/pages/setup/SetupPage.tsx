@@ -155,7 +155,7 @@ function AccessTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: b
   const close = useMutation({
     mutationFn: async (ids: string[]) => { for (const id of ids) await revokeKey(id); },
     onSettled: () => { void client.invalidateQueries({ queryKey: ['setup'] }); void client.invalidateQueries({ queryKey: ['api-keys'] }); },
-    onSuccess: (_, ids) => { setAsking(false); say(t('said.keysClosed', { count: ids.length }), undefined); },
+    onSuccess: (_, ids) => { setAsking(false); say(t('said.keysClosed', { count: ids.length })); },
   });
   const members = (team.data ?? []).filter((m) => m.status === 'active' && m.user_id);
   const run = new Set((roles.data ?? []).filter((r) => r.permissions.includes('team.manage')).map((r) => r.key));
@@ -224,7 +224,7 @@ function RequestDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<RequestKind>('delete');
   const [note, setNote] = useState('');
-  const open = useMutation({ mutationFn: openRequest, onSuccess: () => { void client.invalidateQueries({ queryKey: ['setup'] }); onClose(); say(t('said.requestOpened'), undefined); } });
+  const open = useMutation({ mutationFn: openRequest, onSuccess: () => { void client.invalidateQueries({ queryKey: ['setup'] }); onClose(); say(t('said.requestOpened')); } });
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-w-md">
@@ -257,9 +257,9 @@ function DataTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boo
   const [writing, setWriting] = useState(false);
   const [erasing, setErasing] = useState<DataRequest | null>(null);
   const [forgetting, setForgetting] = useState(false);
-  const onSuccess = (out: SetupOut) => { client.setQueriesData({ queryKey: ['setup'] }, out); setErasing(null); setForgetting(false); say(t('said.done'), undefined); };
-  const close = useMutation({ mutationFn: (q: { id: string; erase: boolean }) => closeRequest(q.id, q.erase), onSuccess });
-  const forget = useMutation({ mutationFn: forgetIdle, onSuccess });
+  const onSuccess = (out: SetupOut) => { client.setQueriesData({ queryKey: ['setup'] }, out); setErasing(null); setForgetting(false); };
+  const close = useMutation({ mutationFn: (q: { id: string; erase: boolean }) => closeRequest(q.id, q.erase), onSuccess: (out, q) => { onSuccess(out); say(t(q.erase ? 'said.personErased' : 'said.requestClosed')); } });
+  const forget = useMutation({ mutationFn: forgetIdle, onSuccess: (out) => { onSuccess(out); say(t('said.pastErased')); } });
   const waiting = setup.requests.filter((q) => !q.closed_at);
   const answered = setup.requests.filter((q) => q.closed_at);
   const keep = setup.keep_months ?? 0;
@@ -293,7 +293,7 @@ function DataTab({ setup, save, runs }: { setup: SetupOut; save: Save; runs: boo
         {setup.past_keep > 0 && <div className="mt-3 flex items-center gap-3 text-sm"><span className="flex-1">{w.past(setup.past_keep)}</span>{manages && <Button size="sm" variant="destructive" onClick={() => setForgetting(true)}>{w.forget}</Button>}</div>}
       </Section>
       {writing && <RequestDialog onClose={() => setWriting(false)} />}
-      <ConfirmDialog open={!!erasing} onOpenChange={(o) => { if (!o) setErasing(null); }} title={w.eraseTitle} description={w.eraseBody} confirmLabel={w.erase} tone="danger" loading={close.isPending} onConfirm={() => erasing && close.mutate({ id: erasing.id, erase: true })} />
+      <ConfirmDialog open={!!erasing} onOpenChange={(o) => { if (!o) setErasing(null); }} title={w.eraseTitle} description={erasing?.note ? `${erasing.note} ${w.eraseBody}` : w.eraseBody} confirmLabel={w.erase} tone="danger" loading={close.isPending} onConfirm={() => erasing && close.mutate({ id: erasing.id, erase: true })} />
       <ConfirmDialog open={forgetting} onOpenChange={setForgetting} title={w.forgetTitle} description={w.forgetBody(setup.past_keep)} confirmLabel={w.forget} tone="danger" loading={forget.isPending} onConfirm={() => forget.mutate()} />
     </div>
   );
@@ -342,7 +342,7 @@ export function SetupPage() {
   const workspace = session?.current_workspace;
   const key = ['setup', workspace];
   const query = useQuery({ queryKey: key, queryFn: getSetup, enabled: !!workspace });
-  const save = useMutation({ mutationFn: saveSetup, onSuccess: (out) => { client.setQueryData(key, out); void client.invalidateQueries({ queryKey: ['modules'] }); say(t('said.saved'), undefined); } });
+  const save = useMutation({ mutationFn: saveSetup, onSuccess: (out) => { client.setQueryData(key, out); void client.invalidateQueries({ queryKey: ['modules'] }); say(t('said.saved')); } });
   const runs = can(session, 'team.manage');
   const tabs = TABS.filter((x) => (x === 'handover' ? runs : x !== 'data' || can(session, 'inbox.work')));
   const asked = params.get('tab') as Tab | null;

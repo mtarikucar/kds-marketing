@@ -40,6 +40,7 @@ import {
   Textarea,
   cn,
   toast,
+  QueryStateBoundary,
 } from '@/components/ui';
 import { formatDate, formatWhen } from '@/lib/format';
 import { useModules } from '@/lib/modules';
@@ -425,7 +426,7 @@ function HistorySheet({ card, editable, onClose }: { card: CardOut | undefined; 
           <SheetTitle>{t('knowledge.history.title')}</SheetTitle>
           <SheetDescription>{card ? card.title : ''}</SheetDescription>
         </SheetHeader>
-        {history.isLoading && <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+        <QueryStateBoundary isLoading={history.isLoading} />
         {history.isError && (
           <p role="alert" className="text-sm text-danger">
             {knowledgeError(t, history.error)}{' '}

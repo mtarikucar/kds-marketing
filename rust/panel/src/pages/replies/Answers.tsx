@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { isCrisisSituation, SITUATIONS, type SavedReply, type Situation } from '@/api/community';
+import { getCommunity, isCrisisSituation, setCommunity, SITUATIONS, type SavedReply, type Situation } from '@/api/community';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Badge, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, IconButton, Switch, Textarea } from '@/components/ui';
-import { selectClass } from '../InboxShared';
+import { putBack, useSayRemoved } from '@/lib/said';
+import { selectClass, useInboxMutation } from '../InboxShared';
 import { fresh, Section, useSettings, type PartProps } from './shared';
 import { starterReplies, useWords } from './words';
+
+/** Enough of a reply's words to tell it from the others. */
+const shortly = (r: SavedReply) => r.text.slice(0, 40);
 
 function Editor({ reply, all, onClose }: { reply: SavedReply | null; all: SavedReply[]; onClose: () => void }) {
   const w = useWords();
@@ -66,6 +70,14 @@ export function Answers({ data, manage }: PartProps) {
   const all = data.settings.replies;
   const [editing, setEditing] = useState<SavedReply | 'new' | null>(null);
   const save = useSettings();
+  const sayRemoved = useSayRemoved();
+  const remove = useInboxMutation((r: SavedReply) => setCommunity({ replies: all.filter((x) => x.key !== r.key) }));
+  const restore = useInboxMutation(async ({ reply, at }: { reply: SavedReply; at: number }) => setCommunity({ replies: putBack((await getCommunity()).settings.replies, reply, at) }));
+  const takeAway = (r: SavedReply) => {
+    const at = all.indexOf(r);
+    void remove.mutateAsync(r).then(() => sayRemoved(shortly(r), () => restore.mutateAsync({ reply: r, at })), () => undefined);
+  };
+  const busy = save.isPending || remove.isPending;
   return (
     <div className="space-y-4">
       <Section title={w.tabs.answers} action={manage && all.length > 0 && <Button size="sm" onClick={() => setEditing('new')}><Plus className="h-4 w-4" aria-hidden="true" />{w.answers.add}</Button>}>
@@ -89,18 +101,18 @@ export function Answers({ data, manage }: PartProps) {
                   {isCrisisSituation(s) && (r.approved
                     ? <Badge tone="success">{w.answers.approved}</Badge>
                     : manage
-                      ? <Button size="sm" disabled={save.isPending} onClick={() => save.mutate({ replies: all.map((x) => (x.key === r.key ? { ...x, approved: true } : x)) })}>{w.answers.approve}</Button>
+                      ? <Button size="sm" disabled={busy} onClick={() => save.mutate({ replies: all.map((x) => (x.key === r.key ? { ...x, approved: true } : x)) })}>{w.answers.approve}</Button>
                       : <Badge tone="warning">{w.answers.waiting}</Badge>)}
                   {manage && <>
-                    <IconButton size="sm" aria-label={`${w.edit}: ${r.text.slice(0, 40)}`} onClick={() => setEditing(r)}><Pencil className="h-4 w-4" aria-hidden="true" /></IconButton>
-                    <IconButton size="sm" aria-label={`${w.remove}: ${r.text.slice(0, 40)}`} disabled={save.isPending} onClick={() => save.mutate({ replies: all.filter((x) => x.key !== r.key) })}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconButton>
+                    <IconButton size="sm" aria-label={`${w.edit}: ${shortly(r)}`} onClick={() => setEditing(r)}><Pencil className="h-4 w-4" aria-hidden="true" /></IconButton>
+                    <IconButton size="sm" aria-label={`${w.remove}: ${shortly(r)}`} disabled={busy} onClick={() => takeAway(r)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconButton>
                   </>}
                 </li>
               ))}
             </ul>
           </div>
         ))}
-        {save.error && <div className="p-4"><ErrorCallout error={save.error} /></div>}
+        {(save.error ?? remove.error) && <div className="p-4"><ErrorCallout error={save.error ?? remove.error} /></div>}
       </Section>
       {manage && <Section title={w.answers.away}><AwayText away={data.settings.away} hoursSet={data.hours_set} /></Section>}
       {editing && <Editor reply={editing === 'new' ? null : editing} all={all} onClose={() => setEditing(null)} />}

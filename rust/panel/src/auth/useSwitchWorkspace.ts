@@ -14,6 +14,8 @@ export function useSwitchWorkspace(then?: () => void) {
     onSuccess: async (next) => {
       queryClient.setQueryData(SESSION_KEY, next);
       then?.();
+      // An undo still on screen would act in the workspace now open.
+      toast.dismiss();
       // Everything else belonged to the previous workspace.
       await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== SESSION_KEY[0] });
       toast.success(t('shell.switched'));

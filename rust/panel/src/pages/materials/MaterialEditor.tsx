@@ -246,7 +246,7 @@ function TagsSection({ material }: { material: m.Material }) {
     // An unchanged explicit confirmation still reviews the labels, without locking an unknown quality/date.
     if (!Object.keys(input).length) input.labels = tags.labels ?? [];
     return m.materialTag(material.id, material.revision, input);
-  });
+  }, undefined, t('said.saved'));
   return (
     <form
       aria-label={t('materials.editor.tags')}
@@ -676,6 +676,8 @@ function BindSection({ material, olays }: { material: m.Material; olays: m.Olay[
       material.revision,
       target === 'genel' ? { kind: 'genel' } : { kind: 'olay', olay_id: target },
     ),
+    undefined,
+    t('said.filed'),
   );
   return (
     <form

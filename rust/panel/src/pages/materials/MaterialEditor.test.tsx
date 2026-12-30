@@ -310,7 +310,7 @@ it('keeps the material location available during loading and retries a failed re
   });
   const first = open();
   const editor = await screen.findByTestId('material-editor');
-  expect(within(editor).getByRole('status')).toHaveTextContent('Loading');
+  expect(within(editor).getByRole('status', { name: 'Loading' })).toBeInTheDocument();
   await user.click(await within(editor).findByRole('button', { name: 'Tags and people' }));
   await within(editor).findByRole('button', { name: 'Confirm the tags' });
   first.unmount();

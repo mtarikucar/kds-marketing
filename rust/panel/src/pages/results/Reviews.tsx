@@ -177,7 +177,7 @@ function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) 
   const [text, setText] = useState(review.answer?.text ?? '');
   const [score, setScore] = useState<number | null>(review.answer?.satisfaction ?? null);
   const { t } = useTranslation();
-  const send = useMutation({ mutationFn: () => answerReview(review.id, { text: text.trim(), satisfaction: score }), onSuccess: (r) => { setOpen(false); onDone(r); say(t('said.answerRecorded'), undefined); } });
+  const send = useMutation({ mutationFn: () => answerReview(review.id, { text: text.trim(), satisfaction: score }), onSuccess: (r) => { setOpen(false); onDone(r); say(t('said.answerRecorded')); } });
   if (!open && review.answer) {
     return (
       <section className="rounded-lg border border-success/30 bg-success-subtle p-4">

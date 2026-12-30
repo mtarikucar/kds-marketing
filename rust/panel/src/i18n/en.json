@@ -6465,7 +6465,8 @@
     "paidShare": "{{share}}% paid",
     "enterPayment": "Enter payment",
     "enterAnswer": "Enter answer",
-    "toStage": "Move to {{stage}}"
+    "toStage": "Move to {{stage}}",
+    "emptyBody": "Each sale stands here from its first stage to delivery."
   },
   "peoplePicker": {
     "search": "Search people",
@@ -6846,7 +6847,6 @@
   },
   "said": {
     "saved": "Saved",
-    "done": "Done",
     "undo": "Undo",
     "confirmed": "Confirmed",
     "released": "The text goes out as it is",
@@ -6855,20 +6855,20 @@
     "campaign": {
       "approve": "Approved",
       "decline": "Declined",
-      "pause": "Ad campaign paused",
-      "resume": "Ad campaign running again",
-      "end": "Ad campaign ended"
+      "now": "Ad campaign now: {{state}}"
     },
     "campaignOpened": "Ad campaign opened",
-    "billSaved": "Bill {{number}} saved",
     "movedTo": "Moved to {{stage}}",
     "paymentRecorded": "Payment recorded",
     "orderCancelled": "Order cancelled",
-    "orderOpened": "Order opened",
     "answerRecorded": "Answer recorded",
     "keysClosed_one": "{{count}} connection closed",
     "keysClosed_other": "{{count}} connections closed",
     "requestOpened": "Request opened",
-    "ruleRemoved": "{{name}} removed"
+    "removed": "Removed: {{name}}",
+    "putBack": "Back in its place: {{name}}",
+    "requestClosed": "Request closed",
+    "personErased": "The person's data is erased",
+    "pastErased": "The people past that time are deleted"
   }
 }

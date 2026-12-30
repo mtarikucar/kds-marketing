@@ -30,5 +30,5 @@ it('takes a rule away at one press and puts it back into the list as it is by th
   // Meanwhile somebody added another rule.
   answers['GET /api/inbox/comment-rules'] = { rules: [rule('size'), rule('colour')], window_days: 7 };
   await userEvent.click(await screen.findByRole('button', { name: en.said.undo }));
-  await waitFor(() => expect(puts()[1]).toEqual(['size', 'colour', 'price']));
+  await waitFor(() => expect(puts()[1]).toEqual(['price', 'size', 'colour']));
 });

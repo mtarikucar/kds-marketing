@@ -24,7 +24,7 @@ function Tax({ book, manage, keep }: { book: Book; manage: boolean; keep: (b: Bo
   const copy = useAdsCopy();
   const { t } = useTranslation();
   const [value, setValue] = useState(book.tax_percent === null ? '' : String(book.tax_percent));
-  const save = useMutation({ mutationFn: () => setAdTax(value.trim() === '' ? null : Number(value)), onSuccess: (b) => { keep(b); say(t('said.saved'), undefined); } });
+  const save = useMutation({ mutationFn: () => setAdTax(value.trim() === '' ? null : Number(value)), onSuccess: (b) => { keep(b); say(t('said.saved')); } });
   const changed = value.trim() !== (book.tax_percent === null ? '' : String(book.tax_percent));
   const good = value.trim() === '' || (/^\d{1,2}$/.test(value.trim()) && Number(value) <= 50);
   return (
@@ -53,7 +53,7 @@ function BillForm({ month: m, taxPercent, keep, close }: { month: AdMonth; taxPe
   const ready = number.trim() !== '' && amountMinor !== null && amountMinor > 0 && taxMinor !== null;
   const save = useMutation({
     mutationFn: () => saveAdInvoice({ month: m.month, platform: m.platform, currency: m.currency, number: number.trim(), amount_minor: amountMinor!, tax_minor: taxMinor!, link: link.trim() || null }),
-    onSuccess: (b) => { keep(b); close(); say(t('said.billSaved', { number: number.trim() }), undefined); },
+    onSuccess: (b) => { keep(b); close(); say(t('said.saved')); },
   });
   const field = 'flex min-w-0 flex-col gap-1 text-xs text-muted-foreground';
   return (

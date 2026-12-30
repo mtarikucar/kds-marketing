@@ -655,6 +655,7 @@ export function BudgetPage() {
   // The first step stands once, where the first one will be; the header takes it over from then on.
   // While it is not known which, neither shows it: a button must not move from under the pointer.
   const none = items.data?.length === 0;
+  const create = <Button data-tour="budget-create" onClick={() => setCreating('cash')}><Plus className="h-4 w-4" aria-hidden="true" />{t('budget.create')}</Button>;
   return (
     <>
       <TourHere tour="budget" {...pageShown(items)} />
@@ -663,10 +664,7 @@ export function BudgetPage() {
         description={t('budget.description')}
         actions={
           canManage && !items.isPending && !none ? (
-            <Button data-tour="budget-create" onClick={() => setCreating('cash')}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              {t('budget.create')}
-            </Button>
+            create
           ) : null
         }
       />
@@ -675,7 +673,7 @@ export function BudgetPage() {
       <QueryState query={items}>
         {none ? (
           <EmptyState title={t('budget.empty')} description={t('budget.emptyBody')}
-            action={canManage && <Button data-tour="budget-create" onClick={() => setCreating('cash')}><Plus className="h-4 w-4" aria-hidden="true" />{t('budget.create')}</Button>} />
+            action={canManage && create} />
         ) : (
           <div data-tour="budget-items" className="min-w-0 space-y-2">
             <p className="text-caption text-muted-foreground md:hidden">{t('budget.workbench.scrollHint')}</p>
