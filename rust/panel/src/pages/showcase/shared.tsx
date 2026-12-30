@@ -45,6 +45,7 @@ const REFUSALS = [
   'quote_moved_on', 'price_changed', 'review_moved_on', 'not_a_reviewer', 'not_paid', 'no_trial_needed',
   'tried_already', 'payout_needed', 'nothing_to_refund', 'refund_running', 'refund_refused', 'clashes', 'nothing_to_pay', 'not_for_a_price',
   'stands_in_a_page', 'does_not_hold', 'owner_only', 'another_module', 'not_taken',
+  'stopped', 'not_stopped', 'nothing_runs',
 ] as const;
 
 /** One step on the showcase: what it says when done, and a refusal in the person's words. */

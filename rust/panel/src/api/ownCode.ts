@@ -27,6 +27,8 @@ export interface OwnCodeOut {
   alerts: OwnAlert[];
   /** Modules that were closed: only their names are left in Jeeta's list. */
   closed: string[];
+  /** Those Jeeta stopped in every business, with why. */
+  stopped: { key: string; title: string; why: string }[];
 }
 
 /** What a trial on a copy of the records found. */
@@ -74,6 +76,8 @@ export interface OwnCodeState {
   modules: RunningModule[];
   /** The keys of those that do not run: removed from Jeeta's list, or their place was. */
   removed: string[];
+  /** Why Jeeta stopped a module everywhere, by the module's key; it does not run. */
+  stopped: Record<string, string>;
   waiting: OwnProposal[];
   decided: OwnProposal[];
   /** Newest first; only the first can be taken back. */

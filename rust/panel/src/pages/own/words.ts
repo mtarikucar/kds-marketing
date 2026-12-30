@@ -15,7 +15,7 @@ const WORDS = {
   trying: 'Trial: what you do is not written to the real records',
   would: 'Not done in a trial: {{module}}', notDone: 'Could not be done: {{why}}',
   status: { waiting: 'Waiting', live: 'In use', refused: 'Refused', taken_back: 'Taken back', stale: 'To be prepared again', failed: 'Did not pass its trial' },
-  running: 'In use', removed: 'Removed', faults: 'What they could not do', times: '{{n}} times',
+  running: 'In use', removed: 'Removed', stopped: 'Stopped by Jeeta', faults: 'What they could not do', times: '{{n}} times',
   history: 'History', others: 'Proposals not in use', now: 'Current',
   undo: 'Undo', undoTitle: 'Undo the last change?', undoBody: 'It goes back to how it was before “{{title}}”. Records written meanwhile are kept.', undone: 'Undone',
   screenError: 'The screen could not be opened', screenLeft: 'The screen was closed: it tried to go to another address', views: 'Views',

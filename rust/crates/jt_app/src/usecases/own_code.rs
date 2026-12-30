@@ -27,8 +27,8 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::flow::{Feed, FlowReceiptRow, Listening, ReceiptOutcome};
 use crate::ports::own_code::{
-    AT, Alert, Alone, Caller, Change, Code, Fault, JeetaWrite, ModuleInfo, Moved, OwnCode, Person,
-    Proposal, Reach, Screen, ScreenName, Source, Status, Undone, Version, WRITES,
+    AT, Alert, Alone, Caller, Change, Code, Fault, JeetaWrite, ModuleInfo, Moved, Origin, OwnCode,
+    Person, Proposal, RESTS, Reach, Screen, ScreenName, Source, Status, Undone, Version, WRITES,
 };
 use crate::ports::showcase::PackedCode;
 
@@ -180,9 +180,18 @@ pub struct OwnModule {
     pub screens: Vec<ScreenName>,
 }
 
+/// A module that runs nowhere: the showcase's reviewer stopped it.
+#[derive(Clone, Debug, Serialize)]
+pub struct StoppedModule {
+    pub key: String,
+    pub title: String,
+    pub why: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ListOut {
     pub modules: Vec<OwnModule>,
+    pub stopped: Vec<StoppedModule>,
     /// What the modules look out for that is so now, the first of every module first.
     pub alerts: Vec<Alert>,
     /// The modules that were closed: Jeeta's list keeps their names, but there is nothing to add.
@@ -212,6 +221,8 @@ pub struct StateOut {
     pub modules: Vec<ModuleInfo>,
     /// Those of them that do not run: a person removed them, or their place, from Jeeta's list.
     pub removed: Vec<String>,
+    /// Those that do not run because the showcase's reviewer stopped them everywhere, with why.
+    pub stopped: BTreeMap<String, String>,
     pub waiting: Vec<ProposalOut>,
     pub decided: Vec<ProposalOut>,
     pub versions: Vec<Version>,
@@ -332,12 +343,76 @@ async fn standing(deps: &Deps, ws: WorkspaceId) -> Result<Vec<ModuleInfo>, AppEr
     }
     let mut repos = deps.uow.tenant(ws).await?;
     let installed = modules::installed_ids(repos.as_mut()).await?;
-    let stands = |m: &ModuleInfo| installed.contains(m.place.as_ref().unwrap_or(&m.key));
+    drop(repos);
+    let stopped = stopped(deps, ws, &held.modules).await?;
+    let stands = |m: &ModuleInfo| {
+        installed.contains(m.place.as_ref().unwrap_or(&m.key)) && !stopped.contains_key(&m.key)
+    };
     let today = |mut m: ModuleInfo| {
         m.place = m.place.map(modules::today);
         m
     };
     Ok(held.modules.into_iter().map(today).filter(stands).collect())
+}
+
+/// Those of `modules` that the showcase's reviewer stopped, with why. One that was changed here is
+/// still the version it was taken as.
+async fn stopped(
+    deps: &Deps,
+    ws: WorkspaceId,
+    modules: &[ModuleInfo],
+) -> Result<BTreeMap<String, String>, AppError> {
+    let mut repos = deps.uow.tenant(ws).await?;
+    let stops = repos.showcase().stops().await?;
+    if stops.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let takings = repos.showcase().takings().await?;
+    drop(repos);
+    let mut out = BTreeMap::new();
+    for m in modules {
+        let source = deps.own_code.source(ws, &m.key, None).await?;
+        let Some(offer) = source.apart else { continue };
+        let taken = takings.iter().find(|t| t.offer_id.to_string() == offer);
+        let version = source.base.or(taken.map(|t| i64::from(t.version)));
+        let stop = stops
+            .iter()
+            .find(|s| version.is_some_and(|v| s.is_of(&offer, v)));
+        if let Some(s) = stop {
+            out.insert(m.key.clone(), s.why.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn is_stopped(why: &str) -> AppError {
+    AppError::conflict_with(
+        format!(
+            "Jeeta stopped this module everywhere: {why}. Its records are kept. It runs again once \
+             Jeeta lets it, or with a newer version from the store; or close it"
+        ),
+        json!({ "reason": "stopped", "why": why }),
+    )
+}
+
+/// Refuses a proposal that brings a stopped version, or a change to one that runs here.
+async fn may_come(
+    deps: &Deps,
+    ws: WorkspaceId,
+    module: &str,
+    from: Option<&Origin>,
+) -> Result<(), AppError> {
+    let why = if let Some(from) = from {
+        let mut repos = deps.uow.tenant(ws).await?;
+        let mut stops = repos.showcase().stops().await?.into_iter();
+        let stop = stops.find(|s| s.is_of(&from.offer, from.version));
+        stop.map(|s| s.why)
+    } else {
+        let mut held = deps.own_code.held(ws).await?.modules;
+        held.retain(|m| m.key == module);
+        stopped(deps, ws, &held).await?.remove(module)
+    };
+    why.map_or(Ok(()), |why| Err(is_stopped(&why)))
 }
 
 async fn note(deps: &Deps, ctx: &Ctx, what: &str, payload: Value) -> Result<(), AppError> {
@@ -355,6 +430,14 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ListOut, AppError> {
     let person = caller(deps, ctx).await?.person;
     let standing = standing(deps, ctx.workspace_id).await?;
     let held = deps.own_code.held(ctx.workspace_id).await?;
+    let stopped = stopped(deps, ctx.workspace_id, &held.modules).await?;
+    let stopped = held.modules.iter().filter_map(|m| {
+        Some(StoppedModule {
+            key: m.key.clone(),
+            title: m.title.clone(),
+            why: stopped.get(&m.key)?.clone(),
+        })
+    });
     let mut alerts = held.alerts;
     alerts.retain(|a| {
         let m = standing.iter().find(|m| m.key == a.module);
@@ -362,6 +445,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ListOut, AppError> {
     });
     Ok(ListOut {
         modules: standing.iter().map(|m| open_to(m, &person)).collect(),
+        stopped: stopped.collect(),
         alerts: first_of_each(alerts),
         closed: held.closed,
     })
@@ -440,16 +524,25 @@ async fn admit(
     proposal: Option<i64>,
     module: &str,
 ) -> Result<(), AppError> {
-    if proposal.is_some() {
-        return ctx.require(Permission::CapabilitiesManage);
+    if let Some(id) = proposal {
+        ctx.require(Permission::CapabilitiesManage)?;
+        let all = deps.own_code.history(ctx.workspace_id).await?.proposals;
+        return match all.iter().find(|p| p.id == id) {
+            Some(p) => may_come(deps, ctx.workspace_id, &p.module, p.from.as_ref()).await,
+            None => Ok(()),
+        };
     }
     ctx.require(Permission::WorkspaceRead)?;
     let standing = standing(deps, ctx.workspace_id).await?;
     if standing.iter().any(|m| m.key == module) {
-        Ok(())
-    } else {
-        Err(AppError::module_not_installed(module))
+        return Ok(());
     }
+    let held = deps.own_code.held(ctx.workspace_id).await?.modules;
+    let stopped = stopped(deps, ctx.workspace_id, &held).await?;
+    Err(stopped.get(module).map_or_else(
+        || AppError::module_not_installed(module),
+        |why| is_stopped(why),
+    ))
 }
 
 /// `code.run`: runs a module's function, then does in Jeeta what it asked for, as the caller.
@@ -597,7 +690,9 @@ pub async fn state(deps: &Deps, ctx: &Ctx) -> Result<StateOut, AppError> {
     let held = deps.own_code.held(ctx.workspace_id).await?;
     let history = deps.own_code.history(ctx.workspace_id).await?;
     let runs = standing(deps, ctx.workspace_id).await?;
-    let off = |m: &&ModuleInfo| !runs.iter().any(|r| r.key == m.key);
+    let stopped = stopped(deps, ctx.workspace_id, &held.modules).await?;
+    let off =
+        |m: &&ModuleInfo| !runs.iter().any(|r| r.key == m.key) && !stopped.contains_key(&m.key);
     let removed = held.modules.iter().filter(off);
     let (waiting, decided) = history
         .proposals
@@ -608,6 +703,7 @@ pub async fn state(deps: &Deps, ctx: &Ctx) -> Result<StateOut, AppError> {
         may_decide: ctx.authority().is_owner,
         version: held.version,
         removed: removed.map(|m| m.key.clone()).collect(),
+        stopped,
         modules: held.modules,
         waiting,
         decided,
@@ -671,6 +767,9 @@ pub async fn propose(deps: &Deps, ctx: &Ctx, input: ProposeInput) -> Result<Prop
         tests: input.tests,
         from: None,
     };
+    if change.code.is_some() {
+        may_come(deps, ctx.workspace_id, &change.key, None).await?;
+    }
     put(deps, ctx, change, &input.reason, input.replaces).await
 }
 
@@ -717,6 +816,7 @@ pub(super) async fn offered(
         tests: source.tests,
         from: None,
         apart: None,
+        base: None,
     };
     let info = own.examine(&code).await?;
     if info.place.is_some() {
@@ -972,6 +1072,7 @@ async fn answer(
         let proposals = own.history(ctx.workspace_id).await?.proposals;
         if let Some(p) = proposals.iter().find(|p| p.id == id && !p.closes) {
             free(deps, ctx, &p.module).await?;
+            may_come(deps, ctx.workspace_id, &p.module, p.from.as_ref()).await?;
             if let Some(from) = &p.from {
                 super::showcase::still_ours(deps, ctx, &from.offer).await?;
             }
@@ -1143,9 +1244,15 @@ pub async fn turn(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u
     if modules.is_empty() {
         return Ok(0);
     }
+    let held = own.held(ws).await?.modules;
+    let stopped = stopped(deps, ws, &held).await?;
     let ctx = itself(deps, ws, now, &modules);
     let caller = caller(deps, &ctx).await?;
     for (w, begun) in left.writes {
+        // It is told once it runs again.
+        if stopped.contains_key(&w.module) {
+            continue;
+        }
         end(deps, &ctx, &caller, &w, begun).await;
     }
     // Every module is once the first, so that a slow one does not stand before the others for ever.
@@ -1158,18 +1265,48 @@ pub async fn turn(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u
     for m in &modules {
         for d in &m.does {
             let key = format!("did:{}/{}", m.key, d.name);
-            if begun.elapsed() < TURN && own.due(ws, &key, now, EVERY).await? {
+            if begun.elapsed() < TURN
+                && own.due(ws, &key, now, EVERY).await?
+                && may_work(deps, &caller, m, now).await?
+            {
                 alone(deps, &ctx, &caller, m, Alone::Does(d.name.clone())).await;
                 ran += 1;
             }
         }
         let key = format!("looked:{}", m.key);
-        if !m.watch.is_empty() && begun.elapsed() < TURN && own.due(ws, &key, now, EVERY).await? {
+        if !m.watch.is_empty()
+            && begun.elapsed() < TURN
+            && own.due(ws, &key, now, EVERY).await?
+            && may_work(deps, &caller, m, now).await?
+        {
             own.watch(&caller, &m.key).await?;
             ran += 1;
         }
     }
     Ok(ran)
+}
+
+/// Whether a module may do something by itself now. Asked right before, since a turn is long: it may
+/// have been stopped, or have run as much as it may today, which is then kept as a fault.
+async fn may_work(
+    deps: &Deps,
+    caller: &Caller,
+    m: &ModuleInfo,
+    now: OffsetDateTime,
+) -> Result<bool, AppError> {
+    let ws = caller.workspace_id;
+    let stopped = stopped(deps, ws, std::slice::from_ref(m)).await?;
+    if !stopped.is_empty() {
+        return Ok(false);
+    }
+    if !deps.own_code.rests(ws, &m.key, now).await? {
+        return Ok(true);
+    }
+    let key = format!("rests:{}", m.key);
+    if deps.own_code.due(ws, &key, now, Duration::hours(6)).await? {
+        fault(deps, caller, &m.key, "", RESTS).await;
+    }
+    Ok(false)
 }
 
 /// Ends what a server that stopped had begun, or had not come to: the module is told, and what it
@@ -1247,7 +1384,8 @@ async fn feed(
     };
     let mut ran = 0;
     for (type_key, record) in waiting {
-        if begun.elapsed() >= TURN {
+        // What it cannot take now waits for it.
+        if begun.elapsed() >= TURN || !may_work(deps, caller, m, ctx.now).await? {
             break;
         }
         // Marked first: a record that breaks the module is not given to it for ever.

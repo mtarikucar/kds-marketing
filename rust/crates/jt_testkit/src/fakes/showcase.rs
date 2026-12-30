@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, ShowcaseRepo, Taking,
-    Use, VersionState,
+    Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, ShowcaseRepo, Stop,
+    Taking, Use, VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use std::cmp::Reverse;
@@ -23,10 +23,11 @@ pub struct MemShowcase {
     pub takings: Vec<Taking>,
     pub payouts: Vec<PayoutAccount>,
     pub orders: Vec<Order>,
+    pub stops: Vec<Stop>,
 }
 
 impl MemShowcase {
-    fn version(&self, offer: Uuid, version: i32) -> Option<OfferVersion> {
+    pub(super) fn version(&self, offer: Uuid, version: i32) -> Option<OfferVersion> {
         self.versions
             .iter()
             .find(|v| v.offer_id == offer && v.version == version)
@@ -230,6 +231,19 @@ impl ShowcaseRepo for MemTenant {
             .collect();
         out.sort_by_key(|t| (Reverse(t.taken_at), t.offer_id));
         Ok(out)
+    }
+    async fn stops(&mut self) -> Result<Vec<Stop>, AppError> {
+        let ws = self.ws;
+        let s = &self.state().showcase;
+        let took = |offer: Uuid| {
+            let mut all = s.takings.iter();
+            all.any(|t| (t.workspace_id, t.offer_id) == (ws, offer))
+        };
+        let ours = s
+            .stops
+            .iter()
+            .filter(|x| x.seller_workspace_id == ws || took(x.offer_id));
+        Ok(ours.cloned().collect())
     }
     async fn save_taking(&mut self, taking: &Taking) -> Result<(), AppError> {
         let taking = taking.clone();

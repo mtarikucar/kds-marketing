@@ -2256,6 +2256,18 @@ pub trait PlatformRepos: Send + Sync {
     /// Writes the reviewer's answer: a listed version becomes the one other businesses see, a
     /// refused one that was listed is taken off the showcase.
     async fn showcase_decide(&mut self, version: &showcase::OfferVersion) -> Result<(), AppError>;
+    /// A version of an offer, whatever became of it.
+    async fn showcase_version(
+        &mut self,
+        offer: Uuid,
+        version: i32,
+    ) -> Result<Option<showcase::OfferVersion>, AppError>;
+    /// Every stopped version, the newest first.
+    async fn showcase_stops(&mut self) -> Result<Vec<showcase::Stop>, AppError>;
+    /// Stops a version, or says again why.
+    async fn showcase_stop(&mut self, stop: &showcase::Stop) -> Result<(), AppError>;
+    /// Lets a stopped version run again.
+    async fn showcase_unstop(&mut self, offer: Uuid, version: i32) -> Result<(), AppError>;
     /// Who is paid for what `ws` sells.
     async fn showcase_payout(
         &mut self,

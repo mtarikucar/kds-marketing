@@ -74,6 +74,9 @@ pub struct Code {
     /// module, also after a change here. `None`: together with the business's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apart: Option<String>,
+    /// The version of that offer it is, or was made from here.
+    #[serde(default)]
+    pub base: Option<i64>,
 }
 
 /// One change to a module's tables. A step that ran never runs again and never changes.
@@ -383,6 +386,23 @@ pub struct Held {
     pub closed: Vec<String>,
 }
 
+/// What is said of a module from another business that ran as much as it may in one day.
+pub const RESTS: &str = "This module ran as much as a module from the store may in one day. It runs again tomorrow (UTC)";
+
+/// How much a version of another business's module ran in one workspace on one day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Used {
+    pub workspace_id: WorkspaceId,
+    pub offer: String,
+    /// `None`: nobody knows; it was changed in that workspace before this was kept.
+    pub version: Option<i64>,
+    /// `2026-12-30`, UTC.
+    pub day: String,
+    pub runs: i64,
+    /// How long it ran, with what it waited for Jeeta.
+    pub ms: i64,
+}
+
 /// What came before [`Held`] and what waits, for whoever changes it.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct History {
@@ -397,8 +417,9 @@ pub struct Source {
     pub code: Option<String>,
     pub tests: String,
     pub from: Option<Origin>,
-    /// The offer it is or was from ([`Code::apart`]).
+    /// The offer it is or was from ([`Code::apart`]), and which version of it ([`Code::base`]).
     pub apart: Option<String>,
+    pub base: Option<i64>,
     /// The version it runs in, or the proposal that brings it.
     pub version: Option<i64>,
     pub proposal: Option<i64>,
@@ -552,6 +573,16 @@ pub trait OwnCode: Send + Sync {
     async fn left(&self, ws: WorkspaceId, now: OffsetDateTime) -> Result<Left, AppError>;
     /// Jeeta's own list of modules followed version `n`.
     async fn moved(&self, ws: WorkspaceId, n: i64) -> Result<(), AppError>;
+    /// Whether a module from another business ran as much as it may today: what it does by itself
+    /// waits until tomorrow.
+    async fn rests(
+        &self,
+        ws: WorkspaceId,
+        module: &str,
+        now: OffsetDateTime,
+    ) -> Result<bool, AppError>;
+    /// How much what came from other businesses ran since the day of `since`, in every workspace.
+    async fn used(&self, since: OffsetDateTime) -> Result<Vec<Used>, AppError>;
     /// The workspaces that have something here.
     async fn workspaces(&self) -> Result<Vec<WorkspaceId>, AppError>;
 }
@@ -656,6 +687,12 @@ impl OwnCode for NoOwnCode {
     }
     async fn moved(&self, _: WorkspaceId, _: i64) -> Result<(), AppError> {
         Ok(())
+    }
+    async fn rests(&self, _: WorkspaceId, _: &str, _: OffsetDateTime) -> Result<bool, AppError> {
+        Ok(false)
+    }
+    async fn used(&self, _: OffsetDateTime) -> Result<Vec<Used>, AppError> {
+        Ok(vec![])
     }
     async fn workspaces(&self) -> Result<Vec<WorkspaceId>, AppError> {
         Ok(vec![])
