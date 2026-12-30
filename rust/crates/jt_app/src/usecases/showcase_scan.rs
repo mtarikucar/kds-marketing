@@ -158,7 +158,7 @@ fn unseen(c: char) -> bool {
         || (c.is_control() && c != '\t')
 }
 
-/// The lines that differ between two texts, with [`AROUND`] lines around each change: `+` stands
+/// The lines that differ between two texts, with `AROUND` lines around each change: `+` stands
 /// before a new one, `-` before one that is gone, `…` where lines are left out.
 pub fn changed_lines(old: &str, new: &str) -> String {
     let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
