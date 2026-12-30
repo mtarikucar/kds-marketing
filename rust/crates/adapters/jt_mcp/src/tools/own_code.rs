@@ -7,12 +7,14 @@ use jt_app::{
     usecases::{
         Deps,
         own_code::{self, DecideInput, ProposeInput},
+        showcase_records::{self, PageInput},
     },
 };
 use jt_tenancy::Permission;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 const MANAGE: &[Permission] = &[Permission::CapabilitiesManage];
 const READ: &[Permission] = &[Permission::WorkspaceRead];
@@ -39,6 +41,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: MANAGE,
             schema: schema_for::<NoArgs>,
             run: state,
+        },
+        ToolDef {
+            use_case: "code.records",
+            description: "Read out what a module from the store keeps in this business, also after it was removed: with offer_id alone its tables and how many rows each has, with table a page of its rows (next is the after of the following page). records in jeeta_code_state lists the modules and, for one that is gone, when its records are deleted: 30 days after; taken again before, it has them back. [risk: READ]",
+            permissions: MANAGE,
+            schema: schema_for::<RecordsArgs>,
+            run: records,
         },
         ToolDef {
             use_case: "code.read",
@@ -92,6 +101,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     ]
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RecordsArgs {
+    offer_id: Uuid,
+    /// Left out: only the names of the tables.
+    #[serde(default)]
+    table: Option<String>,
+    /// How many rows to pass over.
+    #[serde(default)]
+    after: u64,
+    /// At most how many rows, up to 1000; 100 when left out.
+    #[serde(default)]
+    limit: Option<u64>,
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
@@ -174,6 +197,17 @@ fn state<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(v)?;
         to_json(&own_code::state(d, c).await?)
+    })
+}
+fn records<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: RecordsArgs = args(v)?;
+        let input = PageInput {
+            table: a.table,
+            after: a.after,
+            limit: a.limit,
+        };
+        to_json(&showcase_records::page(d, c, a.offer_id, input).await?)
     })
 }
 fn read<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

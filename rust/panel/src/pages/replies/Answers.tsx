@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
@@ -26,7 +27,7 @@ function Editor({ reply, all, onClose }: { reply: SavedReply | null; all: SavedR
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !save.isPending) onClose(); }}>
       <DialogContent aria-describedby={undefined} dismissible={!save.isPending}>
-        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <KeepForm className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <DialogHeader className="pr-7"><DialogTitle>{reply ? w.edit : w.answers.add}</DialogTitle></DialogHeader>
           <Field label={w.answers.situation}>{({ id }) => (
             <select id={id} className={selectClass} value={situation} onChange={(e) => setSituation(e.target.value as Situation)}>
@@ -39,7 +40,7 @@ function Editor({ reply, all, onClose }: { reply: SavedReply | null; all: SavedR
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>{w.cancel}</Button>
             <Button type="submit" loading={save.isPending} disabled={!text.trim()}>{w.save}</Button>
           </DialogFooter>
-        </form>
+        </KeepForm>
       </DialogContent>
     </Dialog>
   );
@@ -52,7 +53,7 @@ function AwayText({ away, hoursSet }: { away: { on: boolean; text: string }; hou
   const save = useSettings();
   const ready = (!on || !!text.trim()) && !save.isPending;
   return (
-    <form className="space-y-3 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate({ away: { on, text: text.trim() } }); }}>
+    <KeepForm className="space-y-3 p-4 text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate({ away: { on, text: text.trim() } }); }}>
       <label className="flex min-h-11 items-center gap-3"><Switch checked={on} onCheckedChange={setOn} aria-label={w.answers.awayOn} />{w.answers.awayOn}</label>
       <Textarea aria-label={w.answers.away} rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
       <ErrorCallout error={save.error} />
@@ -60,7 +61,7 @@ function AwayText({ away, hoursSet }: { away: { on: boolean; text: string }; hou
         <Button type="submit" size="sm" loading={save.isPending} disabled={!ready}>{save.isSuccess ? w.saved : w.save}</Button>
         {on && !hoursSet && <Button asChild size="sm" variant="outline"><Link to="/capabilities">{w.answers.setHours}</Link></Button>}
       </div>
-    </form>
+    </KeepForm>
   );
 }
 

@@ -34,7 +34,7 @@ use jt_ledger::{Actor, LedgerEntry, Subject};
 use jt_tenancy::Permission;
 
 use super::knowledge::{conflict, person};
-use super::modules::{self, Blueprint};
+use super::modules::{self, Blueprint, InstallInput};
 use super::own_code::{self, Touch};
 use super::showcase_sales::{self, OrderOut, PayoutOut};
 use super::{Deps, action, hash_token, invalid, ledger_entry};
@@ -1106,6 +1106,7 @@ pub(super) async fn had_it(
         trial_until,
         ended: false,
         keeps_version,
+        gone_at: None,
         taken_at: since.map_or(ctx.now, |t| t.taken_at),
         updated_at: ctx.now,
     };
@@ -1222,6 +1223,10 @@ async fn bring(
         ));
     }
     let proposal = before_owner(deps, ctx, offer, version).await?;
+    if own_code::off_the_list(deps, ctx.workspace_id, offer.id, &key).await? {
+        // Taken off the list by hand, and wanted again.
+        modules::install(deps, ctx, &key, InstallInput { blueprint: None }).await?;
+    }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
     let n = version.version;

@@ -98,6 +98,8 @@ describe('OutreachTemplates', () => {
     await user.clear(name);
     await user.type(name, 'Taslak ad');
     await openTemplate('Hatırlatma');
+    // What was typed is asked about first; leaving it brings the other template's own words.
+    await user.click(await screen.findByRole('button', { name: en.kit.discard.drop }));
     expect(screen.getByRole('textbox', { name: en.leads.templates.name })).toHaveValue('Hatırlatma');
     expect(screen.getByRole('textbox', { name: en.leads.templates.subject })).toHaveValue('Hello {{company}}');
   });

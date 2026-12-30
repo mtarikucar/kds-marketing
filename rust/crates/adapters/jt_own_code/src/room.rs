@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use jt_app::ports::own_code::{
     AT, Alert, Alone, Change, Code, Fault, FunctionInfo, Held, JeetaWrite, Left, ModuleInfo, Moved,
-    Origin, Person, Proposal, Ran, Reach, Report, Screen, ScreenName, Source, Status, TrialStep,
-    Version, WRITES,
+    Origin, PageFrom, Person, Proposal, Ran, Reach, Records, Report, Screen, ScreenName, Source,
+    Status, TrialStep, Version, WRITES,
 };
 use jt_app::usecases::own_code::{PRESSED, reach};
 use jt_own_box::Module;
@@ -1312,6 +1312,115 @@ impl Room {
         })
     }
 
+    /// The offers whose records are here.
+    pub fn with_records(&self) -> Res<Vec<String>> {
+        let files = file(std::fs::read_dir(&self.dir))?.flatten();
+        let names = files.filter_map(|f| f.file_name().into_string().ok());
+        let offer = |n: String| Some(n.strip_prefix("from-")?.strip_suffix(".sqlite")?.to_owned());
+        Ok(names.filter_map(offer).collect())
+    }
+
+    /// A page of what the modules of `offer` keep, read out in their box: no other place opens what
+    /// they wrote.
+    pub fn records_page(&self, offer: &str, from: Option<&PageFrom>) -> Res<Records> {
+        if !self.with_records()?.iter().any(|o| o == offer) {
+            return Err(no_records());
+        }
+        let set = Set {
+            modules: vec![Code {
+                key: "records".into(),
+                code: include_str!("records.js").into(),
+                tests: String::new(),
+                from: None,
+                apart: None,
+                base: None,
+            }],
+            apart: Some(offer.to_owned()),
+            ..Set::default()
+        };
+        let mut data = self.load(&records(Some(offer)))?;
+        let nobody_there = Person {
+            id: None,
+            name: "Jeeta".into(),
+            role: None,
+            permissions: vec![],
+            agent: false,
+        };
+        let op = self.call("records", "page", &json!({ "from": from }), &nobody_there);
+        let ran: Ran = told(self.operate(&set, &mut data, op, false, &nothing)?)?;
+        told(ran.result)
+    }
+
+    /// [`Room::withdraw`], then deletes the records of `offer` and every copy of them. Refused while
+    /// `offer` is only about to come: the owner has not answered yet.
+    pub fn erase(&self, offer: &str, by: &str, why: &str) -> Res<Option<Moved>> {
+        let ours = |m: &Code| m.apart.as_deref() == Some(offer);
+        let runs = self.live()?.modules.iter().any(ours);
+        let waiting = self.found("status='waiting'")?;
+        let from = |p: &Proposal| p.from.as_ref().is_some_and(|o| o.offer == offer);
+        if !runs && waiting.iter().any(from) {
+            return Err(clash(
+                "This module waits for the owner's answer: answer it first",
+            ));
+        }
+        // Before withdrawing, which takes the offer out of the versions they are told by.
+        for n in self.copies()? {
+            if self.whose_copy(n)?.is_none_or(|of| of == offer) {
+                self.forget_copy(n)?;
+            }
+        }
+        let moved = self.withdraw(offer, by, why)?;
+        if let Some(moved) = &moved {
+            self.forget_copy(moved.n)?;
+        }
+        // What its watches said was read from its records.
+        let live = self.live()?;
+        let alerts: Option<Vec<Alert>> = self.get("alerts")?.map(|a| parse(&a)).transpose()?;
+        if let Some(mut alerts) = alerts {
+            alerts.retain(|a| live.info(&a.module).is_ok());
+            self.set("alerts", &json!(alerts).to_string())?;
+        }
+        // Last: while it is there, a run that was cut off is done again.
+        file(std::fs::remove_file(self.dir.join(records(Some(offer)))))?;
+        Ok(moved)
+    }
+    /// The versions a copy of the records from before is kept of.
+    fn copies(&self) -> Res<Vec<i64>> {
+        let dir = self.dir.join("kept");
+        if !dir.is_dir() {
+            return Ok(vec![]);
+        }
+        let files = file(std::fs::read_dir(dir))?.flatten();
+        let names = files.filter_map(|f| f.file_name().into_string().ok());
+        Ok(names
+            .filter_map(|n| n.strip_suffix(".sqlite")?.parse().ok())
+            .collect())
+    }
+    /// Whose records the copy from before version `n` holds: an offer, or `""` for the business's
+    /// own. A copy from before this was noted is told by what `n` changed; `None` when that is an
+    /// offer taken out of the versions since, so that no step back leads to the copy.
+    fn whose_copy(&self, n: i64) -> Res<Option<String>> {
+        if let Some(of) = self.get(&copy_of(n))? {
+            return Ok(Some(of));
+        }
+        let set = |n| -> Res<Set> {
+            Ok(self
+                .version(Some(n))?
+                .map(|(set, _)| set)
+                .unwrap_or_default())
+        };
+        let (before, after): (Set, Set) = (set(n - 1)?, set(n)?);
+        Ok(changed(&after, &before).map(|m| m.apart.unwrap_or_default()))
+    }
+    /// Deletes the copy of the records from before version `n`.
+    fn forget_copy(&self, n: i64) -> Res<()> {
+        self.forget(&kept(n));
+        sql(self
+            .state
+            .execute("delete from kv where key=?", [copy_of(n)]))
+        .map(drop)
+    }
+
     /// Puts `to` live: keeps a copy of the records, prepares them, remembers the version, all of
     /// it with what `also` writes or none of it.
     #[allow(clippy::too_many_arguments)]
@@ -1326,18 +1435,13 @@ impl Room {
         also: impl FnOnce(Moved) -> Res<T>,
     ) -> Res<T> {
         let n = live.n + 1;
-        // One change is one module, so one file of records.
-        let changed = |a: &Set, b: &Set| {
-            let mut all = a.modules.iter();
-            all.find(|m| b.code(&m.key) != Some(m)).cloned()
-        };
-        let apart = changed(to, live).or_else(|| changed(live, to));
-        let apart = apart.and_then(|m| m.apart);
+        let apart = changed(to, live).and_then(|m| m.apart);
         let file = records(apart.as_deref());
         let old = self.load(&file)?;
         let mut data = old.clone();
         self.prepare(&to.beside(apart.as_deref()), &mut data)?;
         self.save(&kept(n), &old)?;
+        self.set(&copy_of(n), apart.as_deref().unwrap_or_default())?;
         let moved = Moved {
             n,
             at: self.now.clone(),
@@ -1386,7 +1490,7 @@ impl Room {
             Ok(out)
         });
         if done.is_ok() {
-            self.forget(&kept(n - KEPT));
+            self.forget_copy(n - KEPT)?;
         }
         done
     }
@@ -1483,6 +1587,27 @@ fn copy(id: i64, person: &Person) -> String {
     format!("try-{id}-{who}{agent}.sqlite")
 }
 /// The records from before version `n`.
+/// The module that differs between `to` and `from`: one change is one module, so one file of records.
+fn changed(to: &Set, from: &Set) -> Option<Code> {
+    let new = |a: &Set, b: &Set| {
+        let mut all = a.modules.iter();
+        all.find(|m| b.code(&m.key) != Some(m)).cloned()
+    };
+    new(to, from).or_else(|| new(from, to))
+}
+
+/// The answer about an offer without records here.
+pub(crate) fn no_records() -> Bad {
+    missing(
+        "No records of this module are kept here: records in jeeta_code_state lists those that are",
+    )
+}
+
+/// Where it is noted whose records the copy from before version `n` holds.
+fn copy_of(n: i64) -> String {
+    format!("copy:{n}")
+}
+
 fn kept(n: i64) -> String {
     format!("kept/{n}.sqlite")
 }

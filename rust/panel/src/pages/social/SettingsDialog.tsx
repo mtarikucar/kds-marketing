@@ -291,7 +291,7 @@ function RuleLine({ rule, settings, decider, editing, onEdit, onClose }: { rule:
           {rule.fields.map((f, i) => (
             <label key={f.key} className="flex min-w-0 flex-[1_1_10rem] flex-col gap-1 text-xs">
               <span>{f.label}</span>
-              <input className={fieldClass} inputMode={f.list ? undefined : 'decimal'} list={f.list} autoFocus={i === 0} value={values[f.key] ?? ''} onChange={(e) => { setOutcome(null); setValues((v) => ({ ...v, [f.key]: e.target.value })); }} />
+              <input className={fieldClass} aria-invalid={outcome === 'invalid' || undefined} inputMode={f.list ? undefined : 'decimal'} list={f.list} autoFocus={i === 0} value={values[f.key] ?? ''} onChange={(e) => { setOutcome(null); setValues((v) => ({ ...v, [f.key]: e.target.value })); }} />
             </label>
           ))}
           {rule.fields.some((f) => f.list) && <datalist id="posting-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>}

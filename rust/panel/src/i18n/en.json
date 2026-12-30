@@ -537,6 +537,11 @@
   },
   "kit": {
     "close": "Close",
+    "discard": {
+      "title": "Discard what you typed?",
+      "keep": "Keep editing",
+      "drop": "Discard"
+    },
     "loading": "Loading",
     "notifications": "Notifications",
     "theme": {

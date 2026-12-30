@@ -1,9 +1,11 @@
-import { forwardRef, useRef } from 'react';
+import { forwardRef, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from './cn';
+import { Button } from './Button';
 import { IconButton } from './IconButton';
+import { useTyped } from './typed';
 
 /**
  * Modal dialog built on @radix-ui/react-dialog. Radix supplies the accessible
@@ -33,6 +35,49 @@ export const DialogOverlay = forwardRef<
 ));
 DialogOverlay.displayName = 'DialogOverlay';
 
+/** Asks before what a person typed goes away. */
+export function DiscardDialog({ open, onKeep, onDiscard }: { open: boolean; onKeep: () => void; onDiscard: () => void }) {
+  const { t } = useTranslation();
+  if (!open) return null;
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) onKeep(); }}>
+      <DialogContent role="alertdialog" className="max-w-sm" aria-describedby={undefined}>
+        <DialogHeader><DialogTitle>{t('kit.discard.title')}</DialogTitle></DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onDiscard}>{t('kit.discard.drop')}</Button>
+          <Button onClick={onKeep}>{t('kit.discard.keep')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Keeps a dialog or a sheet open when a stray click, Escape or its X would throw away what was
+ * typed in it, and asks. Its own Cancel is a decision already and does not ask.
+ */
+export function useKeepOpen() {
+  const typed = useTyped();
+  const close = useRef<HTMLButtonElement>(null);
+  const leaving = useRef(false);
+  const [asking, setAsking] = useState(false);
+  const hold = (event: { defaultPrevented: boolean; preventDefault: () => void }) => {
+    if (event.defaultPrevented || leaving.current || !typed.unsaved()) return;
+    event.preventDefault();
+    setAsking(true);
+  };
+  return {
+    on: typed.on,
+    hold,
+    ask: (
+      <>
+        <DialogPrimitive.Close ref={close} hidden tabIndex={-1} />
+        <DiscardDialog open={asking} onKeep={() => setAsking(false)} onDiscard={() => { leaving.current = true; close.current?.click(); leaving.current = false; setAsking(false); }} />
+      </>
+    ),
+  };
+}
+
 export interface DialogContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   /**
@@ -49,6 +94,7 @@ export const DialogContent = forwardRef<
 >(({ className, children, dismissible = true, onEscapeKeyDown, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
+  const keep = useKeepOpen();
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -68,10 +114,12 @@ export const DialogContent = forwardRef<
         onEscapeKeyDown={(event) => {
           if (!dismissible) event.preventDefault();
           onEscapeKeyDown?.(event);
+          keep.hold(event);
         }}
         onInteractOutside={(event) => {
           if (!dismissible) event.preventDefault();
           onInteractOutside?.(event);
+          keep.hold(event);
         }}
         onOpenAutoFocus={(event) => {
           // Controlled dialogs often have an ordinary button rather than DialogTrigger.
@@ -86,9 +134,11 @@ export const DialogContent = forwardRef<
             opener.current.focus({ preventScroll: true });
           }
         }}
+        {...keep.on}
         {...props}
       >
         {children}
+        {keep.ask}
         {dismissible && (
           <DialogPrimitive.Close asChild>
             <IconButton
@@ -96,6 +146,7 @@ export const DialogContent = forwardRef<
               variant="ghost"
               size="sm"
               className="absolute end-4 top-4"
+              onClick={keep.hold}
             >
               <X className="h-4 w-4" />
             </IconButton>

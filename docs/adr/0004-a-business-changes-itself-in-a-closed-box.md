@@ -37,7 +37,8 @@ owner may keep the version they have (`usecases::showcase_updates`).
   right between modules of one hand. A module that came from another business runs in a box with nothing
   else in it and keeps its records in a file of its own, named after the offer. That stays so when the
   business's agent changes it, for most of its code is still the seller's. The file outlives the module
-  and only the same offer finds it again.
+  by 30 days, in which only the same offer finds it again and the business reads it out as before; then it
+  is deleted with every copy kept for going back. The server's own backups are left to run out.
 - Within that border the modules of one business may call each other (`ctx.call`, `emit`), which ADR 0001
   dropped for Jeeta's own. The reason there was that swapping a step needed new Jeeta code; here the same
   agent writes both sides and tries them together. Between a module of the business and one of Jeeta, 0001

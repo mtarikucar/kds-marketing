@@ -79,7 +79,9 @@ export {
   DialogFooter,
   DialogTitle,
   DialogDescription,
+  DiscardDialog,
 } from './Dialog';
+export { controlClass } from './control';
 export {
   Sheet,
   SheetTrigger,

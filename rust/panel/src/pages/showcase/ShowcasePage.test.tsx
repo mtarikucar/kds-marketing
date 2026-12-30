@@ -257,7 +257,7 @@ describe('My modules', () => {
   const calendar = { key: 'takvim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'inbox', screens: [{ name: 'list', title: 'Days' }], functions: [], does: [] };
   const proposal = (module: string) => ({ id: 7, at: '2026-12-29T10:00:00Z', by: 'Agent', module, closes: false, from: null, title: 'Advice', reason: 'Gerekli', status: 'waiting', decided_at: null, decided_by: null, note: null, touches: [],
     report: { ok: true, title: 'Deposit', place: null, steps: [], changes: [], warnings: [], reads: [], writes: [], screens: [], does: [] } });
-  const code = (over: object) => ({ 'GET /api/code/state': { may_decide: true, version: 1, modules: [], removed: [], stopped: {}, waiting: [], decided: [], versions: [], faults: [], ...over } });
+  const code = (over: object) => ({ 'GET /api/code/state': { may_decide: true, version: 1, modules: [], removed: [], stopped: {}, waiting: [], decided: [], versions: [], faults: [], records: [], ...over } });
 
   it('reads_a_module_that_joined_a_page_of_jeeta_from_its_code', async () => {
     // What it leaves in Jeeta's list says it is taken out, though it runs.

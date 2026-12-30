@@ -93,8 +93,8 @@ export function OlayDialog({
               requestKey.current = null;
             }}
             occasions={calendar.data?.entries ?? []}
+            problem={problem}
           />
-          {problem && <p role="alert" className="text-sm text-danger">{t(`content.olay.problem.${problem}`)}</p>}
           <MaterialsError error={save.error} />
           <Button type="submit" loading={save.isPending}>{olay ? t('materials.olay.save') : t('materials.olay.create')}</Button>
         </form>

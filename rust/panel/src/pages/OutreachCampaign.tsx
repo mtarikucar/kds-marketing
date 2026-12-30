@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState, type FormEvent } from 'react';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -352,7 +353,7 @@ function CampaignEditor({ out }: { out: CampaignOut | null }) {
   };
   const startLocal = def.schedule.start_at ? def.schedule.start_at.slice(0, 16) : '';
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} aria-label={t('leads.campaign.editor')}>
+    <KeepForm className="flex flex-col gap-4" onSubmit={submit} aria-label={t('leads.campaign.editor')}>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="flex flex-col gap-1 text-sm">
           {t('leads.campaign.name')}
@@ -433,7 +434,7 @@ function CampaignEditor({ out }: { out: CampaignOut | null }) {
           {c ? t('leads.campaign.saveRevision') : t('leads.campaign.create')}
         </Button>
       </div>
-    </form>
+    </KeepForm>
   );
 }
 

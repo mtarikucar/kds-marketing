@@ -8,7 +8,7 @@ import { installModule, type WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, Checkbox, Input, Textarea, cn, toast } from '@/components/ui';
+import { controlClass, Badge, Button, Callout, Checkbox, Input, Textarea, cn, toast } from '@/components/ui';
 import { flowKey, isOutside, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
@@ -18,7 +18,7 @@ import { RecordForm } from './RecordForm';
 import { useFlowCopy } from './copy';
 
 export const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
-const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const selectClass = controlClass;
 
 function RecordLink({ link, label }: { link: string; label: string }) {
   if (link.startsWith('/')) return <Button asChild variant="ghost" size="sm"><Link to={link}>{label}<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></Link></Button>;

@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -188,7 +189,7 @@ function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) 
     );
   }
   return (
-    <form className="space-y-3 rounded-lg border border-border bg-surface p-4" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+    <KeepForm className="space-y-3 rounded-lg border border-border bg-surface p-4" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
       {review.asks_satisfaction && (
         <div role="radiogroup" aria-label={copy.content}>
           <p className="mb-1.5 text-sm font-semibold">{copy.content}</p>
@@ -204,7 +205,7 @@ function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) 
       <Textarea id="review-answer" rows={4} maxLength={1500} placeholder={copy.answerHint} value={text} onChange={(e) => setText(e.target.value)} />
       <ErrorCallout error={send.error} />
       <Button type="submit" loading={send.isPending} disabled={!text.trim() && score == null}>{copy.send}</Button>
-    </form>
+    </KeepForm>
   );
 }
 

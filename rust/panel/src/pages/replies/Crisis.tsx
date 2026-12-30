@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState } from 'react';
 import { ExternalLink, Plus, X } from 'lucide-react';
 import * as api from '@/api/community';
@@ -99,7 +100,7 @@ function Plan({ plan, mail }: { plan: CrisisPlan; mail: boolean }) {
   const numbers = levels.map(Number) as CrisisPlan['thresholds'];
   const rising = numbers.every((n) => Number.isInteger(n) && n > 0) && numbers[0] < numbers[1] && numbers[1] < numbers[2];
   return (
-    <form className="space-y-4 p-4 text-sm" {...fresh(save)} onSubmit={(e) => {
+    <KeepForm className="space-y-4 p-4 text-sm" {...fresh(save)} onSubmit={(e) => {
       e.preventDefault();
       if (rising && !save.isPending) save.mutate({ mail: told, crisis: { thresholds: numbers, stop_posts_from: stop, decides: named(decides), backup: named(backup) } });
     }}>
@@ -121,7 +122,7 @@ function Plan({ plan, mail }: { plan: CrisisPlan; mail: boolean }) {
       <label className="flex min-h-11 items-center gap-3"><Switch checked={told} onCheckedChange={setTold} aria-label={w.crisis.mail} />{w.crisis.mail}</label>
       <ErrorCallout error={save.error} />
       <Button type="submit" size="sm" loading={save.isPending} disabled={!rising}>{save.isSuccess ? w.saved : w.save}</Button>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -134,7 +135,7 @@ function Recovery({ rows, manage }: { rows: RecoveryContact[]; manage: boolean }
   const change = (n: number, next: Partial<RecoveryContact>) => setList(list.map((r, i) => (i === n ? { ...r, ...next } : r)));
   const ready = list.every((r) => r.platform.trim());
   return (
-    <form className="text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate({ recovery: list }); }}>
+    <KeepForm className="text-sm" {...fresh(save)} onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate({ recovery: list }); }}>
       <ul className="divide-y divide-border">
         {list.map((r, n) => (
           <li key={n} className="grid items-center gap-2 px-4 py-3 sm:grid-cols-[9rem_1fr_1fr_auto]">
@@ -158,7 +159,7 @@ function Recovery({ rows, manage }: { rows: RecoveryContact[]; manage: boolean }
           </div>
         </div>
       )}
-    </form>
+    </KeepForm>
   );
 }
 

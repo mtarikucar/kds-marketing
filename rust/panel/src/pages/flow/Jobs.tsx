@@ -6,7 +6,7 @@ import { askService, cancelFlowJob, getFlowJobs, saveService, setServiceProvider
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Checkbox, Input, Label, Progress } from '@/components/ui';
+import { controlClass, Badge, Button, Checkbox, Input, Label, Progress } from '@/components/ui';
 import { fieldLabel, flowKey, kindKeyOf, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { can, currentMembership } from '@/lib/roles';
 import { Field, valueOf } from './RecordForm';
@@ -16,7 +16,7 @@ const OPEN: JobState[] = ['asked', 'accepted', 'cancelling'];
 const TONE: Record<JobState, 'primary' | 'warning' | 'success' | 'danger' | 'neutral'> = {
   asked: 'neutral', accepted: 'primary', cancelling: 'warning', done: 'success', refused: 'danger', failed: 'danger', cancelled: 'neutral', timed_out: 'danger',
 };
-const selectClass = 'h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const selectClass = controlClass;
 const jobsKey = (workspaceId: string | null | undefined) => ['flow-jobs', workspaceId] as const;
 
 /** Who an end of a call is, in words: a module, an agent, a tool, or a person. */

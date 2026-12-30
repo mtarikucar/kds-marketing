@@ -557,6 +557,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("code.list", Exempt, "jeeta_code_list", ("GET", "/api/code"), Read),
     twin("code.state", Exempt, "jeeta_code_state", ("GET", "/api/code/state"), Read),
     twin("code.guide", Exempt, "jeeta_code_guide", ("GET", "/api/code/guide"), Read),
+    twin("code.records", Exempt, "jeeta_code_records", ("GET", "/api/code/records/{offer_id}"), Read),
     twin("code.read", Exempt, "jeeta_code_read", ("GET", "/api/code/modules/{module}"), Read),
     twin("code.propose", Exempt, "jeeta_code_propose", ("POST", "/api/code/proposals"), Write),
     twin("code.take_back", Exempt, "jeeta_code_take_back", ("POST", "/api/code/proposals/{id}/take-back"), Write),

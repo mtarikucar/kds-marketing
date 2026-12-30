@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use jt_app::ports::own_code::{Alone, Change, Code, Origin, Person, Proposal, Ran, Status};
+use jt_app::ports::own_code::{
+    Alone, Change, Code, Origin, PageFrom, Person, Proposal, Ran, Status,
+};
 use jt_own_code::closed::Closed;
 use jt_own_code::room::{For, Room};
 use jt_own_code::{Kind, Res};
@@ -971,4 +973,48 @@ fn tomorrow_of(now: &str) -> String {
     let format = &time::format_description::well_known::Rfc3339;
     let day = time::OffsetDateTime::parse(now, format).unwrap() + time::Duration::DAY;
     day.format(format).unwrap()
+}
+
+#[test]
+fn what_a_module_from_the_store_kept_is_deleted_and_the_business_keeps_its_own() {
+    let temp = Temp::new();
+    let room = temp.room();
+    let me = person(&["inbox.work"]);
+    live(&room, CODE, TESTS);
+    run(&room, "yaz", json!({"kalip": "A", "adet": 2}), &me).unwrap();
+    let code = r#"export default { title: "Kasa", about: "Kasa", place: null,
+  migrations: [{ id: "kasa-1", sql: "create table kasa_not(ad text, iz blob)" }],
+  functions: { yaz: { about: "Yaz", write: true, input: {}, run(ctx) { ctx.insert("insert into kasa_not values('a',x'0aff')"); return 1; } } } };"#;
+    let change = Change {
+        key: "kasa".into(),
+        code: Some(code.into()),
+        tests: r#"export function yazar(t) { t.equal(t.call("kasa", "yaz"), 1); }"#.into(),
+        from: Some(Origin {
+            offer: "o-1".into(),
+            version: 1,
+            seller: "Satıcı".into(),
+        }),
+    };
+    let p = room.propose(change, "neden", None, by(&me)).unwrap();
+    assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
+    room.accept(p.id, by(&me)).unwrap();
+    room.run("kasa", "yaz", &json!({}), by(&me)).unwrap();
+    let from = PageFrom {
+        table: "kasa_not".into(),
+        after: 0,
+        limit: 10,
+    };
+    let page = room.records_page("o-1", Some(&from)).unwrap();
+    assert_eq!(page.rows, [json!({"ad": "a", "iz": "0AFF"})]);
+    // As the release before kept the copies: without noting whose they are.
+    let state = rusqlite::Connection::open(temp.0.join("state.sqlite")).unwrap();
+    let noted = state.execute("delete from kv where key like 'copy:%'", []);
+    assert_eq!(noted.unwrap(), 2);
+
+    room.erase("o-1", "Jeeta", "bitti").unwrap();
+    assert_eq!(room.with_records().unwrap(), Vec::<String>::new());
+    let kept = std::fs::read_dir(temp.0.join("kept")).unwrap().flatten();
+    let kept: Vec<_> = kept.map(|f| f.file_name()).collect();
+    assert_eq!(kept, ["1.sqlite"], "the copy of the business's own stays");
+    assert_eq!(totals(&room), json!([{"kalip": "A", "adet": 2}]));
 }

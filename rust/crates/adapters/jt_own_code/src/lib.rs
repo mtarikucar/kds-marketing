@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::own_code::{
-    Alone, Caller, Change, Code, Held, History, Left, ModuleInfo, Moved, OwnCode, Proposal, Ran,
-    Screen, Source, Status, Then, Used,
+    Alone, Caller, Change, Code, Held, History, Left, ModuleInfo, Moved, OwnCode, PageFrom,
+    Proposal, Ran, Records, Screen, Source, Status, Then, Used,
 };
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
@@ -283,6 +283,35 @@ impl OwnCode for FileOwnCode {
         let (offer, why) = (offer.to_owned(), why.to_owned());
         self.on_behalf(caller, true, move |r, who| {
             r.withdraw(&offer, &who.person.name, &why)
+        })
+        .await
+    }
+    async fn with_records(&self, ws: WorkspaceId) -> Result<Vec<String>, AppError> {
+        Ok(self
+            .look(ws, EPOCH, Room::with_records)
+            .await?
+            .unwrap_or_default())
+    }
+    async fn records(
+        &self,
+        ws: WorkspaceId,
+        offer: &str,
+        from: Option<PageFrom>,
+    ) -> Result<Records, AppError> {
+        let offer = offer.to_owned();
+        let page = move |r: &Room| r.records_page(&offer, from.as_ref());
+        let page = self.look(ws, EPOCH, page).await?;
+        page.ok_or_else(|| room::no_records().into())
+    }
+    async fn erase(
+        &self,
+        caller: &Caller,
+        offer: &str,
+        why: &str,
+    ) -> Result<Option<Moved>, AppError> {
+        let (offer, why) = (offer.to_owned(), why.to_owned());
+        self.on_behalf(caller, true, move |r, who| {
+            r.erase(&offer, &who.person.name, &why)
         })
         .await
     }

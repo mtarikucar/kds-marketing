@@ -6,10 +6,12 @@ import { PROVIDER_FUTURE, ROUTER_FUTURE, routes } from './App';
 import { isApiError, setUnauthorizedHandler } from './api/client';
 import i18n from './i18n/config';
 import { fetchPagesOf, fetchRestWhenIdle } from './lib/lazyPage';
+import { goToFirstInvalid } from './lib/firstInvalid';
 import { startTheme } from './lib/theme';
 import './index.css';
 
 startTheme();
+goToFirstInvalid();
 document.title = i18n.t('app.name');
 
 const router = createBrowserRouter(routes, { future: ROUTER_FUTURE });

@@ -1,6 +1,6 @@
 import { Plus, X } from 'lucide-react';
 import type { FormatField } from '@/api/flow';
-import { cn, Input } from '@/components/ui';
+import { controlClass, cn, Input } from '@/components/ui';
 import { useKindWords } from '@/lib/flow';
 import { useFlowCopy } from './copy';
 
@@ -26,7 +26,7 @@ export function FormatEditor({ kind, value, onChange, disabled }: { kind: string
       <Input aria-label={copy('fieldName')} placeholder={copy('fieldName')} value={f.name} maxLength={40} className="h-9 min-w-0 flex-1"
         onChange={e => set(i, { name: fieldNameOf(e.target.value) })} />
       <select aria-label={copy('fieldType')} value={f.type} onChange={e => set(i, { type: e.target.value as FormatField['type'] })}
-        className="h-9 rounded-md border border-border bg-background px-2 text-sm">
+        className={cn(controlClass, 'w-auto')}>
         {TYPES.map(t => <option key={t} value={t}>{copy(`type_${t}`)}</option>)}
       </select>
       <button type="button" aria-pressed={!!f.required} title={copy('fieldRequired')} onClick={() => set(i, { required: !f.required })}

@@ -202,6 +202,7 @@ const EXEMPT_IDS: &[&str] = &[
     "code.list",
     "code.state",
     "code.guide",
+    "code.records",
     "code.read",
     "code.propose",
     "code.take_back",
