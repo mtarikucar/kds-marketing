@@ -550,12 +550,13 @@ pub(crate) async fn seller(conn: &mut PgConnection, ws: WorkspaceId) -> Result<S
     .fetch_all(&mut *conn)
     .await
     .map_err(|e| map_sqlx(e, "a seller's owners"))?;
-    let check: Option<serde_json::Value> =
-        sqlx::query_scalar("select to_jsonb(c) from seller_checks c where c.workspace_id=$1")
-            .bind(ws.as_uuid())
-            .fetch_optional(conn)
-            .await
-            .map_err(|e| map_sqlx(e, "a seller's check"))?;
+    let check: Option<serde_json::Value> = sqlx::query_scalar(
+        "select to_jsonb(c) from seller_checks c where c.seller_workspace_id=$1",
+    )
+    .bind(ws.as_uuid())
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "a seller's check"))?;
     let owner = |(id, email): (Uuid, String)| SellerOwner {
         user_id: id.into(),
         email,
@@ -572,7 +573,7 @@ pub(crate) async fn check_seller(
     check: Option<&SellerCheck>,
 ) -> Result<(), AppError> {
     let Some(c) = check else {
-        return sqlx::query("delete from seller_checks where workspace_id=$1")
+        return sqlx::query("delete from seller_checks where seller_workspace_id=$1")
             .bind(ws.as_uuid())
             .execute(conn)
             .await
@@ -580,8 +581,8 @@ pub(crate) async fn check_seller(
             .map_err(|e| map_sqlx(e, "take a seller's check back"));
     };
     sqlx::query(
-        "insert into seller_checks (workspace_id,who,owners,by_user,at) values ($1,$2,$3,$4,$5) \
-         on conflict (workspace_id) do update set who=$2,owners=$3,by_user=$4,at=$5",
+        "insert into seller_checks (seller_workspace_id,who,owners,by_user,at) values ($1,$2,$3,$4,$5) \
+         on conflict (seller_workspace_id) do update set who=$2,owners=$3,by_user=$4,at=$5",
     )
     .bind(ws.as_uuid())
     .bind(&c.who)
