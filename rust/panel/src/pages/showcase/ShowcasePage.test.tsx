@@ -351,7 +351,7 @@ describe('ShowcasePage', () => {
   });
 
   it('leads_to_the_owners_answer_while_the_code_waits_and_asks_again_after_a_no', async () => {
-    const taken = { version: 1, module_id: 'randevu', newer: false, runs: false, waits: 4, trial_until: null };
+    const taken = { version: 1, module_id: 'randevu', newer: false, runs: false, waits: 4, trial_until: null, keeps_version: false };
     mockFetch(answers({ offers: [card()] }, { 'GET /api/showcase/offers/o1': detail({ runs_code: true, taken }) }));
     const { unmount } = renderAt('/showcase/o1');
     expect(await screen.findByRole('button', { name: "Waiting for the owner's yes" }, LOADED)).toBeInTheDocument();
@@ -359,6 +359,19 @@ describe('ShowcasePage', () => {
     mockFetch(answers({ offers: [card()] }, { 'GET /api/showcase/offers/o1': detail({ runs_code: true, taken: { ...taken, waits: null } }) }));
     renderAt('/showcase/o1');
     expect(await screen.findByRole('button', { name: 'Add' }, LOADED)).toBeInTheDocument();
+  });
+
+  it('keeps_the_version_of_a_taken_module_and_lets_newer_ones_come_again', async () => {
+    const taken = { version: 1, module_id: 'randevu', newer: false, runs: true, waits: null, trial_until: null, keeps_version: false };
+    const calls = mockFetch(answers({ offers: [card()] }, {
+      'GET /api/showcase/offers/o1': detail({ runs_code: true, taken }),
+      'POST /api/showcase/offers/o1/keep': {},
+    }));
+    renderAt('/showcase/o1');
+    const arrives = await screen.findByRole('switch', { name: 'New versions arrive by themselves' }, LOADED);
+    expect(arrives).toBeChecked();
+    await userEvent.click(arrives);
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/keep')?.body).toEqual({ keep: true }));
   });
 
   it('says_that_the_code_of_an_own_module_goes_out', async () => {

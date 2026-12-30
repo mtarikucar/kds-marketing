@@ -1151,7 +1151,12 @@ pub async fn run_own_code(deps: &Deps, now: OffsetDateTime) -> JobReport {
             && let Some(ws) = active.next()
         {
             let deps = deps.clone();
-            turns.spawn(async move { (ws, super::own_code::turn(&deps, ws, now).await) });
+            turns.spawn(async move {
+                if let Err(e) = super::showcase_updates::arrive(&deps, ws, now).await {
+                    tracing::warn!(error = %e, "newer versions of store modules did not arrive");
+                }
+                (ws, super::own_code::turn(&deps, ws, now).await)
+            });
         }
         match turns.join_next().await {
             None => return finish(job, report),

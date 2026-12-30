@@ -9,6 +9,10 @@ Nothing changes until the workspace's owner says yes, in the panel or through th
 that a change is tried on a copy of the records, with every module's tests; it is tried again at the yes.
 The last change can be taken back in one step, and again after that; the records stay.
 
+One thing comes without a new yes: a newer version of a module from the store that may do no more than the
+one the owner agreed to. The same trial on a copy holds it out, it is taken back the same way, and the
+owner may keep the version they have (`usecases::showcase_updates`).
+
 - **The code runs in a process of its own**, started for one job (`jeeta own-box`). The process closes
   itself before it reads a line of that code: it may compute, read and write the two pipes it was given,
   and nothing else. It opens no file, no socket and no program (seccomp), and time and memory end

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Clock, Lock, Plus, RefreshCw, Zap } from 'lucide-react';
-import { askQuote, decideQuote, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
-import { Button, Callout, Field, Textarea } from '@/components/ui';
+import { askQuote, decideQuote, keepVersion, takeOffer, type ShowcaseDetail, type ShowcaseQuote } from '@/api/showcase';
+import { Button, Callout, Field, Switch, Textarea } from '@/components/ui';
 import { formatWhen } from '@/lib/format';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { Touches } from '@/pages/own/OwnProposal';
@@ -109,12 +109,31 @@ export function NextStep({ offer }: { offer: ShowcaseDetail }) {
   return <Terms offer={offer} />;
 }
 
+/** Whether newer versions of a taken module arrive here by themselves. */
+export function Arrives({ offer }: { offer: ShowcaseDetail }) {
+  const { t } = useTranslation();
+  const deal = useCanDeal();
+  const { taken } = offer;
+  const keep = useDeal((on: boolean) => keepVersion(offer.offer_id, on), () => t(taken?.keeps_version ? 'showcase.comesAgain' : 'showcase.stays'));
+  if (!offer.runs_code || !taken?.runs || taken.trial_until) return null;
+  return (
+    <section>
+      <label htmlFor="arrives" className="flex items-center justify-between gap-4 text-sm font-medium">
+        {t('showcase.comesItself')}
+        <Switch id="arrives" aria-describedby="arrives-hint" checked={!taken.keeps_version} disabled={!deal || keep.isPending} onCheckedChange={(on) => keep.mutate(!on)} />
+      </label>
+      <p id="arrives-hint" className="mt-1 text-sm text-muted-foreground">{t('showcase.comesItselfHint')}</p>
+    </section>
+  );
+}
+
 /** What the seller adds to the steps: what is new in it, and what its own code does and may touch. */
 export function OfferMore({ offer }: { offer: ShowcaseDetail }) {
   const { t } = useTranslation();
   const own = useOwnWords();
   return (
     <>
+      <Arrives offer={offer} />
       {offer.name !== offer.title && <p className="text-sm text-muted-foreground">{t('showcase.nameHere', { name: offer.name })}</p>}
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
       {offer.note && <section><h2 className="mb-1 text-base font-semibold">{t('showcase.whatsNew')}</h2><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
