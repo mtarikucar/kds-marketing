@@ -15,17 +15,18 @@ use jt_studio::{MeasurementStatus, supported_formats};
 use jt_tenancy::{MembershipStatus, Permission, WorkspaceId};
 use serde::Serialize;
 use serde_json::{Value, json};
-use time::{Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime};
 
-use super::{facts, numbers};
+use super::{SourceRow, facts, numbers, others};
 use crate::ctx::Ctx;
 use crate::error::AppError;
+use crate::ports::flow::GIVEN;
 use crate::ports::results::NoticeRow;
 use crate::ports::{ApiKeyStatus, CapabilityFilter, TenantRepos};
 use crate::usecases::knowledge::checks;
 use crate::usecases::studio::posts as post_rules;
 use crate::usecases::work::{self, WorkKind};
-use crate::usecases::{Deps, budget, modules, seats, setup, wake};
+use crate::usecases::{Deps, budget, hash_token, modules, outside, seats, setup, wake};
 
 /// A post's first numbers come a day after it; this much later they are late.
 const MEASURED_BY: Duration = Duration::hours(26);
@@ -39,6 +40,11 @@ const LATE_BY: Duration = Duration::hours(6);
 /// How many earlier days a day's reach is held against, and how many of them must be known.
 const DAYS_BEFORE: i64 = 14;
 const DAYS_KNOWN: usize = 7;
+/// How far back other modules' daily numbers are read, so that a channel that stopped is told of
+/// until somebody has had time to act.
+const OTHERS_BACK: Duration = Duration::days(30);
+/// Fewer other posts of the account than this and a post stands out of nothing.
+const POSTS_KNOWN: usize = 5;
 /// Below this usual reach a day three times it is still chance.
 const REACH_MIN: i64 = 30;
 /// How long something that happened stands on the screen.
@@ -108,6 +114,7 @@ pub(crate) async fn look(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resu
     if social {
         numbers_and_jumps(d, r.as_mut(), now, &mut found).await?;
     }
+    others_numbers(r.as_mut(), now, &mut found).await?;
     old_work(r.as_mut(), &waiting, now, &mut found).await?;
     absent_agents(r.as_mut(), now, &mut found).await?;
     past_cards(r.as_mut(), now, &mut found).await?;
@@ -197,6 +204,101 @@ fn jumped(value: i64, usual: i64) -> bool {
     value >= usual.saturating_mul(3) || value.saturating_mul(3) <= usual
 }
 
+/// The middle of the `earlier` days' reach, when enough of them are known and `value` is far from
+/// it.
+fn far_from(value: i64, earlier: impl Iterator<Item = i64>) -> Option<i64> {
+    let earlier: Vec<f64> = earlier.map(|v| v as f64).collect();
+    if earlier.len() < DAYS_KNOWN {
+        return None;
+    }
+    let usual = numbers::whole(numbers::median(earlier)?);
+    (usual >= REACH_MIN && jumped(value, usual)).then_some(usual)
+}
+
+fn day_jump(account: &str, day: Date, value: i64, usual: i64) -> Value {
+    json!({ "account": account, "day": day.to_string(), "value": value, "usual": usual })
+}
+
+/// What a notice says of a post far from the middle of the account's others; `None` for one that
+/// is not.
+fn post_jump(p: &SourceRow, url: Option<&str>) -> Option<Value> {
+    let view = p.post.as_ref().filter(|v| v.own_posts >= POSTS_KNOWN)?;
+    let (value, usual) = (numbers::seen(p)?, view.own_median?);
+    (usual >= REACH_MIN && jumped(value, usual))
+        .then(|| json!({ "title": p.label, "url": url, "value": value, "usual": usual }))
+}
+
+/// The same looks at what modules that are not Jeeta's own measured (`super::others`): a channel
+/// whose daily numbers stopped or jumped, and a post far from the others its writer measured.
+async fn others_numbers(
+    r: &mut dyn TenantRepos,
+    now: OffsetDateTime,
+    found: &mut Vec<Finding>,
+) -> Result<(), AppError> {
+    let tz = post_rules::zone_or_default(&r.studio_posts().posting_settings().await?.tz);
+    let today = post_rules::local_day(tz, now);
+    let records = others::results(r, (now - OTHERS_BACK, now)).await?;
+    for (channel, days) in others::channels(&records, tz) {
+        let Some((&last, _)) = days.last_key_value() else {
+            continue;
+        };
+        // One that never came day by day has not stopped.
+        if today - last >= Duration::days(2) {
+            if days.len() >= DAYS_KNOWN {
+                found.push(Finding {
+                    key: notice_key("unread", &[&channel.measured_by, &channel.name]),
+                    kind: "account_unread",
+                    data: json!({
+                        "account": channel.name,
+                        "since": last.to_string(),
+                        // An agent's or a person's own numbers have no module to look at.
+                        "module": (outside::who(&channel.measured_by).is_none()
+                            && !channel.measured_by.starts_with(GIVEN))
+                        .then_some(&channel.measured_by),
+                    }),
+                    holds: true,
+                });
+            }
+            continue;
+        }
+        if let Some((&day, &value)) = days.range(..today).next_back()
+            && let before = day - Duration::days(DAYS_BEFORE)
+            && let Some(usual) = far_from(value, days.range(before..day).map(|(_, n)| *n))
+        {
+            found.push(Finding {
+                key: notice_key(
+                    "reach",
+                    &[&channel.measured_by, &channel.name, &day.to_string()],
+                ),
+                kind: "reach_jump",
+                data: day_jump(&channel.name, day, value, usual),
+                holds: false,
+            });
+        }
+    }
+    let (goal, _) = super::goal_of(r).await?;
+    for p in others::posts(r, &records, &goal).await? {
+        // As old as Jeeta's own must be: a first low count is no fall.
+        if p.published_at
+            .is_some_and(|at| now - at >= Duration::hours(24) && now - at <= POSTS_BACK)
+            && let Some(data) = post_jump(&p, p.url.as_deref())
+        {
+            found.push(Finding {
+                key: notice_key("post", &[&p.source]),
+                kind: "post_jump",
+                data,
+                holds: false,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A notice's key out of names others chose: of one length whatever they are.
+fn notice_key(what: &str, names: &[&str]) -> String {
+    format!("{what}:{}", &hash_token(&names.join("\n"))[..32])
+}
+
 async fn numbers_and_jumps(
     d: &Deps,
     r: &mut dyn TenantRepos,
@@ -262,24 +364,12 @@ async fn numbers_and_jumps(
         if let Some(n) = days.iter().rposition(|d| d.day < today)
             && let Some(value) = days[n].numbers.reach
         {
-            let earlier: Vec<f64> = days[..n]
-                .iter()
-                .filter_map(|d| d.numbers.reach.map(|v| v as f64))
-                .collect();
-            if earlier.len() >= DAYS_KNOWN
-                && let Some(usual) = numbers::median(earlier).map(|v| v.round() as i64)
-                && usual >= REACH_MIN
-                && jumped(value, usual)
-            {
+            let earlier = days[..n].iter().filter_map(|d| d.numbers.reach);
+            if let Some(usual) = far_from(value, earlier) {
                 found.push(Finding {
                     key: format!("reach:{}:{}", c.id, days[n].day),
                     kind: "reach_jump",
-                    data: json!({
-                        "account": name,
-                        "day": days[n].day.to_string(),
-                        "value": value,
-                        "usual": usual,
-                    }),
+                    data: day_jump(&name, days[n].day, value, usual),
                     holds: false,
                 });
             }
@@ -332,17 +422,13 @@ async fn numbers_and_jumps(
             late.push(json!({ "title": title, "url": p.url }));
         }
         if let Some(x) = row(p.id)
-            && let Some(view) = &x.post
             && now - p.published_at >= Duration::hours(24)
-            && view.own_posts >= 5
-            && let (Some(value), Some(usual)) = (numbers::seen(x), view.own_median)
-            && usual >= REACH_MIN
-            && jumped(value, usual)
+            && let Some(data) = post_jump(x, p.url.as_ref().map(|u| u.as_str()))
         {
             found.push(Finding {
                 key: format!("post:{}", p.id.0),
                 kind: "post_jump",
-                data: json!({ "title": title, "url": p.url, "value": value, "usual": usual }),
+                data,
                 holds: false,
             });
         }

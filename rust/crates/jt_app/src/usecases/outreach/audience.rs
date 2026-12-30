@@ -8,7 +8,9 @@
 //! - **Prospects** come from the prospect filter over qualified prospects, which enrollment
 //!   promotes first: before a promotion their verdict is predicted from the prospect itself (a
 //!   deliverable email, the blocklist, the business-recipient basis), so nothing is promoted
-//!   only to be skipped.
+//!   only to be skipped. A lead another module gave outreach itself is a person already
+//!   (`usecases::intake`): the filter reads its city, sector and score from the record, and it
+//!   stands among the people, under a person's verdict.
 //! - **A person's verdict** (in this order): erased or merged (`person_gone`), journey won or lost
 //!   (`journey_closed`), not exactly one active email identity (`no_deliverable_email`), email
 //!   suppressed (`suppressed`), a hard key on the do-not-contact list or an erased identity
@@ -31,6 +33,7 @@ use jt_outreach::{
 use jt_prospects::{Key, KeyKind, ProspectId, ProspectStatus, normalise_key};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use time::OffsetDateTime;
 
 use super::campaigns::mailbox;
@@ -38,7 +41,7 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::prospects::{CountBy, MAX_PROSPECT_PAGE, ProspectQuery};
-use crate::usecases::flow::{self, kind};
+use crate::usecases::flow::{self, RecordOut, kind};
 use crate::usecases::{Deps, intake, prospects as pool};
 
 const MODULE: &str = "outreach";
@@ -118,11 +121,13 @@ fn listed(list: &[String], value: Option<&str>) -> bool {
     list.iter().any(|l| fold(l) == v)
 }
 
-/// Whether an open journey (and its person's linked prospect facts) passes the people filter.
+/// Whether an open journey passes the people filter: its own facts, and its person's city and
+/// sector as the linked prospect has them, else as the records that brought them (`said`) do.
 async fn people_match(
     r: &mut dyn TenantRepos,
     f: &PeopleFilter,
     j: &Journey,
+    said: &[RecordOut],
 ) -> Result<bool, AppError> {
     if !f.journey_statuses.is_empty() && !f.journey_statuses.contains(&j.status) {
         return Ok(false);
@@ -149,13 +154,33 @@ async fn people_match(
     if f.segments.is_empty() && f.cities.is_empty() && f.sectors.is_empty() {
         return Ok(true);
     }
-    let p = r.prospects().by_person(j.person_id).await?;
-    let p = p.as_ref();
-    Ok(
-        listed(&f.segments, p.and_then(|p| p.segment_key.as_deref()))
-            && listed(&f.cities, p.and_then(|p| p.city.as_deref()))
-            && listed(&f.sectors, p.and_then(|p| p.sector.as_deref())),
-    )
+    let Some(p) = r.prospects().by_person(j.person_id).await? else {
+        return Ok(
+            f.segments.is_empty() && said.iter().any(|x| placed(&f.cities, &f.sectors, &x.data))
+        );
+    };
+    Ok(listed(&f.segments, p.segment_key.as_deref())
+        && listed(&f.cities, p.city.as_deref())
+        && listed(&f.sectors, p.sector.as_deref()))
+}
+
+/// Whether a record's own words name one of `cities` and one of `sectors`.
+fn placed(cities: &[String], sectors: &[String], data: &Value) -> bool {
+    listed(cities, data["city"].as_str()) && listed(sectors, data["sector"].as_str())
+}
+
+/// Whether a lead another module gave outreach passes the prospect filter. A segment and a
+/// research task are the pool's own words: a filter naming one takes only the pool's.
+fn lead_match(f: &ProspectFilter, lead: &RecordOut) -> bool {
+    lead.kind == kind::LEAD
+        && f.segment_keys.is_empty()
+        && f.research_task_ids.is_empty()
+        && placed(&f.cities, &f.sectors, &lead.data)
+        && f.min_score.is_none_or(|min| {
+            lead.data["score"]
+                .as_f64()
+                .is_some_and(|score| score >= f64::from(min))
+        })
 }
 
 /// The people (in order, each once) and the qualified prospects an audience names now, at most
@@ -180,11 +205,11 @@ async fn members(
         MODULE,
         kind::PERSON,
     )?;
-    // Its line off, only those another module's records brought to outreach itself.
-    let brought = if people_in {
-        None
+    // Whom other modules' records brought to outreach itself.
+    let brought = if a.people.is_some() || a.prospects.is_some() {
+        intake::brought(r, MODULE).await?
     } else {
-        Some(intake::brought(r, MODULE).await?)
+        BTreeMap::new()
     };
     if let Some(f) = &a.people {
         let mut after = None;
@@ -194,9 +219,11 @@ async fn members(
             after = Some(last.id);
             let full = page.len() == JOURNEY_PAGE as usize;
             for j in page {
+                let said = brought.get(&j.id);
                 if seen.contains(&j.person_id)
-                    || brought.as_ref().is_some_and(|b| !b.contains(&j.id))
-                    || !people_match(r, f, &j).await?
+                    // Their line off, only those brought.
+                    || (!people_in && said.is_none())
+                    || !people_match(r, f, &j, said.map_or(&[], Vec::as_slice)).await?
                 {
                     continue;
                 }
@@ -210,6 +237,30 @@ async fn members(
             if !full {
                 break;
             }
+        }
+    }
+    if let Some(f) = &a.prospects {
+        for (id, said) in &brought {
+            if !said.iter().any(|x| lead_match(f, x)) {
+                continue;
+            }
+            let Some(j) = r.journeys().get(*id).await? else {
+                continue;
+            };
+            // One who came through the pool is the pool's to name, and a journey that is over
+            // takes nobody's place.
+            if j.closed_at.is_some()
+                || seen.contains(&j.person_id)
+                || r.prospects().by_person(j.person_id).await?.is_some()
+            {
+                continue;
+            }
+            if people.len() >= cap {
+                truncated = true;
+                break;
+            }
+            seen.insert(j.person_id);
+            people.push(j.person_id);
         }
     }
     let mut prospects = Vec::new();

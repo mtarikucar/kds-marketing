@@ -848,8 +848,8 @@ async fn an_audience_is_who_the_map_brings_in() {
     let o = outreach_world().await;
     let w = &o.w;
     consented(w).await;
-    let count = async || {
-        let audience = serde_json::from_value(json!({"people": {}})).unwrap();
+    let count_of = async |audience: serde_json::Value| {
+        let audience = serde_json::from_value(audience).unwrap();
         let input = PreviewInput {
             audience,
             mailbox_id: o.mailbox,
@@ -859,6 +859,7 @@ async fn an_audience_is_who_the_map_brings_in() {
             .unwrap();
         p.eligible + p.by_skip_reason.values().sum::<u32>()
     };
+    let count = async || count_of(json!({"people": {}})).await;
     assert_eq!(count().await, 1);
     for id in ["outreach", "inbox"] {
         let input = modules::InstallInput { blueprint: None };
@@ -880,9 +881,27 @@ async fn an_audience_is_who_the_map_brings_in() {
         .await
         .unwrap();
     let lead = json!({"module_id": "liste", "kind": "lead", "title": "Örnek Atölye",
-        "request_key": "1", "data": {"name": "Örnek Atölye", "email": "atolye@example.invalid"}});
+        "request_key": "1", "data": {"name": "Örnek Atölye", "email": "atolye@example.invalid",
+            "city": "İzmir", "sector": "Mobilya", "score": 70}});
     flow::emit(&w.deps, &w.owner_ctx, serde_json::from_value(lead).unwrap())
         .await
         .unwrap();
     assert_eq!(count().await, 1);
+
+    // The filters read what that module said of them, as they read the pool's own prospects.
+    for (audience, n) in [
+        (json!({"people": {"cities": ["izmir"]}}), 1),
+        (json!({"people": {"cities": ["Ankara"]}}), 0),
+        (json!({"people": {"segments": ["atolye"]}}), 0),
+        (json!({"prospects": {}}), 1),
+        (
+            json!({"prospects": {"cities": ["İzmir"], "sectors": ["mobilya"], "min_score": 60}}),
+            1,
+        ),
+        (json!({"prospects": {"min_score": 80}}), 0),
+        (json!({"prospects": {"segment_keys": ["atolye"]}}), 0),
+        (json!({"people": {}, "prospects": {}}), 1),
+    ] {
+        assert_eq!(count_of(audience.clone()).await, n, "{audience}");
+    }
 }

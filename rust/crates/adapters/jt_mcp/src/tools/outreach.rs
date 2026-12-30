@@ -111,8 +111,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           {template_id, delay_days: 0 for the first, then 1 to 30, same_thread}), \
                           audience {people (open journeys: journey_statuses, owner, source_kinds, \
                           recipient_kind, segments, cities, sectors, opened_after, opened_before) \
-                          | prospects (qualified prospects, promoted at enrollment: segment_keys, \
-                          research_task_ids, cities, sectors, min_score) | explicit (up to 500 \
+                          | prospects (qualified prospects, promoted at enrollment, and leads another \
+                          module gave outreach: segment_keys, research_task_ids, cities, sectors, \
+                          min_score) | explicit (up to 500 \
                           person ids)}, schedule {start_at, window {tz, from, to, days}}, \
                           throttle {per_hour 1 to 60, per_day 1 to 500}, click_tracking, \
                           evergreen, segment_key}. Needs a frame (the knowledge base has a card). Check the audience \

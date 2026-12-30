@@ -12,7 +12,9 @@ use jt_app::ports::UnitOfWork;
 use jt_app::ports::connectors::{AccountMailbox, MailMessage, SendReceipt};
 use jt_app::ports::posts::{AccountDay, AccountNumbers};
 use jt_app::usecases::board;
+use jt_app::usecases::flow;
 use jt_app::usecases::jobs::Job;
+use jt_app::usecases::modules;
 use jt_app::usecases::results::reviews::{self, ReviewWriteInput};
 use jt_app::usecases::results::share::{self, ReportLinkInput};
 use jt_app::usecases::work::{self, WorkKind};
@@ -401,4 +403,31 @@ async fn numbers_that_stop_and_jump_are_told_once_the_same_day() {
     let night = datetime!(2026-10-31 22:00 UTC);
     Job::ResultsWatch.run(&w.d, night).await;
     assert_eq!(sent(&mail).len(), 2);
+}
+
+/// Another module that measures Jeeta's own post by the platform's id does not make two of it.
+#[tokio::test]
+async fn our_own_post_measured_elsewhere_too_is_one_post() {
+    let (w, _) = world().await;
+    w.publish_evidence().await;
+    let post = w.uow.snapshot().studio.publications[0].clone();
+    measured(&w, post.id, 40).await;
+    let me = owner(&w, datetime!(2026-10-24 09:00 UTC));
+    let own = json!({"blueprint": {"id": "tracker", "name": "Tracker", "description": "",
+        "version": "1", "requirements": [], "workflow": ["Measure"], "builtin": false,
+        "consumes": [], "produces": ["result"]}});
+    modules::install(&w.d, &me, "tracker", input(own))
+        .await
+        .unwrap();
+    for (key, id) in [("1", post.external_id.as_str()), ("2", "elsewhere")] {
+        let record = json!({"module_id": "tracker", "kind": "result", "title": "A post",
+            "request_key": key, "data": {"post_id": id, "metrics": {"reach": 60}}});
+        flow::emit(&w.d, &me, input(record)).await.unwrap();
+    }
+    let later = owner(&w, datetime!(2026-11-02 09:00 UTC));
+    let open = input(json!({ "review": "month" }));
+    let out = reviews::review_open(&w.d, &later, open).await.unwrap();
+    let facts = serde_json::to_value(&out).unwrap()["facts"].clone();
+    assert_eq!(facts["now"]["posts"], 2, "{facts}");
+    assert_eq!(facts["now"]["reach"], 100);
 }

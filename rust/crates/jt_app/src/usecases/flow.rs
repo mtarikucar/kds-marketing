@@ -44,7 +44,7 @@ use uuid::Uuid;
 
 use super::modules::{self, Registry, WorkspaceModule};
 use super::outside;
-use super::{Deps, hash_token, invalid, ledger_entry};
+use super::{Deps, hash_token, invalid, ledger_entry, topics};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -1667,11 +1667,12 @@ pub(crate) async fn waiting_for(
         .collect())
 }
 
-/// What installed `module_id` noted on the records it used, of those its lines bring now.
-pub(crate) async fn used_notes(
+/// The records installed `module_id` used, of those its lines bring now, each with its mark: the
+/// earliest mark first.
+pub(crate) async fn used(
     repos: &mut dyn TenantRepos,
     module_id: &str,
-) -> Result<Vec<String>, AppError> {
+) -> Result<Vec<(RecordOut, FlowReceiptRow)>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
     let Ok(m) = installed(&r, module_id) else {
         return Ok(Vec::new());
@@ -1681,7 +1682,13 @@ pub(crate) async fn used_notes(
         given: &given_to(module_id),
         feeds: &feeds(&r, &m),
     };
-    repos.flow().used_notes(to).await
+    let rows = repos.flow().used(to).await?.into_iter();
+    Ok(rows
+        .map(|(mut row, mark)| {
+            row.kind = topics::type_of(&r, &row.kind).to_owned();
+            (RecordOut::of(row, None), mark)
+        })
+        .collect())
 }
 
 /// What waits for installed `module_id` on its topics of `types`, the oldest first, at most
@@ -1815,7 +1822,8 @@ pub(crate) async fn recent_from(
         .collect())
 }
 
-/// What came in to installed `module_id` lately: for each of `kinds` it takes, the records its
+/// What came in to installed `module_id` lately: for each of `kinds` it takes, on every topic of
+/// that type (a record says the type, not the topic it came on), the records its
 /// connected producers ([`connects`], whoever they are) put down and those given straight to it
 /// ([`give`]) at or after `since`, the newest first, at most `per_kind` of each kind (read among each producer's latest [`MAX_FLOW_PAGE`]).
 /// How a builtin module reads an input by connection rather than from a module named in code.
@@ -1834,16 +1842,12 @@ pub(crate) async fn arrived(
     let mut out = Vec::new();
     for kind in kinds {
         let mut got = Vec::new();
-        let since = r
-            .port(module_id, kind, Side::Input)
-            .and_then(|p| p.since)
-            .map_or(since, |from| from.max(since));
-        let connected = from.iter().filter(|a| connects(&r, a, &to, kind));
-        for from in connected
-            .map(|a| a.blueprint.id.clone())
-            .chain([given_to(module_id)])
-        {
-            got.extend(recent_from(repos, &from, &[kind], since, per_kind).await?);
+        for w in writers(&r, &from, &to, kind, kinds) {
+            let since = w.since.map_or(since, |from| from.max(since));
+            got.extend(recent_from(repos, &w.id, &[&w.topic], since, per_kind).await?);
+        }
+        for o in &mut got {
+            o.kind = (*kind).to_owned();
         }
         got.sort_by_key(|o| std::cmp::Reverse(o.created_at));
         got.truncate(per_kind);
@@ -1855,6 +1859,82 @@ pub(crate) async fn arrived(
         .filter_map(|o| super::intake::retells(&o.data))
         .collect();
     out.retain(|o| !twice.contains(&o.id));
+    Ok(out)
+}
+
+/// Who feeds a module on one topic.
+struct Writer {
+    id: String,
+    topic: String,
+    /// From when on, on an input a person added.
+    since: Option<OffsetDateTime>,
+    builtin: bool,
+}
+
+/// Whoever of `from` the map connects to `to` on a topic of type `kind`, and what is given
+/// straight to it. A topic `kinds` names itself is left to its own name.
+fn writers(
+    r: &Registry,
+    from: &[WorkspaceModule],
+    to: &WorkspaceModule,
+    kind: &str,
+    kinds: &[&str],
+) -> Vec<Writer> {
+    let mut out = Vec::new();
+    for topic in &to.blueprint.consumes {
+        let named = kinds.contains(&topic.as_str());
+        if topic != kind && (named || topics::type_of(r, topic) != kind) {
+            continue;
+        }
+        let since = r
+            .port(&to.blueprint.id, topic, Side::Input)
+            .and_then(|p| p.since);
+        let writer = |id, builtin| Writer {
+            id,
+            topic: topic.clone(),
+            since,
+            builtin,
+        };
+        out.extend(
+            from.iter()
+                .filter(|a| connects(r, a, to, topic))
+                .map(|a| writer(a.blueprint.id.clone(), a.blueprint.builtin)),
+        );
+        out.push(writer(given_to(&to.blueprint.id), false));
+    }
+    out
+}
+
+/// What came in to installed `module_id` of type `kind` from those that are not modules of
+/// Jeeta's own, at or after `span.0` and before `span.1`: of each at most `limit`, the oldest
+/// (`oldest`) or the newest first.
+pub(crate) async fn arrived_from_others(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+    kind: &str,
+    span: (OffsetDateTime, OffsetDateTime),
+    oldest: bool,
+    limit: u32,
+) -> Result<Vec<RecordOut>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let Ok(to) = installed(&r, module_id) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for w in writers(&r, &ends(&r), &to, kind, &[kind]) {
+        if w.builtin {
+            continue;
+        }
+        let from = w.since.map_or(span.0, |since| since.max(span.0));
+        let rows = repos
+            .flow()
+            .written(&w.id, &w.topic, (from, span.1), oldest, limit)
+            .await?;
+        out.extend(rows.into_iter().map(|mut row| {
+            row.kind = kind.to_owned();
+            RecordOut::of(row, None)
+        }));
+    }
     Ok(out)
 }
 

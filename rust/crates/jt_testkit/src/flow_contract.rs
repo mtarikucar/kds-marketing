@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use jt_app::ports::UnitOfWork;
 use jt_app::ports::flow::{Feed, FlowReceiptRow, FlowRecordRow, Listening, ReceiptOutcome};
+use jt_app::ports::{TenantRepos, UnitOfWork};
 use jt_ledger::Actor;
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
@@ -174,16 +174,30 @@ pub async fn what_waited_is_marked_at_once(uow: Arc<dyn UnitOfWork>) {
     let waiting = t.flow().inbox(heard(&both), 10);
     let waiting: Vec<Uuid> = waiting.await.unwrap().iter().map(|r| r.id).collect();
     assert_eq!(waiting, [other_kind.id, later.id]);
-    let notes = t.flow().used_notes(heard(&sales)).await.unwrap();
-    assert_eq!(
-        notes,
-        ["kendi işledi"],
-        "what it left out is not among them"
-    );
+    // One writer's records of a topic in a span: its start counts, its end does not.
+    let span = (old.created_at, later.created_at);
+    let ids = async |t: &mut dyn TenantRepos, span, oldest, limit| -> Vec<Uuid> {
+        let rows = t
+            .flow()
+            .written(&old.producer, &old.kind, span, oldest, limit);
+        rows.await.unwrap().iter().map(|r| r.id).collect()
+    };
+    let within = ids(t.as_mut(), span, true, 10).await;
+    assert_eq!(within.first(), Some(&old.id));
+    assert!(!within.contains(&later.id) && !within.contains(&other_kind.id));
+    let mut newest = ids(t.as_mut(), span, false, 10).await;
+    assert_eq!(newest.len(), within.len());
+    assert_eq!(newest.pop(), Some(old.id));
+    assert_eq!(ids(t.as_mut(), span, true, 1).await, [old.id]);
+
+    let used_now = t.flow().used(heard(&sales)).await.unwrap();
+    assert_eq!(used_now.len(), 1, "what it left out is not among them");
+    assert_eq!(used_now[0].0, used);
+    assert_eq!(used_now[0].1.note, "kendi işledi");
     let mut unheard = sales.clone();
     unheard[0].not_from = vec!["sales".into()];
-    let notes = t.flow().used_notes(heard(&unheard)).await.unwrap();
-    assert!(notes.is_empty());
+    let used_now = t.flow().used(heard(&unheard)).await.unwrap();
+    assert!(used_now.is_empty());
     for row in [&old, &on_time] {
         assert_eq!(
             t.flow().receipts(row.id).await.unwrap(),

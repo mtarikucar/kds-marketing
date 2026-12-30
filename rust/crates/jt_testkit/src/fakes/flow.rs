@@ -6,10 +6,11 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
-    FlowReceiptRow, FlowRecordRow, FlowRepo, GIVEN, Listening, MAX_FLOW_PAGE, ReceiptOutcome,
-    WaitingCount, receipt_row_valid, record_row_valid,
+    FlowReceiptRow, FlowRecordRow, FlowRepo, GIVEN, Listening, MAX_FLOW_PAGE, MAX_FLOW_SPAN,
+    ReceiptOutcome, WaitingCount, receipt_row_valid, record_row_valid,
 };
 use jt_tenancy::WorkspaceId;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::state::{MemBundle, MemState, unique};
@@ -238,6 +239,29 @@ impl FlowRepo for MemTenant {
         Ok(rows)
     }
 
+    async fn written(
+        &mut self,
+        producer: &str,
+        kind: &str,
+        span: (OffsetDateTime, OffsetDateTime),
+        oldest: bool,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        let mut rows: Vec<FlowRecordRow> = self
+            .flow_records()
+            .filter(|r| r.producer == producer && r.kind == kind)
+            .filter(|r| r.created_at >= span.0 && r.created_at < span.1)
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            let by_time = a.created_at.cmp(&b.created_at);
+            let by_time = if oldest { by_time } else { by_time.reverse() };
+            by_time.then(a.id.cmp(&b.id))
+        });
+        rows.truncate(limit.min(MAX_FLOW_SPAN) as usize);
+        Ok(rows)
+    }
+
     async fn received(
         &mut self,
         consumer: &str,
@@ -257,15 +281,21 @@ impl FlowRepo for MemTenant {
         Ok(rows)
     }
 
-    async fn used_notes(&mut self, to: Listening<'_>) -> Result<Vec<String>, AppError> {
+    async fn used(
+        &mut self,
+        to: Listening<'_>,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError> {
         let consumer = to.consumer;
         let mut marks: Vec<_> = self
             .flow_heard(to)
-            .flat_map(|r| self.flow_receipts().filter(|c| c.record_id == r.id))
-            .filter(|c| c.consumer == consumer && c.outcome == ReceiptOutcome::Used)
+            .flat_map(|r| {
+                let marks = self.flow_receipts().filter(|c| c.record_id == r.id);
+                marks.map(|c| (r.clone(), c.clone()))
+            })
+            .filter(|(_, c)| c.consumer == consumer && c.outcome == ReceiptOutcome::Used)
             .collect();
-        marks.sort_by_key(|c| (c.acked_at, c.record_id));
-        Ok(marks.into_iter().map(|c| c.note.clone()).collect())
+        marks.sort_by_key(|(_, c)| (c.acked_at, c.record_id));
+        Ok(marks)
     }
 
     async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError> {
