@@ -2043,6 +2043,10 @@
     "close": "Close conversation",
     "snoozedUntil": "Snoozed until:",
     "moreMessages": "Earlier messages",
+    "quoted": {
+      "show": "Show earlier emails",
+      "hide": "Hide earlier emails"
+    },
     "messages": "Messages",
     "noMessages": "No messages yet.",
     "media": {
