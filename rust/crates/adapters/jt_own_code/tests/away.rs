@@ -12,12 +12,14 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use jt_app::ports::own_code::{Change, Origin, PageFrom, Person, Status};
 use jt_outbound::{Egress, Url};
 use jt_own_box::Module;
 use jt_own_box::job::{Job, Work};
 use jt_own_code::away::Away;
 use jt_own_code::boxes::Boxes;
 use jt_own_code::closed::Closed;
+use jt_own_code::room::{For, Room};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
@@ -205,6 +207,64 @@ fn a_place_that_does_not_answer_is_left_alone_and_the_module_still_runs() {
     assert_eq!(s.run(Some(PLACE), ASKS), Ok(json!(["one", "two"])));
     assert_eq!(s.run(Some(PLACE), "return 1"), Ok(json!(1)));
     assert!(s.calls().is_empty());
+}
+
+#[test]
+fn records_of_health_never_leave_this_server() {
+    let s = setting(KEY);
+    let dir = std::env::temp_dir().join(format!("jt-stays-{}", uuid::Uuid::new_v4()));
+    let now = "2026-12-30T10:00:00Z";
+    let room = Room::open(&dir, s.boxes.clone(), now.into(), "1".into()).unwrap();
+    let me = Person {
+        id: None,
+        name: "Deneme".into(),
+        role: Some("owner".into()),
+        permissions: vec![],
+        agent: false,
+    };
+    let ask = |_: &str, _: Value| Err("nothing to ask".into());
+    let by = || For {
+        person: &me,
+        ask: &ask,
+    };
+    let put = |offer: &str, version, health_records| {
+        let code = r#"export default { title: "KEY", about: "Kayıt", place: null,
+          migrations: [{ id: "KEY-1", sql: "create table KEY_not(ad text)" }],
+          functions: { yaz: { about: "Yaz", write: true, input: {}, run(ctx) { ctx.insert("insert into KEY_not values('a')"); return VERSION; } } } };"#;
+        let code = code.replace("KEY", offer);
+        let tests = r#"export function yazar(t) { t.call("KEY", "yaz"); }"#;
+        let change = Change {
+            key: offer.into(),
+            code: Some(code.replace("VERSION", &format!("{version}"))),
+            tests: tests.replace("KEY", offer),
+            from: Some(Origin {
+                offer: offer.into(),
+                version,
+                seller: "Klinik".into(),
+                health_records,
+            }),
+        };
+        let p = room.propose(change, "neden", None, by()).unwrap();
+        assert_eq!(p.status, Status::Waiting, "{:#?}", p.report.steps);
+        room.try_run(p.id, offer, "yaz", &json!({}), by()).unwrap();
+        room.accept(p.id, by()).unwrap();
+        room.run(offer, "yaz", &json!({}), by()).unwrap();
+    };
+    put("hasta", 1, true);
+    // What was written of people's health stays when a later version says it writes no more.
+    put("hasta", 2, false);
+    let from = PageFrom {
+        table: "hasta_not".into(),
+        after: 0,
+        limit: 10,
+    };
+    let page = room.records_page("hasta", Some(&from)).unwrap();
+    assert_eq!(page.rows.len(), 2);
+    assert!(s.calls().is_empty());
+    // Any other module of the store runs away from here.
+    put("kargo", 1, false);
+    assert!(!s.calls().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Against `cloud/modules/test/local.js`, the Worker itself in Cloudflare's runtime on this machine:

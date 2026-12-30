@@ -226,6 +226,39 @@ impl PlatformRepos for MemPlatform {
             Ok(())
         })
     }
+    async fn showcase_seller(
+        &mut self,
+        ws: WorkspaceId,
+    ) -> Result<jt_app::ports::showcase::Seller, AppError> {
+        let state = self.state();
+        let owner = |id| {
+            let user = state.user(id)?;
+            Some(jt_app::ports::showcase::SellerOwner {
+                user_id: id,
+                email: user.email.as_str().to_owned(),
+            })
+        };
+        let owners = state.active_owners(ws);
+        let check = state.showcase.checks.iter().find(|(of, _)| *of == ws);
+        Ok(jt_app::ports::showcase::Seller {
+            owners: owners.iter().filter_map(|m| owner(m.user_id?)).collect(),
+            check: check.map(|(_, c)| c.clone()),
+        })
+    }
+    async fn showcase_check_seller(
+        &mut self,
+        ws: WorkspaceId,
+        check: Option<&jt_app::ports::showcase::SellerCheck>,
+    ) -> Result<(), AppError> {
+        let check = check.cloned();
+        self.call(|t| {
+            t.tx.write(move |s| {
+                s.showcase.checks.retain(|(of, _)| *of != ws);
+                s.showcase.checks.extend(check.clone().map(|c| (ws, c)));
+            });
+            Ok(())
+        })
+    }
     async fn showcase_payout(
         &mut self,
         ws: WorkspaceId,

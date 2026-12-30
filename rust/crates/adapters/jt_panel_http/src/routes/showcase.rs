@@ -4,8 +4,8 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::usecases::showcase::{
-    self, AnswerInput, AskInput, DecideInput, DetailOut, OfferInput, OwnOut, QuoteOut, ReviewInput,
-    ReviewsOut, ShowcaseOut, StopInput, TakeInput, TakeOut,
+    self, AnswerInput, AskInput, CheckSellerInput, DecideInput, DetailOut, OfferInput, OwnOut,
+    QuoteOut, ReviewInput, ReviewsOut, ShowcaseOut, StopInput, TakeInput, TakeOut,
 };
 use jt_app::usecases::showcase_numbers::{self, NumbersOut};
 use jt_app::usecases::showcase_sales::{
@@ -180,6 +180,18 @@ pub async fn review(
     ApiJson(body): ApiJson<ReviewInput>,
 ) -> Result<Json<ReviewsOut>, ApiError> {
     Ok(Json(showcase::review(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the reviews; `409 not_a_reviewer`, `409 owners_changed`, `404` without the offer.
+pub async fn check_seller(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CheckSellerInput>,
+) -> Result<Json<ReviewsOut>, ApiError> {
+    Ok(Json(
+        showcase::check_seller(&state.deps, &ctx, id, body).await?,
+    ))
 }
 
 /// `200` with what runs and what is stopped now; `409 nothing_runs`.

@@ -4,9 +4,10 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, PayoutAccount, Quote, ShowcaseRepo, Stop, Taking, Use, VersionState,
+    Offer, OfferVersion, Order, PayoutAccount, Quote, Seller, SellerCheck, SellerOwner,
+    ShowcaseRepo, Stop, Taking, Use, VersionState,
 };
-use jt_tenancy::WorkspaceId;
+use jt_tenancy::{SystemRole, WorkspaceId};
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -533,6 +534,64 @@ pub(crate) async fn unstop(
         .await
         .map_err(|e| map_sqlx(e, "let a version run again"))?;
     Ok(())
+}
+
+/// Who owns `ws` now, and the reviewer's check of it.
+pub(crate) async fn seller(conn: &mut PgConnection, ws: WorkspaceId) -> Result<Seller, AppError> {
+    let owners = sqlx::query_as::<_, (Uuid, String)>(
+        "select u.id, u.email from memberships m \
+         join roles r on r.id=m.role_id and r.workspace_id=m.workspace_id \
+         join users u on u.id=m.user_id \
+         where m.workspace_id=$1 and m.status='active' and r.is_system and r.key=$2 \
+         order by m.created_at,m.id",
+    )
+    .bind(ws.as_uuid())
+    .bind(SystemRole::Owner.key())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| map_sqlx(e, "a seller's owners"))?;
+    let check: Option<serde_json::Value> =
+        sqlx::query_scalar("select to_jsonb(c) from seller_checks c where c.workspace_id=$1")
+            .bind(ws.as_uuid())
+            .fetch_optional(conn)
+            .await
+            .map_err(|e| map_sqlx(e, "a seller's check"))?;
+    let owner = |(id, email): (Uuid, String)| SellerOwner {
+        user_id: id.into(),
+        email,
+    };
+    Ok(Seller {
+        owners: owners.into_iter().map(owner).collect(),
+        check: check.map(row).transpose()?,
+    })
+}
+
+pub(crate) async fn check_seller(
+    conn: &mut PgConnection,
+    ws: WorkspaceId,
+    check: Option<&SellerCheck>,
+) -> Result<(), AppError> {
+    let Some(c) = check else {
+        return sqlx::query("delete from seller_checks where workspace_id=$1")
+            .bind(ws.as_uuid())
+            .execute(conn)
+            .await
+            .map(drop)
+            .map_err(|e| map_sqlx(e, "take a seller's check back"));
+    };
+    sqlx::query(
+        "insert into seller_checks (workspace_id,who,owners,by_user,at) values ($1,$2,$3,$4,$5) \
+         on conflict (workspace_id) do update set who=$2,owners=$3,by_user=$4,at=$5",
+    )
+    .bind(ws.as_uuid())
+    .bind(&c.who)
+    .bind(json(&c.owners)?)
+    .bind(c.by_user.as_uuid())
+    .bind(c.at)
+    .execute(conn)
+    .await
+    .map(drop)
+    .map_err(|e| map_sqlx(e, "check a seller"))
 }
 
 /// Writes the reviewer's answer ([`jt_app::ports::PlatformRepos::showcase_decide`]).

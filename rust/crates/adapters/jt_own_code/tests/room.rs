@@ -551,6 +551,7 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
         offer: offer.into(),
         version,
         seller: "Satan".into(),
+        health_records: false,
     };
     let bring = |offer: &str, version| {
         let bought = Change {
@@ -587,6 +588,7 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
         from: None,
         apart: None,
         base: None,
+        stays: false,
     };
     let info = room.examine(&code(CODE)).unwrap();
     assert_eq!(info.title, "Kalıp takibi");
@@ -629,6 +631,7 @@ fn a_module_of_another_business_has_records_and_a_box_of_its_own() {
             offer: offer.into(),
             version: 1,
             seller: "Satan".into(),
+            health_records: false,
         });
         let change = Change {
             key: key.into(),
@@ -719,6 +722,7 @@ fn a_module_of_another_business_has_records_and_a_box_of_its_own() {
             offer: "../data".into(),
             version: 1,
             seller: "Satan".into(),
+            health_records: false,
         }),
     };
     assert!(room.propose(up, "neden", None, by(&me)).is_err());
@@ -920,6 +924,7 @@ fn a_module_of_another_business_runs_so_much_a_day() {
                 offer: offer.into(),
                 version: 3,
                 seller: "Satan".into(),
+                health_records: false,
             }),
         };
         let p = room.propose(change, "neden", None, by(&me)).unwrap();
@@ -993,6 +998,7 @@ fn what_a_module_from_the_store_kept_is_deleted_and_the_business_keeps_its_own()
             offer: "o-1".into(),
             version: 1,
             seller: "Satıcı".into(),
+            health_records: false,
         }),
     };
     let p = room.propose(change, "neden", None, by(&me)).unwrap();
