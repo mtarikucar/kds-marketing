@@ -160,6 +160,7 @@ async fn wire(w: &World, source: CapabilityId, to: &str, connected: bool) {
             connected,
             kind: None,
             seat: false,
+            side: None,
         },
     )
     .await

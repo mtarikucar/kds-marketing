@@ -1610,24 +1610,12 @@ async fn message(
     let Some(message_id) = inserted else {
         return Ok("duplicate");
     };
-    // The module graph: a customer's message is an engagement for the workspace's own modules
-    // that take engagements (written only when one does).
+    // The module graph: a customer's message is an engagement, whichever account it came through.
     if let Some(body) = flow_body {
-        let speaker = modules::speaker(
-            r,
-            modules::INBOX,
-            crate::usecases::flow::kind::ENGAGEMENT,
-            if channel == Channel::Email {
-                "outreach"
-            } else {
-                modules::SOCIAL
-            },
-        )
-        .await;
         crate::usecases::flow::put_builtin(
             r,
             ctx,
-            speaker,
+            modules::INBOX,
             crate::usecases::flow::kind::ENGAGEMENT,
             &format!("message:{}", message_id),
             &format!("Message: {}", person.display_name),
@@ -3172,28 +3160,27 @@ async fn app_echo(
     let person = app_person_by(deps, ctx, r, cap, &customer, "", source).await?;
     let conv = quiet_conversation(deps, ctx, r, cap, person.id).await?;
     let at = activity_at(event);
-    let inserted = r
-        .messages()
-        .insert_if_new(Message {
-            id: MessageId::from(deps.ids.uuid()),
-            workspace_id: ctx.workspace_id,
-            conversation_id: conv.id,
-            direction: Direction::Outbound,
-            author: Author::BusinessApp,
-            body,
-            external_id: Some(wamid.to_owned()),
-            status: MsgStatus::Sent,
-            cost_minor: None,
-            at,
-        })
-        .await?;
-    let Some(message_id) = inserted else {
+    let mut message = Message {
+        id: MessageId::from(deps.ids.uuid()),
+        workspace_id: ctx.workspace_id,
+        conversation_id: conv.id,
+        direction: Direction::Outbound,
+        author: Author::BusinessApp,
+        body,
+        external_id: Some(wamid.to_owned()),
+        status: MsgStatus::Sent,
+        cost_minor: None,
+        at,
+    };
+    let Some(message_id) = r.messages().insert_if_new(message.clone()).await? else {
         return Ok("duplicate");
     };
     if deleted {
         r.inbound_events().mask_unsent(event.id).await?;
         return Ok("unsent");
     }
+    message.id = message_id;
+    super::replies::put_reply(ctx, r, &conv, &message, &Value::Null).await?;
     // The file the business sent from the app, fetched by the media job by its media id.
     let files = super::media::event_files(&event.payload);
     super::media::record(

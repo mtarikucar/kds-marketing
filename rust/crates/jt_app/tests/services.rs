@@ -433,6 +433,7 @@ async fn a_job_called_off_spends_nothing_more() {
             connected: true,
             kind: None,
             seat: false,
+            side: None,
         },
     )
     .await

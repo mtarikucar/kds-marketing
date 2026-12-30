@@ -331,6 +331,7 @@ async fn a_lead_opens_a_journey_and_a_task_in_the_inbox() {
         connected: false,
         kind: None,
         seat: false,
+        side: None,
     };
     flow::wire(&w.deps, &w.owner, cut).await.unwrap();
     let out = w

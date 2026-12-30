@@ -14,7 +14,7 @@ use super::{NoArgs, ToolDef, args, to_json};
 use crate::registry::{ToolFuture, schema_for};
 
 const KINDS: &str = "knowledge, trend, idea, olay, material, content_package, post, result, \
-                     engagement, lead, person, sale, design, learning, brief";
+                     engagement, lead, person, sale, order, design, learning, brief, reply";
 
 pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
@@ -39,6 +39,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           made in the last 7 days; a module's last record is in \
                           jeeta_flow_records. An edge exists wherever an \
                           installed module produces a kind another consumes; nobody draws one. \
+                          A node's connection is what its accounts bring and carry, by topic; a \
+                          source's stands say what it is to each module (connection: the module \
+                          acts through it; source: it feeds or takes topic; worker). \
                           views: the lines of work alone, {name, module_ids, saved} \
                           (jeeta_flow_view_save). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
@@ -69,7 +72,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           consumes its kind. kind must be among what the module produces (its \
                           blueprint's produces; record kinds: knowledge, trend, idea, olay, \
                           material, content_package, post, result, engagement, lead, person, \
-                          sale, design, learning, brief). Give title (1 to 200 characters), summary, link (a \
+                          sale, order, design, learning, brief, reply). Give title (1 to 200 characters), summary, link (a \
                           panel path such as /posts or an https URL), data (an object of at \
                           most 32 KiB, the kind's own fields), inputs (the ids of the records \
                           you made it from, at most 100) and request_key (the same key answers \
@@ -139,8 +142,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           back; between modules that share no kind, kind names what from \
                           makes and to takes from now on, whatever to is). To let a module \
                           hear whoever writes to a topic, use jeeta_flow_port_set instead. From \
-                          src:<capability id> attaches a source to the module (or, with seat \
-                          true, puts it in the module's worker place); from agent:<key id> \
+                          src:<capability id> puts a source on one of the module's topics \
+                          (kind, one it takes; with side output, one it gives; no kind: where \
+                          its need is), and named again with another kind moves it there; with \
+                          seat true it goes in the module's worker place; from agent:<key id> \
                           seats an agent there, so the module's work is its. Answers the map as \
                           flow.graph does. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -327,9 +332,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           name, kind_key, key_detail, reach (connector: Jeeta reaches it; \
                           agent: you hold it yourself), status, description (what the person \
                           wrote: what it is for and how to use it), attached_by (person: \
-                          linked on the map; module: its own requirement), callable (use it \
+                          linked on the map; module: its own requirement), role (connection, \
+                          source or worker), topic and side (where a source stands), callable (use it \
                           with jeeta_flow_source_call), tools (a callable source's tools as it \
                           lists them now: name, description, inputSchema), tools_error}], \
+                          connection {brings, carries} (what the module's accounts bring it and \
+                          carry for it, by topic), \
                           inputs [{kind, waiting, from}] (records other modules pass in: \
                           jeeta_flow_records view inbox), outputs [{kind, to}], how}. The \
                           person decides on the map what a module uses: work it with these \
@@ -486,6 +494,7 @@ fn wire_schema() -> Schema {
             "to": module_id(),
             "connected": { "type": "boolean" },
             "kind": { "type": "string", "description": KINDS },
+            "side": { "type": "string", "enum": ["input", "output"], "description": "with from src:<id> and kind: the source feeds that topic of the module (input, the default) or takes it (output)" },
             "seat": { "type": "boolean", "description": "with from src:<id>: put the source in the module's worker place instead of attaching it" },
         },
         "required": ["from", "to", "connected"],

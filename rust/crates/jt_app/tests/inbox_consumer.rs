@@ -2117,7 +2117,11 @@ async fn a_phone_app_echo_answers_the_conversation_without_the_agent() {
     again.external_id = "wamid.TEST-ECHO-1-redelivered".into();
     put(&w, Some(c), Provider::Meta, again, 6).await;
     assert_eq!(run(&w).await.failed, 0);
-    assert_eq!(w.uow.snapshot().inbox.messages.len(), 2);
+    let s = w.uow.snapshot();
+    assert_eq!(s.inbox.messages.len(), 2);
+    // It went out to the customer like any other answer.
+    let replies = s.flow.records.iter().filter(|(_, r)| r.kind == "reply");
+    assert_eq!(replies.count(), 1);
 }
 
 /// When the business answers from the phone, what the customer was owed is settled: their

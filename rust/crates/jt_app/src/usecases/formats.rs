@@ -258,6 +258,19 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("platform", Text, o, "an older name of channel"),
             f("url", Text, o, "its address"),
         ],
+        kind::REPLY => vec![
+            f("person_id", Text, o, "to whom"),
+            f("conversation_id", Text, r, "the conversation"),
+            f("message_id", Text, r, "the message"),
+            f("channel", Text, o, "where it was sent"),
+            f(
+                "by",
+                Text,
+                o,
+                "who wrote it: person, agent, automatic or campaign",
+            ),
+            f("campaign_id", Text, o, "the campaign it belongs to"),
+        ],
         kind::LEAD => vec![
             f("name", Text, r, "who: a business or a person"),
             f("sector", Text, o, "its line of business"),

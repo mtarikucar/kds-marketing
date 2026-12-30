@@ -102,6 +102,10 @@ pub struct AttachedSource {
     /// `person`: linked on the map, a person may take it off; `module`: the module's own
     /// requirement or work admits it.
     pub attached_by: &'static str,
+    /// What it is to this module (`connection`: act through it both ways; `source`: it feeds or
+    /// takes `topic`; `worker`), and the topic it stands on.
+    #[serde(flatten)]
+    pub stand: Option<super::places::Stand>,
     /// Jeeta calls it on the agent's behalf with `jeeta_flow_source_call`.
     pub callable: bool,
     /// Its tools as it lists them now (name, description, input schema), for a callable source.
@@ -124,6 +128,8 @@ pub struct Output {
 pub struct ContextOut {
     pub module: ModuleOut,
     pub sources: Vec<AttachedSource>,
+    /// The topics between it and the accounts it acts through: what they bring, what they carry.
+    pub connection: super::places::Connection,
     /// What flows in from other modules, by kind (read with `jeeta_flow_records`, view inbox).
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
@@ -144,7 +150,9 @@ const HOW: &str = "Work this module with what is attached to it here and nothing
                    so. A \
                    callable source is used through jeeta_flow_source_call with this module_id; \
                    another source is held by you (reach agent) or reached by Jeeta's own tools \
-                   (reach connector): follow its description. Inputs wait in \
+                   (reach connector): follow its description. A source stands on a topic: put \
+                   what it gives you down on that topic (side input), or hand it what the \
+                   module gives on it (side output). Inputs wait in \
                    jeeta_flow_records (view inbox); arrived holds what came in lately from \
                    whatever the map connects; formats give the fields of each kind it takes \
                    and gives; outputs go to the modules named.";
@@ -301,6 +309,11 @@ pub async fn module_context(
             } else {
                 "module"
             },
+            stand: s
+                .stands
+                .iter()
+                .find(|x| x.module == input.module_id)
+                .cloned(),
             callable: can,
             tools,
             tools_error,
@@ -317,6 +330,7 @@ pub async fn module_context(
             links: m.config.links.clone(),
         },
         sources,
+        connection: node.connection.clone(),
         inputs: node.inputs.clone(),
         outputs,
         formats,
