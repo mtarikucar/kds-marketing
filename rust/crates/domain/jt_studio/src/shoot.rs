@@ -181,11 +181,6 @@ pub fn season_request_key(occasion: &str, year: i32) -> String {
     format!("season:{occasion}:{year}")
 }
 
-/// The key of an upcoming olay's request.
-pub fn olay_request_key(id: OlayId) -> String {
-    format!("olay:{id}")
-}
-
 /// The key of an idea's request.
 pub fn idea_request_key(id: IdeaId) -> String {
     format!("idea:{id}")
@@ -233,11 +228,6 @@ pub fn season_request_text(name: &str, start: Date) -> String {
         "The window for {name} opens on {}: upload product photos or video for this season.",
         day_words(start)
     ))
-}
-
-/// The request text for an occasion of `year` with no dates.
-pub fn season_dates_text(name: &str, year: i32) -> String {
-    cut(format!("Enter the {year} dates of {name} in the calendar."))
 }
 
 /// The request text for an olay starting on `start` with no anchor.

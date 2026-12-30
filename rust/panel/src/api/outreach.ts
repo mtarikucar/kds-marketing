@@ -6,15 +6,10 @@ import type {
   CampaignSaveInput,
   CampaignStatus,
   ControlAction,
-  EnrollInput,
-  EnrollOut,
   EnrollmentListOut,
   EnrollmentStatus,
-  OutreachReportGroup,
-  OutreachReportOut,
   OutreachSettingsInput,
   OutreachSettingsOut,
-  PersonalizeInput,
   PreviewOut,
   TemplateListOut,
   TemplateOut,
@@ -68,10 +63,6 @@ export const approveCampaign = (id: string, expectedRevision: number) =>
 export const controlCampaign = (id: string, action: ControlAction) =>
   request<CampaignOut>('POST', `${campaign(id)}/control`, { body: { action } });
 
-/** `POST /api/outreach/campaigns/{campaign_id}/enrollments`. */
-export const enroll = (id: string, input: EnrollInput) =>
-  request<EnrollOut>('POST', `${campaign(id)}/enrollments`, { body: input });
-
 /**
  * `GET /api/outreach/campaigns/{campaign_id}/enrollments`: follows spec §7.1 (and the
  * repository's `EnrollmentQuery`: `status`, `limit`, `after`) until its use case lands (L4-T7).
@@ -85,23 +76,6 @@ export const listEnrollments = (id: string, query: { status?: EnrollmentStatus; 
  */
 export const stopEnrollment = (enrollmentId: string) =>
   request<unknown>('POST', `${root}/enrollments/${seg(enrollmentId)}/stop`, { body: {} });
-
-/** `POST /api/outreach/enrollments/personalization`: `custom.*` values, ≤ 100 a call. */
-export const personalize = (input: PersonalizeInput) =>
-  request<{ updated: number }>('POST', `${root}/enrollments/personalization`, { body: input });
-
-/**
- * `POST /api/outreach/campaigns/{campaign_id}/test`: sends to the caller's own login address only.
- * Follows spec §7.1 until its use case lands (L4-T7).
- */
-export const testSend = (id: string) => request<unknown>('POST', `${campaign(id)}/test`, { body: {} });
-
-/**
- * `GET /api/outreach/report`: `[from, to)` instants. Follows spec §3.16 and §7.1 until its use case
- * lands (L4-T6).
- */
-export const outreachReport = (query: { campaign_id?: string; from: string; to: string; group_by: OutreachReportGroup }) =>
-  request<OutreachReportOut>('GET', `${root}/report`, { query: { ...query } });
 
 /** `GET /api/outreach/settings`. */
 export const getOutreachSettings = () => request<OutreachSettingsOut>('GET', `${root}/settings`);

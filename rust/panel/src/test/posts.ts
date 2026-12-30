@@ -23,43 +23,6 @@ export const defaultSettings = {
   },
 };
 
-/** A planned post of slot `slot` publishing at `at`, its slot in `state`. */
-export function postOut(
-  slot: string,
-  at: string,
-  patch: { state?: string; pending?: boolean; retired?: unknown; format?: string } = {},
-) {
-  const publish = Date.parse(at);
-  return {
-    post: {
-      slot_id: slot,
-      workspace_id: WS_ID,
-      format: patch.format ?? 'feed_post',
-      capability_id: X_CHANNEL,
-      publish_at: at,
-      prep_start_at: new Date(publish - 86400_000).toISOString(),
-      grace_until: new Date(publish + 6 * 3600_000).toISOString(),
-      olay_id: null,
-      package_request_id: 'q1',
-      material_ids: ['m1', 'm2'],
-      subject: { kind: 'generic' },
-      hypothesis_id: HYPOTHESIS,
-      content_type: 'text',
-      retired: patch.retired ?? null,
-      created_at: '2026-10-22T09:00:00Z',
-    },
-    slot: {
-      id: slot,
-      chain: { workspace_id: WS_ID, born_version_id: 'v1', hypothesis_id: HYPOTHESIS, arm_id: 'a1' },
-      capability_id: X_CHANNEL,
-      scheduled_at: at,
-      state: patch.state ?? 'planned',
-      revision: 0,
-    },
-    pending: patch.pending ?? false,
-  };
-}
-
 export function postRequest(id: string, patch: Record<string, unknown> = {}) {
   return {
     id,

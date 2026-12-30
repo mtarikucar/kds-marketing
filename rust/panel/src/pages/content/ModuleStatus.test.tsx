@@ -2,8 +2,7 @@ import { expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { contentFetch } from '@/test/content';
 import { renderAt } from '@/test/render';
-import { legacyModules } from '@/test/modules';
-import { agents, budgetItems } from '@/test/fixtures';
+import { budgetItems } from '@/test/fixtures';
 import { knowledge } from '@/test/knowledge';
 
 // The content and social pages' status lines became Paylaşımlar' agent line and waits (design

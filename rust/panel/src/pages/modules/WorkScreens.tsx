@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDownRight, ArrowUpRight, Clock, Minus, BookText, Send, Plus, Settings, Trophy } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Clock, Minus, Send, Plus, Settings, Trophy } from 'lucide-react';
 import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
 import { getFlowRecords, type FlowRecord } from '@/api/flow';
 import { decideIdea, IDEA_STATUSES, listIdeas, proposeIdea, startIdea, type Idea, type IdeaStatus, type TraceStage } from '@/api/ideas';

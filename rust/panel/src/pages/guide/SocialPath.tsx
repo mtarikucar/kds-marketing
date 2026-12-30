@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { materialsList, type Material } from '@/api/materials';
 import type { PostFormat } from '@/api/posts';
 import * as social from '@/api/social';
-import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, Textarea, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';

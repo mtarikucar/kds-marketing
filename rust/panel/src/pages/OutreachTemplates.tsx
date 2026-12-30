@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
 import { isApiError } from '@/api/client';
 import { archiveTemplate, listTemplates, saveTemplate } from '@/api/outreach';
 import { TEMPLATE_VARS, type TemplateLang, type TemplateOut } from '@/api/types';

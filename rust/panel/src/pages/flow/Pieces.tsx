@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { FlowPiece } from '@/api/flow';
 import { ErrorCallout } from '@/components/ErrorCallout';

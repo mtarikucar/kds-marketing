@@ -221,12 +221,6 @@ pub(crate) fn hours(c: &Capability, now: OffsetDateTime) -> Result<(), AppError>
     }
     Ok(())
 }
-pub async fn authorize_execution(
-    r: &mut dyn TenantRepos,
-    input: ExecutionInput,
-) -> Result<ExecutionPermit, AppError> {
-    authorize_execution_at(r, input, OffsetDateTime::now_utc()).await
-}
 /// Clock-explicit implementation used by dispatchers and deterministic tests.
 pub async fn authorize_execution_at(
     r: &mut dyn TenantRepos,
@@ -448,12 +442,6 @@ pub(crate) async fn check_caps(
         }
     }
     Ok(())
-}
-pub async fn authorize_measurement(
-    r: &mut dyn TenantRepos,
-    target: HistoricalTarget,
-) -> Result<MeasurementPermit, AppError> {
-    authorize_measurement_at(r, target, OffsetDateTime::now_utc()).await
 }
 pub async fn authorize_measurement_at(
     r: &mut dyn TenantRepos,

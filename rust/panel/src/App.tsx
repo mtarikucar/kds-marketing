@@ -17,7 +17,6 @@ const UsersPage = lazyPage(() => import('@/pages/UsersPage'), 'UsersPage');
 const OwnModulesPage = lazyPage(() => import('@/pages/own/OwnModulesPage'), 'OwnModulesPage');
 const SetupPage = lazyPage(() => import('@/pages/setup/SetupPage'), 'SetupPage');
 const ModulePosts = lazyPage(() => import('@/pages/PostsPage'), 'ModulePosts');
-const PostsPage = lazyPage(() => import('@/pages/PostsPage'), 'PostsPage');
 const AdsPage = lazyPage(() => import('@/pages/ads/AdsPage'), 'AdsPage');
 const BillingPage = lazyPage(() => import('@/pages/BillingPage'), 'BillingPage');
 const OnboardingPage = lazyPage(() => import('@/pages/OnboardingPage'), 'OnboardingPage');

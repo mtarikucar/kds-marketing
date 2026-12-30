@@ -8,7 +8,6 @@ export type Rfc3339 = string;
 
 /** `jt_tenancy::WorkspaceStatus`. */
 export type WorkspaceStatus = 'pending_payment' | 'active' | 'suspended';
-export const WORKSPACE_STATUSES: readonly WorkspaceStatus[] = ['pending_payment', 'active', 'suspended'];
 
 /** `jt_tenancy::MembershipStatus`. */
 export type MembershipStatus = 'invited' | 'active' | 'removed';
@@ -244,7 +243,6 @@ export type Actor =
   | { kind: 'agent'; connection_id: Uuid; user_id: Uuid }
   | { kind: 'system'; component: string };
 export type ActorKind = Actor['kind'];
-export const ACTOR_KINDS: readonly ActorKind[] = ['human', 'agent', 'system'];
 
 // ---------------------------------------------------------------------------------------------
 // Waking an agent (`jt_app::usecases::wake`)
@@ -423,11 +421,9 @@ export interface Goals {
 
 /** `jt_strategy::LaneKind`. */
 export type LaneKind = 'organic' | 'paid';
-export const LANE_KINDS: readonly LaneKind[] = ['organic', 'paid'];
 
 /** `jt_strategy::Period` (a budget frame lane's period). */
 export type LanePeriod = 'weekly' | 'monthly';
-export const LANE_PERIODS: readonly LanePeriod[] = ['weekly', 'monthly'];
 
 /** `jt_strategy::Lane`: the cap in minor units of `currency` (ISO 4217). */
 export interface Lane {
@@ -466,22 +462,6 @@ export interface Sections {
   paid_enabled: boolean;
 }
 
-/** `Sections::KEYS`: one section is written at a time under its key. */
-export type SectionKey = keyof Sections;
-export const SECTION_KEYS: readonly SectionKey[] = [
-  'identity',
-  'audience',
-  'channels',
-  'goals',
-  'budget_frame',
-  'prohibitions',
-  'cadence',
-  'paid_enabled',
-];
-
-/** `jt_strategy::ANY_CHANNEL`: stands for any channel wherever one is named. */
-export const ANY_CHANNEL = 'any';
-
 /** `jt_strategy::HypothesisState`. */
 export type HypothesisState = 'kept' | 'retired' | 'added';
 
@@ -503,18 +483,6 @@ export interface Hypothesis {
   state: HypothesisState;
   derived_confidence: number | null;
   cadence: Partial<Record<LaneKind, HypothesisCadence>>;
-}
-
-/** `jt_strategy::HypothesisInput`: no state; no `id` when the hypothesis is new. */
-export interface HypothesisInput {
-  cadence?: Partial<Record<LaneKind, HypothesisCadence>>;
-  id?: Uuid;
-  title: string;
-  segment_key: string;
-  angle: string;
-  channel: string;
-  metric: string;
-  prior_confidence: number;
 }
 
 /** `jt_strategy::Gap`: a dotted field path and what is wrong with it (in English). */
@@ -577,7 +545,6 @@ export type ConsultationKind =
 
 /** `jt_app::usecases::strategy::RecordKind`: what a caller may record. */
 export type RecordKind = 'question' | 'answer' | 'assumption' | 'note';
-export const RECORD_KINDS: readonly RecordKind[] = ['note', 'question', 'answer', 'assumption'];
 
 /** `jt_strategy::ConsultationEntry`. */
 export interface ConsultationEntry {
@@ -598,11 +565,6 @@ export interface ConsultationEntry {
 export interface ApproveStamp {
   version_id: Uuid;
   submitted_at: Rfc3339;
-}
-
-/** `jt_panel_http::routes::strategy::RecordedBody`. */
-export interface RecordedOut {
-  id: Uuid;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -699,13 +661,6 @@ export type StoredStatus = 'declared' | 'verified' | 'unreachable' | 'retired';
 
 /** `jt_capability::EffectiveStatus`: the stored status, but `stale` once a verification lapsed. */
 export type EffectiveStatus = 'declared' | 'verified' | 'stale' | 'unreachable' | 'retired';
-export const EFFECTIVE_STATUSES: readonly EffectiveStatus[] = [
-  'declared',
-  'verified',
-  'stale',
-  'unreachable',
-  'retired',
-];
 
 /**
  * `jt_capability::Hours`: open from `from`:00 to `to`:00 local time on each ISO weekday in `days`
@@ -808,12 +763,6 @@ export interface CapabilityGroup {
 export interface GroupOut {
   group: CapabilityGroup;
   members: CapabilityOut[];
-}
-
-/** `jt_panel_http::routes::strategy::ArchivedBody`, as `jeeta_strategy_archive` answers too. */
-export interface ArchivedOut {
-  version_id: Uuid;
-  archived: boolean;
 }
 
 /** `jt_panel_http::routes::groups::DeletedBody`. */
@@ -1041,10 +990,6 @@ export interface PendingOut {
  * least that many.
  */
 export const INBOUND_EVENTS_COUNT_CAP = 1000;
-
-/** `jt_app::ports::{MIN,MAX}_AGENT_CHECKIN_INTERVAL_MINUTES`. */
-export const MIN_CHECKIN_INTERVAL_MINUTES = 15;
-export const MAX_CHECKIN_INTERVAL_MINUTES = 10_080;
 
 // ---------------------------------------------------------------------------------------------
 // Connectors
@@ -1654,24 +1599,6 @@ export interface ConsentList {
   consents: (ConsentInput & { id: string; sync_state: 'pending' | 'sent' | 'failed' | 'failed_final' })[];
   suppressions: { channel: ContactChannel; reason: SuppressionReason }[];
 }
-export interface QuoteInput {
-  amount_minor: number;
-  currency: string;
-  valid_until: string;
-  file_ref: string | null;
-  channel: SendChannel;
-  text: string;
-  intent: SendIntent;
-  request_key?: string;
-}
-export interface InboxQuote {
-  id: string;
-  amount_minor: number;
-  currency: string;
-  valid_until: string;
-  file_ref: string | null;
-  state: 'sent' | 'accepted' | 'expired';
-}
 export interface AppointmentInput {
   starts_at: string;
   ends_at: string;
@@ -1715,7 +1642,6 @@ export interface OpsHealthOut {
 
 /** `jt_prospects::ProspectStatus`. */
 export type ProspectStatus = 'new' | 'qualified' | 'rejected' | 'promoted' | 'do_not_contact';
-export const PROSPECT_STATUSES: readonly ProspectStatus[] = ['new', 'qualified', 'rejected', 'promoted', 'do_not_contact'];
 
 /** `jt_prospects::EntityKind`. */
 export type EntityKind = 'legal_entity' | 'sole_trader' | 'unknown_business';
@@ -2055,21 +1981,6 @@ export interface ProspectGetOut {
   scored_under: Rubric | null;
 }
 
-/** `jt_app::usecases::prospects::CheckInput`. */
-export interface ProspectCheckInput {
-  business_name?: string;
-  city?: string;
-  phone?: string;
-  email?: string;
-  website?: string;
-  instagram?: string;
-  tiktok?: string;
-  distinct_from?: Uuid[];
-}
-
-/** `jt_app::usecases::prospects::CheckOut`: `ok`, or the refusal's details beside it. */
-export type ProspectCheckOut = { ok: boolean; flags: ProspectFlag[] } & Record<string, unknown>;
-
 /** `jt_app::usecases::prospects::DecideKind`. */
 export type DecideKind = 'qualify' | 'reject' | 'reopen';
 
@@ -2080,13 +1991,6 @@ export interface DecideInput {
   /** At most 500 characters; required for the reason `other`. */
   note?: string;
   expected_revision: number;
-}
-
-/** `jt_app::usecases::prospects::ScoreOut`. */
-export interface ScoreOut {
-  score: ScoreRow;
-  status: ProspectStatus;
-  qualified: boolean;
 }
 
 /** `jt_app::usecases::prospects::RawKey`. */
@@ -2111,12 +2015,6 @@ export interface DncOut {
   /** Inbox people of promoted holders: record the objection on them too. */
   people: Uuid[];
   kinds: KeyKind[];
-}
-
-/** `jt_app::usecases::prospects::LiftOut`. */
-export interface LiftOut {
-  kind: KeyKind;
-  lifted: boolean;
 }
 
 /** `jt_app::usecases::prospects::EraseOut`. */
@@ -2149,21 +2047,6 @@ export interface PromoteInput {
 export interface PromoteOut {
   items: PromoteOutcome[];
 }
-
-/** `jt_prospects::ProspectsPolicy`. */
-export interface ProspectsPolicy {
-  rejected_retention_days: number;
-  unpromoted_retention_days: number;
-  rejected_memory_days: number;
-  max_promotions_per_day: number;
-  agents_promote_qualified_only: boolean;
-}
-
-/** `jt_app::usecases::prospects::SettingsOut`: the policy flattened beside the time zone. */
-export type PoolSettingsOut = ProspectsPolicy & { timezone: string };
-
-/** `jt_app::usecases::prospects::SettingsInput`: the keys to change. */
-export type PoolSettingsInput = Partial<PoolSettingsOut>;
 
 /** `jt_strategy::Area`. */
 export interface Area {
@@ -2226,7 +2109,6 @@ export interface PlaybookOut {
 
 /** `jt_prospects::TaskStatus`. */
 export type TaskStatus = 'open' | 'done' | 'canceled' | 'superseded';
-export const TASK_STATUSES: readonly TaskStatus[] = ['open', 'done', 'canceled', 'superseded'];
 
 /** `jt_prospects::TaskKind`, tagged by `type`. */
 export type TaskKind =
@@ -2776,18 +2658,6 @@ export interface EnrollmentListOut {
   next: Uuid | null;
 }
 
-/** `jt_app::usecases::outreach::EnrollInput`: the audience, or people, or prospects. */
-export interface EnrollInput {
-  audience?: boolean;
-  person_ids?: Uuid[];
-  prospect_ids?: Uuid[];
-}
-
-/** `jt_app::usecases::outreach::PersonalizeInput`: 1 to 100 items. */
-export interface PersonalizeInput {
-  items: { enrollment_id: Uuid; values: Record<string, string> }[];
-}
-
 /** `jt_outreach::LegalAck`: the owner's record of the counsel's confirmation. */
 export interface LegalAck {
   counsel_confirmed: boolean;
@@ -2874,31 +2744,3 @@ export interface OutreachSettingsInput {
   click_tracking_default?: boolean;
 }
 
-/** `outreach.report`'s grouping (spec §3.16). */
-export type OutreachReportGroup = 'campaign' | 'step' | 'template';
-
-/**
- * `outreach.report` (`GET /api/outreach/report`): follows spec §3.16 and §7.1 until its use case
- * lands (L4-T6); one row per group.
- */
-export interface OutreachReportRow {
-  key: string;
-  enrolled: number;
-  skipped: Record<string, number>;
-  sent: number;
-  failed: number;
-  bounced: number;
-  complained: number;
-  replied: number;
-  replied_threaded: number;
-  unsubscribed: number;
-  clicked: number;
-  automated_clicks: number;
-  meetings: number;
-  won: number;
-  stopped: Record<string, number>;
-}
-export interface OutreachReportOut {
-  group_by: OutreachReportGroup;
-  rows: OutreachReportRow[];
-}

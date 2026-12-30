@@ -13,7 +13,6 @@ publish.workspace = true
 jt_app.workspace = true
 jt_connector.workspace = true
 jt_outbound.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 url.workspace = true
 async-trait.workspace = true

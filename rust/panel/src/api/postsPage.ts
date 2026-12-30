@@ -23,7 +23,6 @@ import type { Rfc3339, Uuid } from './types';
 
 /** `RowKind` (§2.3): a planned post, a version with no post yet, a content being made, a photo the system needs. */
 export type RowKind = 'post' | 'version' | 'content' | 'need';
-export const ROW_KINDS: readonly RowKind[] = ['post', 'version', 'content', 'need'];
 
 /** `RowStatus` (§2.4), one per row. */
 export type RowStatus =
@@ -74,11 +73,6 @@ export type WaitCode =
   // The studio's two waits (design 2026-11-29 §10.6): a guided step and an edit conflict.
   | 'step_approval'
   | 'edit_conflict';
-export const WAIT_CODES: readonly WaitCode[] = [
-  'approval', 'posting_screen', 'capture', 'files_permission', 'files_quality', 'delivery_held', 'check_hold', 'failed',
-  'tiktok_draft', 'no_account', 'no_account_for_platform', 'account_unavailable', 'account_paused', 'media',
-  'material_removed', 'knowledge_empty', 'no_agent', 'pick_time', 'need_photo', 'step_approval', 'edit_conflict',
-];
 
 /** What a person's photo shows that needs their permission (§2.6, §3.2.5 `found`). */
 export type FoundMark = 'face' | 'name' | 'child' | 'logo' | 'company';
@@ -89,9 +83,6 @@ export type FailReason = 'auth' | 'permission' | 'rate_limited' | 'validation' |
 
 /** An `app_not_audited` failure on a connection without the draft grant: reconnect first. */
 export const needsDraftGrant = (f: WaitFacts): boolean => f.reason === 'app_not_audited' && f.drafts === false;
-
-/** What a `files_quality` wait's `finding` is: the first such file's quality tag (`unset`: none). */
-export type QualityFinding = 'needs_crop' | 'unusable' | 'publishable' | 'unset';
 
 /**
  * `Wait.facts` (a JSON object built per code in `content/posts.rs`); each key is present only for

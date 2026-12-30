@@ -46,7 +46,6 @@ import { promoteOutcomeText } from './words';
 // the campaigns', and the dialog never sends anyone away to enter it.
 
 export type Way = 'email' | 'sms' | 'whatsapp' | 'instagram';
-const WAYS: readonly Way[] = ['email', 'sms', 'whatsapp', 'instagram'];
 const WAY_LABEL: Record<Way, PoolCopyKey> = { email: 'wayEmail', sms: 'waySms', whatsapp: 'wayWhatsapp', instagram: 'wayInstagram' };
 const WAY_ICON: Record<Way, LucideIcon> = { email: Mail, sms: MessageSquareText, whatsapp: MessageCircle, instagram: Instagram };
 /** The contact channel a direct way sends on, as the server and the basis name it. */

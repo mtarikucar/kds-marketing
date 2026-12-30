@@ -5,7 +5,7 @@ import { getEmailSettings, setEmailSettings } from '@/api/inbox';
 import type { ContactChannel, EmailSettingsInput, EmailSettingsOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Callout, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, toast } from '@/components/ui';
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, toast } from '@/components/ui';
 import { useInFlight } from '@/lib/leads';
 import { can, currentMembership } from '@/lib/roles';
 

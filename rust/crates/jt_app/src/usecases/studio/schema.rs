@@ -114,22 +114,6 @@ pub fn input(action: &str) -> Value {
     json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
 
-/// HTTP path parameters are excluded from the JSON body.
-pub fn panel_input(action: &str) -> Value {
-    let mut schema = input(action);
-    if matches!(action, "slot_get" | "slot_cancel" | "piece_submit") {
-        schema["properties"]
-            .as_object_mut()
-            .expect("object")
-            .remove("slot_id");
-        schema["required"]
-            .as_array_mut()
-            .expect("required")
-            .retain(|v| v != "slot_id");
-    }
-    schema
-}
-
 /// What a piece speaks about (spec 2026-11-03 D7): one olay (its real date, place, name and client
 /// may be stated), an earlier season's olay as last year's (its year stated), or nothing specific.
 /// Every medium must be a material eligible for it.

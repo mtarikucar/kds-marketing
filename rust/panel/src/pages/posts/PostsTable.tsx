@@ -223,22 +223,6 @@ function CardRow({ group, selected, onSelect }: { group: PostGroup; selected: bo
   );
 }
 
-/** Five grey rows while the first page is read (§2.10 Loading). */
-export function TableSkeleton() {
-  const { t } = useTranslation();
-  return (
-    <div role="status" aria-label={t('common.loading')} className="space-y-px overflow-hidden rounded-lg border border-border bg-surface">
-      {Array.from({ length: 5 }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 px-4 py-2.5">
-          <Skeleton className="h-12 w-12 rounded-lg" />
-          <div className="flex-1 space-y-1.5"><Skeleton className="h-3.5 w-3/5" /><Skeleton className="h-3 w-2/5" /></div>
-          <Skeleton className="h-5 w-20 rounded-full max-sm:hidden" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /**
  * The one table (§2.2 item 6): a line is one content, its versions (one per platform or account)
  * as chips inside it. On a phone the lines are cards; the columns are Paylaşım, Süreç and Kanallar.

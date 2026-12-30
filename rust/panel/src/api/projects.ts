@@ -1,5 +1,5 @@
 import { request, seg } from './client';
-import type { Material, MaterialProduction, MaterialProductionKind } from './materials';
+import type { Material, MaterialProduction } from './materials';
 import type { PlannedPost, PostFormat } from './posts';
 import type { Slot } from './studio';
 
@@ -67,16 +67,6 @@ export const projectsList = (archived = false, before?: string) =>
     query: { archived, before },
   });
 export const projectGet = (id: string) => request<ProjectDetail>('GET', path(id));
-export const projectCreate = (body: {
-  request_key: string;
-  title?: string;
-  brief: string;
-  start_at?: string;
-  formats?: PostFormat[];
-  capability_ids?: string[];
-  material_ids?: string[];
-  olay_id?: string;
-}) => request<ProductionProject>('POST', root, { body });
 export const projectUpdate = (
   id: string,
   body: {
@@ -91,48 +81,11 @@ export const projectMaterials = (
   id: string,
   body: { expected_revision: number; add: string[]; remove: string[] },
 ) => request<ProductionProject>('POST', `${path(id)}/materials`, { body });
-export const projectRequestCreate = (
-  id: string,
-  body: { request_key: string; expected_revision: number; text: string },
-) => request<ProductionProject>('POST', `${path(id)}/requests`, { body });
 export const projectRequestUpdate = (
   id: string,
   requestId: string,
   body: { expected_revision: number; status: ProjectRequest['status']; material_ids?: string[] },
 ) => request<ProductionProject>('PATCH', `${path(id)}/requests/${seg(requestId)}`, { body });
-export const projectProduction = (
-  id: string,
-  body: {
-    request_key: string;
-    expected_revision: number;
-    kind: MaterialProductionKind;
-    instructions: string;
-    material_ids: string[];
-  },
-) =>
-  request<{ project: ProductionProject; production: MaterialProduction }>('POST', `${path(id)}/productions`, {
-    body,
-  });
-export const projectPublication = (
-  id: string,
-  body: { expected_revision: number; output_id: string; slot_id: string },
-) => request<ProductionProject>('POST', `${path(id)}/publications`, { body });
-export const projectSchedule = (
-  id: string,
-  outputId: string,
-  body: {
-    expected_revision: number;
-    request_key: string;
-    hypothesis_id: string;
-    content_type?: string;
-    material_ids: string[];
-  },
-) =>
-  request<{ project: ProductionProject; publication: import('./posts').PostOut }>(
-    'POST',
-    `${path(id)}/outputs/${seg(outputId)}/schedule`,
-    { body },
-  );
 /** `content.own_make`: a content the person made themselves, finished at once. */
 export const contentOwn = (body: { request_key: string; text: string; material_ids: string[] }) =>
   request<ProjectDetail>('POST', '/api/content/own', { body });

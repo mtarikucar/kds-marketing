@@ -1,7 +1,7 @@
 import { Steps } from '@/pages/showcase/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bot, Check, Download, FileText, Lock, Plug, Plus, SlidersHorizontal, Store, Target, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowRight, Bot, Check, FileText, Lock, Plug, Plus, SlidersHorizontal, Store, Target, Trash2, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { listAgents } from '@/api/agents';
@@ -11,7 +11,7 @@ import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
-import { moduleMissing, modulePath, modulesKey, portableBlueprint, useModules } from '@/lib/modules';
+import { moduleMissing, modulePath, modulesKey, useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { can, currentMembership } from '@/lib/roles';
 import { useOwnAt } from '@/lib/ownCode';
@@ -167,10 +167,6 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const remove = useMutation({ mutationFn: ({ id }: { id: string; workspaceId: typeof workspaceId }) => removeModule(id), onSuccess: async (_, variables) => { await client.invalidateQueries({ queryKey: modulesKey(variables.workspaceId) }); if (mounted.current) { toast.success(copy('removed')); navigate('/'); } } });
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(portableBlueprint(module.blueprint), null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = `${module.blueprint.id}.blueprint.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
   return <>
     {/* A module the workspace added for itself: its page is its whole work area. */}
     {!module.blueprint.builtin && <TourHere module={module} />}

@@ -2,8 +2,7 @@
 //! choice of its anchor, and the slot brief that records it.
 use crate::{
     Binding, ContentType, Door, MAX_MATERIAL_LABEL_CHARS, Material, MaterialId, Olay, ProductGroup,
-    SlotId, Subject, TagKey, Tags, UseContext, UseRole, check_use, istanbul_day,
-    normalize_material_labels,
+    Subject, TagKey, Tags, UseContext, UseRole, check_use, istanbul_day, normalize_material_labels,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -132,18 +131,6 @@ pub struct MaterialUsage {
 pub struct Pick {
     pub material_id: MaterialId,
     pub subject: Subject,
-}
-
-/// What the planner recorded for a slot (`studio_slot_briefs`): the anchor it found and the
-/// subject the content takes by default.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SlotBrief {
-    pub slot_id: SlotId,
-    pub material_id: MaterialId,
-    pub subject: Subject,
-    pub need: SlotNeed,
-    #[serde(with = "crate::time_compat")]
-    pub picked_at: OffsetDateTime,
 }
 
 /// The order of a candidate (lower first): its subject's rank, whether it was used within the

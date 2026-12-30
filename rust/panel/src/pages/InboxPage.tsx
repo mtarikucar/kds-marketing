@@ -11,7 +11,6 @@ import { useSession } from '@/auth/useSession';
 import { kindLabel } from '@/lib/capabilities';
 import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
-import { moduleMissing, useModules } from '@/lib/modules';
 import { connectForModule } from '@/lib/requirements';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';

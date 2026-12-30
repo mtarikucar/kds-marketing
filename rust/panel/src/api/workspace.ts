@@ -1,6 +1,5 @@
 import { request } from './client';
-import type { Notice } from './reviews';
-import type { Rfc3339, Uuid, WorkspaceOut, WorkspaceStatus } from './types';
+import type { WorkspaceOut } from './types';
 
 /** `GET /api/workspace`: the session's current workspace, with the caller's role there. */
 export function getWorkspace(): Promise<WorkspaceOut> {

@@ -117,7 +117,6 @@ export const addNote = (id: string, text: string) =>
   request<InboxNote>('POST', `${journey(id)}/notes`, { body: { text } });
 export const getInboxPending = () => request<InboxPendingOut>('GET', `${root}/pending`);
 
-
 export const erasePerson = (id: string) => request<{ person_id: string; erased: boolean }>('POST', `${root}/people/${seg(id)}/erase`, { body: { confirm: true } });
 
 export const listConsents = (id: string) => request<import('./types').ConsentList>('GET', `${root}/people/${seg(id)}/consents`);
@@ -134,10 +133,6 @@ export const setEmailSettings = (input: import('./types').EmailSettingsInput) =>
   request<import('./types').EmailSettingsOut>('PUT', `${root}/email-settings`, { body: input });
 export const sendCommercial = (id: string, input: { channel: import('./types').SendChannel; text: string; intent: 'commercial'; request_key: string; subject?: string }) =>
   request<InboxReplyOut>('POST', `${root}/people/${seg(id)}/send`, { body: input });
-export const listQuotes = (id: string) => request<import('./types').InboxQuote[]>('GET', `${journey(id)}/quotes`);
-export const sendQuote = (id: string, input: import('./types').QuoteInput) =>
-  request<{ quote: import('./types').InboxQuote; delivery: InboxReplyOut }>('POST', `${journey(id)}/quotes`, { body: input });
-export const acceptQuote = (id: string) => request('POST', `${root}/quotes/${seg(id)}/accept`);
 export const bookAppointment = (id: string, input: import('./types').AppointmentInput) =>
   request<{ appointment: import('./types').InboxAppointment; notification: { state: string; message_id: string | null } }>('POST', `${journey(id)}/appointments`, { body: input });
 export const appointmentAction = (id: string, action: 'cancel' | 'held') =>

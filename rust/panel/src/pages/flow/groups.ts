@@ -16,20 +16,6 @@ export const GROUP_COLORS: { key: string; hex: string }[] = [
   { key: 'violet', hex: '#a855f7' },
 ];
 
-const key = (ws: string | null | undefined) => `jeeta.flow.groups.${ws ?? 'none'}`;
-
-export function readGroups(ws: string | null | undefined): MapGroup[] {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(key(ws)) ?? '[]') as unknown;
-    return Array.isArray(raw) ? (raw as MapGroup[]).filter((g) => g && typeof g.id === 'string' && Array.isArray(g.members)) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function writeGroups(ws: string | null | undefined, groups: MapGroup[]) {
-  try { window.localStorage.setItem(key(ws), JSON.stringify(groups)); } catch { /* private mode: groups last the visit */ }
-}
 
 export const groupNodeId = (g: MapGroup) => `grp:${g.id}`;
 

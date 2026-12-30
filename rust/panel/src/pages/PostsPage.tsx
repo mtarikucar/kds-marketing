@@ -8,7 +8,7 @@ import { stageOf, type PostRow, type PostsFilter } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
 import { brake as brakeWrite } from '@/api/studio';
 import { useSession } from '@/auth/useSession';
-import { Button, Callout, cn, IconButton, PageHeader, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui';
+import { Button, Callout, cn, PageHeader, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '@/lib/errors';
 import { useInstalled, useModules } from '@/lib/modules';
@@ -20,7 +20,6 @@ import { DetailLoadError, DetailPanel, GonePanel, isNotFound, PanelSkeleton, typ
 import { FilesDrawer } from './posts/FilesDrawer';
 import { groupKey, versionIds } from './posts/groups';
 import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace, withRow, type PostsPlace, type SettingsSection } from './posts/location';
-import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
 import { Composer } from './posts/Composer';

@@ -10,7 +10,6 @@
 //! rules (a reply within a day of the customer's last message, a commercial message only with
 //! consent) hold as on every channel.
 
-use jt_inbox::Channel;
 use serde_json::{Value, json};
 
 use super::consumer::{
@@ -24,8 +23,6 @@ use crate::usecases::files::OCTET_STREAM;
 
 /// The capability kind.
 pub const KIND: &str = "telegram";
-/// The contact channel.
-pub const CHANNEL: Channel = Channel::Telegram;
 /// The longest text Telegram takes in one message, in characters: a longer one is refused,
 /// never cut.
 pub const MAX_TEXT_CHARS: usize = 4096;

@@ -82,11 +82,6 @@ export function readMarker(body: string): { marker: Marker | null; rest: string 
   return { marker: { name, title }, rest: end === -1 ? '' : body.slice(end + 1) };
 }
 
-/** A message's text as the thread shows it: without its marker line, which is shown otherwise. */
-export function shownBody(message: InboxMessage): string {
-  return readMarker(message.body).rest;
-}
-
 const MARKER_KEY = {
   'story mention': 'storyMention',
   'story reply': 'storyReply',

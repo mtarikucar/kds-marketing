@@ -1,6 +1,6 @@
 import { request, seg } from './client';
-import type { Hypothesis, HypothesisInput, LaneKind, LedgerEntryOut } from './types';
-import type { MaterialCheck, ShootRequest, Subject } from './materials';
+import type { Hypothesis, LaneKind, LedgerEntryOut } from './types';
+import type { MaterialCheck, ShootRequest } from './materials';
 import type { PlannedPost, PostFormat } from './posts';
 export type Instant = string | number[];
 export interface Chain {
@@ -252,11 +252,6 @@ export interface TiktokMetrics {
   /** The post was chosen to go to the creator's TikTok drafts: it has no counters. */
   draft: boolean;
 }
-export interface ExportOut {
-  filename: string;
-  media_type: string;
-  content: string;
-}
 export interface AdSet {
   id: string;
   name: string;
@@ -268,8 +263,6 @@ export const overview = (q: Query) =>
   request<Overview>('GET', '/api/studio/overview', { query: { ...q } });
 export const ledger = (q: LedgerQuery) =>
   request<LedgerPage>('GET', '/api/studio/ledger', { query: { ...q } });
-export const ledgerExport = (filter: LedgerQuery) =>
-  request<ExportOut>('POST', '/api/studio/ledger/export', { body: { filter } });
 export const pending = () => request<Overview['today']>('GET', '/api/studio/pending');
 export const slotGet = (id: string) => request<SlotDetail>('GET', `/api/studio/slots/${seg(id)}`);
 export const slotCancel = (id: string, expected_revision: number, reason: string) =>
@@ -280,22 +273,6 @@ export const brake = (engaged: boolean, lane: LaneKind | null, expected_revision
   request<Control>('POST', '/api/studio/brake', { body: { engaged, lane, expected_revision } });
 export const approve = (target: Target, expected_revision: number) =>
   request('POST', '/api/studio/approvals', { body: { target, expected_revision } });
-export const hypothesisPropose = (body: HypothesisInput) =>
-  request('POST', '/api/studio/hypotheses/proposals', { body });
-export const trendRecord = (body: {
-  hypothesis_id: string;
-  channel: string;
-  summary: string;
-  source_url?: string;
-  observed_at: string;
-  request_key: string;
-}) => request('POST', '/api/studio/trends', { body });
-export const judgmentRecord = (body: {
-  hypothesis_id: string;
-  evidence_ids: string[];
-  text: string;
-  request_key: string;
-}) => request('POST', '/api/studio/judgments', { body });
 export const learned = (q: Query) =>
   request<Learned>('GET', '/api/studio/learned', { query: { ...q } });
 export const adsetsList = (capability_id: string) =>
@@ -313,18 +290,6 @@ export const budgetMove = (body: {
   currency: string;
   request_key: string;
 }) => request('POST', '/api/studio/budget-moves', { body });
-export const pieceSubmit = (
-  id: string,
-  body: {
-    expected_revision: number;
-    request_key: string;
-    text: string;
-    media: Media[];
-    adaptations: Record<string, unknown>;
-    /** What the piece speaks about; every medium is a material checked against it. */
-    subject?: Subject;
-  },
-) => request<SlotDetail>('POST', `/api/studio/slots/${seg(id)}/piece`, { body });
 /** The TikTok posting screen: the account read fresh, the draft and its previews. */
 export const tiktokPosting = (id: string) =>
   request<TiktokPosting>('GET', `/api/studio/slots/${seg(id)}/tiktok`);

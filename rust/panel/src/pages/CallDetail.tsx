@@ -1,8 +1,8 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Play, Trash2 } from 'lucide-react';
+import { useParams } from 'react-router-dom';
+import { Play, Trash2 } from 'lucide-react';
 import {
   approveCall,
   CALL_OUTCOMES,

@@ -18,14 +18,11 @@ jt_tenancy.workspace = true
 serde_json.workspace = true
 time.workspace = true
 url.workspace = true
-tracing.workspace = true
 async-trait.workspace = true
 
 [dev-dependencies]
 # Plain http to the in-process mock on 127.0.0.1, for the tests only (see jt_outbound's docs).
 jt_outbound = { workspace = true, features = ["test-loopback"] }
-axum.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }
 
 [lints]
 workspace = true
