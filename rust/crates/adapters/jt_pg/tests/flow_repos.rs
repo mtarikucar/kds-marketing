@@ -26,3 +26,10 @@ async fn a_way_is_read_from_what_records_are_made_from() {
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::flow_contract::a_way_is_read_from_what_records_are_made_from(uow).await;
 }
+
+#[tokio::test]
+async fn what_passed_is_read_the_newest_first() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::flow_contract::what_passed_is_read_the_newest_first(uow).await;
+}

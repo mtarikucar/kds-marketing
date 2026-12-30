@@ -20,7 +20,7 @@ const selectClass = 'h-9 w-full min-w-0 rounded-md border border-border bg-backg
 const jobsKey = (workspaceId: string | null | undefined) => ['flow-jobs', workspaceId] as const;
 
 /** Who an end of a call is, in words: a module, an agent, a tool, or a person. */
-function useEndName() {
+export function useEndName() {
   const copy = useFlowCopy();
   const graph = useFlowGraph().data;
   return (id: string | null | undefined) => (!id ? copy('nobody') : id.startsWith('user-') ? copy('aPerson') : portNode(graph, id)?.name ?? copy('goneOutside'));
@@ -82,14 +82,14 @@ function noteOf(note: string, copy: ReturnType<typeof useFlowCopy>): string {
   }
 }
 
-function JobRow({ job, busy, onCancel }: { job: FlowJob; busy: boolean; onCancel?: () => void }) {
+export function JobRow({ job, busy, onCancel }: { job: FlowJob; busy: boolean; onCancel?: () => void }) {
   const copy = useFlowCopy();
   const nameOf = useEndName();
   const going = OPEN.includes(job.state);
   const note = noteOf(job.note, copy);
   // An id says nothing to a person.
   const answer = Object.entries(job.response ?? {}).filter(([k]) => !/_ids?$/.test(k)).slice(0, 6);
-  return <li className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
+  return <li className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface p-3">
     <div className="flex items-start gap-2">
       <span className="min-w-0 flex-1 text-sm font-medium">{job.title}</span>
       <Badge tone={TONE[job.state]} size="sm">{copy(`state_${job.state}`)}</Badge>

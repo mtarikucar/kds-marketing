@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
     ABOUT_LAST, FlowReceiptRow, FlowRecordRow, FlowRepo, Listening, MAX_FLOW_PAGE, MAX_FLOW_SPAN,
-    ReceiptOutcome, WaitingCount, receipt_row_valid, record_row_valid,
+    Passed, ReceiptOutcome, WaitingCount, WrittenCount, receipt_row_valid, record_row_valid,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -374,9 +374,9 @@ impl FlowRepo for PgTenantRepos {
     async fn produced_counts(
         &mut self,
         since: time::OffsetDateTime,
-    ) -> Result<Vec<WaitingCount>, AppError> {
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(
-            "select producer, kind, count(*) as n from flow_records where workspace_id = $1 \
+    ) -> Result<Vec<WrittenCount>, AppError> {
+        let rows: Vec<(String, String, i64, OffsetDateTime)> = sqlx::query_as(
+            "select producer, kind, count(*) as n, max(created_at) as last_at from flow_records where workspace_id = $1 \
              and created_at >= $2 group by producer, kind order by producer, kind",
         )
         .bind(self.workspace_id().as_uuid())
@@ -386,12 +386,63 @@ impl FlowRepo for PgTenantRepos {
         .map_err(|e| map_sqlx(e, "count flow records"))?;
         Ok(rows
             .into_iter()
-            .map(|(producer, kind, n)| WaitingCount {
+            .map(|(producer, kind, n, last_at)| WrittenCount {
                 producer,
                 kind,
                 count: u64::try_from(n).unwrap_or(0),
+                last_at,
             })
             .collect())
+    }
+
+    async fn last_written(
+        &mut self,
+        what: Passed<'_>,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 \
+             and r.created_at >= $2 and ($3::text is null or r.kind = $3) \
+             and ($4::text[] is null or r.producer = any($4) \
+             or (r.kind = any($6) and not starts_with(r.producer, 'given-'))) \
+             order by r.created_at desc, r.id desc limit $5"
+        );
+        let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(what.since)
+            .bind(what.topic)
+            .bind(what.ends)
+            .bind(page(limit))
+            .bind(what.heard)
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list the last flow records"))?;
+        rows.into_iter().map(RecordRecord::into_row).collect()
+    }
+
+    async fn last_marked(
+        &mut self,
+        what: Passed<'_>,
+        limit: u32,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS}, c.consumer as c_consumer, c.outcome, c.note, c.acked_by, \
+             c.acked_at from flow_receipts c join flow_records r on r.workspace_id = \
+             c.workspace_id and r.id = c.record_id where c.workspace_id = $1 \
+             and c.acked_at >= $2 and ($3::text is null or r.kind = $3) \
+             and ($4::text[] is null or c.consumer = any($4) or r.producer = any($4)) \
+             order by c.acked_at desc, r.id desc, c.consumer limit $5"
+        );
+        let rows: Vec<ReceivedRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(what.since)
+            .bind(what.topic)
+            .bind(what.ends)
+            .bind(page(limit))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list the last flow receipts"))?;
+        rows.into_iter().map(ReceivedRecord::into_rows).collect()
     }
 
     async fn produced(

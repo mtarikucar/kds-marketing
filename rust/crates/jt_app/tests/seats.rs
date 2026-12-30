@@ -483,3 +483,57 @@ async fn a_call_that_names_its_module_is_that_modules_work() {
     assert_eq!(worker.feeds, vec!["design".to_owned()]);
     assert_eq!(worker.worked[0].module, "design");
 }
+
+/// The live view shows an agent in the module it worked in the last hour, not where it was before.
+#[tokio::test]
+async fn an_agent_is_at_work_where_it_called_in_the_last_hour() {
+    use jt_app::usecases::flow_live::{self, LiveInput};
+    let w = world().await;
+    let blueprint = InstallInput { blueprint: None };
+    modules::install(&w.deps, &w.owner, "prospects", blueprint)
+        .await
+        .unwrap();
+    let (key, ctx) = agent(&w, "claude").await;
+    for (module, ago) in [
+        ("taker", Duration::hours(3)),
+        ("prospects", Duration::minutes(20)),
+        ("prospects", Duration::minutes(10)),
+    ] {
+        let at = Ctx {
+            now: FIXED_NOW - ago,
+            ..ctx.clone()
+        };
+        let call = agents::ToolCall {
+            tool: "jeeta_flow_emit",
+            module: Some(module),
+            risk: None,
+            ok: true,
+            duration_ms: 1,
+            error_code: None,
+        };
+        agents::record_tool_call(&w.deps, &at, call).await.unwrap();
+    }
+    let of = |module: &str| LiveInput {
+        module_id: Some(module.into()),
+        ..LiveInput::default()
+    };
+    let live = async |input| {
+        flow_live::live(&w.deps, &w.owner, input)
+            .await
+            .unwrap()
+            .agents
+    };
+    let working = live(LiveInput::default()).await;
+    assert_eq!(
+        working,
+        vec![flow_live::AtWork {
+            agent: format!("agent-{}", key.as_uuid()),
+            name: "claude".into(),
+            module_id: Some("prospects".into()),
+            calls: 2,
+            last_at: FIXED_NOW - Duration::minutes(10),
+        }]
+    );
+    assert_eq!(live(of("prospects")).await, working);
+    assert!(live(of("taker")).await.is_empty());
+}
