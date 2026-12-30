@@ -739,7 +739,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         0
     };
     drop(repos);
-    let pending = super::work::pending_with_counts(deps, ctx, &waiting).await?;
+    let pending = super::work::pending_on_map(deps, ctx, &waiting).await?;
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
     let builtin: BTreeSet<&str> = listed
@@ -797,6 +797,14 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 .or_default() += n;
         }
     };
+    // What an agent would take, which a person's own list leaves out.
+    for kind in &pending.for_agents {
+        if let Some(p) = super::work::graph_place(kind) {
+            let module = p.input.map_or(p.module, |(to, _)| to);
+            let unit = super::work::waiting_unit(kind);
+            wait(module, WaitsFor::Agent, unit, p.count);
+        }
+    }
     // An order held at its stage waits for its customer's payment or word.
     wait(modules::SALES, WaitsFor::List, "order", held_orders);
     wait(modules::IDEAS, WaitsFor::Person, "idea", new_ideas);

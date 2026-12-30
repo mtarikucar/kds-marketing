@@ -869,7 +869,7 @@ impl AutoReplyRepo for PgTenantRepos {
             .collect()
     }
 
-    async fn owner_tasks_open(&mut self) -> Result<Vec<OwnerItem>, AppError> {
+    async fn owner_items_with_open_task(&mut self) -> Result<Vec<OwnerItem>, AppError> {
         let ws = self.workspace_id();
         let records: Vec<OwnerItemRecord> = sqlx::query_as(
             "select i.conversation_id, i.reason, i.task_id, i.created_at, i.line_outbox_id \

@@ -20,9 +20,15 @@ export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathn
 const UNITS = ['message', 'comment', 'approval', 'task', 'person', 'lead', 'research', 'content', 'file', 'post', 'campaign', 'note', 'proposal', 'order', 'idea', 'record', 'job'] as const;
 type Unit = (typeof UNITS)[number];
 
+/** What waits in a module for a person (or for `who`), by what it is. */
+export function waitsOf(n: FlowNode, who: WaitsFor = 'person'): FlowWaits[] {
+  const all: FlowWaits[] = n.waits ?? [{ unit: 'job', count: n.inputs.reduce((sum, i) => sum + i.waiting, 0) + n.work }];
+  return all.filter(w => w.count > 0 && (w.who ?? 'person') === who);
+}
+
 /** How many things wait in these modules for a person (or for `who`), and the noun that fits all of them. */
 export function waitingIn(nodes: FlowNode[], who: WaitsFor = 'person'): { count: number; unit: Unit } {
-  const waits = nodes.flatMap((n): FlowWaits[] => n.waits ?? [{ unit: 'job', count: n.inputs.reduce((sum, i) => sum + i.waiting, 0) + n.work }]).filter(w => w.count > 0 && (w.who ?? 'person') === who);
+  const waits = nodes.flatMap(n => waitsOf(n, who));
   const units = new Set(waits.map(w => w.unit));
   const [only] = units;
   return { count: waits.reduce((sum, w) => sum + w.count, 0), unit: (units.size === 1 && UNITS.find(u => u === only)) || 'job' };

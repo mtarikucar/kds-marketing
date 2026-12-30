@@ -280,6 +280,28 @@ async fn unassigned_tasks_without_conversations_are_visible() {
     );
 }
 
+/// What the agents hold is not in a person's list; the map says it apart from theirs.
+#[tokio::test]
+async fn the_map_shows_a_person_what_waits_for_the_agents() {
+    use jt_app::usecases::{flow, modules, work::WaitsFor};
+    let (w, id) = setup().await;
+    let none = serde_json::from_value(json!({})).unwrap();
+    modules::install(&w.deps, &w.owner_ctx, "inbox", none)
+        .await
+        .unwrap();
+    let messages = async || {
+        let graph = flow::graph(&w.deps, &w.owner_ctx).await.unwrap();
+        let inbox = graph.nodes.into_iter().find(|n| n.id == "inbox").unwrap();
+        let waits = inbox.waits.into_iter().filter(|w| w.unit == "message");
+        waits.map(|w| (w.who, w.count)).collect::<Vec<_>>()
+    };
+    assert_eq!(messages().await, [(WaitsFor::Agent, 1)]);
+    conversations::take_over(&w.deps, &w.owner_ctx, id)
+        .await
+        .unwrap();
+    assert_eq!(messages().await, [(WaitsFor::Person, 1)]);
+}
+
 /// A sign-in code or a notification sent from an address that reads no answer is owed none.
 #[tokio::test]
 async fn mail_from_an_address_that_reads_no_answer_waits_for_nobody() {

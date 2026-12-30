@@ -281,40 +281,62 @@ pub(crate) fn visible(ctx: &Ctx, executor: Executor) -> bool {
     }
 }
 
-/// The local parts (`-`, `_` and `.` left out) of addresses that send by themselves and read no
-/// answer: sign-in codes, notifications, delivery reports.
-const SENDS_ONLY: [&str; 7] = [
+/// How the local parts (`-`, `_` and `.` left out) of addresses that send by themselves and read
+/// no answer begin: sign-in codes, notifications, delivery reports.
+const SENDS_ONLY: [&str; 6] = [
     "noreply",
     "donotreply",
     "notification",
-    "notifications",
     "mailerdaemon",
     "postmaster",
     "bounce",
 ];
 
-/// Whether every email address of `person` is one that reads no answer ([`SENDS_ONLY`]).
-async fn takes_no_answer(r: &mut dyn TenantRepos, person: PersonId) -> Result<bool, AppError> {
+/// Whether nobody would read an answer to mail conversation `c`: every address of its person only
+/// sends ([`SENDS_ONLY`]), and the last mail names no other address to answer to, as a site's
+/// contact form does.
+async fn takes_no_answer(r: &mut dyn TenantRepos, c: &Conversation) -> Result<bool, AppError> {
     let mut emails = r
         .identities()
-        .list(person)
+        .list(c.person_id)
         .await?
         .into_iter()
         .filter(|i| i.channel == IdentityChannel::Email)
         .peekable();
-    Ok(emails.peek().is_some() && emails.all(|i| sends_only(&i.value_normalized)))
+    if emails.peek().is_none() || !emails.all(|i| sends_only(&i.value_normalized)) {
+        return Ok(false);
+    }
+    let last = r
+        .messages()
+        .recent(c.id, 20)
+        .await?
+        .into_iter()
+        .rfind(|m| m.direction == Direction::Inbound);
+    let Some(id) = last.and_then(|m| m.external_id) else {
+        return Ok(true);
+    };
+    let events = r
+        .inbound_events()
+        .mail_events(c.capability_id, &[id])
+        .await?;
+    Ok(!events.iter().any(|e| {
+        let answer_to = e.payload["raw"]["reply_to"].as_str().unwrap_or_default();
+        super::copies::people(answer_to)
+            .iter()
+            .any(|(_, address)| !sends_only(address))
+    }))
 }
 
 fn sends_only(address: &str) -> bool {
     let local: String = address
-        .split(['@', '+'])
+        .split('@')
         .next()
         .unwrap_or_default()
         .chars()
         .filter(|c| !matches!(c, '-' | '_' | '.'))
         .collect::<String>()
         .to_ascii_lowercase();
-    SENDS_ONLY.contains(&local.as_str())
+    SENDS_ONLY.iter().any(|start| local.starts_with(start))
 }
 
 /// Read all pages before deriving queues, so hidden rows never consume a caller's limit.
@@ -398,7 +420,7 @@ pub(crate) async fn pending_in(
                 }
             }
         }
-        if c.kind_key == "mailbox" && takes_no_answer(r, c.person_id).await? {
+        if c.kind_key == "mailbox" && takes_no_answer(r, &c).await? {
             continue;
         }
         if super::active_or_latest_journey(r, c.person_id)

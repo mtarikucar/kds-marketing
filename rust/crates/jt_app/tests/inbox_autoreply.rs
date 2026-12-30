@@ -5972,6 +5972,30 @@ async fn the_owners_answer_to_the_customer_closes_what_they_were_asked() {
     r.commit().await.unwrap();
     assert_eq!(open_tasks(&t).len(), 1);
     assert!(due_tasks().await.is_empty(), "answered since");
+
+    // The customer raises the same point again: a question of its own, with its own notice.
+    let told = notices(&t).len();
+    conversations::hand_to_agent(&t.w.deps, &at(&t.w.owner_ctx, consumed_at(70)), id)
+        .await
+        .unwrap();
+    says(&t, "wamid.TEST-AGAIN-2", 200, "Peki ya daha büyüğü?").await;
+    t.model.answer(tool(ModelTool::HandOver {
+        reason: "not_covered".into(),
+        summary: "Asks for a bigger size.".into(),
+        text: Some("Onu da kontrol edip döneceğim.".into()),
+    }));
+    t.meta.push_send_text(accepted());
+    job(&t, due(200)).await;
+    let open = open_tasks(&t);
+    assert_eq!(open.len(), 1);
+    assert_ne!(open[0].id, task);
+    let later = at(&t.w.owner_ctx, due(200) + Duration::minutes(1));
+    let out = context::pending(&t.w.deps, &later).await.unwrap();
+    assert_eq!(
+        out.tasks_due.iter().map(|x| x.id).collect::<Vec<_>>(),
+        [open[0].id]
+    );
+    assert_eq!(notices(&t).len(), told + 1);
 }
 
 /// Someone of the business is in the conversation (a person answered in the panel within the

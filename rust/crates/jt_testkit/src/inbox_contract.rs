@@ -4070,7 +4070,7 @@ pub async fn auto_reply_handover_mark(uow: Arc<dyn UnitOfWork>) {
 
 /// The tasks of the owner items whose task is open.
 async fn open_tasks_of(t: &mut dyn jt_app::ports::TenantRepos) -> Vec<TaskId> {
-    let open = t.auto_reply().owner_tasks_open().await.unwrap();
+    let open = t.auto_reply().owner_items_with_open_task().await.unwrap();
     open.into_iter().filter_map(|i| i.task_id).collect()
 }
 
@@ -4344,7 +4344,7 @@ pub async fn auto_reply_owner_items(uow: Arc<dyn UnitOfWork>) {
     assert!(
         other
             .auto_reply()
-            .owner_tasks_open()
+            .owner_items_with_open_task()
             .await
             .unwrap()
             .is_empty()

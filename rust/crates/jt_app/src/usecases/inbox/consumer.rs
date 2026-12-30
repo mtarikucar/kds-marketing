@@ -1927,6 +1927,7 @@ async fn echo(
     if let Some(message_id) = inserted
         && matches!(channel, Channel::InstagramDm | Channel::TiktokDm)
     {
+        super::asked::close_answered(ctx, r, conv.id).await?;
         let at = activity_at(event);
         let answered = conv.state == ConvState::Ours
             && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
@@ -2696,6 +2697,7 @@ async fn sent_elsewhere(
             .await?;
         settle_answered(ctx, r, cap, conv.id, at).await?;
     }
+    super::asked::close_answered(ctx, r, conv.id).await?;
     Ok("consumed")
 }
 
@@ -3212,6 +3214,7 @@ async fn app_echo(
             .await?;
         settle_answered(ctx, r, cap, conv.id, at).await?;
     }
+    super::asked::close_answered(ctx, r, conv.id).await?;
     Ok("consumed")
 }
 
@@ -3278,7 +3281,7 @@ const ANSWERED_SCAN: u32 = 50;
 /// 2026-11-03: the conversation goes `theirs` and the agent stays out). Each is found by its
 /// provider id (a `wamid`, a `mid`, or a TikTok message's id under its event's prefix,
 /// `tiktok::event_external_id`), among the latest [`ANSWERED_SCAN`] messages; one already
-/// processed keeps its time. What the automatic replies asked the owner before it is closed too.
+/// processed keeps its time.
 async fn settle_answered(
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
@@ -3286,7 +3289,6 @@ async fn settle_answered(
     conv: ConversationId,
     answered_at: OffsetDateTime,
 ) -> Result<(), AppError> {
-    super::asked::close(ctx, r, conv, answered_at).await?;
     for m in r.messages().recent(conv, ANSWERED_SCAN).await? {
         let Some(wamid) = m.external_id.as_deref() else {
             continue;

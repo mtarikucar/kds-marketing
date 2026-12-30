@@ -849,13 +849,47 @@ pub async fn pending(deps: &Deps, ctx: &Ctx) -> Result<PendingOut, AppError> {
 
 /// [`pending`] for the map, which has counted what waits between modules (`flow::inbox_counts`)
 /// for itself: counted once.
-pub(crate) async fn pending_with_counts(
+pub(crate) async fn pending_on_map(
     deps: &Deps,
     ctx: &Ctx,
     inbox_counts: &[(String, Vec<WaitingCount>)],
-) -> Result<PendingOut, AppError> {
+) -> Result<OnMap, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
-    pending_as_seen(deps, ctx, None, Some(inbox_counts)).await
+    let own = pending_as_seen(deps, ctx, None, Some(inbox_counts)).await?;
+    let mut for_agents = Vec::new();
+    if let Actor::Human { user_id } = ctx.actor {
+        let agent = any_agent(ctx, user_id);
+        let agents = pending_as_seen(deps, &agent, None, Some(inbox_counts)).await?;
+        for_agents.extend(agents.items.into_iter().map(|i| i.kind).filter(|kind| {
+            waits_for(kind, false) == WaitsFor::Agent && !own.items.iter().any(|i| i.kind == *kind)
+        }));
+    }
+    Ok(OnMap {
+        items: own.items,
+        for_agents,
+    })
+}
+
+/// [`pending_on_map`]'s answer.
+pub(crate) struct OnMap {
+    /// The caller's own list.
+    pub items: Vec<WorkItem>,
+    /// For a person: what an agent would be offered with their permissions and they are not.
+    pub for_agents: Vec<WorkKind>,
+}
+
+/// The person `user_id` of `ctx` as any agent of theirs: no connection of its own (the nil id, which
+/// no connection has), so no seat narrows what it is offered ([`OfferedWork`]).
+fn any_agent(ctx: &Ctx, user_id: jt_tenancy::UserId) -> Ctx {
+    let connection_id = AgentConnectionId::from(uuid::Uuid::nil());
+    Ctx {
+        actor: Actor::Agent {
+            connection_id,
+            user_id,
+        },
+        agent_connection_id: Some(connection_id),
+        ..ctx.clone()
+    }
 }
 
 /// [`pending`], with `seen_now` (the time a checking-in caller is seen at, if any) counted among
@@ -2883,7 +2917,8 @@ struct OfferedWork {
 impl OfferedWork {
     async fn read(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<OfferedWork, AppError> {
         let mut modules = super::modules::load(r).await?.modules;
-        let Some(connection) = ctx.agent_connection_id else {
+        let connection = ctx.agent_connection_id.filter(|id| !id.as_uuid().is_nil());
+        let Some(connection) = connection else {
             return Ok(OfferedWork {
                 agent: None,
                 own: None,

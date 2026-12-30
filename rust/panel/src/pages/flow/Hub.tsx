@@ -9,7 +9,7 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import { formatRelative } from '@/lib/format';
 import { useKindWords } from '@/lib/flow';
 import { moduleSettingsPath } from '@/lib/modules';
-import { elsewhereWords, waitingWords } from '@/layout/place';
+import { elsewhereWords, waitingWords, waitsOf } from '@/layout/place';
 import { KindMark } from '@/pages/connect/brands';
 import { useFlowCopy } from './copy';
 import { recordsKey } from './ModuleRecords';
@@ -45,7 +45,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, wo
   const lastIn = (w: FlowWorker) => w.worked?.find(x => x.module === node.id)?.at ?? null;
   const here = workers.filter(w => w.feeds.includes(node.id)).map(w => ({ w, at: lastIn(w) })).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   const [everyone, setEveryone] = useState(false);
-  const waits = (node.waits ?? []).filter(w => w.count > 0 && (w.who ?? 'person') === 'person').map(w => waitingWords(t, [{ ...node, waits: [w] }]));
+  const waits = waitsOf(node).map(w => waitingWords(t, [{ ...node, waits: [w] }]));
   const elsewhere = elsewhereWords(t, [node]);
   const caption = 'mb-1.5 text-caption text-muted-foreground';
 

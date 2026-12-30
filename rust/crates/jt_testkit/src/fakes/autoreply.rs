@@ -650,7 +650,7 @@ impl AutoReplyRepo for MemTenant {
         Ok(counts)
     }
 
-    async fn owner_tasks_open(&mut self) -> Result<Vec<OwnerItem>, AppError> {
+    async fn owner_items_with_open_task(&mut self) -> Result<Vec<OwnerItem>, AppError> {
         let ws = self.ws;
         let state = self.state();
         Ok(state
