@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::State;
 use jt_app::usecases::showcase::{
     self, AnswerInput, AskInput, DecideInput, DetailOut, OfferInput, OwnOut, QuoteOut, ReviewInput,
-    ReviewsOut, ShowcaseOut, TakeInput, TakeOut,
+    ReviewsOut, ShowcaseOut, StopInput, TakeInput, TakeOut,
 };
 use jt_app::usecases::showcase_numbers::{self, NumbersOut};
 use jt_app::usecases::showcase_sales::{
@@ -179,4 +179,14 @@ pub async fn review(
     ApiJson(body): ApiJson<ReviewInput>,
 ) -> Result<Json<ReviewsOut>, ApiError> {
     Ok(Json(showcase::review(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with what runs and what is stopped now; `409 nothing_runs`.
+pub async fn stop(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<StopInput>,
+) -> Result<Json<ReviewsOut>, ApiError> {
+    Ok(Json(showcase::stop(&state.deps, &ctx, id, body).await?))
 }

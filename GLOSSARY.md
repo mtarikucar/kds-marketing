@@ -99,6 +99,11 @@ sunduğu kendi modülleri. Sunulan **Modülün** tarifi ve varsa kodu gider, **K
 evetiyle çıkar. Ekrandaki adı **Store**.
 _Avoid_: pazar yeri
 
+**Durdurulan sürüm** (`stopped version`):
+Kendi kodunu çalıştıran bir **Vitrin** **Modülünün**, onaycının nedenini yazarak bütün işletmelerde birden
+durdurduğu sürümü. **Kayıtlar** kalır; onaycı izin verince ya da yeni sürüm gelince yine çalışır.
+_Avoid_: kaldırılan, geri çevrilen (bunlar satışı bitirir, çalışanı durdurmaz)
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol

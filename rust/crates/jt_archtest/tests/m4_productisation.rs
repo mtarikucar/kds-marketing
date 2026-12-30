@@ -150,6 +150,7 @@ const POST_M4_ADDED: [(&str, &str); 305] = [
     ("showcase.quote_open", "jeeta_showcase_quote_open"),
     ("showcase.reviews", "jeeta_showcase_reviews"),
     ("showcase.review", "jeeta_showcase_review"),
+    ("showcase.stop", "jeeta_showcase_stop"),
     ("sales.stages_get", "jeeta_sales_stages_get"),
     ("sales.stages_set", "jeeta_sales_stages_set"),
     ("sales.orders_list", "jeeta_sales_orders_list"),

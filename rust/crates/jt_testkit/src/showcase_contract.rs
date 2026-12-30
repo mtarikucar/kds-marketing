@@ -6,7 +6,7 @@ use std::sync::Arc;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::showcase::{
     Offer, OfferVersion, Order, OrderState, Package, PayoutAccount, Pricing, Quote, QuoteState,
-    Taking, TransferState, VersionState,
+    Stop, Taking, TransferState, VersionState,
 };
 use jt_app::usecases::modules::Blueprint;
 use jt_tenancy::WorkspaceId;
@@ -75,6 +75,20 @@ fn quote(o: &Offer, buyer: WorkspaceId) -> Quote {
         price_minor: None,
         answer: None,
         created_at: FIXED_NOW,
+        updated_at: FIXED_NOW,
+    }
+}
+
+fn taking(f: &Fixture, o: &Offer) -> Taking {
+    Taking {
+        workspace_id: f.other,
+        offer_id: o.id,
+        seller_workspace_id: f.ws,
+        version: 1,
+        module_id: "cargo".into(),
+        trial_until: Some(FIXED_NOW),
+        ended: false,
+        taken_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     }
 }
@@ -253,17 +267,7 @@ pub async fn the_seller_counts_what_was_taken(uow: Arc<dyn UnitOfWork>) {
     let f = Fixture::new(uow).await;
     let (o, v) = sent(&f).await;
     decide(&f, &v, VersionState::Listed).await;
-    let mut t = Taking {
-        workspace_id: f.other,
-        offer_id: o.id,
-        seller_workspace_id: f.ws,
-        version: 1,
-        module_id: "cargo".into(),
-        trial_until: Some(FIXED_NOW),
-        ended: false,
-        taken_at: FIXED_NOW,
-        updated_at: FIXED_NOW,
-    };
+    let mut t = taking(&f, &o);
     let mut buyer = f.uow.tenant(f.other).await.unwrap();
     buyer.showcase().save_taking(&t).await.unwrap();
     buyer.commit().await.unwrap();
@@ -402,4 +406,43 @@ pub async fn an_order_is_moved_on_by_the_platform_alone(uow: Arc<dyn UnitOfWork>
     let mut r = f.uow.tenant(stranger.ws).await.unwrap();
     assert!(r.showcase().orders().await.unwrap().is_empty());
     assert!(r.showcase().offer(o.id).await.unwrap().is_none());
+}
+
+/// The platform alone stops a version; its seller and whoever took it read why.
+pub async fn a_stopped_version_is_known_where_it_is(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let (o, v) = sent(&f).await;
+    decide(&f, &v, VersionState::Listed).await;
+    let mut stop = Stop {
+        offer_id: o.id,
+        version: 1,
+        seller_workspace_id: f.ws,
+        why: "Slow".into(),
+        at: FIXED_NOW,
+    };
+    let mut p = f.uow.platform().await.unwrap();
+    assert!(p.showcase_version(o.id, 1).await.unwrap().is_some());
+    assert!(p.showcase_version(o.id, 2).await.unwrap().is_none());
+    p.showcase_stop(&stop).await.unwrap();
+    stop.why = "It reads too much".into();
+    p.showcase_stop(&stop).await.unwrap();
+    assert!(p.showcase_stops().await.unwrap().contains(&stop));
+    p.commit().await.unwrap();
+
+    let read = async |ws| {
+        let mut r = f.uow.tenant(ws).await.unwrap();
+        r.showcase().stops().await.unwrap()
+    };
+    assert_eq!(read(f.ws).await, vec![stop.clone()]);
+    assert!(read(f.other).await.is_empty());
+    let mut buyer = f.uow.tenant(f.other).await.unwrap();
+    let taking = taking(&f, &o);
+    buyer.showcase().save_taking(&taking).await.unwrap();
+    buyer.commit().await.unwrap();
+    assert_eq!(read(f.other).await, vec![stop]);
+
+    let mut p = f.uow.platform().await.unwrap();
+    p.showcase_unstop(o.id, 1).await.unwrap();
+    p.commit().await.unwrap();
+    assert!(read(f.ws).await.is_empty() && read(f.other).await.is_empty());
 }

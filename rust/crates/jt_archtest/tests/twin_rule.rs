@@ -183,7 +183,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("research", 5),
     ("design", 6),
     ("sales", 10),
-    ("showcase", 16),
+    ("showcase", 17),
     ("approvals", 3),
     ("ideas", 12),
     ("results", 10),

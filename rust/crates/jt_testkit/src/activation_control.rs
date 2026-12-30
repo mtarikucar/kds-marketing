@@ -434,6 +434,25 @@ impl PlatformRepos for Platform {
     ) -> Result<(), AppError> {
         self.inner.showcase_decide(version).await
     }
+    async fn showcase_version(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+    ) -> Result<Option<jt_app::ports::showcase::OfferVersion>, AppError> {
+        self.inner.showcase_version(offer, version).await
+    }
+    async fn showcase_stops(&mut self) -> Result<Vec<jt_app::ports::showcase::Stop>, AppError> {
+        self.inner.showcase_stops().await
+    }
+    async fn showcase_stop(
+        &mut self,
+        stop: &jt_app::ports::showcase::Stop,
+    ) -> Result<(), AppError> {
+        self.inner.showcase_stop(stop).await
+    }
+    async fn showcase_unstop(&mut self, offer: uuid::Uuid, version: i32) -> Result<(), AppError> {
+        self.inner.showcase_unstop(offer, version).await
+    }
     async fn showcase_payout(
         &mut self,
         ws: WorkspaceId,

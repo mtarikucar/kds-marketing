@@ -740,6 +740,7 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_showcase_numbers",
         "jeeta_showcase_reviews",
         "jeeta_showcase_review",
+        "jeeta_showcase_stop",
         "jeeta_showcase_refund",
         "jeeta_flow_pieces",
         "jeeta_flow_live",

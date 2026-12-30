@@ -670,6 +670,7 @@ fn catalog_is_the_release_table() {
         ("showcase.quote_open", Some("jeeta_showcase_quote_open"), Some(("POST", "/api/showcase/quotes/{quote_id}/open")), false, Risk::Write),
         ("showcase.reviews", Some("jeeta_showcase_reviews"), Some(("GET", "/api/showcase/reviews")), false, Risk::Read),
         ("showcase.review", Some("jeeta_showcase_review"), Some(("POST", "/api/showcase/offers/{offer_id}/review")), false, Risk::Write),
+        ("showcase.stop", Some("jeeta_showcase_stop"), Some(("POST", "/api/showcase/offers/{offer_id}/stop")), false, Risk::Write),
         ("design.list", Some("jeeta_design_list"), Some(("GET", "/api/designs")), false, Risk::Read),
         ("design.get", Some("jeeta_design_get"), Some(("GET", "/api/designs/{key}")), false, Risk::Read),
         ("design.version_save", Some("jeeta_design_version_save"), Some(("POST", "/api/designs/{key}/versions")), false, Risk::Write),

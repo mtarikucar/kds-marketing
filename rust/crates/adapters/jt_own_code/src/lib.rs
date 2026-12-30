@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::own_code::{
     Alone, Caller, Change, Code, Held, History, Left, ModuleInfo, Moved, OwnCode, Proposal, Ran,
-    Screen, Source, Status, Then,
+    Screen, Source, Status, Then, Used,
 };
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
@@ -388,6 +388,40 @@ impl OwnCode for FileOwnCode {
     async fn moved(&self, ws: WorkspaceId, n: i64) -> Result<(), AppError> {
         let done = self.look(ws, EPOCH, move |r| r.moved(n));
         done.await.map(drop)
+    }
+    async fn rests(
+        &self,
+        ws: WorkspaceId,
+        module: &str,
+        now: OffsetDateTime,
+    ) -> Result<bool, AppError> {
+        let module = module.to_owned();
+        let rests = self.look(ws, now, move |r| r.rests(&module)).await?;
+        Ok(rests.unwrap_or(false))
+    }
+    async fn used(&self, since: OffsetDateTime) -> Result<Vec<Used>, AppError> {
+        let day = since.to_offset(time::UtcOffset::UTC).date().to_string();
+        let mut all = Vec::new();
+        for ws in self.workspaces().await? {
+            let day = day.clone();
+            // One workspace that cannot be read does not hide the others.
+            let used = self.look(ws, EPOCH, move |r| r.used(&day)).await;
+            let used = used.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "how much a workspace's modules ran was not read");
+                None
+            });
+            for u in used.into_iter().flatten() {
+                all.push(Used {
+                    workspace_id: ws,
+                    offer: u.offer,
+                    version: Some(u.version).filter(|n| *n > 0),
+                    day: u.day,
+                    runs: u.runs,
+                    ms: u.ms,
+                });
+            }
+        }
+        Ok(all)
     }
     async fn workspaces(&self) -> Result<Vec<WorkspaceId>, AppError> {
         let entries = std::fs::read_dir(&self.dir);

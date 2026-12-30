@@ -33,7 +33,7 @@ const quote = (over: Partial<ShowcaseQuote> = {}): ShowcaseQuote => ({
 });
 const own = (over: Partial<OwnOffer> = {}): OwnOffer => ({
   offer_id: 'mine', module_id: 'stock-count', title: 'Stok sayımı', summary: 'Sayar.', pricing: { kind: 'free' }, latest_version: 1,
-  state: 'pending', reason: null, listed_version: null, withdrawn: false, takers: 0, ...over,
+  state: 'pending', reason: null, listed_version: null, withdrawn: false, takers: 0, stopped: [], ...over,
 });
 const order = (over: Partial<ShowcaseOrder> = {}): ShowcaseOrder => ({
   order_id: 's1', offer_id: 'o1', title: 'Randevu hatırlatma', selling: true, state: 'paid', amount_minor: 100_000, seller_minor: 80_000, currency: 'TRY',
@@ -257,7 +257,7 @@ describe('My modules', () => {
   const calendar = { key: 'takvim', title: 'Teslim takvimi', about: 'Hangi iş ne zaman', place: 'inbox', screens: [{ name: 'list', title: 'Days' }], functions: [], does: [] };
   const proposal = (module: string) => ({ id: 7, at: '2026-12-29T10:00:00Z', by: 'Agent', module, closes: false, from: null, title: 'Advice', reason: 'Gerekli', status: 'waiting', decided_at: null, decided_by: null, note: null, touches: [],
     report: { ok: true, title: 'Deposit', place: null, steps: [], changes: [], warnings: [], reads: [], writes: [], screens: [], does: [] } });
-  const code = (over: object) => ({ 'GET /api/code/state': { may_decide: true, version: 1, modules: [], removed: [], waiting: [], decided: [], versions: [], faults: [], ...over } });
+  const code = (over: object) => ({ 'GET /api/code/state': { may_decide: true, version: 1, modules: [], removed: [], stopped: {}, waiting: [], decided: [], versions: [], faults: [], ...over } });
 
   it('reads_a_module_that_joined_a_page_of_jeeta_from_its_code', async () => {
     // What it leaves in Jeeta's list says it is taken out, though it runs.
@@ -407,6 +407,21 @@ describe('ShowcasePage', () => {
     await userEvent.type(await screen.findByLabelText(/^Price/, {}, LOADED), '1,250.50');
     await userEvent.click(screen.getByRole('button', { name: 'Send the price' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/quotes/q1/answer')?.body).toEqual({ price_minor: 125_050 }));
+  });
+
+  it('stops_a_version_in_every_business_with_a_reason', async () => {
+    const running = { offer_id: 'o1', version: 2, title: 'Stock count', seller: 'Berber', businesses: 3, runs: 120, seconds: 90, days: [{ day: '2026-12-30', runs: 120, seconds: 90 }], stopped: null };
+    const reviews = { running: [running], waiting: [], listed: [], sales: [] };
+    const calls = mockFetch(answers({ reviewer: true }, { 'GET /api/showcase/reviews': reviews, 'POST /api/showcase/offers/o1/stop': reviews }));
+    renderAt('/showcase?tab=reviews');
+    const row = await screen.findByRole('listitem', { name: 'Stock count' }, LOADED);
+    expect(row).toHaveTextContent('120 runs · 2 minutes');
+    await userEvent.click(within(row).getByRole('button', { name: 'Stop' }));
+    const stop = within(row).getByRole('button', { name: 'Stop in every business' });
+    expect(stop).toBeDisabled();
+    await userEvent.type(within(row).getByLabelText('Why are you stopping it?'), 'It reads too much');
+    await userEvent.click(stop);
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers/o1/stop')?.body).toEqual({ version: 2, stop: true, reason: 'It reads too much' }));
   });
 
   it('shows_the_reviews_only_to_the_reviewer', async () => {

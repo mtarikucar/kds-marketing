@@ -343,6 +343,7 @@ const TOOLS: &[&str] = &[
     "jeeta_showcase_quote_open",
     "jeeta_showcase_reviews",
     "jeeta_showcase_review",
+    "jeeta_showcase_stop",
     "jeeta_sales_stages_get",
     "jeeta_sales_stages_set",
     "jeeta_sales_orders_list",
