@@ -169,6 +169,7 @@ async fn an_agent_writes_to_a_topic_with_no_module_and_a_person_takes_it_off() {
         connected,
         kind: None,
         seat: false,
+        side: None,
     };
     let g = flow::wire(&w.deps, &w.owner, wire(false)).await.unwrap();
     assert!(!line(&g, &node, "taker"));
@@ -326,6 +327,7 @@ async fn a_line_is_put_on_whole_or_not_at_all() {
         connected,
         kind: kind.map(str::to_owned),
         seat: false,
+        side: None,
     };
     // One end is nobody's: the other does not open either.
     let nobody = format!("agent-{}", uuid::Uuid::from_u128(9));

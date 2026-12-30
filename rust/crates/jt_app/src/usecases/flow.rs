@@ -70,6 +70,7 @@ pub mod kind {
     pub const POST: &str = "post";
     pub const RESULT: &str = "result";
     pub const ENGAGEMENT: &str = "engagement";
+    pub const REPLY: &str = "reply";
     pub const LEAD: &str = "lead";
     pub const PERSON: &str = "person";
     pub const SALE: &str = "sale";
@@ -136,6 +137,11 @@ pub static KINDS: &[RecordKind] = &[
     RecordKind {
         key: kind::ENGAGEMENT,
         description: "Someone reacted: a comment, a direct message, a reply, a call.",
+    },
+    RecordKind {
+        key: kind::REPLY,
+        description: "What was sent to a customer through one of the accounts: an answer, or a \
+                      campaign's message.",
     },
     RecordKind {
         key: kind::LEAD,
@@ -289,6 +295,8 @@ pub struct Node {
     /// The connection kinds its requirements admit: what a person may connect for it (the map
     /// offers only these when a source is added from the module).
     pub accepts: Vec<&'static str>,
+    /// The topics between it and the accounts it acts through (`usecases::places`).
+    pub connection: super::places::Connection,
 }
 
 /// How many of one kind of thing wait in a module for one party, so the count can be said with its
@@ -339,7 +347,6 @@ pub struct Edge {
 pub const NOT_NATIVE: &[(&str, &str, &str)] = &[
     ("outreach", "ads", kind::ENGAGEMENT),
     ("calls", "ads", kind::ENGAGEMENT),
-    ("inbox", "ads", kind::ENGAGEMENT),
     ("strategy", "ideas", kind::BRIEF),
 ];
 
@@ -380,7 +387,7 @@ pub(crate) fn off(
         .map(|m| m.blueprint.id.clone())
         .peekable();
     let first = writers.peek().cloned();
-    Ok(if writers.any(|w| !r.is_cut(&w, to)) {
+    Ok(if writers.any(|w| !r.is_topic_cut(&w, to, topic)) {
         None
     } else {
         first
@@ -438,7 +445,7 @@ pub(crate) fn connects(r: &Registry, a: &WorkspaceModule, b: &WorkspaceModule, k
     if from == to
         || !a.installed
         || !b.installed
-        || r.is_cut(from, to)
+        || r.is_topic_cut(from, to, kind)
         || !a.blueprint.produces.iter().any(|k| k == kind)
         || !b.blueprint.consumes.iter().any(|k| k == kind)
     {
@@ -467,16 +474,16 @@ pub const RECORDED: &[(&str, &str)] = &[
     ("content", kind::CONTENT_PACKAGE),
     ("social", kind::POST),
     ("social", kind::RESULT),
-    ("social", kind::ENGAGEMENT),
     ("ads", kind::RESULT),
     ("ads", kind::LEAD),
     ("inbox", kind::SALE),
     ("inbox", kind::PERSON),
     ("inbox", kind::ENGAGEMENT),
+    ("inbox", kind::REPLY),
     ("inbox", kind::LEAD),
     ("strategy", kind::BRIEF),
     ("prospects", kind::LEAD),
-    ("outreach", kind::ENGAGEMENT),
+    ("outreach", kind::REPLY),
     ("calls", kind::ENGAGEMENT),
     ("design", kind::DESIGN_KIND),
     ("sales", kind::ORDER),
@@ -555,6 +562,8 @@ pub struct Source {
     pub linked: Vec<String>,
     /// The installed modules whose worker place it sits in (`usecases::seats`).
     pub seats: Vec<String>,
+    /// What it is to each module of `feeds` and `seats`, and on which topic it stands there.
+    pub stands: Vec<super::places::Stand>,
 }
 
 /// What works the modules without being a connected account: an agent that calls in with an API
@@ -629,7 +638,7 @@ pub(crate) fn given_to(module: &str) -> String {
 /// builtin modules give each other by their own paths waits there, not in the inbox).
 fn unheard(r: &Registry, m: &WorkspaceModule, from: &str, kind: &str) -> bool {
     let to = m.blueprint.id.as_str();
-    if r.is_cut(from, to) {
+    if r.is_topic_cut(from, to, kind) {
         return true;
     }
     match r.modules.iter().find(|p| p.blueprint.id == from) {
@@ -640,7 +649,10 @@ fn unheard(r: &Registry, m: &WorkspaceModule, from: &str, kind: &str) -> bool {
 
 /// The outside nodes whose line to `to` a person took off.
 fn cut_outside<'a>(r: &'a Registry, to: &'a str) -> impl Iterator<Item = &'a str> {
-    let into = r.cuts.iter().filter(move |c| c.to == to);
+    let into = r
+        .cuts
+        .iter()
+        .filter(move |c| c.to == to && c.topic.is_none());
     into.map(|c| c.from.as_str())
         .filter(|from| outside::who(from).is_some())
 }
@@ -749,6 +761,14 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .map(|m| m.blueprint.id.as_str())
         .collect();
 
+    let moved = |b: &modules::Blueprint, k: &str| -> Option<u64> {
+        (!b.builtin || RECORDED.contains(&(b.id.as_str(), k))).then(|| {
+            made.iter()
+                .filter(|c| c.producer == b.id && c.kind == k)
+                .map(|c| c.count)
+                .sum()
+        })
+    };
     let ends: Vec<&WorkspaceModule> = installed.iter().copied().chain(&outside).collect();
     let mut edges = Vec::new();
     for a in &ends {
@@ -769,14 +789,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                         && !linked
                         && !READ_BY_CONNECTION.contains(&(b.blueprint.id.as_str(), k.as_str())),
                     waiting: None,
-                    moved: (!a.blueprint.builtin
-                        || RECORDED.contains(&(a.blueprint.id.as_str(), k.as_str())))
-                    .then(|| {
-                        made.iter()
-                            .filter(|c| c.producer == a.blueprint.id && c.kind == *k)
-                            .map(|c| c.count)
-                            .sum()
-                    }),
+                    moved: moved(&a.blueprint, k),
                     feedback: b.blueprint.id == modules::RESULTS,
                     approval: b.blueprint.id == modules::ADS,
                 });
@@ -870,8 +883,12 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
 
     let mut loose = Vec::new();
     for m in &installed {
+        // What its accounts bring and carry has its other end already.
+        let (brings, carries) = super::places::carried(&m.blueprint);
         for k in &m.blueprint.consumes {
-            if !edges.iter().any(|e| e.to == m.blueprint.id && e.kind == *k) {
+            if !brings.iter().any(|b| b == k)
+                && !edges.iter().any(|e| e.to == m.blueprint.id && e.kind == *k)
+            {
                 loose.push(LooseEnd {
                     module: m.blueprint.id.clone(),
                     kind: k.clone(),
@@ -880,6 +897,9 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             }
         }
         for k in &m.blueprint.produces {
+            if brings.iter().chain(&carries).any(|c| c == k) {
+                continue;
+            }
             if !edges
                 .iter()
                 .any(|e| e.from == m.blueprint.id && e.kind == *k)
@@ -974,6 +994,22 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     kinds.dedup();
                     kinds
                 },
+                connection: {
+                    let (brings, carries) = super::places::carried(&m.blueprint);
+                    let along = |topics: Vec<&str>| -> Vec<super::places::Carried> {
+                        topics
+                            .into_iter()
+                            .map(|k| super::places::Carried {
+                                kind: k.to_owned(),
+                                moved: moved(&m.blueprint, k),
+                            })
+                            .collect()
+                    };
+                    super::places::Connection {
+                        brings: along(brings),
+                        carries: along(carries),
+                    }
+                },
             }
         })
         .collect();
@@ -986,13 +1022,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     {
         let mut feeds: Vec<String> = installed
             .iter()
-            .filter(|m| {
-                m.blueprint
-                    .requirements
-                    .iter()
-                    .filter_map(|line| jt_capability::Requirement::parse(line))
-                    .any(|req| req.admits_kind(&c.kind_key))
-            })
+            .filter(|m| super::places::asks_for(&m.blueprint, &c.kind_key))
             .map(|m| m.blueprint.id.clone())
             .collect();
         for r in runners.iter().filter(|r| r.capability_id == c.id) {
@@ -1012,13 +1042,41 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 feeds.push(m.clone());
             }
         }
-        // The shop the automatic replies take orders through.
-        if c.kind_key == "shop_mcp"
-            && installed.iter().any(|m| m.blueprint.id == "inbox")
-            && !feeds.iter().any(|f| f == "inbox")
-        {
-            feeds.push("inbox".into());
-        }
+        let seats: Vec<String> = installed
+            .iter()
+            .filter(|m| {
+                m.config
+                    .seat
+                    .contains(&format!("{}{}", super::seats::SOURCE_PREFIX, c.id.0))
+            })
+            .map(|m| m.blueprint.id.clone())
+            .collect();
+        let runs = |id: &str| {
+            runners
+                .iter()
+                .any(|r| r.capability_id == c.id && r.runner.enabled && r.runner.module_id == id)
+        };
+        let stands = installed
+            .iter()
+            .filter(|m| feeds.contains(&m.blueprint.id) || seats.contains(&m.blueprint.id))
+            .map(|m| {
+                use super::places::{Role, Stand, acts_through, place_of};
+                let id = &m.blueprint.id;
+                let (role, place) = if acts_through(&m.blueprint, &c.kind_key) {
+                    (Role::Connection, None)
+                } else if seats.contains(id) || runs(id) {
+                    (Role::Worker, None)
+                } else {
+                    (Role::Source, place_of(&registry, m, c.id))
+                };
+                Stand {
+                    module: id.clone(),
+                    role,
+                    side: place.as_ref().map(|p| p.side),
+                    topic: place.map(|p| p.topic),
+                }
+            })
+            .collect();
         sources.push(Source {
             capability_id: c.id,
             name: c.name.clone(),
@@ -1027,15 +1085,8 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             status: c.status,
             feeds,
             linked,
-            seats: installed
-                .iter()
-                .filter(|m| {
-                    m.config
-                        .seat
-                        .contains(&format!("{}{}", super::seats::SOURCE_PREFIX, c.id.0))
-                })
-                .map(|m| m.blueprint.id.clone())
-                .collect(),
+            seats,
+            stands,
         });
     }
     let mut wants = Vec::new();
@@ -1799,7 +1850,7 @@ pub(crate) async fn reaching(
         .filter(|p| p.blueprint.id != module_id)
         .map(|p| (p.blueprint.builtin, p.blueprint.id.as_str()))
         .filter(|(builtin, from)| {
-            r.is_cut(from, module_id)
+            r.is_topic_cut(from, module_id, kind)
                 || (*builtin
                     && NOT_NATIVE.contains(&(*from, module_id, kind))
                     && !r.is_added(from, module_id, kind))
@@ -2228,12 +2279,19 @@ pub struct WireInput {
     pub connected: bool,
     /// For a new link between modules that share no kind: the kind it carries, one the producer
     /// makes (into a workspace's own consumer) or one the consumer takes (from its own producer).
+    /// With a link taken off or put back: that topic alone, where the two share several.
+    /// For a source: the topic of the module it stands on (`usecases::places`); named again, it
+    /// moves there.
     #[serde(default)]
     pub kind: Option<String>,
     /// Puts `from` in the module's worker place (or takes it out) rather than attaching it as a
     /// source: `from` is `src:<capability id>`. A link from `agent:<key id>` is always a seat.
     #[serde(default)]
     pub seat: bool,
+    /// For a source (`from` is `src:<capability id>`) with `kind`: whether it feeds that topic of
+    /// the module (`input`, the default) or takes it (`output`).
+    #[serde(default)]
+    pub side: Option<Side>,
 }
 
 fn wire_refused(reason: &str, message: &str) -> AppError {
@@ -2290,7 +2348,27 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
             .iter()
             .any(|k| connects(&r, &r.modules[a], &r.modules[b], k));
     let was_cut = r.is_cut(&input.from, &input.to);
-    let action = if !input.connected {
+    // One topic of several between the two comes off alone.
+    let alone = (!input.connected)
+        .then(|| input.kind.clone())
+        .flatten()
+        .filter(|k| {
+            let goes = |k: &String| connects(&r, &r.modules[a], &r.modules[b], k);
+            goes(k)
+                && r.modules[a]
+                    .blueprint
+                    .produces
+                    .iter()
+                    .any(|o| o != k && goes(o))
+        });
+    let action = if let Some(topic) = alone {
+        r.cuts.push(modules::Cut {
+            from: input.from.clone(),
+            to: input.to.clone(),
+            topic: Some(topic),
+        });
+        "flow.link_cut"
+    } else if !input.connected {
         if !shared {
             return Err(wire_refused(
                 "no_link",
@@ -2334,6 +2412,7 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
                 r.cuts.push(modules::Cut {
                     from: input.from.clone(),
                     to: input.to.clone(),
+                    topic: None,
                 });
             }
             "flow.link_cut"
@@ -2344,14 +2423,18 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
             r.cuts.push(modules::Cut {
                 from: input.from.clone(),
                 to: input.to.clone(),
+                topic: None,
             });
             "flow.link_cut"
         }
-    } else if was_cut {
-        r.cuts
-            .retain(|c| !(c.from == input.from && c.to == input.to));
+    } else if r.restore(&input.from, &input.to, input.kind.as_deref()) {
         "flow.link_restored"
-    } else if flowing {
+    } else if flowing
+        && input
+            .kind
+            .as_ref()
+            .is_none_or(|k| connects(&r, &r.modules[a], &r.modules[b], k))
+    {
         return graph(deps, ctx).await;
     } else {
         let k = match input.kind.clone().or(common) {
@@ -2422,7 +2505,7 @@ async fn wire_outside(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphO
     let mut r = modules::load(repos.as_mut()).await?;
     let was_cut = r.is_cut(&from, &to);
     if input.connected {
-        r.cuts.retain(|c| !(c.from == from && c.to == to));
+        r.restore(&from, &to, None);
     }
     let (a, b) = (installed(&r, &from)?, installed(&r, &to)?);
     let flowing = a.blueprint.produces.iter().any(|k| connects(&r, &a, &b, k));
@@ -2459,7 +2542,11 @@ async fn wire_outside(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphO
         ("flow.link_cut", false)
     } else if flowing {
         let to = to.clone();
-        r.cuts.push(modules::Cut { from, to });
+        r.cuts.push(modules::Cut {
+            from,
+            to,
+            topic: None,
+        });
         ("flow.link_cut", true)
     } else {
         return Err(wire_refused("no_link", "nothing flows between them"));
@@ -2500,6 +2587,16 @@ async fn wire_source(
         .iter()
         .position(|m| m.blueprint.id == input.to && m.installed)
         .ok_or_else(|| AppError::module_not_installed(&input.to))?;
+    let placed = match &input.kind {
+        Some(topic) if input.connected => {
+            let side = input.side.unwrap_or(Side::Input);
+            super::places::put(&mut r, m, cap.id, topic, side)?
+        }
+        _ => false,
+    };
+    if !input.connected {
+        super::places::leave(&mut r, &input.to, cap.id);
+    }
     let ids = &mut r.modules[m].config.capability_ids;
     let has = ids.contains(&cap.id);
     let action = match (input.connected, has) {
@@ -2520,6 +2617,7 @@ async fn wire_source(
                 "this source is not linked to that module by a person",
             ));
         }
+        (true, true) if placed => "flow.source_placed",
         (true, true) => {
             drop(repos);
             return graph(deps, ctx).await;

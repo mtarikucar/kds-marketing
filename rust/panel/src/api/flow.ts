@@ -33,7 +33,13 @@ export interface FlowNode {
   works?: string[];
   /** The connection kinds its requirements admit: what may be connected for it. */
   accepts?: string[];
+  /** The topics between it and the accounts it acts through; absent on a server older than the panel. */
+  connection?: { brings: Carried[]; carries: Carried[] };
 }
+/** One topic on the line between a module and its accounts; `moved`: in the last 7 days, null when not counted. */
+export interface Carried { kind: string; moved: number | null }
+/** What a connected thing is to a module, and the topic it stands on (`jt_app::usecases::places`). */
+export interface FlowStand { module: string; role: 'connection' | 'source' | 'worker'; topic?: string; side?: 'input' | 'output' }
 export interface FlowEdge {
   from: string;
   to: string;
@@ -50,7 +56,8 @@ export interface FlowEdge {
   approval?: boolean;
   /** A person can take it off the map. */
 }
-export interface Cut { from: string; to: string }
+/** A link a person took off: the whole of it, or `topic` alone. */
+export interface Cut { from: string; to: string; topic?: string }
 export interface LooseEnd { module: string; kind: string; side: 'input' | 'output' }
 /** A connected MCP tool Jeeta calls with a module's waiting records (`jt_app::usecases::flow_run::Runner`). */
 export interface Runner { module_id: string; enabled: boolean; tool: string; arguments: Record<string, unknown>; produces: string | null }
@@ -64,6 +71,8 @@ export interface FlowSource {
   linked?: string[];
   /** The modules whose worker place it sits in. */
   seats?: string[];
+  /** What it is to each module it is on; absent on a server older than the panel. */
+  stands?: FlowStand[];
 }
 /**
  * What works the modules without being a connected account: an agent calling in with an API key (a
@@ -111,7 +120,7 @@ export interface FlowPiece {
   /** Who has not taken it; `waits`: it stands in that module's inbox. */
   next: { module_id: string; waits: boolean }[];
 }
-export interface WireInput { from: string; to: string; connected: boolean; kind?: string; /** With a source: put it in the module's worker place. */ seat?: boolean }
+export interface WireInput { from: string; to: string; connected: boolean; kind?: string; /** With a source: put it in the module's worker place. */ seat?: boolean; /** With a source and `kind`: it feeds that topic of the module, or takes it. */ side?: 'input' | 'output' }
 
 export type Actor =
   | { kind: 'human'; user_id: string }

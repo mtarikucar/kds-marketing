@@ -68,9 +68,14 @@ Jeeta'ya dışarıdan bağlanıp **Modüllerin** işini yapan yapay zekâ (Claud
 _Avoid_: bot, asistan
 
 **Kaynak** (`source`):
-Bir **Modüle** takılan dış hizmet ya da araç: API, MCP sunucusu, hesap, model. Kod değişmeden başka bir
-**Kaynakla** değiştirilebilir.
+Bir **Modülün** bir **Konusunu** tek yönlü besleyen ya da ondan alan dış hizmet ya da araç: API, MCP
+sunucusu, veri tabanı. Modüle değil, konunun üstüne konur; kod değişmeden başkasıyla değiştirilir.
 _Avoid_: entegrasyon, eklenti
+
+**Bağlantı** (`connection`):
+Bir **Modülün** adına iş gördüğü dış hesap (Instagram, e-posta kutusu, reklam hesabı). Bir **Konuyu**
+getirir, birini götürür: Gelen kutusunda mesaj gelir, cevap gider.
+_Avoid_: kaynak (o, tek yönlüdür), entegrasyon
 
 **Yer** (`seat`):
 Bir **Modülde** işi yapanın oturduğu yer; bir **Ajan** ya da bir **Kaynak** oturur.

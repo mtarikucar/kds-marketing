@@ -1783,6 +1783,7 @@ async fn a_module_takes_the_knowledge_base_along_its_line() {
             connected: false,
             kind: None,
             seat: false,
+            side: None,
         },
     )
     .await

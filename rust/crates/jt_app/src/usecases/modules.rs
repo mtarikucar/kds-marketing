@@ -255,6 +255,9 @@ pub(crate) struct Registry {
     /// chose: the daily ones stand there ([`Registry::pinned`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pinned: Option<Vec<String>>,
+    /// On which of a module's topics a source linked to it stands (`usecases::places`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) places: Vec<super::places::Place>,
     /// The views of the map somebody saved (`usecases::flow_views`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) views: Vec<super::flow_views::ViewDef>,
@@ -268,11 +271,13 @@ pub struct Link {
     pub kind: String,
 }
 
-/// A link taken off the map, from one module to another, every kind.
+/// A link taken off the map, from one module to another: every kind, or `topic` alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cut {
     pub from: String,
     pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
 }
 
 /// The builtin modules most businesses never need: they stand in the showcase until somebody adds
@@ -309,8 +314,30 @@ impl Registry {
             .collect()
     }
 
+    /// Whether a person took the whole link from `from` to `to` off.
     pub(crate) fn is_cut(&self, from: &str, to: &str) -> bool {
-        self.cuts.iter().any(|c| c.from == from && c.to == to)
+        self.cuts
+            .iter()
+            .any(|c| c.from == from && c.to == to && c.topic.is_none())
+    }
+
+    /// Whether `topic` does not go from `from` to `to`: it, or the whole link, was taken off.
+    pub(crate) fn is_topic_cut(&self, from: &str, to: &str, topic: &str) -> bool {
+        self.cuts
+            .iter()
+            .any(|c| c.from == from && c.to == to && c.topic.as_deref().is_none_or(|t| t == topic))
+    }
+
+    /// Puts back what was taken off from `from` to `to`: everything, or `topic` (a whole link
+    /// taken off comes back whole). Whether anything was.
+    pub(crate) fn restore(&mut self, from: &str, to: &str, topic: Option<&str>) -> bool {
+        let before = self.cuts.len();
+        self.cuts.retain(|c| {
+            !(c.from == from
+                && c.to == to
+                && (topic.is_none() || c.topic.is_none() || c.topic.as_deref() == topic))
+        });
+        self.cuts.len() < before
     }
 
     /// Whether a person linked `from` to `to` on the map.
@@ -548,10 +575,14 @@ pub fn catalog() -> Vec<Blueprint> {
 fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
     use super::flow::kind::*;
     match id {
-        // Conversations: the knowledge base the answers come from, the comments, replies and calls
-        // drawn, the leads and people handed over; out go the people it keeps and the sales it
-        // records as won.
-        INBOX => (&[KNOWLEDGE, ENGAGEMENT, LEAD, PERSON], &[PERSON, SALE]),
+        // Conversations: the knowledge base the answers come from, the calls made, the leads and
+        // people handed over; out go the people it keeps, the sales it records as won, and what
+        // its accounts carry ([`super::places::carried`]): what customers wrote and what they
+        // were answered.
+        INBOX => (
+            &[KNOWLEDGE, ENGAGEMENT, LEAD, PERSON],
+            &[PERSON, SALE, ENGAGEMENT, REPLY],
+        ),
         // The knowledge base: everything else reads it.
         STRATEGY => (&[], &[KNOWLEDGE]),
         // Past results: the measurements of posts and campaigns and the sales with where their
@@ -563,10 +594,10 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         IDEAS => (&[KNOWLEDGE, LEARNING, BRIEF, TREND], &[IDEA]),
         // The studio: an idea, an olay and its materials into a content package.
         CONTENT => (&[IDEA, OLAY, MATERIAL], &[CONTENT_PACKAGE]),
-        // The calendar: a package's versions get their times and go out; their measurements and
-        // the comments they draw come back. A module that makes posts itself hands them over as
-        // drafts.
-        SOCIAL => (&[CONTENT_PACKAGE, POST_DRAFT], &[POST, RESULT, ENGAGEMENT]),
+        // The calendar: a package's versions get their times and go out; their measurements
+        // come back (the comments they draw go to the inbox). A module that makes posts itself
+        // hands them over as drafts.
+        SOCIAL => (&[CONTENT_PACKAGE, POST_DRAFT], &[POST, RESULT]),
         // Advertising: the posts, what they drew and what they did (the campaign claim carries
         // the recent ones, the most engaging first) into campaigns whose results and form leads
         // come back. A campaign spends only once a person approves it. The inbox's won sales
@@ -575,7 +606,7 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
         "prospects" => (&[KNOWLEDGE, super::topics::RAW_LEAD], &[LEAD]),
-        "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
+        "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[REPLY]),
         "calls" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         DESIGN => (&[KNOWLEDGE], &[DESIGN_KIND]),
         // Sales and orders: the inbox's won sale opens an order that goes through the
@@ -585,12 +616,10 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
     }
 }
 /// What a builtin module puts out itself while the builtin module whose work it otherwise counts as
-/// is not here: `(module, kind, usually by)`. The inbox receives customers' messages, comments and
-/// form leads whatever is installed, and the knowledge base is asked for posts; whoever takes the
+/// is not here: `(module, kind, usually by)`. The inbox receives the ads' form leads whatever is
+/// installed, and the knowledge base is asked for posts; whoever takes the
 /// kind gets them either way ([`speaker`]).
 const STANDS_IN: &[(&str, &str, &str)] = &[
-    (INBOX, super::flow::kind::ENGAGEMENT, SOCIAL),
-    (INBOX, super::flow::kind::ENGAGEMENT, "outreach"),
     (INBOX, super::flow::kind::LEAD, ADS),
     (STRATEGY, super::flow::kind::BRIEF, CONTENT),
 ];
@@ -1440,6 +1469,10 @@ pub async fn update_keeping(
     }
     m.config = config;
     m.revision += 1;
+    // A source taken off the module leaves its topic with it.
+    let linked = m.config.capability_ids.clone();
+    r.places
+        .retain(|p| p.module != id || linked.contains(&p.source));
     save(repos.as_mut(), ctx, &r, "modules.configured", id).await?;
     repos.commit().await?;
     Ok(out(r, &caps))
