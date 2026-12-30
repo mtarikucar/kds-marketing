@@ -2090,3 +2090,212 @@ async fn an_agents_reply_states_no_price_or_link_the_business_did_not_give() {
     );
     assert!(c.calls().is_empty());
 }
+
+/// The day's limit is Meta's, on Meta's channels: an email is answered whenever it was written.
+#[tokio::test]
+async fn an_email_is_answered_days_later() {
+    let (w, id, c) = setup_channel("mailbox").await;
+    c.push_mail(accepted());
+    let later = at(&w.owner_ctx, w.owner_ctx.now + time::Duration::days(9));
+    let out = replies::reply(&w.deps, &later, id, input(None))
+        .await
+        .unwrap();
+    assert_eq!(out.state, "sent");
+}
+
+/// A conversation of the same person on another capability of `kind`, last written to at `at`.
+async fn another(w: &World, kind: &str, at: time::OffsetDateTime) -> ConversationId {
+    let first = w.uow.snapshot().inbox.conversations[0].clone();
+    let mut cap = Capability::new(
+        CapabilityId::new_v7(),
+        w.ws,
+        NewCapability {
+            kind_key: kind.into(),
+            name: "Other".into(),
+            ..Default::default()
+        },
+        w.owner_ctx.now,
+    )
+    .unwrap();
+    cap.status = StoredStatus::Verified;
+    cap.last_verified_at = Some(w.owner_ctx.now);
+    let id = ConversationId::new_v7();
+    let c = Conversation {
+        id,
+        capability_id: cap.id,
+        kind_key: kind.into(),
+        last_inbound_at: Some(at),
+        ..first
+    };
+    let sealed = w.deps.seal.seal(w.ws, b"{}").unwrap();
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.capabilities().insert(cap, Some(sealed)).await.unwrap();
+    r.conversations().upsert_on_inbound(c).await.unwrap();
+    r.commit().await.unwrap();
+    id
+}
+/// An online phone of the workspace, registered by its bridge at `now`.
+async fn phone_online(w: &World, now: time::OffsetDateTime) -> uuid::Uuid {
+    use jt_app::usecases::{api_keys, devices::bridge};
+    let key = api_keys::create(
+        &w.deps,
+        &w.owner_ctx,
+        api_keys::CreateKey {
+            name: "PC".into(),
+            scopes: vec!["devices.bridge".into()],
+        },
+    )
+    .await
+    .unwrap();
+    let key = api_keys::authenticate(&w.deps, &key.plaintext)
+        .await
+        .unwrap();
+    let body = serde_json::from_value(json!({
+        "bridge_id": "PC-1", "version": "0.1.0", "protocol": 1,
+        "phones": [{"platform": "android", "serial": "SER1", "features": ["shell", "tap_on"]}],
+    }))
+    .unwrap();
+    bridge::register(&w.deps, &bridge::ctx_for_bridge(&key, now), body)
+        .await
+        .unwrap()
+        .phones[0]
+        .capability_id
+}
+async fn reply_of(w: &World, ctx: &jt_app::ctx::Ctx, id: ConversationId) -> serde_json::Value {
+    serde_json::to_value(conversations::get(&w.deps, ctx, id).await.unwrap()).unwrap()["reply"]
+        .clone()
+}
+
+/// The owner, 30 Dec 2026: a closed conversation is seen before the answer is written, by the
+/// list, the conversation and an agent's context, in the words the refusal would use.
+#[tokio::test]
+async fn a_conversation_says_beforehand_whether_an_answer_goes() {
+    let (w, id, _) = setup().await;
+    let closes = w.owner_ctx.now + time::Duration::hours(24);
+    let open = reply_of(&w, &w.owner_ctx, id).await;
+    assert_eq!(open["open"], true);
+    assert!(open["reason"].is_null() && open["ways"].is_null(), "{open}");
+    let closes_text = closes
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    assert_eq!(open["until"], closes_text);
+
+    let late = at(&w.owner_ctx, closes + time::Duration::seconds(1));
+    let closed = reply_of(&w, &late, id).await;
+    assert_eq!(
+        closed,
+        json!({"open": false, "reason": "reply_window_closed", "until": closes_text})
+    );
+    let listed = conversations::list(&w.deps, &late, Default::default())
+        .await
+        .unwrap();
+    let row = listed.items[0].reply.as_ref().unwrap();
+    assert_eq!(
+        (row.open, row.reason.as_deref()),
+        (false, Some("reply_window_closed"))
+    );
+    let agent = at(&w.agent(&["inbox.work"]).await, late.now);
+    let read = jt_app::usecases::inbox::context::context(&w.deps, &agent, id)
+        .await
+        .unwrap();
+    assert_eq!(
+        read.reply.unwrap().reason.as_deref(),
+        Some("reply_window_closed")
+    );
+    let refused = replies::reply(&w.deps, &late, id, input(None))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details["reason"], closed["reason"]);
+}
+
+#[tokio::test]
+async fn a_closed_conversation_names_what_still_reaches_the_customer() {
+    let (w, id, _) = setup().await;
+    let late = at(&w.owner_ctx, w.owner_ctx.now + time::Duration::days(3));
+    let mail = another(&w, "mailbox", w.owner_ctx.now).await;
+    let messenger = another(&w, "messenger", w.owner_ctx.now).await;
+    let phone = phone_online(&w, late.now).await;
+    let ways = reply_of(&w, &late, id).await["ways"].clone();
+    assert_eq!(
+        ways,
+        json!([
+            {"way": "phone", "tool": "jeeta_devices_chat_send", "app": "whatsapp",
+             "to": "+905321234567", "phone": phone},
+            {"way": "conversation", "conversation_id": mail, "channel": "email"},
+        ]),
+        "{messenger} is closed as well"
+    );
+    // The phone is named only to who may use it.
+    let agent = at(&w.agent(&["inbox.work"]).await, late.now);
+    let ways = reply_of(&w, &agent, id).await["ways"].clone();
+    assert_eq!(ways.as_array().unwrap().len(), 1);
+    assert_eq!(ways[0]["way"], "conversation");
+}
+
+/// What closes the person, not the channel, offers no way around it.
+#[tokio::test]
+async fn a_lost_journey_and_a_persons_hold_offer_no_other_way() {
+    let (w, id, _) = setup().await;
+    let late = at(&w.owner_ctx, w.owner_ctx.now + time::Duration::days(3));
+    another(&w, "mailbox", w.owner_ctx.now).await;
+    conversations::take_over(&w.deps, &w.owner_ctx, id)
+        .await
+        .unwrap();
+    let agent = at(&w.agent(&["inbox.work"]).await, late.now);
+    let held = reply_of(&w, &agent, id).await;
+    assert_eq!(held["reason"], "human_holds_conversation");
+    assert!(held["ways"].is_null());
+    lose(&w).await;
+    let lost = reply_of(&w, &late, id).await;
+    assert_eq!(lost["reason"], "journey_lost");
+    assert!(lost["ways"].is_null());
+}
+
+/// The work list offers a closed conversation behind the others, and says it is closed.
+#[tokio::test]
+async fn the_work_list_says_which_conversation_takes_no_answer() {
+    use jt_app::usecases::work::{self, WorkKind};
+    let (w, id, _) = setup().await;
+    let mail = another(&w, "mailbox", w.owner_ctx.now).await;
+    let agent = w.agent(&["workspace.read", "inbox.work"]).await;
+    let late = at(&agent, w.owner_ctx.now + time::Duration::days(3));
+    let due: Vec<_> = work::pending(&w.deps, &late)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .filter_map(|i| match i.kind {
+            WorkKind::ReplyDue {
+                conversation_id,
+                closed,
+                ..
+            } => Some((conversation_id, closed, i.priority, i.hint)),
+            _ => None,
+        })
+        .collect();
+    let of = |id| due.iter().find(|d| d.0 == id).unwrap();
+    assert_eq!((of(mail).1.as_deref(), of(mail).2), (None, 2));
+    assert_eq!(
+        (of(id).1.as_deref(), of(id).2),
+        (Some("reply_window_closed"), 3)
+    );
+    assert!(of(id).3.contains("reply.ways"));
+}
+
+/// What an agent reads as its inbox's work names the closed ones too.
+#[tokio::test]
+async fn the_inbox_queue_names_the_conversations_that_take_no_answer() {
+    let (w, id, _) = setup().await;
+    let mail = another(&w, "mailbox", w.owner_ctx.now).await;
+    let agent = w.agent(&["inbox.work"]).await;
+    let late = at(&agent, w.owner_ctx.now + time::Duration::days(3));
+    let out = jt_app::usecases::inbox::context::pending(&w.deps, &late)
+        .await
+        .unwrap();
+    assert_eq!(out.ours.len(), 2);
+    assert_eq!(
+        out.closed.get(&id).map(String::as_str),
+        Some("reply_window_closed")
+    );
+    assert!(!out.closed.contains_key(&mail));
+}

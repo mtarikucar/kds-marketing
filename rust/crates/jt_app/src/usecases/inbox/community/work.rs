@@ -2,6 +2,7 @@
 //! to be read, answered or prepared now, to a person what only a person ends or approves. Read,
 //! never stored: an item goes away by itself once its look is taken or its record moves on.
 
+use crate::usecases::inbox::reply_state::{Capabilities, at_a_glance};
 use jt_inbox::{ConvState, ConversationId};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -76,6 +77,9 @@ pub struct CommunityWork {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<ConversationId>,
     pub count: u32,
+    /// Why the conversation takes no message now (`inbox::reply_state`); absent when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
 impl CommunityWork {
@@ -85,6 +89,7 @@ impl CommunityWork {
             record_id: None,
             conversation_id: None,
             count: u32::try_from(count).unwrap_or(u32::MAX),
+            closed: None,
         }
     }
     fn of(task: CommunityTask, row: &CommunityRecord) -> Self {
@@ -93,6 +98,7 @@ impl CommunityWork {
             record_id: Some(row.id),
             conversation_id: row.conversation_id,
             count: 1,
+            closed: None,
         }
     }
 }
@@ -137,7 +143,8 @@ impl CommunityTask {
                  jeeta_inbox_context, then answer with jeeta_inbox_reply: under the comment one \
                  calm sentence that asks them to go on in private, the matter itself in a private \
                  message. Promise nothing the knowledge base does not say, and ask for no contact \
-                 data in public. A person ends the case."
+                 data in public. When closed is set the conversation takes no message: use a way \
+                 that reply.ways of jeeta_inbox_context names. A person ends the case."
             }
             CrisisWatch => {
                 "A crisis is open. Read jeeta_inbox_community_get, look at the new comments and \
@@ -188,8 +195,9 @@ impl CommunityTask {
             FollowUp => {
                 "The customer has not answered our last message. Read jeeta_inbox_context; when a \
                  reminder makes sense, send one short, friendly question with jeeta_inbox_reply. \
-                 When the channel no longer takes a message, open a hand job (kind: hand, job: \
-                 other) instead. Either way record it with jeeta_inbox_community_check (what: \
+                 When closed is set the channel takes no message: use a way that \
+                 reply.ways of jeeta_inbox_context names, or open a hand job (kind: hand, job: \
+                 other). Either way record it with jeeta_inbox_community_check (what: \
                  follow_up, conversation_id): each silence is reminded of once."
             }
             Loyal => {
@@ -374,6 +382,20 @@ pub(crate) async fn pending_in(
     {
         out.push(CommunityWork::many(CommunityTask::Loyal, 1));
     }
+    // A message to write in a conversation that takes none now says so beforehand.
+    let mut capabilities = Capabilities::default();
+    for w in &mut out {
+        let (CommunityTask::CaseReply | CommunityTask::FollowUp, Some(id)) =
+            (w.task, w.conversation_id)
+        else {
+            continue;
+        };
+        if let Some(c) = r.conversations().get(id).await? {
+            w.closed = at_a_glance(r, ctx, &mut capabilities, &c)
+                .await?
+                .and_then(|state| state.reason);
+        }
+    }
     Ok(out)
 }
 
@@ -435,6 +457,7 @@ async fn silent(
                 record_id: None,
                 conversation_id: Some(c.id),
                 count: 1,
+                closed: None,
             });
             if out.len() == MAX_OFFERED {
                 break;

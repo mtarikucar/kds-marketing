@@ -336,6 +336,9 @@ pub enum WorkKind {
         /// Whether it is a comment thread on a post rather than a message.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         comment: bool,
+        /// Why the conversation takes no answer now (`inbox::reply_state`); absent when it does.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        closed: Option<String>,
     },
     /// A lost journey needs a human reopening decision.
     ReopenQuestion {
@@ -359,6 +362,9 @@ pub enum WorkKind {
         conversation_id: jt_inbox::ConversationId,
         #[serde(with = "time::serde::rfc3339::option")]
         deadline: Option<OffsetDateTime>,
+        /// Why approving it would be refused now, as for [`WorkKind::ReplyDue`].
+        #[serde(skip_serializing_if = "Option::is_none")]
+        closed: Option<String>,
     },
     /// The platform takes comments, but this Meta capability's grant lacks the comment
     /// permissions: reconnect it.
@@ -754,6 +760,18 @@ pub struct AgentState {
 // ---------------------------------------------------------------------------------------------
 // Use cases
 // ---------------------------------------------------------------------------------------------
+
+/// What to do about a conversation whose channel takes no answer now (`closed`).
+const CLOSED_HINT: &str = "The channel takes no answer now (closed says why), so \
+     jeeta_inbox_reply would be refused. Read jeeta_inbox_context: reply.ways names what still \
+     reaches the customer (the workspace's phone with jeeta_devices_chat_send, another \
+     conversation). After a phone send, unless the message shows in the conversation, note it with \
+     jeeta_inbox_notes_add and close it with jeeta_inbox_close, so it is not sent twice. With no \
+     way left, leave it: it opens again when they write.";
+/// The same, for a reply held for approval.
+const CLOSED_DRAFT_HINT: &str = "The channel takes no answer now (closed says why), so approving \
+     the held reply would be refused. jeeta_inbox_conversations_get names in reply.ways what \
+     still reaches the customer; send it there, then discard the draft.";
 
 /// What is pending for the workspace at `ctx.now`, as the caller sees it (each item only to a
 /// caller who can clear it). Needs `workspace.read`.
@@ -1489,13 +1507,23 @@ async fn pending_as_seen(
     };
     let mut items = knowledge_items;
     if let Some(p) = inbox {
-        items.extend(p.ours.into_iter().map(|c| WorkItem {
-            kind: WorkKind::ReplyDue {
-                conversation_id: c.id,
-                comment: jt_inbox::public_channel_for_kind(&c.kind_key).is_some(),
-            },
-            priority: 2,
-            hint: "Read jeeta_inbox_context and respond to the conversation.".into(),
+        items.extend(p.ours.into_iter().map(|c| {
+            let closed = p.closed.get(&c.id).cloned();
+            WorkItem {
+                // One nobody can answer on its channel stands behind those that can be.
+                priority: if closed.is_some() { 3 } else { 2 },
+                hint: if closed.is_some() {
+                    CLOSED_HINT
+                } else {
+                    "Read jeeta_inbox_context and respond to the conversation."
+                }
+                .into(),
+                kind: WorkKind::ReplyDue {
+                    conversation_id: c.id,
+                    comment: jt_inbox::public_channel_for_kind(&c.kind_key).is_some(),
+                    closed,
+                },
+            }
         }));
         items.extend(p.reopen_questions.into_iter().map(|c| WorkItem {
             kind: WorkKind::ReopenQuestion {
@@ -1537,6 +1565,7 @@ async fn pending_as_seen(
                 }),
         );
         items.extend(p.approvals.into_iter().filter(|_| comments_on).map(|a| {
+            let closed = p.closed.get(&a.conversation_id).cloned();
             WorkItem {
                 priority: if a
                     .deadline
@@ -1546,14 +1575,18 @@ async fn pending_as_seen(
                 } else {
                     2
                 },
+                hint: if closed.is_some() {
+                    CLOSED_DRAFT_HINT
+                } else {
+                    "Read the held reply, then approve it (an edit is fenced again) or discard it."
+                }
+                .into(),
                 kind: WorkKind::ApproveReply {
                     outbox_id: a.outbox_id,
                     conversation_id: a.conversation_id,
                     deadline: a.deadline,
+                    closed,
                 },
-                hint:
-                    "Read the held reply, then approve it (an edit is fenced again) or discard it."
-                        .into(),
             }
         }));
     }
