@@ -2489,7 +2489,6 @@ pub(super) async fn put_reply(
     m: &Message,
     intent: &Value,
 ) -> Result<(), AppError> {
-    use crate::usecases::{flow, modules};
     let campaign = intent.get("outreach").map(|o| &o["campaign_id"]);
     let by = match m.author {
         _ if campaign.is_some() => "campaign",
@@ -2498,6 +2497,19 @@ pub(super) async fn put_reply(
         Author::Agent => "agent",
         Author::Customer | Author::System => "automatic",
     };
+    put_reply_by(ctx, r, c, m, by, campaign).await
+}
+
+/// [`put_reply`], for a message whose author does not say who wrote it: `by` does.
+pub(super) async fn put_reply_by(
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    m: &Message,
+    by: &str,
+    campaign: Option<&Value>,
+) -> Result<(), AppError> {
+    use crate::usecases::{flow, modules};
     let name = r.people().get(c.person_id).await?.map(|p| p.display_name);
     flow::put_builtin(
         r,

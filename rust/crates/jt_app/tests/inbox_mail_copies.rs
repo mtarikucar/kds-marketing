@@ -300,6 +300,12 @@ async fn an_email_sent_from_another_program_is_the_answer() {
     let conversation = s.inbox.conversations.iter().find(|x| x.id == c).unwrap();
     assert_eq!(conversation.state, ConvState::Theirs);
     assert_eq!(s.mail_files.rows[0].1.state, MailFileState::Stored);
+    let replies: Vec<_> = (s.flow.records.iter())
+        .filter(|(_, r)| r.kind == "reply")
+        .collect();
+    assert_eq!(replies.len(), 1, "it went out to the customer");
+    assert_eq!(replies[0].1.data["message_id"], json!(item.message.id));
+    assert_eq!(replies[0].1.data["by"], "person");
 
     // Its original is read from the sent folder.
     mail.push_mail_original(Ok(None));
