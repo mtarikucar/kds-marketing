@@ -140,7 +140,7 @@ export function ProductionBoard({ ideas, rows, loading, onOpen, selectedKey, mor
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {ideas && <IncomingIdeas />}
-      <SideScroll label={copy.board} data-tour="posts-list" className="-mx-1 px-1 pb-2"><div className="flex snap-x gap-3" role="list" aria-label={copy.board}>
+      <SideScroll label={copy.board} data-tour="posts-list" className="-mx-1 snap-x px-1 pb-2"><div className="flex gap-3" role="list" aria-label={copy.board}>
         {BOARD_COLUMNS.map((column) => {
           const items = byColumn.get(column.key) ?? [];
           const key = column.key as keyof Copy['columns'];

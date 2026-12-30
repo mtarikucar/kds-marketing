@@ -114,6 +114,7 @@ export function OutreachPage() {
       </div>
       <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns} keepOnError>
         <DataTable
+          label={t('nav.outreach')}
           columns={columns}
           data={rows}
           emptyState={status ? (

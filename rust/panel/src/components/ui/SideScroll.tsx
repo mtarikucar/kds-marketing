@@ -8,11 +8,12 @@ import { cn } from './cn';
 export function SideScroll({ label, className, ...props }: HTMLAttributes<HTMLDivElement> & { label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
+  const look = () => { const el = box.current; if (el) setWide(el.scrollWidth > el.clientWidth + 1); };
+  // What stands inside can grow without the box or its child changing size.
+  useEffect(look);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const look = () => setWide(el.scrollWidth > el.clientWidth + 1);
-    look();
     const observer = new ResizeObserver(look);
     observer.observe(el);
     for (const child of el.children) observer.observe(child);

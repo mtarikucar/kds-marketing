@@ -147,6 +147,7 @@ export function WorkspacesPage() {
       <QueryState query={workspaces}>
         <Loss list={workspaces.data ?? []} />
         <DataTable
+          label={t('platform.workspaces.title')}
           columns={columns}
           data={workspaces.data ?? []}
           emptyState={<EmptyState className="rounded-none border-0" title={t('platform.workspaces.empty')} />}

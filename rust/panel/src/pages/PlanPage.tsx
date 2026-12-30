@@ -5,7 +5,7 @@ import { useParams } from 'react-router-dom';
 import { CalendarDays, Check, Clock, Link2Off, PencilLine } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import { planApprove, planChange, planPage, planPost, type PlanPage as Page, type PlanPageItem } from '@/api/planPage';
-import { Button, Callout, cn, Dialog, DialogContent, DialogDescription, DialogTitle, Skeleton, Textarea } from '@/components/ui';
+import { Button, Callout, cn, Dialog, DialogContent, DialogDescription, DialogTitle, SideScroll, Skeleton, Textarea } from '@/components/ui';
 import { aboutSlides, SlidePicker } from './posts/SlidePicker';
 import { formatName } from './posts/words';
 
@@ -69,13 +69,13 @@ function PostView({ token, row, copy, onClose }: { token: string; row: string; c
         {post.isPending ? <Skeleton className="aspect-square w-full" /> : !p ? <Callout tone="danger">{copy.changed}</Callout> : (
           <>
             {p.media.length > 0 && (
-              <ul className="-mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1">
+              <SideScroll label={p.item.title} className="-mx-1 snap-x snap-mandatory px-1"><ul className="flex gap-2">
                 {p.media.map((m, i) => (
                   <li key={m.url} className={cn('shrink-0 snap-center', p.media.length > 1 ? 'w-[85%]' : 'w-full')}>
                     {m.mime.startsWith('video/') ? <video src={m.url} controls playsInline className="max-h-[60dvh] w-full rounded-lg bg-black" /> : <img src={m.url} alt={`${i + 1}/${p.media.length}`} className="max-h-[60dvh] w-full rounded-lg object-contain" />}
                   </li>
                 ))}
-              </ul>
+              </ul></SideScroll>
             )}
             <p className="whitespace-pre-line text-[0.9375rem] leading-relaxed [overflow-wrap:anywhere]">{p.text}</p>
             {answer.error && <Callout tone="danger">{stale ? copy.changed : copy.refused}</Callout>}

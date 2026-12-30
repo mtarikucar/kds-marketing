@@ -2,10 +2,11 @@ import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEven
 import { useQuery } from '@tanstack/react-query';
 import { Search, UserRound, UserSearch, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { searchPeople } from '@/api/inbox';
 import { listProspects } from '@/api/prospects';
 import { useSession } from '@/auth/useSession';
+import { leaveThen } from '@/lib/keepForm';
 import { cn, Dialog, DialogContent, DialogTitle } from '@/components/ui';
 
 export interface JumpTo { to: string; label: string; Icon: LucideIcon; note?: string }
@@ -34,18 +35,21 @@ function JumpList({ pages, people, prospects, onGo }: { pages: JumpTo[]; people:
   const [at, setAt] = useState(0);
   const words = useDeferredValue(plain(typed.trim()));
   const asked = useRested(typed.trim());
-  const enough = asked.length >= ENOUGH && typed.trim().length >= ENOUGH;
+  const rested = typed.trim() === asked;
+  const enough = asked.length >= ENOUGH;
   const found = useQuery({ queryKey: ['jump', workspaceId, 'people', asked], queryFn: () => searchPeople(asked, FEW), enabled: people && enough, staleTime: 30_000 });
   const pool = useQuery({ queryKey: ['jump', workspaceId, 'prospects', asked], queryFn: () => listProspects({ q: asked, limit: FEW }), enabled: prospects && enough, staleTime: 30_000 });
+  // Names stand only for the letters typed now, and both searches together: a row never moves once shown.
+  const settled = enough && rested && !found.isLoading && !pool.isLoading;
   const groups = [
     { name: t('jump.pages'), rows: pages.filter((p) => plain(p.label).includes(words)) },
-    { name: t('jump.people'), rows: enough ? (found.data ?? []).map((p) => ({ to: `/inbox?person=${encodeURIComponent(p.id)}`, label: p.display_name || p.company, note: p.display_name ? p.company : undefined, Icon: UserRound })) : [] },
-    { name: t('jump.prospects'), rows: enough ? (pool.data?.items ?? []).map((p) => ({ to: `/prospects/${encodeURIComponent(p.id)}`, label: p.business_name, note: p.city ?? undefined, Icon: UserSearch })) : [] },
+    { name: t('jump.people'), rows: settled ? (found.data ?? []).map((p) => ({ to: `/inbox?person=${encodeURIComponent(p.id)}`, label: p.display_name || p.company, note: p.display_name ? p.company : undefined, Icon: UserRound })) : [] },
+    { name: t('jump.prospects'), rows: settled ? (pool.data?.items ?? []).map((p) => ({ to: `/prospects/${encodeURIComponent(p.id)}`, label: p.business_name, note: p.city ?? undefined, Icon: UserSearch })) : [] },
   ].filter((g) => g.rows.length > 0) as { name: string; rows: JumpTo[] }[];
   const rows = groups.flatMap((g) => g.rows);
   const active = Math.min(at, rows.length - 1);
-  const looking = typed.trim().length >= ENOUGH && (typed.trim() !== asked || found.isFetching || pool.isFetching);
-  const failed = enough && (found.isError || pool.isError);
+  const looking = typed.trim().length >= ENOUGH && !settled;
+  const failed = settled && (found.isError || pool.isError);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -97,6 +101,7 @@ function JumpList({ pages, people, prospects, onGo }: { pages: JumpTo[]; people:
 export function Jump({ pages, people, prospects, open, onOpenChange }: { pages: JumpTo[]; people: boolean; prospects: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const went = useRef(false);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -120,7 +125,13 @@ export function Jump({ pages, people, prospects, open, onOpenChange }: { pages: 
           document.getElementById('main-content')?.focus({ preventScroll: true });
         }}>
         <DialogTitle className="sr-only">{t('jump.title')}</DialogTitle>
-        <JumpList pages={pages} people={people} prospects={prospects} onGo={(to) => { went.current = true; onOpenChange(false); navigate(to); }} />
+        <JumpList pages={pages} people={people} prospects={prospects} onGo={(to) => {
+          went.current = true;
+          onOpenChange(false);
+          // Leaving the page is asked about by the guard; another place on the same page is asked here.
+          if (to.split('?')[0] === pathname) leaveThen(() => navigate(to));
+          else navigate(to);
+        }} />
       </DialogContent>
     </Dialog>
   );
