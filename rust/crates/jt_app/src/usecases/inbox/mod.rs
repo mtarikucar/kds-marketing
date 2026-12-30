@@ -30,6 +30,7 @@ pub mod reply_state;
 pub mod story;
 pub mod tasks;
 pub mod telegram;
+pub mod templates;
 pub mod tiktok;
 pub mod touches;
 

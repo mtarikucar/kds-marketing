@@ -446,6 +446,9 @@ fn catalog_is_the_release_table() {
         ("inbox.comment_rules.list", Some("jeeta_inbox_comment_rules_list"), Some(("GET", "/api/inbox/comment-rules")), false, Risk::Read),
         ("inbox.comment_rules.set", Some("jeeta_inbox_comment_rules_set"), Some(("PUT", "/api/inbox/comment-rules")), false, Risk::Write),
         ("inbox.comment_rules.due", Some("jeeta_inbox_comment_rules_due"), None, false, Risk::Read),
+        ("inbox.whatsapp_templates.list", Some("jeeta_inbox_whatsapp_templates_list"), Some(("GET", "/api/inbox/whatsapp-templates")), false, Risk::Read),
+        ("inbox.whatsapp_templates.create", Some("jeeta_inbox_whatsapp_templates_create"), Some(("POST", "/api/inbox/whatsapp-templates")), false, Risk::Write),
+        ("inbox.whatsapp_templates.delete", Some("jeeta_inbox_whatsapp_templates_delete"), Some(("DELETE", "/api/inbox/whatsapp-templates")), false, Risk::Destructive),
         ("inbox.community.get", Some("jeeta_inbox_community_get"), Some(("GET", "/api/inbox/community")), false, Risk::Read),
         ("inbox.community.set", Some("jeeta_inbox_community_set"), Some(("PUT", "/api/inbox/community")), false, Risk::Write),
         ("inbox.community.open", Some("jeeta_inbox_community_open"), Some(("POST", "/api/inbox/community/records")), false, Risk::Write),
@@ -787,7 +790,7 @@ fn catalog_is_the_release_table() {
         ("panel.do", Some("jeeta_panel_do"), None, false, Risk::Destructive),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 560);
+    assert_eq!(CATALOG.len(), 563);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.time_check" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

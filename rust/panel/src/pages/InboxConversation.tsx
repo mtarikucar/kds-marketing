@@ -22,6 +22,7 @@ import { ReplyPicker } from './replies/shared';
 import { MailCopyFields, MailCopyLine, NO_COPIES, addressesIn, othersOn, type CopyText } from './inbox/MailCopies';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
 import { Blocked } from './inbox/Blocked';
+import { SendTemplate } from './inbox/SendTemplate';
 import { PhoneSendError, ReplyClosed, closedReply, usePhoneSend } from './inbox/ReplyClosed';
 import { ReplyAttach, fileMime, type ReplyFile } from './inbox/ReplyAttach';
 import { channelFiles, takesCaption } from './inbox/sendFiles';
@@ -146,6 +147,7 @@ export function InboxConversation({ id }: { id: string }) {
   const row = conversation.data;
   const closed = closedReply(row?.reply);
   const phoneWay = closed?.ways?.find((way) => way.way === 'phone');
+  const templateWay = closed?.ways?.find((way) => way.way === 'template');
   const fromPhone = usePhoneSend(phoneWay, context.data?.journey?.id, () => setText(''));
   const everyone = othersOn(messages.data?.pages[0]?.items.find((m) => m.direction === 'inbound')?.mail);
   const ctx = context.data;
@@ -334,7 +336,19 @@ export function InboxConversation({ id }: { id: string }) {
                 >
                   <QueryState query={context} />
                   {reason && <Callout tone="warning">{t(`inbox.fence.${reason}`)}</Callout>}
-                  {mode !== 'reply' && closed && <ReplyClosed state={closed} />}
+                  {mode !== 'reply' && closed && (
+                    <ReplyClosed state={closed}>
+                      {templateWay && ctx && (
+                        <SendTemplate
+                          conversation={id}
+                          account={row.capability_id}
+                          way={templateWay}
+                          person={personName(t, ctx.person, person.data?.identities)}
+                          primary={mode === 'closed'}
+                        />
+                      )}
+                    </ReplyClosed>
+                  )}
                   {mode === 'reply' && row.kind_key === 'mailbox' && (
                     <>
                       <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />

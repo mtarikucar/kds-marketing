@@ -181,6 +181,7 @@ async fn send_rules(
                 Visibility::Public => "public",
             };
             let input = replies::ReplyInput {
+                template: None,
                 text,
                 intent: SendIntent::Reply,
                 request_key: Some(format!("rule:{}:{side}", d.item_id)),

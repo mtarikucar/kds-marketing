@@ -806,6 +806,9 @@ fn call_secrets(auth: Auth<'_>, url: &Url, body: &Body) -> Vec<String> {
 // Avoid echoing ad copy, URLs, image bytes, or an entire submitted object in errors.
 fn request_texts(value: &Value, secrets: &mut Vec<String>) {
     match value {
+        // A word of one to three letters (a language code) says nothing, and taking it out would
+        // break the words around it.
+        Value::String(text) if text.chars().count() < 4 => {}
         Value::String(text) => {
             secrets.push(text.clone());
             // Providers may quote a field as JSON inside their message. Keep the escaped

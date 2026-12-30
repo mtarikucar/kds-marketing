@@ -34,6 +34,7 @@ pub mod relay;
 mod sms;
 mod suppression;
 mod task;
+mod template;
 mod text;
 
 pub use ad_share::{AdShare, effective_ad_share, shares_with_ads};
@@ -77,6 +78,10 @@ pub use relay::{Relay, RelayRefusal};
 pub use sms::sms_segments;
 pub use suppression::{Suppression, SuppressionReason};
 pub use task::{Task, TaskStatus};
+pub use template::{
+    MAX_TEMPLATE_BODY, MAX_TEMPLATE_FOOTER, MAX_TEMPLATE_NAME, TemplateFault, check_template,
+    fill_template, named_variables, template_value, template_variables,
+};
 
 fn epoch() -> time::OffsetDateTime {
     time::OffsetDateTime::UNIX_EPOCH

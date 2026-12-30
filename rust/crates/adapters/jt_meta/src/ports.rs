@@ -6,6 +6,7 @@ use jt_app::ports::connectors::{
     AdAccountLimits, AdCampaignWriter, AdDay, AdLevel, AdObjective, AdPlacement, AdSetSpec, AdSpec,
     CampaignProviderState, CampaignSpec, CreativeSpec, LeadFormSpec,
 };
+use jt_app::ports::connectors::{MessageTemplate, OutboundTemplate, TemplateDraft};
 
 use jt_app::ports::connectors::{AccountAudience, ConversionReporter, OwnPostRead, SaleReport};
 use jt_app::ports::connectors::{
@@ -28,7 +29,7 @@ use url::Url;
 
 use crate::{
     META_HOSTS, MetaConnector, ads, assets, comments, conversions, insights, leadgen, messaging,
-    oauth, own_posts, post_depth, probe, publish, schedule,
+    oauth, own_posts, post_depth, probe, publish, schedule, templates,
 };
 
 #[async_trait]
@@ -313,6 +314,44 @@ impl MessagingSender for MetaConnector {
         caption: &str,
     ) -> Result<SendReceipt, ConnectorError> {
         messaging::send_file(self, cred, public, recipient_id, file, caption).await
+    }
+
+    async fn templates(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        name: Option<&str>,
+    ) -> Result<Option<Vec<MessageTemplate>>, ConnectorError> {
+        templates::list(self, cred, public, name).await
+    }
+
+    async fn create_template(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        draft: &TemplateDraft,
+    ) -> Result<(String, String), ConnectorError> {
+        templates::create(self, cred, public, draft).await
+    }
+
+    async fn delete_template(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        id: &str,
+        name: &str,
+    ) -> Result<(), ConnectorError> {
+        templates::delete(self, cred, public, id, name).await
+    }
+
+    async fn send_template(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        template: &OutboundTemplate,
+    ) -> Result<SendReceipt, ConnectorError> {
+        templates::send(self, cred, public, recipient_id, template).await
     }
 
     async fn sender_name(

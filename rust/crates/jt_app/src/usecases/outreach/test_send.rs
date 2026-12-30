@@ -246,6 +246,7 @@ pub async fn test_send(
         r.as_mut(),
         Target::PersonVia(person, campaign.mailbox_id),
         ReplyInput {
+            template: None,
             image: None,
             files: Vec::new(),
             text: rendered.text,

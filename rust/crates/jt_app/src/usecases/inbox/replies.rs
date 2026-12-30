@@ -1,6 +1,9 @@
 //! Durable replies: commit the intent, claim under fresh fences, call without locks, then
 //! atomically record the result. An uncertain provider write is never retried.
-use super::record;
+use super::{
+    record,
+    templates::{self, Resolved, TemplateInput},
+};
 use crate::{
     catalog::{self, GateMode},
     ctx::Ctx,
@@ -33,6 +36,8 @@ pub use jt_inbox::SendIntent;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReplyInput {
+    /// Empty with files alone, and with a template (which has its own text).
+    #[serde(default)]
     pub text: String,
     pub intent: SendIntent,
     #[serde(default)]
@@ -70,6 +75,10 @@ pub struct ReplyInput {
     /// with `image`.
     #[serde(default)]
     pub files: Vec<super::media::FileInput>,
+    /// The approved WhatsApp template it goes as, instead of a text: the one message WhatsApp
+    /// delivers more than 24 hours after the customer last wrote.
+    #[serde(default)]
+    pub template: Option<TemplateInput>,
 }
 /// A send's answer: its message and where its outbox entry stands. A file whose text goes as a
 /// message of its own after it also names that message and, when it was tried in the same call,
@@ -126,7 +135,7 @@ fn reply_subject(original: Option<&str>) -> String {
     }
     subject
 }
-fn refused(reason: impl Into<String>) -> AppError {
+pub(super) fn refused(reason: impl Into<String>) -> AppError {
     let reason = reason.into();
     AppError {
         code: ErrorCode::Forbidden,
@@ -214,6 +223,7 @@ pub async fn enqueue(
 #[serde(deny_unknown_fields)]
 pub struct SendInput {
     pub channel: Channel,
+    #[serde(default)]
     pub text: String,
     pub intent: SendIntent,
     #[serde(default)]
@@ -228,6 +238,9 @@ pub struct SendInput {
     /// Files to send, as `ReplyInput::files`.
     #[serde(default)]
     pub files: Vec<super::media::FileInput>,
+    /// The WhatsApp template it goes as, as `ReplyInput::template`.
+    #[serde(default)]
+    pub template: Option<TemplateInput>,
 }
 
 pub async fn send(
@@ -246,6 +259,7 @@ pub async fn send(
     let input_reply = ReplyInput {
         image: input.image,
         files: input.files,
+        template: input.template,
         text: input.text,
         intent: input.intent,
         request_key: input.request_key,
@@ -282,9 +296,20 @@ async fn enqueue_target(
     deps: &Deps,
     ctx: &Ctx,
     target: Target,
-    input: ReplyInput,
+    mut input: ReplyInput,
 ) -> Result<Enqueued, AppError> {
     ctx.require(Permission::InboxWork)?;
+    // Meta is asked for the template before the workspace is locked, and not at all for a
+    // request that was already answered.
+    if let Some(template) = &mut input.template {
+        if let Some(key) = input.request_key.as_deref().map(str::trim) {
+            let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+            if let Some(out) = r.request_keys().get(key, ctx.now).await? {
+                return Ok(Enqueued::Existing(serde_json::from_value(out)?));
+            }
+        }
+        template.resolved = Some(Box::pin(templates::resolve(deps, ctx, &target, template)).await?);
+    }
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     r.people().lock_workspace().await?;
     r.people().set_write_time(ctx.now).await?;
@@ -457,7 +482,23 @@ pub(crate) async fn enqueue_in(
     if wanted.len() > super::media::MAX_FILES_PER_SEND {
         return Err(super::media::file_refused(named, "too_many_files"));
     }
-    let mut text = if wanted.is_empty() {
+    let template = match input.template {
+        Some(_) if !wanted.is_empty() || !input.text.trim().is_empty() => {
+            return Err(AppError::validation(
+                "a template goes alone, without text or files",
+                json!({"field": "template", "reason": "template_goes_alone"}),
+            ));
+        }
+        Some(template) => Some(
+            template
+                .resolved
+                .ok_or_else(|| AppError::internal("the template was not read"))?,
+        ),
+        None => None,
+    };
+    let mut text = if let Some(template) = &template {
+        template.text.clone()
+    } else if wanted.is_empty() {
         required("text", &input.text)?
     } else {
         input.text.trim().to_owned()
@@ -648,6 +689,7 @@ pub(crate) async fn enqueue_in(
             gate: send_gate(Some(use_case), opens_conversation),
             outreach: outreach.is_some(),
             test: test.is_some(),
+            template: template.as_ref().map(|t| t.category.as_str()),
         },
     )
     .await
@@ -702,6 +744,9 @@ pub(crate) async fn enqueue_in(
         "use_case": use_case,
         "opens_conversation": opens_conversation,
     });
+    if let Some(template) = &template {
+        intent["template"] = serde_json::to_value(template)?;
+    }
     // What a file entry carries: its files (ids, what they are, how they go; never bytes nor
     // an address), its caption, how they were named (the claim's refusals name that field), and
     // the entry of its text when that goes as a message of its own.
@@ -1236,6 +1281,8 @@ struct Fencing<'a> {
     outreach: bool,
     /// A test email to the requesting member (`Purpose::TestSend`): see [`Sending::test`].
     test: bool,
+    /// The category of the WhatsApp template it goes as: see [`Sending::template`].
+    template: Option<&'a str>,
 }
 
 /// What a reply's fences let through: the basis a commercial send rests on (`None` for a reply)
@@ -1285,6 +1332,7 @@ async fn fence_all(
             gate: f.gate,
             outreach: f.outreach,
             test: f.test,
+            template: f.template,
         },
     )
     .await?;
@@ -1342,7 +1390,7 @@ async fn capability(r: &mut dyn TenantRepos, c: &Conversation) -> Result<Capabil
 /// Who sends what, whether the platform switch `JEETA_OUTREACH_ENABLED` is on, and the strategy
 /// gate the send is held to (`send_gate`).
 #[derive(Clone, Copy, Debug)]
-struct Sending {
+struct Sending<'a> {
     author: Author,
     intent: SendIntent,
     outreach_enabled: bool,
@@ -1354,6 +1402,39 @@ struct Sending {
     /// address checked by the caller): it rests on the member's request (basis `consent`) with
     /// no consent row; a suppression of the address still refuses it.
     test: bool,
+    /// The category (Meta's word) of the approved WhatsApp template it goes as, which WhatsApp
+    /// delivers outside its window too: [`template_fence`].
+    template: Option<&'a str>,
+}
+
+/// When a WhatsApp template may go to a customer as a reply. One about their own order or
+/// request (`utility`) goes to whoever wrote before, however long ago. Any other is an offer: it
+/// answers a customer who wrote within [`ANSWERING_WINDOW`] and did not opt out; later it is a
+/// commercial message, which needs a consent, and must be sent as one
+/// (`template_needs_consent`). A commercial message keeps the commercial rules.
+fn template_fence(
+    category: &str,
+    intent: SendIntent,
+    suppressed: bool,
+    answering: bool,
+    wrote_before: bool,
+) -> Result<(), AppError> {
+    if intent == SendIntent::Commercial {
+        return Ok(());
+    }
+    if !wrote_before {
+        return Err(refused("reply_window_closed"));
+    }
+    if category == "utility" {
+        return Ok(());
+    }
+    if suppressed {
+        return Err(refused(FenceRefusal::Suppressed.to_string()));
+    }
+    if !answering {
+        return Err(refused("template_needs_consent"));
+    }
+    Ok(())
 }
 
 /// The send fence. A commercial send needs an effective consent, or (spec
@@ -1369,7 +1450,7 @@ async fn fence(
     j: Option<&Journey>,
     cap: &Capability,
     generation: u32,
-    sending: Sending,
+    sending: Sending<'_>,
 ) -> Result<Option<CommercialBasis>, AppError> {
     let Sending {
         author,
@@ -1378,6 +1459,7 @@ async fn fence(
         gate,
         outreach,
         test,
+        template,
     } = sending;
     let person = r
         .people()
@@ -1458,15 +1540,27 @@ async fn fence(
     }
     // The channel's own window (`jt_inbox::reply_window`); the conversation shows it beforehand
     // (`super::reply_state`).
-    if !reply_window_open(channel, c.last_inbound_at, ctx.now) {
+    let answering = !matches!(c.state, ConvState::Closed)
+        && c.last_inbound_at.is_some_and(|at| {
+            at <= ctx.now + Duration::minutes(5) && ctx.now - at <= ANSWERING_WINDOW
+        });
+    if let Some(category) = template {
+        template_fence(
+            category,
+            intent,
+            suppressions.iter().any(|s| s.channel == channel),
+            answering,
+            c.last_inbound_at.is_some(),
+        )?;
+    } else if !reply_window_open(channel, c.last_inbound_at, ctx.now) {
         if intent == SendIntent::Commercial
             && matches!(
                 channel,
                 Channel::WhatsApp | Channel::Messenger | Channel::InstagramDm
             )
         {
-            // Templates and message tags are deferred to M2c; ordinary Meta sends require
-            // the provider's window even when local commercial consent is present.
+            // An ordinary text needs the provider's window even when a consent is held;
+            // WhatsApp takes an approved template outside it (above).
             return Err(AppError::validation(
                 "provider_window_closed",
                 json!({"reason": "provider_window_closed"}),
@@ -1485,10 +1579,6 @@ async fn fence(
     if r.workspace().get().await?.status != WorkspaceStatus::Active {
         return Err(refused("workspace_inactive"));
     }
-    let answering = !matches!(c.state, ConvState::Closed)
-        && c.last_inbound_at.is_some_and(|at| {
-            at <= ctx.now + Duration::minutes(5) && ctx.now - at <= ANSWERING_WINDOW
-        });
     let outreach = intent == SendIntent::Commercial && !answering;
     if (gate == GateMode::Gated || outreach || is_metered(cap))
         && r.strategy().current_approved().await?.is_none()
@@ -1510,6 +1600,20 @@ pub(crate) async fn check_reply(
     c: &Conversation,
     cap: &Capability,
 ) -> Result<(), AppError> {
+    check_as(deps, r, ctx, c, cap, SendIntent::Reply, None).await
+}
+
+/// [`check_reply`] for an answer of `intent`, sent as a WhatsApp template of category `template`
+/// when one is named.
+pub(crate) async fn check_as(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    c: &Conversation,
+    cap: &Capability,
+    intent: SendIntent,
+    template: Option<&str>,
+) -> Result<(), AppError> {
     let j = super::active_or_latest_journey(r, c.person_id).await?;
     fence_all(
         deps,
@@ -1521,7 +1625,7 @@ pub(crate) async fn check_reply(
             cap,
             generation: c.executor_generation,
             author: caller(ctx),
-            intent: SendIntent::Reply,
+            intent,
             text: "",
             public: None,
             count_cap: false,
@@ -1530,6 +1634,7 @@ pub(crate) async fn check_reply(
             gate: gate_of(Some("inbox.reply")),
             outreach: false,
             test: false,
+            template,
         },
     )
     .await?;
@@ -1561,6 +1666,7 @@ pub(crate) async fn check_held(
             gate: queued_gate(row),
             outreach: false,
             test: false,
+            template: None,
         },
     )
     .await
@@ -1845,6 +1951,7 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
         (None, None) => Ok(()),
     };
     let public = super::public::intent_of(&row.intent)?;
+    let template = Resolved::of_intent(&row.intent)?;
     let fenced = match outreach_fence {
         Err(reason) => Err(refused(reason)),
         Ok(()) => fence_all(
@@ -1866,6 +1973,7 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
                 gate: queued_gate(&row),
                 outreach: row.intent.get("outreach").is_some(),
                 test: row.intent.get("outreach_test").is_some(),
+                template: template.as_ref().map(|t| t.category.as_str()),
             },
         )
         .await
@@ -2194,7 +2302,9 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
         crate::usecases::connector::refresh_tenant_hosts(deps, ctx.workspace_id).await?;
     }
     let ctx = fresh(deps, ctx);
-    let p = match claim(deps, &ctx, id).await? {
+    // On the heap: sending ends the automatic replies' long chain of calls, and what a claim
+    // holds would otherwise lie on every caller's stack.
+    let p = match Box::pin(claim(deps, &ctx, id)).await? {
         Claim::Done(out) => return Ok(out),
         Claim::Ready(p) => p,
     };
@@ -2266,6 +2376,17 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
                 &p.recipient,
                 file,
                 caption,
+            )
+            .await
+    } else if let Some(template) = Resolved::of_intent(&p.row.intent)? {
+        deps.connectors
+            .messaging(p.provider)
+            .ok_or_else(|| AppError::internal("sender disappeared"))?
+            .send_template(
+                &p.credential,
+                &adapter_public(&p.capability),
+                &p.recipient,
+                &template.outbound(),
             )
             .await
     } else {
@@ -2920,6 +3041,7 @@ pub(super) async fn approve_in(
             gate: queued_gate(&row),
             outreach: false,
             test: false,
+            template: None,
         },
     )
     .await;

@@ -2795,9 +2795,10 @@ FORBIDDEN `IZIN_YOK`, ledgered without message/identity text. Reply intent keeps
 reply window (`jt_inbox::reply_window`). Commercial sends require consent, or the business-recipient basis on a
 channel the owner opened (see "Email outreach" below); WhatsApp, Messenger and Instagram
 also require an open provider 24-hour window at enqueue and send time, otherwise returning
-VALIDATION `provider_window_closed`, whatever the basis. Templates and message-tag sends are
-deferred to M2c, so a first message on those channels is written by a person in the provider's
-own app (the panel's hand-off, see "The prospect pool"). SMS and email commercial sends have no
+VALIDATION `provider_window_closed`, whatever the basis. On WhatsApp an approved `template` goes
+without the window (see "WhatsApp message templates" below). Message-tag sends are not built, so a
+first message on Messenger and Instagram is written by a person in the provider's own app (the
+panel's hand-off, see "The prospect pool"). SMS and email commercial sends have no
 inbound-window requirement. A commercial SMS goes out with `iysfilter=11` on consent and `12` on
 the business-recipient basis; Reply uses 0. Both send/reply share the 24-hour workspace request-key response cache
 and existing outbox recovery, including never automatically retrying unknown sends.
@@ -3013,6 +3014,29 @@ every reply fence holds. MCP only, no panel form yet.
 | `inbox.comment_rules.set` | `jeeta_inbox_comment_rules_set` | WRITE / `inbox.manage`: replaces the whole list (50 at most) |
 | `inbox.comment_rules.due` | `jeeta_inbox_comment_rules_due` | READ / `inbox.work`: comments owed a rule's private reply, window still open |
 | `inbox.ad_share.record` | `jeeta_inbox_ad_share_record` | WRITE / `inbox.work`: a person's yes or withdrawal on being shared with ad platforms; only a standing yes puts them in a customer-list audience (`jeeta_ads_audience_create`, `customer_list`) |
+
+### WhatsApp message templates
+
+Meta delivers only a template it approved once 24 hours passed since the customer last wrote. Meta
+is the one record of templates: no table, each list is read live, and an account that cannot be
+read is listed with `error` beside the others.
+
+| Row | MCP tool | Risk / permission |
+|---|---|---|
+| `inbox.whatsapp_templates.list` | `jeeta_inbox_whatsapp_templates_list` | READ / `inbox.work`: each WhatsApp account's templates, their state at Meta and whether they can be sent here (`usable`, `reason`) |
+| `inbox.whatsapp_templates.create` | `jeeta_inbox_whatsapp_templates_create` | WRITE / `inbox.manage`: sends a text for approval, with an example for every `{{variable}}` |
+| `inbox.whatsapp_templates.delete` | `jeeta_inbox_whatsapp_templates_delete` | DESTRUCTIVE / `inbox.manage`: removes one language; Meta blocks an approved name for 30 days |
+
+`inbox.reply` and `inbox.send` take `template: {name, language, values}` in place of `text`. It is
+read and filled before anything is queued, and the filled text is what the conversation keeps. A
+closed conversation names it in `reply.ways`, each category with the intent it goes under now: a
+utility template is an answer however long ago the person wrote; a marketing one is an answer for
+7 days, and after that `commercial`, with a consent (or the business basis) and a strategy. A
+template that takes a picture, a code or a link's variable is listed but not `usable`. An agent's
+values and the text around them keep the inbox's rule on money and links (`price_not_in_cards`,
+`link_not_in_cards`), as every text an agent writes; a person's do not. A number connected with a
+pasted token has no known WhatsApp Business account, so its list says to sign in with Meta.
+Meta charges each template it delivers.
 
 ## M2b panel and architecture completion
 

@@ -21,6 +21,8 @@ use jt_connector::{ConnectorError, Credential, EventKind, ProbeResult, Provider}
 pub use jt_inbox::is_whatsapp_user_id;
 /// The kinds a [`PublicEnvelope`] names, for the adapters that build one.
 pub use jt_inbox::{PublicKind, SubjectKind};
+/// How a template's changing parts are read, the same for Meta and for the inbox.
+pub use jt_inbox::{named_variables, template_variables};
 use jt_tenancy::WorkspaceId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -678,6 +680,53 @@ pub struct SendReceipt {
     /// Cost in minor currency units when reported by the provider; unknown stays `None`.
     #[serde(default)]
     pub cost_minor: Option<i64>,
+}
+
+/// A WhatsApp message template as the provider holds it now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MessageTemplate {
+    pub id: String,
+    pub name: String,
+    pub language: String,
+    /// `utility`, `marketing` or `authentication`: the provider's own word, which it may change.
+    pub category: String,
+    /// `approved`, `pending`, `rejected`, `paused`, `disabled`, ...: the provider's own word.
+    pub status: String,
+    /// Why it was rejected, in the provider's word.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rejected_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
+    /// The body's variables, in the order they are filled.
+    pub variables: Vec<String>,
+    /// Whether filling the body's variables is all a send takes: no picture, no variable in a
+    /// header or a link, no code.
+    pub plain: bool,
+}
+
+/// A template to be sent for approval, already checked (`jt_inbox::check_template`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TemplateDraft {
+    pub name: String,
+    pub language: String,
+    /// `utility` or `marketing`.
+    pub category: String,
+    pub body: String,
+    pub footer: Option<String>,
+    /// Each variable of the body with its example, in order.
+    pub examples: Vec<(String, String)>,
+}
+
+/// An approved template as it goes to one person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutboundTemplate {
+    pub name: String,
+    pub language: String,
+    /// Each variable of the body with its value, in order.
+    pub values: Vec<(String, String)>,
 }
 
 /// What a PBX said of a call it placed.
@@ -1958,6 +2007,50 @@ pub trait MessagingSender: Send + Sync {
     ) -> Result<SendReceipt, ConnectorError> {
         let _ = (cred, public, recipient_id, file, caption);
         Err(ConnectorError::permanent("this channel sends no files"))
+    }
+    /// The message templates of the capability's account, those called `name` when given. `None`,
+    /// the default, for a kind that has none.
+    async fn templates(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        name: Option<&str>,
+    ) -> Result<Option<Vec<MessageTemplate>>, ConnectorError> {
+        let _ = (cred, public, name);
+        Ok(None)
+    }
+    /// Sends `draft` for the provider's approval and answers the new template's id and status.
+    /// An answer that was lost is `Unknown`: the list says whether it was taken.
+    async fn create_template(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        draft: &TemplateDraft,
+    ) -> Result<(String, String), ConnectorError> {
+        let _ = (cred, public, draft);
+        Err(ConnectorError::permanent("this channel has no templates"))
+    }
+    /// Deletes the template `id` called `name`, in its own language only.
+    async fn delete_template(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        id: &str,
+        name: &str,
+    ) -> Result<(), ConnectorError> {
+        let _ = (cred, public, id, name);
+        Err(ConnectorError::permanent("this channel has no templates"))
+    }
+    /// Sends the approved `template` to `recipient_id`; the default refuses before any call.
+    async fn send_template(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        template: &OutboundTemplate,
+    ) -> Result<SendReceipt, ConnectorError> {
+        let _ = (cred, public, recipient_id, template);
+        Err(ConnectorError::permanent("this channel has no templates"))
     }
     /// The name the provider shows for `sender_id`, the provider's id of a person who wrote to
     /// the capability (`public` as [`Connector::probe`] gets it); `None` when it tells none.

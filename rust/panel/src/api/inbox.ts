@@ -19,6 +19,8 @@ import type {
   InboxReportOut,
   InboxTask,
   ReportInput,
+  TemplateAccount,
+  TemplateCategory,
 } from './types';
 
 const root = '/api/inbox';
@@ -89,6 +91,29 @@ export const reply = (
       ...(files.length ? { files } : {}),
     },
   });
+/** Sends approved WhatsApp template `template` in conversation `id`, its variables filled with `values`. */
+export const replyTemplate = (
+  id: string,
+  template: { name: string; language: string; values: Record<string, string> },
+  intent: 'reply' | 'commercial',
+  request_key: string,
+) => request<InboxReplyOut>('POST', `${conv(id)}/reply`, { body: { template, intent, request_key } });
+const templates = `${root}/whatsapp-templates`;
+/** The message templates of every connected WhatsApp number, read from Meta now. */
+export const listTemplates = () => request<{ accounts: TemplateAccount[] }>('GET', templates);
+export interface TemplateDraft {
+  capability_id: string;
+  name: string;
+  language: string;
+  category: TemplateCategory;
+  body: string;
+  footer?: string;
+  examples: Record<string, string>;
+}
+/** Sends a new template to Meta for approval. */
+export const createTemplate = (body: TemplateDraft) => request<{ id: string; status: string }>('POST', templates, { body });
+export const deleteTemplate = (query: { capability_id: string; name: string; language: string }) =>
+  request<{ deleted: boolean }>('DELETE', templates, { query });
 /** People by name/company; an empty query pages through everyone (`limit`/`offset`, oldest first). */
 export const searchPeople = (q: string, limit?: number, offset?: number) =>
   request<InboxPerson[]>('GET', `${root}/people`, { query: { q, limit, offset } });

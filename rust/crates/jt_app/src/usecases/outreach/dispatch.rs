@@ -871,6 +871,7 @@ async fn one(
         r.as_mut(),
         Target::PersonVia(e.person_id, c.mailbox_id),
         ReplyInput {
+            template: None,
             image: None,
             files: Vec::new(),
             text: rendered.text,

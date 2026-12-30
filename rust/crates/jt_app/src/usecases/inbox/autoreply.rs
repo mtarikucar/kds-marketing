@@ -5930,6 +5930,7 @@ async fn enqueue(
         return Ok(Err(rules::Refusal::TextTooLong.key().to_owned()));
     }
     let input = replies::ReplyInput {
+        template: None,
         image: None,
         files: Vec::new(),
         text: text.to_owned(),
@@ -5943,14 +5944,14 @@ async fn enqueue(
         item_id: None,
         visibility: None,
     };
-    match replies::enqueue_in(
+    match Box::pin(replies::enqueue_in(
         deps,
         ctx,
         r,
         replies::Target::Conversation(id),
         input,
         replies::Purpose::AutoReply(send),
-    )
+    ))
     .await
     {
         Ok(replies::Enqueued::New(outbox)) => Ok(Ok(outbox)),

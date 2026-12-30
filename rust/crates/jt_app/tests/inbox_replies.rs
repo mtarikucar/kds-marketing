@@ -2184,7 +2184,14 @@ async fn a_conversation_says_beforehand_whether_an_answer_goes() {
     let closed = reply_of(&w, &late, id).await;
     assert_eq!(
         closed,
-        json!({"open": false, "reason": "reply_window_closed", "until": closes_text})
+        json!({"open": false, "reason": "reply_window_closed", "until": closes_text, "ways": [{
+            "way": "template", "tool": "jeeta_inbox_reply",
+            "list_tool": "jeeta_inbox_whatsapp_templates_list",
+            "categories": [
+                {"category": "utility", "intent": "reply", "open": true},
+                {"category": "marketing", "intent": "reply", "open": true},
+            ],
+        }]})
     );
     let listed = conversations::list(&w.deps, &late, Default::default())
         .await
@@ -2221,6 +2228,11 @@ async fn a_closed_conversation_names_what_still_reaches_the_customer() {
         json!([
             {"way": "phone", "tool": "jeeta_devices_chat_send", "app": "whatsapp",
              "to": "+905321234567", "phone": phone},
+            {"way": "template", "tool": "jeeta_inbox_reply",
+             "list_tool": "jeeta_inbox_whatsapp_templates_list", "categories": [
+                {"category": "utility", "intent": "reply", "open": true},
+                {"category": "marketing", "intent": "reply", "open": true},
+            ]},
             {"way": "conversation", "conversation_id": mail, "channel": "email"},
         ]),
         "{messenger} is closed as well"
@@ -2228,8 +2240,8 @@ async fn a_closed_conversation_names_what_still_reaches_the_customer() {
     // The phone is named only to who may use it.
     let agent = at(&w.agent(&["inbox.work"]).await, late.now);
     let ways = reply_of(&w, &agent, id).await["ways"].clone();
-    assert_eq!(ways.as_array().unwrap().len(), 1);
-    assert_eq!(ways[0]["way"], "conversation");
+    let named: Vec<_> = ways.as_array().unwrap().iter().map(|w| &w["way"]).collect();
+    assert_eq!(named, ["template", "conversation"]);
 }
 
 /// What closes the person, not the channel, offers no way around it.
@@ -2298,4 +2310,279 @@ async fn the_inbox_queue_names_the_conversations_that_take_no_answer() {
         Some("reply_window_closed")
     );
     assert!(!out.closed.contains_key(&mail));
+}
+
+/// A template as Meta holds it: `category`, `status` and a body with one variable.
+fn template(
+    name: &str,
+    category: &str,
+    status: &str,
+) -> jt_app::ports::connectors::MessageTemplate {
+    jt_app::ports::connectors::MessageTemplate {
+        id: format!("id-{name}"),
+        name: name.into(),
+        language: "en".into(),
+        category: category.into(),
+        status: status.into(),
+        rejected_reason: None,
+        header: None,
+        body: "Hello {{name}}, we have news for you.".into(),
+        footer: Some("Support".into()),
+        variables: vec!["name".into()],
+        plain: true,
+    }
+}
+
+fn as_template(name: &str, intent: &str) -> replies::ReplyInput {
+    serde_json::from_value(json!({
+        "intent": intent,
+        "template": {"name": name, "language": "en", "values": {"name": " Ada\nLovelace "}},
+    }))
+    .unwrap()
+}
+
+/// `w`'s owner `days` after the customer's last message.
+fn later(w: &World, days: i64) -> jt_app::ctx::Ctx {
+    let mut ctx = w.owner_ctx.clone();
+    ctx.now += time::Duration::days(days);
+    ctx
+}
+
+fn reason(e: &jt_app::error::AppError) -> &str {
+    e.details["reason"].as_str().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn a_template_reaches_a_customer_after_the_window() {
+    let (w, id, c) = setup().await;
+    c.set_templates(vec![template("order_ready", "utility", "approved")]);
+    let late = later(&w, 30);
+    let closed = replies::reply(&w.deps, &late, id, input(None)).await;
+    assert_eq!(reason(&closed.unwrap_err()), "reply_window_closed");
+
+    c.push_send_text(accepted());
+    let mut wanted = as_template("order_ready", "reply");
+    wanted.request_key = Some("once".into());
+    let out = replies::reply(&w.deps, &late, id, wanted).await.unwrap();
+    assert_eq!(out.state, "sent");
+    let calls = c.calls();
+    let [jt_testkit::fakes::ConnectorCall::SendTemplate { template: sent, .. }] = calls.as_slice()
+    else {
+        panic!("{calls:?}")
+    };
+    assert_eq!(
+        (sent.name.as_str(), sent.language.as_str()),
+        ("order_ready", "en")
+    );
+    assert_eq!(sent.values, [("name".into(), "Ada Lovelace".into())]);
+    // The conversation shows what the customer reads.
+    assert_eq!(
+        w.uow.snapshot().inbox.messages[0].body,
+        "Hello Ada Lovelace, we have news for you.\n\nSupport"
+    );
+
+    // The same request again answers the first send, whatever became of the template since.
+    c.set_templates(Vec::new());
+    let mut again = as_template("order_ready", "reply");
+    again.request_key = Some("once".into());
+    let replayed = replies::reply(&w.deps, &late, id, again).await.unwrap();
+    assert_eq!(replayed.message_id, out.message_id);
+    assert_eq!(c.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn a_marketing_template_later_than_a_week_needs_a_consent() {
+    let (w, id, c) = setup().await;
+    c.set_templates(vec![template("new_year", "marketing", "approved")]);
+    c.push_send_text(accepted());
+    let out = replies::reply(&w.deps, &later(&w, 3), id, as_template("new_year", "reply"))
+        .await
+        .unwrap();
+    assert_eq!(out.state, "sent");
+
+    let late = later(&w, 8);
+    let refused = replies::reply(&w.deps, &late, id, as_template("new_year", "reply")).await;
+    assert_eq!(reason(&refused.unwrap_err()), "template_needs_consent");
+    let refused = replies::reply(&w.deps, &late, id, as_template("new_year", "commercial")).await;
+    assert_eq!(reason(&refused.unwrap_err()), "IZIN_YOK");
+
+    let person = w.uow.snapshot().inbox.people[0].id;
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.consents()
+        .insert(Consent {
+            id: ConsentId::new_v7(),
+            person_id: person,
+            channel: Channel::WhatsApp,
+            kind: ConsentKind::Explicit,
+            source: ConsentSource::Customer,
+            at: w.owner_ctx.now,
+            sync_state: SyncState::Pending,
+            attempts: 0,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    c.push_send_text(Ok(SendReceipt {
+        provider_id: "provider-2".into(),
+        cost_minor: None,
+    }));
+    let out = replies::reply(&w.deps, &late, id, as_template("new_year", "commercial"))
+        .await
+        .unwrap();
+    assert_eq!(out.state, "sent");
+}
+
+#[tokio::test]
+async fn a_template_that_cannot_go_is_refused_before_anything_is_queued() {
+    let (w, id, c) = setup().await;
+    let mut photo = template("photo", "utility", "approved");
+    photo.plain = false;
+    c.set_templates(vec![
+        template("waiting", "utility", "pending"),
+        photo,
+        template("order_ready", "utility", "approved"),
+    ]);
+    let late = later(&w, 2);
+    let send = |fields: serde_json::Value| {
+        let mut body = json!({"intent": "reply"});
+        for (key, value) in fields.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        replies::reply(
+            &w.deps,
+            &late,
+            id,
+            serde_json::from_value::<replies::ReplyInput>(body).unwrap(),
+        )
+    };
+    let named = |name: &str, values: serde_json::Value| json!({"template": {"name": name, "language": "en", "values": values}});
+    let ada = json!({"name": "Ada"});
+    for (fields, expected) in [
+        (named("waiting", ada.clone()), "template_not_approved"),
+        (named("photo", ada.clone()), "template_not_plain"),
+        (named("missing", ada.clone()), "template_not_found"),
+        (named("order_ready", json!({})), "template_value_missing"),
+        (
+            named("order_ready", json!({"name": " "})),
+            "template_value_missing",
+        ),
+        (
+            named("order_ready", json!({"name": "Ada", "order": "1"})),
+            "template_variable_unknown",
+        ),
+        (
+            json!({"text": "Hi", "template": {"name": "order_ready", "language": "en", "values": ada}}),
+            "template_goes_alone",
+        ),
+    ] {
+        assert_eq!(reason(&send(fields).await.unwrap_err()), expected);
+    }
+    assert!(w.uow.snapshot().inbox.outbox.is_empty());
+    assert!(c.calls().is_empty());
+
+    let (w, id, _) = setup_channel("messenger").await;
+    let other = replies::reply(
+        &w.deps,
+        &w.owner_ctx,
+        id,
+        as_template("order_ready", "reply"),
+    )
+    .await;
+    assert_eq!(reason(&other.unwrap_err()), "template_only_on_whatsapp");
+}
+
+#[tokio::test]
+async fn a_closed_whatsapp_conversation_says_which_templates_may_go() {
+    let (w, id, _) = setup().await;
+    let ways = async |days: i64| {
+        let seen = conversations::get(&w.deps, &later(&w, days), id)
+            .await
+            .unwrap();
+        serde_json::to_value(seen).unwrap()["reply"]["ways"].clone()
+    };
+    assert_eq!(ways(0).await, json!(null));
+    let way = |marketing: serde_json::Value| {
+        json!([{
+            "way": "template",
+            "tool": "jeeta_inbox_reply",
+            "list_tool": "jeeta_inbox_whatsapp_templates_list",
+            "categories": [
+                {"category": "utility", "intent": "reply", "open": true},
+                marketing,
+            ],
+        }])
+    };
+    assert_eq!(
+        ways(3).await,
+        way(json!({"category": "marketing", "intent": "reply", "open": true}))
+    );
+    assert_eq!(
+        ways(8).await,
+        way(json!({
+            "category": "marketing",
+            "intent": "commercial",
+            "open": false,
+            "reason": "IZIN_YOK",
+        }))
+    );
+}
+
+#[tokio::test]
+async fn templates_are_listed_written_and_deleted_at_meta() {
+    use jt_app::usecases::inbox::templates;
+    let (w, _, c) = setup().await;
+    let create = |fields: serde_json::Value| {
+        let mut body = json!({
+            "name": "order_ready", "language": "tr", "category": "utility",
+            "body": "Hello {{name}}, your order is ready.", "examples": {"name": "Ada"},
+        });
+        for (key, value) in fields.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        templates::create(&w.deps, &w.owner_ctx, serde_json::from_value(body).unwrap())
+    };
+    let fault = create(json!({"name": "Order ready"})).await.unwrap_err();
+    assert_eq!(fault.details["field"], "name");
+    assert_eq!(reason(&fault), "template_name_invalid");
+
+    assert_eq!(create(json!({})).await.unwrap().status, "pending");
+    let listed = templates::list(&w.deps, &w.owner_ctx).await.unwrap();
+    let held = &listed.accounts[0].templates;
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        (held[0].usable, held[0].reason),
+        (false, Some("template_not_approved"))
+    );
+
+    // Meta's refusal is told, and hides nothing.
+    c.refuse_templates(jt_connector::ConnectorError::permanent("name taken"));
+    assert_eq!(
+        create(json!({"name": "other"})).await.unwrap_err().details["reason"],
+        "name taken"
+    );
+    let unread = templates::list(&w.deps, &w.owner_ctx).await.unwrap();
+    assert_eq!(unread.accounts[0].error.as_deref(), Some("name taken"));
+}
+
+/// Meta's approval of a template is no leave to state money: that stays the business's to give.
+#[tokio::test]
+async fn an_agents_template_keeps_the_rule_on_money() {
+    let (w, id, c) = setup().await;
+    let mut order = template("order", "utility", "approved");
+    order.body = "Your order {{name}} is ready.".into();
+    c.set_templates(vec![order]);
+    let agent = at(&w.agent(&["inbox.work"]).await, later(&w, 2).now);
+    let with = |value: &str| {
+        serde_json::from_value::<replies::ReplyInput>(json!({
+            "intent": "reply",
+            "template": {"name": "order", "language": "en", "values": {"name": value}},
+        }))
+        .unwrap()
+    };
+    let refused = replies::reply(&w.deps, &agent, id, with("for 900 TL")).await;
+    assert_eq!(reason(&refused.unwrap_err()), "price_not_in_cards");
+    assert!(c.calls().is_empty());
+    c.push_send_text(accepted());
+    let out = replies::reply(&w.deps, &agent, id, with("for Ada")).await;
+    assert_eq!(out.unwrap().state, "sent");
 }

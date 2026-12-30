@@ -369,6 +369,49 @@ describe('Inbox', () => {
       expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/reply'))).toBe(false);
     });
 
+    it('writes first with a template Meta approved, filled and shown before it goes', async () => {
+      const template = (name: string, category: string, rest: object = {}) => ({ id: name, name, language: 'en', category, status: 'approved', body: 'Hello {{customer_name}}, your {{item}} is ready.', variables: ['customer_name', 'item'], usable: true, ...rest });
+      const way = { way: 'template', tool: 'jeeta_inbox_reply', list_tool: 'jeeta_inbox_whatsapp_templates_list', categories: [
+        { category: 'utility', intent: 'reply', open: true },
+        { category: 'marketing', intent: 'commercial', open: false, reason: 'IZIN_YOK' },
+      ] };
+      const calls = mockFetch({
+        ...closedWith([way]),
+        'GET /api/inbox/whatsapp-templates': { accounts: [{ capability_id: conversation.capability_id, name: 'Support', templates: [
+          template('new_year', 'marketing'),
+          template('order_ready', 'utility'),
+          template('review_me', 'utility', { status: 'pending', usable: false, reason: 'template_not_approved' }),
+        ] }] },
+        'POST /api/inbox/conversations/conv-1/reply': { message_id: 'message-9', state: 'sent' },
+      });
+      renderAt('/inbox/conv-1');
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Send a template' }));
+      const dialog = await screen.findByRole('dialog');
+      // The first look is at one that can go; one still at Meta is not offered.
+      const pick = await within(dialog).findByLabelText('Template');
+      expect(pick).toHaveValue('order_ready/en');
+      expect(within(pick).getAllByRole('option')).toHaveLength(2);
+      const send = within(dialog).getByRole('button', { name: 'Send' });
+      expect(send).toBeDisabled();
+      const name = (within(dialog).getByLabelText('customer name') as HTMLInputElement).value;
+      expect(name).not.toBe('');
+      await user.type(within(dialog).getByLabelText('item'), 'order');
+      expect(within(dialog).getByTestId('template-preview')).toHaveTextContent(`Hello ${name}, your order is ready.`);
+
+      // An offer to somebody silent for long says why it cannot go, before anybody presses.
+      await user.selectOptions(pick, 'new_year/en');
+      expect(within(dialog).getByText(/needs this person’s recorded consent/)).toBeVisible();
+      expect(send).toBeDisabled();
+
+      await user.selectOptions(pick, 'order_ready/en');
+      await user.click(send);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+        { template: { name: 'order_ready', language: 'en', values: { customer_name: name, item: 'order' } }, intent: 'reply', request_key: expect.any(String) },
+      ]);
+    });
+
     it('keeps the text when the phone could not send it', async () => {
       await openConversation({
         ...closedWith([phone]),

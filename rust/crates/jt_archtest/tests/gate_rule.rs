@@ -109,6 +109,9 @@ const EXEMPT_INBOX: &[&str] = &[
     "inbox.comment_rules.list",
     "inbox.comment_rules.set",
     "inbox.comment_rules.due",
+    "inbox.whatsapp_templates.list",
+    "inbox.whatsapp_templates.create",
+    "inbox.whatsapp_templates.delete",
     // The public side: complaints, crises and ready answers are about people who wrote first.
     "inbox.public.label",
     "inbox.community.get",
@@ -512,7 +515,7 @@ fn the_inbox_answers_customers_without_a_strategy_but_outreach_stays_gated() {
         .iter()
         .filter(|uc| uc.id.starts_with("inbox."))
         .collect();
-    assert_eq!(rows.len(), 65);
+    assert_eq!(rows.len(), 68);
     for row in rows {
         // Exempt exactly when listed; a row nobody listed is gated.
         assert_eq!(
