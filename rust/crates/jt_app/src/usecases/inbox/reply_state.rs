@@ -10,6 +10,7 @@
 //! window, without reading the person or their history, and without ways.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use jt_capability::{Capability, CapabilityId, EffectiveStatus, effective_status};
 use jt_inbox::{
@@ -86,11 +87,11 @@ impl Capabilities {
         r: &mut dyn TenantRepos,
         id: CapabilityId,
     ) -> Result<Option<&Capability>, AppError> {
-        if !self.0.contains_key(&id) {
-            let found = r.capabilities().find(id).await?;
-            self.0.insert(id, found);
+        Ok(match self.0.entry(id) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(r.capabilities().find(id).await?),
         }
-        Ok(self.0.get(&id).and_then(Option::as_ref))
+        .as_ref())
     }
 }
 
