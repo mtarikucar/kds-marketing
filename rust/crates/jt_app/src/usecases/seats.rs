@@ -105,6 +105,7 @@ pub const ADMIN_TOOLS: &[&str] = &[
     "jeeta_flow_wire",
     "jeeta_flow_port_set",
     "jeeta_flow_topic_save",
+    "jeeta_flow_view_save",
     "jeeta_flow_service_save",
     "jeeta_flow_service_provide",
     "jeeta_flow_runner_set",

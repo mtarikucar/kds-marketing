@@ -32,11 +32,11 @@ const dashed = 'border border-dashed border-border-strong text-muted-foreground 
  * One module and only what touches it (owner request 2026-12-29): what comes in on the left, its
  * job, what happens in it now and its sources in the middle, what goes out on the right.
  */
-export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, workers, sources, wants, sitters, seats, openTo, problem, onBack, onSource, onWant, onAddSource, onDetails }: {
+export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, workers, sources, wants, sitters, seats, openTo, problem, backTo, onBack, onSource, onWant, onAddSource, onDetails }: {
   node: FlowNode; Icon: LucideIcon; manage: boolean; ins: HubEnd[]; outs: HubEnd[];
   /** The installed modules that could feed it, and those it could feed. */ from: NextModule[]; to: NextModule[]; ways: NextWay[]; onAdded: (id: string) => void;
   workers: FlowWorker[]; sources: FlowSource[]; wants: FlowWant[]; sitters: HubSitter[]; seats: HubOffer[];
-  openTo: string; /** Why the last change here was not made. */ problem: ReactNode; onBack: () => void; onSource: (s: FlowSource) => void; onWant: (w: FlowWant) => void; onAddSource: () => void; onDetails: () => void;
+  openTo: string; /** Why the last change here was not made. */ problem: ReactNode; /** Where back leads, by name. */ backTo: string; onBack: () => void; onSource: (s: FlowSource) => void; onWant: (w: FlowWant) => void; onAddSource: () => void; onDetails: () => void;
 }) {
   const copy = useFlowCopy();
   const { t } = useTranslation();
@@ -49,7 +49,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, wo
   const caption = 'mb-1.5 text-caption text-muted-foreground';
 
   return <div className="absolute inset-x-0 bottom-0 top-16 z-[5] overflow-y-auto bg-background">
-    <Button size="sm" variant="outline" className="sticky top-3 z-10 m-3 md:m-4" onClick={onBack}><ChevronLeft className="h-4 w-4" aria-hidden="true" />{copy('wholeFlow')}</Button>
+    <Button size="sm" variant="outline" className="sticky top-3 z-10 m-3 md:m-4" onClick={onBack}><ChevronLeft className="h-4 w-4" aria-hidden="true" />{backTo}</Button>
     <div className="mx-auto grid min-h-[calc(100%-5rem)] max-w-[1180px] content-center gap-5 px-3 pb-24 xl:grid-cols-[19rem_minmax(20rem,24rem)_19rem] xl:justify-center xl:gap-0 xl:px-0">
       <Side title={copy('comesIn')} side="in" node={node} ends={ins} manage={manage} installed={from} ways={ways} onAdded={onAdded} />
       <section data-tour="flow-side" aria-label={node.name} className="row-start-1 flex min-w-0 flex-col gap-4 self-center rounded-lg border-2 border-primary bg-surface p-5 xl:row-start-auto">

@@ -35,6 +35,7 @@ import { MODULE_ICONS, PlaceMark, PlaceSummary, waitingIn, waitingWords } from '
 import { useMedia } from '../posts/queries';
 import { flowPlan, flowRoutes, type Attachment, type FlowPlan, COL, HW, HH } from './flowLayout';
 import { Hub, type HubEnd } from './Hub';
+import { LineMap, ViewForm, ViewStrip, viewKey } from './Views';
 import { NextCard, type NextModule, type NextWay } from './Next';
 import { Jobs } from './Jobs';
 import { ModuleRunner } from './ModuleRecords';
@@ -195,15 +196,20 @@ export function FlowPage() {
   const linkOnMap = useRef(false);
   // The module opened from the map: only it and what touches it. In the address, so back returns to the map.
   const hubId = params.get('module');
+  // One line of work instead of the whole map, in the address too.
+  const viewParam = params.get('view');
+  const setLine = (key: string | null, replace = false) => setParams(p => { const n = new URLSearchParams(p); if (key) n.set('view', key); else n.delete('view'); return n; }, { replace });
+  const [naming, setNaming] = useState<false | 'new' | 'edit'>(false);
   const setHub = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('module', id); else n.delete('module'); return n; });
   // Another view, by a button or by the browser's own back: what was open over the last one closes.
-  const viewed = useRef(hubId);
+  const shownNow = `${hubId ?? ''}|${viewParam ?? ''}`;
+  const viewed = useRef(shownNow);
   useEffect(() => {
-    if (viewed.current === hubId) return;
-    viewed.current = hubId;
+    if (viewed.current === shownNow) return;
+    viewed.current = shownNow;
     if (linkOnMap.current) { linkOnMap.current = false; return; }
     setSel([]); setPick(null); setPanel(null); setLinking(false); setAskKind(null);
-  }, [hubId]);
+  }, [shownNow]);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [tool, setTool] = useState<'select' | 'hand'>(() => (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'hand' : 'select'));
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -213,6 +219,7 @@ export function FlowPage() {
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
+  const stripRef = useRef(false);
   const space = useRef(false);
 
   // The arrangement: kept on the device at once and on the server shortly after, every change a step back.
@@ -420,7 +427,7 @@ export function FlowPage() {
     const minY = Math.min(...ps.map(p => p.y)) - pad, maxY = Math.max(...ps.map(p => p.y)) + pad + 20;
     const { clientWidth: cw, clientHeight: ch } = box.current;
     const wide = cw >= 768;
-    const top = 60;
+    const top = stripRef.current ? 112 : 60;
     const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12) };
     // Down a phone the map is as wide as the screen and read by scrolling, from its first step.
     if (plan?.upright) {
@@ -666,9 +673,9 @@ export function FlowPage() {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     // In a module's view the map's own keys rest: Escape closes what is open, then the view.
-    if (hub && !(mod && (k === 'z' || k === 'y'))) {
+    if (over && !(mod && (k === 'z' || k === 'y'))) {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (linking) stopLink(); else if (panel || pick) { clearSel(); setPanel(null); } else setHub(null);
+      if (linking) stopLink(); else if (panel || pick) { clearSel(); setPanel(null); } else if (hub) setHub(null); else setLine(null);
       return;
     }
     let done = true;
@@ -717,7 +724,7 @@ export function FlowPage() {
   /** A connection the picker opens (one that needs attention), or one just saved: its own panel. */
   const openSource = (capabilityId: string) => { setPanel(null); setSel([]); setPick({ source: `src:${capabilityId}` }); };
   const connected = (out: CapabilityOut) => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); openSource(out.capability.id); };
-  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); if (hub) { linkOnMap.current = true; setHub(null); } };
+  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); if (over) { linkOnMap.current = true; setParams(p => { const n = new URLSearchParams(p); n.delete('module'); n.delete('view'); return n; }); } };
   /** What a box sits as in a module's worker place: `agent:<key id>` or `src:<capability id>`; null when it cannot sit. */
   const holderOf = (box: string) => (box.startsWith('wk:agent:') ? box.slice(3) : box.startsWith('src:') ? box : null);
   /** A tool sits in the module and nothing tells it what to do there yet: the runner form opens beside it. */
@@ -775,6 +782,22 @@ export function FlowPage() {
   }
 
   const hub = g?.nodes.find(n => n.id === hubId && n.installed) ?? null;
+  const views = g?.views ?? [];
+  /** The line of work shown alone; the map while there is none by that name. */
+  const alone = views.find(v => viewKey(v) === viewParam) ?? null;
+  /** What stands over the map: a module, or one line of work. */
+  const over = !!hub || !!alone;
+  const lineLinks = useMemo(() => (g ? grouped(g.edges).map(e => ({ from: e.from, to: e.to, kinds: e.kinds, moved: e.moved, waiting: e.waiting, feedback: g.edges.some(x => x.from === e.from && x.to === e.to && x.feedback) })) : []), [g]);
+  // A line of work alone says something once there is one, or enough modules to pick from.
+  const strip = !!g && !hub && !linking && (views.length > 0 || (manage && installedModules.length > 2));
+  stripRef.current = strip;
+  /** Who sits in a module, or worked in it last. */
+  const whoOf = (n: FlowNode) => {
+    const [seat] = n.seat ?? [];
+    if (seat) return nameOfAny(seat.startsWith('agent:') ? `wk:${seat}` : seat);
+    const last = (w: FlowWorker) => w.worked?.find(x => x.module === n.id)?.at ?? '';
+    return drawn?.workers.filter(last).sort((a, b) => last(b).localeCompare(last(a)))[0]?.name ?? '';
+  };
   /** The other ends of the module's lines, what really moved first. */
   const endsOf = (n: FlowNode, side: 'in' | 'out'): HubEnd[] => (drawn?.edges ?? []).filter(e => !e.maybe && (side === 'in' ? e.to : e.from) === n.id).map(e => {
     const id = side === 'in' ? e.from : e.to, module = g?.nodes.some(x => x.id === id);
@@ -1135,7 +1158,7 @@ export function FlowPage() {
   return <div ref={box} className="relative h-dvh min-h-[420px] w-full overflow-hidden bg-background">
     <TourHere tour="flow" {...pageShown(graph)} />
     <QueryState query={graph}>{g && drawn && <>
-      {!hub && <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
+      {!over && <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
         style={{ cursor: tool === 'hand' ? 'grab' : 'default' }}
         onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onContextMenu={e => onMenu(e, null)}>
         <defs>
@@ -1355,16 +1378,19 @@ export function FlowPage() {
         {marquee && <rect x={Math.min(marquee.a.x, marquee.b.x)} y={Math.min(marquee.a.y, marquee.b.y)} width={Math.abs(marquee.a.x - marquee.b.x)} height={Math.abs(marquee.a.y - marquee.b.y)}
           fill="var(--primary)" fillOpacity={0.06} stroke="var(--primary)" strokeOpacity={0.55} strokeWidth={1} rx={2} className="pointer-events-none" />}
       </svg>}
-      {!hub && openEnd && <Popover open onOpenChange={o => { if (!o) setEndId(null); }}>
+      {!over && openEnd && <Popover open onOpenChange={o => { if (!o) setEndId(null); }}>
         <PopoverAnchor asChild><span aria-hidden="true" className="pointer-events-none absolute" style={{ left: view.x + (openEnd.b.x - 13) * view.k, top: view.y + (openEnd.b.y - 13) * view.k, width: 26 * view.k, height: 26 * view.k }} /></PopoverAnchor>
         <NextCard node={openEnd.n} side="out" kinds={untaken(openEnd.n.id)} installed={joinable(openEnd.n, 'out').filter(m => m.fits)} ways={ways} onAdded={id => { shown([id]); grown.current = installedModules.length; }} onClose={() => setEndId(null)} />
       </Popover>}
+      {strip && <ViewStrip views={views} value={alone ? viewKey(alone) : null} manage={manage} onPick={setLine} onNew={() => setNaming('new')} onEdit={() => setNaming('edit')} />}
+      {naming && <ViewForm view={naming === 'edit' ? alone : null} views={views} modules={installedModules} onClose={() => setNaming(false)} onSaved={key => { setNaming(false); setLine(key, naming === 'edit'); }} />}
+      {alone && !hub && <LineMap view={alone} nodes={g.nodes} links={lineLinks} whoOf={whoOf} onPick={setHub} />}
       {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={endsOf(hub, 'in')} outs={endsOf(hub, 'out')} from={joinable(hub, 'in')} to={joinable(hub, 'out')} ways={ways} onAdded={id => shown([id])}
         workers={drawn.workers} sources={drawn.sources.filter(s => s.feeds.includes(hub.id) || s.seats?.includes(hub.id))} wants={drawn.wants.filter(w => w.module === hub.id)}
         sitters={(hub.seat ?? []).map(h => { const id = h.startsWith('agent:') ? `wk:${h}` : h; return { id, name: nameOfAny(id), leave: () => seatStep(id, hub.id, false) }; })}
         seats={[...drawn.workers.filter(w => w.kind === 'agent').map(w => ({ id: wkId(w), name: w.name, Icon: Bot })), ...drawn.sources.filter(s => s.group === 'tool' || GENERIC_SOURCE.includes(s.kind_key)).map(s => ({ id: srcId(s), name: s.name, Icon: Plug }))]
           .filter(o => !(hub.seat ?? []).includes(holderOf(o.id) ?? '')).map(o => ({ ...o, run: () => seatStep(o.id, hub.id, true) }))}
-        openTo={screenOf(hub)} problem={linking || (sideOpen && details !== hub.id) ? null : wireProblem} onBack={() => setHub(null)} onSource={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
+        openTo={screenOf(hub)} problem={linking || (sideOpen && details !== hub.id) ? null : wireProblem} backTo={alone?.name ?? copy('wholeFlow')} onBack={() => setHub(null)} onSource={s => { setPanel(null); setPick({ source: srcId(s) }); }} onWant={w => { setPanel(null); setPick({ want: wantId(w) }); }}
         onAddSource={() => { setPick(null); setPanel('addSource'); setScope(hub.id); }} onDetails={() => { setPanel(null); setPick({ node: hub.id }); setDetails(hub.id); }} />}
 
       <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface pl-14 pr-3 md:px-6">
@@ -1382,7 +1408,7 @@ export function FlowPage() {
           </DropdownMenu>
         </div>}
       </header>
-      {!hub && !linking && !sideOpen && wireProblem && <div className="absolute inset-x-3 top-[4.5rem] z-10 mx-auto max-w-md rounded-lg border border-border bg-surface p-3 shadow-md">{wireProblem}</div>}
+      {!hub && !linking && !sideOpen && wireProblem && <div className={cn(strip ? 'top-[7.75rem]' : 'top-[4.5rem]', 'absolute inset-x-3 z-10 mx-auto max-w-md rounded-lg border border-border bg-surface p-3 shadow-md')}>{wireProblem}</div>}
       {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-lg border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 text-sm">{askKind ? copy('pickKind', nameOf(askKind.from), nameOf(askKind.to)) : linking.from ? copy('linkingTo', nameOfAny(linking.from)) : copy('linkingFrom')}</p>
@@ -1394,7 +1420,7 @@ export function FlowPage() {
         {wire.isPending && !askKind && <p className="text-sm text-muted-foreground">{copy('linking')}</p>}
         {wireProblem}
       </div>}
-      {sel.length > 1 && !linking && <div role="toolbar" aria-label={copy('selection')} className="absolute left-1/2 top-16 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-background/95 p-1.5 shadow-md">
+      {sel.length > 1 && !linking && <div role="toolbar" aria-label={copy('selection')} className={cn(strip ? 'top-[7.75rem]' : 'top-[4.5rem]', 'absolute left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-background/95 p-1.5 shadow-md')}>
         <span role="status" aria-label={copy('groupPicked', sel.length)} className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground">{sel.length}</span>
         {[...(flowMode ? [] : [{ label: copy('group'), icon: Group, run: groupSel }, ...(sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []), ...ALIGNS.map(a => ({ label: a.label, icon: a.icon, run: () => alignSel(a.how) }))]), { label: copy('hide'), icon: EyeOff, run: removeSel }, { label: copy('cancel'), icon: X, run: clearSel }].map(b => {
           const B = b.icon;
@@ -1415,7 +1441,7 @@ export function FlowPage() {
             <I className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{it.label}</span></button>;
         })}
       </div>}
-      {!hub && <div role="toolbar" aria-label={copy('toolbar')} className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
+      {!over && <div role="toolbar" aria-label={copy('toolbar')} className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] flex-wrap gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-xs">
         {manage && <Tool label={copy('linkStart')} icon={Link2} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))} />}
         <Tool label={copy('toolSelect')} icon={MousePointer2} pressed={tool === 'select'} onClick={() => setTool('select')} />
         <Tool label={copy('toolHand')} icon={Hand} pressed={tool === 'hand'} onClick={() => setTool('hand')} />

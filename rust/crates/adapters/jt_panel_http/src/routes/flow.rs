@@ -6,7 +6,7 @@ use axum::extract::State;
 use jt_app::usecases::flow::{
     self, AckInput, AckOut, EmitInput, EmitOut, GraphOut, RecordsInput, RecordsOut, RecordsView,
 };
-use jt_app::usecases::{services, topics};
+use jt_app::usecases::{flow_views, services, topics};
 use serde::Deserialize;
 
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
@@ -105,6 +105,15 @@ pub async fn topic_save(
     ApiJson(body): ApiJson<topics::TopicInput>,
 ) -> Result<Json<GraphOut>, ApiError> {
     Ok(Json(topics::topic_save(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the map after a view of it was kept, changed or taken away.
+pub async fn view_save(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<flow_views::ViewInput>,
+) -> Result<Json<GraphOut>, ApiError> {
+    Ok(Json(flow_views::view_save(&state.deps, &ctx, body).await?))
 }
 
 /// `204`: the map's arrangement is kept.

@@ -23,6 +23,11 @@ _Avoid_: sayfa, bölüm, özellik
 **Konuyu** ötekinin dinlemesinden doğar.
 _Avoid_: otomasyon, workflow
 
+**Görünüm** (`flow view`):
+**Akışın** yalnız bir işe bakan hâli: adı ve içindeki **Modüller**. Gerçekten geçen **Kayıtlardan**
+kendiliğinden bulunur ya da biri kaydeder; **Modüllerin** yaptığı işi değiştirmez.
+_Avoid_: süzgeç, iş (o, tek bir çalışmadır)
+
 **Kayıt** (`flow record`):
 Bir **Konuya** yazılan, **Türü** belli tek iş parçası (fikir, materyal, aday, satış…). Kimin
 okuyacağını yazan bilmez.
