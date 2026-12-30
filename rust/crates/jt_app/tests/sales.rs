@@ -7,8 +7,8 @@ use jt_app::{
     usecases::{flow, inbox::people, modules, sales},
 };
 use jt_inbox::{JourneyId, JourneyStatus};
-use serde_json::{Value, json};
 use jt_testkit::fakes::FIXED_NOW;
+use serde_json::{Value, json};
 use support::*;
 
 fn input<T: serde::de::DeserializeOwned>(v: Value) -> T {
@@ -542,6 +542,27 @@ async fn an_agent_is_offered_the_orders_that_can_go_on_or_were_left_lying() {
     assert_eq!(held[0]["order_id"], json!(id));
     assert_eq!(held[0]["blocked_by"], "needs_payment");
     assert_eq!(held[0]["settled"], false);
+
+    assert_eq!(held[0]["journey_id"], json!(journey));
+
+    // The owner is asked about it, due far ahead: it rests, until the money comes.
+    let asked = owner(1).now.unix_timestamp() as u64;
+    let id_then = uuid::Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, asked, 0));
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.tasks()
+        .insert(jt_inbox::Task {
+            id: jt_inbox::TaskId::from(id_then),
+            workspace_id: w.ws,
+            journey_id: journey,
+            title: "The deposit has not come".into(),
+            due_at: owner(24 * 21).now,
+            assignee: None,
+            status: jt_inbox::TaskStatus::Open,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    assert!(seen(72).await.is_empty());
 
     // Paid: it can go on now.
     sales::order_pay(

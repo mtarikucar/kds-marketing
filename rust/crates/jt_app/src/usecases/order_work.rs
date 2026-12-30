@@ -6,10 +6,13 @@
 //! - otherwise [`QUIET_FOR`] after the last thing that happened to it, whether its stage's rule
 //!   still holds it or not.
 //!
-//! An agent that cannot tell where an order stands leaves the owner a task on its journey; the
-//! order rests while that task is open and [`QUIET_FOR`] after it was due.
+//! An agent that cannot tell where an order stands, or finds it only needs more time, leaves the
+//! owner a task on its journey. A task written after the order was last touched rests it while the
+//! task is open, and [`QUIET_FOR`] after it was written once it is closed. So an order that is
+//! offered always rests after a new task, and a payment or an answer that comes later offers it
+//! again whatever was asked before.
 
-use jt_inbox::TaskStatus;
+use jt_inbox::{ConversationId, JourneyId, Task, TaskStatus};
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -28,6 +31,9 @@ pub const OFFERED: usize = 5;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DueOrder {
     pub order_id: Uuid,
+    pub journey_id: JourneyId,
+    /// The conversation its customer last wrote in, when they wrote.
+    pub conversation_id: Option<ConversationId>,
     pub stage: String,
     /// The stage after it, the only one it can be moved to.
     pub next: String,
@@ -49,14 +55,29 @@ pub(crate) async fn due(
     let Some(stages) = after_sale(r).await? else {
         return Ok(Vec::new());
     };
+    let mut open = r.sales().orders(true, MAX_ORDER_PAGE).await?;
+    if open.len() >= MAX_ORDER_PAGE as usize {
+        // The page holds the last touched; the ones left lying are at the other end.
+        let quiet = r.sales().quietest_orders(MAX_ORDER_PAGE).await?;
+        let seen: std::collections::HashSet<Uuid> = open.iter().map(|o| o.id).collect();
+        open.extend(quiet.into_iter().filter(|o| !seen.contains(&o.id)));
+    }
     let mut found = Vec::new();
-    for order in r.sales().orders(true, MAX_ORDER_PAGE).await? {
+    for order in open {
         let Some(at) = stages.iter().position(|s| s.key == order.stage) else {
             continue;
         };
         let (here, Some(next)) = (&stages[at], stages.get(at + 1)) else {
             continue;
         };
+        // Its approvals can only make it younger: read where they may settle its stage, or where
+        // it looks quiet without them.
+        if !here.needs_approval
+            && !settled_here(&order, here, &[])
+            && order.updated_at + QUIET_FOR > now
+        {
+            continue;
+        }
         let approvals = r
             .sales()
             .approvals_for("order", &order.id.to_string())
@@ -74,6 +95,8 @@ pub(crate) async fn due(
             touched,
             DueOrder {
                 order_id: order.id,
+                journey_id: order.journey_id,
+                conversation_id: None,
                 stage: order.stage,
                 next: next.key.clone(),
                 blocked_by,
@@ -82,7 +105,13 @@ pub(crate) async fn due(
         ));
     }
     found.sort_by_key(|(touched, o)| (!o.settled, *touched, o.order_id));
-    Ok(found.into_iter().take(OFFERED).map(|(_, o)| o).collect())
+    let mut out: Vec<DueOrder> = found.into_iter().take(OFFERED).map(|(_, o)| o).collect();
+    for due in &mut out {
+        due.conversation_id = super::aftercare::last_written(r, due.journey_id)
+            .await?
+            .map(|(_, conversation)| conversation);
+    }
+    Ok(out)
 }
 
 /// When something last happened to the order or to an approval of it.
@@ -115,8 +144,7 @@ fn settled_here(order: &OrderRow, here: &StageRow, approvals: &[ApprovalRow]) ->
     paid || approved
 }
 
-/// Whether the owner was asked about it since: a task on its journey that is open, or was due
-/// less than [`QUIET_FOR`] ago. A task from before the last touch is about something else.
+/// Whether the owner was asked about it since it was `touched` (the module's words above).
 async fn asked_about(
     r: &mut dyn TenantRepos,
     order: &OrderRow,
@@ -124,6 +152,18 @@ async fn asked_about(
     now: OffsetDateTime,
 ) -> Result<bool, AppError> {
     Ok(r.tasks().list(order.journey_id).await?.iter().any(|t| {
-        t.due_at >= touched && (t.status == TaskStatus::Open || t.due_at + QUIET_FOR > now)
+        let written = written_at(t);
+        written >= touched && (t.status == TaskStatus::Open || written + QUIET_FOR > now)
     }))
+}
+
+/// When a task was written: its id is a UUIDv7, which carries the time. A task under another kind
+/// of id is taken to be written when it is due.
+fn written_at(task: &Task) -> OffsetDateTime {
+    task.id
+        .as_uuid()
+        .get_timestamp()
+        .and_then(|t| i64::try_from(t.to_unix().0).ok())
+        .and_then(|s| OffsetDateTime::from_unix_timestamp(s).ok())
+        .unwrap_or(task.due_at)
 }

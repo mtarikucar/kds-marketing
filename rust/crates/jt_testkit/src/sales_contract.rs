@@ -123,6 +123,10 @@ pub async fn stages_orders_and_approvals(uow: Arc<dyn UnitOfWork>) {
         vec![order.clone()]
     );
     assert_eq!(
+        r.sales().quietest_orders(10).await.unwrap(),
+        vec![order.clone()]
+    );
+    assert_eq!(
         r.sales().orders_for_journey(journey.id).await.unwrap(),
         vec![order.clone()]
     );

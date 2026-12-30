@@ -2024,4 +2024,9 @@ async fn an_agent_is_told_who_waits_to_be_called_while_the_bridge_can_carry_its_
     let off = serde_json::from_value(json!({"state": "offline"})).unwrap();
     queue::worker_set(deps, &r.agent, off).await.unwrap();
     assert_eq!(calls_due(&r, &r.agent, later(22)).await, None);
+
+    // The bridge's one line carries a call: nobody else could place theirs.
+    assert!(calls_due(&r, &other, later(22)).await.is_some());
+    r.place_at(22, plan()).await;
+    assert_eq!(calls_due(&r, &other, later(23)).await, None);
 }

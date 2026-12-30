@@ -1199,13 +1199,13 @@ async fn pending_as_seen(
         }
     }
     // People to call, for an agent whose calls a voice bridge can carry now.
-    let bridges: Vec<CapabilityId> = capabilities
+    let bridges: Vec<&Capability> = capabilities
         .iter()
         .filter(|c| {
             c.capability.kind_key == VOICE_BRIDGE_KIND
                 && c.effective_status == EffectiveStatus::Verified
         })
-        .map(|c| c.capability.id)
+        .map(|c| &c.capability)
         .collect();
     if ctx.agent_connection_id.is_some()
         && !bridges.is_empty()
@@ -2670,37 +2670,38 @@ const THANKS_ANSWER_HINT: &str = "The customer has written since they were asked
     seen in depicts; a person of the business still decides on a file showing people or \
     children) and name them in material_ids: the permission is kept with each. Thank them in \
     the conversation. When the message is about something else, answer that and leave this.";
-/// What moving an order on needs, whatever brought it up.
+/// An order whose payment or approval came: move it on.
 const ORDER_SETTLED_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: what this order waited for at its stage was settled. Read it with \
     jeeta_sales_order_get and move it to its next stage with jeeta_sales_order_move when what \
     that stage is named for is true now: an order is delivered when it was handed over, not when \
-    it was paid. When you cannot tell, leave the owner a task on the order's journey with \
-    jeeta_inbox_tasks_create, unless one about it is open: the order then rests.";
+    it was paid. When you cannot tell, leave the owner a task on journey_id with \
+    jeeta_inbox_tasks_create: the order then rests.";
+/// An order that has waited for days for a payment or an approval.
 const ORDER_HELD_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: this order has waited for days for what blocked_by names. Read it with \
-    jeeta_sales_order_get and its journey's conversation with jeeta_inbox_messages_list. When the \
-    customer already answered there, write the approval's answer down (jeeta_approvals_answer) or \
-    record a payment you have proof of (jeeta_sales_order_pay). When they were not asked for the \
-    approval, or it was never shown, say so to the owner in a task on the order's journey \
-    (jeeta_inbox_tasks_create, unless one about it is open), which also rests the order. Record \
-    nothing you only assume.";
+    jeeta_sales_order_get and, when conversation_id is set, what the customer wrote with \
+    jeeta_inbox_messages_list. When they already answered there, write the approval's answer down \
+    (jeeta_approvals_answer) or record a payment you have proof of (jeeta_sales_order_pay). \
+    Otherwise tell the owner what it waits for in a task on journey_id \
+    (jeeta_inbox_tasks_create): the order then rests. Record nothing you only assume.";
+/// An order nothing holds and nobody touched for days.
 const ORDER_QUIET_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: nothing holds this order, and nobody touched it for days. Read it with \
-    jeeta_sales_order_get, its journey's conversation with jeeta_inbox_messages_list and, when a \
-    shop is connected, the order there. When what the next stage is named for has happened, move \
-    it with jeeta_sales_order_move. When you cannot tell, ask the owner in a task on the order's \
-    journey (jeeta_inbox_tasks_create, unless one about it is open): the order then rests.";
+    jeeta_sales_order_get and, when conversation_id is set, what the customer wrote with \
+    jeeta_inbox_messages_list. When what the next stage is named for has happened, move it with \
+    jeeta_sales_order_move. When it only needs more time, leave a task on journey_id \
+    (jeeta_inbox_tasks_create) due on the day it should be looked at again; when you cannot tell, \
+    ask the owner there. The order then rests.";
 /// What an agent needs to work the call queues.
 const CALLS_DUE_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: people wait to be called, and this workspace's voice bridge can carry your call. Read \
-    the calling rules with jeeta_calls_policy_get, take one person with jeeta_calls_next and \
-    call them with jeeta_calls_place (mode agent, queue_item). Lead the call to its end with \
-    jeeta_calls_listen and jeeta_calls_say and record it with jeeta_calls_end before you take \
-    the next. A refused call goes back to its queue or is closed by itself: do not try another \
-    way. When you cannot stay on a call in this run, give the item back with \
-    jeeta_calls_item_release and set yourself offline with jeeta_calls_worker_set: calls are \
-    then no longer offered to you.";
+    the calling rules with jeeta_calls_policy_get, take one person with jeeta_calls_next (queue: \
+    one of queues) and call them with jeeta_calls_place (mode agent, queue_item). Lead the call \
+    to its end with jeeta_calls_listen and jeeta_calls_say and record it with jeeta_calls_end \
+    before you take the next. A refused call goes back to its queue or is closed by itself: do \
+    not try another way. When you cannot stay on a call in this run, take nobody and leave this \
+    to an agent that can.";
 /// What the agent that plans posts needs to give a finished version its time.
 const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructions list other \
     steps: look at this scheduled post once more before it goes out, as a stranger who meets it in \

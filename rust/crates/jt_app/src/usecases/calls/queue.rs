@@ -10,7 +10,7 @@ use jt_calls::{
     QueueItem, QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind,
     WorkerState, check_hours, check_skills, item_note, mask_e164,
 };
-use jt_capability::{CapabilityId, StoredStatus};
+use jt_capability::{Capability, StoredStatus};
 use jt_inbox::{IdentityChannel, PersonId};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -70,18 +70,23 @@ pub(super) async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Wor
     let (key, kind) = own_key(ctx)?;
     Ok(match r.calls().worker(&key).await? {
         Some(worker) => worker,
-        None => Worker {
-            key,
-            kind,
-            state: WorkerState::Available,
-            skills: vec![],
-            extension: None,
-            since: ctx.now,
-            days: Default::default(),
-            hours: vec![],
-            tested: None,
-        },
+        None => new_worker(key, kind, ctx.now),
     })
+}
+
+/// A worker nobody set anything for: available, whatever the hour.
+fn new_worker(key: String, kind: WorkerKind, now: OffsetDateTime) -> Worker {
+    Worker {
+        key,
+        kind,
+        state: WorkerState::Available,
+        skills: vec![],
+        extension: None,
+        since: now,
+        days: Default::default(),
+        hours: vec![],
+        tested: None,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -489,28 +494,47 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
 }
 
 /// How many items [`next`] could hand the calling agent now, and the queues they are on; nothing
-/// is taken and nobody is put on duty. A queue whose own line is none of `bridges` is a rep's:
-/// an agent's call goes through a voice bridge. None while the spending on calls is stopped.
+/// is taken and nobody is put on duty. Only what a call could be placed for: a queue whose own
+/// line is none of `bridges` is left out (a rep's line, or a bridge that cannot dial now), and a
+/// bridge counts while it is within its hours and has a line free for this agent. None while the
+/// spending on calls is stopped or no strategy is approved: every call would be refused.
 pub(crate) async fn due_for(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
-    bridges: &[CapabilityId],
+    bridges: &[&Capability],
 ) -> Result<(u32, Vec<String>), AppError> {
-    if r.studio_control().spend_stop().await?.stops("calls") {
-        return Ok((0, vec![]));
-    }
     let desk = r.calls().policy().await?.desk;
-    if desk.queues.is_empty() {
+    if desk.queues.is_empty()
+        || r.studio_control().spend_stop().await?.stops("calls")
+        || r.strategy().current_approved().await?.is_none()
+    {
         return Ok((0, vec![]));
     }
-    let worker = own_worker(r, ctx).await?;
+    // Read without the lock a taking holds: this only looks.
+    let (key, kind) = own_key(ctx)?;
+    let known = r.calls().workers().await?;
+    let worker = known
+        .into_iter()
+        .find(|w| w.key == key)
+        .unwrap_or_else(|| new_worker(key, kind, ctx.now));
     if off_duty(&desk, &worker, ctx.now)?.is_some() {
+        return Ok((0, vec![]));
+    }
+    let mut free = Vec::new();
+    for bridge in bridges {
+        if super::within_hours(bridge, ctx.now)?
+            && !super::agent_line_busy(r, bridge, ctx.agent_connection_id, None).await?
+        {
+            free.push(bridge.id);
+        }
+    }
+    if free.is_empty() {
         return Ok((0, vec![]));
     }
     let mut count = 0;
     let mut queues = Vec::new();
     for q in &desk.queues {
-        if !q.active || !worker.fits(q) || q.line.is_some_and(|l| !bridges.contains(&l)) {
+        if !q.active || !worker.fits(q) || q.line.is_some_and(|l| !free.contains(&l)) {
             continue;
         }
         let mut here = 0;
