@@ -283,7 +283,10 @@ fn item(row: &PostRow, now: OffsetDateTime) -> Option<PlanPageItem> {
         title: row.title.clone(),
         format: row.format,
         channel: row.channel.as_ref().map(|c| c.label.clone()),
-        cover_url: row.cover.as_ref().and_then(|c| c.preview_url.clone()),
+        cover_url: row
+            .cover
+            .as_ref()
+            .and_then(|c| c.small_url.clone().or_else(|| c.preview_url.clone())),
         state: if waiting {
             PlanPageState::Waiting
         } else {

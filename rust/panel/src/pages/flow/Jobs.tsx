@@ -11,6 +11,7 @@ import { fieldLabel, flowKey, kindKeyOf, portNode, useFlowGraph, useKindWords } 
 import { can, currentMembership } from '@/lib/roles';
 import { Field, valueOf } from './RecordForm';
 import { useFlowCopy } from './copy';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 const OPEN: JobState[] = ['asked', 'accepted', 'cancelling'];
 const TONE: Record<JobState, 'primary' | 'warning' | 'success' | 'danger' | 'neutral'> = {
@@ -36,8 +37,8 @@ export function Jobs() {
   const client = useQueryClient();
   const services = useFlowGraph().data?.services ?? [];
   // Read apart, so that many ended jobs never push one still going on out of the page.
-  const jobs = useQuery({ queryKey: [...jobsKey(workspaceId), 'open'], queryFn: () => getFlowJobs({ open: true, limit: 200 }), enabled: !!workspaceId, refetchInterval: 5_000 });
-  const recent = useQuery({ queryKey: [...jobsKey(workspaceId), 'recent'], queryFn: () => getFlowJobs(), enabled: !!workspaceId, refetchInterval: 15_000 });
+  const jobs = useQuery({ queryKey: [...jobsKey(workspaceId), 'open'], queryFn: () => getFlowJobs({ open: true, limit: 200 }), enabled: !!workspaceId, refetchInterval: (q) => (q.state.data?.jobs.length ? 5_000 : 15_000) });
+  const recent = useQuery({ queryKey: [...jobsKey(workspaceId), 'recent'], queryFn: () => getFlowJobs(), enabled: !!workspaceId, refetchInterval: SCREEN_REFRESH_MS });
   const cancel = useMutation({
     mutationFn: cancelFlowJob,
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: jobsKey(workspaceId) }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]),

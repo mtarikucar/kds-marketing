@@ -8,6 +8,7 @@
 //! database or migration failure prints one readable line and exits with code 1; an unknown
 //! command prints the usage and exits with code 2.
 
+mod compress;
 mod config;
 mod connectors;
 mod net;

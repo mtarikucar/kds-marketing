@@ -1,0 +1,4 @@
+{
+  "title": "Screens load less and refresh more calmly",
+  "body": "The posts list shows small copies of the pictures instead of the full files, pictures load as you scroll to them, and the server sends its answers compressed. Open screens read themselves again once a minute; your own changes still show at once, and live calls still update every few seconds."
+}

@@ -25,6 +25,7 @@ mod shoots;
 
 pub use calendar::*;
 pub(crate) use capture::{capture_time_of, head_of, video_facts_of};
+pub(crate) use intelligence::small_url;
 pub use intelligence::*;
 pub use items::*;
 pub(crate) use kvkk::erase_person;

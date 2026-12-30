@@ -7,6 +7,7 @@ import { useSession } from '@/auth/useSession';
 import { toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useStudioKey } from '../StudioShared';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 /** Every read of the page starts with this key; every action of the page invalidates it (§3.8). */
 export const POSTS_KEY = ['posts'] as const;
@@ -28,7 +29,7 @@ export function usePosts(filter: PostsFilter | undefined, enabled = true) {
     initialPageParam: null as string | null,
     getNextPageParam: (last: PostsOut) => last.next_cursor ?? undefined,
     enabled: enabled && !!workspace,
-    refetchInterval: 30_000,
+    refetchInterval: SCREEN_REFRESH_MS,
     // A chip keeps the page's parts (the composer and what the owner typed in it, the brake's
     // line, the special days) on screen while the new filter is read; never across workspaces.
     placeholderData: (previous, query) => (query?.queryKey[1] === workspace ? previous : undefined),
@@ -43,7 +44,7 @@ export function usePostDetail(rowId: string | undefined) {
     queryFn: () => postGet(rowId!),
     enabled: !!workspace && !!rowId,
     retry: false,
-    refetchInterval: 30_000,
+    refetchInterval: SCREEN_REFRESH_MS,
   });
 }
 
@@ -59,7 +60,7 @@ export function useRowDetails(rowIds: readonly string[]): Map<string, PostDetail
       queryFn: () => postGet(id),
       enabled: !!workspace,
       retry: false,
-      refetchInterval: 30_000,
+      refetchInterval: SCREEN_REFRESH_MS,
     })),
   });
   const out = new Map<string, PostDetail>();

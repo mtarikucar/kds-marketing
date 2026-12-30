@@ -24,6 +24,7 @@ import {
 } from '../materials/MaterialsShared';
 import { useMaterials } from '../materials/useMaterials';
 import { closedPlace, type PostsPlace } from './location';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 /** A person files an analysed upload nobody filed: a category, or Genel (`studio.material_bind`). */
 function FileInto({ item, tree }: { item: QueueItem; tree: TreeOut }) {
@@ -168,8 +169,8 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
   const chip: Chip = place.queue ? 'queue' : 'all';
   const [unshared, setUnshared] = useState(false);
   const category = place.category;
-  const tree = useQuery({ queryKey: [...key, 'posts-files', 'tree'], queryFn: contentTree, refetchInterval: 30_000 });
-  const queue = useQuery({ queryKey: [...key, 'posts-files', 'queue'], queryFn: analysisQueue, refetchInterval: 15_000 });
+  const tree = useQuery({ queryKey: [...key, 'posts-files', 'tree'], queryFn: contentTree, refetchInterval: SCREEN_REFRESH_MS });
+  const queue = useQuery({ queryKey: [...key, 'posts-files', 'queue'], queryFn: analysisQueue, refetchInterval: (q) => (q.state.data?.items.length ? 15_000 : SCREEN_REFRESH_MS) });
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {

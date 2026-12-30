@@ -9,10 +9,12 @@ import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, cn, IconButton, toast, type BadgeProps } from '@/components/ui';
 import { copyText } from '@/lib/clipboard';
+import { errorMessage } from '@/lib/errors';
 import { countWords, moneyWords, spanWords } from '@/pages/results/words';
 import { ReasonDialog } from './ReasonDialog';
 import { RecordSheet } from './RecordSheet';
 import { boardWords } from './words';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 export const BOARD_TABS = ['campaigns', 'partners', 'channels', 'research', 'profile', 'writing'] as const;
 export type BoardTab = (typeof BOARD_TABS)[number];
@@ -23,7 +25,7 @@ const TONE: Record<string, BadgeProps['tone']> = { do: 'success', skip: 'neutral
 
 export function useBoard() {
   const workspaceId = useSession().data?.current_workspace;
-  return useQuery({ queryKey: ['board', workspaceId], queryFn: () => getBoard(), enabled: !!workspaceId, refetchInterval: 30_000 });
+  return useQuery({ queryKey: ['board', workspaceId], queryFn: () => getBoard(), enabled: !!workspaceId, refetchInterval: SCREEN_REFRESH_MS });
 }
 const partsOf = (r: BoardItem) => (r.data.parts ?? {}) as Record<string, ProfilePart>;
 
@@ -107,13 +109,27 @@ function useDecide(record: BoardItem) {
   });
 }
 
-/** A file of the library, opened to be saved and posted by hand. */
+/** A file of the library, opened to be saved and posted by hand; its address is asked for when it is opened. */
 function FileLink({ id, n }: { id: string; n: number }) {
+  const { t } = useTranslation();
   const w = boardWords();
-  const workspaceId = useSession().data?.current_workspace;
-  const file = useQuery({ queryKey: ['board-file', workspaceId, id], queryFn: () => materialPreview(id), enabled: !!workspaceId, staleTime: 60_000, refetchInterval: 4 * 60_000, retry: false });
-  if (!file.data) return null;
-  return <a href={file.data.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">{w.file} {n}<ExternalLink aria-hidden="true" className="h-3 w-3" /></a>;
+  const open = useMutation({
+    mutationFn: async () => {
+      // Opened within the press itself, or the browser holds the new tab back.
+      const tab = window.open('', '_blank');
+      if (tab) tab.opener = null;
+      try {
+        const { url } = await materialPreview(id);
+        if (tab) tab.location.replace(url);
+        else window.location.assign(url);
+      } catch (err) {
+        tab?.close();
+        throw err;
+      }
+    },
+    onError: (err) => toast.error(errorMessage(t, err)),
+  });
+  return <button type="button" disabled={open.isPending} onClick={() => open.mutate()} className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{w.file} {n}<ExternalLink aria-hidden="true" className="h-3 w-3" /></button>;
 }
 
 /** The ready text and its post, for the business's own group; each person shares it from there. */

@@ -347,7 +347,7 @@ function Row({ name, cells }: { name: ReactNode; cells: string[] }) {
 export function CallsBoardView({ canManage }: { canManage: boolean }) {
   const { t } = useTranslation();
   const [days, setDays] = useState<Period>(7);
-  const board = useQuery({ queryKey: BOARD_KEY, queryFn: getCallBoard, refetchInterval: 5_000 });
+  const board = useQuery({ queryKey: BOARD_KEY, queryFn: getCallBoard, refetchInterval: (q) => (q.state.data?.live.length ? 5_000 : 15_000) });
   const measures = useQuery({ queryKey: [...MEASURES_KEY, days], queryFn: () => getCallMeasures(days), enabled: canManage, refetchInterval: 60_000 });
   return (
     <>

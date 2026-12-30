@@ -49,6 +49,8 @@ tokio = { workspace = true, features = ["net", "time"] }
 axum.workspace = true
 tracing.workspace = true
 sentry.workspace = true
+# Answers are sent compressed (`src/compress.rs`).
+tower-http.workspace = true
 tracing-subscriber.workspace = true
 dotenvy.workspace = true
 anyhow.workspace = true

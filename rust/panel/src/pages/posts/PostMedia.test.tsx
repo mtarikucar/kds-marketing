@@ -23,6 +23,16 @@ describe('a file that cannot be signed (preview_url: null)', () => {
     expect(container.innerHTML).not.toContain('null');
   });
 
+  it('a row’s cover shows the small copy, and the file as it is when that cannot be read', () => {
+    const { container } = render(<Thumb cover={{ ...pic('m1', '/whole.jpg'), small_url: '/small.jpg' }} format="feed_post" />);
+    const shown = () => container.querySelector('img')?.getAttribute('src');
+    expect(shown()).toBe('/small.jpg');
+    fireEvent.error(container.querySelector('img')!);
+    expect(shown()).toBe('/whole.jpg');
+    fireEvent.error(container.querySelector('img')!);
+    expect(shown()).toBeUndefined();
+  });
+
   it('a post’s materials draw the placeholder, one of them or all', () => {
     const { container, rerender } = render(<PostMedia row={row} materials={[gone('m1')]} loading={false} />);
     expect(container.querySelector('img, video')).toBeNull();

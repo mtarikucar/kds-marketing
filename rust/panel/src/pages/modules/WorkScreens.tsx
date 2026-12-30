@@ -31,6 +31,7 @@ import { can, currentMembership } from '@/lib/roles';
 import { BOARD_TABS, BoardSection, boardWaits, useBoard, type BoardTab } from '@/pages/ideas/Board';
 import { ReasonDialog } from '@/pages/ideas/ReasonDialog';
 import { boardWords } from '@/pages/ideas/words';
+import { SCREEN_REFRESH_MS } from '@/lib/refresh';
 
 const WORDS = {
   settings: 'Settings', more: 'Show more',
@@ -66,7 +67,7 @@ function useRecords(moduleId: string, view: 'produced' | 'inbox' | 'received' | 
     queryKey: ['flow-records', workspaceId, moduleId, view, limit],
     queryFn: () => getFlowRecords(moduleId, view, limit),
     enabled: !!workspaceId,
-    refetchInterval: 30_000,
+    refetchInterval: SCREEN_REFRESH_MS,
   });
 }
 
@@ -109,7 +110,7 @@ function useIdeas(statuses: IdeaStatus[], enabled = true) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_after ?? undefined,
     enabled: !!workspaceId && enabled,
-    refetchInterval: 30_000,
+    refetchInterval: SCREEN_REFRESH_MS,
   });
   const first = pages.data?.pages[0];
   return { ...pages, ideas: pages.data?.pages.flatMap((p) => p.ideas) ?? [], total: first?.total ?? 0, counts: first?.counts ?? {} };

@@ -325,6 +325,8 @@ pub struct Cover {
     pub preview_url: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub preview_expires_at: Option<OffsetDateTime>,
+    /// Where a small copy of the picture is read, for a list; under the same permission.
+    pub small_url: Option<String>,
     pub ai_generated: bool,
 }
 
@@ -2268,11 +2270,18 @@ async fn cover(
     } else {
         (None, None)
     };
+    let small_url = match sign {
+        true => crate::usecases::studio::library::small_url(d, ctx, m)
+            .await
+            .unwrap_or(None),
+        false => None,
+    };
     Ok(Some(Cover {
         material_id: m.id,
         mime: m.mime.clone(),
         preview_url,
         preview_expires_at,
+        small_url,
         ai_generated: matches!(m.origin, Origin::AiGenerated { .. }),
     }))
 }

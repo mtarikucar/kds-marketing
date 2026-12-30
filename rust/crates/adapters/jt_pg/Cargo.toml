@@ -18,6 +18,8 @@ jt_prospects.workspace = true
 jt_outreach.workspace = true
 jt_knowledge.workspace = true
 serde.workspace = true
+# The level a slow statement is logged at (`src/pool.rs`).
+log = "0.4"
 sqlx.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true

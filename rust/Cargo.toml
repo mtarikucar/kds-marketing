@@ -99,7 +99,7 @@ jt_archtest = { path = "crates/jt_archtest" }
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "sync"] }
 axum = "0.8"
 tower = "0.5"
-tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
+tower-http = { version = "0.6", features = ["fs", "trace", "cors", "compression-gzip"] }
 # No default features: they would add `any` (every driver behind one type); `macros` stays for
 # `sqlx::migrate!` and `#[derive(sqlx::FromRow)]`.
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "uuid", "time", "json", "macros"] }
