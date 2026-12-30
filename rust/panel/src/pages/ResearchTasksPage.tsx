@@ -6,6 +6,7 @@ import { AgentWakeLine, useWakeSpeaks } from '@/components/AgentWakeLine';
 import { agentIdle, useModuleAgents } from '@/components/ModuleStatusLine';
 import { QueryState } from '@/components/QueryState';
 import { Button, EmptyState, filterChip } from '@/components/ui';
+import { useAddressChoice } from '@/lib/addressChoice';
 import { formatDateTime } from '@/lib/format';
 import { PoolHeader } from './prospects/PoolHeader';
 import { Composer } from './research/Composer';
@@ -60,7 +61,7 @@ export function ResearchTasksPage() {
   const segments = useSegmentNames();
   const openTasks = useOpenTasks();
   const allTasks = useAllTasks();
-  const [filter, setFilter] = useState<Filter>('open');
+  const [filter, setFilter] = useAddressChoice<Filter>('show', ['open', 'closed']);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const open = openTasks.data?.items ?? [];

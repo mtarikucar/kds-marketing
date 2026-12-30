@@ -58,6 +58,7 @@ export const TH = forwardRef<HTMLTableCellElement, THProps>(
   ({ className, numeric, ...props }, ref) => (
     <th
       ref={ref}
+      scope="col"
       className={cn(
         'h-11 px-4 text-start align-middle font-medium',
         numeric && 'text-end tabular-nums',

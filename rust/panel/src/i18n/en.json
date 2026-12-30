@@ -4453,6 +4453,17 @@
       "basis": "Basis",
       "stop": "Stop",
       "stopped": "The campaign stopped for this recipient.",
+      "select": "Select",
+      "choose": "Select {{name}}",
+      "chooseAll": "Select everyone listed",
+      "stopChosen": "Stop for the selected",
+      "stopAsk_one": "Stop the campaign for {{count}} recipient?",
+      "stopAsk_other": "Stop the campaign for {{count}} recipients?",
+      "stopBody": "They get no further message from this campaign.",
+      "stoppedMany_one": "The campaign stopped for {{count}} recipient.",
+      "stoppedMany_other": "The campaign stopped for {{count}} recipients.",
+      "notStopped_one": "{{count}} recipient could not be stopped.",
+      "notStopped_other": "{{count}} recipients could not be stopped.",
       "emptyBody": "They show up here as the campaign reaches them."
     },
     "templates": {
