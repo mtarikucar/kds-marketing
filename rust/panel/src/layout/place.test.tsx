@@ -41,6 +41,13 @@ describe('the page bar', () => {
     expect(screen.getByRole('link', { name: 'Sales' })).toHaveAttribute('href', '/sales');
   });
 
+  it('says what is there for the agents and on the list apart from what waits for the person', () => {
+    bar({ waiting: '', elsewhere: ['7 message for the agents', '233 lead on the list'] });
+    expect(screen.getByText('Nothing waiting for you')).toBeInTheDocument();
+    expect(screen.getByText('7 message for the agents')).toBeInTheDocument();
+    expect(screen.getByText('233 lead on the list')).toBeInTheDocument();
+  });
+
   it('names the two nearest on a side and keeps the rest one tap away', async () => {
     const near = ['ads', 'sales', 'calls', 'ideas'].map((id) => ({ id, name: id, to: `/${id}` }));
     bar({ next: near });

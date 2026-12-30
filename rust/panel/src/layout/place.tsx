@@ -37,7 +37,7 @@ export function waitingIn(nodes: FlowNode[], who: WaitsFor = 'person'): { count:
 /** What waits, said in what it is: "7 messages"; '' when nothing does. */
 export function waitingWords(t: TFunction, nodes: FlowNode[], who: WaitsFor = 'person'): string {
   const { count, unit } = waitingIn(nodes, who);
-  return count ? t(`place.units.${unit}`, { count, shown: count > 99 ? '99+' : count }) : '';
+  return count ? t(`place.units.${unit}`, { count, shown: count }) : '';
 }
 
 /** What is there and nobody has to look at: what the agents take, and the stock to draw from. */
