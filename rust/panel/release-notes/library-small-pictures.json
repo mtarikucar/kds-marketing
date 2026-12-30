@@ -1,0 +1,4 @@
+{
+  "title": "Pictures in the file library load small",
+  "body": "Lists of files show a small copy of each picture instead of the full one, so they open much faster, above all on a phone. The full picture loads when you open the file, and nothing you post or send changes."
+}

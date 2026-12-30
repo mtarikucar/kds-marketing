@@ -19,8 +19,8 @@ use jt_app::{
         Clock,
         connectors::MediaUpload,
         files::{
-            ByteRange, ByteSource, FileStore, MAX_SEND_URL_LIFETIME, Staged, StagedUpload,
-            StoredFile, StreamedFile, StreamedPart, stage_conflict,
+            ByteRange, ByteSource, FileStore, MAX_SEND_URL_LIFETIME, SmallPictures, Staged,
+            StagedUpload, StoredFile, StreamedFile, StreamedPart, stage_conflict,
         },
     },
     usecases::files::{
@@ -36,7 +36,7 @@ pub use serve::{
     ATTACHMENT_POLICY, ATTACHMENT_PURPOSE, DEVICE_PURPOSE, MAX_CONCURRENT_PREVIEWS,
     MAX_CONCURRENT_READS, PREVIEW_MAX_AGE, PREVIEW_PURPOSE, PREVIEWS_PER_WORKSPACE, READ_DEADLINE,
     READ_IDLE, READ_TURN_WAIT, READS_PER_FILE, READS_PER_WORKSPACE, RangeAsk, ReadLimits,
-    SEND_PURPOSE, range_ask, router, router_with_limits,
+    SEND_PURPOSE, SMALL_PER_WORKSPACE, SMALL_PURPOSE, range_ask, router, router_with_limits,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -119,7 +119,13 @@ pub struct DiskFiles {
     base: Url,
     key: [u8; 32],
     clock: Arc<dyn Clock>,
+    small: Option<Arc<dyn SmallPictures>>,
+    small_makers: Arc<tokio::sync::Semaphore>,
 }
+/// How many small pictures are made at once, process-wide: each holds a decoded picture.
+const SMALL_MAKERS: usize = 2;
+/// The largest small picture read back; one is a few tens of kilobytes.
+const SMALL_MAX_BYTES: u64 = 2 * 1024 * 1024;
 impl DiskFiles {
     pub fn new(
         path: &Path,
@@ -147,6 +153,8 @@ impl DiskFiles {
             base,
             key,
             clock,
+            small: None,
+            small_makers: Arc::new(tokio::sync::Semaphore::new(SMALL_MAKERS)),
         })
     }
     fn check_root_identity(&self) -> Result<(), AppError> {
@@ -772,11 +780,62 @@ impl DiskFiles {
             return Ok(());
         }
         let parent = self.tenant(ws, false)?;
-        match std::fs::remove_file(anchored(&parent).join(id.to_string())) {
-            Ok(()) => io(parent.sync_all()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(storage()),
+        // The file first: whoever makes its small picture looks for the file once it is written.
+        for path in [
+            anchored(&parent).join(id.to_string()),
+            small_path(&parent, id),
+        ] {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err(storage()),
+            }
         }
+        io(parent.sync_all())
+    }
+    /// This store, making small pictures with `maker`; without one it has none.
+    #[must_use]
+    pub fn with_small_pictures(mut self, maker: Arc<dyn SmallPictures>) -> Self {
+        self.small = Some(maker);
+        self
+    }
+    /// The small picture of file `id` when one is kept; `None` when it is still to be made.
+    /// `NOT_FOUND` when the file itself is not there.
+    fn small_kept(&self, ws: WorkspaceId, id: FileId) -> Result<Option<Vec<u8>>, AppError> {
+        self.load_meta(ws, id)?;
+        let parent = self.tenant(ws, false)?;
+        let opened = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(small_path(&parent, id));
+        let file = match opened {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(storage()),
+        };
+        let mut bytes = vec![];
+        io(file.take(SMALL_MAX_BYTES).read_to_end(&mut bytes))?;
+        // One a crash cut short is made again.
+        Ok(bytes.ends_with(&[0xff, 0xd9]).then_some(bytes))
+    }
+    /// The small picture of file `id`, made from it and kept beside it.
+    fn small_make(&self, ws: WorkspaceId, id: FileId) -> Result<Vec<u8>, AppError> {
+        let (_, file) = self.load(ws, id)?;
+        let maker = self.small.as_ref();
+        let bytes = maker
+            .and_then(|m| m.shrink(&file.bytes, &file.mime))
+            .ok_or_else(|| AppError::not_found("small picture"))?;
+        let parent = Arc::new(self.tenant(ws, false)?);
+        let temp = Temp::new(&parent);
+        io(temp.create()?.write_all(&bytes))?;
+        let path = small_path(&parent, id);
+        io(std::fs::rename(&temp.path, &path))?;
+        // Deleted while it was made: nothing of it stays.
+        if self.load_meta(ws, id).is_err() {
+            let _ = std::fs::remove_file(&path);
+            return Err(AppError::not_found("file"));
+        }
+        Ok(bytes)
     }
     /// A URL that reads file `id` until `expires_at`: after now and at most 24 hours (and a
     /// second's grace) ahead, the longest [`verify_for`] accepts, signed for `purpose` (`None`: a
@@ -792,6 +851,18 @@ impl DiskFiles {
         expires_at: OffsetDateTime,
         purpose: Option<&str>,
     ) -> Result<Url, AppError> {
+        self.load_meta(ws, id)?;
+        self.sign_url(ws, id, expires_at, purpose)
+    }
+    /// [`DiskFiles::signed_url`] without looking for the file: a list signs many at once, and an
+    /// address of a file that is not there reads nothing.
+    fn sign_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        expires_at: OffsetDateTime,
+        purpose: Option<&str>,
+    ) -> Result<Url, AppError> {
         let now = self.clock.now();
         if expires_at <= now || expires_at - now > Duration::hours(24) + Duration::seconds(1) {
             return Err(AppError::validation(
@@ -799,7 +870,6 @@ impl DiskFiles {
                 serde_json::json!({}),
             ));
         }
-        self.load_meta(ws, id)?;
         let expires = expires_at
             .unix_timestamp()
             .min((now + Duration::hours(24)).unix_timestamp());
@@ -1047,6 +1117,11 @@ fn same_file(a: &StagedUpload, b: &StagedUpload) -> bool {
 /// The staged file of upload `id` in tenant directory `parent`.
 fn stage_path(parent: &File, id: uuid::Uuid) -> PathBuf {
     anchored(parent).join(format!(".{id}.part"))
+}
+
+/// Where the small picture of file `id` is kept in tenant directory `parent`.
+fn small_path(parent: &File, id: FileId) -> PathBuf {
+    anchored(parent).join(format!("{id}.small"))
 }
 
 /// `CONFLICT` `file_exists`: a staged upload is never promoted over another file of its id.
@@ -1374,6 +1449,39 @@ impl FileStore for DiskFiles {
             .await
             .map_err(|_| storage())?
     }
+    async fn small_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        e: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        self.sign_url(ws, id, e, Some(SMALL_PURPOSE))
+    }
+    async fn small_picture(&self, ws: WorkspaceId, id: FileId) -> Result<Vec<u8>, AppError> {
+        let kept = {
+            let this = self.clone();
+            move || this.small_kept(ws, id)
+        };
+        if let Some(bytes) = tokio::task::spawn_blocking(kept.clone())
+            .await
+            .map_err(|_| storage())??
+        {
+            return Ok(bytes);
+        }
+        let turn = self.small_makers.clone().acquire_owned().await;
+        let turn = turn.map_err(|_| storage())?;
+        let this = self.clone();
+        // The turn goes with the work: a client that leaves does not start another beside it.
+        tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            match kept()? {
+                Some(bytes) => Ok(bytes),
+                None => this.small_make(ws, id),
+            }
+        })
+        .await
+        .map_err(|_| storage())?
+    }
     async fn attachment_url(
         &self,
         ws: WorkspaceId,
@@ -1422,6 +1530,13 @@ impl jt_app::ports::files::FileMaintenance for DiskFiles {
                 let Some(name) = e.file_name().to_str().map(str::to_owned) else {
                     continue;
                 };
+                // A small copy whose file is gone: a crash came between making it and looking.
+                if let Some(of) = name.strip_suffix(".small")
+                    && uuid::Uuid::parse_str(of).is_ok()
+                    && !anchored(&parent).join(of).try_exists().unwrap_or(true)
+                {
+                    let _ = std::fs::remove_file(e.path());
+                }
                 let Ok(id) = uuid::Uuid::parse_str(&name) else {
                     continue;
                 };

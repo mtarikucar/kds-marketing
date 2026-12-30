@@ -1,8 +1,6 @@
 import { useId, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FileText, Film, Music, Paperclip, X } from 'lucide-react';
-import * as m from '@/api/materials';
 import type { Material } from '@/api/materials';
 import type { InboxConversationRow } from '@/api/types';
 import { QueryState } from '@/components/QueryState';
@@ -17,6 +15,7 @@ import {
   IconButton,
   LoadMore,
 } from '@/components/ui';
+import { useMaterialPicture } from '../materials/MaterialsShared';
 import { useMaterials } from '../materials/useMaterials';
 import { acceptAttr, channelFiles, localRefusal, sendType, sizeText, webpAs, type LocalRefusal } from './sendFiles';
 
@@ -236,14 +235,9 @@ function LibraryPicker({ mime, attached, onPick }: { mime: string; attached: str
 
 function MaterialThumb({ material, className }: { material: Material; className: string }) {
   const { t } = useTranslation();
-  const preview = useQuery({
-    queryKey: ['inbox-attach-preview', material.id],
-    queryFn: () => m.materialPreview(material.id),
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  return preview.data?.url ? (
-    <img src={preview.data.url} alt={material.title || t('inbox.media.photo')} className={`${className} rounded object-cover`} />
+  const picture = useMaterialPicture(material);
+  return picture.url ? (
+    <img src={picture.url} onError={picture.onFail} loading="lazy" decoding="async" alt={material.title || t('inbox.media.photo')} className={`${className} rounded object-cover`} />
   ) : (
     <span className={`${className} block rounded bg-surface-muted`} aria-hidden="true" />
   );

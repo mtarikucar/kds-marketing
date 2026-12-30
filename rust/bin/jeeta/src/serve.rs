@@ -239,7 +239,7 @@ pub(crate) async fn boot(
         .apps
         .public_base_url()
         .context("JEETA_PUBLIC_BASE_URL is required for file transport")?;
-    let files=Arc::new(jt_files::DiskFiles::new(dir,base,*config.secret_key.bytes(),deps.clock.clone()).map_err(|_|anyhow::anyhow!("JEETA_FILES_DIR must be an existing absolute private directory and JEETA_PUBLIC_BASE_URL a public HTTPS origin"))?);
+    let files=Arc::new(jt_files::DiskFiles::new(dir,base,*config.secret_key.bytes(),deps.clock.clone()).map_err(|_|anyhow::anyhow!("JEETA_FILES_DIR must be an existing absolute private directory and JEETA_PUBLIC_BASE_URL a public HTTPS origin"))?.with_small_pictures(Arc::new(jt_render::Shrinker(jt_render::DecodeLimits::default()))));
     deps.files = files.clone();
     deps.file_maintenance = files;
     deps.media_fetch = Arc::new(jt_files::CheckedMediaFetcher(egress.clone()));

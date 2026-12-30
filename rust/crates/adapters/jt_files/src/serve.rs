@@ -49,6 +49,10 @@
 //! provider's, a device's and an attachment's address ignore `Range` as before: always the whole,
 //! checked file, `no-store`.
 //!
+//! A small picture (`purpose=small`) is a list's tile: a JPEG the store makes of a stored picture
+//! once and keeps ([`FileStore::small_picture`]), held in memory whole since it is a few tens of
+//! kilobytes, and kept by the browser as a preview is.
+//!
 //! A mail attachment is served as a download only, whatever it holds: `Content-Type:
 //! application/octet-stream`, `Content-Disposition: attachment` with its stored name
 //! (`filename*=UTF-8''…`, RFC 6266 and RFC 8187), `nosniff` and a `Content-Security-Policy` of
@@ -80,6 +84,11 @@ pub const READS_PER_WORKSPACE: usize = 8;
 /// How many files one workspace is served at once for its people's previews: a pool of its own,
 /// larger, since a preview of several clips holds a read of each it plays and preloads.
 pub const PREVIEWS_PER_WORKSPACE: usize = 12;
+/// How many small pictures one workspace is served at once: a pool of their own, so a list full
+/// of them never waits on a video somebody plays.
+pub const SMALL_PER_WORKSPACE: usize = 48;
+/// How many small pictures the route serves at once, process-wide: apart from every other read.
+const MAX_CONCURRENT_SMALL: usize = 192;
 /// How many reads of one file run at once.
 pub const READS_PER_FILE: usize = 3;
 /// How many files the route serves at once, process-wide: a backstop under the workspaces' pools.
@@ -103,6 +112,8 @@ pub const DEVICE_PURPOSE: &str = "device";
 pub const ATTACHMENT_PURPOSE: &str = "attachment";
 /// The purpose a person's preview address is signed with (`purpose=preview`).
 pub const PREVIEW_PURPOSE: &str = "preview";
+/// The purpose a small picture's address is signed with (`purpose=small`).
+pub const SMALL_PURPOSE: &str = "small";
 /// The purpose of a provider's address for one file sent to a customer (`purpose=send`, with
 /// `send` and `type`, signed with them: [`crate::verify_send`]).
 pub const SEND_PURPOSE: &str = "send";
@@ -162,7 +173,12 @@ enum Use {
     Attachment,
     /// A person's preview in the panel (`purpose=preview`), served by byte range.
     Preview,
+    /// A picture small enough for a list (`purpose=small`).
+    Small,
 }
+
+/// A file's turns: a preview's and a small picture's apart from every other use's.
+type FileKey = (WorkspaceId, FileId, Option<Use>);
 
 /// The turns of every read: one semaphore per file (previews of it apart), one per workspace and
 /// [`Use`], and the ceiling (previews' apart). A file's or a pool's semaphore is made when it is
@@ -171,8 +187,9 @@ struct Turns {
     limits: ReadLimits,
     global: Arc<Semaphore>,
     previews: Arc<Semaphore>,
+    small: Arc<Semaphore>,
     pools: StdMutex<HashMap<(WorkspaceId, Use), Arc<Semaphore>>>,
-    files: StdMutex<HashMap<(WorkspaceId, FileId, bool), Arc<Semaphore>>>,
+    files: StdMutex<HashMap<FileKey, Arc<Semaphore>>>,
 }
 
 /// The three turns a response holds (see the module docs).
@@ -204,6 +221,7 @@ impl Turns {
             limits,
             global: Arc::new(Semaphore::new(limits.global)),
             previews: Arc::new(Semaphore::new(limits.previews_global)),
+            small: Arc::new(Semaphore::new(MAX_CONCURRENT_SMALL)),
             pools: StdMutex::default(),
             files: StdMutex::default(),
         }
@@ -212,17 +230,18 @@ impl Turns {
     /// The turns of a read of file `id` of workspace `ws` for `use_`, within
     /// [`ReadLimits::turn_wait`]; `None` when they do not come in time.
     async fn take(&self, ws: WorkspaceId, id: FileId, use_: Use) -> Option<Turn> {
-        let preview = use_ == Use::Preview;
-        let file = semaphore(&self.files, (ws, id, preview), self.limits.per_file);
+        let apart = matches!(use_, Use::Preview | Use::Small).then_some(use_);
+        let file = semaphore(&self.files, (ws, id, apart), self.limits.per_file);
         let permits = match use_ {
             Use::Preview => self.limits.previews_per_workspace,
+            Use::Small => SMALL_PER_WORKSPACE,
             Use::Provider | Use::Device | Use::Attachment => self.limits.per_workspace,
         };
         let pool = semaphore(&self.pools, (ws, use_), permits);
-        let global = if preview {
-            self.previews.clone()
-        } else {
-            self.global.clone()
+        let global = match use_ {
+            Use::Preview => self.previews.clone(),
+            Use::Small => self.small.clone(),
+            Use::Provider | Use::Device | Use::Attachment => self.global.clone(),
         };
         let all = async move {
             let file = file.acquire_owned().await.ok()?;
@@ -448,6 +467,7 @@ async fn retrieve(
         Some(DEVICE_PURPOSE) => Use::Device,
         Some(ATTACHMENT_PURPOSE) => Use::Attachment,
         Some(PREVIEW_PURPOSE) => Use::Preview,
+        Some(SMALL_PURPOSE) => Use::Small,
         Some(_) => return StatusCode::NOT_FOUND.into_response(),
     };
     // A send's address names its send and type, and only a send's does.
@@ -489,6 +509,20 @@ async fn retrieve(
         )
             .into_response();
     };
+    if use_ == Use::Small {
+        let Ok(bytes) = s.store.small_picture(q.workspace, id).await else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        return (
+            [
+                (header::CONTENT_TYPE, "image/jpeg".to_owned()),
+                (header::CACHE_CONTROL, preview_cache(q.expires, now)),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            ],
+            bytes,
+        )
+            .into_response();
+    }
     // Only a preview reads `Range`; under `If-Range` it is the whole file, since this route gives
     // no validator a client could hold.
     let preview = use_ == Use::Preview;
