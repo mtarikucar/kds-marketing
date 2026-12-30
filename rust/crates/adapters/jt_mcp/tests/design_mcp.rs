@@ -298,7 +298,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     );
     assert_eq!(
         ok(&call(&client, "jeeta_design_list", json!({})).await),
-        json!({"items": []})
+        json!({"items": [], "next_cursor": null})
     );
 
     // The part does not fit the workshop's laser: it is kept, with what keeps it from there.
