@@ -15,10 +15,10 @@ class Ended extends Error {}
 class Waits extends Error {}
 
 /** Runs the box over `input` (chunks of bytes). `now` is when the job was given, in ms.
- *  Answers what it wrote, whether it `waits` for more input and how often it looked at the clock. */
+ *  Answers what it wrote, in pieces, and whether it `waits` for more input. */
 export async function start(module, input, now) {
   const written = [];
-  let size = 0, chunk = 0, at = 0, waits = false, ticks = 0n, seed = 0x9e3779b9 ^ (now >>> 0);
+  let chunk = 0, at = 0, waits = false, ticks = 0n, seed = 0x9e3779b9 ^ (now >>> 0);
   let memory;
   const view = () => new DataView(memory.buffer);
   const begun = BigInt(Math.trunc(now)) * 1_000_000n;
@@ -64,7 +64,7 @@ export async function start(module, input, now) {
       let sum = 0;
       for (let i = 0; i < n; i++) {
         const from = v.getUint32(parts + 8 * i, true), len = v.getUint32(parts + 8 * i + 4, true);
-        if (fd === 1) { written.push(new Uint8Array(memory.buffer, from, len).slice()); size += len; }
+        if (fd === 1) { written.push(new Uint8Array(memory.buffer, from, len).slice()); }
         sum += len;
       }
       v.setUint32(wrote, sum, true);
@@ -94,8 +94,5 @@ export async function start(module, input, now) {
   } catch (e) {
     if (!(e instanceof Ended) && !(e instanceof Waits)) error = e;
   }
-  const bytes = new Uint8Array(size);
-  let to = 0;
-  for (const w of written) { bytes.set(w, to); to += w.length; }
-  return { bytes, waits, error: error && String(error), looks: Number(ticks / TICK) };
+  return { written, waits, error: error && String(error) };
 }

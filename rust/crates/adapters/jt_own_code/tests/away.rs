@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -22,6 +23,7 @@ use tokio::runtime::Runtime;
 
 const KEY: &str = "for-this-test-alone";
 const PLACE: &str = "0123456789abcdef0123456789abcdef";
+const LATE: Duration = Duration::from_secs(3);
 const OWN_BOX: &str = env!("CARGO_BIN_EXE_own-box");
 
 #[derive(Default)]
@@ -32,6 +34,8 @@ struct Worker {
     calls: Mutex<Vec<String>>,
     /// Forgets the run before its next call, so many times.
     forget: Mutex<usize>,
+    /// Does not answer in time.
+    hangs: Mutex<bool>,
 }
 
 type Said = (StatusCode, Vec<u8>);
@@ -52,6 +56,9 @@ async fn call(
         return (StatusCode::UNAUTHORIZED, vec![]);
     }
     w.calls.lock().unwrap().push(place);
+    if *w.hangs.lock().unwrap() {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
     let answers: usize = header("x-answers").parse().unwrap();
     let input = {
         let mut runs = w.runs.lock().unwrap();
@@ -109,7 +116,7 @@ fn setting(key: &str) -> Setting {
     let egress =
         Arc::new(Egress::new(jt_outbound::FIXED_HOSTS).with_test_hosts([("modules", "127.0.0.1")]));
     let base = Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
-    let away = Away::at(egress, key.into(), rt.handle().clone(), base);
+    let away = Away::at(egress, key.into(), rt.handle().clone(), base).within(LATE);
     let here = Closed {
         program: PathBuf::from(OWN_BOX),
         args: vec![],
@@ -179,6 +186,17 @@ fn a_fault_of_the_code_is_told_and_not_tried_here_again() {
     let e = s.run(Some(PLACE), "throw new Error('no')").unwrap_err();
     assert!(e.contains("no"), "{e}");
     assert_eq!(s.calls().len(), 1);
+}
+
+#[test]
+fn code_that_is_late_is_stopped_and_never_brought_here() {
+    let s = setting(KEY);
+    *s.worker.hangs.lock().unwrap() = true;
+    let e = s.run(Some(PLACE), "return 1").unwrap_err();
+    assert!(e.contains("did not finish in time"), "{e}");
+    *s.worker.hangs.lock().unwrap() = false;
+    assert_eq!(s.run(Some(PLACE), "return 1"), Ok(json!(1)));
+    assert_eq!(s.calls().len(), 2, "both ran away from here");
 }
 
 #[test]

@@ -68,7 +68,19 @@ test("a run that is gone starts again with its answers", async () => {
   assert.deepEqual((await result(await call(id(), id(), all, { "x-answers": "2" }))).Ok.result, [5, 6]);
 });
 
-test("another installation cannot go on with a run", async () => {
+test("large records go in and come back whole", async () => {
+  const place = id();
+  const table = await said(
+    await call(place, id(), line({ data: 0, modules: [], work: { prepare: { steps: [["a", [{ id: "a-1", sql: "create table t(x text)" }]]] } } })),
+  );
+  const fill = await said(await call(place, id(), job('for (let i = 0; i < 100; i++) ctx.run("insert into t values (?)", "x".repeat(1e5)); return 1', table.records)));
+  assert.ok(fill.records.length > 1e7);
+  assert.equal(fill.done.data, fill.records.length);
+  const seen = await result(await call(place, id(), job('return ctx.all("select count(*) n, sum(length(x)) l from t")', fill.records)));
+  assert.deepEqual(seen.Ok.result, [{ n: 100, l: 1e7 }]);
+});
+
+test("another taking cannot go on with a run", async () => {
   const run = id();
   await said(await call(id(), run, job(ASKS)));
   assert.equal((await call(id(), run, line({ Ok: 5 }), { "x-start": "0", "x-answers": "1" })).status, 410);
@@ -84,7 +96,7 @@ test("code that never ends, eats memory or calls itself is stopped, and the next
   assert.equal((await result(await call(place, id(), job("return 1")))).Ok.result, 1);
 });
 
-test("nothing stays in memory for the next run, in the same installation or another", async () => {
+test("nothing stays in memory for the next run, in the same taking or another", async () => {
   const leave = 'globalThis.left = "secret"; Array.prototype.left = "secret"; return typeof left';
   const look = "return [typeof globalThis.left, typeof [].left]";
   const place = id();
@@ -95,7 +107,7 @@ test("nothing stays in memory for the next run, in the same installation or anot
 });
 
 test("the code reaches no network and nothing of the Worker", async () => {
-  const names = ["fetch", "WebSocket", "process", "require", "Deno", "caches", "navigator", "WebAssembly", "KEY", "INSTALLATIONS"];
+  const names = ["fetch", "WebSocket", "process", "require", "Deno", "caches", "navigator", "WebAssembly", "KEY", "TAKINGS"];
   const code = `return ${JSON.stringify(names)}.filter((n) => typeof globalThis[n] !== "undefined")`;
   assert.deepEqual((await result(await call(id(), id(), job(code)))).Ok.result, []);
 });

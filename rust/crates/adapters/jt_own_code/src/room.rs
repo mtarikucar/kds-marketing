@@ -97,16 +97,15 @@ pub struct Set {
     pub n: i64,
     pub modules: Vec<Code>,
     pub manifest: Vec<ModuleInfo>,
+    /// Whose box they run in ([`Code::apart`]), also when no module is left in it. Set for a set
+    /// that runs ([`Set::beside`]), never for a whole version.
+    apart: Option<String>,
 }
 
 impl Set {
     pub fn info(&self, key: &str) -> Res<&ModuleInfo> {
         let found = self.manifest.iter().find(|m| m.key == key);
         found.ok_or_else(|| missing(format!("No such module: {key}")))
-    }
-    /// Whose box these modules run in; a set that runs is always of one ([`Set::beside`]).
-    fn apart(&self) -> Option<&str> {
-        self.modules.first()?.apart.as_deref()
     }
     fn code(&self, key: &str) -> Option<&Code> {
         self.modules.iter().find(|m| m.key == key)
@@ -120,6 +119,7 @@ impl Set {
             n: self.n,
             modules: modules.cloned().collect(),
             manifest: manifest.cloned().collect(),
+            apart: apart.map(str::to_owned),
         }
     }
     /// This version without what `offer` brought.
@@ -134,6 +134,7 @@ impl Set {
             n: self.n,
             modules: modules.cloned().collect(),
             manifest: manifest.cloned().collect(),
+            apart: None,
         }
     }
     /// What runs when `key` does: the modules in its box, and the file of their records.
@@ -453,6 +454,7 @@ impl Room {
                         n,
                         modules,
                         manifest,
+                        apart: None,
                     },
                     back,
                 ))
@@ -676,7 +678,7 @@ impl Room {
             }
             ask(tool, args)
         };
-        let (out, changed) = self.hand(set.apart(), job, data, &mut answer)?;
+        let (out, changed) = self.hand(set.apart.as_deref(), job, data, &mut answer)?;
         if let Some(new) = changed.filter(|_| keep) {
             *data = new;
         }
@@ -863,12 +865,8 @@ impl Room {
 
     // ---- changing ----
 
-    fn describe(&self, modules: Vec<Code>) -> Res<Set> {
-        let set = Set {
-            n: 0,
-            modules,
-            manifest: vec![],
-        };
+    /// `set` with what its modules say of themselves.
+    fn describe(&self, set: Set) -> Res<Set> {
         let codes: Map<String, Value> = set
             .modules
             .iter()
@@ -895,7 +893,7 @@ impl Room {
                 steps: steps.collect(),
             },
         };
-        let (out, changed) = self.hand(set.apart(), job, data, &mut nobody)?;
+        let (out, changed) = self.hand(set.apart.as_deref(), job, data, &mut nobody)?;
         if let Some(new) = changed {
             *data = new;
         }
@@ -911,7 +909,7 @@ impl Room {
                 now: self.now.clone(),
             },
         };
-        let out: Tested = told(self.hand(set.apart(), job, data, &mut nobody)?.0)?;
+        let out: Tested = told(self.hand(set.apart.as_deref(), job, data, &mut nobody)?.0)?;
         if needs.is_some_and(|key| !out.of.iter().any(|m| m == key)) {
             return Err("The module needs at least one test".into());
         }
@@ -922,11 +920,16 @@ impl Room {
         }
     }
 
-    /// Opens a module by itself, with no records and no Jeeta, and runs its tests.
+    /// Opens a module by itself, with no records and no Jeeta, and runs its tests: where whoever
+    /// takes it will run it, in a place of its own.
     pub fn examine(&self, code: &Code) -> Res<ModuleInfo> {
         manifest::key_ok(&code.key)?;
         fits(&code.code, &code.tests)?;
-        let mut set = self.describe(vec![code.clone()])?;
+        let mut set = self.describe(Set {
+            modules: vec![code.clone()],
+            apart: Some(format!("examined:{}", code.code)),
+            ..Set::default()
+        })?;
         let info = set.manifest.first();
         manifest::check(info.ok_or("The module could not be opened")?)?;
         let mut blank = Vec::new();
@@ -991,7 +994,7 @@ impl Room {
             }
         };
         step("The code opens", &mut || {
-            set = self.describe(set.modules.clone())?;
+            set = self.describe(set.clone())?;
             set.manifest.iter().try_for_each(manifest::check)?;
             Ok(format!("{} modules opened together", set.manifest.len()))
         });

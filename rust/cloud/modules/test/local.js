@@ -15,7 +15,7 @@ export async function local(options = {}) {
       { type: "CompiledWasm", path: "dist/box.wasm" },
     ],
     compatibilityDate: "2026-08-01",
-    durableObjects: { INSTALLATIONS: { className: "Installation", useSQLite: true } },
+    durableObjects: { TAKINGS: { className: "Taking", useSQLite: true } },
     bindings: { KEY, EU: false },
     ...options,
   });

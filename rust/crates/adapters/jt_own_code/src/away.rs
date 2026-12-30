@@ -2,37 +2,37 @@
 //! place per taking. What it asks comes back as the answer of the call, and the next call brings
 //! Jeeta's answer. Nothing it says is believed, as with the box here.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use jt_outbound::{Egress, EgressScope, Method, Response, StatusCode};
-use jt_own_box::job::{JOB, Job, MAX_DATA, MAX_LINE, Say, TIME, Work};
-use serde_json::Value;
+use jt_outbound::{Egress, EgressError, EgressScope, Method, Response, StatusCode};
+use jt_own_box::job::{Job, MAX_DATA, MAX_LINE, Say, TIME};
 use tokio::runtime::Handle;
 use url::Url;
 
-use crate::bad::{Bad, Res};
-use crate::closed::{Answer, Asked, Heard, STOPPED, line, next};
+use crate::bad::Bad;
+use crate::closed::{Answer, Asked, Heard, LATE, Out, STOPPED, line, next};
 
 /// The Worker's address, exactly the `modules` entry of `jt_outbound::FIXED_HOSTS`.
 pub const MODULES_HOST: &str = "modules.jeetagrowth.com";
 const SCOPE: EgressScope = EgressScope::Connector("modules");
-/// How long nothing is sent there after a call that failed: one tried change is many calls.
+/// How long nothing is sent to a place after it failed: one tried change is many calls.
 const REST: Duration = Duration::from_secs(60);
 /// How often one run may be started again because its place forgot it.
 const AGAIN: usize = 3;
-
-/// What a run came to, and the records after it when it may have changed them.
-type Ran = Res<(Value, Option<Vec<u8>>)>;
 
 pub struct Away {
     egress: Arc<Egress>,
     base: Url,
     key: String,
     handle: Handle,
-    failed: Mutex<Option<Instant>>,
+    /// The places that failed, and when.
+    failed: Mutex<HashMap<String, Instant>>,
     runs: AtomicU64,
+    /// The most a run may take, for a test that does not wait that long.
+    most: Option<Duration>,
 }
 
 impl Away {
@@ -52,16 +52,25 @@ impl Away {
             handle,
             failed: Mutex::default(),
             runs: AtomicU64::default(),
+            most: None,
         }
     }
 
-    /// Whether it is worth calling: not right after it failed.
-    pub fn answers(&self) -> bool {
-        let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-        failed.is_none_or(|at| at.elapsed() > REST)
+    #[doc(hidden)]
+    pub fn within(self, most: Duration) -> Away {
+        let most = Some(most);
+        Away { most, ..self }
     }
 
-    /// Runs `job` over its `data` in `place`. The outer error: the place did not do its part.
+    /// Whether `place` is worth calling: not right after it failed.
+    pub fn answers(&self, place: &str) -> bool {
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        failed.retain(|_, at| at.elapsed() <= REST);
+        !failed.contains_key(place)
+    }
+
+    /// Runs `job` over its `data` in `place`. The outer error: the place did not do its part. A run
+    /// that is only late is the code's own doing, or a module could choose to run on the server.
     /// Never on an async thread.
     pub fn run(
         &self,
@@ -69,10 +78,12 @@ impl Away {
         job: &Job,
         data: &[u8],
         answer: Answer<'_>,
-    ) -> Result<Ran, String> {
+    ) -> Result<Out, String> {
         let out = self.calls(place, job, data, answer);
-        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-        *failed = out.is_err().then(Instant::now);
+        if out.is_err() {
+            let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+            failed.insert(place.to_owned(), Instant::now());
+        }
         out
     }
 
@@ -82,7 +93,7 @@ impl Away {
         job: &Job,
         data: &[u8],
         answer: Answer<'_>,
-    ) -> Result<Ran, String> {
+    ) -> Result<Out, String> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
@@ -96,10 +107,9 @@ impl Away {
             .base
             .join(&format!("/{place}/{run}"))
             .map_err(|e| e.to_string())?;
-        let most = match job.work {
-            Work::Op { .. } | Work::Check => TIME * 2,
-            Work::Tests { .. } | Work::Prepare { .. } => JOB,
-        };
+        // Every answer runs the job again from its start, and travels: once more the time of a call.
+        let most = self.most.unwrap_or(job.work.most() + TIME * 2);
+        let until = Instant::now() + most;
         let mut whole = line(job)?;
         whole.extend_from_slice(data);
         let (mut asked, mut answers, mut again) = (Asked::new(), 0_usize, 0);
@@ -108,6 +118,10 @@ impl Away {
         loop {
             let start = new.is_none();
             let body = new.take().unwrap_or_else(|| whole.clone());
+            let left = (until + asked.took).saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(Err(LATE.into()));
+            }
             let send = self
                 .egress
                 .prepare(Method::POST, url.clone())
@@ -116,12 +130,20 @@ impl Away {
                 .header("x-answers", answers.to_string())
                 .header("x-start", if start { "1" } else { "0" })
                 .body(body)
-                .timeout(most)
+                .timeout(left)
                 .send(SCOPE);
-            let (status, said) = self.handle.block_on(async {
-                let response = send.await.map_err(|e| e.to_string())?;
-                Ok::<_, String>((response.status(), read(response).await?))
+            let heard = self.handle.block_on(async {
+                let response = match send.await {
+                    Err(EgressError::Transport(e)) if e.is_timeout() && !e.is_connect() => {
+                        return Ok(None);
+                    }
+                    sent => sent.map_err(|e| e.to_string())?,
+                };
+                Ok::<_, String>(Some((response.status(), read(response).await?)))
             })?;
+            let Some((status, said)) = heard else {
+                return Ok(Err(LATE.into()));
+            };
             match status {
                 StatusCode::OK => {}
                 StatusCode::GONE if !start && again < AGAIN => {

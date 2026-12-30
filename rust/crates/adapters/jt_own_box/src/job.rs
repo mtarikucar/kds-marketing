@@ -40,6 +40,17 @@ pub enum Work {
     Check,
 }
 
+impl Work {
+    /// How long the box may take over it before it is ended from outside: loading and closing in
+    /// take a moment beside the code's own time.
+    pub fn most(&self) -> Duration {
+        match self {
+            Work::Op { .. } | Work::Check => TIME * 2,
+            Work::Tests { .. } | Work::Prepare { .. } => JOB,
+        }
+    }
+}
+
 /// One table: its name, its columns and how many rows it has.
 pub type Table = (String, Vec<String>, i64);
 

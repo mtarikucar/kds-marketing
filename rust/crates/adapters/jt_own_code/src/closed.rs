@@ -6,12 +6,12 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel, sync_channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::bad::{Bad, Kind, Res};
-use jt_own_box::job::{ASKING, ASKS, JOB, Job, MAX_DATA, MAX_LINE, Say, TIME, Work};
+use jt_own_box::job::{ASKING, ASKS, Job, MAX_DATA, MAX_LINE, Say};
 
 /// How the process is started: this very program, told to be the box.
 #[derive(Clone, Debug)]
@@ -25,6 +25,11 @@ pub type Answer<'a> = &'a mut dyn FnMut(&str, &str, Value) -> Result<Value, Stri
 
 pub(crate) const STOPPED: &str =
     "The code stopped unexpectedly (it may have passed the memory limit)";
+
+pub(crate) const LATE: &str = "The code did not finish in time and was stopped";
+
+/// What a job came to: its answer, and the records when they are to be kept and changed.
+pub type Out = Res<(Value, Option<Vec<u8>>)>;
 
 /// No Jeeta behind the box.
 pub fn nobody(_: &str, _: &str, _: Value) -> Result<Value, String> {
@@ -53,8 +58,8 @@ impl Closed {
         })
     }
 
-    /// Runs `job` over its `data`: its answer, and the records when they are to be kept and changed.
-    pub fn run(&self, job: &Job, data: &[u8], answer: Answer<'_>) -> Res<(Value, Option<Vec<u8>>)> {
+    /// Runs `job` over its `data`.
+    pub fn run(&self, job: &Job, data: &[u8], answer: Answer<'_>) -> Out {
         let first = line(job)?;
         let cannot = |e: std::io::Error| Bad::new(Kind::Broken, format!("the box: {e}"));
         let mut child = Command::new(&self.program)
@@ -85,12 +90,7 @@ impl Closed {
             });
             s.spawn(move || listen(BufReader::new(from), &hear));
 
-            // Loading and closing in take a moment beside the code's own time.
-            let mut until = Instant::now()
-                + match job.work {
-                    Work::Op { .. } | Work::Check => TIME * 2,
-                    Work::Tests { .. } | Work::Prepare { .. } => JOB,
-                };
+            let mut until = Instant::now() + job.work.most();
             let mut asked = Asked::new();
             let out = loop {
                 let left = until.saturating_duration_since(Instant::now());
@@ -112,7 +112,7 @@ impl Closed {
                         break Err(STOPPED.into());
                     }
                     Err(RecvTimeoutError::Timeout) => {
-                        break Err("The code did not finish in time and was stopped".into());
+                        break Err(LATE.into());
                     }
                 }
             };
@@ -127,14 +127,15 @@ impl Closed {
 /// What one run asks Jeeta: so many times, for so long and so much, wherever its box is.
 pub(crate) struct Asked {
     times: usize,
-    begun: Instant,
+    /// How long Jeeta took to answer; the code's own time does not count.
+    pub took: Duration,
 }
 
 impl Asked {
     pub fn new() -> Asked {
         Asked {
             times: 0,
-            begun: Instant::now(),
+            took: Duration::ZERO,
         }
     }
     /// The answer to one question, as the box reads it.
@@ -146,10 +147,13 @@ impl Asked {
         args: Value,
     ) -> Result<Vec<u8>, String> {
         self.times += 1;
-        let out = if self.times > ASKS || self.begun.elapsed() > ASKING {
+        let out = if self.times > ASKS || self.took > ASKING {
             Err("This run read Jeeta for too long".into())
         } else {
-            answer(module, tool, args)
+            let since = Instant::now();
+            let out = answer(module, tool, args);
+            self.took += since.elapsed();
+            out
         };
         let told = line(&out)?;
         if told.len() > MAX_LINE {

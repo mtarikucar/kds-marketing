@@ -460,6 +460,10 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::notice::no CLOUDFLARE_API_TOKEN secret; Store modules run on the server"; exit 0
           fi
+          tip=$(git ls-remote origin refs/heads/design/jeeta-refinement | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::no longer the tip of the branch; that push's run puts it up"; exit 0
+          fi
           npm ci
           key=$(printf jeeta-modules | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1)
           echo "::add-mask::$key"
