@@ -327,6 +327,21 @@
   }
 }
 
+/* A native list opens like the kit's own: the same arrow in every browser, ticks in the panel's blue. */
+:root select:not([multiple], [size]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23808792' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+  padding-inline-end: 2.125rem;
+  text-overflow: ellipsis;
+}
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--primary);
+}
+
 /* A native box is ticked by its whole label; the label is what has to be large enough. */
 @layer base {
   :where(input[type='checkbox'], input[type='radio']) {

@@ -134,6 +134,7 @@ function CapField({
   onOff,
   onPeriod,
   readOnly,
+  invalid,
 }: {
   id: string;
   label: string;
@@ -146,6 +147,7 @@ function CapField({
   onOff: (off: boolean) => void;
   onPeriod?: (period: CapPeriod) => void;
   readOnly: boolean;
+  invalid: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -171,7 +173,7 @@ function CapField({
         )}
         <span>{t('knowledge.rules.dialog.atMost')}</span>
         <div className="w-36">
-          <MoneyInput id={id} currency={currency} minor={off ? null : amount} onChange={onAmount} disabled={readOnly || off} />
+          <MoneyInput id={id} currency={currency} minor={off ? null : amount} invalid={invalid && !off && amount === null} onChange={onAmount} disabled={readOnly || off} />
         </div>
       </div>
       <label className="flex items-center gap-2 text-sm">
@@ -524,6 +526,7 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
               onOff={setAdOff}
               onPeriod={setAdPeriod}
               readOnly={!money}
+              invalid={invalid}
             />
             {showMessage && (
               <CapField
@@ -537,6 +540,7 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
                 onAmount={setMsgAmount}
                 onOff={setMsgOff}
                 readOnly={!money}
+                invalid={invalid}
               />
             )}
             {!money && <p className="text-caption text-muted-foreground">{t('knowledge.rules.dialog.noBudget')}</p>}

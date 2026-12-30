@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LockKeyhole, Send } from 'lucide-react';
@@ -22,7 +23,7 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
   const [read, setRead] = useState(false);
   const ready = !!title.trim() && !!summary.trim() && !!pricing && (!code || read);
   return (
-    <form
+    <KeepForm
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
@@ -52,6 +53,6 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
       </dl>
       {code && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={read} onCheckedChange={(v) => setRead(v === true)} /><span>{t('showcase.codeIsRead')}</span></label>}
       <Button type="submit" className="self-start" loading={send.isPending} disabled={!ready}>{t('showcase.send')}</Button>
-    </form>
+    </KeepForm>
   );
 }

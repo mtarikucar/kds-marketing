@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -249,7 +250,7 @@ function TagsSection({ material }: { material: m.Material }) {
     return m.materialTag(material.id, material.revision, input);
   }, undefined, t('said.saved'));
   return (
-    <form
+    <KeepForm
       aria-label={t('materials.editor.tags')}
       className={cardClass}
       onSubmit={(e) => {
@@ -298,7 +299,7 @@ function TagsSection({ material }: { material: m.Material }) {
         {suggested ? t('materials.editor.confirmTags') : t('materials.editor.saveTags')}
       </button>
       <MaterialsError error={save.error} />
-    </form>
+    </KeepForm>
   );
 }
 
@@ -403,7 +404,7 @@ function MetadataForm({
   const changed =
     description !== (intelligence?.description ?? '') || group !== (intelligence?.group_name ?? '');
   return (
-    <form
+    <KeepForm
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -444,7 +445,7 @@ function MetadataForm({
         {t('materials.intelligence.save')}
       </button>
       <MaterialsError error={save.error} />
-    </form>
+    </KeepForm>
   );
 }
 
@@ -553,7 +554,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
   );
   const same = permission === share?.permission && !!share?.by && said === (share?.consent ?? '');
   return (
-    <form
+    <KeepForm
       aria-label={t('materials.editor.permission')}
       className={cardClass}
       onSubmit={(e) => {
@@ -612,7 +613,7 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
         <p className="text-sm text-muted-foreground">{t('materials.editor.permissionManagerOnly')}</p>
       )}
       <MaterialsError error={save.error} />
-    </form>
+    </KeepForm>
   );
 }
 
@@ -680,7 +681,7 @@ function BindSection({ material, olays }: { material: m.Material; olays: m.Olay[
     t('said.filed'),
   );
   return (
-    <form
+    <KeepForm
       aria-label={t('materials.editor.bind')}
       className={cardClass}
       onSubmit={(e) => {
@@ -706,7 +707,7 @@ function BindSection({ material, olays }: { material: m.Material; olays: m.Olay[
         {t('materials.editor.move')}
       </button>
       <MaterialsError error={bind.error} />
-    </form>
+    </KeepForm>
   );
 }
 

@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -209,7 +210,7 @@ function Rules({ rules, queues, scenarios, canManage }: { rules: Inbound; queues
   };
   const freeKey = MENU_KEYS.find((k) => !d.menu.some((m) => m.key === k));
   return (
-    <form onSubmit={submit}>
+    <KeepForm onSubmit={submit}>
       <section className="border-b border-border bg-surface px-5 py-5" aria-label={t('calls.inbound.hours')}>
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <h2 className="flex-1 text-sm font-medium">{t('calls.inbound.hours')}</h2>
@@ -342,7 +343,7 @@ function Rules({ rules, queues, scenarios, canManage }: { rules: Inbound; queues
           <Button type="submit" loading={save.isPending}>{t('common.save')}</Button>
         </div>
       )}
-    </form>
+    </KeepForm>
   );
 }
 
@@ -364,7 +365,7 @@ function Trial() {
   };
   return (
     <section className="border-b border-border bg-surface px-5 py-5" aria-label={t('calls.inbound.trial')}>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
+      <KeepForm className="flex flex-wrap items-end gap-2" onSubmit={submit}>
         <Field label={t('calls.inbound.caller')}>
           {(ids) => <Input id={ids.id} className="h-9 w-44" type="tel" required placeholder="+905…" value={from} onChange={(e) => setFrom(e.target.value)} />}
         </Field>
@@ -385,7 +386,7 @@ function Trial() {
           <FlaskConical className="h-4 w-4" aria-hidden="true" />
           {t('calls.inbound.try')}
         </Button>
-      </form>
+      </KeepForm>
       {out && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="status">
           {out.caller && <span className="font-medium">{out.caller.name}</span>}

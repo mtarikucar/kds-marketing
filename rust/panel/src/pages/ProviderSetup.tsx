@@ -5,7 +5,7 @@ import { connectorHooks } from '@/api/connectors';
 import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
 import { QueryState } from '@/components/QueryState';
-import { Card, CardContent, Disclosure } from '@/components/ui';
+import { controlClass, Card, CardContent, Disclosure } from '@/components/ui';
 import { useEntryCopy } from './entryCopy';
 
 /** The hooks API carries the configured public base URL, including its path prefix. */
@@ -29,7 +29,7 @@ function ProviderSetupBody() {
   return <div className="space-y-4">
     <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{copy('setupAudience')}</p>
     <QueryState query={hooks}>{hooks.data && <>
-      {base && base!==url && <div className="space-y-3"><label className="flex max-w-sm flex-col gap-2 text-sm">{copy('callbackProvider')}<select className="min-h-10 rounded-md border border-input bg-surface px-3" value={provider} onChange={event=>setProvider(event.target.value)}>{['meta','instagram','x','tiktok','tiktok_dm','tiktok_ads','linkedin','google'].map(value=><option key={value} value={value}>{value}</option>)}</select></label><CopyField label={t('providerSetup.callback',{provider})} value={`${base}/oauth/callback/${provider}`}/></div>}
+      {base && base!==url && <div className="space-y-3"><label className="flex max-w-sm flex-col gap-2 text-sm">{copy('callbackProvider')}<select className={controlClass} value={provider} onChange={event=>setProvider(event.target.value)}>{['meta','instagram','x','tiktok','tiktok_dm','tiktok_ads','linkedin','google'].map(value=><option key={value} value={value}>{value}</option>)}</select></label><CopyField label={t('providerSetup.callback',{provider})} value={`${base}/oauth/callback/${provider}`}/></div>}
     </>}</QueryState>
   </div>;
 }

@@ -8,7 +8,7 @@ import { wireFlow } from '@/api/flow';
 import type { CapabilityOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Input, Textarea } from '@/components/ui';
+import { controlClass, Button, Input, Textarea } from '@/components/ui';
 import { flowKey } from '@/lib/flow';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 
@@ -67,7 +67,7 @@ export function OwnSourceForm({ modules, initial, onDone }: {
     {endpoint.trim() && <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{t('connect.mcp.token')}</span>
       <Input required type="password" autoComplete="new-password" value={token} onChange={e => setToken(e.target.value)} /></label>}
     {modules.length > 0 && <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{t('connect.own.module')}</span>
-      <select className="h-10 rounded-md border border-border bg-background px-3 text-sm" value={module} onChange={e => setModule(e.target.value)}>
+      <select className={controlClass} value={module} onChange={e => setModule(e.target.value)}>
         <option value="">{t('connect.own.noModule')}</option>
         {modules.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>

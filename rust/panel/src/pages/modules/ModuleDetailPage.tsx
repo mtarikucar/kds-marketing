@@ -1,3 +1,4 @@
+import { KeepForm, leaveThen } from '@/lib/keepForm';
 import { Steps } from '@/pages/showcase/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +11,7 @@ import { installModule, removeModule, updateModule, type ModuleConfig, type Modu
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
+import { controlClass, Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
 import { moduleMissing, modulePath, modulesKey, useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { can, currentMembership } from '@/lib/roles';
@@ -100,7 +101,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
   // Keep missing/revoked selections visible so people can explicitly remove them, never silently drop.
   const missingAgents = agents.data ? config.agent_ids.filter(id => !agents.data.some(agent => agent.id === id)) : [];
   if (!workspaceActive) return null;
-  return <form onSubmit={submit} className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
+  return <KeepForm onSubmit={submit} className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
     {!canManage && <Callout tone="info">{copy('readOnly')}</Callout>}
     <fieldset className="flex min-w-0 flex-col gap-3" disabled={!canManage || save.isPending}>
       <legend className="mb-3 flex items-center gap-2 text-base font-medium"><Target className="h-4 w-4 text-primary" aria-hidden="true" />{copy('goal')}</legend>
@@ -113,7 +114,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
     <div className="flex min-w-0 flex-col gap-2">
       <label htmlFor="module-owner" className="flex items-center gap-2 text-base font-medium"><UserRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('owner')}</label>
       <select id="module-owner" value={config.owner} disabled={!canManage || save.isPending || team.isLoading} onChange={event => setConfig(old => ({ ...old, owner: event.target.value }))}
-        className="h-10 min-w-0 max-w-md rounded-md border border-border bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        className={cn(controlClass, 'max-w-md')}>
         <option value="">{copy('ownerNone')}</option>
         {members.map(m => <option key={m.user_id!} value={m.user_id!}>{m.display_name ?? m.email}</option>)}
         {config.owner && !members.some(m => m.user_id === config.owner) && <option value={config.owner}>{copy('ownerGone')}</option>}
@@ -131,7 +132,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
     </fieldset>
     <FormField label={copy('brief')} htmlFor="module-brief" hint={copy('briefHint')}><Textarea id="module-brief" value={config.brief} onChange={event => setConfig(old => ({ ...old, brief: event.target.value }))} maxLength={8000} rows={4} disabled={!canManage || save.isPending} /></FormField>
     <section aria-labelledby="module-agents"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 id="module-agents" className="text-base font-medium">{copy('assignedAgents')}</h2><Button asChild variant="ghost" size="sm"><Link to="/agents">{copy('agentsManage')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button></div><p className="mb-4 text-sm text-muted-foreground">{copy('assignedAgentsHint')}</p>
-      <QueryState query={agents}>{agents.data && agents.data.length > 8 && <Input className="mb-3" aria-label={copy('searchAgents')} placeholder={copy('searchAgents')} value={agentSearch} onChange={event => setAgentSearch(event.target.value)} />}<div className="grid max-h-80 gap-2 overflow-y-auto p-1 sm:grid-cols-2">
+      <QueryState query={agents}>{agents.data && agents.data.length > 8 && <Input type="search" className="mb-3" aria-label={copy('searchAgents')} placeholder={copy('searchAgents')} value={agentSearch} onChange={event => setAgentSearch(event.target.value)} />}<div className="grid max-h-80 gap-2 overflow-y-auto p-1 sm:grid-cols-2">
         {shownAgents?.map(agent => <label key={agent.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-md border border-border bg-surface p-4"><input type="checkbox" checked={config.agent_ids.includes(agent.id)} onChange={() => toggle('agent_ids', agent.id)} disabled={!canManage || save.isPending} className="h-4 w-4 shrink-0 accent-primary" /><Bot className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0"><span className="block truncate text-sm font-medium">{agent.client_name}</span><span className="block truncate text-xs text-muted-foreground">{agent.api_key_name}</span></span></label>)}
         {agents.data?.length === 0 && <p className="text-sm text-muted-foreground">{copy('noAssigned')}</p>}
         {missingAgents.map(id => <label key={id} className="flex min-w-0 items-center gap-3 rounded-md border border-border p-4 text-sm text-muted-foreground"><input type="checkbox" checked onChange={() => toggle('agent_ids', id)} disabled={!canManage || save.isPending} /><span className="break-all">{id}</span></label>)}
@@ -140,7 +141,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
     <ModuleSources module={module} canManage={canManage} />
     <p className="max-w-3xl text-xs leading-5 text-muted-foreground">{copy('selectionNote')}</p><ErrorCallout error={save.error} />
     {canManage && <div className="flex justify-end border-t border-border pt-4"><Button type="submit" loading={save.isPending} disabled={agents.isLoading || agents.isError || !linksOk}>{copy('save')}</Button></div>}
-  </form>;
+  </KeepForm>;
 }
 
 function InstalledModule({ module }: { module: WorkspaceModule }) {
@@ -174,7 +175,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
     {!workspaceActive && <ActivationNotice />}
     <OwnAlerts alerts={own.alerts} />
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>
-    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 strip border-b border-border">{own.screens.map(s => <button type="button" key={viewOf(s)} aria-pressed={s === shown} onClick={() => setTab(viewOf(s))} className={lineTab(s === shown)}>{s.title}</button>)}{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
+    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 strip border-b border-border">{own.screens.map(s => <button type="button" key={viewOf(s)} aria-pressed={s === shown} onClick={() => leaveThen(() => setTab(viewOf(s)))} className={lineTab(s === shown)}>{s.title}</button>)}{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => leaveThen(() => setTab(value))} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
     {shown ? <OwnScreen key={viewOf(shown)} module={shown.module} name={shown.name} /> : tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
         <ModuleIdentity config={module.config} />

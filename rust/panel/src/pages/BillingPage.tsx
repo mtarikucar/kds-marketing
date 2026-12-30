@@ -39,6 +39,7 @@ function BillingForm() {
   const prefilled = useRef(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<'amount' | 'paidAt' | null>(null);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(false);
   const controller = useRef<AbortController>();
@@ -60,7 +61,7 @@ function BillingForm() {
   async function submit(event: FormEvent, activation: boolean) {
     event.preventDefault();
     if (!data || busy || (activation ? !canActivate : !canReport)) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setWrong(null);
     controller.current = new AbortController();
     try {
       if (activation) {
@@ -71,10 +72,10 @@ function BillingForm() {
         const amountMinor = amount;
         const instant = new Date(paidAt);
         if (amountMinor === null || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
-          setError(t('billing.invalidAmount')); return;
+          setWrong('amount'); return;
         }
         if (!paidAt || !Number.isFinite(instant.getTime()) || instant.getTime() > Date.now()) {
-          setError(t('billing.invalidPaidAt')); return;
+          setWrong('paidAt'); return;
         }
         const evidence = {reference:data.payment_reference,amount_minor:amountMinor,paid_at:instant.toISOString()};
         const previous = lastReport.current;
@@ -119,8 +120,8 @@ function BillingForm() {
         <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{data.payment?copy('reportDetails'):copy('reportSection')}</summary>
         <form onSubmit={event=>void submit(event,false)} className="mt-4 max-w-md space-y-4" autoComplete="off" noValidate>
         <p className="text-sm leading-6 text-muted-foreground">{copy('reportHelp')}</p>
-        <Field label={t('billing.amount',{currency:data.price_currency})} hint={t('billing.amountHint',{price:formatMoney(data.price_minor,data.price_currency)})}>{ids=><MoneyInput id={ids.id} describedBy={ids.describedBy} currency={data.price_currency} minor={amount} onChange={setAmount} required/>}</Field>
-        <Field label={t('billing.paidAt')}>{ids=><Input id={ids.id} type="datetime-local" required max={localMinute(new Date())} value={paidAt} onChange={event=>setPaidAt(event.target.value)}/>}</Field>
+        <Field label={t('billing.amount',{currency:data.price_currency})} error={wrong==='amount'?t('billing.invalidAmount'):undefined} hint={t('billing.amountHint',{price:formatMoney(data.price_minor,data.price_currency)})}>{ids=><MoneyInput id={ids.id} describedBy={ids.describedBy} invalid={ids.invalid} currency={data.price_currency} minor={amount} onChange={setAmount} required/>}</Field>
+        <Field label={t('billing.paidAt')} error={wrong==='paidAt'?t('billing.invalidPaidAt'):undefined}>{ids=><Input id={ids.id} aria-describedby={ids.describedBy} aria-invalid={ids.invalid||undefined} type="datetime-local" required max={localMinute(new Date())} value={paidAt} onChange={event=>setPaidAt(event.target.value)}/>}</Field>
         <Button type="submit" disabled={busy}>{t('billing.report')}</Button>
       </form></details>}
       {canActivate && <form onSubmit={event=>void submit(event,true)} className="max-w-md space-y-4 border-t border-border pt-5" autoComplete="off">

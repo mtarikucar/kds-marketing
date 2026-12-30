@@ -1,3 +1,4 @@
+import { KeepForm, leaveThen } from '@/lib/keepForm';
 import { useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -119,7 +120,7 @@ function TemplateEditor({ current, onSaved }: { current: TemplateOut | null; onS
   const serverProblem = saveErrorText(t, save.error);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <form className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.templates.editor')}>
+      <KeepForm className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.templates.editor')}>
         <label className="flex flex-col gap-1 text-sm">
           {t('leads.templates.name')}
           <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
@@ -169,7 +170,7 @@ function TemplateEditor({ current, onSaved }: { current: TemplateOut | null; onS
             )}
           </div>
         )}
-      </form>
+      </KeepForm>
       <section className="flex flex-col gap-3 rounded-lg bg-surface-muted/60 p-4" aria-label={t('leads.templates.preview')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">{t('leads.templates.preview')}</h2>
@@ -245,7 +246,7 @@ export function OutreachTemplates() {
             <CardTitle className="text-base">{t('leads.templates.list')}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            <Button size="sm" variant="outline" onClick={() => setSelected('new')}>
+            <Button size="sm" variant="outline" onClick={() => leaveThen(() => setSelected('new'))}>
               {t('leads.templates.new')}
             </Button>
             <label className="flex items-center gap-2 text-sm">
@@ -263,7 +264,7 @@ export function OutreachTemplates() {
                         type="button"
                         aria-current={selected === template.id ? 'true' : undefined}
                         className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 touch:min-h-11 text-start text-sm hover:bg-surface-muted aria-[current]:bg-primary/10 aria-[current]:font-medium aria-[current]:text-primary"
-                        onClick={() => setSelected(template.id)}
+                        onClick={() => leaveThen(() => setSelected(template.id))}
                       >
                         <span className="truncate">{template.name}</span>
                         <span className="flex gap-1">

@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Plus, Send } from 'lucide-react';
@@ -5,12 +6,12 @@ import { emitFlowRecord, giveFlowRecord, type FormatField } from '@/api/flow';
 import type { WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Checkbox, Disclosure, Input, Textarea, toast } from '@/components/ui';
+import { controlClass, Button, Checkbox, Disclosure, Input, Textarea, toast } from '@/components/ui';
 import { fieldLabel, flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
 import { FormField } from '@/pages/modules/FormField';
 import { useFlowCopy } from './copy';
 
-const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const selectClass = controlClass;
 
 const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
 /** `1.250,5` and `1250.5` alike; null when it is no number. */
@@ -102,7 +103,7 @@ export function RecordForm({ mode, module, onSent }: { mode: 'give' | 'emit'; mo
   const submit = (event: FormEvent) => { event.preventDefault(); if (ready && !send.isPending) send.mutate(); };
   const input = (f: FormatField) => <Field key={f.name} id={`${id}-${f.name}`} field={f} value={typed[f.name] ?? ''} onChange={(v) => setTyped((now) => ({ ...now, [f.name]: v }))} />;
   return (
-    <form onSubmit={submit} aria-label={copy(mode)} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4">
+    <KeepForm onSubmit={submit} aria-label={copy(mode)} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4">
       <button type="button" aria-expanded className="flex items-center justify-between text-sm font-medium" onClick={() => setOpen(false)}>{copy(mode)}<ChevronDown className="h-4 w-4 rotate-180" aria-hidden="true" /></button>
       {kinds.length > 1 && <FormField label={copy('kind')} htmlFor={`${id}-kind`}><select id={`${id}-kind`} className={selectClass} value={kind} onChange={(e) => { setKind(e.target.value); setTyped({}); }}>{kinds.map((k) => <option key={k} value={k}>{words.name(k)}</option>)}</select></FormField>}
       <FormField label={copy('recordTitle')} htmlFor={`${id}-title`}><Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} autoComplete="off" /></FormField>
@@ -111,6 +112,6 @@ export function RecordForm({ mode, module, onSent }: { mode: 'give' | 'emit'; mo
       {optional.length > 0 && <Disclosure title={copy('moreFields')}><div className="flex flex-col gap-4">{optional.map(input)}</div></Disclosure>}
       <ErrorCallout error={send.error} />
       <Button type="submit" size="sm" className="self-start" loading={send.isPending} disabled={!ready}><Icon className="h-4 w-4" aria-hidden="true" />{copy(mode === 'give' ? 'give' : 'send')}</Button>
-    </form>
+    </KeepForm>
   );
 }

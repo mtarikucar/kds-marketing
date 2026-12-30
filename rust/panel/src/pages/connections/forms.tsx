@@ -7,7 +7,7 @@ import { reconnectConnector, setCredentials, startOAuth } from '@/api/connectors
 import type { Capability, CapabilityOut, CredentialInput, OAuthFlow, Provider } from '@/api/types';
 import { ConnectorRenewal } from '@/components/ConnectorRenewal';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import {
+import { controlClass,
   Button,
   Callout,
   Card,
@@ -628,7 +628,7 @@ function MailboxForm({ capability, onDone }: { capability: Capability | null; on
     <TextField label={t('connect.mail.smtp_host')} value={other ? form.smtp_host : smtp} onChange={set('smtp_host')} />
     <TextField label={t('connect.mail.imap_host')} value={other ? form.imap_host : imap} onChange={set('imap_host')} />
     <TextField label={t('connect.mail.username')} value={form.username} placeholder={form.address || undefined} onChange={set('username')} />
-    <Field label={t('connect.mail.tls')}>{(ids) => <select id={ids.id} className="rounded-md border border-border bg-surface p-2" value={tls} onChange={(e) => setTls(e.target.value as typeof tls)}>
+    <Field label={t('connect.mail.tls')}>{(ids) => <select id={ids.id} className={controlClass} value={tls} onChange={(e) => setTls(e.target.value as typeof tls)}>
       <option value="implicit">TLS (SMTP 465 / IMAP 993)</option><option value="start_tls">STARTTLS (SMTP 587 / IMAP 143)</option>
     </select>}</Field>
   </div>;

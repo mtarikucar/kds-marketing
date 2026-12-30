@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +54,7 @@ function GeneralForm({ settings, editable }: { settings: OutreachSettingsOut; ed
     guard((release) => save.mutate(input, { onSettled: release }));
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} aria-label={t('leads.settings.general')}>
+    <KeepForm className="flex flex-col gap-4" onSubmit={submit} aria-label={t('leads.settings.general')}>
       <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4 text-sm" disabled={!editable}>
         <legend className="px-1 font-semibold">{t('leads.settings.sending')}</legend>
         <label className="flex items-center gap-2">
@@ -103,7 +104,7 @@ function GeneralForm({ settings, editable }: { settings: OutreachSettingsOut; ed
           </Button>
         </div>
       )}
-    </form>
+    </KeepForm>
   );
 }
 

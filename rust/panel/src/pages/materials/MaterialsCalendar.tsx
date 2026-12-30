@@ -1,3 +1,4 @@
+import { KeepForm } from '@/lib/keepForm';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -46,8 +47,10 @@ function EntryForm({
   const [enabled, setEnabled] = useState(entry.enabled);
   const [problem, setProblem] = useState<'key' | 'name' | 'window' | 'lead' | null>(null);
   const save = useMaterialsMutation((row: m.CalendarEntry) => m.calendarSet(row), onDone, t('said.saved'));
+  const wrong = (at: NonNullable<typeof problem>) =>
+    problem === at && <span role="alert" className="text-xs text-danger">{t(`materials.calendar.problem.${at}`)}</span>;
   return (
-    <form
+    <KeepForm
       aria-label={isNew ? t('materials.calendar.add') : entry.name}
       className="grid grid-cols-1 gap-3 rounded-md border border-border p-3 sm:grid-cols-2"
       noValidate
@@ -82,13 +85,15 @@ function EntryForm({
       {isNew && (
         <label className="flex flex-col gap-1 text-sm">
           <span>{t('materials.calendar.key')}</span>
-          <input className={fieldClass} value={key} onChange={(e) => setKey(e.target.value)} />
+          <input aria-invalid={problem === 'key' || undefined} className={fieldClass} value={key} onChange={(e) => setKey(e.target.value)} />
           <span className="text-xs text-muted-foreground">{t('materials.calendar.keyHelp')}</span>
+        {wrong('key')}
         </label>
       )}
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('materials.calendar.name')}</span>
-        <input className={fieldClass} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+        <input aria-invalid={problem === 'name' || undefined} className={fieldClass} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+        {wrong('name')}
       </label>
       {isNew && (
         <label className="flex flex-col gap-1 text-sm">
@@ -101,7 +106,7 @@ function EntryForm({
       )}
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('materials.calendar.start')}</span>
-        <input
+        <input aria-invalid={problem === 'window' || undefined}
           className={fieldClass}
           type="date"
           value={start}
@@ -110,33 +115,30 @@ function EntryForm({
       </label>
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('materials.calendar.end')}</span>
-        <input
+        <input aria-invalid={problem === 'window' || undefined}
           className={fieldClass}
           type="date"
           value={end}
           min={start || undefined}
           onChange={(e) => setEnd(e.target.value)}
         />
+        {wrong('window')}
       </label>
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('materials.calendar.lead')}</span>
-        <input
+        <input aria-invalid={problem === 'lead' || undefined}
           className={fieldClass}
           inputMode="numeric"
           value={lead}
           placeholder={t('materials.calendar.leadDefault')}
           onChange={(e) => setLead(e.target.value)}
         />
+        {wrong('lead')}
       </label>
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         {t('materials.calendar.enabled')}
       </label>
-      {problem && (
-        <p role="alert" className="text-sm text-danger sm:col-span-2">
-          {t(`materials.calendar.problem.${problem}`)}
-        </p>
-      )}
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <button className={primaryClass} disabled={save.isPending}>
           {t('materials.calendar.save')}
@@ -148,7 +150,7 @@ function EntryForm({
       <div className="sm:col-span-2">
         <MaterialsError error={save.error} />
       </div>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -220,10 +222,11 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
   const [aiStandalone, setAiStandalone] = useState(policy.ai_standalone);
   const [invalid, setInvalid] = useState(false);
   const save = useMaterialsMutation((p: m.MaterialPolicy) => m.materialPolicySet(p), undefined, t('said.saved'));
-  const field = (label: string, help: string, value: string, set: (v: string) => void) => (
+  const field = (label: string, help: string, max: number, value: string, set: (v: string) => void) => (
     <label className="flex flex-col gap-1 text-sm">
       <span>{label}</span>
       <input
+        aria-invalid={(invalid && typeof days(value, max) !== 'number') || undefined}
         className={fieldClass}
         inputMode="numeric"
         value={value}
@@ -234,7 +237,7 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
     </label>
   );
   return (
-    <form
+    <KeepForm
       className={cardClass}
       noValidate
       onSubmit={(e) => {
@@ -248,9 +251,9 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
     >
       <h4 className="font-semibold">{t('materials.policy.title')}</h4>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {field(t('materials.policy.lead'), t('materials.policy.leadHelp'), lead, setLead)}
-        {field(t('materials.policy.reuse'), t('materials.policy.reuseHelp'), reuse, setReuse)}
-        {field(t('materials.policy.recap'), t('materials.policy.recapHelp'), recap, setRecap)}
+        {field(t('materials.policy.lead'), t('materials.policy.leadHelp'), 90, lead, setLead)}
+        {field(t('materials.policy.reuse'), t('materials.policy.reuseHelp'), 365, reuse, setReuse)}
+        {field(t('materials.policy.recap'), t('materials.policy.recapHelp'), 365, recap, setRecap)}
       </div>
       <label className="flex items-start gap-3 text-sm">
         <input
@@ -278,7 +281,7 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
         <p className="text-sm text-muted-foreground">{t('materials.calendar.managerOnly')}</p>
       )}
       <MaterialsError error={save.error} />
-    </form>
+    </KeepForm>
   );
 }
 

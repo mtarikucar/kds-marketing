@@ -5,7 +5,7 @@ import { saveFlowTopic, setFlowPort, type FormatField } from '@/api/flow';
 import { can } from '@/lib/roles';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Checkbox, cn, Dialog, DialogContent, DialogTitle, Input, Label } from '@/components/ui';
+import { controlClass, Button, Checkbox, cn, Dialog, DialogContent, DialogTitle, Input, Label } from '@/components/ui';
 import { fieldLabel, flowKey, kindKeyOf, portNode, useFlowGraph, useKindWords } from '@/lib/flow';
 import { FormatEditor } from './FormatEditor';
 import { useFlowCopy } from './copy';
@@ -87,7 +87,7 @@ function PortForm({ moduleId, side, onDone }: { moduleId: string; side: 'input' 
         topic === k.key ? 'border-primary bg-primary/10 font-medium text-primary' : 'border-border text-muted-foreground hover:text-foreground')}>{words.name(k.key)}</button>)}</div>
     <div className="flex flex-wrap items-center gap-2">
       <Input aria-label={copy('newTopic')} placeholder={copy('newTopic')} value={typed} maxLength={40} className="h-9 min-w-40 flex-1" onChange={e => { setTyped(e.target.value); setTopic(null); }} />
-      {fresh && !topic && <select aria-label={copy('topicType')} value={type} onChange={e => setType(e.target.value)} className="h-9 rounded-md border border-border bg-background px-2 text-sm">
+      {fresh && !topic && <select aria-label={copy('topicType')} value={type} onChange={e => setType(e.target.value)} className={controlClass}>
         <option value={OWN}>{copy('ownFields')}</option>
         {kinds.filter(k => typeOf(k.key) === k.key).map(k => <option key={k.key} value={k.key}>{copy('sameAs', words.name(k.key))}</option>)}
       </select>}

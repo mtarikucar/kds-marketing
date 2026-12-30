@@ -4,6 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from './cn';
+import { useKeepOpen } from './Dialog';
 import { IconButton } from './IconButton';
 
 /**
@@ -69,13 +70,16 @@ export interface SheetContentProps
 export const SheetContent = forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ side = 'right', className, children, hideClose, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+>(({ side = 'right', className, children, hideClose, onEscapeKeyDown, onInteractOutside, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
+  const keep = useKeepOpen();
   return (
     <SheetPortal>
       <SheetOverlay />
       <DialogPrimitive.Content ref={ref} className={cn(sheet({ side }), className)}
+        onEscapeKeyDown={(event) => { onEscapeKeyDown?.(event); keep.hold(event); }}
+        onInteractOutside={(event) => { onInteractOutside?.(event); keep.hold(event); }}
         onOpenAutoFocus={(event) => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           onOpenAutoFocus?.(event);
@@ -87,11 +91,13 @@ export const SheetContent = forwardRef<
             opener.current.focus({ preventScroll: true });
           }
         }}
+        {...keep.on}
         {...props}>
         {children}
+        {keep.ask}
         {!hideClose && (
           <DialogPrimitive.Close asChild>
-            <IconButton aria-label={t('kit.close')} variant="ghost" size="sm" className="absolute end-4 top-4">
+            <IconButton aria-label={t('kit.close')} variant="ghost" size="sm" className="absolute end-4 top-4" onClick={keep.hold}>
               <X className="h-4 w-4" />
             </IconButton>
           </DialogPrimitive.Close>

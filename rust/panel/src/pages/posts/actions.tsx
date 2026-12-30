@@ -1,3 +1,4 @@
+import { cn } from '@/components/ui/cn';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -15,7 +16,7 @@ import {
 import { projectGet, projectMaterials, projectRequestUpdate, projectUpdate } from '@/api/projects';
 import { accountPause } from '@/api/social';
 import * as studio from '@/api/studio';
-import { Button, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogTitle, toast } from '@/components/ui';
+import { controlClass, Button, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogTitle, toast } from '@/components/ui';
 import { MaterialsError } from '../materials/MaterialsShared';
 import { StudioError } from '../StudioShared';
 import { studioHref } from './location';
@@ -40,7 +41,7 @@ export interface ActionContext {
   onGone?: (rowId: string, gone: boolean) => void;
 }
 
-const fieldClass = 'min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const fieldClass = controlClass;
 
 /** The consequence line of "Düzenleme iste" (§2.7.1), from the server's siblings. */
 function siblingsLine(t: TFunction, row: PostRow): string[] {
@@ -83,7 +84,7 @@ export function RedoDialog({ row, prefill, onClose }: { row: PostRow; prefill?: 
           <label className="block">
             <span className="sr-only">{t('postsPage.redo.title')}</span>
             <textarea
-              className={`${fieldClass} min-h-24`}
+              className={cn(fieldClass, 'min-h-24 touch:min-h-24')}
               required
               maxLength={2000}
               autoFocus
