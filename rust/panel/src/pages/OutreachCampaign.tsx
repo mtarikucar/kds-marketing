@@ -434,7 +434,7 @@ function CampaignEditor({ out }: { out: CampaignOut | null }) {
       {c?.approval && <p className="text-sm text-muted-foreground">{t('leads.campaign.saveVoidsApproval')}</p>}
       <ErrorCallout error={save.error} />
       <div>
-        <Button type="submit" disabled={!valid} loading={save.isPending}>
+        <Button type="submit" variant={c ? 'outline' : 'primary'} disabled={!valid} loading={save.isPending}>
           {c ? t('leads.campaign.saveRevision') : t('leads.campaign.create')}
         </Button>
       </div>
@@ -512,7 +512,7 @@ function ControlButton({
     onError: (err) => toast.error(errorMessage(t, err)),
   });
   return (
-    <Button variant={variant} disabled={disabled} loading={act.isPending} onClick={() => !act.isPending && act.mutate()}>
+    <Button variant={variant} className={variant === 'ghost' ? 'text-danger hover:text-danger' : undefined} disabled={disabled} loading={act.isPending} onClick={() => !act.isPending && act.mutate()}>
       {label}
     </Button>
   );
@@ -539,10 +539,12 @@ function RunControls({ out }: { out: CampaignOut }) {
   const final = c.status === 'completed' || c.status === 'canceled';
   const blockedList = (c.status === 'draft' || c.status === 'paused') && blocked;
   const says = blockedList || out.waiting_for || c.pause_reason || (out.approval_required && c.status === 'draft');
+  // Before anybody is in it, what it waits for is the news: a launch, or an approval.
+  const before = c.status === 'draft' || c.status === 'awaiting_approval';
   return (
     <Lead
-      title={t('leads.campaign.active', { n: out.active_enrollments })}
-      state={<CampaignStatusBadge status={c.status} reach={out} />}
+      title={before ? t(`leads.campaignStatus.${c.status}`) : t('leads.campaign.active', { n: out.active_enrollments })}
+      state={before ? undefined : <CampaignStatusBadge status={c.status} reach={out} />}
       line={t('leads.campaign.revision', { revision: c.revision })}
       action={!final && (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t('leads.campaign.run')}>

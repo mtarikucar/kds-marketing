@@ -1938,10 +1938,7 @@
     "create": "Create a budget item",
     "columns": {
       "name": "Name",
-      "kind": "Kind",
-      "unit": "Unit",
       "cap": "Cap",
-      "period": "Period",
       "spent": "Spent this period",
       "remaining": "Remaining"
     },
@@ -4086,7 +4083,6 @@
         "name": "Campaign",
         "status": "Status",
         "steps": "Steps",
-        "revision": "Revision",
         "launched": "Launched"
       },
       "empty": "No campaigns",

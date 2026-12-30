@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { Layers } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
@@ -34,11 +35,12 @@ describe('the page bar', () => {
     expect(screen.getByRole('link', { name: 'Sales' })).toHaveAttribute('href', '/sales');
   });
 
-  it('names the two nearest on a side and counts the rest', () => {
+  it('names the two nearest on a side and keeps the rest one tap away', async () => {
     const near = ['ads', 'sales', 'calls', 'ideas'].map((id) => ({ id, name: id, to: `/${id}` }));
     bar({ next: near });
     expect(screen.getAllByRole('link').map((l) => l.textContent)).toEqual(['Ad', 'ads', 'sales']);
-    expect(screen.getByText('+2')).toHaveAttribute('title', 'calls, ideas');
+    await userEvent.click(screen.getByRole('button', { name: 'calls, ideas' }));
+    expect(await screen.findByRole('menuitem', { name: 'calls' })).toHaveAttribute('href', '/calls');
   });
 
   it('leads back up on an inner page, and not to the page it already is', () => {

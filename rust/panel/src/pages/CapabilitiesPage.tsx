@@ -1,3 +1,5 @@
+import { ConnectorHealthBadge } from '@/components/ConnectorHealthBadge';
+import { healthView } from '@/lib/connectors';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -102,7 +104,12 @@ export function CapabilitiesPage() {
   const groups = useQuery({ queryKey: GROUPS_KEY, queryFn: listGroups });
   const health = useQuery({ queryKey: CONNECTOR_HEALTH_KEY, queryFn: connectorHealth, enabled: canProbe });
   const healthOf = (id: string) => health.data?.find((h) => h.capability_id === id);
-  const asks = (item: CapabilityOut) => Number(standingOf(item, healthOf(item.capability.id)) === 'attention');
+  // A sign-in that ran out or a failed check says more than where the connection stands.
+  const warned = (item: CapabilityOut) => {
+    const h = healthOf(item.capability.id);
+    return h && item.capability.reach === 'connector' && item.effective_status !== 'retired' && !['ok', 'never'].includes(healthView(h).kind) ? h : null;
+  };
+  const asks = (item: CapabilityOut) => Number(standingOf(item, healthOf(item.capability.id)) === 'attention' || !!warned(item));
   const usedBy = (item: CapabilityOut) => installedModules.filter((module) => module.config.capability_ids.includes(item.capability.id));
 
   const needle = plain(search.trim());
@@ -180,6 +187,7 @@ export function CapabilitiesPage() {
                   {visibleItems.map((item) => {
                     const c = item.capability;
                     const h = healthOf(c.id);
+                    const bad = warned(item);
                     const users = usedBy(item);
                     return <li key={c.id} data-capability-id={c.id}>
                       <button type="button" onClick={() => open(c.id)}
@@ -192,7 +200,7 @@ export function CapabilitiesPage() {
                             {users.length > 0 && <> · {users.map((m) => m.blueprint.name).join(', ')}</>}
                           </span>
                         </span>
-                        <StandingMark standing={standingOf(item, h)} className="shrink-0" />
+                        {bad ? <span className="min-w-0 max-w-[50%] shrink-0"><ConnectorHealthBadge health={bad} /></span> : <StandingMark standing={standingOf(item, h)} className="shrink-0" />}
                         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       </button>
                     </li>;

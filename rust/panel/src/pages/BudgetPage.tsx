@@ -761,7 +761,7 @@ export function BudgetPage() {
         )}
       </QueryState>
       <BreakdownPeriod view={breakdown}>
-        <ItemsSpending items={items.data ?? []} breakdown={breakdown.query.data} />
+        {items.data && <ItemsSpending items={items.data} breakdown={breakdown.query.data} />}
       </BreakdownPeriod>
       {breakdown.query.data && <SpendingStops stop={breakdown.query.data.stop} manage={canManage} />}
       {canManage && (

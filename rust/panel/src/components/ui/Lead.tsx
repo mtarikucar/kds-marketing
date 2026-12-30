@@ -40,8 +40,7 @@ export function LeadNumbers({ items }: { items: LeadNumber[] }) {
       {items.map(({ label, value, under }, i) => (
         <div key={label} className={cn('min-w-0', i === 0 && 'max-sm:col-span-2')}>
           <dt className="text-caption text-muted-foreground">{label}</dt>
-          <dd className={cn('mt-0.5 break-words tabular-nums', i === 0 ? 'text-h2 font-semibold leading-8' : 'text-base font-medium leading-8')}>{value}</dd>
-          {under}
+          <dd className={cn('mt-0.5 break-words tabular-nums', i === 0 ? 'text-h2 font-semibold leading-8' : 'text-base font-medium leading-8')}>{value}{under}</dd>
         </div>
       ))}
     </dl>
@@ -53,7 +52,7 @@ export function More({ title, children, className, open }: { title: ReactNode; c
   return (
     <details open={open} className={cn('group min-w-0', className)}>
       <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded text-caption font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <ChevronDown className="h-4 w-4 shrink-0 -rotate-90 transition-transform group-open:rotate-0 rtl:rotate-90" aria-hidden="true" />{title}
+        <ChevronDown className="h-4 w-4 shrink-0 -rotate-90 transition-transform group-open:rotate-0" aria-hidden="true" />{title}
       </summary>
       <div className="pt-2">{children}</div>
     </details>

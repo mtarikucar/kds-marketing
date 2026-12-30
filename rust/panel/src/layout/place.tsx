@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { createContext, useContext } from 'react';
 import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, Phone, Plug, Send, ShoppingBag, Store, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
@@ -86,8 +87,11 @@ export function PlaceTrail() {
       const Icon = MODULE_ICONS[n.id] ?? Layers;
       return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption leading-5 text-muted-foreground hover:text-foreground hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
     })}
-    {list.length > NEAR && <span title={list.slice(NEAR).map(n => n.name).join(', ')} className="text-caption leading-5 text-muted-foreground">+{list.length - NEAR}</span>}
-    {place.module && <><OpenEnds kinds={list.length ? [] : open ?? []} /><AddPort moduleId={place.module} side={which} /></>}</p>
+    {list.length > NEAR && <DropdownMenu>
+      <DropdownMenuTrigger aria-label={list.slice(NEAR).map(n => n.name).join(', ')} className="rounded text-caption leading-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+{list.length - NEAR}</DropdownMenuTrigger>
+      <DropdownMenuContent>{list.slice(NEAR).map(n => <DropdownMenuItem key={n.id} asChild><Link to={n.to}>{n.name}</Link></DropdownMenuItem>)}</DropdownMenuContent>
+    </DropdownMenu>}
+    {place.module && <><OpenEnds kinds={(open ?? []).slice(0, Math.max(0, NEAR - list.length))} /><AddPort moduleId={place.module} side={which} /></>}</p>
   </div>;
   return <nav aria-label={t('place.trail')} className="hidden shrink-0 gap-5 xl:flex">
     {side(t('place.from'), place.from, place.unfed, 'input')}

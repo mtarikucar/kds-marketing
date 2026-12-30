@@ -100,17 +100,16 @@ export function Kinds({ consumes, produces }: { consumes: string[]; produces: st
   );
 }
 
-/** A tool's own name says something to an agent, nothing to the person reading the page. */
-const TOOL = /\b[a-z0-9]+(?:[_.][a-z0-9]+)+\b/;
 export const capital = (s: string) => s.slice(0, 1).toLocaleUpperCase('en') + s.slice(1);
 
 /** What a step is, and how it is done: a step is written as "name: how", or as sentences. */
 export function stepWords(step: string): { name: string; how: string } {
-  const cut = /[:;.](?=\s)/.exec(step);
+  // A pause ends the name; the point of "e.g." is none.
+  const cut = /(?<!\b(?:e\.g|i\.e|etc|vs))[:;.](?=\s)/i.exec(step);
   const whole = !cut || cut.index > 80;
   const name = whole ? step : step.slice(0, cut.index);
-  const how = (whole ? '' : step.slice(cut.index + 1)).split(/(?<=[.;])\s+/).map((s) => s.trim()).filter((s) => s && !TOOL.test(s)).join(' ');
-  return { name: name.replace(/\.$/, '').trim(), how: capital(how.replace(/;$/, '.')) };
+  const how = whole ? '' : step.slice(cut.index + 1).trim();
+  return { name: name.replace(/\.$/, '').trim(), how: capital(how) };
 }
 
 /** How many steps are read before the rest is asked for. */

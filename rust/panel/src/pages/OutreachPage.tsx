@@ -24,6 +24,11 @@ export function OutreachPage() {
     queryKey: [...key, 'outreach', 'campaigns', status || 'all'],
     queryFn: () => listCampaigns({ status: status || undefined }),
   });
+  // What waits for an approval comes first; the rest keep the server's order.
+  const rows = useMemo(() => {
+    const waits = (c: CampaignListItem) => Number(c.status === 'awaiting_approval');
+    return [...(campaigns.data?.items ?? [])].sort((a, b) => waits(b) - waits(a));
+  }, [campaigns.data]);
   const columns = useMemo<ColumnDef<CampaignListItem, unknown>[]>(
     () => [
       {
@@ -107,7 +112,7 @@ export function OutreachPage() {
       <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns}>
         <DataTable
           columns={columns}
-          data={campaigns.data?.items ?? []}
+          data={rows}
           emptyState={status ? (
             <EmptyState title={t('leads.filteredEmpty.title')} description={t('leads.filteredEmpty.body')}
               action={<Button variant="outline" onClick={() => setStatus('')}>{t('leads.filteredEmpty.clear')}</Button>} />

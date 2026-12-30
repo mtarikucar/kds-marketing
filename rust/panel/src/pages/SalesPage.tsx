@@ -192,6 +192,17 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
   const label = (key?: string) => stages.find((s) => s.key === key)?.label ?? key ?? '';
   const order = item?.order;
   const minor = order ? parseMinor(amount, minorDigits(order.currency)) : null;
+  // An answer the order waits for comes before its payment.
+  const asked = byHand || !!item?.approvals.some((a) => !a.answer);
+  const payment = order && !order.closed_at && (
+    <form
+      className="flex items-end gap-2"
+      onSubmit={(e) => { e.preventDefault(); if (minor && minor > 0) pay.mutate({ id: order.id, minor }); }}
+    >
+      <Input aria-label={t('sales.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <Button type="submit" variant={asked ? 'outline' : 'primary'} disabled={!minor || pay.isPending}><Wallet aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.pay')}</Button>
+    </form>
+  );
   return (
     <Sheet open={!!item} onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent side="right" className="w-full sm:max-w-md">
@@ -203,24 +214,7 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                 {item.stage_label} · {formatMoney(order.amount_minor, order.currency)}
               </p>
             </SheetHeader>
-            {!order.closed_at && (
-              <form
-                className="flex items-end gap-2"
-                onSubmit={(e) => { e.preventDefault(); if (minor && minor > 0) pay.mutate({ id: order.id, minor }); }}
-              >
-                <Input aria-label={t('sales.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-                <Button type="submit" disabled={!minor || pay.isPending}><Wallet aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.pay')}</Button>
-              </form>
-            )}
-            <Heard value={order.heard_from ?? ''} disabled={heard.isPending} onChange={(from) => heard.mutate({ id: order.id, from })} />
-            {item.came_by && (
-              <p className="text-sm text-muted-foreground">
-                {t('sales.cameBy')}{' '}
-                {item.came_by.source_url
-                  ? <a href={item.came_by.source_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{cameBy(item.came_by)}</a>
-                  : <span className="text-foreground">{cameBy(item.came_by)}</span>}
-              </p>
-            )}
+            {!asked && payment}
             {byHand && (
               <section aria-label={t('sales.blocked.needs_approval')} className="rounded-md border border-warning/40 bg-warning-subtle p-3">
                 <p className="flex items-center gap-1.5 text-sm font-medium"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-warning" />{item.stage_label}</p>
@@ -257,6 +251,16 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                   ))}
                 </ul>
               </section>
+            )}
+            {asked && payment}
+            <Heard value={order.heard_from ?? ''} disabled={heard.isPending} onChange={(from) => heard.mutate({ id: order.id, from })} />
+            {item.came_by && (
+              <p className="text-sm text-muted-foreground">
+                {t('sales.cameBy')}{' '}
+                {item.came_by.source_url
+                  ? <a href={item.came_by.source_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{cameBy(item.came_by)}</a>
+                  : <span className="text-foreground">{cameBy(item.came_by)}</span>}
+              </p>
             )}
             {order.closed_at && !order.cancelled && <OrderThanks key={order.id} order={order} />}
             <section aria-label={t('sales.history')}>

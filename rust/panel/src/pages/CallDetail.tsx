@@ -326,7 +326,7 @@ export function CallDetail() {
                 </div>
               )}
             </Lead>
-            <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_1fr]">
             <Card className="lg:row-span-4">
               <CardHeader>
                 <CardTitle className="text-base font-semibold">{t(call.data.dial ? 'calls.dial.title' : 'calls.detail.turns')}</CardTitle>

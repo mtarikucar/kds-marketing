@@ -393,12 +393,12 @@ function money(minor: number | undefined, currency: string | undefined): string 
 
 const WINDOWS = [7, 30, 90] as const;
 
-/** Every source side by side by what it brought, measured by the workspace's goal. */
 /** Nothing to say: it stands back, so the numbers that are there are read. */
 function None() {
   return <span className="font-normal text-muted-foreground/60">—</span>;
 }
 
+/** Every source side by side by what it brought, measured by the workspace's goal. */
 function SourcesCompare() {
   const copy = useCopy();
   const workspaceId = useSession().data?.current_workspace;

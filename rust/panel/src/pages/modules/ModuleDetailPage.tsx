@@ -1,3 +1,4 @@
+import { Steps } from '@/pages/showcase/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Bot, Check, Download, FileText, Lock, Plug, Plus, SlidersHorizontal, Store, Target, Trash2, UserRound, X } from 'lucide-react';
@@ -182,7 +183,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
         <ModuleIdentity config={module.config} />
         {module.config.brief && <section><h2 className="mb-3 text-base font-medium">{copy('storedInstructions')}</h2><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{module.config.brief}</p></section>}
-        <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <ol className="divide-y divide-border">{module.blueprint.workflow.map((step, index) => <li key={index} className="flex gap-4 py-4"><span className="w-6 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{String(index + 1).padStart(2, '0')}</span><p className="min-w-0 break-words text-sm leading-6 [overflow-wrap:anywhere]">{step}</p></li>)}</ol> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
+        <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <Steps steps={module.blueprint.workflow} /> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
         <Button variant="outline" size="sm" className="self-start" onClick={() => setTab('setup')}><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{copy('configure')}</Button>
       </div>
       <aside data-tour="module-reqs" className="flex min-w-0 flex-col gap-6 border-t border-border pt-6 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0">{module.installed && <ModuleSeat moduleId={module.blueprint.id} />}<ModulePlace key={`${module.blueprint.id}:${module.revision}`} module={module} /><section><h2 className="mb-3 text-sm font-medium">{copy('requirements')}</h2>{module.blueprint.requirements.length ? <ul className="space-y-3">{module.blueprint.requirements.map((requirement, index) => {
