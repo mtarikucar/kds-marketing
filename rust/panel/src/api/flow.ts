@@ -5,7 +5,8 @@ import { request, seg } from './client';
 export interface FormatField { name: string; type: 'text' | 'number' | 'boolean' | 'date' | 'list' | 'object' | 'any'; required?: boolean; about?: string }
 export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean; /** Its format; empty: free. */ fields?: FormatField[]; /** The type it carries: its own name unless it is a further topic of a type. */ type?: string; /** What a person named it. */ label?: string }
 /** How many of one kind of thing wait in a module (`jt_app::usecases::flow::Waits`). */
-export interface FlowWaits { unit: string; count: number }
+export interface FlowWaits { /** Whom it waits for; `list`: a stock nobody has to work off. Absent on a server older than the panel. */ who?: WaitsFor; unit: string; count: number }
+export type WaitsFor = 'person' | 'agent' | 'list';
 export interface FlowInput { kind: string; waiting: number; from: string[] }
 export interface FlowNode {
   id: string;

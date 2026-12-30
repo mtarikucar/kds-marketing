@@ -6319,6 +6319,7 @@ async fn keep_with(
         created_at: ctx.now,
         line_outbox_id: None,
     };
+    super::asked::close_answered(ctx, r, c.id).await?;
     // Claimed before anything is made: a run that loses finds the winner's item.
     let mut won = r.auto_reply().owner_item_insert(&fresh).await?;
     // When the owner was asked, so a hand-back does not run the same message again

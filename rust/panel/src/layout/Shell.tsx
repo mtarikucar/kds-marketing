@@ -60,7 +60,7 @@ import { ownAt, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
 import { useOwnWords } from '@/pages/own/words';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
-import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
+import { MODULE_ICONS, PlaceContext, elsewhereWords, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
 import { useModules, modulePath, modulesKey, moduleReady, moduleVisibleTo, usePinned } from '@/lib/modules';
 import { PageLoading } from '@/lib/lazyPage';
@@ -334,7 +334,7 @@ function placeOf(pathname: string, t: TFunction, g: ReturnType<typeof useFlowGra
   const loose = (side: 'input' | 'output') => (g?.loose ?? []).filter(l => l.module === id && l.side === side).map(l => l.kind);
   return {
     up: here && pathname.startsWith(`${modulePath(here)}/`) ? { id: here.blueprint.id, name: here.blueprint.name, to: modulePath(here) } : null,
-    Icon: (id && MODULE_ICONS[id]) || pageIcon(pathname), waiting: g && (id || pathname === '/') ? waitingWords(t, nodes) : null,
+    Icon: (id && MODULE_ICONS[id]) || pageIcon(pathname), waiting: g && (id || pathname === '/') ? waitingWords(t, nodes) : null, elsewhere: elsewhereWords(t, nodes),
     from: near(id ? edges.filter(e => e.to === id).map(e => e.from) : []), next: near(id ? edges.filter(e => e.from === id).map(e => e.to) : []),
     module: id, unfed: loose('input'), untaken: loose('output'),
   };
