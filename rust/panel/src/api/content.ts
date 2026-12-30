@@ -1,5 +1,5 @@
 import { request, seg } from './client';
-import type { Actor, Material, MaterialIntelligence, Olay, OccasionKind } from './materials';
+import type { Material, MaterialIntelligence, Olay, OccasionKind } from './materials';
 import type { ProjectDetail } from './projects';
 import type { PostFormat } from './posts';
 import type { AccountStops } from './social';
