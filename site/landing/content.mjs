@@ -29,7 +29,7 @@ export default {
       card: { icon: 'social', name: 'Calendar', head: 'New Year gift guide', by: 'Prepared by', when: 'Instagram, Saturday 12:00', wait: 'Waiting for you', button: 'Approve', done: 'Approved, goes out on time' } },
     { id: 'direction', kind: 'far', title: 'Any job you can think of can be a module',
       text: 'Marketing and sales work today. For a job that is not on the list you can set up a module of your own. Tomorrow the same structure can plug into a machine.',
-      card: { now: 'Working today', today: [['14 ready modules', 'marketing and sales'], ['Your own module', 'you write its job, what it takes and gives']], then: 'Where we are heading, not here yet' } },
+      card: { now: 'Working today', today: [['13 ready modules', 'marketing and sales'], ['Your own module', 'you write its job, what it takes and gives']], then: 'Where we are heading, not here yet' } },
   ],
   screensTitle: 'Jeeta’s own screens',
   screensText: 'From the panel in use today, with sample data.',
