@@ -40,7 +40,6 @@ const WORDS = {
     organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base and past results.',
     noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Add the idea', sent: 'The idea was added.',
     toStudio: 'Open in the Studio', decide: 'Waits for your decision', decided: 'Decided',
-    decidedMany: (n: number, as: string) => `${n} ${n === 1 ? 'idea' : 'ideas'}: ${as.toLowerCase()}.`, notDecided: (n: number) => `${n} ${n === 1 ? 'idea' : 'ideas'} could not be decided.`,
     status: { new: 'New', accepted: 'Accepted', in_production: 'In production', parked: 'Parked', rejected: 'Rejected' },
     all: 'All', accept: 'Accept', park: 'Park', reject: 'Reject', back: 'Bring back', start: 'Start production',
     steps: { idea: 'Idea', production: 'Production', posted: 'Post', measured: 'Result' },
@@ -190,7 +189,7 @@ function TraceStrip({ idea }: { idea: Idea }) {
   );
 }
 
-function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose }: { idea: Idea; canWork: boolean; belongs?: string; chosen?: boolean; onChoose?: () => void }) {
+function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose, held = false }: { idea: Idea; canWork: boolean; belongs?: string; chosen?: boolean; onChoose?: () => void; held?: boolean }) {
   const copy = useCopy();
   const { t } = useTranslation();
   const workspaceId = useSession().data?.current_workspace;
@@ -211,7 +210,7 @@ function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose }: { idea: 
     <li className={cn('flex flex-col rounded-lg border border-border bg-surface shadow-xs', idea.status === 'rejected' && 'opacity-60')}>
       <div className="flex flex-1 flex-col gap-2 p-4">
       <div className="flex items-start gap-3">
-        {onChoose && <input type="checkbox" className="tap mt-1 h-4 w-4 shrink-0" checked={chosen} onChange={onChoose} aria-label={t('kit.choosing.one', { name: idea.title })} />}
+        {onChoose && <input type="checkbox" className="tap mt-1 h-4 w-4 shrink-0" checked={chosen} disabled={held} onChange={onChoose} aria-label={t('kit.choosing.one', { name: idea.title })} />}
         <p className="min-w-0 text-base font-semibold leading-6 [overflow-wrap:anywhere]">{idea.title}</p>
       </div>
       {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
@@ -226,11 +225,12 @@ function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose }: { idea: 
       <StartBlocked idea={idea} />
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
-      {(idea.status !== 'new' || (canWork && !onChoose && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
+      {(idea.status !== 'new' || (canWork && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
         {/* What waits stands together under one heading that says so, not on every card. */}
         {idea.status !== 'new' && <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{copy.ideas.status[idea.status]}</span>}
         {canWork && actions.length > 0 && (
-        <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-1">
+        // While several are chosen the card's own buttons only keep their room, so no card moves.
+        <div className={cn('flex min-w-0 flex-1 flex-wrap justify-end gap-1', onChoose && 'invisible')}>
           {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'outline' : 'ghost'} disabled={busy || a.off} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
         </div>
         )}
@@ -251,8 +251,8 @@ function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boo
   const decide = useMutation({
     mutationFn: ({ to, reason }: { to: IdeaStatus; reason?: string }) => writeEach(choosing.chosen, (idea) => decideIdea(idea.id, to, reason)),
     onSuccess: async ({ failed, done }, { to }) => {
-      if (done) toast.success(copy.ideas.decidedMany(done, copy.ideas.status[to]));
-      if (failed.length) toast.error(`${copy.ideas.notDecided(failed.length)} ${errorMessage(t, failed[0].error)}`);
+      if (done) toast.success(t('kit.choosing.ideasDecided', { count: done, as: copy.ideas.status[to].toLowerCase() }));
+      if (failed.length) toast.error(`${t('kit.choosing.ideasNotDecided', { count: failed.length })} ${errorMessage(t, failed[0].error)}`);
       choosing.keep(failed.map((f) => f.row.id));
       await Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
     },
@@ -262,7 +262,7 @@ function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boo
     <section aria-label={copy.ideas.decide}>
       <div className="mb-2">
         {choosing.on ? (
-          <ChoosingBar choosing={choosing}>
+          <ChoosingBar choosing={choosing} busy={decide.isPending}>
             <Button size="sm" variant="outline" disabled={off} loading={decide.isPending} onClick={() => decide.mutate({ to: 'accepted' })}>{copy.ideas.accept}</Button>
             <Button size="sm" variant="ghost" disabled={off} onClick={() => setAsking('parked')}>{copy.ideas.park}</Button>
             <Button size="sm" variant="ghost" disabled={off} onClick={() => setAsking('rejected')}>{copy.ideas.reject}</Button>
@@ -274,7 +274,7 @@ function WaitingIdeas({ ideas, canWork, belongs }: { ideas: Idea[]; canWork: boo
           </div>
         )}
       </div>
-      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongs(i)} chosen={choosing.has(i.id)} onChoose={choosing.on ? () => choosing.toggle(i.id) : undefined} />)}</ul>
+      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{ideas.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} belongs={belongs(i)} chosen={choosing.has(i.id)} onChoose={choosing.on ? () => choosing.toggle(i.id) : undefined} held={decide.isPending} />)}</ul>
       {asking && <ReasonDialog title={t('kit.choosing.chosen', { count: choosing.chosen.length })} action={asking === 'parked' ? copy.ideas.park : copy.ideas.reject} onClose={() => setAsking(null)} onSend={(reason) => decide.mutate({ to: asking, reason })} />}
     </section>
   );

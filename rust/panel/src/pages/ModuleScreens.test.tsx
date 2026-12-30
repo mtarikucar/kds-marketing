@@ -215,6 +215,9 @@ describe('the modules of the content chain', () => {
     ]));
     await waitFor(() => expect(within(waits).getByRole('checkbox', { name: 'Select Gift box' })).not.toBeChecked());
     expect(within(waits).getByRole('checkbox', { name: 'Select Pet figurine' })).toBeChecked();
+    // The keyboard goes back to where the choosing began.
+    await userEvent.click(within(waits).getByRole('button', { name: 'Cancel' }));
+    expect(within(waits).getByRole('button', { name: 'Select' })).toHaveFocus();
   });
 
   it('Past results says what rose and what fell, with the chance before and after', async () => {

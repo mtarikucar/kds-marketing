@@ -98,6 +98,7 @@ describe('Dosyalar', () => {
     expect(sent(calls, 'PUT', '/api/studio/materials/m1/permission')?.body).toEqual({ expected_revision: 3, permission: 'shareable' });
     expect(sent(calls, 'POST', '/api/studio/materials/m2/bind')?.body).toEqual({ expected_revision: 2, binding: { kind: 'olay', olay_id: 'o1' } });
     expect(sent(calls, 'PUT', '/api/studio/materials/m2/permission')).toBeUndefined();
+    expect(await screen.findByText('1 file got the category, not the permission.')).toBeInTheDocument();
     expect(within(drawer).getByRole('checkbox', { name: 'Select Oven' })).toBeChecked();
     expect(within(drawer).getByRole('checkbox', { name: 'Select Shelf' })).not.toBeChecked();
   });

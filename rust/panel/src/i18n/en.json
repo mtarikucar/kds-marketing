@@ -556,7 +556,11 @@
       "label": "Actions for the selection",
       "chosen": "Selected: {{count}}",
       "all": "Select all",
-      "one": "Select {{name}}"
+      "one": "Select {{name}}",
+      "ideasDecided_one": "{{count}} idea {{as}}.",
+      "ideasDecided_other": "{{count}} ideas {{as}}.",
+      "ideasNotDecided_one": "{{count}} idea could not be decided.",
+      "ideasNotDecided_other": "{{count}} ideas could not be decided."
     }
   },
   "nav": {
@@ -5643,8 +5647,10 @@
       "changed_other": "{{count}} files changed.",
       "notChanged_one": "{{count}} file could not be changed.",
       "notChanged_other": "{{count}} files could not be changed.",
-      "askWho_one": "{{count}} file shows a person. Open it to write who agreed.",
-      "askWho_other": "{{count}} files show a person. Open them to write who agreed."
+      "askWho_one": "{{count}} file shows a person or a client. Open it to write who agreed.",
+      "askWho_other": "{{count}} files show a person or a client. Open them to write who agreed.",
+      "onlyFiled_one": "{{count}} file got the category, not the permission.",
+      "onlyFiled_other": "{{count}} files got the category, not the permission."
     },
     "accounts": {
       "title": "Accounts",
