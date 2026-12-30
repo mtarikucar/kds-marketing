@@ -130,7 +130,7 @@ describe('modular agent center', () => {
     const { router } = renderAt('/modules');
     // The catalog lives in the showcase now; without management it offers nothing to add.
     await waitFor(() => expect(router.state.location.pathname).toBe('/showcase'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Showcase' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Store' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument();
   });
 });
