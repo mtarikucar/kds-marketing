@@ -843,6 +843,30 @@ async fn a_record_is_read_under_the_older_name_of_a_field_too() {
     trend.data = Some(json!({"topic": "figür", "url": "https://a.example/t"}));
     let mut said = emit_input("radar", "engagement", "e-1");
     said.data = Some(json!({"type": "review", "platform": "Trustpilot"}));
+    // One put down before both names were filled is the same record when it is sent again.
+    let mut before = emit_input("radar", "engagement", "e-0");
+    before.data = Some(json!({"type": "review", "platform": "Trustpilot"}));
+    let mut repos = w.deps.uow.tenant(w.owner.workspace_id).await.unwrap();
+    repos
+        .flow()
+        .insert_record(&jt_app::ports::flow::FlowRecordRow {
+            id: uuid::Uuid::from_u128(7),
+            kind: "engagement".into(),
+            producer: "radar".into(),
+            title: before.title.clone(),
+            summary: before.summary.clone(),
+            link: before.link.clone(),
+            data: before.data.clone().unwrap(),
+            inputs: vec![],
+            request_key: "e-0".into(),
+            created_by: w.owner.actor.clone(),
+            created_at: FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    repos.commit().await.unwrap();
+    let again = flow::emit(&w.deps, &w.owner, before).await.unwrap();
+    assert!(!again.created);
     let mut data = Vec::new();
     for input in [trend, said] {
         data.push(

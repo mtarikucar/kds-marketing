@@ -408,6 +408,16 @@ async fn a_post_is_followed_back_to_its_idea_and_its_picture() {
         .unwrap()
         .pieces;
     let post = pieces.iter().find(|p| p.kind == "post").unwrap();
+    let told = w.uow.snapshot().flow.records;
+    let told = told
+        .iter()
+        .find(|(_, r)| r.id == post.id)
+        .unwrap()
+        .1
+        .data
+        .clone();
+    assert_eq!(told["channel"], "x");
+    assert!(told["published_at"].is_string(), "{told}");
     let way: Vec<&str> = post.steps.iter().map(|s| s.module_id.as_str()).collect();
     for module in ["ideas", "materials", "content"] {
         assert!(way.contains(&module), "{module} in {way:?}");

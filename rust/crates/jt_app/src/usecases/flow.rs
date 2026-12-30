@@ -1432,11 +1432,14 @@ async fn put_down(
         .find_by_request(&row.producer, &request_key)
         .await?
     {
+        // One stored under a single name of a field is still the same record.
+        let mut kept = old.data.clone();
+        super::formats::same(super::topics::type_of(r, &old.kind), &mut kept);
         let same = old.kind == row.kind
             && old.title == row.title
             && old.summary == row.summary
             && old.link == row.link
-            && old.data == row.data
+            && kept == row.data
             && old.inputs == row.inputs;
         if !same {
             return Err(AppError::conflict("request key payload mismatch"));
@@ -2037,11 +2040,12 @@ pub(crate) async fn put_builtin(
             wrong.is_empty() && unnamed.is_empty(),
             "{producer} put down a {kind} that does not fit: {wrong:?}, not named: {unnamed:?}"
         );
-        if !wrong.is_empty() {
+        if !wrong.is_empty() || !unnamed.is_empty() {
             tracing::error!(
                 producer,
                 kind,
                 ?wrong,
+                ?unnamed,
                 "a builtin record does not fit its type"
             );
         }

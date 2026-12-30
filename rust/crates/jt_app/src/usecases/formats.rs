@@ -218,6 +218,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("from", Date, o, "the first day the numbers cover"),
             f("to", Date, o, "the last day the numbers cover"),
             f("publication_id", Text, o, "the post measured"),
+            f("post_id", Text, o, "another name of publication_id"),
             f("binding_id", Text, o, "the campaign measured"),
             f("arm_id", Text, o, "the arm it counts for"),
             f("campaign_id", Text, o, "the ad campaign measured"),
@@ -286,6 +287,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             ),
             f("currency", Text, r, "e.g. TRY"),
             f("product", Text, o, "what"),
+            f("code", Text, o, "the discount code it was bought with"),
             f("journey_id", Text, o, "the conversation's journey"),
             f("person_id", Text, o, "who bought"),
             f(
@@ -395,6 +397,7 @@ const NAMES: &[(&str, &[&str])] = &[
     (kind::TREND, &["url", "source_url"]),
     (kind::IDEA, &["project_id", "area_id"]),
     (kind::ENGAGEMENT, &["channel", "kind_key", "platform"]),
+    (kind::RESULT, &["publication_id", "post_id"]),
 ];
 
 /// Fills every name of the same thing in a record of type `type_key` from the first one it
