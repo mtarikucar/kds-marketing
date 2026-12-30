@@ -3,7 +3,7 @@ use super::record;
 use crate::{
     ctx::Ctx,
     error::AppError,
-    ports::inbox::TaskQueue,
+    ports::{TenantRepos, inbox::TaskQueue},
     usecases::{Deps, required},
 };
 use jt_inbox::{EventSource, JourneyId, Note, NoteId, Task, TaskId, TaskStatus};
@@ -107,20 +107,25 @@ pub async fn complete(deps: &Deps, ctx: &Ctx, id: TaskId) -> Result<Task, AppErr
         }
         TaskStatus::Open => {}
     }
-    r.tasks().set_status(id, TaskStatus::Done).await?;
+    finish(ctx, r.as_mut(), &row).await?;
     row.status = TaskStatus::Done;
+    r.commit().await?;
+    Ok(row)
+}
+
+/// Open task `row` done, in the caller's transaction.
+pub(super) async fn finish(ctx: &Ctx, r: &mut dyn TenantRepos, row: &Task) -> Result<(), AppError> {
+    r.tasks().set_status(row.id, TaskStatus::Done).await?;
     record(
-        r.as_mut(),
+        r,
         ctx,
         "inbox.task.completed",
         "task",
-        id,
+        row.id,
         json!({"journey_id":row.journey_id}),
     )
     .await?;
-    crate::usecases::distribution::touch(r.as_mut(), ctx, row.journey_id).await?;
-    r.commit().await?;
-    Ok(row)
+    crate::usecases::distribution::touch(r, ctx, row.journey_id).await
 }
 
 pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<Vec<Task>, AppError> {

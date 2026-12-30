@@ -5,7 +5,7 @@ type Words = {
 
 const WORDS = {
   title: 'Flow',
-  wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not in the last 7 days', moreWork: (n: number) => `${n} more`, nothingWaits: 'Nothing waits',
+  wholeFlow: 'Whole flow', comesIn: 'Comes in', goesOut: 'Goes out', rightNow: 'Right now', working: 'working', ready: 'ready', notYet: 'not in the last 7 days', moreWork: (n: number) => `${n} more`, nothingWaits: 'Nothing waits for you',
   views: 'Views', newView: 'New view', editView: (n: string) => `${n}: edit`, viewName: 'Name', viewTaken: 'A view has this name already. Choose another.', removeView: 'Delete view', viewEmpty: 'The modules in this view are no longer in your flow.', nobodyHere: 'Nobody works here yet',
   pieces: 'Passing through now', noPieces: 'Nothing passed through in the last 7 days', waitsFor: (n: string) => `Waiting for ${n}`, nextIs: (n: string) => `Next: ${n}`, openPiece: (n: string) => `Open ${n}`, passedHere: 'passed', isHere: 'here now', isAhead: 'not reached yet',
   hubSources: 'Sources', oneSource: 'Source', seatAgent: 'Seat an agent', standUp: (n: string) => `${n}: take out of the seat`, connectIn: 'Add an input', connectOut: 'Add an output', after: (n: string) => `After ${n}`, before: (n: string) => `Before ${n}`, otherModule: 'Another module in your flow', suggested: (m: string, n: string) => `Suggested after ${n}: ${m}`, closeSuggested: (m: string) => `Close the suggestion: ${m}`,

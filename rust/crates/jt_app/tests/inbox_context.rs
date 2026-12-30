@@ -279,3 +279,81 @@ async fn unassigned_tasks_without_conversations_are_visible() {
         id
     );
 }
+
+/// What the agents hold is not in a person's list; the map says it apart from theirs.
+#[tokio::test]
+async fn the_map_shows_a_person_what_waits_for_the_agents() {
+    use jt_app::usecases::{flow, modules, work::WaitsFor};
+    let (w, id) = setup().await;
+    let none = serde_json::from_value(json!({})).unwrap();
+    modules::install(&w.deps, &w.owner_ctx, "inbox", none)
+        .await
+        .unwrap();
+    let messages = async || {
+        let graph = flow::graph(&w.deps, &w.owner_ctx).await.unwrap();
+        let inbox = graph.nodes.into_iter().find(|n| n.id == "inbox").unwrap();
+        let waits = inbox.waits.into_iter().filter(|w| w.unit == "message");
+        waits.map(|w| (w.who, w.count)).collect::<Vec<_>>()
+    };
+    assert_eq!(messages().await, [(WaitsFor::Agent, 1)]);
+    conversations::take_over(&w.deps, &w.owner_ctx, id)
+        .await
+        .unwrap();
+    assert_eq!(messages().await, [(WaitsFor::Person, 1)]);
+}
+
+/// A sign-in code or a notification sent from an address that reads no answer is owed none.
+#[tokio::test]
+async fn mail_from_an_address_that_reads_no_answer_waits_for_nobody() {
+    let w = world().await;
+    jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    let cap = w.declare("mailbox", "Mail").await;
+    let mut ids = Vec::new();
+    for address in [
+        "no-reply@shop.example",
+        "Notifications@shop.example",
+        "ada@shop.example",
+    ] {
+        let p = people::create(
+            &w.deps,
+            &w.owner_ctx,
+            serde_json::from_value(json!({
+                "display_name": address,
+                "identities": [{"channel": "email", "value": address}],
+                "source": "form",
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let id = ConversationId::new_v7();
+        let mut r = w.uow.tenant(w.ws).await.unwrap();
+        r.conversations()
+            .upsert_on_inbound(Conversation {
+                id,
+                workspace_id: w.ws,
+                person_id: p.person.id,
+                capability_id: cap.capability.id,
+                kind_key: "mailbox".into(),
+                state: ConvState::Ours,
+                executor: Executor::Human { user_id: None },
+                executor_generation: 0,
+                last_inbound_at: Some(w.owner_ctx.now),
+                last_outbound_at: None,
+                created_at: w.owner_ctx.now,
+                updated_at: w.owner_ctx.now,
+            })
+            .await
+            .unwrap();
+        r.commit().await.unwrap();
+        ids.push(id);
+    }
+    let agent = w.agent(&["inbox.work"]).await;
+    for ctx in [&w.owner_ctx, &agent] {
+        let out = jt_app::usecases::inbox::context::pending(&w.deps, ctx)
+            .await
+            .unwrap();
+        let ours: Vec<_> = out.ours.iter().map(|c| c.id).collect();
+        assert_eq!(ours, [ids[2]]);
+    }
+}

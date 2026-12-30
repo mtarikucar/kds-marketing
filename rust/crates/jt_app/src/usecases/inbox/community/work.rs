@@ -104,6 +104,16 @@ impl CommunityWork {
 }
 
 impl CommunityTask {
+    /// Whether only a person finishes it.
+    pub(crate) fn for_person(self) -> bool {
+        use CommunityTask::*;
+        match self {
+            Case | Crisis | Hands | Statements => true,
+            Label | CaseReply | CrisisWatch | CrisisReview | FirstHour | CommentsRound
+            | Reviews | OutsideReply | Engage | FollowUp | Loyal | Prepare => false,
+        }
+    }
+
     pub(crate) fn priority(self) -> u8 {
         use CommunityTask::*;
         match self {

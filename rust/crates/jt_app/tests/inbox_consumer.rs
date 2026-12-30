@@ -1370,6 +1370,43 @@ async fn email_matches_normalized_identity() {
     assert_eq!(run(&w).await.changed, 0);
 }
 
+/// A site's contact form writes from an address that reads no answer and names the customer's in
+/// Reply-To: somebody waits for that one.
+#[tokio::test]
+async fn a_contact_forms_mail_is_owed_an_answer_and_a_sign_in_code_is_not() {
+    let w = world().await;
+    let c = cap(&w, "mailbox").await;
+    for (n, (from, reply_to)) in [
+        ("noreply@codes.example.com", None),
+        ("noreply@site.example.com", Some("Ada <ada@example.com>")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let draft = InboundEventDraft {
+            external_id: format!("imap:account:INBOX:1:{n}"),
+            kind: EventKind::Message,
+            payload: json!({
+                "from": from,
+                "text": "Hello",
+                "message_id": format!("<auto-{n}@example.com>"),
+                "raw": {"reply_to": reply_to},
+            }),
+            occurred_at: None,
+        };
+        put(&w, Some(c), Provider::Mail, draft, n as i64).await;
+    }
+    assert_eq!(run(&w).await.failed, 0);
+    let agent = w.agent(&["inbox.work"]).await;
+    let out = jt_app::usecases::inbox::context::pending(&w.deps, &agent)
+        .await
+        .unwrap();
+    assert_eq!(out.ours.len(), 1);
+    let people = w.uow.snapshot().inbox.identities;
+    let owed = people.iter().find(|i| i.person_id == out.ours[0].person_id);
+    assert_eq!(owed.unwrap().value_normalized, "noreply@site.example.com");
+}
+
 #[tokio::test]
 async fn an_email_sender_is_named_by_their_from_display_name() {
     let w = world().await;

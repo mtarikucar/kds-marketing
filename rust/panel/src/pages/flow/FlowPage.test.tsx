@@ -32,7 +32,7 @@ describe('the flow screen', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Feedback arrows' })).not.toBeInTheDocument();
     const map = await screen.findByRole('group', { name: 'Module map' });
-    expect(within(map).getByRole('button', { name: 'Content: 2 jobs waiting' })).toBeInTheDocument();
+    expect(within(map).getByRole('button', { name: 'Content: 2 jobs waiting for you' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Status' }));
     // Only what waits untaken is trouble; an input nothing feeds is not.
     expect(screen.queryByText(/No installed module produces/)).not.toBeInTheDocument();
@@ -420,7 +420,7 @@ describe('the sources on the map', () => {
     expect(within(card).getByText('İçerikleri hazırlar.')).toBeInTheDocument();
     const now = within(card).getByRole('list', { name: 'Right now' });
     expect(await within(now).findByText('Kahve köşesi')).toBeInTheDocument();
-    expect(within(now).getAllByRole('listitem').map(i => i.textContent)).toEqual(['video-ajaniworking', 'content-routine2 hours ago', 'Kahve köşesi3 hours ago', '3 pieces waiting1 approval waiting']);
+    expect(within(now).getAllByRole('listitem').map(i => i.textContent)).toEqual(['video-ajaniworking', 'content-routine2 hours ago', 'Kahve köşesi3 hours ago', '3 pieces waiting for you1 approval waiting for you']);
     const comes = screen.getByRole('region', { name: 'Comes in' });
     expect(within(comes).getAllByText('Trend')[0]).toBeInTheDocument();
     expect(within(comes).queryByText('Aday bulma')).not.toBeInTheDocument();

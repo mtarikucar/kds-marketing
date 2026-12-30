@@ -4068,6 +4068,12 @@ pub async fn auto_reply_handover_mark(uow: Arc<dyn UnitOfWork>) {
     assert_eq!(row.line_told_at, None);
 }
 
+/// The tasks of the owner items whose task is open.
+async fn open_tasks_of(t: &mut dyn jt_app::ports::TenantRepos) -> Vec<TaskId> {
+    let open = t.auto_reply().owner_items_with_open_task().await.unwrap();
+    open.into_iter().filter_map(|i| i.task_id).collect()
+}
+
 /// The owner items of the automatic replies (`0056_auto_reply_owner_items`): one per conversation
 /// and reason, claimed (a second claim writes nothing), replaced only while it names the task the
 /// caller saw, its line recorded; the open ones are those whose task is open or that have none;
@@ -4220,7 +4226,7 @@ pub async fn auto_reply_owner_items(uow: Arc<dyn UnitOfWork>) {
             .unwrap()
             .is_empty()
     );
-    let mut open = t.auto_reply().owner_tasks_open().await.unwrap();
+    let mut open = open_tasks_of(t.as_mut()).await;
     open.sort();
     let mut both = vec![first.id, second.id];
     both.sort();
@@ -4270,10 +4276,7 @@ pub async fn auto_reply_owner_items(uow: Arc<dyn UnitOfWork>) {
         t.auto_reply().owner_items_open(c.id).await.unwrap(),
         vec![other_reason.clone()]
     );
-    assert_eq!(
-        t.auto_reply().owner_tasks_open().await.unwrap(),
-        vec![second.id]
-    );
+    assert_eq!(open_tasks_of(t.as_mut()).await, vec![second.id]);
     // Replaced only while it names the task the caller saw: a new point for the done one.
     let renewed = OwnerItem {
         task_id: Some(third.id),
@@ -4341,7 +4344,7 @@ pub async fn auto_reply_owner_items(uow: Arc<dyn UnitOfWork>) {
     assert!(
         other
             .auto_reply()
-            .owner_tasks_open()
+            .owner_items_with_open_task()
             .await
             .unwrap()
             .is_empty()

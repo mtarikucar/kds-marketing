@@ -1,5 +1,6 @@
 //! Inbox operations shared by the panel, MCP and trusted inbound consumers.
 pub mod appointments;
+mod asked;
 pub mod attachments;
 pub mod autoreply;
 pub mod comment_rules;
