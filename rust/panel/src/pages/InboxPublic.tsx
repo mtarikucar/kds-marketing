@@ -33,6 +33,7 @@ import {
   Textarea,
 } from '@/components/ui';
 import { Deadline, InboxActorLabel, InboxTime, durationText, selectClass, useInboxKey, useInboxMutation } from './InboxShared';
+import { Blocked } from './inbox/Blocked';
 import { ReplyPicker } from './replies/shared';
 import { useWords } from './replies/words';
 
@@ -205,14 +206,16 @@ function HeldCard({ held, draft }: { held: HeldReply; draft: InboxMessage | unde
         </span>
         {held.deadline && <Deadline at={held.deadline} />}
       </div>
-      {editing ? (
+      {editing && !held.blocked ? (
         <Textarea aria-label={t('inbox.public.held.text')} value={text} onChange={(e) => setText(e.target.value)} rows={3} />
       ) : (
         <p className="whitespace-pre-wrap text-sm">{draft?.body}</p>
       )}
       <ErrorCallout error={approve.error ?? discard.error} />
-      <div className="flex flex-wrap gap-2">
-        {editing ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {held.blocked ? (
+          <Blocked reason={held.blocked} />
+        ) : editing ? (
           <>
             <Button size="sm" loading={approve.isPending} disabled={busy || !text.trim()} onClick={() => approve.mutate(text.trim())}>
               {t('inbox.public.held.save')}

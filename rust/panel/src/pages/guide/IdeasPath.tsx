@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Clapperboard, Lightbulb, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listIdeas, proposeIdea, startIdea } from '@/api/ideas';
+import { StartBlocked } from '../ideas/StartBlocked';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
@@ -33,8 +34,9 @@ export function IdeasStep({ step, draft, done }: StepProps) {
         {idea && (
           <div className={formClass}>
             <IdeaLines title={idea.title} angle={idea.angle} />
+            <StartBlocked idea={idea} />
             <ErrorCallout error={start.error} />
-            <Button size="lg" className="self-end" loading={start.isPending} onClick={() => start.mutate()}><Sparkles aria-hidden="true" className="h-4 w-4" />{copy.ideas.start}</Button>
+            <Button size="lg" className="self-end" disabled={!!idea.start_blocked} loading={start.isPending} onClick={() => start.mutate()}><Sparkles aria-hidden="true" className="h-4 w-4" />{copy.ideas.start}</Button>
           </div>
         )}
       </QueryState>

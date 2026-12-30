@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { actOnCampaign, updateCampaign, type Campaign, type CampaignAction } from '@/api/ads';
+import { actOnCampaign, updateCampaign, type BudgetRoom, type Campaign, type CampaignAction } from '@/api/ads';
 import { MoneyInput } from '@/components/forms';
 import {
   Button,
@@ -13,9 +13,9 @@ import {
   Input,
   Textarea,
 } from '@/components/ui';
-import { CampaignError, isClosed, localDateTime, useCampaignMutation, validEnd } from './CampaignShared';
+import { CampaignError, NoRoom, isClosed, localDateTime, useCampaignMutation, validEnd } from './CampaignShared';
 
-export function CampaignControls({ campaign: c, manage }: { campaign: Campaign; manage: boolean }) {
+export function CampaignControls({ campaign: c, manage, room }: { campaign: Campaign; manage: boolean; room?: BudgetRoom }) {
   const { t } = useTranslation();
   const [action, setAction] = useState<'decline' | 'pause' | 'end' | null>(null);
   const [reason, setReason] = useState('');
@@ -34,12 +34,15 @@ export function CampaignControls({ campaign: c, manage }: { campaign: Campaign; 
   const byBudget = state === 'paused' && c.stop?.by === 'budget';
   // The reason is asked for a decline and a stop; an end is only confirmed.
   const needsReason = action !== 'end';
+  // What the budget would refuse is said here, not after the press.
+  const shut = room && !room.open && !byBudget && (state === 'proposed' || state === 'paused') ? room : null;
   return (
     <div className="space-y-3">
+      {shut && <NoRoom room={shut} currency={c.currency} />}
       <div className="flex flex-wrap gap-2">
         {state === 'proposed' ? (
           <>
-            <Button loading={act.isPending} onClick={() => act.mutate({ action: 'approve' })}>
+            <Button loading={act.isPending} disabled={!!shut} onClick={() => act.mutate({ action: 'approve' })}>
               {t('adCampaigns.approve')}
             </Button>
             <Button variant="outline" disabled={act.isPending} onClick={() => setAction('decline')}>
@@ -54,7 +57,7 @@ export function CampaignControls({ campaign: c, manage }: { campaign: Campaign; 
               </Button>
             ) : (
               !byBudget && (
-                <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'resume' })}>
+                <Button disabled={act.isPending || !!shut} onClick={() => act.mutate({ action: 'resume' })}>
                   {t('adCampaigns.resume')}
                 </Button>
               )
@@ -115,16 +118,19 @@ export function CampaignControls({ campaign: c, manage }: { campaign: Campaign; 
           </DialogContent>
         </Dialog>
       )}
-      {editing && <EditCampaign campaign={c} onClose={() => setEditing(false)} />}
+      {editing && <EditCampaign campaign={c} room={room} onClose={() => setEditing(false)} />}
     </div>
   );
 }
-function EditCampaign({ campaign: c, onClose }: { campaign: Campaign; onClose: () => void }) {
+function EditCampaign({ campaign: c, room, onClose }: { campaign: Campaign; room?: BudgetRoom; onClose: () => void }) {
   const { t } = useTranslation();
   const [budget, setBudget] = useState<number | null>(c.budget_minor);
   const [end, setEnd] = useState(localDateTime(c.end_at));
   const changed = budget !== c.budget_minor || end !== localDateTime(c.end_at);
   const valid = budget !== null && budget > 0 && (!end || validEnd(c.start_at, end));
+  // A proposal's budget is judged when it is approved; the ad account's own cap when it runs again.
+  const left = c.state.state !== 'proposed' && room?.limit !== 'above_account_cap' ? room?.left : undefined;
+  const over = room && left !== undefined && budget !== null && budget !== c.budget_minor && budget > left ? { ...room, reason: room.limit } : null;
   const save = useCampaignMutation(
     () =>
       updateCampaign(c.id, {
@@ -145,7 +151,7 @@ function EditCampaign({ campaign: c, onClose }: { campaign: Campaign; onClose: (
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid && changed) save.mutate();
+            if (valid && changed && !over) save.mutate();
           }}
         >
           <Field label={t('adCampaigns.budget')}>
@@ -166,8 +172,9 @@ function EditCampaign({ campaign: c, onClose }: { campaign: Campaign; onClose: (
             )}
           </Field>
           {!valid && <p role="alert">{t('adCampaigns.invalidEdit')}</p>}
+          {over && <NoRoom room={over} currency={c.currency} />}
           <CampaignError error={save.error} currency={c.currency} />
-          <Button disabled={!valid || !changed} loading={save.isPending}>
+          <Button disabled={!valid || !changed || !!over} loading={save.isPending}>
             {t('adCampaigns.save')}
           </Button>
         </form>

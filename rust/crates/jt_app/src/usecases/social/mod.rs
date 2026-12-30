@@ -11,12 +11,14 @@ pub mod plan;
 pub mod plan_page;
 pub mod ready;
 pub mod schedule;
+pub mod time_check;
 pub mod watch;
 pub use accounts::{account_get, account_pause, accounts_list};
 pub use final_check::post_check;
 pub use own_posts::{audience, own_post, own_post_image, own_posts};
 pub use plan::post_plan;
 pub use schedule::{version_schedule, versions_waiting};
+pub use time_check::time_check;
 
 use serde_json::{Value, json};
 
@@ -58,6 +60,15 @@ pub fn schema(name: &str) -> Value {
                 "material_ids",
                 "request_key",
             ],
+        ),
+        "time_check" => (
+            json!({"capability_id":uuid,
+                   "format":{"type":"string",
+                       "enum":["story","feed_post","carousel","reel","tiktok_video"]},
+                   "publish_at":{"type":"string","format":"date-time"},
+                   "move_from":{"type":["string","null"],"format":"uuid",
+                       "description":"The slot_id of the planned post that would move there."}}),
+            vec!["capability_id", "format", "publish_at"],
         ),
         "post_check" => (
             json!({"slot_id":uuid,"expected_revision":{"type":"integer","minimum":0},

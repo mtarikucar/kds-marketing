@@ -3212,6 +3212,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         .await
         .unwrap()
         .into_iter()
+        .map(|m| m.row)
         .find(|m| m.status == "suggested")
         .expect("a merge suggestion");
     let by_number: Uuid = {

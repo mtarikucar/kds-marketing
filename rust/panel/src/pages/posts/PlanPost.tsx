@@ -14,6 +14,8 @@ import { MaterialPreview, materialLabel, materialsErrorText, useMaterialsKey } f
 import { inputClass } from '../StudioShared';
 import { refusalText } from './PickTime';
 import { useInvalidatePosts } from './queries';
+import { hashtagCount, refusalWords } from './refusals';
+import { localInput, TimeClosed, useTimeCheck } from './TimeCheck';
 import { formatName } from './words';
 
 /** The formats an account's kind takes (`jt_studio::posts::formats_of`), in the order offered. */
@@ -90,6 +92,10 @@ function PlanForm({ onDone }: { onDone: () => void }) {
   const account = takes.find((a) => a.capability_id === chosen) ?? takes[0];
   const formats = formatsFor(account?.kind, picked);
   const as = format && formats.includes(format) ? format : formats[0];
+  // Known before a file is chosen: until then it is asked for the format the account takes most.
+  const check = useTimeCheck({ account: account?.capability_id, format: as ?? (account && FORMATS[account.kind]?.[0]), at: when === 'now' ? null : at });
+  const tags = as !== 'story' && check?.max_hashtags !== undefined && hashtagCount(text) > check.max_hashtags;
+  const blocked = check?.open === false || tags;
   const upload = useMutation({
     mutationFn: async (list: File[]) => {
       const out: m.Material[] = [];
@@ -142,7 +148,7 @@ function PlanForm({ onDone }: { onDone: () => void }) {
   const shown = [...picked.filter((p) => !files.some((f) => f.id === p.id)), ...files];
   const refused = (error: unknown) => t('socialAccounts.scheduleRefused', { reason: refusalText(t, error) });
   return (
-    <form className="mt-5 flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); if (account && as && !plan.isPending) plan.mutate(); }}>
+    <form className="mt-5 flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); if (account && as && !blocked && !plan.isPending) plan.mutate(); }}>
       {takes.length > 1 && (
         <div role="radiogroup" aria-label={t('socialAccounts.scheduleAccount')} className="flex flex-wrap gap-2">
           {takes.map((a) => (
@@ -184,14 +190,16 @@ function PlanForm({ onDone }: { onDone: () => void }) {
         </div>
       )}
       <Textarea aria-label={t('postsPage.plan.text')} placeholder={t('postsPage.plan.text')} rows={5} maxLength={5000} value={text} onChange={(e) => { setText(e.target.value); plan.reset(); }} />
+      {tags && <p role="status" className="-mt-3 text-sm text-muted-foreground first-letter:uppercase">{refusalWords(t, 'too_many_hashtags')}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <div role="radiogroup" aria-label={t('socialAccounts.scheduleAt')} className="flex gap-2">
           {(['now', 'later'] as const).map((w) => <button key={w} type="button" role="radio" aria-checked={w === when} className={chip(w === when)} onClick={() => { setWhen(w); plan.reset(); }}>{t(`postsPage.plan.${w}`)}</button>)}
         </div>
         {when === 'later' && <input type="datetime-local" required aria-label={t('socialAccounts.scheduleAt')} className={cn(inputClass, 'w-auto py-1.5')} value={at} onChange={(e) => { setAt(e.target.value); plan.reset(); }} />}
       </div>
+      <TimeClosed check={check} onPick={(iso) => { setWhen('later'); setAt(localInput(iso)); plan.reset(); }} />
       {plan.error != null && <p role="alert" className="text-sm text-danger">{refused(plan.error)}</p>}
-      <Button type="submit" loading={plan.isPending} disabled={!account || !as || (when === 'later' && !at)}>{t(when === 'now' ? 'postsPage.plan.submitNow' : 'postsPage.plan.submitLater')}</Button>
+      <Button type="submit" loading={plan.isPending} disabled={!account || !as || blocked || (when === 'later' && !at)}>{t(when === 'now' ? 'postsPage.plan.submitNow' : 'postsPage.plan.submitLater')}</Button>
     </form>
   );
 }

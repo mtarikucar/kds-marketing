@@ -923,7 +923,29 @@ async fn approve_refused_for_agents() {
 async fn approve_refused_when_the_item_stopped_being_answerable() {
     let r = rig().await;
     let (c1, out, _) = held(&r, "Merhaba").await;
+    let blocked = async || {
+        jt_app::usecases::inbox::context::pending(&r.w.deps, &r.w.owner_ctx)
+            .await
+            .unwrap()
+            .approvals
+            .remove(0)
+            .blocked
+    };
+    assert_eq!(blocked().await, None);
+    // A connection that is down stops it as much as the comment's own state does.
+    let connection = |status: StoredStatus| {
+        r.w.uow.edit(|s| {
+            s.capabilities
+                .iter_mut()
+                .for_each(|c| c.capability.status = status)
+        });
+    };
+    connection(StoredStatus::Unreachable);
+    assert_eq!(blocked().await.as_deref(), Some("capability_down"));
+    connection(StoredStatus::Verified);
     edit_item(&r, c1.id, |i| i.moderation = Moderation::Removed);
+    // Known before anyone presses.
+    assert_eq!(blocked().await.as_deref(), Some("item_removed"));
     let row = outbox(&r, out.message_id);
     let e = public::approve(
         &r.w.deps,
@@ -1012,7 +1034,8 @@ async fn a_merge_refuses_a_held_reply_like_a_queued_one() {
     let suggestion = merge::list(&r.w.deps, &r.w.owner_ctx)
         .await
         .unwrap()
-        .remove(0);
+        .remove(0)
+        .row;
     // The held reply's conversation is coalesced into the older one.
     merge::apply(
         &r.w.deps,
@@ -1203,7 +1226,7 @@ async fn private_reply_identity_collision_suggests_a_merge() {
     .unwrap();
     let suggestions = merge::list(&r.w.deps, &r.w.owner_ctx).await.unwrap();
     assert_eq!(suggestions.len(), 1);
-    assert!([suggestions[0].source_id, suggestions[0].target_id].contains(&other.id));
+    assert!([suggestions[0].row.source_id, suggestions[0].row.target_id].contains(&other.id));
     // The identity stays with the person who held it.
     let s = r.w.uow.snapshot().inbox;
     let holders: Vec<_> = s

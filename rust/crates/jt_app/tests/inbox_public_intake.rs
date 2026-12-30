@@ -1270,7 +1270,7 @@ async fn merged_commenters_conversation_state_follows_their_items() {
             .await
             .unwrap();
     }
-    let suggested = merge::list(&r.w.deps, &ctx).await.unwrap().remove(0);
+    let suggested = merge::list(&r.w.deps, &ctx).await.unwrap().remove(0).row;
     merge::apply(&r.w.deps, &ctx, suggested.id, merge::ApplyInput { keep })
         .await
         .unwrap();

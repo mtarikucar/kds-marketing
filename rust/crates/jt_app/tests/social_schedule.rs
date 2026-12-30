@@ -1880,6 +1880,62 @@ async fn a_post_is_planned_from_a_file_and_a_text_alone() {
     assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
 }
 
+/// What the engine would refuse a time with is known before a post is made for it, with the next
+/// time it would take (tarik, 30 December 2026: no error that shows only after acting).
+#[tokio::test]
+async fn a_time_is_known_to_be_taken_before_a_post_is_planned() {
+    let (w, _) = social_world().await;
+    let m = material(&w, false).await;
+    let rfc = |at: OffsetDateTime| {
+        at.format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    let ask = async |ctx: &Ctx, at: OffsetDateTime, format: &str| {
+        let i = json!({"capability_id": w.f.slot.capability_id, "publish_at": rfc(at),
+            "format": format});
+        social::time_check(&w.d, ctx, input(i)).await.unwrap()
+    };
+    let a = agent(&w);
+    let soon = FIXED_NOW + time::Duration::minutes(5);
+    // The lead is an agent's: a person's ready post may go out at once.
+    let out = ask(&a, soon, "feed_post").await;
+    assert_eq!((out.open, out.reason), (false, Some("lead_too_short")));
+    let next = out.next_at.unwrap();
+    assert!(ask(&a, next, "feed_post").await.open);
+    assert!(ask(&w.ctx, soon, "feed_post").await.open);
+    assert_eq!(
+        ask(&w.ctx, soon, "tiktok_video").await.reason,
+        Some("format_unsupported")
+    );
+    // Beside a planned post: too close, and its own time is free again when it is the one moving.
+    let planned = social::plan::post_plan(
+        &w.d,
+        &w.ctx,
+        input(json!({
+            "capability_id": w.f.slot.capability_id, "publish_at": rfc(soon),
+            "format": "feed_post", "material_ids": [m.id], "text": "Yeni sezon",
+            "request_key": "taken",
+        })),
+    )
+    .await
+    .unwrap();
+    let near = soon + time::Duration::minutes(1);
+    let out = ask(&w.ctx, near, "feed_post").await;
+    assert!(
+        matches!(out.reason, Some("spacing" | "cap_per_day")),
+        "{out:?}"
+    );
+    assert!(ask(&w.ctx, out.next_at.unwrap(), "feed_post").await.open);
+    let moving = json!({"capability_id": w.f.slot.capability_id, "publish_at": rfc(near),
+        "format": "feed_post", "move_from": planned.slot.id});
+    let moving = social::time_check(&w.d, &w.ctx, input(moving))
+        .await
+        .unwrap();
+    assert!(moving.open);
+    // Only the planned post exists: asking wrote nothing.
+    assert_eq!(w.uow.snapshot().posts.posts.len(), 1);
+}
+
 /// A content made for a planned day (26 December 2026) goes out on it: an agent's other day is
 /// refused naming the planned one, and moving the idea's day opens the new one.
 #[tokio::test]

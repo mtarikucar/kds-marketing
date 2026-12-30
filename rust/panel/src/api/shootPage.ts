@@ -27,6 +27,8 @@ export interface ShootPageItem {
   /** How the post opens. */
   hook: string | null;
   files: number;
+  /** How many more files it takes. */
+  room?: number;
 }
 export interface ShootPage {
   business: string;

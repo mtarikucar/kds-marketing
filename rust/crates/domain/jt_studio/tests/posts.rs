@@ -77,6 +77,18 @@ fn refused(items: &[PlannedPostInput], existing: &[ExistingPost]) -> Vec<(usize,
 use PostFormat::{Carousel, FeedPost, Reel, Story, TiktokVideo};
 
 #[test]
+fn a_time_past_the_horizon_has_no_next_one() {
+    let far = OffsetDateTime::new_utc(time::Date::MAX, time::macros::time!(23:59:59));
+    let post = existing(FeedPost, 1, far);
+    let policy = PostingPolicy::default();
+    assert_eq!(
+        time_refusal(post, &[], now(), &istanbul, &policy),
+        Some(PostRefusal::BeyondHorizon)
+    );
+    assert_eq!(next_time(post, &[], now(), &istanbul, &policy), None);
+}
+
+#[test]
 fn the_default_policy_is_the_specs() {
     let p = PostingPolicy::default();
     p.validate().unwrap();

@@ -316,6 +316,19 @@ async fn an_agent_never_starts_a_call_from_a_persons_own_phone() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
+    // It is told before it tries; the person whose phone it is may call.
+    let ask = async |ctx| {
+        let input = serde_json::from_value(serde_json::json!({ "person_id": person })).unwrap();
+        calls::check(&r.w.deps, ctx, input).await.unwrap().purposes
+    };
+    let told = ask(&agent).await;
+    assert!(told.iter().all(|p| !p.open));
+    assert_eq!(told[0].reason.as_deref(), Some("person_only"));
+    let own = ask(&r.w.owner_ctx).await;
+    assert!(
+        own.iter()
+            .all(|p| p.reason.as_deref() != Some("person_only"))
+    );
     let out = line::get(&r.w.deps, &agent).await.unwrap();
     assert!(!out.ready && out.line.is_none());
 }

@@ -12,6 +12,7 @@ import { useDraftKey } from '@/lib/leads';
 import { KindMark } from '../connect/brands';
 import { MaterialPreview, useMaterialsKey } from '../materials/MaterialsShared';
 import { refusalText } from '../posts/PickTime';
+import { localInput, TimeClosed, useTimeCheck } from '../posts/TimeCheck';
 import { formatsFor } from '../posts/PlanPost';
 import { PostMedia } from '../posts/PostMedia';
 import { StatusPill } from '../posts/PostsTable';
@@ -91,6 +92,8 @@ function Day({ account, format, files, text, done }: { account: social.SocialAcc
   const keys = useDraftKey();
   const [later, setLater] = useState(false);
   const [at, setAt] = useState('');
+  const now = useTimeCheck({ account: account.capability_id, format, at: null });
+  const check = useTimeCheck({ account: at ? account.capability_id : undefined, format, at });
   const plan = useMutation({
     mutationFn: (when: string | null) => {
       const material_ids = files.map((f) => f.id);
@@ -110,15 +113,17 @@ function Day({ account, format, files, text, done }: { account: social.SocialAcc
           <p className="mt-1 line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{text}</p></div>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <Choice icon={Send} title={copy.now} sub={copy.nowSub} disabled={plan.isPending} onClick={() => plan.mutate(null)} />
+        <Choice icon={Send} title={copy.now} sub={copy.nowSub} disabled={plan.isPending || now?.open === false} onClick={() => plan.mutate(null)} />
         <Choice icon={CalendarClock} title={copy.later} sub={copy.laterSub} disabled={plan.isPending} onClick={() => setLater(true)} />
       </div>
+      {!later && <TimeClosed check={now} onPick={(iso) => { setLater(true); setAt(localInput(iso)); }} />}
       {later && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (at && !plan.isPending) plan.mutate(at); }}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (at && check?.open !== false && !plan.isPending) plan.mutate(at); }}>
           <Line label={copy.when} type="datetime-local" required value={at} onChange={(e) => setAt(e.target.value)} />
-          <Button type="submit" size="lg" className="h-11" disabled={!at} loading={plan.isPending}>{copy.plan}</Button>
+          <Button type="submit" size="lg" className="h-11" disabled={!at || check?.open === false} loading={plan.isPending}>{copy.plan}</Button>
         </form>
       )}
+      {later && <TimeClosed check={check} onPick={(iso) => setAt(localInput(iso))} />}
       {plan.error != null && <p role="alert" className="text-sm text-danger">{t('socialAccounts.scheduleRefused', { reason: refusalText(t, plan.error) })}</p>}
     </div>
   );

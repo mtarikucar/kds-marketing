@@ -59,6 +59,13 @@ pub async fn post_plan(
 ) -> Result<Json<PostOut>, ApiError> {
     Ok(Json(social::post_plan(&s.deps, &ctx, body).await?))
 }
+pub async fn time_check(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(q): ApiQuery<social::time_check::TimeCheckInput>,
+) -> Result<Json<social::time_check::TimeCheckOut>, ApiError> {
+    Ok(Json(social::time_check(&s.deps, &ctx, q).await?))
+}
 pub async fn versions_waiting(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

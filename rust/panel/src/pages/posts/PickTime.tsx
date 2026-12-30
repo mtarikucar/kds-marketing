@@ -10,23 +10,17 @@ import * as social from '@/api/social';
 import { Button, cn } from '@/components/ui';
 import { inputClass, useStudioKey } from '../StudioShared';
 import { useInvalidatePosts } from './queries';
+import { refusalWords } from './refusals';
 import { suggestTimes } from './suggestTimes';
+import { localInput, TimeClosed, useTimeCheck } from './TimeCheck';
 import { whenWords } from './words';
-
-/** The posting engine's refusal codes a person can read; any other shows as the server says it. */
-const REFUSALS = [
-  'lead_too_short', 'beyond_horizon', 'quiet_hours', 'cap_per_day', 'spacing', 'format_unsupported', 'media_count', 'media_type',
-  'version_already_scheduled', 'post_not_there', 'post_going_out', 'area_redo_open', 'version_made_for_another_account', 'account_paused', 'channel_unavailable',
-] as const;
 
 /** Why the server refused a time: the first refused post's reason, in words when it is known. */
 export function refusalText(t: TFunction, error: unknown): string {
   if (!isApiError(error)) return String(error);
   const items = error.details.items;
   const first = Array.isArray(items) ? (items[0] as { reason?: unknown } | undefined)?.reason : undefined;
-  const code = String(first ?? error.details.reason ?? error.message);
-  const known = REFUSALS.find((r) => r === code);
-  return known ? t(`socialAccounts.refusal.${known}`) : code;
+  return refusalWords(t, String(first ?? error.details.reason ?? error.message));
 }
 
 /**
@@ -56,6 +50,7 @@ export function PickTime({ pick, format }: { pick: PickRef; format: PostFormat |
       await refresh();
     },
   });
+  const check = useTimeCheck({ account: at ? account : undefined, format, at, moveFrom: pick.move_from });
   const name = (id: string) => accounts.data?.find((a) => a.capability_id === id)?.name ?? t('socialAccounts.unknownAccount');
   const settings = posts.data?.settings;
   const suggestions = settings && format
@@ -83,13 +78,14 @@ export function PickTime({ pick, format }: { pick: PickRef; format: PostFormat |
         ))}
       </div>
       {suggestions.length > 0 && <p className="text-xs text-muted-foreground">{t('socialAccounts.suggestionsHelp')}</p>}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (at && !schedule.isPending) schedule.mutate(new Date(at).toISOString()); }}>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (at && check?.open !== false && !schedule.isPending) schedule.mutate(new Date(at).toISOString()); }}>
         <label className="flex min-w-0 flex-col gap-1 text-xs">
           <span>{t(suggestions.length ? 'socialAccounts.otherTime' : 'socialAccounts.scheduleAt')}</span>
           <input type="datetime-local" className={cn(inputClass, 'py-1.5')} value={at} onChange={(e) => { setAt(e.target.value); schedule.reset(); }} required />
         </label>
-        <Button size="sm" type="submit" disabled={!at || !account} loading={schedule.isPending}>{t('socialAccounts.schedule')}</Button>
+        <Button size="sm" type="submit" disabled={!at || !account || check?.open === false} loading={schedule.isPending}>{t('socialAccounts.schedule')}</Button>
       </form>
+      <TimeClosed check={check} onPick={(iso) => { setAt(localInput(iso)); schedule.reset(); }} />
       {schedule.error != null && <p role="alert" className="text-sm text-danger">{t('socialAccounts.scheduleRefused', { reason: refusalText(t, schedule.error) })}</p>}
     </div>
   );

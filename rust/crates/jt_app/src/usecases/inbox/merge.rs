@@ -12,7 +12,7 @@ use crate::{
 use jt_inbox::*;
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::Duration;
 
@@ -56,14 +56,76 @@ async fn people(r: &mut dyn TenantRepos, row: &MergeRow) -> Result<(Person, Pers
         .ok_or_else(|| AppError::not_found("no such person"))?;
     Ok((a, b))
 }
-pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<MergeRow>, AppError> {
+/// A merge as the list shows it: with the reason its next step would be refused with now.
+#[derive(Clone, Debug, Serialize)]
+pub struct MergeOut {
+    #[serde(flatten)]
+    pub row: MergeRow,
+    /// Why applying a suggested merge, or undoing an applied one, would be refused now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<&'static str>,
+}
+pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<MergeOut>, AppError> {
     ctx.require(Permission::InboxManage)?;
-    deps.uow
-        .tenant(ctx.workspace_id)
-        .await?
-        .merges()
-        .list_all()
-        .await
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut out = Vec::new();
+    for row in r.merges().list_all().await? {
+        let blocked = match row.status.as_str() {
+            "suggested" | "applied" => {
+                let a = r.people().get(row.source_id).await?;
+                let b = r.people().get(row.target_id).await?;
+                match (a, b) {
+                    (Some(a), Some(b)) if row.status == "suggested" => {
+                        apply_refusal(r.as_mut(), &a, &b).await?
+                    }
+                    (Some(a), Some(b)) => undo_refusal(r.as_mut(), ctx, &row, &a, &b).await?,
+                    _ => Some("person_unavailable"),
+                }
+            }
+            _ => None,
+        };
+        out.push(MergeOut { row, blocked });
+    }
+    Ok(out)
+}
+/// Why the merge of `a` and `b` cannot be applied now.
+async fn apply_refusal(
+    r: &mut dyn TenantRepos,
+    a: &Person,
+    b: &Person,
+) -> Result<Option<&'static str>, AppError> {
+    if a.merged_into.is_some()
+        || b.merged_into.is_some()
+        || a.erased_at.is_some()
+        || b.erased_at.is_some()
+    {
+        return Ok(Some("person_unavailable"));
+    }
+    let both_open = r.journeys().open_for(a.id).await?.is_some()
+        && r.journeys().open_for(b.id).await?.is_some();
+    Ok(both_open.then_some("two_open_journeys"))
+}
+/// Why applied merge `row` of `source` into `target` cannot be undone now.
+async fn undo_refusal(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    row: &MergeRow,
+    source: &Person,
+    target: &Person,
+) -> Result<Option<&'static str>, AppError> {
+    if ctx.now > row.at + Duration::days(30) {
+        return Ok(Some("undo_expired"));
+    }
+    if source.erased_at.is_some() || target.erased_at.is_some() {
+        return Ok(Some("person_unavailable"));
+    }
+    if source.merged_into != Some(row.target_id)
+        || target.merged_into.is_some()
+        || r.merges().edited_since(row.target_id, row.at).await?
+    {
+        return Ok(Some("edited_after_merge"));
+    }
+    Ok(None)
 }
 pub async fn apply(
     deps: &Deps,
@@ -83,16 +145,8 @@ pub async fn apply(
         return Err(invalid("keep", "keeper must be one of the merge people"));
     }
     let (a, b) = people(r.as_mut(), &row).await?;
-    if a.merged_into.is_some()
-        || b.merged_into.is_some()
-        || a.erased_at.is_some()
-        || b.erased_at.is_some()
-    {
-        return Err(conflict("person_unavailable"));
-    }
-    if r.journeys().open_for(a.id).await?.is_some() && r.journeys().open_for(b.id).await?.is_some()
-    {
-        return Err(conflict("two_open_journeys"));
+    if let Some(reason) = apply_refusal(r.as_mut(), &a, &b).await? {
+        return Err(conflict(reason));
     }
     let snapshot = r.merges().snapshot(a.id, b.id).await?;
     let at = ctx
@@ -169,22 +223,16 @@ pub async fn undo(
     if row.status != "applied" {
         return Err(conflict("merge_not_applied"));
     }
-    if ctx.now > row.at + Duration::days(30) {
-        return Err(conflict("undo_expired"));
-    }
     let (a, b) = people(r.as_mut(), &row).await?;
-    if a.erased_at.is_some() || b.erased_at.is_some() {
-        return Err(conflict("person_unavailable"));
-    }
-    let source = if a.id == row.source_id { &a } else { &b };
-    let target = if a.id == row.target_id { &a } else { &b };
-    if source.merged_into != Some(row.target_id) || target.merged_into.is_some() {
-        return Err(conflict("edited_after_merge"));
-    }
+    let (source, target) = if a.id == row.source_id {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
     // Lock child aggregates before reading the guard and restoring their graph.
     let current = r.merges().snapshot(row.source_id, row.target_id).await?;
-    if r.merges().edited_since(row.target_id, row.at).await? {
-        return Err(conflict("edited_after_merge"));
+    if let Some(reason) = undo_refusal(r.as_mut(), ctx, &row, source, target).await? {
+        return Err(conflict(reason));
     }
     let snapshot: MergeSnapshot = serde_json::from_value(row.moved_snapshot.clone())
         .map_err(|_| AppError::internal("invalid merge snapshot"))?;
