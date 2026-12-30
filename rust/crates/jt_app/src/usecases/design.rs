@@ -999,7 +999,7 @@ pub async fn file(deps: &Deps, ctx: &Ctx, id: FileId) -> Result<FileContent, App
     read_file(deps, ctx, id, false).await
 }
 
-/// [`file`], a picture as the small copy a list shows; the file as it is where none can be made.
+/// [`file()`], a picture as the small copy a list shows; the file as it is where none can be made.
 pub async fn small_file(deps: &Deps, ctx: &Ctx, id: FileId) -> Result<FileContent, AppError> {
     read_file(deps, ctx, id, true).await
 }
