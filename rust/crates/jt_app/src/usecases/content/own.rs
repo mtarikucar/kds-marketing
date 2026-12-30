@@ -183,6 +183,7 @@ pub async fn own_make(
     r.studio()
         .request_receipt(ACTION, &i.request_key, &payload, &json!(p.id))
         .await?;
+    let made_from = delivery::origins(r.as_mut(), &p).await?;
     flow::put_builtin(
         r.as_mut(),
         ctx,
@@ -193,6 +194,7 @@ pub async fn own_make(
         &p.title,
         Some("/content".into()),
         json!({"project_id": p.id, "revision": 1, "olay_id": null, "versions": 1}),
+        &made_from,
     )
     .await?;
     // It waits for its time now, as a delivered one does.

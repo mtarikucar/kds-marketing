@@ -7,11 +7,12 @@ use crate::{
     error::AppError,
     ports::{
         TenantRepos,
+        flow::ReceiptOutcome,
         materials::MaterialRelease,
         production_projects::{PackageVersion, ProductionProject, VersionCancel},
     },
     usecases::{
-        Deps, content, hash_token, ledger_entry,
+        Deps, content, flow, hash_token, ledger_entry, modules,
         studio::{
             chain,
             files::{decode, encode, key},
@@ -404,6 +405,16 @@ pub async fn version_schedule(
                        "attribution":attribution,"born_version_id":frame.id}),
             )?)
             .await?;
+    }
+    // On the map the package is in the calendar from now on.
+    let area = project.id.to_string();
+    if let Some(record) = r
+        .flow()
+        .find_about(flow::kind::CONTENT_PACKAGE, "project_id", &area)
+        .await?
+    {
+        let used = ReceiptOutcome::Used;
+        flow::mark(r.as_mut(), ctx, modules::SOCIAL, record.id, used, "").await?;
     }
     projects::save(r.as_mut(), ctx, project, "social.version.scheduled").await?;
     r.studio()

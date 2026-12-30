@@ -188,6 +188,7 @@ pub async fn frame_apply(
             &format!("{} topics", out.topics.len()),
             Some("/knowledge".into()),
             serde_json::json!({"frame": number, "topics": out.topics.len()}),
+            &[],
         )
         .await?;
     }

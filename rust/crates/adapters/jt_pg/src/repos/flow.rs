@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
-    FlowReceiptRow, FlowRecordRow, FlowRepo, Listening, MAX_FLOW_PAGE, ReceiptOutcome,
+    ABOUT_LAST, FlowReceiptRow, FlowRecordRow, FlowRepo, Listening, MAX_FLOW_PAGE, ReceiptOutcome,
     WaitingCount, receipt_row_valid, record_row_valid,
 };
 use serde::Serialize;
@@ -195,6 +195,92 @@ impl FlowRepo for PgTenantRepos {
         row.map(RecordRecord::into_row).transpose()
     }
 
+    async fn find_about(
+        &mut self,
+        kind: &str,
+        field: &str,
+        value: &str,
+    ) -> Result<Option<FlowRecordRow>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS} from (select * from flow_records where workspace_id = $1 \
+             and kind = $2 order by created_at desc, id limit $5) r \
+             where r.data ->> $3 = $4 order by r.created_at desc, r.id desc limit 1"
+        );
+        let row: Option<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(kind)
+            .bind(field)
+            .bind(value)
+            .bind(i64::from(ABOUT_LAST))
+            .fetch_optional(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "read flow record"))?;
+        row.map(RecordRecord::into_row).transpose()
+    }
+
+    async fn find_records(&mut self, ids: &[Uuid]) -> Result<Vec<FlowRecordRow>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 \
+             and r.id = any($2)"
+        );
+        let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(ids)
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow records"))?;
+        rows.into_iter().map(RecordRecord::into_row).collect()
+    }
+
+    async fn made_since(
+        &mut self,
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<(Uuid, Vec<Uuid>)>, AppError> {
+        let rows: Vec<(Uuid, sqlx::types::Json<Vec<Uuid>>)> = sqlx::query_as(
+            "select id, inputs from flow_records where workspace_id = $1 and created_at >= $2 \
+             and inputs <> '[]'::jsonb order by created_at, id limit $3",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(since)
+        .bind(i64::from(limit))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list flow records"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, inputs)| (id, inputs.0))
+            .collect())
+    }
+
+    async fn tips(
+        &mut self,
+        ends: &[String],
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        // A record is made from ones put down before it: only those since `since` can name one.
+        let sql = format!(
+            "with taken as (select distinct jsonb_array_elements_text(c.inputs) as id \
+             from flow_records c where c.workspace_id = $1 and c.created_at >= $3) \
+             select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 \
+             and r.created_at >= $3 and (r.producer = any($2) or exists (select 1 \
+             from flow_receipts u where u.workspace_id = $1 and u.record_id = r.id \
+             and u.outcome = 'used' and u.consumer = any($2))) \
+             and not exists (select 1 from taken t where t.id = r.id::text) \
+             order by r.created_at desc, r.id desc limit $4"
+        );
+        let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(ends)
+            .bind(since)
+            .bind(page(limit))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow records"))?;
+        rows.into_iter().map(RecordRecord::into_row).collect()
+    }
+
     async fn inbox(
         &mut self,
         to: Listening<'_>,
@@ -349,6 +435,19 @@ impl FlowRepo for PgTenantRepos {
         )
         .bind(self.workspace_id().as_uuid())
         .bind(record_id)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list flow receipts"))?;
+        rows.into_iter().map(ReceiptRecord::into_row).collect()
+    }
+
+    async fn receipts_on(&mut self, records: &[Uuid]) -> Result<Vec<FlowReceiptRow>, AppError> {
+        let rows: Vec<ReceiptRecord> = sqlx::query_as(
+            "select record_id, consumer, outcome, note, acked_by, acked_at from flow_receipts \
+             where workspace_id = $1 and record_id = any($2) order by acked_at, consumer",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(records)
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list flow receipts"))?;

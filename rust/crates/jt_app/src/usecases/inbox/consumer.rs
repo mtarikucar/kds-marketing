@@ -1640,6 +1640,7 @@ async fn message(
                 "message_id": message_id,
                 "person_id": person.id,
             }),
+            &crate::usecases::flow::Origin::of_person(person.id.0),
         )
         .await?;
     }

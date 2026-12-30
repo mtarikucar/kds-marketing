@@ -1178,7 +1178,7 @@ pub(crate) fn installed(r: &Registry, id: &str) -> Result<WorkspaceModule, AppEr
 }
 
 /// Every end a line may have: the installed modules, then the outside nodes.
-fn ends(r: &Registry) -> Vec<WorkspaceModule> {
+pub(crate) fn ends(r: &Registry) -> Vec<WorkspaceModule> {
     let modules = r.modules.iter().filter(|m| m.installed).cloned();
     modules.chain(outside::nodes(r)).collect()
 }
@@ -1872,10 +1872,71 @@ pub(crate) fn system_ctx(ws: jt_tenancy::WorkspaceId, now: OffsetDateTime, compo
     }
 }
 
+/// What a builtin module's record was made from, said without naming who wrote it.
+#[derive(Clone, Debug)]
+pub(crate) enum Origin {
+    /// That record itself.
+    Record(Uuid),
+    /// The latest record of `kind` whose data's `field` is `value`; none is no origin.
+    About {
+        kind: &'static str,
+        field: &'static str,
+        value: Option<Uuid>,
+    },
+}
+
+impl Origin {
+    pub(crate) fn about(
+        kind: &'static str,
+        field: &'static str,
+        value: impl Into<Option<Uuid>>,
+    ) -> Self {
+        Self::About {
+            kind,
+            field,
+            value: value.into(),
+        }
+    }
+
+    /// An idea, by its own id.
+    pub(crate) fn idea(id: Uuid) -> Self {
+        Self::about(kind::IDEA, "idea_id", id)
+    }
+
+    /// The lead a journey began with.
+    pub(crate) fn lead_of(journey: Uuid) -> Self {
+        Self::about(kind::LEAD, "journey_id", journey)
+    }
+
+    /// What is known of a person before this: their last engagement, how they came, themselves.
+    pub(crate) fn of_person(id: impl Into<Option<Uuid>>) -> [Self; 3] {
+        let id = id.into();
+        [kind::ENGAGEMENT, kind::LEAD, kind::PERSON].map(|kind| Self::About {
+            kind,
+            field: "person_id",
+            value: id,
+        })
+    }
+
+    async fn find(&self, repos: &mut dyn TenantRepos) -> Result<Option<Uuid>, AppError> {
+        Ok(match self {
+            Self::Record(id) => repos.flow().find_record(*id).await?,
+            Self::About {
+                kind,
+                field,
+                value: Some(v),
+            } => repos.flow().find_about(kind, field, &v.to_string()).await?,
+            Self::About { value: None, .. } => None,
+        }
+        .map(|r| r.id))
+    }
+}
+
 /// A record a builtin module produced by its own path (a sale won, a lead promoted, a package
 /// delivered), put down in the bundle of the action that produced it, for the workspace's own
 /// modules that take it, and once more on each topic of its type `producer` was given as an
-/// output. Nothing is written when `producer` put down `request_key` already.
+/// output. Nothing is written when `producer` put down `request_key` already. `made_from` is what
+/// its way is read from (`usecases::flow_pieces`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn put_builtin(
     repos: &mut dyn TenantRepos,
@@ -1887,6 +1948,7 @@ pub(crate) async fn put_builtin(
     summary: &str,
     link: Option<String>,
     data: Value,
+    made_from: &[Origin],
 ) -> Result<(), AppError> {
     // The shared record is a by-product of the builtin module's own work: a registry that cannot
     // be read puts nothing down and never fails that work.
@@ -1919,6 +1981,19 @@ pub(crate) async fn put_builtin(
                 && super::topics::type_of(&registry, &p.topic) == kind
         })
         .map(|p| (p.topic.as_str(), format!("{}:{request_key}", p.topic)));
+    let mut inputs = Vec::new();
+    if repos
+        .flow()
+        .find_by_request(producer, request_key)
+        .await?
+        .is_none()
+    {
+        for origin in made_from.iter().take(MAX_FLOW_INPUTS) {
+            inputs.extend(origin.find(repos).await?);
+        }
+        inputs.sort();
+        inputs.dedup();
+    }
     for (topic, key) in std::iter::once((kind, request_key.to_owned())).chain(also) {
         put_record(
             repos,
@@ -1930,7 +2005,7 @@ pub(crate) async fn put_builtin(
             summary,
             link.clone(),
             data.clone(),
-            Vec::new(),
+            inputs.clone(),
         )
         .await?;
     }

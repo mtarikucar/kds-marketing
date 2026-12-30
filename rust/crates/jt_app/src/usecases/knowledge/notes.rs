@@ -847,6 +847,7 @@ async fn post_request_outcome(
             None,
             json!({"day": ctx.now.date().to_string(), "points": [text],
                    "note_id": note.id, "file_ids": note.file_ids}),
+            &[],
         )
         .await?;
         return Ok(FiledPost { area_id: None });

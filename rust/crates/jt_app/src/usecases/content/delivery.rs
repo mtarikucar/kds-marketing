@@ -7,7 +7,7 @@ use super::studio;
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
-    ports::production_projects::*,
+    ports::{TenantRepos, production_projects::*},
     usecases::{
         Deps, board, hash_token,
         knowledge::read::Live,
@@ -838,6 +838,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     // The package flows on to the workspace's own modules that consume packages
     // (`usecases::flow`); posting takes it by its own path.
     if let Some(pkg) = project.packages.last() {
+        let made_from = origins(r.as_mut(), &project).await?;
         crate::usecases::flow::put_builtin(
             r.as_mut(),
             ctx,
@@ -853,6 +854,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
                 "olay_id": project.olay_id,
                 "versions": pkg.versions.len(),
             }),
+            &made_from,
         )
         .await?;
     }
@@ -986,4 +988,43 @@ pub(super) fn refusal(details: Value) -> AppError {
         message: "content package refused".into(),
         details,
     }
+}
+
+/// What the current package of `p` was made from: the record that opened the area, its idea, its
+/// olay, the files it shows and the package before it.
+pub(super) async fn origins(
+    r: &mut dyn TenantRepos,
+    p: &ProductionProject,
+) -> Result<Vec<crate::usecases::flow::Origin>, AppError> {
+    use crate::usecases::flow::{Origin, kind};
+    let mut from = vec![
+        Origin::about(kind::CONTENT_PACKAGE, "project_id", p.id),
+        Origin::about(kind::IDEA, "area_id", p.id),
+        Origin::about(kind::OLAY, "olay_id", p.olay_id.map(|o| o.0)),
+    ];
+    from.extend(crate::usecases::intake::opened_by(p).map(Origin::Record));
+    let mut files: BTreeSet<MaterialId> = p
+        .packages
+        .last()
+        .into_iter()
+        .flat_map(|k| &k.versions)
+        .flat_map(|v| v.material_ids.iter().copied())
+        .collect();
+    // A picture drawn here has no record of its own: what it was drawn from has.
+    for id in files.clone() {
+        if let Some(c) = r
+            .studio_materials()
+            .get_material(id)
+            .await?
+            .and_then(|m| m.composition)
+        {
+            files.extend(c.content_sources(None));
+        }
+    }
+    from.extend(
+        files
+            .into_iter()
+            .map(|m| Origin::about(kind::MATERIAL, "material_id", m.0)),
+    );
+    Ok(from)
 }

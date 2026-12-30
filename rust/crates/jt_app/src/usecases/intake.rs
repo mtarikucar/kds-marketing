@@ -75,6 +75,18 @@ pub(crate) fn opened(area: &ProductionProject) -> bool {
         if key.starts_with(TAKEN) || key.starts_with(delivery::DRAFT))
 }
 
+/// The record on a topic that opened `area`, when one did.
+pub(crate) fn opened_by(area: &ProductionProject) -> Option<Uuid> {
+    match &area.opened_by {
+        OpenedBy::System { key, .. } => key
+            .strip_prefix(TAKEN)
+            .or_else(|| key.strip_prefix(delivery::DRAFT))?
+            .parse()
+            .ok(),
+        OpenedBy::Human => None,
+    }
+}
+
 /// The record this one tells again: the inbox's sale of an order that a sale on a topic opened.
 /// Both stay readable; a reader counts one ([`flow::arrived`], `ads::conversions`).
 pub(crate) fn retells(data: &Value) -> Option<Uuid> {

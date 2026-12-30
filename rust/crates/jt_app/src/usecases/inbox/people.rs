@@ -292,6 +292,7 @@ pub(crate) async fn match_or_create_with(
             "",
             None,
             json!({ "person_id": person.id }),
+            &[],
         )
         .await?;
         person

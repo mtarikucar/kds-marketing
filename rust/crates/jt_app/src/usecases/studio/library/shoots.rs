@@ -452,3 +452,15 @@ pub async fn shoot_resolve(
     r.commit().await?;
     Ok(request)
 }
+
+/// The idea the shoot request `id` was opened for, when one was.
+pub(super) async fn idea_of(
+    r: &mut dyn crate::ports::TenantRepos,
+    id: ShootRequestId,
+) -> Result<Option<crate::usecases::flow::Origin>, AppError> {
+    let request = r.studio_materials().get_shoot_request(id).await?;
+    Ok(request.and_then(|q| match q.reason {
+        ShootReason::Idea { idea_id } => Some(crate::usecases::flow::Origin::idea(idea_id.0)),
+        _ => None,
+    }))
+}

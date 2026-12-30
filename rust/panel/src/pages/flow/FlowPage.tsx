@@ -198,7 +198,9 @@ export function FlowPage() {
   const hubId = params.get('module');
   // One line of work instead of the whole map, in the address too.
   const viewParam = params.get('view');
-  const setLine = (key: string | null, replace = false) => setParams(p => { const n = new URLSearchParams(p); if (key) n.set('view', key); else n.delete('view'); return n; }, { replace });
+  const setLine = (key: string | null, replace = false) => setParams(p => { const n = new URLSearchParams(p); if (key) n.set('view', key); else n.delete('view'); n.delete('piece'); return n; }, { replace });
+  /** A piece followed on the line of work, by one of its records. */
+  const setPiece = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('piece', id); else n.delete('piece'); return n; }, { replace: true });
   const [naming, setNaming] = useState<false | 'new' | 'edit'>(false);
   const setHub = (id: string | null) => setParams(p => { const n = new URLSearchParams(p); if (id) n.set('module', id); else n.delete('module'); return n; });
   // Another view, by a button or by the browser's own back: what was open over the last one closes.
@@ -724,7 +726,7 @@ export function FlowPage() {
   /** A connection the picker opens (one that needs attention), or one just saved: its own panel. */
   const openSource = (capabilityId: string) => { setPanel(null); setSel([]); setPick({ source: `src:${capabilityId}` }); };
   const connected = (out: CapabilityOut) => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); openSource(out.capability.id); };
-  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); if (over) { linkOnMap.current = true; setParams(p => { const n = new URLSearchParams(p); n.delete('module'); n.delete('view'); return n; }); } };
+  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); if (over) { linkOnMap.current = true; setParams(p => { const n = new URLSearchParams(p); n.delete('module'); n.delete('view'); n.delete('piece'); return n; }); } };
   /** What a box sits as in a module's worker place: `agent:<key id>` or `src:<capability id>`; null when it cannot sit. */
   const holderOf = (box: string) => (box.startsWith('wk:agent:') ? box.slice(3) : box.startsWith('src:') ? box : null);
   /** A tool sits in the module and nothing tells it what to do there yet: the runner form opens beside it. */
@@ -1384,7 +1386,7 @@ export function FlowPage() {
       </Popover>}
       {strip && <ViewStrip views={views} value={alone ? viewKey(alone) : null} manage={manage} onPick={setLine} onNew={() => setNaming('new')} onEdit={() => setNaming('edit')} />}
       {naming && <ViewForm view={naming === 'edit' ? alone : null} views={views} modules={installedModules} onClose={() => setNaming(false)} onSaved={key => { setNaming(false); setLine(key, naming === 'edit'); }} />}
-      {alone && !hub && <LineMap view={alone} nodes={g.nodes} links={lineLinks} whoOf={whoOf} onPick={setHub} />}
+      {alone && !hub && <LineMap view={alone} nodes={g.nodes} links={lineLinks} piece={params.get('piece')} whoOf={whoOf} nameOf={id => nameOfAny(boxOfEnd(id))} onPick={setHub} onPiece={setPiece} />}
       {hub && <Hub key={hub.id} node={hub} Icon={MODULE_ICONS[hub.id] ?? Boxes} manage={manage} ins={endsOf(hub, 'in')} outs={endsOf(hub, 'out')} from={joinable(hub, 'in')} to={joinable(hub, 'out')} ways={ways} onAdded={id => shown([id])}
         workers={drawn.workers} sources={drawn.sources.filter(s => s.feeds.includes(hub.id) || s.seats?.includes(hub.id))} wants={drawn.wants.filter(w => w.module === hub.id)}
         sitters={(hub.seat ?? []).map(h => { const id = h.startsWith('agent:') ? `wk:${h}` : h; return { id, name: nameOfAny(id), leave: () => seatStep(id, hub.id, false) }; })}

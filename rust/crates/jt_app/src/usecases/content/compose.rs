@@ -296,6 +296,7 @@ async fn attach(
                        "person_upload": true, "revision": material.revision}),
             )?)
             .await?;
+        library::put_material_record(r, ctx, &material).await?;
         created += 1;
         out.push(material);
     }

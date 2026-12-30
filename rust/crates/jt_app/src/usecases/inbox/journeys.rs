@@ -328,6 +328,7 @@ pub async fn report(
         if let Some(t) = super::touches::first(r.as_mut(), id).await? {
             data["first_touch"] = super::touches::as_record(&t);
         }
+        use crate::usecases::flow::Origin;
         crate::usecases::flow::put_builtin(
             r.as_mut(),
             ctx,
@@ -342,6 +343,7 @@ pub async fn report(
             "",
             Some("/inbox".into()),
             data,
+            &[&[Origin::lead_of(id.0)][..], &Origin::of_person(person.0)].concat(),
         )
         .await?;
     }

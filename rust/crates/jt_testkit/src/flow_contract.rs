@@ -203,3 +203,94 @@ pub async fn what_waited_is_marked_at_once(uow: Arc<dyn UnitOfWork>) {
     let waiting = t.flow().inbox(heard(&sales), 10);
     assert_eq!(waiting.await.unwrap().len(), 1);
 }
+
+/// A record is found by what its data names, by what was made from it, and as the last of its
+/// chain.
+pub async fn a_way_is_read_from_what_records_are_made_from(uow: Arc<dyn UnitOfWork>) {
+    let ws = Fixture::new(uow.clone()).await.ws;
+    let at = time::macros::datetime!(2026-12-01 09:00 UTC);
+    let id = Uuid::from_u128;
+    let mut r = uow.tenant(ws).await.unwrap();
+    // id, kind, producer, hour, the area its data names, what it was made from.
+    let rows = [
+        (1, "idea", "ideas", 1, "a", vec![]),
+        (2, "idea", "ideas", 2, "a", vec![]),
+        (3, "content_package", "content", 3, "a", vec![id(2)]),
+        (4, "post", "social", 4, "a", vec![id(3), id(1)]),
+        (5, "post", "social", 5, "b", vec![id(3)]),
+        (6, "idea", "ideas", 6, "c", vec![]),
+    ];
+    for (n, kind, producer, hour, area, inputs) in rows {
+        r.flow()
+            .insert_record(&FlowRecordRow {
+                id: id(n),
+                kind: kind.into(),
+                producer: producer.into(),
+                title: n.to_string(),
+                summary: String::new(),
+                link: None,
+                data: json!({"area_id": area}),
+                inputs,
+                request_key: n.to_string(),
+                created_by: Actor::System {
+                    component: "test".into(),
+                },
+                created_at: at + Duration::hours(hour),
+            })
+            .await
+            .unwrap();
+    }
+    let f = r.flow();
+    let found = f.find_about("idea", "area_id", "a").await.unwrap();
+    assert_eq!(found.unwrap().id, id(2), "the latest one");
+    for (kind, field, value) in [("idea", "area_id", "b"), ("idea", "slot_id", "a")] {
+        assert_eq!(f.find_about(kind, field, value).await.unwrap(), None);
+    }
+    let mut some = f.find_records(&[id(4), id(1), id(99)]).await.unwrap();
+    some.sort_by_key(|r| r.id);
+    assert_eq!(
+        some.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [id(1), id(4)]
+    );
+    let made = f.made_since(at + Duration::hours(4), 10).await.unwrap();
+    assert_eq!(made.iter().map(|m| m.0).collect::<Vec<_>>(), [id(4), id(5)]);
+    assert_eq!(made[1].1, [id(3)]);
+    let made = f.made_since(at, 1).await.unwrap();
+    assert_eq!(made, [(id(3), vec![id(2)])], "the oldest first");
+    let all = ["ideas", "content", "social"].map(str::to_owned);
+    let ids = |rows: Vec<FlowRecordRow>| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    let last = f.tips(&all, at, 10).await.unwrap();
+    assert_eq!(ids(last), [id(6), id(5), id(4)]);
+    let last = f.tips(&all, at, 1).await.unwrap();
+    assert_eq!(ids(last), [id(6)]);
+    let last = f.tips(&all[..2], at, 10).await.unwrap();
+    assert_eq!(ids(last), [id(6)], "what went on elsewhere is not theirs");
+    let mark = |n, consumer: &str, outcome| FlowReceiptRow {
+        record_id: id(n),
+        consumer: consumer.into(),
+        outcome,
+        note: String::new(),
+        acked_by: Actor::System {
+            component: "test".into(),
+        },
+        acked_at: at + Duration::hours(7),
+    };
+    let marks = [
+        mark(5, "ads", ReceiptOutcome::Used),
+        mark(4, "ads", ReceiptOutcome::Skipped),
+        mark(3, "social", ReceiptOutcome::Used),
+    ];
+    for m in &marks {
+        f.insert_receipt(m).await.unwrap();
+    }
+    let last = f.tips(&["ads".to_owned()], at, 10).await.unwrap();
+    assert_eq!(
+        ids(last),
+        [id(5)],
+        "who used it has it, who left it aside has not"
+    );
+    let on = f.receipts_on(&[id(4), id(5)]).await.unwrap();
+    assert_eq!(on, marks[..2]);
+    let late = at + Duration::hours(6);
+    assert_eq!(ids(f.tips(&all, late, 10).await.unwrap()), [id(6)]);
+}

@@ -101,6 +101,15 @@ export interface GraphOut {
 }
 /** One line of work on the map: found from what really passes, or saved under a name. */
 export interface FlowView { name: string; module_ids: string[]; saved: boolean }
+/** One idea, lead or order on its way through the modules; `id` is its last record. */
+export interface FlowPiece {
+  id: string; kind: string; title: string; link: string | null; /** Where it is now, and since when. */ module_id: string; since: string;
+  /** Its way until now, the oldest first. */
+  steps: { record_id: string; module_id: string; kind: string; title: string; link: string | null; at: string }[];
+  /** The modules that used the last record on its way. */ used_by: string[];
+  /** Who has not taken it; `waits`: it stands in that module's inbox. */
+  next: { module_id: string; waits: boolean }[];
+}
 export interface WireInput { from: string; to: string; connected: boolean; kind?: string; /** With a source: put it in the module's worker place. */ seat?: boolean }
 
 export type Actor =
@@ -176,6 +185,10 @@ export function getFlowJobs(q: { open?: boolean; limit?: number } = {}): Promise
 }
 export function cancelFlowJob(job: Pick<FlowJob, 'id' | 'source'>): Promise<{ jobs: FlowJob[] }> {
   return request('POST', '/api/flow/jobs/cancel', { body: { id: job.id, source: job.source } });
+}
+/** The pieces in `modules` now, or the one `record` belongs to. */
+export function getFlowPieces(q: { modules: string[] } | { record: string }): Promise<{ pieces: FlowPiece[] }> {
+  return request('GET', '/api/flow/pieces', { query: 'record' in q ? { record_id: q.record } : { module_ids: q.modules.join(',') } });
 }
 export function getFlowRecords(moduleId: string, view: RecordsView, limit = 50): Promise<RecordsOut> {
   return request('GET', `/api/flow/modules/${seg(moduleId)}/records`, { query: { view, limit } });

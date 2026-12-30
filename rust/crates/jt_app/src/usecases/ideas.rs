@@ -288,6 +288,7 @@ async fn put_record(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Result<(
         &idea.angle,
         Some("/ideas".into()),
         data,
+        &[crate::usecases::flow::Origin::idea(idea.id.0)],
     )
     .await
 }

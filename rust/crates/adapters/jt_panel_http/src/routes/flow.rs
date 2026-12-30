@@ -6,7 +6,7 @@ use axum::extract::State;
 use jt_app::usecases::flow::{
     self, AckInput, AckOut, EmitInput, EmitOut, GraphOut, RecordsInput, RecordsOut, RecordsView,
 };
-use jt_app::usecases::{flow_views, services, topics};
+use jt_app::usecases::{flow_pieces, flow_views, services, topics};
 use serde::Deserialize;
 
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
@@ -49,6 +49,33 @@ pub async fn records(
         )
         .await?,
     ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PiecesQuery {
+    /// Module ids with commas between them; everywhere when left out.
+    #[serde(default)]
+    module_ids: String,
+    #[serde(default)]
+    record_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+/// `200` with the pieces passing through: `?module_ids=a,b&record_id&limit`.
+pub async fn pieces(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<PiecesQuery>,
+) -> Result<Json<flow_pieces::PiecesOut>, ApiError> {
+    let ids = query.module_ids.split(',').filter(|id| !id.is_empty());
+    let input = flow_pieces::PiecesInput {
+        module_ids: ids.map(str::to_owned).collect(),
+        record_id: query.record_id,
+        limit: query.limit,
+    };
+    Ok(Json(flow_pieces::pieces(&state.deps, &ctx, input).await?))
 }
 
 /// `200` with the record put down (or the one its request key put down before).

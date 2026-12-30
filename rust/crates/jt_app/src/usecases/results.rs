@@ -824,6 +824,7 @@ pub async fn insight_write(
             "sources": input.sources,
             "min_sample": c.min_sample,
         }),
+        &[],
     )
     .await?;
     repos

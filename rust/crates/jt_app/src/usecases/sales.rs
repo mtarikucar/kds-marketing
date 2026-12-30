@@ -580,6 +580,7 @@ async fn put_record(
     label: &str,
     event: &str,
 ) -> Result<(), AppError> {
+    use crate::usecases::flow::{Origin, kind};
     crate::usecases::flow::put_builtin(
         repos,
         ctx,
@@ -603,6 +604,11 @@ async fn put_record(
             "closed": order.closed_at.is_some(), "cancelled": order.cancelled,
             "heard_from": order.heard_from,
         }),
+        &[
+            Origin::about(kind::ORDER, "order_id", order.id),
+            Origin::about(kind::SALE, "journey_id", order.journey_id.0),
+            Origin::lead_of(order.journey_id.0),
+        ],
     )
     .await
 }

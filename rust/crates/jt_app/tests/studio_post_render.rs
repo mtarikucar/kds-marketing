@@ -1537,6 +1537,13 @@ async fn a_content_area_takes_a_composed_image_of_its_own_photos() {
         out.project.packages[0].versions[0].material_ids,
         vec![cover.id]
     );
+    // On the map the package is made from the photo the picture was drawn from, and not the logo.
+    let flow = w.uow.snapshot().flow.records;
+    let of = |k: &str, id: Value| flow.iter().find(|(_, r)| r.data.get(k) == Some(&id));
+    let file = |m: MaterialId| of("material_id", json!(m)).unwrap().1.id;
+    let package = &of("project_id", json!(p.id)).unwrap().1;
+    assert!(package.inputs.contains(&file(inside.id)));
+    assert!(!package.inputs.contains(&file(logo.id)));
     // A composition stored before the logo was recorded apart: the workspace's current logo
     // among its sources is still taken for the logo, never as a missing area material.
     {

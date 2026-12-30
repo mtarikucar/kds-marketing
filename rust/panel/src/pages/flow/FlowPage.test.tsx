@@ -485,6 +485,29 @@ describe('one line of work alone', () => {
     expect(router.state.location.search).toBe('');
   });
 
+  it('follows one piece: where it passed, where it is, who it waits for', async () => {
+    const step = (record_id: string, module_id: string, kind: string) => ({ record_id, module_id, kind, title: 'Yeni fincan', link: null, at: '2026-12-29T10:00:00Z' });
+    const cup = { id: 'r2', kind: 'content_package', title: 'Yeni fincan', link: '/content', module_id: 'content', since: '2026-12-29T10:00:00Z', steps: [step('r1', 'trend-radar', 'trend'), step('r2', 'content', 'content_package')], used_by: [], next: [{ module_id: 'social', waits: true }] };
+    const other = { ...cup, id: 'r3', title: 'Workshop', module_id: 'trend-radar', steps: [step('r3', 'trend-radar', 'trend')], next: [] };
+    const calls = mockFetch({ ...base, 'GET /api/flow': seen, 'GET /api/flow/pieces': { pieces: [other, cup] } });
+    const user = userEvent.setup();
+    const { router } = renderAt('/?view=~trend-radar');
+    const passing = await screen.findByRole('region', { name: 'Passing through now' });
+    expect(calls.find(c => c.path === '/api/flow/pieces')?.search).toBe('?module_ids=trend-radar%2Ccontent');
+    const card = within(passing).getByRole('button', { name: /^Yeni fincan/ });
+    expect(card).toHaveTextContent('Waiting for ');
+    await user.click(card);
+    expect(router.state.location.search).toContain('piece=r2');
+    const line = screen.getByRole('region', { name: 'Trend radarı' });
+    expect(within(line).getAllByRole('button', { name: /passed$/ })[0]).toHaveAccessibleName(/^Trend radarı/);
+    expect(within(line).getAllByRole('button', { current: 'step' })[0]).toHaveAccessibleName(/^Content/);
+    expect(within(passing).getByRole('link', { name: 'Open Yeni fincan' })).toHaveAttribute('href', '/content');
+    // Pressed again, the whole line of work stands as before.
+    await user.click(card);
+    expect(router.state.location.search).not.toContain('piece');
+    expect(within(line).queryByRole('button', { current: 'step' })).not.toBeInTheDocument();
+  });
+
   const mine = { name: 'Benim', module_ids: ['content'], saved: true };
   it('keeps a line of work under a name', async () => {
     const calls = mockFetch({ ...base, 'GET /api/flow': seen, 'POST /api/flow/views': { ...seen, views: [found, mine] } });
