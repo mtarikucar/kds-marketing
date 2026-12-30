@@ -84,7 +84,7 @@ export function Hub({ node, Icon, manage, ins, outs, from, to, ways, onAdded, wo
         </div>}
         {sitters.length > 0 && <ul aria-label={copy('seatLabel')} className="flex flex-wrap gap-2">{sitters.map(s => <li key={s.id} className="inline-flex items-center gap-1.5 rounded-md border border-primary bg-primary/5 px-2 py-1 text-sm">
           <Armchair className="h-3.5 w-3.5 text-primary" aria-hidden="true" />{s.name}
-          {manage && <button type="button" aria-label={copy('standUp', s.name)} title={copy('standUp', s.name)} onClick={s.leave} className="text-muted-foreground hover:text-danger"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+          {manage && <button type="button" aria-label={copy('standUp', s.name)} title={copy('standUp', s.name)} onClick={s.leave} className="tap text-muted-foreground hover:text-danger"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
         </li>)}</ul>}
         {problem}
         <div className="flex flex-wrap gap-2 border-t border-border pt-4">

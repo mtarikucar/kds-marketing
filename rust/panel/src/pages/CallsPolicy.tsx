@@ -331,7 +331,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
             <button
               key={issue.section + issue.key}
               type="button"
-              className="tap block text-start text-danger underline"
+              className="block min-h-6 touch:min-h-11 text-start text-danger underline"
               onClick={() => setSection(issue.section)}
             >
               {copy(`sections.${issue.section}.title`)}: {copy(issue.key)}

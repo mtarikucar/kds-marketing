@@ -30,7 +30,7 @@ export function Chip({
           onClick={onRemove}
           disabled={disabled}
           className={cn(
-            'inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground',
+            'tap inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground',
             'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
           )}
         >

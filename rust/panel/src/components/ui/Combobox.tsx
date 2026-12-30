@@ -136,7 +136,7 @@ export function Combobox({
           <span className="flex items-center gap-1">
             {value && (
               <X
-                className="h-3.5 w-3.5 shrink-0 text-muted-foreground hover:text-foreground"
+                className="h-6 w-6 shrink-0 p-[5px] text-muted-foreground hover:text-foreground touch:h-11 touch:w-11 touch:p-[15px]"
                 aria-hidden="true"
                 onClick={handleClear}
               />
@@ -211,7 +211,7 @@ export function Combobox({
                     }}
                     onMouseEnter={() => setActiveIndex(index)}
                     className={cn(
-                      'flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-sm transition-colors',
+                      'flex touch:min-h-11 cursor-pointer select-none items-center rounded-md px-3 py-2 text-sm transition-colors',
                       isActive && 'bg-surface-muted',
                       isSelected && 'text-primary font-medium',
                       !isActive && !isSelected && 'text-foreground hover:bg-surface-muted',

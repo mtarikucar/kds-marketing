@@ -12,6 +12,7 @@ import { formatDate, formatWhen } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { ReportBody } from './ReportBody';
 import { countWords, spanWords, words as wordsIn } from './words';
+import { useTabTitle } from '@/lib/tabTitle';
 
 const WORDS = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
@@ -215,6 +216,7 @@ export function ReviewDetail({ id, onBack }: { id: string; onBack: () => void })
   const review = useQuery({ queryKey: key, queryFn: () => getReview(id), enabled: !!workspaceId });
   const lists = () => void client.invalidateQueries({ queryKey: ['results-reviews', workspaceId] });
   const r = review.data;
+  useTabTitle(r && (w.kinds[r.review] ?? r.review), { record: true });
   const runs = can(session, 'team.manage');
   return (
     <div className="mx-auto w-full max-w-3xl">

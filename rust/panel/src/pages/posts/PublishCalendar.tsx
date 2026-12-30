@@ -163,7 +163,7 @@ export function PublishCalendar({ rows, needs, loading, onSelect, selectedId, mo
                   move.mutate({ row, day: d });
                 }}
                 className={cn(over === k && 'ring-2 ring-primary', 'group flex min-w-0 flex-col rounded-lg border', month ? 'p-1.5 sm:min-h-[7.5rem]' : 'p-2 sm:min-h-[8rem]', month && empty && k !== today && 'max-sm:hidden', k === today ? 'border-primary bg-primary/5' : 'border-border bg-surface')}>
-                <p className="mb-1.5 flex items-center justify-between text-xs">
+                <p className="mb-1.5 flex items-center justify-between text-xs touch:mb-3">
                   <span className={cn('font-semibold', month && 'sm:sr-only')}>{copy.days[i % 7]}</span>
                   {plan.on && k >= plan.today && (
                     <button type="button" aria-label={`${planCopy.add}: ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`} title={planCopy.add} onClick={() => setIdea({ day: k })} className="tap rounded p-0.5 text-muted-foreground opacity-0 touch:opacity-100 hover:bg-surface-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>

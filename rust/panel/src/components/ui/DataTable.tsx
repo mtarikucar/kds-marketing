@@ -112,7 +112,7 @@ export function DataTable<T>({
                       type="button"
                       onClick={header.column.getToggleSortingHandler()}
                       className={cn(
-                        'inline-flex min-h-6 items-center gap-1 text-caption',
+                        'inline-flex min-h-6 items-center gap-1 touch:min-h-11 text-caption',
                         'transition-colors duration-fast hover:text-foreground',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--ring] rounded-sm',
                       )}

@@ -142,7 +142,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const alertsAt = (path: string) => ownAt(own, modules.data, path).alerts.length;
   const waitsIn = (ids: string[]) => waitingWords(t, (graph.data?.nodes ?? []).filter((n) => ids.includes(n.id)));
   const linkClass = (isActive: boolean) => cn(
-    'relative flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm font-medium transition-colors md:min-h-8',
+    'relative flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm font-medium transition-colors md:min-h-8 touch:min-h-11',
     collapsed && 'justify-center px-0',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     isActive
@@ -208,7 +208,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       <div key={item.to} className="flex min-w-0 items-center gap-0.5">
         <div className="min-w-0 flex-1">{link(item)}</div>
         <button type="button" aria-label={words} title={words} disabled={pin.isPending} onClick={() => move(item, !on)}
-          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:h-8 md:w-8">
+          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:h-8 md:w-8 touch:min-h-11">
           {on ? <PinOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Pin className="h-3.5 w-3.5" aria-hidden="true" />}
         </button>
       </div>
@@ -393,7 +393,7 @@ export function Shell() {
             </div>
             <TourButton className="h-8 w-8 min-h-0 min-w-0" />
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 w-8 px-0" aria-label={t('shell.account')}><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 w-8 px-0 touch:min-w-11" aria-label={t('shell.account')}><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" className="min-w-[14rem]">
                 {current && <div className="flex items-center justify-between px-2 py-1.5"><span className="text-sm">{t('shell.workspace')}</span><WorkspaceStatusBadge status={current.workspace_status} /></div>}
                 {collapsed && me.memberships.length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}

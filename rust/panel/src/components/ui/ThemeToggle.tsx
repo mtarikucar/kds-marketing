@@ -26,7 +26,7 @@ export function ThemeToggle() {
           aria-pressed={pref === value}
           onClick={() => setPref(value)}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors',
+            'inline-flex h-8 w-8 touch:min-h-11 touch:min-w-11 items-center justify-center rounded-md text-muted-foreground transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pref === value && 'bg-surface-muted text-foreground',
           )}

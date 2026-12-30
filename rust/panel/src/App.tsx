@@ -79,7 +79,7 @@ export const ROUTER_FUTURE = {
 export const PROVIDER_FUTURE = { v7_startTransition: true } as const;
 
 /** Pages of one shell: one that breaks says so in its own place, and the menu around it stays. */
-const pagesOf = (pages: RouteObject[]): RouteObject[] => [{ errorElement: <PageCrash />, children: pages }];
+const pagesOf = (pages: RouteObject[], home = '/'): RouteObject[] => [{ errorElement: <PageCrash home={home} />, children: pages }];
 
 /** Every page of the panel. The server answers each of these paths with `index.html`. */
 export const routes: RouteObject[] = [
@@ -119,7 +119,7 @@ export const routes: RouteObject[] = [
           { path: 'workspaces', element: <WorkspacesPage /> },
           { path: 'payments', element: <PaymentsPage /> },
           { path: 'health', element: <HealthPage /> },
-        ]),
+        ], '/platform'),
       },
       {
         path: '/',

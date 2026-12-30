@@ -1030,11 +1030,11 @@ export function FlowPage() {
     </div>}
     {drawn && drawn.wants.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('wantsTitle')}</h3>
-      <ul className="space-y-1 text-sm">{drawn.wants.map(w => <li key={wantId(w)} className="flex gap-2"><Plug className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="tap text-left underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}>{copy('wantTitle', nameOf(w.module))}</button></li>)}</ul>
+      <ul className="space-y-1 text-sm">{drawn.wants.map(w => <li key={wantId(w)} className="flex gap-2"><Plug className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="min-h-6 touch:min-h-11 text-left underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}>{copy('wantTitle', nameOf(w.module))}</button></li>)}</ul>
     </div>}
     {stalled.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('stalledTitle')}</h3>
-      <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="tap text-left underline-offset-2 hover:underline" onClick={() => (g?.nodes.some(n => n.id === e.from) ? setHub(e.from) : selectOnly(e.from))}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
+      <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="min-h-6 touch:min-h-11 text-left underline-offset-2 hover:underline" onClick={() => (g?.nodes.some(n => n.id === e.from) ? setHub(e.from) : selectOnly(e.from))}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
     </div>}
     {problems === 0 && cuts.length === 0 && <p className="text-sm text-muted-foreground">{copy('allGood')}</p>}
     <p className="text-xs text-muted-foreground">{copy('legendHow')}</p>
@@ -1216,7 +1216,7 @@ export function FlowPage() {
               </g>
               <g role="button" tabIndex={0} aria-label={`${grp.name}: ${copy('collapse')}`} className="cursor-pointer focus:outline-none"
                 onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); updateGroup(grp.id, { collapsed: true }); }} onKeyDown={keyAct(() => updateGroup(grp.id, { collapsed: true }))}>
-              <circle cx={b.x + 14 + chipW - 16} cy={b.y} r={11} fill="white" fillOpacity={0.25} />
+                <circle cx={b.x + 14 + chipW - 16} cy={b.y} r={11} fill="white" fillOpacity={0.25} />
                 <ChevronsDownUp x={b.x + 14 + chipW - 24} y={b.y - 8} width={16} height={16} className="pointer-events-none text-white" aria-hidden="true" />
               </g>
             </g>;

@@ -20,6 +20,7 @@ import { SalesResult, SalesStep } from './SalesPath';
 import { SocialResult, SocialStep } from './SocialPath';
 import { StrategyResult, StrategyStep } from './StrategyPath';
 import { fill, useGuideWords } from './words';
+import { useTabTitle } from '@/lib/tabTitle';
 
 interface PathDef { Step: ComponentType<StepProps>; Result: ComponentType<{ onOpen: () => void }> }
 
@@ -39,6 +40,7 @@ const PATHS: Record<GuidedModule, PathDef> = {
 export function Walk({ guide, name, onOpen }: { guide: ModuleGuide; name: string; onOpen: () => void }) {
   const copy = useGuideWords();
   const words = copy.paths[guide.module];
+  useTabTitle(name);
   const { Step, Result } = PATHS[guide.module as GuidedModule];
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
