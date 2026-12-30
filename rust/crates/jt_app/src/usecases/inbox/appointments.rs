@@ -181,6 +181,7 @@ async fn enqueue_mail(
         r,
         replies::Target::Person(person, Channel::Email),
         replies::ReplyInput {
+            template: None,
             image: None,
             files: Vec::new(),
             text: "Appointment confirmation".into(),

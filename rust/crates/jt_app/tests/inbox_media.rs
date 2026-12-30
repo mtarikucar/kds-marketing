@@ -799,6 +799,7 @@ async fn material(
 
 fn with_image(text: &str, image: ImageInput, key: Option<&str>) -> ReplyInput {
     ReplyInput {
+        template: None,
         cc: vec![],
         bcc: vec![],
         text: text.into(),

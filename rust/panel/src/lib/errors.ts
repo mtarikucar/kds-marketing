@@ -134,6 +134,10 @@ export function errorMessage(t: TFunction, err: unknown): string {
     case 'undo_expired':
     case 'edited_after_merge':
     case 'two_open_journeys':
+    case 'template_not_found':
+    case 'template_not_approved':
+    case 'template_not_plain':
+    case 'template_needs_consent':
       return t(`inbox.fence.${err.details.reason}`);
     case 'already_monitored':
     case 'line_cannot':

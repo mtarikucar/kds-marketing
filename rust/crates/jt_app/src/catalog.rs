@@ -510,6 +510,10 @@ pub static CATALOG: &[UseCase] = &[
     twin("inbox.comment_rules.list", Exempt, "jeeta_inbox_comment_rules_list", ("GET", "/api/inbox/comment-rules"), Read),
     twin("inbox.comment_rules.set", Exempt, "jeeta_inbox_comment_rules_set", ("PUT", "/api/inbox/comment-rules"), Write),
     mcp_only("inbox.comment_rules.due", Exempt, "jeeta_inbox_comment_rules_due", Read),
+    // WhatsApp message templates: what Meta approved to be sent outside the 24-hour window.
+    twin("inbox.whatsapp_templates.list", Exempt, "jeeta_inbox_whatsapp_templates_list", ("GET", "/api/inbox/whatsapp-templates"), Read),
+    twin("inbox.whatsapp_templates.create", Exempt, "jeeta_inbox_whatsapp_templates_create", ("POST", "/api/inbox/whatsapp-templates"), Write),
+    twin("inbox.whatsapp_templates.delete", Exempt, "jeeta_inbox_whatsapp_templates_delete", ("DELETE", "/api/inbox/whatsapp-templates"), Destructive),
     // The public side: complaints, crises, ready answers, jobs for a phone.
     twin("inbox.community.get", Exempt, "jeeta_inbox_community_get", ("GET", "/api/inbox/community"), Read),
     twin("inbox.community.set", Exempt, "jeeta_inbox_community_set", ("PUT", "/api/inbox/community"), Write),

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
@@ -21,7 +22,7 @@ type PhoneWay = Extract<ReplyWay, { way: 'phone' }>;
 export const closedReply = (reply: ReplyState | undefined) => (reply && !reply.open ? reply : null);
 
 /** One line in the composer's place: closed since when, or why, and the other conversations. */
-export function ReplyClosed({ state }: { state: ReplyState }) {
+export function ReplyClosed({ state, children }: { state: ReplyState; children?: ReactNode }) {
   const { t } = useTranslation();
   const { search } = useLocation();
   const text =
@@ -36,6 +37,7 @@ export function ReplyClosed({ state }: { state: ReplyState }) {
         <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
         {text}
       </span>
+      {children}
       {state.ways?.map(
         (way) =>
           way.way === 'conversation' && (

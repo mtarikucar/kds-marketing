@@ -25,6 +25,8 @@ pub fn input(action: &str) -> Value {
         json!({"channel":{"type":"string","enum":["phone","email","instagram_dm","messenger","tiktok_dm","telegram","webchat"]},"value":{"type":"string","minLength":1},"capability_id":{"type":["string","null"],"format":"uuid"}}),
         &["channel", "value"],
     );
+    // An approved WhatsApp template a message goes as (`usecases::inbox::templates`).
+    let template = json!({"type":["object","null"],"additionalProperties":false,"required":["name","language"],"description":"WhatsApp only: the approved message template it goes as, instead of text. values: what each variable of its body says.","properties":{"name":{"type":"string"},"language":{"type":"string"},"values":{"type":"object","additionalProperties":{"type":"string"}}}});
     match action {
         "quotes.send" => object(
             json!({"amount_minor":{"type":"integer","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"valid_until":{"type":"string","format":"date-time"},"file_ref":{"type":["string","null"]},"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm","telegram"]},"text":{"type":"string","minLength":1},"intent":{"enum":["reply","commercial"]},"request_key":{"type":["string","null"]}}),
@@ -58,8 +60,8 @@ pub fn input(action: &str) -> Value {
             &["channel", "reason"],
         ),
         "send" => object(
-            json!({"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm","telegram"]},"text":{"type":"string"},"intent":{"enum":["commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger, TikTok (JPEG or PNG up to 3 MB, where TikTok takes images in the conversation, else tiktok_media_unavailable) and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram, Messenger or TikTok (a JPEG or PNG image only), up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
-            &["channel", "text", "intent"],
+            json!({"template":template,"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm","telegram"]},"text":{"type":"string"},"intent":{"enum":["commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger, TikTok (JPEG or PNG up to 3 MB, where TikTok takes images in the conversation, else tiktok_media_unavailable) and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram, Messenger or TikTok (a JPEG or PNG image only), up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
+            &["channel", "intent"],
         ),
         "conversations.list" => object(
             json!({"queue":{"type":"string","enum":["ours","unassigned","snoozed","all"],"default":"ours"},"platform":{"type":["string","null"],"enum":platform_keys(),"description":"Only the conversations on this platform: a channel (whats_app, instagram_dm, messenger, tiktok_dm, email, sms, phone, webchat, or one public channel, instagram_comment or facebook_comment), or comments for both public channels. Absent: every platform."},"order":{"type":"string","enum":["created","latest"],"default":"created","description":"created: oldest conversation first by creation (the default, as always). latest: newest first by the conversation's latest inbound message (else its latest outbound one, else its creation); a conversation a new message moves up is not on the later pages and shows at the top when the first page is read again; the key can also go down (an older message time written back), so a conversation already read may come again on a later page: key the rows by id."},"cursor":{"type":["string","null"],"description":"The next_cursor of the page before, read with the same order."},"limit":{"type":["integer","null"],"minimum":1,"maximum":499,"default":50}}),
@@ -82,8 +84,8 @@ pub fn input(action: &str) -> Value {
             &["until"],
         ),
         "reply" => object(
-            json!({"text":{"type":"string"},"intent":{"type":"string","enum":["reply","commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"in_reply_to":{"type":["string","null"],"maxLength":998},"references":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":998}},"cc":{"type":"array","maxItems":20,"items":{"type":"string","maxLength":320},"description":"Email replies only: who else gets it, named to everyone on it. Addresses, 20 at most with bcc; the customer, this mailbox and repeats are left out, so an email's own to and cc can be passed as they are to answer everyone."},"bcc":{"type":"array","maxItems":20,"items":{"type":"string","maxLength":320},"description":"Email replies only: who else gets it, named to nobody."},"item_id":{"type":["string","null"],"format":"uuid"},"visibility":{"enum":["public","private",null]},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram or Messenger, up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
-            &["text", "intent"],
+            json!({"template":template,"text":{"type":"string"},"intent":{"type":"string","enum":["reply","commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"in_reply_to":{"type":["string","null"],"maxLength":998},"references":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":998}},"cc":{"type":"array","maxItems":20,"items":{"type":"string","maxLength":320},"description":"Email replies only: who else gets it, named to everyone on it. Addresses, 20 at most with bcc; the customer, this mailbox and repeats are left out, so an email's own to and cc can be passed as they are to answer everyone."},"bcc":{"type":"array","maxItems":20,"items":{"type":"string","maxLength":320},"description":"Email replies only: who else gets it, named to nobody."},"item_id":{"type":["string","null"],"format":"uuid"},"visibility":{"enum":["public","private",null]},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram or Messenger, up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
+            &["intent"],
         ),
         "merges.apply" => object(json!({"keep":{"type":"string","format":"uuid"}}), &["keep"]),
         "people.erase" | "merges.undo" => {
@@ -177,6 +179,26 @@ pub fn input(action: &str) -> Value {
                 &["item_id", "label"],
             )}}),
             &["labels"],
+        ),
+        "whatsapp_templates.create" => object(
+            json!({
+                "capability_id":{"type":["string","null"],"format":"uuid"},
+                "name":{"type":"string","minLength":1,"maxLength":jt_inbox::MAX_TEMPLATE_NAME,"pattern":"^[a-z0-9_]+$"},
+                "language":{"type":"string","minLength":2,"maxLength":7},
+                "category":{"enum":["utility","marketing"]},
+                "body":{"type":"string","minLength":1,"maxLength":jt_inbox::MAX_TEMPLATE_BODY},
+                "footer":{"type":["string","null"],"maxLength":jt_inbox::MAX_TEMPLATE_FOOTER},
+                "examples":{"type":"object","additionalProperties":{"type":"string"}}
+            }),
+            &["name", "language", "category", "body"],
+        ),
+        "whatsapp_templates.delete" => object(
+            json!({
+                "capability_id":{"type":["string","null"],"format":"uuid"},
+                "name":{"type":"string","minLength":1},
+                "language":{"type":"string","minLength":2}
+            }),
+            &["name", "language"],
         ),
         "community.set" => {
             let contact = object(

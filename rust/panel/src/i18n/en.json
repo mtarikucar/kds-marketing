@@ -2285,6 +2285,10 @@
     },
     "fence": {
       "reply_window_closed": "The reply window for this channel has closed.",
+      "template_not_found": "This template is no longer at Meta.",
+      "template_not_approved": "Meta has not approved this template, or has stopped it.",
+      "template_not_plain": "This template has a picture or a button, which cannot be filled here yet.",
+      "template_needs_consent": "An offer to somebody silent for over 7 days needs their recorded consent.",
       "journey_lost": "This journey is lost. An authorized person must reopen it before replying.",
       "person_erased": "Replies are blocked because this person’s data was erased.",
       "person_merged": "This person was merged into another record.",

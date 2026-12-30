@@ -44,6 +44,7 @@ use jt_app::ports::connectors::{
 use jt_app::ports::connectors::{
     ChatConversation, ChatRead, ChatReader, ConversationMedia, OutboundUpload,
 };
+use jt_app::ports::connectors::{MessageTemplate, OutboundTemplate, TemplateDraft};
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
@@ -462,6 +463,12 @@ pub enum ConnectorCall {
         voice: bool,
         caption: String,
     },
+    /// `MessagingSender::send_template`: the template and its values.
+    SendTemplate {
+        public: Value,
+        recipient_id: String,
+        template: OutboundTemplate,
+    },
     SetDailyBudget {
         credential: Credential,
         entity_id: String,
@@ -643,6 +650,10 @@ pub struct ScriptedConnector {
     /// apart from [`ScriptedConnector::calls`] (see [`ScriptedConnector::sender_name_calls`]).
     sender_name: Script<Result<Option<String>, ConnectorError>>,
     sender_name_calls: Mutex<Vec<String>>,
+    /// The WhatsApp message templates the account holds, and the refusal every read or creation
+    /// of one answers with when set.
+    templates: Mutex<Vec<MessageTemplate>>,
+    templates_refusal: Mutex<Option<ConnectorError>>,
     /// Media files answer from here, `Ok(None)` when the script runs dry; the media ids asked
     /// for (with the largest size allowed) are kept apart from [`ScriptedConnector::calls`].
     media: Script<Result<Option<Media>, ConnectorError>>,
@@ -825,6 +836,8 @@ impl ScriptedConnector {
             accept_unscripted_texts: std::sync::atomic::AtomicBool::new(false),
             sender_name: Script::default(),
             sender_name_calls: Mutex::default(),
+            templates: Mutex::default(),
+            templates_refusal: Mutex::default(),
             media: Script::default(),
             media_calls: Mutex::default(),
             webhook_media: Script::default(),
@@ -1147,6 +1160,16 @@ impl ScriptedConnector {
             hook().await;
         }
     }
+    /// The account's message templates from now on.
+    pub fn set_templates(&self, templates: Vec<MessageTemplate>) {
+        *lock(&self.templates) = templates;
+    }
+
+    /// Every read or creation of a template answers `refusal` from now on.
+    pub fn refuse_templates(&self, refusal: ConnectorError) {
+        *lock(&self.templates_refusal) = Some(refusal);
+    }
+
     pub fn push_send_text(&self, result: Result<SendReceipt, ConnectorError>) {
         self.send_text.push(result);
     }
@@ -1738,6 +1761,82 @@ impl MessagingSender for ScriptedConnector {
         self.after_send().await;
         // A sent file answers from the same script as a text.
         self.next(&self.send_text, "send_file result")
+    }
+
+    async fn templates(
+        &self,
+        _cred: &Credential,
+        public: &Value,
+        name: Option<&str>,
+    ) -> Result<Option<Vec<MessageTemplate>>, ConnectorError> {
+        if public["kind_key"] != "whatsapp_cloud" {
+            return Ok(None);
+        }
+        if let Some(refusal) = lock(&self.templates_refusal).clone() {
+            return Err(refusal);
+        }
+        Ok(Some(
+            lock(&self.templates)
+                .iter()
+                .filter(|t| name.is_none_or(|n| t.name == n))
+                .cloned()
+                .collect(),
+        ))
+    }
+
+    async fn create_template(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        draft: &TemplateDraft,
+    ) -> Result<(String, String), ConnectorError> {
+        if let Some(refusal) = lock(&self.templates_refusal).clone() {
+            return Err(refusal);
+        }
+        let mut held = lock(&self.templates);
+        let id = format!("template-{}", held.len() + 1);
+        held.push(MessageTemplate {
+            id: id.clone(),
+            name: draft.name.clone(),
+            language: draft.language.clone(),
+            category: draft.category.clone(),
+            status: "pending".into(),
+            rejected_reason: None,
+            header: None,
+            body: draft.body.clone(),
+            footer: draft.footer.clone(),
+            variables: draft.examples.iter().map(|(k, _)| k.clone()).collect(),
+            plain: true,
+        });
+        Ok((id, "pending".into()))
+    }
+
+    async fn delete_template(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        id: &str,
+        _name: &str,
+    ) -> Result<(), ConnectorError> {
+        lock(&self.templates).retain(|t| t.id != id);
+        Ok(())
+    }
+
+    async fn send_template(
+        &self,
+        _cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        template: &OutboundTemplate,
+    ) -> Result<SendReceipt, ConnectorError> {
+        self.record(ConnectorCall::SendTemplate {
+            public: public.clone(),
+            recipient_id: recipient_id.to_owned(),
+            template: template.clone(),
+        });
+        self.after_send().await;
+        // A sent template answers from the same script as a text.
+        self.next(&self.send_text, "send_template result")
     }
 
     async fn sender_name(

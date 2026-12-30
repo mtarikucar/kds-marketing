@@ -104,6 +104,7 @@ mod post_depth;
 mod probe;
 mod publish;
 mod schedule;
+mod templates;
 pub mod webhook;
 
 use std::fmt;

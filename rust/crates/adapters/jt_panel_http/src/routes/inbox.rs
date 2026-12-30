@@ -9,7 +9,7 @@ use crate::{
 use axum::{Json, extract::State};
 use jt_app::usecases::inbox::{
     JourneyId, MergeId, PersonId, TaskId, comment_rules, community, dictionaries, email_settings,
-    journeys, merge, people, tasks,
+    journeys, merge, people, tasks, templates,
 };
 use serde_json::Value;
 
@@ -485,6 +485,26 @@ pub async fn comment_rules_set(
     ApiJson(input): ApiJson<comment_rules::SetInput>,
 ) -> Result<Json<Value>, ApiError> {
     to_json(&comment_rules::set(&state.deps, &ctx, input).await?)
+}
+pub async fn whatsapp_templates_list(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&templates::list(&state.deps, &ctx).await?)
+}
+pub async fn whatsapp_templates_create(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(input): ApiJson<templates::CreateInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&templates::create(&state.deps, &ctx, input).await?)
+}
+pub async fn whatsapp_templates_delete(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(input): ApiQuery<templates::DeleteInput>,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&templates::delete(&state.deps, &ctx, input).await?)
 }
 pub async fn community_get(
     State(state): State<AppState>,

@@ -5930,6 +5930,7 @@ async fn enqueue(
         return Ok(Err(rules::Refusal::TextTooLong.key().to_owned()));
     }
     let input = replies::ReplyInput {
+        template: None,
         image: None,
         files: Vec::new(),
         text: text.to_owned(),

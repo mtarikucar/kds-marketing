@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 311] = [
+const POST_M4_ADDED: [(&str, &str); 314] = [
     ("panel.steps", "jeeta_panel_steps"),
     ("panel.read", "jeeta_panel_read"),
     ("panel.do", "jeeta_panel_do"),
@@ -398,6 +398,18 @@ const POST_M4_ADDED: [(&str, &str); 311] = [
     ("inbox.comment_rules.list", "jeeta_inbox_comment_rules_list"),
     ("inbox.comment_rules.set", "jeeta_inbox_comment_rules_set"),
     ("inbox.comment_rules.due", "jeeta_inbox_comment_rules_due"),
+    (
+        "inbox.whatsapp_templates.list",
+        "jeeta_inbox_whatsapp_templates_list",
+    ),
+    (
+        "inbox.whatsapp_templates.create",
+        "jeeta_inbox_whatsapp_templates_create",
+    ),
+    (
+        "inbox.whatsapp_templates.delete",
+        "jeeta_inbox_whatsapp_templates_delete",
+    ),
     ("inbox.public.label", "jeeta_inbox_public_label"),
     ("inbox.community.get", "jeeta_inbox_community_get"),
     ("inbox.community.set", "jeeta_inbox_community_set"),

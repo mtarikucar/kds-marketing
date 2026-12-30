@@ -11,6 +11,7 @@ import { CrisisCard, CrisisSetup, Voices } from './replies/Crisis';
 import { Numbers } from './replies/Numbers';
 import { Rules } from './replies/Rules';
 import { Section, useCommunity } from './replies/shared';
+import { WhatsappTemplates } from './replies/Templates';
 import { useWords } from './replies/words';
 
 /** Where on the page each thing that is not prepared yet is prepared. */
@@ -61,6 +62,7 @@ export function InboxSetup() {
           <div className="space-y-4">
             {manage && <Gaps data={data} />}
             <div id="answers" className="scroll-mt-4"><Answers data={data} manage={manage} /></div>
+            <div id="templates" className="scroll-mt-4 empty:hidden"><WhatsappTemplates manage={manage} /></div>
             <div id="rules" className="scroll-mt-4"><Rules data={data} manage={manage} /></div>
             <div id="crisis" className="scroll-mt-4 space-y-4"><CrisisSetup data={data} manage={manage} /></div>
           </div>

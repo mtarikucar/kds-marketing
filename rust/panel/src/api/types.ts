@@ -1256,7 +1256,40 @@ export interface ReplyState {
 }
 export type ReplyWay =
   | { way: 'phone'; tool: string; app: 'whatsapp'; to: string; phone: Uuid }
+  | { way: 'template'; tool: string; list_tool: string; categories: TemplateWay[] }
   | { way: 'conversation'; conversation_id: Uuid; channel: string };
+/** Whether a WhatsApp template of `category` goes to the customer now, and the `intent` it is sent with. */
+export interface TemplateWay {
+  category: TemplateCategory;
+  intent: 'reply' | 'commercial';
+  open: boolean;
+  reason?: string;
+}
+export type TemplateCategory = 'utility' | 'marketing';
+/** `jt_app::usecases::inbox::templates::TemplateOut`: a WhatsApp message template as Meta holds it. */
+export interface MessageTemplate {
+  id: string;
+  name: string;
+  language: string;
+  /** Meta's word: `utility`, `marketing` or `authentication`. */
+  category: string;
+  /** Meta's word: `approved`, `pending`, `rejected`, `paused`, `disabled`, ... */
+  status: string;
+  rejected_reason?: string;
+  header?: string;
+  body: string;
+  footer?: string;
+  variables: string[];
+  usable: boolean;
+  reason?: string;
+}
+/** One WhatsApp number's templates; `error` when Meta did not tell them. */
+export interface TemplateAccount {
+  capability_id: Uuid;
+  name: string;
+  templates: MessageTemplate[];
+  error?: string;
+}
 export interface InboxMessage {
   id: Uuid;
   workspace_id: Uuid;

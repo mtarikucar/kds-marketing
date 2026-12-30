@@ -14,7 +14,7 @@ use std::collections::hash_map::Entry;
 
 use jt_capability::{Capability, CapabilityId, EffectiveStatus, effective_status};
 use jt_inbox::{
-    Channel, Conversation, ConversationId, Executor, IdentityChannel, JourneyStatus,
+    Channel, Conversation, ConversationId, Executor, IdentityChannel, JourneyStatus, SendIntent,
     conversation_channel, reply_window, reply_window_open,
 };
 use jt_ledger::Actor;
@@ -24,7 +24,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 
 use super::context::all_conversations;
-use super::{autoreply, public, replies, tiktok};
+use super::{autoreply, public, replies, templates, tiktok};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::{TenantRepos, inbox::OutboxRow};
@@ -70,11 +70,28 @@ pub enum ReplyWay {
         to: String,
         phone: CapabilityId,
     },
+    /// An approved WhatsApp template in this very conversation, for each category one may go as.
+    Template {
+        tool: &'static str,
+        list_tool: &'static str,
+        categories: Vec<TemplateWay>,
+    },
     /// Another conversation of the same person that takes an answer now.
     Conversation {
         conversation_id: ConversationId,
         channel: Channel,
     },
+}
+
+/// Whether a template of `category` goes to the customer now, and the `intent` to send it with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TemplateWay {
+    pub category: &'static str,
+    pub intent: SendIntent,
+    pub open: bool,
+    /// The reason it would be refused with now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// The capabilities already read for a list, each once.
@@ -150,9 +167,55 @@ pub(crate) async fn of(
         .is_some_and(|reason| CHANNEL_CLOSED.contains(&reason))
         && may_be_written_to(r, ctx, c).await?
     {
-        state.ways = ways(r, ctx, c).await?;
+        let templates = if state.reason.as_deref() == Some("reply_window_closed") {
+            template_way(deps, r, ctx, c).await?
+        } else {
+            None
+        };
+        state.ways = ways(r, ctx, c, templates).await?;
     }
     Ok(Some(state))
+}
+
+/// How a WhatsApp template may go in `c` now, by the fences it passes: as a reply, or, where only
+/// a consent carries it, as a commercial message. `None` where none may, and off WhatsApp.
+async fn template_way(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    c: &Conversation,
+) -> Result<Option<ReplyWay>, AppError> {
+    if c.kind_key != templates::KIND {
+        return Ok(None);
+    }
+    let Some(cap) = r.capabilities().find(c.capability_id).await? else {
+        return Ok(None);
+    };
+    let mut categories = Vec::new();
+    for category in ["utility", "marketing"] {
+        let mut intent = SendIntent::Reply;
+        let mut reason =
+            refusal(replies::check_as(deps, r, ctx, c, &cap, intent, Some(category)).await)?;
+        if reason.as_deref() == Some("template_needs_consent") {
+            intent = SendIntent::Commercial;
+            reason =
+                refusal(replies::check_as(deps, r, ctx, c, &cap, intent, Some(category)).await)?;
+        }
+        categories.push(TemplateWay {
+            category,
+            intent,
+            open: reason.is_none(),
+            reason,
+        });
+    }
+    Ok(categories
+        .iter()
+        .any(|way| way.open)
+        .then_some(ReplyWay::Template {
+            tool: "jeeta_inbox_reply",
+            list_tool: "jeeta_inbox_whatsapp_templates_list",
+            categories,
+        }))
 }
 
 /// The reason a reply in `c` would be refused with now, by the fences it passes; `None` when it
@@ -248,12 +311,13 @@ fn refusal(outcome: Result<(), AppError>) -> Result<Option<String>, AppError> {
 }
 
 /// The other conversations of `c`'s person that take an answer now, latest first and one a
-/// channel, and before them the workspace's phone when the caller may use it, one is online and
-/// the person's number is known.
+/// channel; before them the workspace's phone when the caller may use it, one is online and the
+/// person's number is known, and then `templates`, which cost a fee each.
 async fn ways(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     c: &Conversation,
+    templates: Option<ReplyWay>,
 ) -> Result<Vec<ReplyWay>, AppError> {
     let mut out = Vec::new();
     if ctx.permissions.contains(&Permission::DevicesWork) {
@@ -277,6 +341,7 @@ async fn ways(
             });
         }
     }
+    out.extend(templates);
     let mut others = all_conversations(r).await?;
     others.retain(|o| o.person_id == c.person_id && o.id != c.id);
     others.sort_by_key(|o| std::cmp::Reverse((o.last_inbound_at, o.id)));
