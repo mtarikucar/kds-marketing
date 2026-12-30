@@ -194,17 +194,16 @@ pub(crate) async fn committed(
         .sum())
 }
 
-/// The limits a campaign's budget is held against (P4), in one transaction, before anything is
-/// committed or sent: a person's stop, the general ad budget's remainder in its period, the
-/// strategy's paid cap, and the ad account's own cap when the account is known. `amount` is
-/// what campaign `id` would commit. Each refusal names its limit and what is left.
-pub(crate) async fn check_money(
+/// What each limit on a campaign's budget has left, in the order they refuse (P4), and the
+/// currency: the general ad budget's remainder in its period, the strategy's paid cap, and the ad
+/// account's own cap when the account is known; what campaign `id` itself holds is not counted. A
+/// person's stop, no general ad budget or no paid lane refuse whatever the amount.
+async fn limits(
     r: &mut dyn TenantRepos,
     id: Uuid,
-    amount: i64,
     account: Option<&Capability>,
     now: OffsetDateTime,
-) -> Result<(), AppError> {
+) -> Result<(String, Vec<(&'static str, i128)>), AppError> {
     let version = r
         .strategy()
         .lock_execution_frame()
@@ -230,24 +229,13 @@ pub(crate) async fn check_money(
             )
         })?;
     let others = committed(r, &currency, Some(id), None, now).await?;
-    let over = |limit: &str, cap: i128, used: i128| -> Result<(), AppError> {
-        if used + i128::from(amount) > cap {
-            return Err(AppError {
-                code: ErrorCode::Conflict,
-                message: "the campaign's budget passes a limit".into(),
-                details: json!({"reason": limit, "left": (cap - used).max(0) as i64}),
-            });
-        }
-        Ok(())
-    };
     // The general ad budget: what was spent in its period, and what open campaigns still hold.
     let (from, until) = period_window(general.period, now);
     let spent = i128::from(r.budget().spent_between(general.id, from, until).await?);
-    over(
+    let mut left = vec![(
         "above_general_budget",
-        i128::from(general.cap),
-        spent + others,
-    )?;
+        i128::from(general.cap) - spent - others,
+    )];
     // The strategy's paid cap: the same sums against the lane's own period.
     let lane_period = match lane.period {
         jt_strategy::Period::Weekly => jt_capability::Period::Weekly,
@@ -255,19 +243,133 @@ pub(crate) async fn check_money(
     };
     let (from, until) = period_window(lane_period, now);
     let spent = i128::from(r.budget().spent_between(general.id, from, until).await?);
-    over(
+    left.push((
         "above_strategy_cap",
-        i128::from(lane.cap_minor),
-        spent + others,
-    )?;
+        i128::from(lane.cap_minor) - spent - others,
+    ));
     // The ad account's own cap, for what runs on that account.
     if let Some(account) = account
         && let Some(cap) = account.policy.spend_cap_minor
     {
         let held = committed(r, &currency, Some(id), Some(account.id), now).await?;
-        over("above_account_cap", i128::from(cap), held)?;
+        left.push(("above_account_cap", i128::from(cap) - held));
     }
-    Ok(())
+    Ok((currency, left))
+}
+
+/// Holds a campaign's budget against its [`limits`], in one transaction, before anything is
+/// committed or sent. `amount` is what campaign `id` would commit. Each refusal names its limit
+/// and what is left.
+pub(crate) async fn check_money(
+    r: &mut dyn TenantRepos,
+    id: Uuid,
+    amount: i64,
+    account: Option<&Capability>,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let (_, limits) = limits(r, id, account, now).await?;
+    match limits
+        .into_iter()
+        .find(|(_, left)| i128::from(amount) > *left)
+    {
+        Some((limit, left)) => Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "the campaign's budget passes a limit".into(),
+            details: json!({"reason": limit, "left": left.max(0) as i64}),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Whether the budget lets a campaign run now, known before anyone presses.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Room {
+    pub open: bool,
+    /// The reason opening, approving or resuming would be refused with (`details.reason`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The limit reached first, by the reason it refuses with, and what is left under it, in
+    /// minor units; neither when no limit is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+}
+
+/// The [`Room`] for `amount` on campaign `id`: what [`check_money`] would say.
+async fn room(
+    r: &mut dyn TenantRepos,
+    id: Uuid,
+    amount: i64,
+    account: Option<&Capability>,
+    now: OffsetDateTime,
+) -> Result<Room, AppError> {
+    let (currency, limits) = match limits(r, id, account, now).await {
+        Ok(found) => found,
+        Err(e) => {
+            let reason = match (e.code, e.details.get("reason").and_then(Value::as_str)) {
+                (ErrorCode::StrategyRequired, _) => "strategy_required".to_owned(),
+                (_, Some(reason)) => reason.to_owned(),
+                _ => return Err(e),
+            };
+            return Ok(Room {
+                open: false,
+                reason: Some(reason),
+                limit: None,
+                left: None,
+                currency: None,
+            });
+        }
+    };
+    let over = limits
+        .iter()
+        .find(|(_, left)| i128::from(amount) > *left)
+        .copied();
+    let least = over.or_else(|| limits.iter().min_by_key(|(_, left)| *left).copied());
+    Ok(Room {
+        open: over.is_none(),
+        reason: over.map(|(limit, _)| limit.to_owned()),
+        limit: least.map(|(limit, _)| limit),
+        left: least.map(|(_, left)| left.max(0) as i64),
+        currency: Some(currency),
+    })
+}
+
+/// The [`Room`] of a campaign: whether one press lets it run, for a proposal or one that a person
+/// or a rule stopped; how far its budget may go, for one that runs. `None` for one that is over or
+/// that the budget itself stopped.
+async fn room_of(
+    r: &mut dyn TenantRepos,
+    c: &AdCampaign,
+    now: OffsetDateTime,
+) -> Result<Option<Room>, AppError> {
+    if c.state_at(now) == CampaignState::Proposed {
+        return room(r, c.id, c.budget_minor, None, now).await.map(Some);
+    }
+    if c.closed_at(now) || c.stop.as_ref().is_some_and(|s| s.by == StopBy::Budget) {
+        return Ok(None);
+    }
+    if c.stop.is_none() {
+        // It runs already: what is asked is how far its budget may be raised.
+        return room(r, c.id, 1, None, now).await.map(Some);
+    }
+    let account = built_account(r, c).await?;
+    room(r, c.id, c.committed_minor(now), account.as_ref(), now)
+        .await
+        .map(Some)
+}
+
+/// The ad account `c` was built on.
+async fn built_account(
+    r: &mut dyn TenantRepos,
+    c: &AdCampaign,
+) -> Result<Option<Capability>, AppError> {
+    match c.built.as_ref().map(|b| b.account) {
+        Some(id) => r.capabilities().find(id).await,
+        None => Ok(None),
+    }
 }
 
 /// Whether a campaign from `start` to `end` is one the platform of `rules` lets run: else
@@ -333,6 +435,9 @@ pub struct ListQuery {
 pub struct CampaignList {
     pub campaigns: Vec<AdCampaign>,
     pub next_before: Option<String>,
+    /// With the open ones: whether the budget lets a new campaign be opened, and how much.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room: Option<Room>,
 }
 
 /// `ads.campaigns_list`.
@@ -359,6 +464,10 @@ pub async fn campaigns_list(d: &Deps, ctx: &Ctx, q: ListQuery) -> Result<Campaig
             }
         }
     }
+    let room = match scope {
+        CampaignScope::Open => Some(room(r.as_mut(), Uuid::nil(), 1, None, ctx.now).await?),
+        CampaignScope::Closed => None,
+    };
     let book = r.ads().book(false).await?;
     Ok(CampaignList {
         campaigns: rows
@@ -366,6 +475,7 @@ pub async fn campaigns_list(d: &Deps, ctx: &Ctx, q: ListQuery) -> Result<Campaig
             .map(|c| signed(c, &book, ctx.now))
             .collect(),
         next_before,
+        room,
     })
 }
 
@@ -385,6 +495,10 @@ pub struct CampaignDetail {
     /// What a plan must look like on each ad platform: the one of the plan's ad account decides
     /// which fields an ad carries, how long its texts may be and how long the campaign may run.
     pub platforms: Vec<&'static platform::PlatformRules>,
+    /// Whether the budget lets a proposal or a stopped campaign run, and how far a running one's
+    /// budget may be raised.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room: Option<Room>,
 }
 
 /// `c` as an answer carries it, with what about it asks for a look.
@@ -412,12 +526,14 @@ pub(crate) async fn detail(
             }
         }
     }
+    let room = room_of(r, &c, now).await?;
     let book = r.ads().book(false).await?;
     Ok(CampaignDetail {
         campaign: signed(c, &book, now),
         days,
         materials,
         platforms: platform::all_rules(),
+        room,
     })
 }
 
@@ -977,10 +1093,7 @@ pub async fn campaign_resume(
     if c.closed_at(ctx.now) {
         return Err(refuse("not_running", "the campaign is over"));
     }
-    let account = match c.built.as_ref().map(|b| b.account) {
-        Some(id) => r.capabilities().find(id).await?,
-        None => None,
-    };
+    let account = built_account(r.as_mut(), &c).await?;
     let amount = c.committed_minor(ctx.now);
     check_money(r.as_mut(), c.id, amount, account.as_ref(), ctx.now).await?;
     if c.stop.as_ref().is_some_and(|s| s.by == StopBy::Rule) {

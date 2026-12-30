@@ -10,7 +10,7 @@ use jt_calls::{
     QueueItem, QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind,
     WorkerState, check_hours, check_skills, item_note, mask_e164,
 };
-use jt_capability::{Capability, StoredStatus};
+use jt_capability::{Capability, CapabilityId, StoredStatus};
 use jt_inbox::{IdentityChannel, PersonId};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -865,17 +865,52 @@ pub(super) async fn claim(
     if input.scenario.is_none() {
         input.scenario = queue.scenario.clone();
     }
-    if let (None, Some(line)) = (input.capability_id, queue.line) {
-        let kinds: &[&str] = match input.mode {
-            super::PlaceMode::Agent => &[super::VOICE_BRIDGE_KIND],
-            super::PlaceMode::Human => REP_LINES,
-        };
-        let fits = r.capabilities().find(line).await?.is_some_and(|c| {
-            kinds.contains(&c.kind_key.as_str()) && c.status != StoredStatus::Retired
-        });
-        if fits {
-            input.capability_id = Some(line);
-        }
+    if input.capability_id.is_none() {
+        input.capability_id = own_line(r, queue.line, input.mode).await?;
+    }
+    Ok(())
+}
+
+/// The queue's own line for a call of `mode`, while it still carries one.
+async fn own_line(
+    r: &mut dyn TenantRepos,
+    line: Option<CapabilityId>,
+    mode: super::PlaceMode,
+) -> Result<Option<CapabilityId>, AppError> {
+    let kinds: &[&str] = match mode {
+        super::PlaceMode::Agent => &[super::VOICE_BRIDGE_KIND],
+        super::PlaceMode::Human => REP_LINES,
+    };
+    let Some(line) = line else { return Ok(None) };
+    Ok(r.capabilities()
+        .find(line)
+        .await?
+        .filter(|c| kinds.contains(&c.kind_key.as_str()) && c.status != StoredStatus::Retired)
+        .map(|c| c.id))
+}
+
+/// `calls.check` with `queue_item`: the item's person, and the line its call would take.
+pub(super) async fn target(
+    r: &mut dyn TenantRepos,
+    input: &mut super::CheckInput,
+) -> Result<(), AppError> {
+    let Some(id) = input.queue_item else {
+        return Ok(());
+    };
+    let item = r
+        .calls()
+        .queue_lock(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such queue item"))?;
+    if input.phone.is_some() || input.person_id.is_some_and(|p| p != item.person_id) {
+        return Err(desk_invalid("person_id", "queue_person"));
+    }
+    input.person_id = Some(item.person_id);
+    if input.capability_id.is_none() {
+        let desk = r.calls().policy().await?.desk;
+        let line = desk.queue(&item.queue).and_then(|q| q.line);
+        input.capability_id =
+            own_line(r, line, input.mode.unwrap_or(super::PlaceMode::Human)).await?;
     }
     Ok(())
 }

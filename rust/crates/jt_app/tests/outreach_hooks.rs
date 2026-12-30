@@ -613,7 +613,11 @@ async fn merge_stops_source_enrollments() {
     )
     .await
     .unwrap();
-    let suggestion = merge::list(&w.deps, &w.owner_ctx).await.unwrap().remove(0);
+    let suggestion = merge::list(&w.deps, &w.owner_ctx)
+        .await
+        .unwrap()
+        .remove(0)
+        .row;
     merge::apply(
         &w.deps,
         &w.owner_ctx,

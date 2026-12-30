@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { ClosedNote } from '@/components/ClosedNote';
 import { Badge, LeadNumbers, Progress } from '@/components/ui';
 import { isApiError } from '@/api/client';
-import type { AdsPlatform, Campaign, CampaignDetail, Platform } from '@/api/ads';
+import type { AdsPlatform, BudgetRoom, Campaign, CampaignDetail, Platform } from '@/api/ads';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { formatMoney, formatNumber } from '@/lib/format';
@@ -129,6 +130,32 @@ const REFUSALS = [
   'not_a_proposal',
   'proposal_expired',
 ] as const;
+const knownRefusal = (reason: unknown) => REFUSALS.find((r) => r === reason);
+/** A refusal in words, with the way to what decides it: the budget, or the rules. */
+function Refusal({ reason, left, currency }: { reason: (typeof REFUSALS)[number]; left?: number; currency: string }) {
+  const { t } = useTranslation();
+  // The ad budget's ceiling is the owner's Kurallar (design 2026-11-19 §4.6.2): changed there.
+  const rules = reason === 'no_paid_lane' || reason === 'above_strategy_cap' || reason === 'above_rules_cap';
+  const budget = reason === 'no_general_ad_budget' || reason === 'above_general_budget' || reason === 'spend_stopped';
+  const link = 'font-medium underline underline-offset-4';
+  return (
+    <>
+      {t(`adCampaigns.errors.${reason}`, { amount: left === undefined ? '—' : formatMoney(left, currency) })}
+      {rules && <> <Link className={link} to="/knowledge#kurallar">{t('adCampaigns.errors.rulesLink')}</Link></>}
+      {budget && <> <Link className={link} to="/budget">{t('adCampaigns.viewBudget')}</Link></>}
+    </>
+  );
+}
+/** What the budget would refuse a campaign with, shown before anyone presses. */
+export function NoRoom({ room, currency }: { room: BudgetRoom; currency: string }) {
+  const { t } = useTranslation();
+  const reason = knownRefusal(room.reason);
+  return (
+    <ClosedNote className="items-start [&>svg]:mt-0.5">
+      <span>{reason ? <Refusal reason={reason} left={room.left} currency={room.currency ?? currency} /> : t(room.reason === 'strategy_required' ? 'errors.STRATEGY_REQUIRED' : 'errors.CONFLICT')}</span>
+    </ClosedNote>
+  );
+}
 export function CampaignError({ error, currency }: { error: unknown; currency: string }) {
   const { t } = useTranslation();
   // An end the chosen ad account's platform does not run a campaign for.
@@ -142,24 +169,11 @@ export function CampaignError({ error, currency }: { error: unknown; currency: s
       </p>
     );
   }
-  const reason = isApiError(error) ? REFUSALS.find((r) => r === error.details.reason) : undefined;
+  const reason = isApiError(error) ? knownRefusal(error.details.reason) : undefined;
   if (isApiError(error) && reason) {
-    // The ad budget's ceiling is the owner's Kurallar (design 2026-11-19 §4.6.2): changed there.
-    const rules = reason === 'no_paid_lane' || reason === 'above_strategy_cap' || reason === 'above_rules_cap';
     return (
       <p role="alert" className="text-sm text-danger">
-        {t(`adCampaigns.errors.${reason}`, {
-          amount:
-            typeof error.details.left === 'number'
-              ? formatMoney(error.details.left, currency)
-              : '—',
-        })}
-        {rules && (
-          <>
-            {' '}
-            <Link className="font-medium underline underline-offset-4" to="/knowledge#kurallar">{t('adCampaigns.errors.rulesLink')}</Link>
-          </>
-        )}
+        <Refusal reason={reason} left={typeof error.details.left === 'number' ? error.details.left : undefined} currency={currency} />
       </p>
     );
   }

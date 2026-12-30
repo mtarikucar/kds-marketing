@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -44,6 +44,7 @@ import { can } from '@/lib/roles';
 import { selectClass } from './InboxShared';
 import { HoursFields, ListInput, useLeadsKey, useLeadsNames, useLeadsRefresh } from './LeadsShared';
 import { PeoplePicker } from './people/PeoplePicker';
+import { useSettled } from '@/lib/useSettled';
 import { CampaignStatusBadge, IysMissing, LockNotice, launchBlockers, skipText, stopText, useOutreachSettings } from './OutreachShared';
 
 /** The open journey stages a people filter offers. */
@@ -70,18 +71,6 @@ function newDefinition(senderName: string, clickTracking: boolean): CampaignDefi
     evergreen: false,
     segment_key: null,
   };
-}
-
-/** A value that settles `ms` after its last change (the audience preview asks once typing stops). */
-function useSettled<T>(value: T, ms = 400): T {
-  const [settled, setSettled] = useState(value);
-  const text = JSON.stringify(value);
-  useEffect(() => {
-    const id = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(id);
-    // The text stands for the value: a new object with the same content changes nothing.
-  }, [text, ms]);
-  return settled;
 }
 
 /** The audience's counts as enrollment would compute them, with the skip reasons; nothing written. */

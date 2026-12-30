@@ -177,6 +177,18 @@ describe('the modules of the content chain', () => {
     expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')?.body).toEqual({ title: 'Düğün figürü', angle: 'Gelin damat' });
   });
 
+  it('an idea whose hook rule holds it says so before its production is started', async () => {
+    mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/ideas?limit=100': { ideas: [{ id: 'i2', title: 'Evcil hayvan figürü', angle: '', status: 'new', created_by: { kind: 'agent' }, revision: 1, created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z', trace: { stage: 'idea', posts: [], results: [] }, start_blocked: 'hook_score_missing' }], counts: { new: 1 } },
+    });
+    renderAt('/ideas');
+    expect(await screen.findByText(/Its opening has no score yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start production' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled();
+  });
+
   it('Past results says what rose and what fell, with the chance before and after', async () => {
     mockFetch({
       'GET /api/auth/me': activeMe,

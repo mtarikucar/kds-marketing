@@ -686,7 +686,7 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
     let page = shoot_page_send(&w.d, &gate, &token, request, send("s1"))
         .await
         .unwrap();
-    assert_eq!(page.items[0].files, 1);
+    assert_eq!((page.items[0].files, page.items[0].room), (1, 19));
     // It is the owner's file for that request: their analysis and share decide as ever.
     let mut r = w.uow.tenant(w.f.ws).await.unwrap();
     let m = r

@@ -17,7 +17,9 @@ use jt_app::usecases::calls::queue::{
     self as queues, AddInput, ItemsQuery, NextInput, ReleaseInput, WorkerInput,
 };
 use jt_app::usecases::calls::say::{self, SayInput, TransferInput};
-use jt_app::usecases::calls::{self, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput};
+use jt_app::usecases::calls::{
+    self, CheckInput, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput,
+};
 use jt_tenancy::Permission;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
@@ -338,6 +340,21 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: inbound_list,
         },
         ToolDef {
+            use_case: "calls.check",
+            description: "Read whether a call to a person (person_id, or phone: a number one of \
+                          the workspace's people holds) would be placed now, before you place \
+                          it: for each purpose, open, or the reason jeeta_calls_place would \
+                          refuse with, and from, when the person may be called again. mode is \
+                          who talks (human when left out, agent for your own call); a queue_item \
+                          in place of the person asks for the item's own call. person_only: the \
+                          line is a person's own phone, theirs to dial. Nobody is \
+                          rung and nothing is written. Returns {person_id, purposes: \
+                          [{purpose, open, reason, from}]}. [risk: READ]",
+            permissions: &[Permission::CallsWork],
+            schema: check_schema,
+            run: check,
+        },
+        ToolDef {
             use_case: "calls.place",
             description: "Place a phone call to a person (person_id, or phone: a number one of \
                           the workspace's people holds) for a purpose: commercial (needs consent \
@@ -363,7 +380,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           (one of the call policy's languages, tr when left out), hotwords (at most 19 names or product words the speech \
                           recognition should expect; the workspace's name is added); every \
                           sentence at most 600 characters. One live agent call per \
-                          connection. Then loop jeeta_calls_listen and jeeta_calls_say. Every \
+                          connection. jeeta_calls_check says beforehand whether the person can \
+                          be called now. Then loop jeeta_calls_listen and jeeta_calls_say. Every \
                           gate is checked again right before dialing: a refusal is CONFLICT \
                           with details.reason one of workspace_inactive, strategy_required (the \
                           knowledge gate: the knowledge base has no card yet), \
@@ -904,6 +922,20 @@ fn policy_schema() -> Schema {
             "targets": targets,
         },
         "additionalProperties": false,
+    })
+}
+
+fn check_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "person_id": { "type": "string", "format": "uuid" },
+            "phone": text("A phone number one of the workspace's people holds."),
+            "mode": { "type": "string", "enum": ["human", "agent"] },
+            "capability_id": { "type": "string", "format": "uuid", "description": "The phone line (mode human) or voice_bridge (mode agent) capability; the only live one when left out." },
+            "queue_item": { "type": "string", "format": "uuid", "description": "The queue item the call would be for: its person and its queue's line are taken." },
+        },
+        "additionalProperties": false
     })
 }
 
@@ -1485,6 +1517,13 @@ fn inbound_list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let input: ListInput = args(raw)?;
         to_json(&inbound_calls::inbound_list(deps, ctx, input).await?)
+    })
+}
+
+fn check<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: CheckInput = args(raw)?;
+        to_json(&calls::check(deps, ctx, input).await?)
     })
 }
 

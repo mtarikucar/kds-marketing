@@ -692,6 +692,8 @@ struct Facts {
     journey_id: Option<JourneyId>,
     e164: String,
     verdict: Result<(), RefusalReason>,
+    /// When the policy's gap after the person's latest call is over, while it is not.
+    again_at: Option<OffsetDateTime>,
 }
 
 /// Who talks on the call the fence decides on: a rep at a PBX extension, or the agent through a
@@ -955,7 +957,11 @@ async fn facts(
         .filter(|s| !never_left(s))
         .collect();
     let gap = Duration::minutes(i64::from(policy.attempt_gap_minutes));
-    let gap_ok = earlier.iter().all(|s| s.started_at + gap <= now);
+    let again_at = earlier
+        .iter()
+        .map(|s| s.started_at + gap)
+        .max()
+        .filter(|at| *at > now);
     let callee_hours_ok = callee_hours(&policy, &capability, &e164, now);
     let business_basis = policy.business_lines && jt_calls::callee::business_line_allowed(&e164);
     let verdict = fence_call(&FenceInput {
@@ -981,7 +987,7 @@ async fn facts(
         business_basis,
         attempts: u32::try_from(earlier.len()).unwrap_or(u32::MAX),
         attempt_cap: (policy.attempt_cap > 0).then_some(u32::from(policy.attempt_cap)),
-        gap_ok,
+        gap_ok: again_at.is_none(),
         callee_hours_ok,
         language_ok,
     });
@@ -991,6 +997,7 @@ async fn facts(
         journey_id: journey.map(|j| j.id),
         e164,
         verdict,
+        again_at,
     }))
 }
 
@@ -1147,6 +1154,130 @@ async fn first_fence(
     .await?;
     r.commit().await?;
     Err(refusal(reason))
+}
+
+/// `calls.check`: whom a call would reach, and who would talk.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckInput {
+    #[serde(default)]
+    pub person_id: Option<PersonId>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    /// Who talks: `human` when left out.
+    #[serde(default)]
+    pub mode: Option<PlaceMode>,
+    /// The line the call would go through, as `calls.place` takes it.
+    #[serde(default)]
+    pub capability_id: Option<CapabilityId>,
+    /// The queue item the call would be for, as `calls.place` takes it: its person and its line.
+    #[serde(default)]
+    pub queue_item: Option<QueueItemId>,
+}
+
+/// Whether a call for one purpose would be placed now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PurposeCheck {
+    pub purpose: CallPurpose,
+    pub open: bool,
+    /// The reason `calls.place` would refuse with (`details.reason`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// When the person may be called again, for `attempt_gap`.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub from: Option<OffsetDateTime>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CheckOut {
+    pub person_id: PersonId,
+    pub purposes: Vec<PurposeCheck>,
+}
+
+/// What the fence would say of a call now, for every purpose, so it is known before the call is
+/// placed: nothing is written and nobody is rung. An agent's call is judged on the person, the
+/// line and the policy; its plan's own words and language are the plan's to get right. A person or
+/// number nobody holds is `NOT_FOUND`, as when placing. Needs `calls.work`.
+pub async fn check(deps: &Deps, ctx: &Ctx, mut input: CheckInput) -> Result<CheckOut, AppError> {
+    ctx.require(Permission::CallsWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    queue::target(r.as_mut(), &mut input).await?;
+    let person = person_of(r.as_mut(), input.person_id, input.phone.as_deref()).await?;
+    let stopped = super::spending::refuse_if_stopped(r.as_mut(), "calls")
+        .await
+        .is_err();
+    let policy = policy_of(r.as_mut()).await?;
+    let agent = input.mode == Some(PlaceMode::Agent);
+    let kinds: &[&str] = if agent {
+        &[VOICE_BRIDGE_KIND]
+    } else {
+        REP_LINES
+    };
+    let line = line_capability(r.as_mut(), kinds, input.capability_id, ctx.now).await?;
+    let language = policy
+        .languages
+        .iter()
+        .find(|l| line.as_ref().is_some_and(|c| bridge_speaks(c, l)))
+        .or(policy.languages.first())
+        .cloned()
+        .unwrap_or_default();
+    // A person's own phone is theirs to dial.
+    let theirs = !agent
+        && !matches!(ctx.actor, Actor::Human { .. })
+        && line.as_ref().is_some_and(|l| l.kind_key == OWN_PHONE);
+    let mut purposes = Vec::new();
+    for purpose in [
+        CallPurpose::Service,
+        CallPurpose::Callback,
+        CallPurpose::Commercial,
+    ] {
+        let talks = if agent {
+            Line::Agent {
+                opening: &policy.disclosure_sentence,
+                spoken: true,
+                language: &language,
+            }
+        } else {
+            Line::Rep { extension: "" }
+        };
+        let gathered = facts(
+            r.as_mut(),
+            ctx,
+            line.as_ref().map(|l| l.id).or(input.capability_id),
+            input.person_id,
+            input.phone.as_deref(),
+            None,
+            purpose,
+            talks,
+            None,
+        )
+        .await?;
+        let (refused, again_at) = match gathered {
+            Ok(facts) => (facts.verdict.err(), facts.again_at),
+            Err(reason) => (Some(reason), None),
+        };
+        let reason = if stopped {
+            Some("spend_stopped".to_owned())
+        } else if theirs {
+            Some("person_only".to_owned())
+        } else {
+            refused.map(|reason| reason.key().to_owned())
+        };
+        purposes.push(PurposeCheck {
+            purpose,
+            open: reason.is_none(),
+            from: again_at
+                .filter(|_| refused == Some(RefusalReason::AttemptGap) && !stopped && !theirs),
+            reason,
+        });
+    }
+    Ok(CheckOut {
+        person_id: person.id,
+        purposes,
+    })
 }
 
 /// Places a call (see the module docs).

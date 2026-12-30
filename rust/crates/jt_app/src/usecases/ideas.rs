@@ -133,6 +133,23 @@ pub struct IdeaOut {
     #[serde(flatten)]
     pub idea: Idea,
     pub trace: Trace,
+    /// Why its production would not be opened now by the workspace's hook rule
+    /// (`hook_score_missing`, `hook_score_below_minimum`), known before anyone starts it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_blocked: Option<&'static str>,
+}
+
+impl IdeaOut {
+    /// `idea` as it is answered, with the workspace's lowest hook score `min`.
+    fn new(idea: Idea, trace: Trace, min: Option<u8>) -> Self {
+        let waits = matches!(idea.status, IdeaStatus::New | IdeaStatus::Accepted);
+        let start_blocked = hook_refusal(&idea, min).filter(|_| waits);
+        Self {
+            idea,
+            trace,
+            start_blocked,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -234,7 +251,8 @@ async fn out_of(
         .await?
         .pop()
         .unwrap_or_default();
-    Ok(IdeaOut { idea, trace })
+    let min = min_hook_score(r).await?;
+    Ok(IdeaOut::new(idea, trace, min))
 }
 
 /// Puts `idea` down as the ideas module's `idea` record (the module graph), once per change of
@@ -1081,11 +1099,12 @@ pub async fn list(d: &Deps, ctx: &Ctx, i: ListInput) -> Result<IdeasOut, AppErro
         .take(limit)
         .collect();
     let traces = traces(d, r.as_mut(), ctx, &ideas).await?;
+    let min = min_hook_score(r.as_mut()).await?;
     Ok(IdeasOut {
         ideas: ideas
             .into_iter()
             .zip(traces)
-            .map(|(idea, trace)| IdeaOut { idea, trace })
+            .map(|(idea, trace)| IdeaOut::new(idea, trace, min))
             .collect(),
         counts,
     })
@@ -1384,20 +1403,30 @@ async fn min_hook_score(r: &mut dyn TenantRepos) -> Result<Option<u8>, AppError>
         .and_then(|v| u8::try_from(*v).ok()))
 }
 
+/// Why `idea`'s hook does not pass the lowest score `min`; `None` when it does or no rule is set.
+fn hook_refusal(idea: &Idea, min: Option<u8>) -> Option<&'static str> {
+    match (min, idea.hook_score()) {
+        (None, _) => None,
+        (Some(min), Some(score)) if score >= min => None,
+        (Some(_), Some(_)) => Some("hook_score_below_minimum"),
+        (Some(_), None) => Some("hook_score_missing"),
+    }
+}
+
 /// The workspace's hook rule applied to `idea`: nothing when no rule is set.
 pub(crate) async fn hook_gate(r: &mut dyn TenantRepos, idea: &Idea) -> Result<(), AppError> {
-    let Some(min) = min_hook_score(r).await? else {
+    let min = min_hook_score(r).await?;
+    let Some(reason) = hook_refusal(idea, min) else {
         return Ok(());
     };
     match idea.hook_score() {
-        Some(score) if score >= min => Ok(()),
         Some(score) => Err(AppError::conflict_with(
             "the idea's hook scores below the workspace's minimum: rewrite and score it again",
-            json!({"reason": "hook_score_below_minimum", "min_score": min, "score": score}),
+            json!({"reason": reason, "min_score": min, "score": score}),
         )),
         None => Err(AppError::conflict_with(
             "the idea's hook is not scored: score it before production",
-            json!({"reason": "hook_score_missing", "min_score": min}),
+            json!({"reason": reason, "min_score": min}),
         )),
     }
 }

@@ -29,7 +29,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Each idea carries its trace: stage (idea, production, posted, \
                           measured), the production opened from it, its posts (status, format, \
                           channel, publish_at, published_at, url) and their measured results. \
-                          counts gives how many ideas each status holds. Read it before you \
+                          start_blocked, when \
+                          present, says why jeeta_ideas_start would be refused now by the \
+                          workspace's hook rule (hook_score_missing: score it with \
+                          jeeta_ideas_hook_score; hook_score_below_minimum: write it again \
+                          and score it). counts gives how many ideas each status holds. Read it before you \
                           propose, so you do not write the same idea again. [risk: READ]",
             permissions: READ,
             schema: list_schema,
