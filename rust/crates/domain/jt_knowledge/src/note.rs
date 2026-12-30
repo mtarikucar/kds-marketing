@@ -73,10 +73,12 @@ pub struct FiledCard {
     pub revision: u64,
 }
 
-/// The content a filing opened for a post the note asked for.
+/// What a filing opened for a post the note asked for: the content, or nothing here where the ask
+/// went out for whoever makes posts in this workspace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FiledPost {
-    pub area_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area_id: Option<Uuid>,
 }
 
 /// What became of a closed note: for a filed one, every outcome and the agent's one-line

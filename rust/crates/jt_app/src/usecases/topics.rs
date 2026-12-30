@@ -148,6 +148,9 @@ pub(crate) fn added(r: &Registry, m: &WorkspaceModule, side: Side) -> Vec<String
 
 /// Whether `topic` is one a builtin module's own work reads or writes.
 fn own_work(module: &str, topic: &str, side: Side) -> bool {
+    if side == Side::Output && modules::stands_in(module, topic) {
+        return true;
+    }
     modules::catalog()
         .into_iter()
         .find(|c| c.id == module)

@@ -91,7 +91,7 @@ const MAX_REPLIES: usize = 60;
 const MAX_PLACES: usize = 20;
 const MAX_LINE: usize = 200;
 /// A record's key holds its address.
-const MAX_URL: usize = 500;
+pub(crate) const MAX_URL: usize = 500;
 const MAX_TEXT: usize = 1_000;
 const MAX_NOTE: usize = 2_000;
 
@@ -931,6 +931,17 @@ async fn stop_posts(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<(), AppError> {
 /// `inbox.community.open`: a complaint that came by phone or message, a crisis, a job for a
 /// person's phone, or a comment or review read where Jeeta has no connection.
 pub async fn open(deps: &Deps, ctx: &Ctx, input: OpenInput) -> Result<CommunityRecord, AppError> {
+    open_once(deps, ctx, input, None).await
+}
+
+/// [`open`], where a job or a comment read elsewhere is one record per `key` when one is given
+/// (else per address).
+pub(crate) async fn open_once(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: OpenInput,
+    key: Option<String>,
+) -> Result<CommunityRecord, AppError> {
     ctx.require(Permission::InboxWork)?;
     if input.job.is_some() != (input.kind == RecordKind::Hand) {
         return Err(invalid("job", "given for a hand job, and only for one"));
@@ -986,16 +997,20 @@ pub async fn open(deps: &Deps, ctx: &Ctx, input: OpenInput) -> Result<CommunityR
     let row = CommunityRecord {
         id: deps.ids.uuid(),
         kind: input.kind,
-        // The same comment read twice outside is one record; so is one post proposed twice.
+        // The same comment read twice outside is one record; so is one post proposed twice. A
+        // module's own record stands for itself: its address may be that of the post, with many
+        // comments under it.
         key: matches!(input.kind, RecordKind::Outside | RecordKind::Hand)
             .then(|| {
-                data.url.as_ref().map(|u| {
-                    format!(
-                        "{}{u}",
-                        data.job
-                            .as_deref()
-                            .map_or(String::new(), |j| format!("{j}:"))
-                    )
+                key.or_else(|| {
+                    data.url.as_ref().map(|u| {
+                        format!(
+                            "{}{u}",
+                            data.job
+                                .as_deref()
+                                .map_or(String::new(), |j| format!("{j}:"))
+                        )
+                    })
                 })
             })
             .flatten(),

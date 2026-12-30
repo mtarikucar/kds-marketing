@@ -1016,7 +1016,8 @@ async fn a_post_request_note_opens_a_content_on_the_owners_behalf() {
         .as_ref()
         .and_then(|o| o.post_request)
         .expect("the note records the content")
-        .area_id;
+        .area_id
+        .expect("a content was opened");
 
     let mut t = w.uow.tenant(w.ws).await.unwrap();
     let area = t
@@ -1100,7 +1101,13 @@ async fn a_note_asking_for_a_post_opens_one() {
     let filed = note_file(&w.deps, &content, post_filing(n.id, &token, "post-2"))
         .await
         .unwrap();
-    let area_id = filed.outcome.unwrap().post_request.unwrap().area_id;
+    let area_id = filed
+        .outcome
+        .unwrap()
+        .post_request
+        .unwrap()
+        .area_id
+        .unwrap();
     let mut t = w.uow.tenant(w.ws).await.unwrap();
     let area = t
         .studio_projects()
@@ -1141,7 +1148,7 @@ async fn a_note_asking_for_a_post_opens_one() {
 
 /// A post request is refused, writing nothing, for a note longer than the composer takes
 /// (`VALIDATION` `note_too_long`), alongside a dismissal (`VALIDATION` `not_allowed`) and without
-/// the content module (`CONFLICT` `module_not_installed`).
+/// a module that takes the ask (`CONFLICT` `module_not_installed`).
 #[tokio::test]
 async fn a_post_request_note_is_refused_and_writes_nothing() {
     let w = files_world().await;
@@ -1165,7 +1172,7 @@ async fn a_post_request_note_is_refused_and_writes_nothing() {
     let e = err(note_file(&w.deps, &content, both).await);
     assert_eq!((e.code, reason(&e)), (ErrorCode::Validation, "not_allowed"));
 
-    // Without the content module.
+    // Without the content module, and without another whose inbox takes a brief.
     jt_app::usecases::modules::remove(&w.deps, &w.owner_ctx, "content")
         .await
         .unwrap();
@@ -1187,6 +1194,65 @@ async fn a_post_request_note_is_refused_and_writes_nothing() {
     assert!(w.entries("content.post_requested").is_empty());
     assert!(w.entries("strategy.note_filed").is_empty());
     assert_eq!(woken(&w, content_key), None);
+}
+
+/// Whoever makes the posts gets the ask: without the content module the note's post request waits,
+/// as a `brief`, for a module of the business's own that takes one.
+#[tokio::test]
+async fn a_post_request_note_goes_to_whichever_module_takes_briefs() {
+    use jt_app::usecases::{flow, modules};
+    let w = files_world().await;
+    let (_, content) = agent(&w, "content", &["workspace.read", "content.work"]).await;
+    modules::remove(&w.deps, &w.owner_ctx, "content")
+        .await
+        .unwrap();
+    let own = modules::Blueprint {
+        id: "video-shop".into(),
+        name: "Video shop".into(),
+        description: String::new(),
+        version: "1".into(),
+        requirements: vec![],
+        workflow: vec!["Make it".into()],
+        builtin: false,
+        consumes: vec!["brief".into()],
+        produces: vec![],
+        formats: vec![],
+    };
+    let input = modules::InstallInput {
+        blueprint: Some(own),
+    };
+    modules::install(&w.deps, &w.owner_ctx, "video-shop", input)
+        .await
+        .unwrap();
+
+    let text = "Show the new year boxes.";
+    let (n, token) = claimed(&w, &content, "n-brief", text, Vec::new()).await;
+    work::checkin(&w.deps, &content).await.unwrap();
+    let filed = note_file(&w.deps, &content, post_filing(n.id, &token, "brief-1"))
+        .await
+        .unwrap();
+    assert_eq!(filed.status, jt_knowledge::NoteStatus::Filed);
+    assert_eq!(filed.outcome.unwrap().post_request.unwrap().area_id, None);
+
+    let waits = flow::records(
+        &w.deps,
+        &w.owner_ctx,
+        flow::RecordsInput {
+            module_id: "video-shop".into(),
+            view: flow::RecordsView::Inbox,
+            limit: None,
+            topic: None,
+        },
+    )
+    .await
+    .unwrap()
+    .records;
+    assert_eq!(waits.len(), 1);
+    assert_eq!(
+        (waits[0].kind.as_str(), waits[0].title.as_str()),
+        ("brief", text)
+    );
+    assert_eq!(waits[0].data["note_id"], json!(n.id));
 }
 
 /// An accepted card proposal is the owner's change: a posting card wakes the posting agent in

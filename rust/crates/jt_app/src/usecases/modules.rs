@@ -581,6 +581,37 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         _ => (&[], &[]),
     }
 }
+/// What a builtin module puts out itself while the builtin module whose work it otherwise counts as
+/// is not here: `(module, kind, usually by)`. The inbox receives customers' messages, comments and
+/// form leads whatever is installed, and the knowledge base is asked for posts; whoever takes the
+/// kind gets them either way ([`speaker`]).
+const STANDS_IN: &[(&str, &str, &str)] = &[
+    (INBOX, super::flow::kind::ENGAGEMENT, SOCIAL),
+    (INBOX, super::flow::kind::ENGAGEMENT, "outreach"),
+    (INBOX, super::flow::kind::LEAD, ADS),
+    (STRATEGY, super::flow::kind::BRIEF, CONTENT),
+];
+/// Whether `module` puts `kind` out itself where another does not ([`STANDS_IN`]).
+pub(crate) fn stands_in(module: &str, kind: &str) -> bool {
+    STANDS_IN.iter().any(|(m, k, _)| (*m, *k) == (module, kind))
+}
+/// Who puts a record down that `module` received for `usually`: `usually` where it is installed,
+/// else `module` itself. A registry that cannot be read never fails the work the record tells of.
+pub(crate) async fn speaker<'a>(
+    repos: &mut dyn TenantRepos,
+    module: &'a str,
+    kind: &str,
+    usually: &'a str,
+) -> &'a str {
+    debug_assert!(
+        STANDS_IN.contains(&(module, kind, usually)),
+        "{module} does not declare {kind} where {usually} is not installed"
+    );
+    match installed(repos, usually).await {
+        Ok(false) => module,
+        _ => usually,
+    }
+}
 fn invalid(field: &str, message: &str) -> AppError {
     AppError::validation(message, json!({"field":field}))
 }
@@ -870,6 +901,22 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         let id = m.blueprint.id.as_str();
         if needed && [MATERIALS, IDEAS, RESULTS].contains(&id) {
             m.installed = true;
+        }
+    }
+    for (module, kind, usually) in STANDS_IN {
+        let here = |id: &str| {
+            r.modules
+                .iter()
+                .any(|m| m.installed && m.blueprint.id == id)
+        };
+        if here(usually) || !here(module) {
+            continue;
+        }
+        let stands_in = r.modules.iter_mut().find(|m| m.blueprint.id == *module);
+        if let Some(m) = stands_in
+            && !m.blueprint.produces.iter().any(|k| k == kind)
+        {
+            m.blueprint.produces.push((*kind).to_owned());
         }
     }
     // The inputs and outputs a person added: on top of a builtin module's own work's; a

@@ -63,22 +63,22 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "inbox/leadgen.rs",
         "ads",
-        "a form lead is written down as advertising's: it is the row's own writer",
+        "a form lead counts as advertising's where it is installed (`speaker`)",
     ),
     (
         "inbox/public.rs",
         "writer",
-        "a comment is written down as the engagement a post drew",
+        "a comment counts as the engagement a post drew where posts go out (`speaker`)",
     ),
     (
         "inbox/consumer.rs",
         "social",
-        "a message is written down as the engagement its channel drew",
+        "a message counts as its channel's engagement where that is installed (`speaker`)",
     ),
     (
         "inbox/consumer.rs",
         "outreach",
-        "an answer by email is written down as outreach's engagement",
+        "an answer by email counts as outreach's where it is installed (`speaker`)",
     ),
     (
         "results/watch.rs",
@@ -119,6 +119,7 @@ const ASKS: &[&str] = &[
     "installed_in",
     "is_cut",
     "assign_from",
+    "speaker",
 ];
 
 /// Jeeta's own modules, the constant under which a file keeps the writer of its rows, and one

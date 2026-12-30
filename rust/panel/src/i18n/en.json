@@ -5402,6 +5402,7 @@
       "rule": "Added to the rules: “{{line}}”",
       "goal": "Added to the goals: “{{line}}”",
       "post": "Opened as a post",
+      "postPassedOn": "Passed on to whoever makes the posts",
       "postLink": "See it in Studio",
       "proposals": "Added to the suggestions",
       "filed": "Added",

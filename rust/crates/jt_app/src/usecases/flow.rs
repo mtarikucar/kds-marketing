@@ -172,8 +172,9 @@ pub static KINDS: &[RecordKind] = &[
     },
     RecordKind {
         key: kind::BRIEF,
-        description: "The daily content agent's note of the day: what customers asked, what \
-                      sold, what is going on that content could use. data: {day, points}.",
+        description: "What content could be made from: a day's note (what customers asked, what \
+                      sold, what is going on), or one post somebody asks for, with the note it \
+                      came from and its files. data: {day, points, note_id, file_ids}.",
     },
 ];
 
@@ -336,10 +337,13 @@ pub struct Edge {
 
 /// Builtin pairs whose kinds match by name but between which the code passes nothing: an email
 /// reply or a call is not what an ad campaign is planned from (`ads::claim_inputs` reads the
-/// calendar's posts and results only). Drawn, they made a path the work never takes.
+/// calendar's posts and results only), and the ideas take a brief from outside, not a post a note
+/// asks for. Drawn, they made a path the work never takes.
 pub const NOT_NATIVE: &[(&str, &str, &str)] = &[
     ("outreach", "ads", kind::ENGAGEMENT),
     ("calls", "ads", kind::ENGAGEMENT),
+    ("inbox", "ads", kind::ENGAGEMENT),
+    ("strategy", "ideas", kind::BRIEF),
 ];
 
 /// The inputs a builtin module reads from whatever the map connects to it (`flow::arrived`), not
@@ -369,7 +373,8 @@ pub(crate) fn off(
         .iter()
         .filter(|m| m.blueprint.builtin && m.blueprint.id != to)
         .filter(|m| match writer {
-            Some(w) => m.blueprint.id == w,
+            // A cut of a module since removed holds nothing back: nobody could take it off.
+            Some(w) => m.installed && m.blueprint.id == w,
             None => {
                 m.blueprint.produces.iter().any(|k| k == topic)
                     && r.port(&m.blueprint.id, topic, Side::Output).is_none()
@@ -470,6 +475,9 @@ pub const RECORDED: &[(&str, &str)] = &[
     ("ads", kind::LEAD),
     ("inbox", kind::SALE),
     ("inbox", kind::PERSON),
+    ("inbox", kind::ENGAGEMENT),
+    ("inbox", kind::LEAD),
+    ("strategy", kind::BRIEF),
     ("prospects", kind::LEAD),
     ("outreach", kind::ENGAGEMENT),
     ("calls", kind::ENGAGEMENT),
@@ -1328,8 +1336,9 @@ fn link_ok(link: &str) -> bool {
     url::Url::parse(link).is_ok_and(|u| u.scheme() == "https" && u.host().is_some())
 }
 
-/// The installed modules other than `producer` that consume `kind`.
-fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
+/// The installed modules, agents and tools other than `producer` in whose inbox its records of `kind`
+/// wait.
+pub(crate) fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
     ends(r)
         .iter()
         .filter(|m| {
