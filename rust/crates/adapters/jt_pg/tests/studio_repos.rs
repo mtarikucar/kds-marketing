@@ -79,6 +79,7 @@ async fn studio_schema_exact_table_delta() {
         count,
         48 + 14
             + 1
+            + 1
             + 5
             + 4
             + 1
