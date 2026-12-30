@@ -97,7 +97,10 @@ export interface GraphOut {
   sources?: FlowSource[]; wants?: FlowWant[]; workers?: FlowWorker[]; outside?: FlowOutside[]; services?: FlowService[];
   /** How a person arranged the map, kept for every device; null until then. */
   canvas?: Record<string, unknown> | null;
+  views?: FlowView[];
 }
+/** One line of work on the map: found from what really passes, or saved under a name. */
+export interface FlowView { name: string; module_ids: string[]; saved: boolean }
 export interface WireInput { from: string; to: string; connected: boolean; kind?: string; /** With a source: put it in the module's worker place. */ seat?: boolean }
 
 export type Actor =
@@ -142,6 +145,10 @@ export function saveFlowCanvas(canvas: Record<string, unknown>): Promise<void> {
 }
 export function wireFlow(input: WireInput): Promise<GraphOut> {
   return request('POST', '/api/flow/wires', { body: input });
+}
+/** Keeps a view of the map, changes one or takes it away (`flow.view_save`). */
+export function saveFlowView(input: { name: string; new_name?: string; module_ids?: string[]; remove?: boolean }): Promise<GraphOut> {
+  return request('POST', '/api/flow/views', { body: input });
 }
 /** Opens a topic, with a type there is or fields of its own (`flow.topic_save`). */
 export function saveFlowTopic(input: { topic: string; type?: string; label?: string; description?: string; fields?: FormatField[] }): Promise<GraphOut> {

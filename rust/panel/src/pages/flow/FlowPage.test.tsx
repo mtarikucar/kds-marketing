@@ -458,6 +458,88 @@ describe('the sources on the map', () => {
   });
 });
 
+describe('one line of work alone', () => {
+  const managing = { ...activeMe, memberships: activeMe.memberships.map(m => ({ ...m, permissions: [...new Set([...m.permissions, 'capabilities.manage' as const])] })) };
+  const found = { name: 'Trend radarı', module_ids: ['trend-radar', 'content'], saved: false };
+  const seen = { ...graph, views: [found] };
+  const base = { 'GET /api/auth/me': managing, 'GET /api/workspace/modules': legacyModules, 'GET /api/flow/modules/content/records': { module_id: 'content', view: 'produced', records: [] } };
+
+  it('shows the whole map first, then only the modules of the line picked, and back', async () => {
+    mockFetch({ ...base, 'GET /api/flow': seen });
+    const user = userEvent.setup();
+    const { router } = renderAt('/flow');
+    const strip = await screen.findByRole('group', { name: 'Views' });
+    expect(within(strip).getByRole('button', { name: 'Whole flow' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('group', { name: 'Module map' })).toBeInTheDocument();
+    await user.click(within(strip).getByRole('button', { name: 'Trend radarı' }));
+    const line = screen.getByRole('region', { name: 'Trend radarı' });
+    expect(within(line).getAllByRole('button', { name: /^Content/ }).length).toBeGreaterThan(0);
+    expect(within(line).queryByRole('button', { name: /^Campaigns/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Module map' })).not.toBeInTheDocument();
+    // A module opened from the line leads back to the line.
+    await user.click(within(line).getAllByRole('button', { name: /^Content/ })[0]!);
+    await user.click(await screen.findByRole('button', { name: 'Trend radarı' }));
+    expect(router.state.location.search).toBe('?view=%7Etrend-radar');
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('group', { name: 'Module map' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+  });
+
+  const mine = { name: 'Benim', module_ids: ['content'], saved: true };
+  it('keeps a line of work under a name', async () => {
+    const calls = mockFetch({ ...base, 'GET /api/flow': seen, 'POST /api/flow/views': { ...seen, views: [found, mine] } });
+    const user = userEvent.setup();
+    const { router } = renderAt('/flow');
+    await user.click(await screen.findByRole('button', { name: 'New view' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Benim');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Content' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(calls.find(c => c.path === '/api/flow/views')?.body).toEqual({ name: 'Benim', module_ids: ['content'] });
+    await waitFor(() => expect(router.state.location.search).toBe('?view=Benim'));
+  });
+
+  it('does not write a new one over a saved one of the same name', async () => {
+    const calls = mockFetch({ ...base, 'GET /api/flow': { ...seen, views: [found, mine] } });
+    const user = userEvent.setup();
+    renderAt('/flow');
+    await user.click(await screen.findByRole('button', { name: 'New view' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Content' }));
+    await user.type(within(dialog).getByLabelText('Name'), 'Benim');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('A view has this name already');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(calls.some(c => c.path === '/api/flow/views')).toBe(false);
+  });
+
+  it('renames a saved one, and takes it away', async () => {
+    const calls = mockFetch({ ...base, 'GET /api/flow': { ...seen, views: [found, mine] }, 'POST /api/flow/views': { ...seen, views: [found, { ...mine, name: 'Bizim' }] } });
+    const user = userEvent.setup();
+    const { router } = renderAt('/?view=Benim');
+    await user.click(await screen.findByRole('button', { name: 'Benim: edit' }));
+    const name = within(await screen.findByRole('dialog')).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Bizim');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(calls.find(c => c.path === '/api/flow/views')?.body).toEqual({ name: 'Benim', new_name: 'Bizim' });
+    await waitFor(() => expect(router.state.location.search).toBe('?view=Bizim'));
+    await act(() => router.navigate('/?view=Benim'));
+    await user.click(await screen.findByRole('button', { name: 'Benim: edit' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete view' }));
+    expect(calls.filter(c => c.path === '/api/flow/views').at(-1)?.body).toEqual({ name: 'Benim', remove: true });
+  });
+
+  it('offers a member without the right the lines, and nothing to change', async () => {
+    const member = { ...activeMe, memberships: activeMe.memberships.map(m => ({ ...m, permissions: m.permissions.filter(p => p !== 'capabilities.manage') })) };
+    mockFetch({ ...base, 'GET /api/auth/me': member, 'GET /api/flow': seen });
+    renderAt('/?view=~trend-radar');
+    expect(await screen.findByRole('region', { name: 'Trend radarı' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Trend radarı: edit' })).not.toBeInTheDocument();
+  });
+});
+
 describe('a module screen’s records', () => {
   const own = {
     blueprint: { id: 'trend-radar', name: 'Trend radarı', description: 'Trendleri izler.', version: '1', requirements: [], workflow: ['Search'], builtin: false, consumes: ['knowledge'], produces: ['trend'] },

@@ -530,6 +530,9 @@ pub struct GraphOut {
     pub wants: Vec<Want>,
     /// How a person arranged the map (`flow.canvas_set`), for every device; `null` until then.
     pub canvas: Option<serde_json::Value>,
+    /// Its lines of work, each alone: found from what really passes, and saved by somebody
+    /// (`flow.view_save`).
+    pub views: Vec<super::flow_views::ViewOut>,
     /// The agents and models that work the modules: sources of the map too.
     pub workers: Vec<Worker>,
     /// The agents and sources on a topic by themselves (`usecases::outside`); their lines are
@@ -1046,6 +1049,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         super::services::listed(repos.as_mut(), &registry, ctx.now).await?
     };
     Ok(GraphOut {
+        views: super::flow_views::listed(&registry, &nodes, &edges),
         services,
         kinds: kinds_of(&registry),
         nodes,

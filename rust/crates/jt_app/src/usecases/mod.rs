@@ -26,6 +26,7 @@ pub mod files;
 pub mod flow;
 pub mod flow_context;
 pub mod flow_run;
+pub mod flow_views;
 pub mod formats;
 pub mod groups;
 pub mod guide;

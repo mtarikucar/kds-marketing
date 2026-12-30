@@ -5,7 +5,7 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
-use jt_app::usecases::{flow, services, topics};
+use jt_app::usecases::{flow, flow_views, services, topics};
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
 use serde_json::Value;
@@ -38,7 +38,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           made in the last 7 days; a module's last record is in \
                           jeeta_flow_records. An edge exists wherever an \
                           installed module produces a kind another consumes; nobody draws one. \
-                          [risk: READ]",
+                          views: the lines of work alone, {name, module_ids, saved} \
+                          (jeeta_flow_view_save). [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: graph,
@@ -185,6 +186,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: topic_schema,
             run: topic_save,
+        },
+        ToolDef {
+            use_case: "flow.view_save",
+            description: "Keep a view of the map: a name and the installed modules in it, so \
+                          that people see one line of work alone, the same on every device. A \
+                          name not kept yet opens a new view (module_ids needed); for one there \
+                          is, module_ids replaces its modules and new_name renames it; remove \
+                          true takes it away and leaves the modules as they are. Answers the map \
+                          as flow.graph does; its views list the saved ones and those found from \
+                          what really passed between modules (saved false: keep one by saving \
+                          its modules under a name). [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: view_schema,
+            run: view_save,
         },
         ToolDef {
             use_case: "flow.service_save",
@@ -505,6 +520,20 @@ fn topic_schema() -> Schema {
     })
 }
 
+fn view_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "new_name": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "module_ids": { "type": "array", "minItems": 1, "items": module_id() },
+            "remove": { "type": "boolean" },
+        },
+        "required": ["name"],
+        "additionalProperties": false,
+    })
+}
+
 fn service_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -624,6 +653,10 @@ fn job_cancel<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 
 fn port_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&topics::port_set(d, c, args(v)?).await?) })
+}
+
+fn view_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&flow_views::view_save(d, c, args(v)?).await?) })
 }
 
 fn topic_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

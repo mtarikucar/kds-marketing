@@ -255,6 +255,9 @@ pub(crate) struct Registry {
     /// chose: the daily ones stand there ([`Registry::pinned`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pinned: Option<Vec<String>>,
+    /// The views of the map somebody saved (`usecases::flow_views`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) views: Vec<super::flow_views::ViewDef>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.
