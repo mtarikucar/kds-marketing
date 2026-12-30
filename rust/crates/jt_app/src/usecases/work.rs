@@ -2889,7 +2889,9 @@ const FINAL_CHECK_HINT: &str = "This is yours to do even when your own instructi
     time: the note is about this one. With good, say in framing how the main thing of each picture \
     stands in it (whole, close_up, no_subject), and in alt_texts what each picture shows \
     (material_id: one or two plain sentences in the post's language) for people who cannot see it. \
-    Do not wave a doubt through: a fix only sends the content back to be made again. A file whose \
+    Do not wave a doubt through: a fix only sends the content back to be made again, and a post \
+    planned without a content (the answer names no project_id) comes off the plan: plan a corrected \
+    one for its time in the same run when you can. A file whose \
     share permission is shareable has the business's word that it may be shown: do not send a post \
     back to ask for that again. When the answer says held, this content is given up after three \
     tries and its day is empty: in the same run write a simpler idea for that day with \
@@ -2903,7 +2905,7 @@ const DAY_CHECK_HINT: &str = "This is yours to do even when your own instruction
     declared day of mourning, a disaster, an attack, many dead) or the post would read as \
     mocking something that happened today, call jeeta_social_post_check with verdict wait and a \
     note that names the event and its source: every post agents planned for today moves three \
-    days on and asks for a new time. Politics, sports and ordinary bad news are no reason. \
+    days on and asks for a new time (one planned without a content comes off the plan). Politics, sports and ordinary bad news are no reason. \
     Otherwise call it with good and a note of what you searched.";
 
 /// What the agent that looks at a post which is out needs.
