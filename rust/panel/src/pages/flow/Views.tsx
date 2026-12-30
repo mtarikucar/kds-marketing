@@ -25,7 +25,7 @@ export function ViewStrip({ views, value, manage, onPick, onNew, onEdit }: {
   // The one shown is never out of sight, however many stand before it.
   useEffect(() => { strip.current?.querySelector('[aria-pressed="true"]')?.parentElement?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [value]);
   const square = 'inline-flex h-10 w-10 md:h-8 md:w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-  return <div ref={strip} role="group" aria-label={copy('views')} className="absolute inset-x-0 top-16 z-[4] flex h-[3.25rem] items-center gap-1.5 overflow-x-auto border-b border-border bg-surface px-3 md:px-6">
+  return <div ref={strip} role="group" aria-label={copy('views')} className="absolute inset-x-0 top-16 z-[4] flex h-[3.25rem] items-center gap-1.5 strip border-b border-border bg-surface px-3 md:px-6">
     <button type="button" aria-pressed={value === null} onClick={() => onPick(null)} className={filterChip(value === null)}>{copy('wholeFlow')}</button>
     {views.map(v => {
       const key = viewKey(v), on = value === key;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -10,7 +10,7 @@ import {
   type ItemBreakdown,
   type Stop,
 } from '@/api/budget';
-import type { Unit } from '@/api/types';
+import type { BudgetItemOut, Unit } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
@@ -48,13 +48,15 @@ export function useBudgetBreakdown() {
   });
   return { from, setFrom, until, setUntil, valid, allowed, query };
 }
-export function BreakdownPeriod({ view }: { view: ReturnType<typeof useBudgetBreakdown> }) {
+/** Where the money went between two days; `children` is what was spent in them. */
+export function BreakdownPeriod({ view, children }: { view: ReturnType<typeof useBudgetBreakdown>; children?: ReactNode }) {
   const { t } = useTranslation();
   if (!view.allowed) return null;
   return (
-    <section data-tour="budget-period" className="space-y-3">
-      <h2 className="font-medium">{t('budgetSpending.breakdown')}</h2>
-      <div className="flex flex-wrap gap-3">
+    <section data-tour="budget-period" aria-label={t('budgetSpending.breakdown')} className="min-w-0 space-y-4 rounded-lg border border-border bg-surface p-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+      <h2 className="text-sm font-semibold">{t('budgetSpending.breakdown')}</h2>
+      <div className="flex flex-wrap gap-3 text-muted-foreground">
         <label className="min-w-0 text-sm">
           {t('budgetSpending.from')}
           <Input
@@ -74,28 +76,45 @@ export function BreakdownPeriod({ view }: { view: ReturnType<typeof useBudgetBre
           />
         </label>
       </div>
+      </div>
       {!view.valid ? (
         <p role="alert">{t('budgetSpending.invalidPeriod')}</p>
       ) : (
-        <QueryState query={view.query} />
+        <QueryState query={view.query}>{children}</QueryState>
       )}
     </section>
   );
 }
-export function ItemSpending({ item, unit }: { item: ItemBreakdown | undefined; unit: Unit }) {
+/** Each budget something was spent from, or is held in, with where its money went. */
+export function ItemsSpending({ items, breakdown }: { items: BudgetItemOut[]; breakdown: Breakdown | undefined }) {
+  const { t } = useTranslation();
+  const used = items.flatMap(({ item }) => {
+    const spent = breakdown?.items.find((b) => b.item_id === item.id);
+    return spent && (spent.modules.length || spent.unattributed_minor || spent.held_minor) ? [{ item, spent }] : [];
+  });
+  if (used.length === 0) return <p className="text-sm text-muted-foreground">{t('budgetSpending.noSpend')}</p>;
+  return (
+    <ul className="divide-y divide-border">
+      {used.map(({ item, spent }) => (
+        <li key={item.id} className="grid gap-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:gap-6">
+          <h3 className="text-sm font-medium [overflow-wrap:anywhere]">{item.name}</h3>
+          <ItemSpending item={spent} unit={item.unit} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+function ItemSpending({ item, unit }: { item: ItemBreakdown; unit: Unit }) {
   const { t } = useTranslation();
   return (
-    <div className="max-w-[calc(100vw-4rem)] space-y-2 text-sm md:max-w-none">
-      {!!item?.held_minor && (
+    <div className="min-w-0 space-y-2 text-sm">
+      {!!item.held_minor && (
         <p className="flex flex-wrap justify-between gap-2">
           <span>{t('budgetSpending.held')}</span>
           <span className="tabular-nums">{formatAmount(t, item.held_minor, unit)}</span>
         </p>
       )}
-      <h3 className="font-medium">{t('budgetSpending.breakdown')}</h3>
-      {!item?.modules.length && !item?.unattributed_minor ? (
-        <p className="text-muted-foreground">{t('budgetSpending.noSpend')}</p>
-      ) : (
+      {(!!item.modules.length || !!item.unattributed_minor) && (
         <ul className="space-y-2">
           {item.modules.map((module) => (
             <li key={module.module}>

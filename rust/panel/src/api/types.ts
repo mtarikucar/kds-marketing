@@ -2763,6 +2763,8 @@ export interface EnrollmentRow {
   enrolled_at: Rfc3339;
   stopped_at: Rfc3339 | null;
   last_sent_at: Rfc3339 | null;
+  /** Whom it is of; in a list only, and null when the reader may not open the inbox. */
+  person_name?: string | null;
 }
 
 /**

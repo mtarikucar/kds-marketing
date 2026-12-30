@@ -497,7 +497,9 @@ describe('KnowledgePage', () => {
     renderAt('/knowledge');
     await page();
     const list = screen.getByRole('list', { name: k.notes.title });
-    expect(within(list).getByText(k.notes.waiting)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: k.notes.open })).getByText(k.notes.waiting)).toBeInTheDocument();
+    // What became of the earlier ones is there when asked for.
+    expect(list.closest('details')).not.toHaveAttribute('open');
     expect(within(list).getByText(i18n.t('knowledge.notes.card', { card: 'Ürünler ve fiyat', summary: 'Ders fiyatı eklendi' }))).toBeInTheDocument();
     expect(within(list).getByText(i18n.t('knowledge.notes.rule', { line: 'İndirim sözü verilmez.' }), { exact: false })).toBeInTheDocument();
     expect(within(list).getByText(i18n.t('knowledge.notes.goal', { line: 'bir atölye dersi a month' }), { exact: false })).toBeInTheDocument();
@@ -556,7 +558,7 @@ describe('KnowledgePage', () => {
     const calls = mockFetch(routes({ [`POST /api/knowledge/notes/${NOTE_OPEN}/withdraw`]: { ...knowledge.notes[0], status: 'withdrawn' } }));
     renderAt('/knowledge');
     await page();
-    const list = screen.getByRole('list', { name: k.notes.title });
+    const list = screen.getByRole('list', { name: k.notes.open });
     await user.click(within(list).getByRole('button', { name: k.notes.withdraw }));
     await waitFor(() => expect(writes(calls, 'POST', `/api/knowledge/notes/${NOTE_OPEN}/withdraw`)).toHaveLength(1));
     expect(writes(calls, 'POST', `/api/knowledge/notes/${NOTE_OPEN}/withdraw`)[0].body).toEqual({ expected_revision: 1 });
@@ -601,7 +603,7 @@ describe('KnowledgePage', () => {
       const calls = mockFetch(answers);
       renderAt('/knowledge');
       await page();
-      expect(within(screen.getByRole('list', { name: k.notes.title })).getByText(k.notes.waiting)).toBeInTheDocument();
+      expect(within(screen.getByRole('list', { name: k.notes.open })).getByText(k.notes.waiting)).toBeInTheDocument();
       const filed: KnowledgeOut = {
         ...knowledge,
         cards: knowledge.cards.map((c) => (c.id === CARD_OWN ? { ...c, revision: 2, filed: { at: new Date().toISOString(), summary: 'Yılbaşı tarihi eklendi' } } : c)),

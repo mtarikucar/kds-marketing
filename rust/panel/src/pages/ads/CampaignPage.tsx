@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import {
   adPreview,
   getCampaign,
@@ -12,13 +13,14 @@ import {
   PLACEMENTS,
 } from '@/api/ads';
 import { QueryState } from '@/components/QueryState';
-import { Button } from '@/components/ui';
+import { Button, Lead } from '@/components/ui';
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
 import { MaterialPreview } from '../materials/MaterialsShared';
 import { inputClass } from '../StudioShared';
 import {
   AD_ACCOUNT_KINDS,
   CampaignNumbers,
+  CampaignState,
   isClosed,
   LinkedinTargetingNotice,
   NoHardCapNotice,
@@ -187,6 +189,55 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
     </section>
   );
 }
+/** One part of the page under its lead: its name, and what it holds on one surface. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="min-w-0 rounded-xl border border-border bg-surface p-5">
+      <h3 className="mb-4 text-sm font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+/** One line of the plan: what it is, quietly, and what was chosen. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)]">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+/** How far back the agent's changes are read before the rest is asked for. */
+const MOVES = 5;
+function Moves({ campaign: c }: { campaign: Campaign }) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  const moves = [...c.moves].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return (
+    <Part title={t('adCampaigns.moves')}>
+      {!moves.length && <p className="text-sm text-muted-foreground">{t('adCampaigns.noMoves')}</p>}
+      <ol className="-my-3 divide-y divide-border">
+        {(all ? moves : moves.slice(0, MOVES)).map((move, i) => (
+          <li key={i} className="py-3 text-sm">
+            <p className="break-words font-medium">{move.reason}</p>
+            {move.detail && <p className="break-words text-muted-foreground">{move.detail}</p>}
+            <p className="mt-0.5 text-caption text-muted-foreground">
+              {t(`adCampaigns.${move.kind}`)}
+              {move.ad !== null && ` · ${t('adCampaigns.adNumber', { n: move.ad + 1 })}`} ·{' '}
+              {t(`adCampaigns.${move.outcome}`)} ·{' '}
+              <time dateTime={move.at}>{formatDateTime(move.at)}</time>
+            </p>
+          </li>
+        ))}
+      </ol>
+      {!all && moves.length > MOVES && (
+        <Button variant="ghost" size="sm" className="mt-3" onClick={() => setAll(true)}>
+          {t('adCampaigns.allMoves', { count: moves.length })}
+        </Button>
+      )}
+    </Part>
+  );
+}
 function DailyResults({ data }: { data: CampaignDetail }) {
   const { t } = useTranslation();
   // A day's sum of a number is missing while no ad of the day has that number: never zero.
@@ -204,38 +255,37 @@ function DailyResults({ data }: { data: CampaignDetail }) {
     });
   }
   return (
-    <section className="space-y-3">
-      <h2 className="font-medium">{t('adCampaigns.days')}</h2>
+    <Part title={t('adCampaigns.days')}>
       {!days.size && <p className="text-sm text-muted-foreground">{t('adCampaigns.noDays')}</p>}
-      <ul>
+      <ul className="-my-3 divide-y divide-border">
         {[...days.values()]
-          .sort((a, b) => a.day.localeCompare(b.day))
+          .sort((a, b) => b.day.localeCompare(a.day))
           .map((day) => (
-            <li key={day.day} className="grid gap-2 border-b border-border py-3 sm:grid-cols-3">
-              <time dateTime={day.day}>
-                {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(
-                  new Date(`${day.day}T12:00:00`),
-                )}
-              </time>
-              <p>
-                {t('adCampaigns.spent')}:{' '}
-                {day.spent_minor === null ? '—' : formatMoney(day.spent_minor, data.campaign.currency)}
-              </p>
-              <p>
+            <li key={day.day} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 py-3 text-sm">
+              <p className="font-medium">
                 {data.campaign.totals.result_kind
                   ? t(`adCampaigns.${data.campaign.totals.result_kind}`, {
                       n: shown(day.results),
                     })
                   : `${t('adCampaigns.results')}: ${shown(day.results)}`}
               </p>
-              <p className="text-xs text-muted-foreground sm:col-span-3">
+              <p className="text-end tabular-nums">
+                <span className="sr-only">{t('adCampaigns.spent')}: </span>
+                {day.spent_minor === null ? '—' : formatMoney(day.spent_minor, data.campaign.currency)}
+              </p>
+              <p className="text-caption text-muted-foreground">
                 {t('adCampaigns.impressions')}: {shown(day.impressions)} ·{' '}
                 {t('adCampaigns.clicks')}: {shown(day.clicks)}
               </p>
+              <time dateTime={day.day} className="text-end text-caption text-muted-foreground">
+                {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(
+                  new Date(`${day.day}T12:00:00`),
+                )}
+              </time>
             </li>
           ))}
       </ul>
-    </section>
+    </Part>
   );
 }
 /**
@@ -333,147 +383,119 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
   const c = data?.campaign;
   // The rules of the platform the campaign was built on (none before it has a plan).
   const rules = data?.platforms.find((p) => p.platform === c?.built?.platform);
+  const plan = c?.plan;
   return (
-    <div className="min-w-0 space-y-5">
-      <Link className="text-sm underline" to="/ads">
+    <div className="min-w-0 space-y-6">
+      <Link className="inline-flex items-center gap-1 rounded text-caption font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" to="/ads">
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         {t('adCampaigns.back')}
       </Link>
       <QueryState query={detail} keepOnError>
         {c && data && (
           <>
-            <header className="space-y-2">
-              <h2 className="break-words font-display text-xl">{c.title || c.goal}</h2>
-              {c.title && c.title !== c.goal && <p className="break-words">{c.goal}</p>}
-              <p className="text-sm">{t(`adCampaigns.states.${c.state.state}`)}</p>
+            <Lead
+              title={c.title || c.goal}
+              state={<CampaignState campaign={c} />}
+              line={
+                <>
+                  {c.title && c.title !== c.goal && <p className="break-words">{c.goal}</p>}
+                  <p>
+                    {t('adCampaigns.starts', { at: formatDateTime(c.start_at) })}
+                    {(c.end_at || c.plan?.end_at) &&
+                      ` — ${formatDateTime(c.end_at || c.plan?.end_at)}`}
+                  </p>
+                </>
+              }
+              action={<CampaignControls campaign={c} manage={manage} />}
+            >
               <StateNote campaign={c} />
-              <p className="text-xs text-muted-foreground">
-                {t('adCampaigns.starts', { at: formatDateTime(c.start_at) })}
-                {(c.end_at || c.plan?.end_at) &&
-                  ` — ${formatDateTime(c.end_at || c.plan?.end_at)}`}
-              </p>
-            </header>
-            {c.state.state === 'proposed' && (
-              <p className="border-s-2 border-warning bg-warning-subtle p-3">
-                {t('adCampaigns.proposalCost', {
-                  amount: formatMoney(c.budget_minor, c.currency),
-                })}
-              </p>
-            )}
-            {c.state.state === 'expired' && <p>{t('adCampaigns.expired')}</p>}
-            <PlanRefusal campaign={c} />
-            <AdSigns campaign={c} />
-            <CampaignNumbers campaign={c} />
-            {rules && !rules.hard_budget_cap && (
-              <NoHardCapNotice
-                platform={AD_ACCOUNT_KINDS[rules.account_kind] ?? rules.platform}
-                minutes={rules.watch_minutes}
-              />
-            )}
-            <CampaignControls campaign={c} manage={manage} />
-            <div className="grid min-w-0 gap-8 xl:grid-cols-2">
-              <AdsPreview data={data} />
+              {c.state.state === 'proposed' ? (
+                <p className="border-t border-border pt-5 text-base font-medium">
+                  {t('adCampaigns.proposalCost', {
+                    amount: formatMoney(c.budget_minor, c.currency),
+                  })}
+                </p>
+              ) : (
+                <CampaignNumbers campaign={c} lead />
+              )}
+              {c.state.state === 'expired' && <p className="text-sm">{t('adCampaigns.expired')}</p>}
+              <PlanRefusal campaign={c} />
+              <AdSigns campaign={c} />
+              {rules && !rules.hard_budget_cap && (
+                <NoHardCapNotice
+                  platform={AD_ACCOUNT_KINDS[rules.account_kind] ?? rules.platform}
+                  minutes={rules.watch_minutes}
+                />
+              )}
+            </Lead>
+            <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2">
               <div className="min-w-0 space-y-6">
-                {c.plan && (
-                  <section className="space-y-2">
-                    <h2 className="font-medium">{t('adCampaigns.audience')}</h2>
-                    <p className="break-words">{c.plan.audience_summary}</p>
-                    <p className="break-words text-sm text-muted-foreground">{c.plan.summary}</p>
+                <DailyResults data={data} />
+                <Moves campaign={c} />
+              </div>
+              <div className="min-w-0 space-y-6">
+                <Part title={t('adCampaigns.ads')}>
+                  <AdsPreview data={data} />
+                </Part>
+                {plan && (
+                  <Part title={t('adCampaigns.audience')}>
+                    <p className="break-words text-sm font-medium">{plan.audience_summary}</p>
+                    <p className="mt-0.5 break-words text-sm text-muted-foreground">{plan.summary}</p>
                     {c.built?.platform === 'linkedin' && <LinkedinTargetingNotice />}
-                    <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.destination')}</h3>
-                    <p className="break-all text-sm">
-                      {c.plan.destination.kind === 'website'
-                        ? c.plan.destination.url
-                        : c.plan.destination.kind === 'lead_form'
-                          ? t('adCampaigns.leadDestination', { name: c.plan.destination.name })
-                          : c.plan.destination.kind === 'messages'
-                            ? t('adCampaigns.messagesDestination', {
-                                apps: c.plan.destination.apps
-                                  .map((a) => t(`adCampaigns.messageApps.${a}`))
-                                  .join(', '),
-                              })
-                            : t('adCampaigns.noDestination')}
-                    </p>
-                    <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.resultGoal')}</h3>
-                    <p className="text-sm">{t(`adCampaigns.resultKinds.${c.plan.result}`)}</p>
-                    {c.plan.stop_rule && (
-                      <>
-                        <h3 className="pt-2 text-sm font-medium">{copy.rule}</h3>
-                        <p className="text-sm">
+                    <dl className="mt-3 divide-y divide-border border-t border-border text-sm">
+                      <Fact label={t('adCampaigns.destination')}>
+                        {plan.destination.kind === 'website'
+                          ? plan.destination.url
+                          : plan.destination.kind === 'lead_form'
+                            ? t('adCampaigns.leadDestination', { name: plan.destination.name })
+                            : plan.destination.kind === 'messages'
+                              ? t('adCampaigns.messagesDestination', {
+                                  apps: plan.destination.apps
+                                    .map((a) => t(`adCampaigns.messageApps.${a}`))
+                                    .join(', '),
+                                })
+                              : t('adCampaigns.noDestination')}
+                      </Fact>
+                      <Fact label={t('adCampaigns.resultGoal')}>{t(`adCampaigns.resultKinds.${plan.result}`)}</Fact>
+                      {plan.stop_rule && (
+                        <Fact label={copy.rule}>
                           {copy.ruleSays(
-                            formatMoney(c.plan.stop_rule.after_spend_minor, c.currency),
-                            formatMoney(c.plan.stop_rule.max_cost_per_result_minor, c.currency),
+                            formatMoney(plan.stop_rule.after_spend_minor, c.currency),
+                            formatMoney(plan.stop_rule.max_cost_per_result_minor, c.currency),
                           )}
-                        </p>
-                      </>
-                    )}
-                    {c.plan.placements !== 'automatic' && Boolean(c.plan.placements.positions?.length) && (
-                      <>
-                        <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.positions')}</h3>
-                        <p className="break-words text-sm">
-                          {c.plan.placements.positions
+                        </Fact>
+                      )}
+                      {plan.placements !== 'automatic' && Boolean(plan.placements.positions?.length) && (
+                        <Fact label={t('adCampaigns.positions')}>
+                          {plan.placements.positions
                             ?.map((p) => t(`adCampaigns.positionNames.${p}`, { defaultValue: p }))
                             .join(' · ')}
-                        </p>
-                      </>
+                        </Fact>
+                      )}
+                      {Boolean(plan.schedule?.length) && (
+                        <Fact label={t('adCampaigns.schedule')}>
+                          <ul>
+                            {plan.schedule?.map((h, i) => (
+                              <li key={i}>
+                                {h.days.map((d) => t(`adCampaigns.weekdays.${String(d) as "0" | "1" | "2" | "3" | "4" | "5" | "6"}`)).join(', ')}{' '}
+                                {String(h.start_minute / 60).padStart(2, '0')}:00–
+                                {String(h.end_minute / 60).padStart(2, '0')}:00
+                              </li>
+                            ))}
+                          </ul>
+                        </Fact>
+                      )}
+                      {Boolean(plan.keywords?.length) && (
+                        <Fact label={t('adCampaigns.keywords')}>{plan.keywords?.join(' · ')}</Fact>
+                      )}
+                    </dl>
+                    {plan.campaign_type && (
+                      <p className="mt-2 text-sm text-muted-foreground">{t(`adCampaigns.campaignType.${plan.campaign_type}`)}</p>
                     )}
-                    {Boolean(c.plan.schedule?.length) && (
-                      <>
-                        <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.schedule')}</h3>
-                        <ul className="text-sm">
-                          {c.plan.schedule?.map((h, i) => (
-                            <li key={i}>
-                              {h.days.map((d) => t(`adCampaigns.weekdays.${String(d) as "0" | "1" | "2" | "3" | "4" | "5" | "6"}`)).join(', ')}{' '}
-                              {String(h.start_minute / 60).padStart(2, '0')}:00–
-                              {String(h.end_minute / 60).padStart(2, '0')}:00
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                    {c.plan.campaign_type && (
-                      <p className="pt-2 text-sm">{t(`adCampaigns.campaignType.${c.plan.campaign_type}`)}</p>
-                    )}
-                    {Boolean(c.plan.keywords?.length) && (
-                      <>
-                        <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.keywords')}</h3>
-                        <p className="break-words text-sm">{c.plan.keywords?.join(' · ')}</p>
-                      </>
-                    )}
-                  </section>
+                  </Part>
                 )}
-                <DailyResults data={data} />
-                <p className="text-xs text-muted-foreground">
-                  {t('adCampaigns.impressions')}:{' '}
-                  {c.totals.impressions === null ? '—' : formatNumber(c.totals.impressions)} ·{' '}
-                  {t('adCampaigns.clicks')}:{' '}
-                  {c.totals.clicks === null ? '—' : formatNumber(c.totals.clicks)} ·{' '}
-                  {t('adCampaigns.ctr')}:{' '}
-                  {c.totals.impressions && c.totals.clicks !== null
-                    ? `${formatNumber(Math.round((c.totals.clicks / c.totals.impressions) * 10000) / 100)}%`
-                    : '—'}
-                </p>
               </div>
             </div>
-            <section className="space-y-3">
-              <h2 className="font-medium">{t('adCampaigns.moves')}</h2>
-              {!c.moves.length && <p className="text-sm text-muted-foreground">{t('adCampaigns.noMoves')}</p>}
-              <ol className="space-y-4">
-                {c.moves.map((move, i) => (
-                  <li key={i} className="space-y-1 border-s-2 border-border ps-4">
-                    <p className="text-sm">
-                      <time dateTime={move.at}>{formatDateTime(move.at)}</time> ·{' '}
-                      {t(`adCampaigns.${move.kind}`)}
-                      {move.ad !== null && ` · ${t('adCampaigns.adNumber', { n: move.ad + 1 })}`} ·{' '}
-                      {t(`adCampaigns.${move.outcome}`)}
-                    </p>
-                    <p className="break-words">{move.reason}</p>
-                    {move.detail && (
-                      <p className="break-words text-sm text-muted-foreground">{move.detail}</p>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </section>
           </>
         )}
       </QueryState>

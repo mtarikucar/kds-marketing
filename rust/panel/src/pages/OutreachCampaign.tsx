@@ -29,10 +29,9 @@ import type {
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import {
+import { Lead, More,
   Badge,
   Button,
-  Callout,
   EmptyState,
   Input,
   PageHeader,
@@ -465,9 +464,9 @@ function ApprovalCard({ out }: { out: CampaignOut }) {
         ? t('leads.recorder.agentNamed', { name: names.agent(c.created_by.connection_id), member: names.member(c.created_by.user_id) })
         : t('leads.recorder.system', { job: c.created_by.component });
   return (
-    <section className="border-t border-border py-5">
-      <header className="mb-3">
-        <h2 className="text-base font-medium">{t('leads.campaign.approval.title')}</h2>
+    <section className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
+      <header className="min-w-0 flex-1 basis-72">
+        <h3 className="font-medium text-warning">{t('leads.campaign.approval.title')}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           {t('leads.campaign.approval.body', { revision: c.revision, drafter })}
         </p>
@@ -499,7 +498,7 @@ function ControlButton({
 }: {
   label: string;
   run: () => Promise<unknown>;
-  variant?: 'outline' | 'primary' | 'destructive';
+  variant?: 'outline' | 'primary' | 'ghost';
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
@@ -538,13 +537,37 @@ function RunControls({ out }: { out: CampaignOut }) {
   const blocked = blockers.length > 0 || needsIys;
   const control = (action: ControlAction) => () => controlCampaign(c.id, action);
   const final = c.status === 'completed' || c.status === 'canceled';
+  const blockedList = (c.status === 'draft' || c.status === 'paused') && blocked;
+  const says = blockedList || out.waiting_for || c.pause_reason || (out.approval_required && c.status === 'draft');
   return (
-    <section className="border-t border-border py-5">
-      <header className="mb-3">
-        <h2 className="text-base font-medium">{t('leads.campaign.run')}</h2>
-      </header>
-      <div className="flex flex-col gap-3">
-        {(c.status === 'draft' || c.status === 'paused') && blocked && (
+    <Lead
+      title={t('leads.campaign.active', { n: out.active_enrollments })}
+      state={<CampaignStatusBadge status={c.status} reach={out} />}
+      line={t('leads.campaign.revision', { revision: c.revision })}
+      action={!final && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('leads.campaign.run')}>
+          {c.status !== 'draft' && manager && (
+            <ControlButton label={t('leads.campaign.cancel')} variant="ghost" run={control('cancel')} />
+          )}
+          {c.status === 'draft' && (
+            <ControlButton
+              label={t('leads.campaign.launch')}
+              variant="primary"
+              disabled={blocked || c.definition.steps.length === 0}
+              run={() => launchCampaign(c.id, c.revision)}
+            />
+          )}
+          {(c.status === 'running' || c.status === 'scheduled') && (
+            <ControlButton label={t('leads.campaign.pause')} run={control('pause')} />
+          )}
+          {c.status === 'paused' && (
+            <ControlButton label={t('leads.campaign.resume')} variant="primary" disabled={blockers.length > 0} run={control('resume')} />
+          )}
+        </div>
+      )}
+    >
+      {says && <div className="flex flex-col gap-3 border-t border-border pt-5">
+        {blockedList && (
           <section aria-label={t('leads.campaign.blockedTitle')}>
             <p className="text-sm font-medium">{t('leads.campaign.blockedTitle')}</p>
             <ul className="list-disc ps-5 text-sm" aria-label={t('leads.campaign.blockedTitle')}>
@@ -570,30 +593,9 @@ function RunControls({ out }: { out: CampaignOut }) {
             {manager ? t('leads.campaign.launchApproves') : t('leads.campaign.launchNeedsApproval')}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          {c.status === 'draft' && (
-            <ControlButton
-              label={t('leads.campaign.launch')}
-              variant="primary"
-              disabled={blocked || c.definition.steps.length === 0}
-              run={() => launchCampaign(c.id, c.revision)}
-            />
-          )}
-          {(c.status === 'running' || c.status === 'scheduled') && (
-            <ControlButton label={t('leads.campaign.pause')} run={control('pause')} />
-          )}
-          {c.status === 'paused' && (
-            <ControlButton label={t('leads.campaign.resume')} disabled={blockers.length > 0} run={control('resume')} />
-          )}
-          {!final && c.status !== 'draft' && manager && (
-            <ControlButton label={t('leads.campaign.cancel')} variant="destructive" run={control('cancel')} />
-          )}
-        </div>
-        <p className="text-caption text-muted-foreground">
-          {t('leads.campaign.active', { n: out.active_enrollments })}
-        </p>
-      </div>
-    </section>
+      </div>}
+      {c.status === 'awaiting_approval' && <ApprovalCard out={out} />}
+    </Lead>
   );
 }
 
@@ -612,8 +614,8 @@ function EnrollmentItem({ row }: { row: EnrollmentRow }) {
   return (
     <tr className="border-t border-border align-top" data-testid="enrollment">
       <td data-label={t('leads.enrollments.person')} className="py-2 pe-3">
-        <Link className="text-primary hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
-          {t('leads.enrollments.openPerson')}
+        <Link className="font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
+          {row.person_name || t('leads.enrollments.openPerson')}
         </Link>
         {row.prospect_id && (
           <Link className="ms-2 text-caption text-muted-foreground hover:underline" to={`/prospects/${encodeURIComponent(row.prospect_id)}`}>
@@ -646,9 +648,9 @@ function Enrollments({ campaignId }: { campaignId: string }) {
   const list = useQuery({ queryKey: [...key, 'outreach', 'enrollments', campaignId], queryFn: () => listEnrollments(campaignId) });
   const items = list.data?.items ?? [];
   return (
-    <section className="min-w-0 border-t border-border py-5">
+    <section className="min-w-0 rounded-xl border border-border bg-surface p-5 md:p-6">
       <header className="mb-3">
-        <h2 className="text-base font-medium">{t('leads.enrollments.title')}</h2>
+        <h2 className="text-base font-semibold">{t('leads.enrollments.title')}</h2>
       </header>
       <div className="min-w-0">
         <QueryState query={list}>
@@ -683,6 +685,16 @@ function Enrollments({ campaignId }: { campaignId: string }) {
   );
 }
 
+/** What the sending domain needs, for whoever is about to launch: a running campaign no longer asks for it. */
+function Deliverability() {
+  const { t } = useTranslation();
+  return (
+    <More title={t('leads.campaign.deliverability.title')} className="mt-4 border-t border-border pt-2">
+      <p className="text-sm text-muted-foreground">{t('leads.campaign.deliverability.body')}</p>
+    </More>
+  );
+}
+
 /** `/outreach/new` and `/outreach/:campaignId`: one campaign's editor, approval, run and enrollments (spec §9). */
 export function OutreachCampaign() {
   const { t } = useTranslation();
@@ -704,29 +716,23 @@ export function OutreachCampaign() {
         title={isNew ? t('leads.campaign.newTitle') : (c?.name ?? t('leads.campaign.title'))}
       />
       <LockNotice settings={settings.data} />
-      <Callout tone="info" title={t('leads.campaign.deliverability.title')}>
-        {t('leads.campaign.deliverability.body')}
-      </Callout>
       {isNew ? (
         settings.data !== undefined || settings.isError ? (
           <section className="rounded-lg border border-border bg-surface p-4 sm:p-6">
             <CampaignEditor out={null} />
+            <Deliverability />
           </section>
         ) : null
       ) : (
         <QueryState query={campaign}>
           {out && c && (
-            <div className="flex min-w-0 flex-col rounded-lg border border-border bg-surface px-4 py-5 sm:px-6">
-              <div className="flex flex-wrap items-center gap-3 pb-4">
-                <CampaignStatusBadge status={c.status} reach={out} />
-                <span className="text-sm text-muted-foreground">{t('leads.campaign.revision', { revision: c.revision })}</span>
-              </div>
-              {c.status === 'awaiting_approval' && <ApprovalCard out={out} />}
+            <div className="flex min-w-0 flex-col gap-6">
               <RunControls out={out} />
               {editable && (
-                <section className="border-t border-border py-5">
-                  <h2 className="mb-4 text-base font-medium">{t('leads.campaign.editor')}</h2>
+                <section className="min-w-0 rounded-xl border border-border bg-surface p-5 md:p-6">
+                  <h2 className="mb-4 text-base font-semibold">{t('leads.campaign.editor')}</h2>
                   <CampaignEditor key={`${c.id}:${c.revision}`} out={out} />
+                  <Deliverability />
                 </section>
               )}
               {c.status !== 'draft' && <Enrollments campaignId={c.id} />}

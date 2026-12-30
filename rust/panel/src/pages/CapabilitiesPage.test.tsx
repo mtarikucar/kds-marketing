@@ -86,6 +86,16 @@ describe('CapabilitiesPage', () => {
     expect(screen.getByRole('button', { name: en.connections.new })).toBeInTheDocument();
   });
 
+  it('puts what needs the person first', async () => {
+    mockFetch(withConnectors);
+    renderAt('/capabilities');
+    await waitFor(() => expect(row(lostPage.capability.name)).toBeInTheDocument());
+    const asks = screen.getAllByRole('button').filter((b) => b.closest('[data-capability-id]')).map((b) => b.textContent!.includes(en.connections.standing.attention));
+    expect(asks).toContain(false);
+    expect(asks.indexOf(false)).toBeGreaterThan(asks.lastIndexOf(true));
+    expect(asks[0]).toBe(true);
+  });
+
   it('keeps a removed connection out of the list until it is asked for', async () => {
     const user = userEvent.setup();
     mockFetch(withConnectors);

@@ -2,6 +2,9 @@
 //! `outreach.enrollments_stop`): read a page of them, and stop one by hand (`manual`). A stopped
 //! enrollment never restarts; the person may be enrolled again in another campaign.
 
+use std::collections::BTreeMap;
+
+use jt_inbox::PersonId;
 use jt_outreach::{CampaignId, EnrollmentId, EnrollmentStatus, StopReason};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -30,10 +33,19 @@ pub struct EnrollmentListInput {
     pub after: Option<EnrollmentId>,
 }
 
+/// One enrollment of a page, with whom it is of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EnrollmentItem {
+    #[serde(flatten)]
+    pub row: EnrollmentRow,
+    /// The person's name; none when it is not known, or the caller may not read the inbox.
+    pub person_name: Option<String>,
+}
+
 /// A page of enrollments; `next` is passed back as `after`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnrollmentListOut {
-    pub items: Vec<EnrollmentRow>,
+    pub items: Vec<EnrollmentItem>,
     pub next: Option<EnrollmentId>,
 }
 
@@ -62,8 +74,21 @@ pub async fn enrollments_list(
             },
         )
         .await?;
+    // A person is the inbox's: whoever may not open it reads the enrollment without the name.
+    let mut names: BTreeMap<PersonId, String> = BTreeMap::new();
+    if ctx.require(Permission::InboxWork).is_ok() {
+        let ids: Vec<PersonId> = page.items.iter().map(|e| e.person_id).collect();
+        names.extend(r.people().names(&ids).await?);
+    }
     Ok(EnrollmentListOut {
-        items: page.items,
+        items: page
+            .items
+            .into_iter()
+            .map(|row| EnrollmentItem {
+                person_name: names.get(&row.person_id).cloned(),
+                row,
+            })
+            .collect(),
         next: page.next,
     })
 }

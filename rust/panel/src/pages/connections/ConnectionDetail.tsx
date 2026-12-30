@@ -53,7 +53,7 @@ const DOT: Record<Standing, string> = {
 /** A dot and a word: where the connection stands. */
 export function StandingMark({ standing, className }: { standing: Standing; className?: string }) {
   const { t } = useTranslation();
-  return <span className={cn('inline-flex items-center gap-1.5 text-caption font-medium text-muted-foreground', className)}>
+  return <span className={cn('inline-flex items-center gap-1.5 text-caption font-medium', standing === 'attention' ? 'text-warning' : 'text-muted-foreground', className)}>
     <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', DOT[standing])} />{t(`connections.standing.${standing}`)}
   </span>;
 }

@@ -53,11 +53,7 @@ export function OutreachPage() {
         id: 'steps',
         header: t('leads.outreach.columns.steps'),
         accessorFn: (c) => c.definition.steps.length,
-      },
-      {
-        id: 'revision',
-        header: t('leads.outreach.columns.revision'),
-        accessorFn: (c) => c.revision,
+        cell: ({ row }) => <span className="tabular-nums text-muted-foreground">{row.original.definition.steps.length}</span>,
       },
       {
         id: 'launched',

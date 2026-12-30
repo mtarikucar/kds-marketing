@@ -64,7 +64,7 @@ function Preview({ proposal, onOpenChange }: { proposal: OwnProposal; onOpenChan
           <DialogTitle>{proposal.title}</DialogTitle>
           <DialogDescription>{copy.trying}</DialogDescription>
         </DialogHeader>
-        {screens.length > 1 && <div role="group" aria-label={copy.views} className="flex gap-5 overflow-x-auto border-b border-border">{screens.map((s) => (
+        {screens.length > 1 && <div role="group" aria-label={copy.views} className="flex gap-5 strip border-b border-border">{screens.map((s) => (
           <button key={s.name} type="button" aria-pressed={at === s.name} onClick={() => setAt(s.name)} className={lineTab(at === s.name)}>{s.title}</button>
         ))}</div>}
         <OwnScreen key={at} module={proposal.module} name={at} preview={proposal.id} toolModule={toolModule} />

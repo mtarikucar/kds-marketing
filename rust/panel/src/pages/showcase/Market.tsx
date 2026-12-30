@@ -103,14 +103,14 @@ export function Market({ data, show, onShow, onBuild }: { data: Showcase; show: 
           </div>
         </div>
         {front ? <><Size items={items} /><Button variant="ghost" size="sm" onClick={() => onShow('all')}>{t('showcase.allModules')}</Button></> : (
-          <div role="group" aria-label={t('showcase.filters')} className="flex min-w-0 gap-1.5 overflow-x-auto">
+          <div role="group" aria-label={t('showcase.filters')} className="flex min-w-0 gap-1.5 strip">
             {FILTERS.map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => onShow(f)} className={cn(filterChip(filter === f), 'shrink-0')}>{t(`showcase.filter.${f}`)}</button>)}
           </div>
         )}
         {canDeal && start && (
           <div className="flex flex-wrap gap-2 sm:ms-auto">
-            {agency.offered && <Button variant="secondary" loading={agency.add.isPending} onClick={() => agency.add.mutate()}><Sparkles className="h-4 w-4" aria-hidden="true" />{copy.start.agency}</Button>}
-            <Button onClick={onBuild}><Hammer className="h-4 w-4" aria-hidden="true" />{t('showcase.build')}</Button>
+            {agency.offered && <Button variant="outline" loading={agency.add.isPending} onClick={() => agency.add.mutate()}><Sparkles className="h-4 w-4" aria-hidden="true" />{copy.start.agency}</Button>}
+            <Button variant="outline" onClick={onBuild}><Hammer className="h-4 w-4" aria-hidden="true" />{t('showcase.build')}</Button>
           </div>
         )}
       </div>

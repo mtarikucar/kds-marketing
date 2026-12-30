@@ -108,8 +108,14 @@ export function AgentsPage() {
   const unused = agents.filter((a) => a.group === 'unused');
   const revoked = agents.filter((a) => a.group === 'revoked');
 
+  // No agent has come for work yet: how to set one up stands first, until one checks in.
+  const connector = agents.some((a) => a.group !== 'revoked' && a.key?.oauth);
+  const comes = agents.some((a) => a.group !== 'revoked' && a.wake?.next_expected_at);
+  const setUp = canKeys && !active && wakes.isSuccess && !comes ? <RunWithClaude connected={connector} /> : null;
+
+  // How to set one up is the page's next step while it stands there: its own button leads.
   const connect = canKeys ? (
-    <Button data-tour="agents-connect" onClick={() => setConnect(true)}>
+    <Button data-tour="agents-connect" variant={setUp ? 'outline' : 'primary'} onClick={() => setConnect(true)}>
       <Plus className="h-4 w-4" aria-hidden="true" />
       {copy('connect')}
     </Button>
@@ -136,11 +142,6 @@ export function AgentsPage() {
       </div>
     </details>
   );
-
-  // No agent has come for work yet: how to set one up stands first, until one checks in.
-  const connector = agents.some((a) => a.group !== 'revoked' && a.key?.oauth);
-  const comes = agents.some((a) => a.group !== 'revoked' && a.wake?.next_expected_at);
-  const setUp = canKeys && !active && wakes.isSuccess && !comes ? <RunWithClaude connected={connector} /> : null;
 
   const list = agents.length === 0 && setUp ? (
     <Button variant="ghost" size="sm" data-tour="agents-connect" onClick={() => setConnect(true)}>

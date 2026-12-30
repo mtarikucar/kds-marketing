@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { listCampaigns, type Campaign, type Platform } from '@/api/ads';
 import { listBudgetItems } from '@/api/budget';
-import { Badge, Button } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { QueryState } from '@/components/QueryState';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { inputClass } from '../StudioShared';
 import {
   CampaignNumbers,
+  CampaignState,
   PLATFORM_NAMES,
   heldByCampaigns,
   isClosed,
@@ -19,13 +20,16 @@ import {
 import { OpenCampaignDialog } from './OpenCampaignDialog';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
+/** A proposal to answer, or a campaign that was held: the person's next step. */
+const forYou = (c: Campaign) => c.state.state === 'proposed' || c.state.state === 'held';
+
 function CampaignRow({ campaign: c }: { campaign: Campaign }) {
   const { t } = useTranslation();
   return (
     <li className="grid min-w-0 gap-4 items-center border-t border-border px-4 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_7rem]">
       <div className="min-w-0 space-y-1">
         <Link
-          className="break-words font-medium text-primary underline-offset-4 hover:underline"
+          className="break-words font-semibold underline-offset-4 hover:underline"
           to={`/ads?campaign=${encodeURIComponent(c.id)}`}
         >
           {c.title || c.goal}
@@ -40,7 +44,7 @@ function CampaignRow({ campaign: c }: { campaign: Campaign }) {
         </p>
       </div>
       <CampaignNumbers campaign={c} />
-      <p className="justify-self-end"><Badge tone={c.state.state === 'live' ? 'success' : c.state.state === 'held' ? 'danger' : c.state.state === 'proposed' || c.state.state === 'paused' ? 'warning' : isClosed(c) ? 'neutral' : 'info'}>{t(`adCampaigns.states.${c.state.state}`)}</Badge></p>
+      <p className="justify-self-end"><CampaignState campaign={c} /></p>
     </li>
   );
 }
@@ -77,8 +81,8 @@ export function CampaignQueue({ creating, setCreating }: { creating: boolean; se
       (c) => !platform || platforms(c).includes(platform),
     );
   const allOpen = open.data?.pages.flatMap((p) => p.campaigns).filter((c) => !isClosed(c)) ?? [];
-  // Open campaigns by their start; closed ones as the server gives them, newest first.
-  const openRows = rows(allOpen).sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+  // What waits for a person first, then open campaigns by their start; closed ones as the server gives them, newest first.
+  const openRows = rows(allOpen).sort((a, b) => Number(forYou(b)) - Number(forYou(a)) || Date.parse(a.start_at) - Date.parse(b.start_at));
   const closedRows = rows(closed.data?.pages.flatMap((p) => p.campaigns).filter(isClosed) ?? []);
   const currency = general?.item.unit.kind === 'currency' ? general.item.unit.value : '';
   const held = heldByCampaigns(allOpen, currency);

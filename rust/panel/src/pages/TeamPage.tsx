@@ -286,8 +286,8 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
     <>
       {/* Ekip's tour: the team section is drawn by UsersPage, its list is the page's content. */}
       <TourHere tour="users" {...pageShown(team, roles)} />
-      <PageHeader embedded={embedded}
-        title={t('team.title')}
+      <PageHeader embedded={embedded} section="users-team"
+        title={embedded ? t('team.members') : t('team.title')}
         description={t('team.description')}
         actions={
           canManage && team.data?.length !== 0 ? (

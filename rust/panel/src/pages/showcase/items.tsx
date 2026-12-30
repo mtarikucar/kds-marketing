@@ -88,7 +88,7 @@ export function Status({ item }: { item: Item }) {
   if (item.mine) return <Badge>{t('showcase.yours')}</Badge>;
   if (offer?.taken?.waits) return <Badge tone="warning">{t('showcase.waitsOwner')}</Badge>;
   if (item.here && offer?.taken?.newer) return <Badge tone="warning"><RefreshCw className="h-3 w-3" aria-hidden="true" />{t('showcase.newer')}</Badge>;
-  if (item.here) return <span className="inline-flex h-8 items-center gap-1 text-caption font-medium text-muted-foreground"><Check className="h-4 w-4" aria-hidden="true" />{t('showcase.inFlow')}</span>;
+  if (item.here) return <span title={t('showcase.inFlow')} className="inline-flex h-8 items-center gap-1 text-caption font-medium text-muted-foreground"><Check className="h-4 w-4" aria-hidden="true" /><span className="sr-only">{t('showcase.inFlow')}</span></span>;
   if (offer?.quote && offer.quote.state !== 'open') return <Badge tone="warning">{t(`showcase.quoteState.${offer.quote.state}`)}</Badge>;
   // What an offer costs, does and may touch is read before it is taken.
   if (offer) return <span aria-hidden="true" className="inline-flex h-8 items-center gap-1 text-caption font-medium text-primary">{t('showcase.look')}<ArrowRight className="h-4 w-4" /></span>;

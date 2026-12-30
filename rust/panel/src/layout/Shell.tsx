@@ -152,7 +152,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
     <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}{collapsed && waiting ? ` ${waiting}` : ''}</span>
     {collapsed && (!!alerts || (!!waiting && !way && !locked)) && <span aria-hidden="true" className="absolute end-2 top-1.5 h-2 w-2 rounded-full bg-warning" />}
-    {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
+    {!!waiting && !way && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">{waiting}</span>}
     {locked && !way && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={t('place.locked')} />}
     {way && !collapsed && <span role="img" aria-label={fill(copy.left, { n: way.of - way.done })} title={fill(copy.left, { n: way.of - way.done })} className="ms-auto shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{way.done}/{way.of}</span>}
     {!!alerts && !collapsed && <span role="img" aria-label={fill(ownWords.alertCount, { n: alerts })} title={fill(ownWords.alertCount, { n: alerts })} className={cn('inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums text-warning', !(waiting && !locked) && !locked && !way && 'ms-auto')}><BellRing className="h-3.5 w-3.5 !text-current" aria-hidden="true" />{alerts}</span>}

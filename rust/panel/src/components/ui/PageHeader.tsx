@@ -35,13 +35,15 @@ export interface PageHeaderProps {
    * heading is genuinely redundant here. The button is not.
    */
   embedded?: boolean;
+  /** With `embedded`: the page is one SECTION of a longer one; its title stays, as an h2 with this id. */
+  section?: string;
   /** The name a module tour points at this header by (`data-tour`). */
   tour?: string;
   className?: string;
 }
 
 export function PageHeader({
-  title, summary, description, up, breadcrumbs, renderBreadcrumbLink, actions, embedded, tour, className,
+  title, summary, description, up, breadcrumbs, renderBreadcrumbLink, actions, embedded, section, tour, className,
 }: PageHeaderProps) {
   const framed = useContext(PageFrameContext);
   const place = usePlace();
@@ -52,7 +54,7 @@ export function PageHeader({
     // the page depends on ("each delivery is signed with the endpoint secret",
     // "inert until an operator enables an ESP"), and dropping it to save a line
     // would be deleting content, not de-duplicating it.
-    if (!actions && !description) return null;
+    if (!actions && !description && !section) return null;
     return (
       <div
         className={cn(
@@ -60,8 +62,11 @@ export function PageHeader({
           className,
         )}
       >
-        {description
-          ? <p className="min-w-0 flex-1 text-sm text-muted-foreground">{description}</p>
+        {section || description
+          ? <div className="min-w-0 flex-1">
+            {section && <h2 id={section} className="text-h3 font-semibold">{title}</h2>}
+            {description && <p className="text-sm text-muted-foreground">{description}</p>}
+          </div>
           : <span className="flex-1" />}
         {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
@@ -89,7 +94,7 @@ export function PageHeader({
       <div className="flex flex-row flex-wrap items-center justify-between gap-x-5 gap-y-2">
         {framed && <PlaceMark />}
         <div className="-ms-2 min-w-[8.5rem] flex-1 max-md:ms-0 sm:min-w-52">
-          <h1 className="break-words font-display text-lg font-semibold leading-6 text-foreground [overflow-wrap:anywhere]">{title}</h1>
+          <h1 className="break-words font-display text-h3 font-semibold leading-6 md:text-xl md:leading-7 text-foreground [overflow-wrap:anywhere]">{title}</h1>
           {framed && above ? <PlaceUp up={above} /> : framed && place && (place.waiting !== null || summary || !description) ? <PlaceSummary>{summary && <span>{summary}</span>}</PlaceSummary> : description && (
             <p className={cn(framed ? 'line-clamp-2 max-w-3xl text-caption leading-5 text-muted-foreground' : 'mt-0.5 max-w-3xl text-sm leading-6 text-muted-foreground')}>{description}</p>
           )}

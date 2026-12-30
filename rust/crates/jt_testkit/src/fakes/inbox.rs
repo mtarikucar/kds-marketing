@@ -215,6 +215,17 @@ impl PersonRepo for MemTenant {
             .find(|r| r.workspace_id == self.ws && r.id == id)
             .cloned())
     }
+    async fn names(&mut self, ids: &[PersonId]) -> Result<Vec<(PersonId, String)>, AppError> {
+        Ok(self
+            .state()
+            .inbox
+            .people
+            .iter()
+            .filter(|p| p.workspace_id == self.ws && ids.contains(&p.id))
+            .filter(|p| p.erased_at.is_none() && !p.display_name.is_empty())
+            .map(|p| (p.id, p.display_name.clone()))
+            .collect())
+    }
     async fn lock(&mut self, id: PersonId) -> Result<Option<Person>, AppError> {
         PersonRepo::get(self, id).await
     }

@@ -268,7 +268,7 @@ it('aggregates daily spend and results across ads and shows no fabricated zero c
   });
   renderAt('/ads?campaign=campaign-1');
   expect(await screen.findByText('7 forms')).toBeVisible();
-  expect(screen.getByText(`Spent: ${formatMoney(30000, 'TRY')}`)).toBeVisible();
+  expect(screen.getByText(formatMoney(30000, 'TRY'))).toBeVisible();
   expect(screen.getByText('Cost per result').parentElement).toHaveTextContent('—');
 });
 

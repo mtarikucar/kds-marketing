@@ -560,7 +560,7 @@ function CountsCard({ data }: { data: DistributionOut }) {
       </dl>
       <div className="flex flex-wrap items-center gap-2">
         {manage && (
-          <Button loading={run.isPending} onClick={() => !run.isPending && run.mutate()}>
+          <Button variant="outline" loading={run.isPending} onClick={() => !run.isPending && run.mutate()}>
             {t('leads.distribution.backfill')}
           </Button>
         )}

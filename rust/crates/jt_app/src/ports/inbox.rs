@@ -50,6 +50,9 @@ pub trait PersonRepo: Send + Sync {
     async fn lock_workspace(&mut self) -> Result<(), AppError>;
     async fn insert(&mut self, person: Person) -> Result<(), AppError>;
     async fn get(&mut self, id: PersonId) -> Result<Option<Person>, AppError>;
+    /// The names of these people, for a list that shows many of them at once; one that is not the
+    /// workspace's, was erased or has no name is not in the answer.
+    async fn names(&mut self, ids: &[PersonId]) -> Result<Vec<(PersonId, String)>, AppError>;
     async fn lock(&mut self, id: PersonId) -> Result<Option<Person>, AppError>;
     /// Only active identities on people that are neither merged nor erased match.
     async fn find_by_identity(

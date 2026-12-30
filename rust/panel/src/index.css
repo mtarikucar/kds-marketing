@@ -191,6 +191,17 @@
   scrollbar-color: var(--border-strong) var(--surface-muted);
 }
 
+/* A row of tabs or filters longer than the screen: it scrolls sideways with no bar of its own
+   (the tab's underline, one pixel over the row's edge, used to bring up a stray vertical one). */
+.strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
 /* Responsive DataTable: below the md breakpoint, reflow each table row into a
    stacked label:value card (labels come from each cell's data-label = its
    column header) so data-dense tables stay scannable on phones instead of
