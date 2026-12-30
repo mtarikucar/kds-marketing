@@ -40,7 +40,7 @@ function useAgentLine(open: ListedTask[], userId: string | undefined): { line: R
     line: (
       <p role="status" className="flex items-center gap-2 border-s-2 border-warning bg-warning-subtle px-4 py-2 text-sm">
         <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
-        <Link className="min-w-0 underline underline-offset-4" to="/agents">{text}</Link>
+        <Link className="tap min-w-0 underline underline-offset-4" to="/agents">{text}</Link>
       </p>
     ),
     shown: true,
@@ -78,7 +78,7 @@ export function ResearchTasksPage() {
     <>
       <PoolHeader
         framed
-        actions={
+        actions={!openTasks.isPending && !allTasks.isPending && !(nothingAtAll && !composing) &&
           <Button aria-expanded={composing} aria-controls="research-composer" onClick={() => setComposing((v) => !v)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             {copy('newTask')}
@@ -102,7 +102,8 @@ export function ResearchTasksPage() {
       )}
       {agentLine.line}
       {nothingAtAll ? (
-        <EmptyState title={copy('emptyTitle')} description={copy('emptyBody')} />
+        <EmptyState title={copy('emptyTitle')} description={copy('emptyBody')}
+          action={composing ? undefined : <Button onClick={() => setComposing(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('newTask')}</Button>} />
       ) : (
         <section aria-label={copy('listLabel')} className="min-w-0 space-y-3">
           <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-1.5">

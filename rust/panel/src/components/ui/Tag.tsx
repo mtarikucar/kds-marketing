@@ -34,7 +34,7 @@ export function Tag({ className, tone, size, label, onRemove, ...props }: TagPro
           aria-label={`Remove ${label}`}
           onClick={onRemove}
           className={cn(
-            'ms-0.5 inline-flex items-center justify-center rounded-full hover:opacity-70',
+            'tap ms-0.5 inline-flex items-center justify-center rounded-full hover:opacity-70',
             'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
           )}
         >

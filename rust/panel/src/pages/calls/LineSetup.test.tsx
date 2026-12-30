@@ -164,7 +164,7 @@ describe('phone line setup', () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': pbx(empty) });
     renderAt('/calls');
     await screen.findByText(text.notReady);
-    await user.click(screen.getByRole('button', { name: en.calls.place.open }));
+    await user.click(await screen.findByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('0 TL')).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(en.calls.place.target)).toBeNull();
@@ -211,7 +211,7 @@ describe('phone line setup', () => {
     });
     renderAt('/calls');
     await screen.findByText(text.ready);
-    await user.click(screen.getByRole('button', { name: en.calls.place.open }));
+    await user.click(await screen.findByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(en.calls.place.target), '05321234567');
     await user.click(within(dialog).getByRole('button', { name: en.calls.place.submit }));
@@ -226,7 +226,7 @@ describe('phone line setup', () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': byHand, 'POST /api/calls': withStatus(404, { code: 'NOT_FOUND', message: 'no such person', details: {} }) });
     renderAt('/calls');
     await screen.findByText(text.ready);
-    await user.click(screen.getByRole('button', { name: en.calls.place.open }));
+    await user.click(await screen.findByRole('button', { name: en.calls.place.open }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(en.calls.place.target), '05321234567');
     await user.click(within(dialog).getByRole('button', { name: en.calls.place.submit }));

@@ -31,7 +31,7 @@ export const TabsTrigger = forwardRef<
     ref={ref}
     className={cn(
       // Base layout
-      'relative inline-flex items-center justify-center whitespace-nowrap px-4 pb-2.5 pt-2 text-sm font-medium',
+      'relative inline-flex touch:min-h-11 items-center justify-center whitespace-nowrap px-4 pb-2.5 pt-2 text-sm font-medium',
       // Transition
       'transition-colors duration-fast',
       // Focus

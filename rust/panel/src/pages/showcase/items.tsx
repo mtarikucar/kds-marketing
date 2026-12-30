@@ -103,7 +103,7 @@ export function Maker({ item, note }: { item: Item; note?: string }) {
   const beside = note ?? (item.businesses ? t('showcase.inBusinesses', { count: item.businesses }) : undefined);
   return (
     <p className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-      <span aria-hidden="true" className={cn('flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold', item.seller ? 'bg-border text-foreground' : 'bg-primary text-primary-foreground')}>{by.slice(0, 1)}</span>
+      <span aria-hidden="true" className={cn('flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-xs font-semibold', item.seller ? 'bg-border text-foreground' : 'bg-primary text-primary-foreground')}>{by.slice(0, 1)}</span>
       <span className="truncate">{by}</span>
       {beside && <><span aria-hidden="true">·</span><span className="shrink-0">{beside}</span></>}
     </p>

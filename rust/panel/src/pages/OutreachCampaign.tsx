@@ -605,7 +605,7 @@ function EnrollmentItem({ row }: { row: EnrollmentRow }) {
   return (
     <tr className="border-t border-border align-top" data-testid="enrollment">
       <td data-label={t('leads.enrollments.person')} className="py-2 pe-3">
-        <Link className="font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
+        <Link className="tap font-medium text-foreground hover:underline" to={`/inbox?person=${encodeURIComponent(row.person_id)}`}>
           {row.person_name || t('leads.enrollments.openPerson')}
         </Link>
         {row.prospect_id && (
@@ -646,7 +646,7 @@ function Enrollments({ campaignId }: { campaignId: string }) {
       <div className="min-w-0">
         <QueryState query={list}>
           {items.length === 0 ? (
-            <EmptyState title={t('leads.enrollments.empty')} />
+            <EmptyState title={t('leads.enrollments.empty')} description={t('leads.enrollments.emptyBody')} />
           ) : (
             <div className="w-full overflow-x-auto">
               <table className="dt-responsive w-full text-left text-sm" aria-label={t('leads.enrollments.title')}>

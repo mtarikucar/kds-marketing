@@ -55,7 +55,7 @@ export function Disclosure({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 text-start"
+        className="flex min-h-6 w-full items-center justify-between gap-2 text-start touch:min-h-11"
       >
         <span className="text-caption font-medium text-muted-foreground">
           {title}

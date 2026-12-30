@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::flow::{
     FlowReceiptRow, FlowRecordRow, FlowRepo, GIVEN, Listening, MAX_FLOW_PAGE, MAX_FLOW_SPAN,
-    ReceiptOutcome, WaitingCount, receipt_row_valid, record_row_valid,
+    Passed, ReceiptOutcome, WaitingCount, WrittenCount, receipt_row_valid, record_row_valid,
 };
 use jt_tenancy::WorkspaceId;
 use time::OffsetDateTime;
@@ -213,23 +213,74 @@ impl FlowRepo for MemTenant {
     async fn produced_counts(
         &mut self,
         since: time::OffsetDateTime,
-    ) -> Result<Vec<WaitingCount>, AppError> {
-        let mut out: Vec<WaitingCount> = Vec::new();
+    ) -> Result<Vec<WrittenCount>, AppError> {
+        let mut out: Vec<WrittenCount> = Vec::new();
         for r in self.flow_records().filter(|r| r.created_at >= since) {
             match out
                 .iter_mut()
                 .find(|c| c.producer == r.producer && c.kind == r.kind)
             {
-                Some(c) => c.count += 1,
-                None => out.push(WaitingCount {
+                Some(c) => {
+                    c.count += 1;
+                    c.last_at = c.last_at.max(r.created_at);
+                }
+                None => out.push(WrittenCount {
                     producer: r.producer.clone(),
                     kind: r.kind.clone(),
                     count: 1,
+                    last_at: r.created_at,
                 }),
             }
         }
         out.sort_by(|a, b| a.producer.cmp(&b.producer).then(a.kind.cmp(&b.kind)));
         Ok(out)
+    }
+
+    async fn last_written(
+        &mut self,
+        what: Passed<'_>,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        let mut rows: Vec<FlowRecordRow> = self
+            .flow_records()
+            .filter(|r| r.created_at >= what.since)
+            .filter(|r| what.topic.is_none_or(|t| r.kind == t))
+            .filter(|r| {
+                let heard = what.heard.contains(&r.kind) && !r.producer.starts_with(GIVEN);
+                heard || what.ends.is_none_or(|e| e.contains(&r.producer))
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|r| std::cmp::Reverse((r.created_at, r.id)));
+        rows.truncate(page(limit));
+        Ok(rows)
+    }
+
+    async fn last_marked(
+        &mut self,
+        what: Passed<'_>,
+        limit: u32,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError> {
+        let mut rows: Vec<(FlowRecordRow, FlowReceiptRow)> = self
+            .flow_receipts()
+            .filter(|c| c.acked_at >= what.since)
+            .filter_map(|c| {
+                let r = self.flow_records().find(|r| r.id == c.record_id)?;
+                Some((r.clone(), c.clone()))
+            })
+            .filter(|(r, _)| what.topic.is_none_or(|t| r.kind == t))
+            .filter(|(r, c)| {
+                what.ends
+                    .is_none_or(|e| e.contains(&c.consumer) || e.contains(&r.producer))
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            (b.1.acked_at, b.0.id)
+                .cmp(&(a.1.acked_at, a.0.id))
+                .then(a.1.consumer.cmp(&b.1.consumer))
+        });
+        rows.truncate(page(limit));
+        Ok(rows)
     }
 
     async fn produced(

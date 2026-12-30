@@ -87,7 +87,7 @@ export function Pagination({
             aria-label={`Page ${item}`}
             aria-current={item === page ? 'page' : undefined}
             className={cn(
-              'inline-flex h-8 w-8 items-center justify-center rounded-md text-sm font-medium transition-colors duration-fast',
+              'inline-flex h-8 w-8 touch:min-h-11 touch:min-w-11 items-center justify-center rounded-md text-sm font-medium transition-colors duration-fast',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--ring]',
               'disabled:pointer-events-none disabled:opacity-50',
               item === page

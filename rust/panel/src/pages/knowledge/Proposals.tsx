@@ -97,7 +97,7 @@ function ProposalBlock({
       <p className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{t('knowledge.proposals.reason', { reason: proposal.reason })}</p>
       <p className={cn('whitespace-pre-line text-sm leading-relaxed [overflow-wrap:anywhere]', !whole && 'line-clamp-3')}>{text}</p>
       {long && (
-        <button type="button" className="self-start text-caption font-medium text-primary underline-offset-4 hover:underline" aria-expanded={whole} onClick={() => setWhole((w) => !w)}>
+        <button type="button" className="tap self-start text-caption font-medium text-primary underline-offset-4 hover:underline" aria-expanded={whole} onClick={() => setWhole((w) => !w)}>
           {whole ? t('knowledge.less') : t('knowledge.proposals.whole')}
         </button>
       )}

@@ -137,7 +137,7 @@ export function LineMap({ view, nodes, links, piece, whoOf, nameOf, onPick, onPi
             return <g key={`${l.from}>${l.to}`} opacity={picked && !wentAlong(picked, l.from, l.to, l.kinds) ? 0.35 : undefined}>
               <path d={l.d} fill="none" strokeWidth={live ? 2 : 1.5} strokeDasharray={live ? undefined : '3 4'} className={live ? 'stroke-primary' : 'stroke-border-strong'} />
               <path d={`M${l.end.x - 9},${l.end.y - 5} L${l.end.x - 1},${l.end.y} L${l.end.x - 9},${l.end.y + 5} z`} className={live ? 'fill-primary' : 'fill-border-strong'} />
-              <text x={l.label.x} y={l.label.y - 6} textAnchor="middle" className="fill-muted-foreground text-[11px]">{short(l)}{l.tight && live && <tspan dx={4} className="fill-primary font-semibold">{l.moved}</tspan>}</text>
+              <text x={l.label.x} y={l.label.y - 6} textAnchor="middle" className="fill-muted-foreground text-xs">{short(l)}{l.tight && live && <tspan dx={4} className="fill-primary font-semibold">{l.moved}</tspan>}</text>
               {!l.tight && live && <text x={l.label.x} y={l.label.y + 16} textAnchor="middle" className="fill-primary text-[12px] font-semibold">{l.moved}</text>}
             </g>;
           })}</svg>

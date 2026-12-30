@@ -51,7 +51,7 @@ export function AgentLine({ rows }: { rows: PostRow[] }) {
       <p className="flex flex-wrap items-center gap-2 text-sm">
         <Bot aria-hidden="true" className="h-4 w-4 shrink-0" />
         {t('postsPage.agent.none')}
-        <Link className="font-medium text-primary underline underline-offset-4" to="/agents">{t('postsPage.agent.setUp')}</Link>
+        <Link className="tap font-medium text-primary underline underline-offset-4" to="/agents">{t('postsPage.agent.setUp')}</Link>
       </p>
     );
   }

@@ -6,7 +6,7 @@ use axum::extract::State;
 use jt_app::usecases::flow::{
     self, AckInput, AckOut, EmitInput, EmitOut, GraphOut, RecordsInput, RecordsOut, RecordsView,
 };
-use jt_app::usecases::{flow_pieces, flow_views, services, topics};
+use jt_app::usecases::{flow_live, flow_pieces, flow_views, services, topics};
 use serde::Deserialize;
 
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
@@ -76,6 +76,15 @@ pub async fn pieces(
         limit: query.limit,
     };
     Ok(Json(flow_pieces::pieces(&state.deps, &ctx, input).await?))
+}
+
+/// `200` with the flow as it runs now: `?topic&module_id&limit`.
+pub async fn live(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<flow_live::LiveInput>,
+) -> Result<Json<flow_live::LiveOut>, ApiError> {
+    Ok(Json(flow_live::live(&state.deps, &ctx, query).await?))
 }
 
 /// `200` with the record put down (or the one its request key put down before).

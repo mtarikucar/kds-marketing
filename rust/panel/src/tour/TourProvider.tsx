@@ -585,7 +585,7 @@ function TourLayer({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            className="min-h-8 rounded-sm text-xs text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="tap min-h-8 rounded-sm text-xs text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={onNever}
           >
             {t('tour.never')}

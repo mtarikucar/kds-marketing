@@ -81,7 +81,7 @@ export function MaterialEditor({
                   ) : material.binding.kind === 'unfiled' ? (
                     t('content.file.unfiled')
                   ) : olay ? (
-                    <button type="button" className="underline" onClick={() => onOpenOlay(olay.id)}>
+                    <button type="button" className="tap underline" onClick={() => onOpenOlay(olay.id)}>
                       {olay.title}
                     </button>
                   ) : (
@@ -246,7 +246,7 @@ function TagsSection({ material }: { material: m.Material }) {
     // An unchanged explicit confirmation still reviews the labels, without locking an unknown quality/date.
     if (!Object.keys(input).length) input.labels = tags.labels ?? [];
     return m.materialTag(material.id, material.revision, input);
-  });
+  }, undefined, t('said.saved'));
   return (
     <form
       aria-label={t('materials.editor.tags')}
@@ -396,6 +396,8 @@ function MetadataForm({
       ...(description !== (intelligence?.description ?? '') ? { description } : {}),
       ...(group !== (intelligence?.group_name ?? '') ? { group_name: group.trim() || null } : {}),
     }),
+    undefined,
+    t('said.saved'),
   );
   const changed =
     description !== (intelligence?.description ?? '') || group !== (intelligence?.group_name ?? '');
@@ -468,7 +470,7 @@ function PeopleSection({ material }: { material: m.Material }) {
     enabled: q.trim().length >= 2,
     retry: false,
   });
-  const save = useMaterialsMutation(() => m.materialTag(material.id, material.revision, { people }));
+  const save = useMaterialsMutation(() => m.materialTag(material.id, material.revision, { people }), undefined, t('said.saved'));
   const changed = people.join() !== material.people.join();
   return (
     <section className={cardClass} aria-labelledby={`people-${material.id}`}>
@@ -546,6 +548,8 @@ function PermissionSection({ material, decider }: { material: m.Material; decide
   const said = asks ? consent.trim() : '';
   const save = useMaterialsMutation(() =>
     m.materialPermission(material.id, material.revision, permission as m.SharePermission, said),
+    undefined,
+    t('said.saved'),
   );
   const same = permission === share?.permission && !!share?.by && said === (share?.consent ?? '');
   return (
@@ -616,6 +620,8 @@ function FreeSection({ material }: { material: m.Material }) {
   const { t } = useTranslation();
   const free = useMaterialsMutation((value: boolean) =>
     m.materialFree(material.id, material.revision, value),
+    undefined,
+    t('said.saved'),
   );
   const genel = material.binding.kind === 'genel';
   return (
@@ -670,6 +676,8 @@ function BindSection({ material, olays }: { material: m.Material; olays: m.Olay[
       material.revision,
       target === 'genel' ? { kind: 'genel' } : { kind: 'olay', olay_id: target },
     ),
+    undefined,
+    t('said.filed'),
   );
   return (
     <form
@@ -708,6 +716,7 @@ function DeleteSection({ material, used }: { material: m.Material; used: boolean
   const remove = useMaterialsMutation(
     () => m.materialDelete(material.id, material.revision),
     () => setOpen(false),
+    t('said.fileDeleted'),
   );
   return (
     <section className={cardClass}>
@@ -724,7 +733,7 @@ function DeleteSection({ material, used }: { material: m.Material; used: boolean
         open={open}
         onOpenChange={(next) => !remove.isPending && setOpen(next)}
         title={t('materials.editor.deleteTitle')}
-        description={`${t('materials.editor.deleteKvkk')}${used ? ` ${t('materials.editor.deleteUsed')}` : ''}`}
+        description={`${materialLabel(t, material)}. ${t('materials.editor.deleteKvkk')}${used ? ` ${t('materials.editor.deleteUsed')}` : ''}`}
         confirmLabel={t('materials.editor.deleteConfirm')}
         cancelLabel={t('materials.editor.deleteCancel')}
         tone="danger"

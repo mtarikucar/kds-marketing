@@ -251,7 +251,7 @@ export function OutreachTemplates() {
             </label>
             <QueryState query={templates}>
               {items.length === 0 ? (
-                <EmptyState title={t('leads.templates.empty')} />
+                <EmptyState className="px-3 py-6" title={t('leads.templates.empty')} description={t('leads.templates.emptyBody')} />
               ) : (
                 <ul className="flex flex-col gap-1" aria-label={t('leads.templates.list')}>
                   {items.map(({ template }) => (
@@ -259,7 +259,7 @@ export function OutreachTemplates() {
                       <button
                         type="button"
                         aria-current={selected === template.id ? 'true' : undefined}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-sm hover:bg-surface-muted aria-[current]:bg-primary/10 aria-[current]:font-medium aria-[current]:text-primary"
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 touch:min-h-11 text-start text-sm hover:bg-surface-muted aria-[current]:bg-primary/10 aria-[current]:font-medium aria-[current]:text-primary"
                         onClick={() => setSelected(template.id)}
                       >
                         <span className="truncate">{template.name}</span>

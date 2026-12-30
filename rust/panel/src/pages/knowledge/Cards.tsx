@@ -40,6 +40,7 @@ import {
   Textarea,
   cn,
   toast,
+  QueryStateBoundary,
 } from '@/components/ui';
 import { formatDate, formatWhen } from '@/lib/format';
 import { useModules } from '@/lib/modules';
@@ -106,7 +107,7 @@ function AttachmentChip({ attachment, onRemove }: { attachment: KnowledgeAttachm
     <li className="flex max-w-full items-center gap-1 rounded-full border border-border bg-surface-muted py-0.5 pe-1 ps-2.5 text-caption">
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {href ? (
-        <a className="truncate underline-offset-4 hover:underline" href={href} target="_blank" rel="noreferrer noopener">{label}</a>
+        <a className="truncate leading-6 underline-offset-4 hover:underline" href={href} target="_blank" rel="noreferrer noopener">{label}</a>
       ) : (
         <span className="truncate">{label}</span>
       )}
@@ -425,11 +426,11 @@ function HistorySheet({ card, editable, onClose }: { card: CardOut | undefined; 
           <SheetTitle>{t('knowledge.history.title')}</SheetTitle>
           <SheetDescription>{card ? card.title : ''}</SheetDescription>
         </SheetHeader>
-        {history.isLoading && <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+        <QueryStateBoundary isLoading={history.isLoading} />
         {history.isError && (
           <p role="alert" className="text-sm text-danger">
             {knowledgeError(t, history.error)}{' '}
-            <button type="button" className="underline" onClick={() => void history.refetch()}>{t('common.retry')}</button>
+            <button type="button" className="tap underline" onClick={() => void history.refetch()}>{t('common.retry')}</button>
           </p>
         )}
         {history.isSuccess && revisions.length === 0 && <p className="text-sm text-muted-foreground">{t('knowledge.history.empty')}</p>}
@@ -700,6 +701,7 @@ export function Cards({
           open={removing !== null}
           onOpenChange={(o) => !o && setRemoving(null)}
           title={t('knowledge.cards.removeTitle')}
+          description={removing?.title}
           confirmLabel={t('knowledge.cards.remove')}
           cancelLabel={t('knowledge.cancel')}
           tone="danger"

@@ -36,7 +36,7 @@ export function OutreachPage() {
         header: t('leads.outreach.columns.name'),
         accessorFn: (c) => c.name,
         cell: ({ row }) => (
-          <Link to={`/outreach/${encodeURIComponent(row.original.id)}`} className="font-medium text-foreground hover:underline">
+          <Link to={`/outreach/${encodeURIComponent(row.original.id)}`} className="tap font-medium text-foreground hover:underline">
             {row.original.name}
           </Link>
         ),
@@ -107,7 +107,7 @@ export function OutreachPage() {
           ))}
         </select>
       </label>
-      <Link to="/inbox" className="inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline">{t('leads.outreach.repliesLink')}<ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
+      <Link to="/inbox" className="tap inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline">{t('leads.outreach.repliesLink')}<ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
       </div>
       <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns}>
         <DataTable

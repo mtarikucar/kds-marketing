@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CalendarClock, ChevronRight, MessageSquareReply, Share2, AlertTriangle } from 'lucide-react';
 import { answerReview, getReview, getReviews, reportLink, type Notice, type ReviewLine, type ReviewOut } from '@/api/reviews';
@@ -10,8 +11,10 @@ import { QueryState } from '@/components/QueryState';
 import { Button, cn, Popover, PopoverContent, PopoverTrigger, Textarea } from '@/components/ui';
 import { formatDate, formatWhen } from '@/lib/format';
 import { can } from '@/lib/roles';
+import { say } from '@/lib/said';
 import { ReportBody } from './ReportBody';
 import { countWords, spanWords, words as wordsIn } from './words';
+import { useTabTitle } from '@/lib/tabTitle';
 
 const WORDS = {
   title: 'Reports and checks', all: 'Show all', soon: 'being written', back: 'Past results', notices: 'What you should know', empty: 'The first report is here once the month is over.',
@@ -173,7 +176,8 @@ function Answer({ review, onDone }: { review: ReviewOut; onDone: (r: ReviewOut) 
   const [open, setOpen] = useState(!review.answer);
   const [text, setText] = useState(review.answer?.text ?? '');
   const [score, setScore] = useState<number | null>(review.answer?.satisfaction ?? null);
-  const send = useMutation({ mutationFn: () => answerReview(review.id, { text: text.trim(), satisfaction: score }), onSuccess: (r) => { setOpen(false); onDone(r); } });
+  const { t } = useTranslation();
+  const send = useMutation({ mutationFn: () => answerReview(review.id, { text: text.trim(), satisfaction: score }), onSuccess: (r) => { setOpen(false); onDone(r); say(t('said.answerRecorded')); } });
   if (!open && review.answer) {
     return (
       <section className="rounded-lg border border-success/30 bg-success-subtle p-4">
@@ -215,6 +219,7 @@ export function ReviewDetail({ id, onBack }: { id: string; onBack: () => void })
   const review = useQuery({ queryKey: key, queryFn: () => getReview(id), enabled: !!workspaceId });
   const lists = () => void client.invalidateQueries({ queryKey: ['results-reviews', workspaceId] });
   const r = review.data;
+  useTabTitle(r && (w.kinds[r.review] ?? r.review), { record: true });
   const runs = can(session, 'team.manage');
   return (
     <div className="mx-auto w-full max-w-3xl">

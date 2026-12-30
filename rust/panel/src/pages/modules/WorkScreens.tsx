@@ -431,7 +431,7 @@ function SourcesCompare() {
   const window = days ?? goal.data?.window_days ?? 30;
   // How far a post's reach is from the middle, as a small signed percent.
   const against = (v: number | undefined) => (v == null ? null : (
-    <span aria-label={`${percentWords(v)} ${copy.results.own}`} className={cn('block text-[11px]', v === 0 ? 'text-muted-foreground' : v > 0 ? 'text-success' : 'text-danger')}>
+    <span aria-label={`${percentWords(v)} ${copy.results.own}`} className={cn('block text-xs', v === 0 ? 'text-muted-foreground' : v > 0 ? 'text-success' : 'text-danger')}>
       {v > 0 ? '+' : ''}{percentWords(v)}
     </span>
   ));
@@ -463,8 +463,8 @@ function SourcesCompare() {
         {cols.results && <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? <None />}</td>}
         {cols.sales && <td className="py-2 pr-3 text-right tabular-nums">
           <span className="inline-flex items-center justify-end gap-1.5">
-            {!!r.sales_reported && <span title={copy.results.reported} aria-label={`${copy.results.reported}: ${r.sales_reported}`} className="inline-flex items-center gap-0.5 text-[11px] text-success"><Send className="h-3 w-3" />{r.sales_reported}</span>}
-            {!!r.sales_report_waiting && <span title={copy.results.reportWaiting} aria-label={`${copy.results.reportWaiting}: ${r.sales_report_waiting}`} className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{r.sales_report_waiting}</span>}
+            {!!r.sales_reported && <span title={copy.results.reported} aria-label={`${copy.results.reported}: ${r.sales_reported}`} className="inline-flex items-center gap-0.5 text-xs text-success"><Send className="h-3 w-3" />{r.sales_reported}</span>}
+            {!!r.sales_report_waiting && <span title={copy.results.reportWaiting} aria-label={`${copy.results.reportWaiting}: ${r.sales_report_waiting}`} className="inline-flex items-center gap-0.5 text-xs text-muted-foreground"><Clock className="h-3 w-3" />{r.sales_report_waiting}</span>}
             {r.sales}
           </span>
         </td>}

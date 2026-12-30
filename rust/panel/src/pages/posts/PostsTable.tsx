@@ -26,7 +26,7 @@ export function ChannelBadge({ channel }: { channel: ChannelRef | null }) {
   const { t } = useTranslation();
   if (!channel) return <span title={t('postsPage.table.agentPicks')} className="text-muted-foreground">—</span>;
   return (
-    <span className={cn('inline-flex max-w-full truncate rounded px-1.5 py-0.5 text-[0.6875rem] font-bold', channel.kind === 'tiktok' ? 'bg-foreground text-background' : 'bg-primary/10 text-primary')}>
+    <span className={cn('inline-flex max-w-full truncate rounded px-1.5 py-0.5 text-xs font-bold', channel.kind === 'tiktok' ? 'bg-foreground text-background' : 'bg-primary/10 text-primary')}>
       {channelLabel(t, channel)}
     </span>
   );
@@ -80,7 +80,7 @@ export function Thumb({ cover, format, seconds, size = 'h-12 w-12' }: { cover: C
       {url && video && (
         <>
           <video src={`${url}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" className="h-full w-full object-cover" onError={() => setFailed(true)} />
-          <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-black/55 text-[0.625rem] leading-tight text-white">
+          <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-black/55 text-xs leading-tight text-white">
             <Play aria-hidden="true" className="h-2.5 w-2.5 fill-current" />
             {seconds != null && <span>{`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>}
           </span>

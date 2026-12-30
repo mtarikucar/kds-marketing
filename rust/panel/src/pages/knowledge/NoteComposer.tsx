@@ -122,7 +122,7 @@ function NoteRow({ note, cards, canWithdraw }: { note: NoteOut; cards: CardOut[]
         <p className="flex flex-wrap items-center gap-x-3 text-caption text-muted-foreground">
           <span>{t('knowledge.notes.waiting')}</span>
           {canWithdraw && (
-            <button type="button" className="font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50" disabled={withdraw.isPending} onClick={() => withdraw.mutate(note)}>
+            <button type="button" className="tap font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50" disabled={withdraw.isPending} onClick={() => withdraw.mutate(note)}>
               {t('knowledge.notes.withdraw')}
             </button>
           )}
@@ -353,7 +353,7 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
                   <span className="truncate">{u.file.name}</span>
                   {u.state === 'uploading' && <span role="status" className="text-muted-foreground">{t('knowledge.composer.uploading')}</span>}
                   {u.state === 'failed' && (
-                    <button type="button" className="font-medium text-danger underline-offset-4 hover:underline" onClick={() => void upload(u)}>
+                    <button type="button" className="tap font-medium text-danger underline-offset-4 hover:underline" onClick={() => void upload(u)}>
                       {t('knowledge.composer.uploadFailed')}
                     </button>
                   )}

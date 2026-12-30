@@ -38,7 +38,7 @@ export function SegmentedControl<T extends string = string>({
             aria-pressed={isSelected}
             onClick={() => onChange(option.value)}
             className={cn(
-              'rounded-md px-3 py-1 text-sm font-medium transition-colors',
+              'rounded-md px-3 py-1 text-sm touch:min-h-11 font-medium transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               isSelected
                 ? 'bg-surface text-foreground shadow-sm'

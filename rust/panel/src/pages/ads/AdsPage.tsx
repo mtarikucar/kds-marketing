@@ -18,7 +18,7 @@ import { StudioReadStatus, useOverviewWindow, useStudioKey } from '../StudioShar
 import { PaidActions } from './PaidActions';
 import { PendingBudgetMoves } from './PendingBudgetMoves';
 
-const TAB = (on: boolean) => `-mb-px min-h-10 border-b-2 text-sm font-medium ${on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`;
+const TAB = (on: boolean) => `-mb-px min-h-10 touch:min-h-11 border-b-2 text-sm font-medium ${on ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`;
 
 export function AdsPage() {
   const { t } = useTranslation();

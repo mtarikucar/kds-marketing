@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { PlaceMark, PlaceSummary, PlaceTrail, PlaceUp, usePlace } from '@/layout/place';
+import { useTabTitle } from '@/lib/tabTitle';
 import { cn } from './cn';
 import { Breadcrumbs } from './Breadcrumbs';
 import type { BreadcrumbItem, BreadcrumbsProps } from './Breadcrumbs';
@@ -47,6 +48,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   const framed = useContext(PageFrameContext);
   const place = usePlace();
+  useTabTitle(embedded ? null : title);
   const above = up ?? (place?.up && place.up.name !== title ? place.up : null);
   if (embedded) {
     // Only the <h1> is redundant — the shell above already says what page this

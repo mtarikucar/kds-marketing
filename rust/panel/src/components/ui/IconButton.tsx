@@ -13,7 +13,7 @@ const iconButton = cva(
         ghost: 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
         destructive: 'bg-danger text-danger-foreground hover:opacity-90 shadow-xs',
       },
-      size: { sm: 'h-8 w-8', md: 'h-9 w-9', lg: 'h-10 w-10' },
+      size: { sm: 'h-8 w-8 touch:min-h-11 touch:min-w-11', md: 'h-9 w-9 touch:min-h-11 touch:min-w-11', lg: 'h-10 w-10 touch:min-h-11 touch:min-w-11' },
     },
     defaultVariants: { variant: 'ghost', size: 'md' },
   },

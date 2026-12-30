@@ -105,7 +105,7 @@ export function GoalsBox({ goals, editable }: { goals: GoalsOut; editable: boole
         </ul>
       )}
       {rest > 0 && (
-        <button type="button" className="self-start text-sm text-muted-foreground underline-offset-4 hover:underline" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+        <button type="button" className="tap self-start text-sm text-muted-foreground underline-offset-4 hover:underline" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
           {expanded ? t('knowledge.less') : t('knowledge.goals.more', { n: rest })}
         </button>
       )}

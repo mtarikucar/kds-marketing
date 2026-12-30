@@ -14,7 +14,7 @@ export const SelectTrigger = forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-9 w-full items-center justify-between rounded-lg border border-border-strong bg-surface px-3 text-sm text-foreground',
+      'flex h-9 touch:min-h-11 w-full items-center justify-between rounded-lg border border-border-strong bg-surface px-3 text-sm text-foreground',
       'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary',
       'disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger',
       'placeholder:text-muted-foreground',
@@ -111,7 +111,7 @@ export const SelectItem = forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-default select-none items-center rounded-md py-1.5 ps-8 pe-2 text-sm text-foreground',
+      'relative flex touch:min-h-11 w-full cursor-default select-none items-center rounded-md py-1.5 ps-8 pe-2 text-sm text-foreground',
       'outline-none focus:bg-surface-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}

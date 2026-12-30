@@ -24,7 +24,7 @@ export function Toaster(props: ToasterProps) {
           description: 'text-caption text-muted-foreground',
           actionButton: 'bg-primary text-primary-foreground rounded-md',
           cancelButton: 'bg-surface-muted text-foreground rounded-md',
-          closeButton: 'border-border bg-surface-raised text-muted-foreground',
+          closeButton: 'tap-in-place border-border bg-surface-raised text-muted-foreground',
         },
       }}
       {...props}

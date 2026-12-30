@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { getAdBook, saveAdInvoice, setAdTax, type AdBook as Book, type AdMonth, type AdSignals } from '@/api/ads';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, cn, Input } from '@/components/ui';
 import { formatMoney, formatNumber } from '@/lib/format';
+import { say } from '@/lib/said';
 import { AD_PLATFORM_NAMES, useAdsKey } from './CampaignShared';
 import { useAdsCopy } from './words';
 
@@ -20,8 +22,9 @@ export function minorOf(text: string): number | null {
 
 function Tax({ book, manage, keep }: { book: Book; manage: boolean; keep: (b: Book) => void }) {
   const copy = useAdsCopy();
+  const { t } = useTranslation();
   const [value, setValue] = useState(book.tax_percent === null ? '' : String(book.tax_percent));
-  const save = useMutation({ mutationFn: () => setAdTax(value.trim() === '' ? null : Number(value)), onSuccess: keep });
+  const save = useMutation({ mutationFn: () => setAdTax(value.trim() === '' ? null : Number(value)), onSuccess: (b) => { keep(b); say(t('said.saved')); } });
   const changed = value.trim() !== (book.tax_percent === null ? '' : String(book.tax_percent));
   const good = value.trim() === '' || (/^\d{1,2}$/.test(value.trim()) && Number(value) <= 50);
   return (
@@ -38,6 +41,7 @@ function Tax({ book, manage, keep }: { book: Book; manage: boolean; keep: (b: Bo
 
 function BillForm({ month: m, taxPercent, keep, close }: { month: AdMonth; taxPercent: number | null; keep: (b: Book) => void; close: () => void }) {
   const copy = useAdsCopy();
+  const { t } = useTranslation();
   const text = (minor: number) => new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, useGrouping: false }).format(minor / 100);
   const amount0 = m.invoice?.amount_minor ?? m.spent_minor;
   const [number, setNumber] = useState(m.invoice?.number ?? '');
@@ -49,7 +53,7 @@ function BillForm({ month: m, taxPercent, keep, close }: { month: AdMonth; taxPe
   const ready = number.trim() !== '' && amountMinor !== null && amountMinor > 0 && taxMinor !== null;
   const save = useMutation({
     mutationFn: () => saveAdInvoice({ month: m.month, platform: m.platform, currency: m.currency, number: number.trim(), amount_minor: amountMinor!, tax_minor: taxMinor!, link: link.trim() || null }),
-    onSuccess: (b) => { keep(b); close(); },
+    onSuccess: (b) => { keep(b); close(); say(t('said.saved')); },
   });
   const field = 'flex min-w-0 flex-col gap-1 text-xs text-muted-foreground';
   return (

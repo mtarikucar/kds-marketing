@@ -45,7 +45,7 @@ function EntryForm({
   const [lead, setLead] = useState(entry.lead_days === null ? '' : String(entry.lead_days));
   const [enabled, setEnabled] = useState(entry.enabled);
   const [problem, setProblem] = useState<'key' | 'name' | 'window' | 'lead' | null>(null);
-  const save = useMaterialsMutation((row: m.CalendarEntry) => m.calendarSet(row), onDone);
+  const save = useMaterialsMutation((row: m.CalendarEntry) => m.calendarSet(row), onDone, t('said.saved'));
   return (
     <form
       aria-label={isNew ? t('materials.calendar.add') : entry.name}
@@ -219,7 +219,7 @@ function PolicyForm({ policy, decider }: { policy: m.MaterialPolicy; decider: bo
   const [recap, setRecap] = useState(String(policy.recap_days));
   const [aiStandalone, setAiStandalone] = useState(policy.ai_standalone);
   const [invalid, setInvalid] = useState(false);
-  const save = useMaterialsMutation((p: m.MaterialPolicy) => m.materialPolicySet(p));
+  const save = useMaterialsMutation((p: m.MaterialPolicy) => m.materialPolicySet(p), undefined, t('said.saved'));
   const field = (label: string, help: string, value: string, set: (v: string) => void) => (
     <label className="flex flex-col gap-1 text-sm">
       <span>{label}</span>

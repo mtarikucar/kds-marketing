@@ -27,6 +27,8 @@ export function CampaignControls({ campaign: c, manage, room }: { campaign: Camp
       setAction(null);
       setReason('');
     },
+    // The state it is in now, never the wish: one taken up again may first be built or reviewed.
+    (now, input) => (input.action === 'approve' || input.action === 'decline' ? t(`said.campaign.${input.action}`) : t('said.campaign.now', { state: t(`adCampaigns.states.${now.state.state}`) })),
   );
   const state = c.state.state;
   if (isClosed(c) || (!manage && (state === 'proposed' || state === 'paused'))) return null;
@@ -139,6 +141,7 @@ function EditCampaign({ campaign: c, room, onClose }: { campaign: Campaign; room
         ...(end !== localDateTime(c.end_at) ? { end_at: end ? new Date(end).toISOString() : null } : {}),
       }),
     onClose,
+    t('said.saved'),
   );
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>

@@ -4,7 +4,7 @@ import {
   Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, Bot, Boxes, BoxSelect, Clock,
   ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, Group, Hand, Info, Ungroup,
-  Link2, ListChecks, Maximize2, Minus, MousePointer2, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Server, 
+  Link2, ListChecks, Maximize2, Minus, MousePointer2, Plug, Plus, Radio, Redo2, RotateCcw, Route, Scissors, Server,
   Armchair, Settings2, Store, Sparkles, Spline, Undo2, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -43,6 +43,7 @@ import { ModuleRunner } from './ModuleRecords';
 import { AddPort } from './AddPort';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
+import { useTabTitle } from '@/lib/tabTitle';
 
 /** The knowledge base: the middle of the map, since nearly everything reads it. */
 const CENTER = 'strategy';
@@ -152,7 +153,7 @@ function roundPath(pts: Point[], r = 6) {
 function Tool({ label, icon: I, pressed, badge = 0, disabled, onClick }: { label: string; icon: LucideIcon; pressed?: boolean; badge?: number; disabled?: boolean; onClick: () => void }) {
   return <Button size="sm" variant="ghost" className={cn('relative h-10 w-10 rounded-md px-0 md:h-8 md:w-8', pressed && 'bg-surface-muted text-primary')} aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
     <I className="h-4 w-4" aria-hidden="true" />
-    {badge > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-primary-foreground">{badge}</span>}
+    {badge > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-center text-xs font-semibold leading-4 text-primary-foreground">{badge}</span>}
   </Button>;
 }
 
@@ -166,6 +167,7 @@ export { sourceKey } from '@/pages/connections/OwnSourceForm';
  */
 export function FlowPage() {
   const copy = useFlowCopy();
+  useTabTitle(copy('title'));
   const { t } = useTranslation();
   const words = useKindWords();
   const graph = useFlowGraph();
@@ -966,8 +968,8 @@ export function FlowPage() {
       return <section>
         <h3 className="mb-2 text-sm font-medium">{copy('sourcesTitle')}</h3>
         <ul className="space-y-1 text-sm">
-          {mine.map(s => <li key={s.capability_id}><button type="button" className="flex items-center gap-2 underline-offset-2 hover:underline" onClick={() => setPick({ source: srcId(s) })}><KindMark kind={s.kind_key} size="sm" />{s.name}</button></li>)}
-          {needs.map(w => <li key={w.requirement}><button type="button" className="flex items-center gap-2 text-danger underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}><Plug className="h-4 w-4" aria-hidden="true" />{copy('wantLine', w.kinds.slice(0, 3).map(k => kindLabel(t, k)).join(', '))}</button></li>)}
+          {mine.map(s => <li key={s.capability_id}><button type="button" className="tap flex items-center gap-2 underline-offset-2 hover:underline" onClick={() => setPick({ source: srcId(s) })}><KindMark kind={s.kind_key} size="sm" />{s.name}</button></li>)}
+          {needs.map(w => <li key={w.requirement}><button type="button" className="tap flex items-center gap-2 text-danger underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}><Plug className="h-4 w-4" aria-hidden="true" />{copy('wantLine', w.kinds.slice(0, 3).map(k => kindLabel(t, k)).join(', '))}</button></li>)}
         </ul>
       </section>;
     })()}
@@ -1028,7 +1030,7 @@ export function FlowPage() {
       <ul className="flex flex-wrap items-center gap-2">
         {(worker.seats ?? []).map(m => <li key={m} className="inline-flex items-center gap-1 rounded-full border border-primary bg-primary/5 px-2.5 py-0.5 text-sm">
           <Armchair className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-          <button type="button" onClick={() => setHub(m)} className="hover:underline">{nameOf(m)}</button>
+          <button type="button" onClick={() => setHub(m)} className="tap hover:underline">{nameOf(m)}</button>
           {manage && <button type="button" aria-label={copy('unseat', nameOf(m))} title={copy('unseat', nameOf(m))} className="text-muted-foreground hover:text-danger"
             onClick={() => seatStep(wkId(worker), m, false)}><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
         </li>)}
@@ -1077,11 +1079,11 @@ export function FlowPage() {
     </div>}
     {drawn && drawn.wants.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('wantsTitle')}</h3>
-      <ul className="space-y-1 text-sm">{drawn.wants.map(w => <li key={wantId(w)} className="flex gap-2"><Plug className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}>{copy('wantTitle', nameOf(w.module))}</button></li>)}</ul>
+      <ul className="space-y-1 text-sm">{drawn.wants.map(w => <li key={wantId(w)} className="flex gap-2"><Plug className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="min-h-6 touch:min-h-11 text-left underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}>{copy('wantTitle', nameOf(w.module))}</button></li>)}</ul>
     </div>}
     {stalled.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('stalledTitle')}</h3>
-      <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => (g?.nodes.some(n => n.id === e.from) ? setHub(e.from) : selectOnly(e.from))}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
+      <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="min-h-6 touch:min-h-11 text-left underline-offset-2 hover:underline" onClick={() => (g?.nodes.some(n => n.id === e.from) ? setHub(e.from) : selectOnly(e.from))}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
     </div>}
     {problems === 0 && cuts.length === 0 && <p className="text-sm text-muted-foreground">{copy('allGood')}</p>}
     <p className="text-xs text-muted-foreground">{copy('legendHow')}</p>
@@ -1188,7 +1190,7 @@ export function FlowPage() {
       <rect x={p.x - HW} y={p.y - HH} width={HW * 2} height={HH * 2} rx={HH} strokeWidth={on ? 2 : 1} className={cn('fill-surface', on ? 'stroke-primary' : 'stroke-border-strong')} style={{ filter: 'drop-shadow(0 1px 1px rgb(20 24 31 / .06))' }} />
       <Icon x={p.x - HW + 16} y={p.y - 10} width={20} height={20} className="pointer-events-none text-primary" aria-hidden="true" />
       <text x={p.x - HW + 44} y={p.y - 1} className="pointer-events-none fill-foreground text-[13px] font-semibold">{clip(name, 13)}</text>
-      <text x={p.x - HW + 44} y={p.y + 14} className="pointer-events-none fill-muted-foreground text-[11px]">{waiting ? copy('waitingN', waiting) : clip(sub, 18)}</text>
+      <text x={p.x - HW + 44} y={p.y + 14} className="pointer-events-none fill-muted-foreground text-xs">{waiting ? copy('waitingN', waiting) : clip(sub, 18)}</text>
       {picked(id) && sel.length > 1 && ring(p.x, p.y, HW + 6)}
     </g>;
   };
@@ -1284,7 +1286,7 @@ export function FlowPage() {
               {trayed.length > 0 && <>
                 <rect x={-40} y={ty - 58} width={tx + 80} height={Math.max(...trayed.map(id => at(id).y)) - ty + 118} rx={20} strokeDasharray="5 5" strokeWidth={1.25} fillOpacity={0.6} className="fill-background stroke-border-strong" />
                 <Armchair x={-26} y={ty - 50} width={14} height={14} className="text-muted-foreground" aria-hidden="true" />
-                <text x={-8} y={ty - 39} className="fill-muted-foreground text-[11px] font-medium">{copy('tray')}</text>
+                <text x={-8} y={ty - 39} className="fill-muted-foreground text-xs font-medium">{copy('tray')}</text>
               </>}
               {drawn.nodes.filter(n => n.installed && !hidden(n.id)).flatMap(n => {
                 const p = at(n.id);
@@ -1295,7 +1297,7 @@ export function FlowPage() {
                     return <g key={`${n.id}>${k}`} aria-label={copy('looseOut', words.name(k))}>
                       <path d={`M${x0 + 2},${y} L${x0 + 22},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" />
                       <circle cx={x0 + 26} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
-                      <text x={x0 + 34} y={y + 4} className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
+                      <text x={x0 + 34} y={y + 4} className="fill-muted-foreground text-xs">{words.name(k)}</text>
                     </g>;
                   }),
                   ...ins.map((k, i) => {
@@ -1303,7 +1305,7 @@ export function FlowPage() {
                     return <g key={`${k}>${n.id}`} aria-label={copy('looseIn', words.name(k))}>
                       <path d={`M${x0 - 22},${y} L${x0 - 4},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" markerEnd="url(#flow-arrow)" />
                       <circle cx={x0 - 26} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
-                      <text x={x0 - 34} y={y + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
+                      <text x={x0 - 34} y={y + 4} textAnchor="end" className="fill-muted-foreground text-xs">{words.name(k)}</text>
                     </g>;
                   }),
                 ];
@@ -1353,12 +1355,12 @@ export function FlowPage() {
               {!e.maybe && <path d={l.d} fill="none" stroke="transparent" strokeWidth={18} className={viaGroup ? 'cursor-move' : 'cursor-pointer'} role="button" tabIndex={-1}
                 aria-label={copy('linkTitle', nameOfAny(e.from), nameOfAny(e.to))}
                 onPointerDown={ev => onDown(ev, { edge: e })} onContextMenu={ev => onMenu(ev, { edge: key })}><title>{formatOfKinds(e.kinds, '\n')}</title></path>}
-              {on && 'edge' in (pick ?? {}) && <text x={l.mx} y={l.my - 10} textAnchor="middle" className="pointer-events-none fill-primary text-[11px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{formatOfKinds(e.kinds, ' · ')}</text>}
+              {on && 'edge' in (pick ?? {}) && <text x={l.mx} y={l.my - 10} textAnchor="middle" className="pointer-events-none fill-primary text-xs font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{formatOfKinds(e.kinds, ' · ')}</text>}
               {pick && 'edge' in pick && pick.edge === key && bendsOf(key).map((q, i) => <rect key={i} x={q.x - 6} y={q.y - 6} width={12} height={12} rx={2} role="button" tabIndex={-1}
                 aria-label={copy('bend')} className="cursor-move fill-background stroke-primary" strokeWidth={2}
                 onPointerDown={ev => onDown(ev, { bend: [key, i] })} onDoubleClick={ev => { ev.stopPropagation(); edit(d => ({ ...d, bends: { ...d.bends, [key]: (d.bends[key] ?? []).filter((_, j) => j !== i) } })); }} />)}
               {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[12px] font-medium" style={{ paintOrder: 'stroke', stroke: 'var(--surface-muted)', strokeWidth: 6 }}>{label}</text>}
-              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-muted stroke-border" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-muted-foreground text-[11px] font-semibold">{e.waiting}</text></g>}
+              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-muted stroke-border" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-muted-foreground text-xs font-semibold">{e.waiting}</text></g>}
             </g>;
           })}
           {drawn.sources.map(s => {
@@ -1369,6 +1371,7 @@ export function FlowPage() {
             return <g key={id} role="button" tabIndex={0} aria-label={`${s.name}: ${kindLabel(t, s.kind_key)}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
               <title>{s.name}</title>
+              <circle cx={p.x} cy={p.y} r={R_SOURCE + 6} className="fill-transparent" />
               <circle cx={p.x} cy={p.y} r={R_SOURCE + 3} strokeWidth={on ? 2.5 : 1.5} className={cn('fill-background', on ? 'stroke-primary' : ok ? 'stroke-border-strong' : 'stroke-warning')} />
               <foreignObject x={p.x - (small ? 10 : 14)} y={p.y - (small ? 10 : 14)} width={small ? 20 : 28} height={small ? 20 : 28} className="pointer-events-none"><KindMark kind={s.kind_key} size="sm" className={small ? 'h-5 w-5 rounded-md' : undefined} /></foreignObject>
               {!ok && <circle cx={p.x + R_SOURCE} cy={p.y - R_SOURCE + 2} r={5} className="fill-warning" />}
@@ -1381,6 +1384,7 @@ export function FlowPage() {
             if (hidden(id)) return null;
             return <g key={id} role="button" tabIndex={0} aria-label={copy('wantTitle', nameOf(w.module))} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
+              <circle cx={p.x} cy={p.y} r={R_SOURCE + 6} className="fill-transparent" />
               <circle cx={p.x} cy={p.y} r={R_SOURCE} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="4 3" className={cn('fill-background', on ? 'stroke-primary' : 'stroke-danger')} />
               <Plug x={p.x - (small ? 8 : 10)} y={p.y - (small ? 8 : 10)} width={small ? 16 : 20} height={small ? 16 : 20} className="pointer-events-none text-danger" aria-hidden="true" />
               {picked(id) && ring(p.x, p.y, R_SOURCE + 9)}
@@ -1396,12 +1400,13 @@ export function FlowPage() {
             return <g key={id} role="button" tabIndex={0} aria-label={`${w.name}: ${sub}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={keyAct(() => choose(id))}>
               <title>{`${w.name} · ${sub}`}</title>
+              <circle cx={p.x} cy={p.y} r={R_SOURCE + 6} className="fill-transparent" />
               <rect x={p.x - R_SOURCE - 2} y={p.y - R_SOURCE - 2} width={(R_SOURCE + 2) * 2} height={(R_SOURCE + 2) * 2} rx={w.kind === 'model' ? R_SOURCE + 2 : 12} strokeWidth={on ? 2.5 : 1.5}
                 className={cn('fill-background', on ? 'stroke-primary' : 'stroke-border-strong')} />
               <Icon x={p.x - (small ? 8 : 11)} y={p.y - (small ? 8 : 11)} width={small ? 16 : 22} height={small ? 16 : 22} className={cn('pointer-events-none', w.kind === 'model' ? 'text-primary' : 'text-foreground')} aria-hidden="true" />
               {picked(id) && ring(p.x, p.y, R_SOURCE + 11)}
-              {(!small || sits) && <text x={p.x} y={p.y + R_SOURCE + (small ? 12 : 16)} textAnchor="middle" className={cn('pointer-events-none fill-muted-foreground', small ? 'text-[10px]' : 'text-[13px]')} style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{clip(w.name, small ? 16 : 22)}</text>}
-              {!small && <text x={p.x} y={p.y + R_SOURCE + 30} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[10px]" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{sub}</text>}
+              {(!small || sits) && <text x={p.x} y={p.y + R_SOURCE + (small ? 12 : 16)} textAnchor="middle" className={cn('pointer-events-none fill-muted-foreground', small ? 'text-xs' : 'text-[13px]')} style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{clip(w.name, small ? 16 : 22)}</text>}
+              {!small && <text x={p.x} y={p.y + R_SOURCE + 30} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-xs" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{sub}</text>}
             </g>;
           })}
           {drawn.nodes.map(n => {
@@ -1453,9 +1458,9 @@ export function FlowPage() {
               })}
               {mods.length === 0 && <Group x={p.x - 12} y={p.y - 12} width={24} height={24} className="pointer-events-none text-foreground" aria-hidden="true" />}
               <text x={p.x} y={p.y + R_GROUP + 18} textAnchor="middle" className="pointer-events-none fill-foreground text-[15px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{clip(grp.name, 22)}</text>
-              {inside.length > 4 && <text x={p.x + R_GROUP - 10} y={p.y + R_GROUP - 8} textAnchor="end" className="pointer-events-none fill-muted-foreground text-[11px] font-semibold">+{inside.length - 4}</text>}
-              {!!count && <g className="pointer-events-none"><circle cx={p.x + R_GROUP - 4} cy={p.y - R_GROUP + 4} r={11} className="fill-warning" /><text x={p.x + R_GROUP - 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-warning-foreground text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
-              {trouble && <g className="pointer-events-none"><circle cx={p.x - R_GROUP + 4} cy={p.y - R_GROUP + 4} r={8} className="fill-danger" /><text x={p.x - R_GROUP + 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
+              {inside.length > 4 && <text x={p.x + R_GROUP - 10} y={p.y + R_GROUP - 8} textAnchor="end" className="pointer-events-none fill-muted-foreground text-xs font-semibold">+{inside.length - 4}</text>}
+              {!!count && <g className="pointer-events-none"><circle cx={p.x + R_GROUP - 4} cy={p.y - R_GROUP + 4} r={11} className="fill-warning" /><text x={p.x + R_GROUP - 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-warning-foreground text-xs font-bold">{count > 99 ? '99+' : count}</text></g>}
+              {trouble && <g className="pointer-events-none"><circle cx={p.x - R_GROUP + 4} cy={p.y - R_GROUP + 4} r={8} className="fill-danger" /><text x={p.x - R_GROUP + 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-xs font-bold">!</text></g>}
             </g>;
           })}
         </g>
@@ -1536,6 +1541,7 @@ export function FlowPage() {
         {!flowMode && <Tool label={copy('lineSquare')} icon={Route} pressed={doc.route === 'square'} onClick={toggleRoute} />}
         <Tool label={copy('showOthers')} icon={Eye} pressed={showAll} onClick={() => setShowAll(v => !v)} />
         <Tool label={copy('stateButton')} icon={Activity} pressed={panel === 'state'} onClick={() => togglePanel('state')} />
+        <Tool label={copy('live')} icon={Radio} onClick={() => navigate('/live')} />
         <Tool label={openCalls > 0 ? `${copy('jobs')}: ${openCalls}` : copy('jobs')} icon={ListChecks} pressed={panel === 'jobs'} badge={openCalls} onClick={() => togglePanel('jobs')} />
         <span aria-hidden="true" className="mx-0.5 hidden w-px self-stretch bg-border md:block" />
         <Tool label={copy('undo')} icon={Undo2} disabled={past.current.length === 0} onClick={undo} />

@@ -370,7 +370,7 @@ function Files({ detail }: { detail: StudioNodeOut }) {
             <Poster media={ref} className="aspect-square w-full" />
             {/* Who added it; a file the server itself made (`system`, a render) names no one. */}
             {(ref?.by === 'person' || ref?.by === 'agent') && (
-              <span className={cn('inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold', ref.by === 'person' ? PILL.amber : PILL.grey)}>
+              <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', ref.by === 'person' ? PILL.amber : PILL.grey)}>
                 {ref.by === 'person' ? t('postsStudio.panel.youAdded') : t('postsStudio.clip.agent')}
               </span>
             )}

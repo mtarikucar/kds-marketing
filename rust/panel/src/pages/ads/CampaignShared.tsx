@@ -8,6 +8,7 @@ import type { AdsPlatform, BudgetRoom, Campaign, CampaignDetail, Platform } from
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { formatMoney, formatNumber } from '@/lib/format';
+import { say, wordsOf, type Said } from '@/lib/said';
 
 export const isClosed = (c: Campaign) => ['ended', 'expired', 'declined'].includes(c.state.state);
 export const PLATFORM_NAMES: Record<Platform, string> = {
@@ -91,16 +92,18 @@ export function useAdsKey() {
 export function useCampaignMutation<T = void>(
   fn: (input: T) => Promise<Campaign>,
   done?: (c: Campaign) => void,
+  said?: Said<T, Campaign>,
 ) {
   const client = useQueryClient();
   const key = useAdsKey();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async (campaign) => {
+    onSuccess: async (campaign, input) => {
       client.setQueryData<CampaignDetail>([...key, 'campaign', campaign.id], (old) =>
         old ? { ...old, campaign } : undefined,
       );
       done?.(campaign);
+      say(wordsOf(said, campaign, input));
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['budget'] }),

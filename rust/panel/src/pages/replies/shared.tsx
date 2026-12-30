@@ -20,8 +20,8 @@ export function useCommunity(enabled = true) {
   });
 }
 /** Replaces the given parts of the settings. */
-export const useSettings = (onSuccess?: () => void) =>
-  useInboxMutation((input: Partial<CommunitySettings>) => api.setCommunity(input), onSuccess);
+export const useSettings = (onSuccess?: () => void, said?: string) =>
+  useInboxMutation((input: Partial<CommunitySettings>) => api.setCommunity(input), onSuccess, said);
 
 /** Takes "saved" off the button at the next touch of the form. */
 export function fresh(save: { isSuccess: boolean; reset: () => void }) {

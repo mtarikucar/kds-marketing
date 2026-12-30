@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { createContext, useContext } from 'react';
-import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, Phone, Plug, Send, ShoppingBag, Store, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BarChart3, Blocks, BookOpen, Bot, CalendarDays, Clapperboard, ClipboardCheck, DraftingCompass, Image, Inbox, Layers, Lightbulb, Megaphone, Phone, Plug, Radio, Send, ShoppingBag, Store, UserSearch, Users, Wallet, Workflow, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -13,7 +13,7 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   strategy: BookOpen, results: BarChart3, ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays,
   inbox: Inbox, ads: Megaphone, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag,
 };
-const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/budget': Wallet, '/users': Users, '/showcase': Store, '/setup': ClipboardCheck, '/capabilities': Plug, '/agents': Bot, '/own-modules': Blocks };
+const PAGE_ICONS: Record<string, LucideIcon> = { '/': Workflow, '/live': Radio, '/budget': Wallet, '/users': Users, '/showcase': Store, '/setup': ClipboardCheck, '/capabilities': Plug, '/agents': Bot, '/own-modules': Blocks };
 export function pageIcon(pathname: string): LucideIcon { return PAGE_ICONS[pathname] ?? (pathname.startsWith('/showcase/') ? Store : Layers); }
 
 /** The things a count can be said with; anything else is "jobs". */
@@ -75,7 +75,7 @@ export function PlaceSummary({ children }: { children?: React.ReactNode }) {
 
 /** On an inner page the line under the title is the way back up. */
 export function PlaceUp({ up }: { up: Pick<Neighbour, 'name' | 'to'> }) {
-  return <Link to={up.to} className="inline-flex items-center gap-1 text-caption font-medium leading-5 text-muted-foreground hover:text-foreground hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
+  return <Link to={up.to} className="tap inline-flex min-h-6 items-center gap-1 text-caption font-medium leading-5 text-muted-foreground hover:text-foreground hover:underline"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{up.name}</Link>;
 }
 
 /** What comes in with nobody writing it yet, or goes out with nobody taking it. */
@@ -97,10 +97,10 @@ export function PlaceTrail() {
     <p className="text-xs leading-4 text-muted-foreground">{label}</p>
     <p className="flex items-center gap-x-3 whitespace-nowrap">{list.slice(0, NEAR).map(n => {
       const Icon = MODULE_ICONS[n.id] ?? Layers;
-      return <Link key={n.id} to={n.to} className="inline-flex items-center gap-1 text-caption leading-5 text-muted-foreground hover:text-foreground hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
+      return <Link key={n.id} to={n.to} className="tap inline-flex min-h-6 items-center gap-1 text-caption leading-5 text-muted-foreground hover:text-foreground hover:underline"><Icon aria-hidden="true" className="h-3.5 w-3.5" />{n.name}</Link>;
     })}
     {list.length > NEAR && <DropdownMenu>
-      <DropdownMenuTrigger aria-label={list.slice(NEAR).map(n => n.name).join(', ')} className="rounded text-caption leading-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+{list.length - NEAR}</DropdownMenuTrigger>
+      <DropdownMenuTrigger aria-label={list.slice(NEAR).map(n => n.name).join(', ')} className="tap min-h-6 min-w-6 rounded text-caption leading-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+{list.length - NEAR}</DropdownMenuTrigger>
       <DropdownMenuContent>{list.slice(NEAR).map(n => <DropdownMenuItem key={n.id} asChild><Link to={n.to}>{n.name}</Link></DropdownMenuItem>)}</DropdownMenuContent>
     </DropdownMenu>}
     {place.module && <><OpenEnds kinds={(open ?? []).slice(0, Math.max(0, NEAR - list.length))} /><AddPort moduleId={place.module} side={which} /></>}</p>

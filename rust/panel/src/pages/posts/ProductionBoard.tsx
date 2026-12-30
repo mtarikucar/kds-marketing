@@ -61,7 +61,7 @@ function IncomingIdeas() {
     <section aria-labelledby="incoming-ideas" className="rounded-lg border border-border bg-surface p-4 shadow-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="incoming-ideas" className="flex items-center gap-2 text-sm font-semibold">{copy.incoming}{ideas.length > 0 && <span className="text-sm font-normal text-muted-foreground">{ideas.length}</span>}</h2>
-        <Link to="/ideas" className="text-sm font-medium text-primary hover:underline">{copy.allIdeas}</Link>
+        <Link to="/ideas" className="tap text-sm font-medium text-primary hover:underline">{copy.allIdeas}</Link>
       </div>
       {inbox.isLoading ? <Skeleton className="mt-3 h-16 w-full" /> : ideas.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">{copy.noIncoming}</p>

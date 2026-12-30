@@ -13,6 +13,7 @@ import { can } from '@/lib/roles';
 import { Guided } from '@/pages/guide/Guided';
 import { fill, useGuideWords } from '@/pages/guide/words';
 import { OwnTabs } from '@/pages/own/OwnTabs';
+import { useTabTitle } from '@/lib/tabTitle';
 
 const ConnectStep = lazyPage(() => import('@/pages/guide/ConnectStep'), 'ConnectStep');
 
@@ -71,6 +72,7 @@ function ConnectFirst({ name, missing }: { name: string; missing: string[] }) {
   const copy = useGuideWords();
   const client = useQueryClient();
   const title = fill(copy.connectTitle, { module: name });
+  useTabTitle(title);
   if (!can(useSession().data, 'capabilities.manage')) {
     return <EmptyState headingLevel="h1" icon={<Plug className="h-8 w-8" />} title={title}
       description={<span data-testid="module-missing">{missing.map((line) => requirementLabel(t, line, 'or')).join(' · ')}</span>} />;

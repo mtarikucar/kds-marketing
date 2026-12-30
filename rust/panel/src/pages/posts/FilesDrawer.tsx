@@ -30,6 +30,8 @@ function FileInto({ item, tree }: { item: QueueItem; tree: TreeOut }) {
   const [target, setTarget] = useState('');
   const bind = useMaterialsMutation(() =>
     m.materialBind(item.material.id, item.material.revision, target === GENEL ? { kind: 'genel' } : { kind: 'olay', olay_id: target }),
+    undefined,
+    t('said.filed'),
   );
   const label = `${t('content.queue.fileInto')} · ${materialLabel(t, item.material)}`;
   return (
@@ -55,7 +57,7 @@ function FileInto({ item, tree }: { item: QueueItem; tree: TreeOut }) {
 function Erase({ item }: { item: QueueItem }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const remove = useMaterialsMutation(() => m.materialDelete(item.material.id, item.material.revision), () => setOpen(false));
+  const remove = useMaterialsMutation(() => m.materialDelete(item.material.id, item.material.revision), () => setOpen(false), t('said.fileDeleted'));
   return (
     <>
       <Button size="sm" variant="ghost" className="text-danger" onClick={() => setOpen(true)}>{t('content.queue.erase')}</Button>
@@ -63,7 +65,7 @@ function Erase({ item }: { item: QueueItem }) {
         open={open}
         onOpenChange={(next) => !remove.isPending && setOpen(next)}
         title={t('materials.editor.deleteTitle')}
-        description={t('materials.editor.deleteKvkk')}
+        description={`${materialLabel(t, item.material)}. ${t('materials.editor.deleteKvkk')}`}
         confirmLabel={t('materials.editor.deleteConfirm')}
         cancelLabel={t('materials.editor.deleteCancel')}
         tone="danger"
@@ -112,7 +114,7 @@ function FileTile({ material, item, tree, onOpen }: { material: m.Material; item
           <MaterialPreview material={material} />
         </span>
         <span className="mt-1 block truncate text-xs font-medium">{label}</span>
-        {word && <span className={cn('block text-[0.6875rem] leading-tight', word.tone)}>{word.text}</span>}
+        {word && <span className={cn('block text-xs leading-tight', word.tone)}>{word.text}</span>}
       </button>
       {item?.stage === 'failed' && <Retry item={item} />}
       {item?.stage === 'needs_filing' && item.unfiled && tree && (decider

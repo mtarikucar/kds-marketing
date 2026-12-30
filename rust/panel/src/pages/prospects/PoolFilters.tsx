@@ -94,7 +94,7 @@ function NameSearch({ value, onChange }: { value: string; onChange: (value: stri
         maxLength={120}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="h-10 w-full rounded-md border border-border-strong bg-surface pe-9 ps-9 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        className="h-10 touch:min-h-11 w-full rounded-md border border-border-strong bg-surface pe-9 ps-9 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:text-sm [&::-webkit-search-cancel-button]:hidden"
       />
       {text && (
         <button
@@ -263,7 +263,7 @@ function FieldGroup({ field }: { field: PoolField }) {
           );
         })}
         {(all || shown.length < open.length) && (
-          <button type="button" onClick={() => setAll((v) => !v)} className="h-10 px-2 text-caption font-medium text-primary hover:underline">
+          <button type="button" onClick={() => setAll((v) => !v)} className="tap h-10 px-2 text-caption font-medium text-primary hover:underline">
             {all ? copy('showLess') : copy('fltMore', { n: open.length - shown.length })}
           </button>
         )}

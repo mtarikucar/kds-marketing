@@ -25,7 +25,7 @@ export function AddPort({ moduleId, side, className }: { moduleId: string; side:
   const label = copy(side === 'input' ? 'addInput' : 'addOutput');
   return <>
     <button type="button" aria-label={label} title={label} onClick={() => setOpen(true)}
-      className={cn('inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-dashed border-border-strong text-muted-foreground hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}>
+      className={cn('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border-strong text-muted-foreground hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}>
       <Plus className="h-3 w-3" aria-hidden="true" />
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
