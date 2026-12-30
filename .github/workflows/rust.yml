@@ -444,6 +444,8 @@ jobs:
         working-directory: rust/cloud/modules
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # The token is the account's, not a person's, so wrangler has to be told the account. No secret.
+      CLOUDFLARE_ACCOUNT_ID: 0b827a0cc786faa26b6c7c3d6496a9f5
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v5
