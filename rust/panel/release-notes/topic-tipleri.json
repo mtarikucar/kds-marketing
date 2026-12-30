@@ -1,0 +1,4 @@
+{
+  "title": "Every topic keeps to its type",
+  "body": "What modules write to a topic now always has the same fields, written the same way: a channel is called channel everywhere, and a day or an hour always reads as one. Agents and connected tools read any module’s records without guessing."
+}

@@ -365,13 +365,15 @@ pub(crate) async fn put_results(
             json!({
                 "metrics": metrics,
                 "scope": "ad",
-                "window": {"day": row.day.to_string()},
+                "window": "day",
+                "from": row.day.to_string(),
+                "to": row.day.to_string(),
                 "campaign_id": c.id,
                 "ad_id": ad_id,
                 "ad_index": row.ad,
                 "hypothesis_id": hypothesis_id,
                 "counts": counts,
-                "measured_at": now,
+                "measured_at": crate::usecases::formats::moment(now),
             }),
             &[],
         )
@@ -401,10 +403,12 @@ pub(crate) async fn put_results(
             json!({
                 "metrics": metrics,
                 "scope": "campaign",
-                "window": {"from": c.start_at.date().to_string(), "to": end.at.date().to_string()},
+                "window": "whole_run",
+                "from": c.start_at.date().to_string(),
+                "to": end.at.date().to_string(),
                 "campaign_id": c.id,
                 "counts": counts,
-                "measured_at": now,
+                "measured_at": crate::usecases::formats::moment(now),
             }),
             &[crate::usecases::flow::Origin::about(
                 crate::usecases::flow::kind::RESULT,

@@ -147,6 +147,6 @@ pub fn as_record(t: &TouchRow) -> Value {
         "post_id": t.post_id,
         "source_url": t.source_url,
         "headline": t.headline,
-        "at": t.at,
+        "at": crate::usecases::formats::moment(t.at),
     })
 }

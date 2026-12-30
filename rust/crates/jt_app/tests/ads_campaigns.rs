@@ -1557,9 +1557,16 @@ async fn a_campaign_is_stopped_let_go_on_and_ended_and_the_budget_ends_it_too() 
     );
     let one = results.iter().find(|d| d["scope"] == "ad").unwrap();
     assert_eq!(one["ad_id"], "ad-0");
-    assert_eq!(
-        one["window"]["day"],
-        (FIXED_NOW + Duration::days(1)).date().to_string()
+    assert_eq!(one["window"], "day");
+    let read_day = (FIXED_NOW + Duration::days(1)).date().to_string();
+    assert_eq!(one["from"], read_day);
+    assert_eq!(one["to"], read_day);
+    let read = one["measured_at"]
+        .as_str()
+        .expect("a moment, as every date");
+    assert!(
+        time::OffsetDateTime::parse(read, &time::format_description::well_known::Rfc3339).is_ok(),
+        "{read}"
     );
     assert_eq!(
         t.statuses().last().unwrap(),

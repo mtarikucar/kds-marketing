@@ -774,6 +774,11 @@ async fn finish(
             .find(|l| !l.trim().is_empty())
             .map_or("Post published", str::trim);
         let url = post.url.as_ref().map(ToString::to_string);
+        let channel = r
+            .capabilities()
+            .find(a.capability_id())
+            .await?
+            .map(|c| c.kind_key);
         let area = crate::usecases::social::schedule::area_of(r.as_mut(), a.slot_id()).await?;
         let opened_by = match area {
             Some(id) => r.studio_projects().get_project(id).await?,
@@ -808,6 +813,8 @@ async fn finish(
                 "url": url,
                 "slot_id": a.slot_id().0,
                 "capability_id": a.capability_id().0,
+                "channel": channel,
+                "published_at": crate::usecases::formats::moment(now),
             }),
             &made_from,
         )

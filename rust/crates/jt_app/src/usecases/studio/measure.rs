@@ -171,7 +171,9 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
                 "publication_id": m.publication_id,
                 "binding_id": m.binding_id,
                 "arm_id": m.chain.arm_id,
-                "measured_at": m.measured_at,
+                "measured_at": crate::usecases::formats::moment(m.measured_at),
+                // The channel of a post; an ad set's numbers are counted by its campaign.
+                "channel": m.publication_id.map(|_| m.source.as_str()),
             }),
             &made_from,
         )

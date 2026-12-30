@@ -86,7 +86,8 @@ pub mod kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct RecordKind {
     pub key: &'static str,
-    /// What a record of the kind is, and what its `data` usually holds, for an agent.
+    /// What a record of the kind is, for an agent; what its `data` holds is its type's to say
+    /// (`usecases::formats`).
     pub description: &'static str,
 }
 
@@ -94,87 +95,78 @@ pub struct RecordKind {
 pub static KINDS: &[RecordKind] = &[
     RecordKind {
         key: kind::KNOWLEDGE,
-        description: "What the knowledge base knows about the business: a card or a fact. data: \
-                      {card, text}.",
+        description: "What the knowledge base knows about the business: a card or a fact.",
     },
     RecordKind {
         key: kind::TREND,
-        description: "A rising topic, sound, format or search worth reacting to. data: {channel, \
-                      topic, source_url, observed_at, strength}.",
+        description: "A rising topic, sound, format or search worth reacting to.",
     },
     RecordKind {
         key: kind::IDEA,
-        description: "A content idea or a campaign idea to be produced: what, for whom, why now. \
-                      data: {angle, audience, channel, due}.",
+        description: "A content idea or a campaign idea to be produced: what, for whom, why now.",
     },
     RecordKind {
         key: kind::OLAY,
         description: "Something that happened or will happen that content is made from: a launch, \
-                      an order, a special day. data: {kind, starts_on, ends_on, place}.",
+                      an order, a special day.",
     },
     RecordKind {
         key: kind::MATERIAL,
-        description: "A photo, video or file in the library. data: {material_id, media, tags}.",
+        description: "A photo, video or file in the library.",
     },
     RecordKind {
         key: kind::CONTENT_PACKAGE,
-        description: "A finished content with its platform versions, ready for a time. data: \
-                      {project_id, versions}.",
+        description: "A finished content with its platform versions, ready for a time.",
     },
     RecordKind {
         key: kind::POST_DRAFT,
         description: "A finished post waiting for a time, from a module that makes posts itself: \
                       its words and the library's files it shows. The calendar checks it as the \
-                      studio's own and offers it for a time. data: {format, text, material_ids}.",
+                      studio's own and offers it for a time.",
     },
     RecordKind {
         key: kind::POST,
-        description: "A post that went out on an account. data: {platform, url, published_at}.",
+        description: "A post that went out on an account.",
     },
     RecordKind {
         key: kind::RESULT,
-        description: "A measured outcome of a post or a campaign: reach, clicks, spend. data: \
-                      {subject, metrics, window}.",
+        description: "A measured outcome of a post or a campaign: reach, clicks, spend.",
     },
     RecordKind {
         key: kind::ENGAGEMENT,
-        description: "Someone reacted: a comment, a direct message, a reply, a call. data: \
-                      {channel, text, person}.",
+        description: "Someone reacted: a comment, a direct message, a reply, a call.",
     },
     RecordKind {
         key: kind::LEAD,
-        description: "A potential customer worth contacting. data: {name, company, contact, \
-                      reason, score}.",
+        description: "A potential customer worth contacting.",
     },
     RecordKind {
         key: kind::PERSON,
-        description: "A known contact or customer. data: {person_id, name, contact}.",
+        description: "A known contact or customer.",
     },
     RecordKind {
         key: kind::SALE,
-        description: "A sale that was won: what, how much, from which conversation. data: \
-                      {product, amount, currency, journey_id}.",
+        description: "A sale that was won: what, how much, from which conversation.",
     },
     RecordKind {
         key: kind::DESIGN_KIND,
-        description: "A designed part or product, measured and checked. data: {key, version}.",
+        description: "A designed part or product, measured and checked.",
     },
     RecordKind {
         key: kind::ORDER,
         description: "An order after a sale, at one of its steps (opened, a stage, a payment, \
-                      cancelled). data: {order_id, journey_id, product, amount_minor, currency, \
-                      paid_minor, stage, event, closed}.",
+                      cancelled).",
     },
     RecordKind {
         key: kind::LEARNING,
         description: "What a past result taught: how a format, time or angle did on a channel \
-                      against the others. data: {subject, channel, format, reward, metrics}.",
+                      against the others.",
     },
     RecordKind {
         key: kind::BRIEF,
         description: "What content could be made from: a day's note (what customers asked, what \
                       sold, what is going on), or one post somebody asks for, with the note it \
-                      came from and its files. data: {day, points, note_id, file_ids}.",
+                      came from and its files.",
     },
 ];
 
@@ -1397,9 +1389,10 @@ async fn put_down(
     r: &Registry,
     producer: String,
     input: EmitInput,
-    data: Value,
+    mut data: Value,
     consumers: Vec<String>,
 ) -> Result<EmitOut, AppError> {
+    super::formats::same(super::topics::type_of(r, &input.kind), &mut data);
     if let Some(fields) = super::formats::of(r, &input.kind) {
         let wrong = super::formats::check(&fields, &data);
         if !wrong.is_empty() {
@@ -2033,20 +2026,28 @@ pub(crate) async fn put_builtin(
     // The shared record is a by-product of the builtin module's own work: a registry that cannot
     // be read puts nothing down and never fails that work.
     // Every one is put down, taken or not: the map counts what really moved on each arrow.
-    // Jeeta's own records keep their kind's format; a test run stops at one that does not.
+    // Jeeta's own records keep their type as a workspace's own do; a test run stops at one that
+    // does not, or that carries a field its type does not name.
+    let mut data = data;
     if let Some(fields) = super::formats::builtin(kind) {
+        super::formats::same(kind, &mut data);
         let wrong = super::formats::check(&fields, &data);
+        let unnamed = super::formats::unnamed(&fields, &data);
         debug_assert!(
-            wrong.is_empty(),
-            "{producer} put down a {kind} that does not fit: {wrong:?}"
+            wrong.is_empty() && unnamed.is_empty(),
+            "{producer} put down a {kind} that does not fit: {wrong:?}, not named: {unnamed:?}"
         );
         if !wrong.is_empty() {
-            tracing::warn!(
+            tracing::error!(
                 producer,
                 kind,
                 ?wrong,
-                "a builtin record does not fit its format"
+                "a builtin record does not fit its type"
             );
+        }
+        match super::formats::fitting(&fields, data) {
+            Some(fit) => data = fit,
+            None => return Ok(()),
         }
     }
     // The topics of this type a person had the module write to as well (`usecases::topics`).
