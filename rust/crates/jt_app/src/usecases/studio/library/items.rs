@@ -178,6 +178,12 @@ pub enum MaterialState {
     NeedsReview,
     /// Live, and the fixed example of a product or character ([`Material::reference`]).
     Reference,
+    /// Live, and nobody has said yet where it may be shown.
+    Unshared,
+    /// Live, and allowed to be shown to someone.
+    Shared,
+    /// Ready for a post as it stands: shared, filed, and good enough to publish.
+    Postable,
     All,
 }
 
@@ -187,11 +193,37 @@ pub enum MaterialState {
 pub struct MaterialsQuery {
     #[serde(default)]
     pub olay_id: Option<OlayId>,
+    /// Only those in genel, which belong to no olay. Not with `olay_id`.
+    #[serde(default)]
+    pub genel: bool,
     #[serde(default)]
     pub state: MaterialState,
     /// Words to find in its name, labels, collection, description, speech or shoot request.
     #[serde(default)]
     pub q: Option<String>,
+    /// Only files of these media types, apart by commas (`image/jpeg,image/png`).
+    #[serde(default)]
+    pub mime: Option<String>,
+    /// How many to answer: 1..=[`MAX_MATERIALS_PAGE`], [`MATERIALS_PAGE`] unless said.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// The previous page's `next_after`, with the same filters.
+    #[serde(default)]
+    pub after: Option<MaterialId>,
+}
+
+/// How many materials a page holds unless said.
+pub const MATERIALS_PAGE: usize = 40;
+pub const MAX_MATERIALS_PAGE: usize = 100;
+
+/// A page of the library.
+#[derive(Clone, Debug, Serialize)]
+pub struct MaterialsOut {
+    pub materials: Vec<Material>,
+    /// How many fit the filters, on every page together.
+    pub total: usize,
+    /// While more follow: the next page's `after`.
+    pub next_after: Option<MaterialId>,
 }
 
 /// `studio.material_permission`'s input.
@@ -434,60 +466,129 @@ fn needs_review(m: &Material) -> bool {
             || m.tags_reviewed_by.is_none())
 }
 
-/// The workspace's materials, newest first: `state` (live unless said) and `olay_id` filter, `q`
-/// searches (the closest first).
+/// Whether `m` is one of `state`'s.
+fn in_state(m: &Material, state: MaterialState) -> bool {
+    let live = m.erased_at.is_none();
+    let shared = m
+        .share
+        .as_ref()
+        .is_some_and(|s| s.permission != SharePermission::NotShareable);
+    match state {
+        MaterialState::Live => live,
+        MaterialState::Erased => !live,
+        MaterialState::NeedsReview => needs_review(m),
+        MaterialState::Reference => live && m.reference.is_some(),
+        MaterialState::Unshared => live && m.share.is_none(),
+        MaterialState::Shared => live && shared,
+        MaterialState::Postable => {
+            live && shared
+                && !matches!(m.binding, Binding::Unfiled)
+                && m.tags.quality == Some(Quality::Publishable)
+        }
+        MaterialState::All => true,
+    }
+}
+
+/// A page of the workspace's materials, newest first: `state` (live unless said), `olay_id` and
+/// `genel` filter, `q` searches (the closest first). A page starts after a material's place in
+/// that order, so a file added, or one that left a filter, in between repeats and hides none. In a
+/// search that place is its closeness: once `after` itself fits no more, the search starts again.
 pub async fn materials_list(
     d: &Deps,
     ctx: &Ctx,
     q: MaterialsQuery,
-) -> Result<Vec<Material>, AppError> {
+) -> Result<MaterialsOut, AppError> {
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.materials_list",
     ))?;
+    let limit = q.limit.unwrap_or(MATERIALS_PAGE);
+    if !(1..=MAX_MATERIALS_PAGE).contains(&limit) {
+        return Err(AppError::validation(
+            "limit is 1..=100",
+            json!({"field":"limit"}),
+        ));
+    }
+    if q.genel && q.olay_id.is_some() {
+        return Err(AppError::validation(
+            "give genel or olay_id, not both",
+            json!({"field":"genel"}),
+        ));
+    }
     let terms = super::search::terms(q.q.as_deref().unwrap_or(""));
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
-    let found: Vec<Material> = r
-        .studio_materials()
-        .list_materials()
-        .await?
+    let all = r.studio_materials().list_materials().await?;
+    let score = scorer(r.as_mut(), &terms).await?;
+    // The closest first, then the newest.
+    let place = |near: u32, m: &Material| std::cmp::Reverse((near, m.created_at, m.id));
+    let after = match q.after {
+        Some(id) => {
+            let last = all.iter().find(|m| m.id == id).ok_or_else(|| {
+                AppError::validation(
+                    "after is the previous page's next_after",
+                    json!({"field":"after"}),
+                )
+            })?;
+            let near = score(last).ok_or_else(|| {
+                AppError::validation(
+                    "after no longer fits q: read again from the first page, without after",
+                    json!({"field":"after"}),
+                )
+            })?;
+            Some(place(near, last))
+        }
+        None => None,
+    };
+    let mut found: Vec<_> = all
         .into_iter()
         .filter(|m| q.olay_id.is_none_or(|o| m.olay_id() == Some(o)))
-        .filter(|m| match q.state {
-            MaterialState::Live => m.erased_at.is_none(),
-            MaterialState::Erased => m.erased_at.is_some(),
-            MaterialState::NeedsReview => needs_review(m),
-            MaterialState::Reference => m.erased_at.is_none() && m.reference.is_some(),
-            MaterialState::All => true,
+        .filter(|m| !q.genel || matches!(m.binding, Binding::Genel))
+        .filter(|m| in_state(m, q.state))
+        .filter(|m| {
+            q.mime
+                .as_ref()
+                .is_none_or(|t| t.split(',').any(|t| t.trim() == m.mime))
         })
+        .filter_map(|m| Some((place(score(&m)?, &m), m)))
         .collect();
-    if terms.is_empty() {
-        return Ok(found);
+    found.sort_by_key(|(place, _)| *place);
+    let total = found.len();
+    let mut rest = found
+        .into_iter()
+        .filter(|(place, _)| after.is_none_or(|a| *place > a))
+        .map(|(_, m)| m);
+    let materials: Vec<Material> = rest.by_ref().take(limit).collect();
+    let next_after = rest.next().and(materials.last()).map(|m| m.id);
+    Ok(MaterialsOut {
+        materials,
+        total,
+        next_after,
+    })
+}
+
+/// How well a material fits `terms`: `None` when it does not, the same for all without terms.
+async fn scorer(
+    r: &mut dyn TenantRepos,
+    terms: &[String],
+) -> Result<impl Fn(&Material) -> Option<u32>, AppError> {
+    let mut seen = std::collections::HashMap::new();
+    let mut asked = std::collections::HashMap::new();
+    if !terms.is_empty() {
+        for row in r.studio_materials().list_intelligence().await? {
+            seen.insert(row.material_id, row.intelligence);
+        }
+        for s in r.studio_materials().list_shoot_requests().await? {
+            asked.insert(s.id, s.text);
+        }
     }
-    let seen: std::collections::HashMap<MaterialId, _> = r
-        .studio_materials()
-        .list_intelligence()
-        .await?
-        .into_iter()
-        .map(|row| (row.material_id, row.intelligence))
-        .collect();
-    let asked: std::collections::HashMap<_, String> = r
-        .studio_materials()
-        .list_shoot_requests()
-        .await?
-        .into_iter()
-        .map(|s| (s.id, s.text))
-        .collect();
-    let mut fits: Vec<(u32, Material)> = found
-        .into_iter()
-        .filter_map(|m| {
-            let shoot = m.upload_for.as_ref().and_then(|u| u.shoot_request_id);
-            let text = shoot.and_then(|id| asked.get(&id)).map(String::as_str);
-            Some((super::search::fit(&terms, &m, seen.get(&m.id), text)?, m))
-        })
-        .collect();
-    // The closest first; the newest first among equals, as they came.
-    fits.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    Ok(fits.into_iter().map(|(_, m)| m).collect())
+    let terms = terms.to_vec();
+    Ok(move |m: &Material| {
+        if terms.is_empty() {
+            return Some(0);
+        }
+        let shoot = m.upload_for.as_ref().and_then(|u| u.shoot_request_id);
+        let text = shoot.and_then(|id| asked.get(&id)).map(String::as_str);
+        super::search::fit(&terms, m, seen.get(&m.id), text)
+    })
 }
 
 /// One material with where it was used.

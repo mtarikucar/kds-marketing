@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import en from '@/i18n/en.json';
 import { me } from '@/test/fixtures';
 import { knowledge } from '@/test/knowledge';
-import { material, olay } from '@/test/materials';
+import { material, materialsPage, olay } from '@/test/materials';
 import { mockFetch, renderAt, type FetchCall, type FetchRoutes } from '@/test/render';
 import { postsAnswers, postsOut, setViewport } from '@/test/postsPage';
 import { accountDetail, socialAccount, socialSettings, tiktokAccount } from '@/test/social';
@@ -35,8 +35,10 @@ const intelligence = { status: 'pending', description: '', group_name: null, dat
 const files: FetchRoutes = {
   'GET /api/content/tree': tree([olay('o1', { title: 'Kadıköy atölyesi', status: 'confirmed' }), olay('o2', { title: 'Yılbaşı pazarı', status: 'proposed' })]),
   'GET /api/content/analysis-queue': { items: [{ material: material('mq', { title: 'Yeni yükleme', binding: { kind: 'unfiled' } }), intelligence, unfiled: true, stage: 'waiting' }] },
-  'GET /api/studio/materials': [material('m1', { title: 'Raf fotoğrafı', share: null }), material('m2', { title: 'Fırın önü' })],
-  'GET /api/content/olays/o1': { olay: olay('o1', { title: 'Kadıköy atölyesi' }), contents: null, files: [{ material: material('m3', { title: 'Kadıköy masası' }), intelligence, used_in: [] }], needs: [] },
+  'GET /api/studio/materials?state=live': materialsPage(material('m1', { title: 'Raf fotoğrafı', share: null }), material('m2', { title: 'Fırın önü' })),
+  'GET /api/studio/materials?state=unshared': materialsPage(material('m1', { title: 'Raf fotoğrafı', share: null })),
+  'GET /api/studio/materials?state=unshared&limit=1': { ...materialsPage(material('m1', { share: null })), total: 57 },
+  'GET /api/studio/materials?olay_id=o1&state=live': materialsPage(material('m3', { title: 'Kadıköy masası' })),
   'POST /api/studio/olays/o2/confirm': olay('o2', { status: 'confirmed' }),
   'GET /api/studio/olays': [],
 };
@@ -49,19 +51,36 @@ describe('Dosyalar', () => {
     expect(await within(drawer).findByText('Raf fotoğrafı')).toBeInTheDocument();
     expect(within(drawer).getByText('Fırın önü')).toBeInTheDocument();
     expect(within(drawer).getAllByText(P.files.state.unshared)[0]).toBeInTheDocument();
-    await user.click(within(drawer).getAllByRole('button', { name: /Waiting for permission/ })[0]);
-    expect(within(drawer).queryByText('Fırın önü')).not.toBeInTheDocument();
+    // The chip counts the whole library, not what is on screen.
+    await user.click(await within(drawer).findByRole('button', { name: /Waiting for permission\s*57/ }));
+    await waitFor(() => expect(within(drawer).queryByText('Fırın önü')).not.toBeInTheDocument());
     await user.click(within(drawer).getByRole('button', { name: /Being checked/ }));
     await waitFor(() => expect(router.state.location.search).toBe('?files=1&queue=1'));
     expect(await within(drawer).findByText('Yeni yükleme')).toBeInTheDocument();
     expect(within(drawer).getByText(P.files.state.waiting)).toBeInTheDocument();
   });
 
+  it('shows a page of the library and the rest on demand', async () => {
+    const user = userEvent.setup();
+    open('/materials?files=1', {
+      ...files,
+      'GET /api/studio/materials?state=live': { materials: [material('m1', { title: 'Raf' })], total: 2, next_after: 'm1' },
+      'GET /api/studio/materials?state=live&after=m1': { materials: [material('m2', { title: 'Fırın' })], total: 2, next_after: null },
+    });
+    const drawer = await screen.findByRole('region', { name: P.files.title });
+    expect(await within(drawer).findByText('Showing 1 of 2')).toBeInTheDocument();
+    await user.click(within(drawer).getByRole('button', { name: 'Load more' }));
+    expect(await within(drawer).findByText('Fırın')).toBeInTheDocument();
+    expect(within(drawer).getByText('Raf')).toBeInTheDocument();
+    expect(within(drawer).getByText('Showing 2 of 2')).toHaveClass('sr-only');
+    expect(within(drawer).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
   it('shows a file the server drew with a role and frame this panel does not know', async () => {
     const later = { renderer: 'jeeta-later', role: 'some_new_role', variant: 'v1', frame: 'some_new_frame', sources: ['m1'] };
     const { router } = open('/materials?files=1', {
       ...files,
-      'GET /api/studio/materials': [material('m1', { title: 'Raf fotoğrafı' }), material('m9', { title: 'Yeni bir çizim', composition: later })],
+      'GET /api/studio/materials?state=live': materialsPage(material('m1', { title: 'Raf fotoğrafı' }), material('m9', { title: 'Yeni bir çizim', composition: later })),
       'GET /api/studio/materials/m9': { material: material('m9', { title: 'Yeni bir çizim', composition: later }), used_in: [] },
     });
     const drawer = await screen.findByRole('region', { name: P.files.title });

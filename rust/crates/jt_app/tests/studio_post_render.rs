@@ -196,7 +196,8 @@ async fn a_render_is_a_stored_file_and_a_composed_material() {
     assert_eq!(again.file.id, out.file.id);
     let all = library::materials_list(&w.d, &w.ctx, input(json!({})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert_eq!(all.iter().filter(|m| m.composition.is_some()).count(), 1);
 }
 
@@ -308,7 +309,8 @@ async fn a_text_that_does_not_fit_is_refused_naming_its_slot() {
     // Nothing was stored.
     let all = library::materials_list(&w.d, &w.ctx, input(json!({})))
         .await
-        .unwrap();
+        .unwrap()
+        .materials;
     assert!(all.iter().all(|m| m.composition.is_none()));
     // An unknown slot and a missing required one are refused before drawing.
     let mut i = cover("o3", "full_bottom", a.id);
