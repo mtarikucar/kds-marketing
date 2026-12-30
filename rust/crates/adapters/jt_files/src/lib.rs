@@ -10,7 +10,6 @@
 //! sought and read a chunk at a time, unchecked, since a part has no hash of its own.
 mod fetch;
 mod serve;
-mod small;
 use async_trait::async_trait;
 pub use fetch::CheckedMediaFetcher;
 use hmac::{Hmac, KeyInit, Mac};
@@ -20,8 +19,8 @@ use jt_app::{
         Clock,
         connectors::MediaUpload,
         files::{
-            ByteRange, ByteSource, FileStore, MAX_SEND_URL_LIFETIME, Staged, StagedUpload,
-            StoredFile, StreamedFile, StreamedPart, stage_conflict,
+            ByteRange, ByteSource, FileStore, MAX_SEND_URL_LIFETIME, SmallPictures, Staged,
+            StagedUpload, StoredFile, StreamedFile, StreamedPart, stage_conflict,
         },
     },
     usecases::files::{
@@ -40,7 +39,6 @@ pub use serve::{
     SEND_PURPOSE, SMALL_PER_WORKSPACE, SMALL_PURPOSE, range_ask, router, router_with_limits,
 };
 use sha2::{Digest, Sha256};
-pub use small::SMALL_SIDE;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Seek, Write},
@@ -121,8 +119,13 @@ pub struct DiskFiles {
     base: Url,
     key: [u8; 32],
     clock: Arc<dyn Clock>,
+    small: Option<Arc<dyn SmallPictures>>,
     small_makers: Arc<tokio::sync::Semaphore>,
 }
+/// How many small pictures are made at once, process-wide: each holds a decoded picture.
+const SMALL_MAKERS: usize = 2;
+/// The largest small picture read back; one is a few tens of kilobytes.
+const SMALL_MAX_BYTES: u64 = 2 * 1024 * 1024;
 impl DiskFiles {
     pub fn new(
         path: &Path,
@@ -150,7 +153,8 @@ impl DiskFiles {
             base,
             key,
             clock,
-            small_makers: small::makers(),
+            small: None,
+            small_makers: Arc::new(tokio::sync::Semaphore::new(SMALL_MAKERS)),
         })
     }
     fn check_root_identity(&self) -> Result<(), AppError> {
@@ -789,6 +793,12 @@ impl DiskFiles {
         }
         io(parent.sync_all())
     }
+    /// This store, making small pictures with `maker`; without one it has none.
+    #[must_use]
+    pub fn with_small_pictures(mut self, maker: Arc<dyn SmallPictures>) -> Self {
+        self.small = Some(maker);
+        self
+    }
     /// The small picture of file `id` when one is kept; `None` when it is still to be made.
     /// `NOT_FOUND` when the file itself is not there.
     fn small_kept(&self, ws: WorkspaceId, id: FileId) -> Result<Option<Vec<u8>>, AppError> {
@@ -804,14 +814,17 @@ impl DiskFiles {
             Err(_) => return Err(storage()),
         };
         let mut bytes = vec![];
-        io(file.take(small::SMALL_MAX_BYTES).read_to_end(&mut bytes))?;
+        io(file.take(SMALL_MAX_BYTES).read_to_end(&mut bytes))?;
         // One a crash cut short is made again.
         Ok(bytes.ends_with(&[0xff, 0xd9]).then_some(bytes))
     }
     /// The small picture of file `id`, made from it and kept beside it.
     fn small_make(&self, ws: WorkspaceId, id: FileId) -> Result<Vec<u8>, AppError> {
         let (_, file) = self.load(ws, id)?;
-        let bytes = small::shrink(&file.bytes, &file.mime)?;
+        let maker = self.small.as_ref();
+        let bytes = maker
+            .and_then(|m| m.shrink(&file.bytes, &file.mime))
+            .ok_or_else(|| AppError::not_found("small picture"))?;
         let parent = Arc::new(self.tenant(ws, false)?);
         let temp = Temp::new(&parent);
         io(temp.create()?.write_all(&bytes))?;

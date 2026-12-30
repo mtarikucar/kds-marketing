@@ -170,7 +170,34 @@ const JPEG_QUALITY: u8 = 92;
 /// orientation applied, since the copy carries none), what is see-through drawn on white.
 pub(crate) fn as_jpeg(bytes: &[u8], mime: &str, limits: &Limits) -> Result<Vec<u8>, ComposeError> {
     let source = decode(bytes, mime, "photo", limits)?;
-    let rgb = match source.pixels {
+    upright_jpeg(
+        DynamicImage::ImageRgb8(on_white(source.pixels)),
+        source.orientation,
+        JPEG_QUALITY,
+    )
+}
+
+/// The JPEG quality of a small copy, which is only ever looked at in a list.
+const SMALL_QUALITY: u8 = 78;
+
+/// [`as_jpeg`], at most `side` pixels on a side.
+pub(crate) fn small(
+    bytes: &[u8],
+    mime: &str,
+    side: u32,
+    limits: &Limits,
+) -> Result<Vec<u8>, ComposeError> {
+    let source = decode(bytes, mime, "photo", limits)?;
+    // On white before it is shrunk, or the hidden colour of see-through pixels bleeds in.
+    let mut image = DynamicImage::ImageRgb8(on_white(source.pixels));
+    if image.width() > side || image.height() > side {
+        image = image.thumbnail(side, side);
+    }
+    upright_jpeg(image, source.orientation, SMALL_QUALITY)
+}
+
+fn on_white(pixels: Pixels) -> RgbImage {
+    match pixels {
         Pixels::Rgb(i) => i,
         Pixels::Rgba(i) => {
             let (w, h) = i.dimensions();
@@ -182,14 +209,19 @@ pub(crate) fn as_jpeg(bytes: &[u8], mime: &str, limits: &Limits) -> Result<Vec<u
             }
             out
         }
-    };
-    let mut image = DynamicImage::ImageRgb8(rgb);
-    image.apply_orientation(source.orientation);
+    }
+}
+
+fn upright_jpeg(
+    mut image: DynamicImage,
+    orientation: Orientation,
+    quality: u8,
+) -> Result<Vec<u8>, ComposeError> {
+    image.apply_orientation(orientation);
     let mut out = Vec::new();
     image
         .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
-            &mut out,
-            JPEG_QUALITY,
+            &mut out, quality,
         ))
         .map_err(|e| ComposeError::Internal(format!("cannot encode: {e}")))?;
     Ok(out)

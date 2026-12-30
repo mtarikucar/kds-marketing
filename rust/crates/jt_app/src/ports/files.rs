@@ -195,6 +195,16 @@ pub const MAX_SEND_URL_LIFETIME: time::Duration = time::Duration::minutes(30);
 
 /// The types a small copy is made of ([`FileStore::small_picture`]).
 pub const SMALL_PICTURE_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
+/// The longest side of a small copy, in pixels: a list's tile at twice its size on the screen.
+pub const SMALL_PICTURE_SIDE: u32 = 640;
+
+/// Makes the small copies: decoding images is the renderer's alone, so a store asks for them.
+pub trait SmallPictures: Send + Sync {
+    /// Picture `bytes` of type `mime` as a JPEG of at most [`SMALL_PICTURE_SIDE`] on a side,
+    /// upright, what is see-through on white, on the calling thread. `None` when it cannot be read
+    /// or is too large to decode here.
+    fn shrink(&self, bytes: &[u8], mime: &str) -> Option<Vec<u8>>;
+}
 
 #[async_trait]
 pub trait FileStore: Send + Sync {

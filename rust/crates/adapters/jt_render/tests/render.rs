@@ -384,3 +384,42 @@ async fn a_see_through_png_becomes_a_jpeg_on_white() {
     assert!(out.get_pixel(60, 16).0.iter().all(|c| *c > 245));
     assert!(out.get_pixel(4, 16).0[0] > 170 && out.get_pixel(4, 16).0[1] < 50);
 }
+
+/// A list's copy of a phone's photo: small, upright, white where nothing was drawn; what does not
+/// read as a picture has none.
+#[test]
+fn a_small_copy_is_small_upright_and_on_white() {
+    use jt_app::ports::files::SmallPictures;
+    let maker = jt_render::Shrinker(jt_render::DecodeLimits::default());
+    let encoded = |img: image::DynamicImage, format| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, format).unwrap();
+        out.into_inner()
+    };
+    let read = |jpeg: Vec<u8>| image::load_from_memory(&jpeg).unwrap().into_rgb8();
+    // The see-through half hides black: it must not darken the edge of the drawn one.
+    let logo = image::RgbaImage::from_fn(1200, 1500, |x, _| {
+        image::Rgba(if x < 600 {
+            [255, 0, 0, 255]
+        } else {
+            [0, 0, 0, 0]
+        })
+    });
+    let logo = encoded(logo.into(), image::ImageFormat::Png);
+    let small = read(maker.shrink(&logo, "image/png").unwrap());
+    assert_eq!(small.dimensions(), (512, 640));
+    assert!(small.rows().nth(300).unwrap().all(|p| p.0[0] > 235));
+
+    let mut photo = encoded(
+        image::RgbImage::new(300, 200).into(),
+        image::ImageFormat::Jpeg,
+    );
+    // EXIF with one entry, orientation 6: turn a quarter clockwise.
+    let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    photo.splice(2..2, exif.iter().copied());
+    let small = read(maker.shrink(&photo, "image/jpeg").unwrap());
+    assert_eq!(small.dimensions(), (200, 300));
+
+    assert!(maker.shrink(&photo[..60], "image/jpeg").is_none());
+    assert!(maker.shrink(b"GIF89a", "image/gif").is_none());
+}

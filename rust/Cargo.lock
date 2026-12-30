@@ -2091,7 +2091,6 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac 0.13.0",
- "image",
  "jt_app",
  "jt_outbound",
  "jt_studio",
