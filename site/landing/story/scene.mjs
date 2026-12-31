@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import icons from '../icons.mjs';
-import { TOP, bake, block, contact, drawScreen, ink, lerp, makeAgent, makeBelt, makeCarrier, makeModels, makeModule, makePrice, makeRoad, makeTag, makeTruck, matte, paint, smooth } from './parts.mjs';
+import { DOCK, TOP, bake, block, contact, drawScreen, ease, follow, ink, lerp, makeAgent, makeBelt, makeCarrier, makeModels, makeModule, makePrice, makeRoad, makeTag, makeTruck, matte, paint, smooth, spring } from './parts.mjs';
 
 function softboxes(renderer) {
   const room = new THREE.Scene(); room.background = new THREE.Color('#ffffff');
@@ -24,6 +24,8 @@ const slot = (c, r, out = 0) => { const a = c * COL; const d = R - out; return {
 const bend = geo => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) / R; const d = R - p.getZ(i); p.setXYZ(i, Math.sin(a) * d, p.getY(i), CZ - Math.cos(a) * d); } geo.computeVertexNormals(); return geo; };
 const GX = 5.4; const RZ = 3.5; const SMALL = 0.66; // between two in a line; the rack, and how small an agent stands on it
 const SHADE = 0.2; const PERIOD = 2.4; // one piece of work
+
+const clamp = t => Math.min(1, Math.max(0, t));
 
 export function createStage(canvas, { phone, words, agents, modules, shelf, pick }) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
@@ -72,7 +74,7 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   shelf.forEach((row, i) => row.forEach((id, j) => {
     const c = j - 2; const r = MID + 1 - i; if (id !== '-') taken.add(`${c},${r}`); if (!id || id === '-') return;
     const g = makeModule(); scene.add(g);
-    items.push({ id, c, r, g, out: 0, away: 0, spot: 0, draw(m = g) { drawScreen(m.userData.screen, { name: modules[id].name, icon: icons[id], by: words.by }); } });
+    items.push({ id, c, r, g, pull: spring(), out: 0, away: 0, spot: 0, draw(m = g) { drawScreen(m.userData.screen, { name: modules[id].name, icon: icons[id], by: words.by }); } });
   }));
   const item = id => items.find(i => i.id === id);
   // Every free place is an outline. They appear as a wave from the middle and breathe a little.
@@ -106,18 +108,18 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   // ---- The one that comes down ----
   const main = makeModule({ open: true }); scene.add(main); const under = contact(2.9, 2.1, 0.42, 0.8); scene.add(under);
   const shades = Array.from({ length: 4 }, () => { const m = contact(2.9, 2.1, 0.42, 0.8); scene.add(m); return m; });
-  const price = makePrice(); price.position.set(0.8, 1.02, 1.09); main.add(price); price.userData.draw(words.ways[0]);
+  const price = makePrice(); price.position.set(0.8, 0.5, 1.09); main.add(price); price.userData.draw(words.ways[0]);
   const rack = new THREE.Group(); scene.add(rack);
   rack.add(block(5.2, 0.14, 0.9, 0.016, paint.clay, 0, 0.07, RZ), block(5.2, 0.1, 0.12, 0.016, paint.clay, 0, 0.17, RZ + 0.3), block(5.2, 0.1, 0.12, 0.016, paint.clay, 0, 0.17, RZ - 0.3)); { const m = contact(5.2, 0.9, 0.36, 0.6); m.position.z = RZ; rack.add(m); }
   const slots = agents.map((_, i) => (i - (agents.length - 1) / 2) * 1.2);
-  const carts = agents.map((a, i) => { const g = makeAgent(a); scene.add(g); return { g, a, t: 0, x: slots[i] }; });
+  const carts = agents.map((a, i) => { const g = makeAgent(a); scene.add(g); return { g, a, t: 0, v: 0, x: slots[i] }; });
   let agent = 0; let wait = 0; let chosen = pick; let own = ''; let mine = false;
 
   // The line: up to three more leave their shelves, each with an agent of its own; belts join them.
   const helpers = [2, 1, 3].map(i => { const g = makeAgent(agents[i]); scene.add(g); return g; });
   const belts = Array.from({ length: 3 }, (_, n) => {
     const g = makeBelt(GX - 2.9); scene.add(g); const { length } = g.userData;
-    return { g, length, pieces: Array.from({ length: 2 }, (_, i) => { const m = makeCarrier(); m.scale.setScalar(1.15); g.add(m); return { m, p: i / 2 * length }; }) };
+    return { g, length, pieces: Array.from({ length: 2 }, (_, i) => { const m = makeCarrier(); m.scale.setScalar(1.15); g.add(m); return { m, p: i / 2 * (length + 0.9) }; }) };
   });
   let row = [];
   const lineUp = () => { row = modules[chosen].line.filter((_, i) => i % 2 === 0); };
@@ -129,8 +131,8 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     const g = things[id]; g.position.set(x, 0, z); const tag = makeTag(words.far[i], true); tag.position.set({ port: 6.5, truck: 5.4, market: 3.2 }[id] || 2.6, high, 0); tag.scale.multiplyScalar(1.5); tag.material.fog = false; g.add(tag); scene.add(g); return { g, tag, i };
   });
 
-  const set = { at: 0, open: 0, line: 0, far: 0, price: 0 };
-  let w = 1; let h = 1; let running = 0; let shown = ''; let seated = -1; let swing = 0; let press = 0; let over = null; let born = 0; let aside = 0;
+  const set = { at: 0, open: 0, line: 0, far: 0, price: 0, drift: 0 };
+  let w = 1; let h = 1; let running = 0; let shown = ''; let seated = -1; let swing = 0; let press = 0; let over = null; let born = 0; let aside = 0; const slide = spring(); const GREY = new THREE.Color(ink.grey); const BLUE = new THREE.Color(ink.blue); const OWN = new THREE.Color(ink.own);
 
   // One view per chapter: turn, height angle, distance, look-at x y z, and where on the canvas that sits.
   const WY = rowY(MID) + 0.85; const WZ = CZ - R;
@@ -147,11 +149,11 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   const view = new Array(8).fill(0);
 
   function look() {
-    const i = Math.min(views.length - 2, Math.floor(set.at)); const t = smooth(set.at - i);
+    const i = Math.min(views.length - 2, Math.floor(set.at)); const t = ease(set.at - i);
     for (let k = 0; k < 8; k++) view[k] = k === 2 ? Math.exp(lerp(Math.log(views[i][2]), Math.log(views[i + 1][2]), t)) : lerp(views[i][k], views[i + 1][k], t);
     // A narrow screen shows three columns: it follows the chosen module along the shelf.
     if (phone) view[3] += aside * 3.4 * (1 - smooth(set.at, 0, 0.8));
-    const [az, el, reach, x, y, z, fx, fy] = view; const d = reach * (phone ? 1 : Math.max(1, 1.5 * h / w)); const a = (az + swing) * Math.PI / 180; const e = el * Math.PI / 180;
+    const [az, el, reach, x, y, z, fx, fy] = view; const d = reach * (phone ? 1 : Math.max(1, 1.5 * h / w)); const a = (az + swing + set.drift) * Math.PI / 180; const e = el * Math.PI / 180;
     camera.position.set(x + Math.sin(a) * Math.cos(e) * d, y + Math.sin(e) * d, z + Math.cos(a) * Math.cos(e) * d);
     camera.lookAt(x, y, z); camera.setViewOffset(w, h, -fx * w, -fy * h, w, h);
     const grow = phone ? Math.max(1, d / [45, 20, 41, 19.5, 27, 104][Math.round(set.at)]) : 1;
@@ -164,25 +166,25 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   const mix = (g, a, b, t, high = 0) => { g.position.set(lerp(a.x, b.x, t), lerp(a.y, b.y, t) + Math.sin(t * Math.PI) * high, lerp(a.z, b.z, t)); g.rotation.y = lerp(a.turn, b.turn, t); };
   function wall(dt) {
     born += dt; time.value += dt; reveal.value = born * 26; const at = set.at;
-    const near = item(chosen); aside += (Math.max(-1, Math.min(1, near.c)) - aside) * (1 - Math.exp(-dt * 4)); const down = smooth(at); const up = smooth(at, 3.05, 4); const turned = smooth(at, 2.1, 2.95);
+    const near = item(chosen); aside = follow(slide, Math.max(-1, Math.min(1, near.c)), dt, 6); const down = ease(at, 0.02, 0.98); const up = ease(at, 3.05, 4); const turned = ease(at, 2.05, 2.95);
     // Off the shelf and down to the floor, into its place in the line, around once as the visitor's own, and up again.
     const k = Math.max(0, row.indexOf(chosen)); const x = spot(k) * smooth(at, 1.15, 1.9) * (1 - smooth(at, 2.1, 2.9));
     mix(main, slot(near.c, near.r, 1.5 * near.out), { x, y: 0, z: 0, turn: 0 }, down, 1.4);
     if (at > 3) { const home = slot(0, MID, 0.35 + (1 - smooth(at, 3.7, 4)) * 3); mix(main, { x: 0, y: 0, z: 0, turn: 0 }, home, up, 0.6); }
-    main.rotation.y += Math.PI * 2 * (smooth(at, 0.1, 0.9) + turned);
+    main.rotation.y += Math.PI * 2 * turned;
     mine = turned > 0.5; main.visible = at > 0.02;
-    main.userData.skin.color.set(mine ? ink.own : ink.blue); under.position.set(main.position.x, 0.1, main.position.z); under.rotation.z = main.rotation.y; under.material.opacity = 0.42 * (1 - smooth(main.position.y, 0, 1.6)); under.visible = main.visible && under.material.opacity > 0.01;
+    main.userData.skin.color.copy(BLUE).lerp(OWN, smooth(turned, 0.3, 0.7)); under.position.set(main.position.x, 0.1, main.position.z); under.rotation.z = main.rotation.y; under.material.opacity = 0.42 * (1 - smooth(main.position.y, 0, 1.6)); under.visible = main.visible && under.material.opacity > 0.01;
     const tag = smooth(set.price); price.visible = tag > 0.01 && mine; price.scale.setScalar(Math.max(0.001, tag));
     for (const i of items) {
-      const goal = i.id === chosen && at < 0.5 ? 1 : i.id === over ? 0.45 : 0; i.out += (goal - i.out) * (1 - Math.exp(-dt * 7));
+      const goal = i.id === chosen && at < 0.5 ? 1 : i.id === over ? 0.45 : 0; i.out = follow(i.pull, goal, dt, 9);
       const place = row.indexOf(i.id); const joins = place >= 0 && i.id !== chosen;
-      const t = joins ? smooth(set.line, place * 0.1, place * 0.1 + 0.6) : 0;
+      const t = joins ? ease(set.line, place * 0.1, place * 0.1 + 0.65) : 0;
       mix(i.g, slot(i.c, i.r, 1.5 * i.out), { x: spot(place), y: 0, z: 0, turn: 0 }, t, 2);
-      i.g.userData.skin.color.set(i.id === chosen && !mine ? ink.blue : ink.grey);
+      i.g.userData.skin.color.copy(GREY).lerp(BLUE, i.id === chosen && !mine ? clamp(i.out) : 0);
       if (place >= 0) { const m = shades[place]; m.position.set(spot(place), 0.1, 0); m.material.opacity = joins ? 0.42 * smooth(t, 0.8, 1) : 0; m.visible = m.material.opacity > 0.01; }
-      i.g.visible = i.id !== chosen || at <= 0.02 || mine; const show = smooth(born * 1.6 - Math.hypot(i.c, i.r - MID) * 0.22, 0, 0.9); i.g.scale.setScalar(Math.max(0.001, show));
+      i.g.visible = i.id !== chosen || at <= 0.02 || mine; const show = ease(born - Math.hypot(i.c, i.r - MID) * 0.12, 0, 0.9); i.g.scale.setScalar(Math.max(0.001, show));
     }
-    let n = 0; for (const [place, id] of row.entries()) if (id !== chosen) { const g = helpers[n++]; const t = smooth(set.line, place * 0.1 + 0.5, place * 0.1 + 0.8); g.visible = t > 0.001; g.position.set(spot(place), lerp(7, TOP - 0.3, t), 0); g.scale.setScalar(Math.max(0.001, t)); }
+    let n = 0; for (const [place, id] of row.entries()) if (id !== chosen) { const g = helpers[n++]; const t = ease(set.line, place * 0.1 + 0.45, place * 0.1 + 0.85); g.visible = t > 0.001; g.position.set(spot(place), lerp(5.5, TOP - 0.3, t), DOCK); g.scale.setScalar(Math.max(0.001, t)); }
     while (n < 3) helpers[n++].visible = false;
     const free = 1 - smooth(at, 3.75, 3.98); yours.visible = free > 0.01; warm.opacity = free; glow.opacity = free * (0.12 + 0.07 * Math.sin(time.value * 2)); yours.userData.tag.material.opacity = free;
   }
@@ -191,21 +193,23 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     drive(dt); { const near = set.at < 0.9 || Math.abs(set.at - 4) < 0.6; for (const m of hall) m.receiveShadow = near; hall[0].castShadow = near; } // seen whole, the wall would lay its shadow over the site
     wait = Math.max(0, wait - dt); const at = set.at;
     const rise = main.userData.open(set.open);
-    const show = smooth(at, 0.45, 0.95) * (1 - smooth(at, 1.1, 1.5));
+    const show = ease(at, 0.45, 0.98) * (1 - ease(at, 1.08, 1.5));
     rack.visible = show > 0.01; rack.position.y = lerp(-1.2, 0, show); rack.scale.setScalar(Math.max(0.001, show));
     // The chosen agent waits in the rack until its module has landed, and leaves before the module becomes the visitor's.
     const works = at > 0.82 && at < 2.15;
     carts.forEach((c, i) => {
-      const goal = i === agent && works && wait === 0; c.t = goal ? Math.min(1, c.t + dt / 1.25) : Math.max(0, c.t - dt / (at > 2 ? 0.5 : 1.05));
-      const t = c.t; const across = smooth(t, 0.2, 0.72); const down = t > 0.72 ? Math.pow((t - 0.72) / 0.28, 2.2) : 0;
-      const lift = smooth(t, 0, 0.36) * (phone ? 1.7 : 2.4) + TOP * across; const m = main.position;
-      c.g.position.set(lerp(c.x, m.x, across), m.y + (down ? lerp(0.08 + lift, TOP - 0.3 + rise, down) : 0.08 + lift), lerp(RZ, m.z, across));
-      c.g.rotation.set(0, across * Math.PI * 2, Math.sin(across * Math.PI) * -0.16);
-      const size = Math.max(0.001, t > 0.05 ? (at > 2 ? smooth(t, 0.4, 0.8) : 1) : show); c.g.scale.setScalar(size * lerp(SMALL, 1, smooth(t, 0, 0.6))); c.g.visible = size > 0.01; if (t <= 0.05) c.g.position.y = lerp(-1.4, 0.08 + lift, show);
+      const goal = i === agent && works && wait === 0; // It gathers and loses speed, also when it is called back halfway.
+      c.v += ((goal ? 0.72 : at > 2 ? -1.4 : -0.8) - c.v) * (1 - Math.exp(-dt * 7)); c.t += c.v * dt; if (c.t >= 1 || c.t <= 0) { c.t = clamp(c.t); c.v = 0; }
+      const t = c.t; const across = ease(t, 0.12, 0.74); const down = ease(t, 0.62, 1);
+      const lift = ease(t, 0, 0.5) * (phone ? 1.7 : 2.4) + TOP * across; const m = main.position;
+      c.g.position.set(lerp(c.x, m.x, across), m.y + lerp(lerp(lerp(-1.4, 0.14, show), 0.14, across) + lift, TOP - 0.3 + rise, down), lerp(RZ, m.z + DOCK, across));
+      c.g.rotation.set(Math.sin(across * Math.PI) * 0.12, 0, Math.sin(across * Math.PI) * (m.x - c.x > 0 ? -0.1 : 0.1));
+      const size = Math.max(0.001, lerp(show, at > 2 ? smooth(t, 0.4, 0.8) : 1, smooth(t, 0, 0.4))); c.g.scale.setScalar(size * lerp(SMALL, 1, smooth(t, 0, 0.6))); c.g.visible = size > 0.01;
       if (goal && t === 1 && seated !== i) { seated = i; press = 1; }
       if (!goal && seated === i && t < 0.86) seated = -1;
     });
-    press = Math.max(0, press - dt * 3.4); const squash = 1 - Math.sin(press * Math.PI) * 0.05; main.scale.set(1 + (1 - squash) * 0.5, squash, 1 + (1 - squash) * 0.5);
+    // Taking an agent in, the lid gives a little.
+    press = Math.max(0, press - dt * 2.2); main.userData.lid.position.y -= Math.sin(ease(press) * Math.PI) * 0.045;
   }
 
   function run(dt) {
@@ -213,7 +217,7 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     belts.forEach((b, i) => {
       const k = i < row.length - 1 ? smooth(set.line, 0.45 + i * 0.12, 0.75 + i * 0.12) : 0; b.g.visible = k > 0.001; if (!b.g.visible) return;
       b.g.position.set(spot(i) + GX / 2, lerp(-0.7, 0, k), 0);
-      for (const x of b.pieces) { x.p = (x.p + dt * 0.62) % b.length; b.g.userData.at(x.p, x.m); }
+      for (const x of b.pieces) { x.p = (x.p + dt * 0.7) % (b.length + 0.9); b.g.userData.at(x.p, x.m); }
     });
     far.forEach(f => { const t = smooth(set.far, f.i * 0.1, f.i * 0.1 + 0.4); f.g.visible = t > 0.001; f.g.scale.set(1.2, 1.2 * Math.max(0.001, t), 1.2); f.tag.visible = !phone; f.tag.material.opacity = smooth(t, 0.7, 1); });
     letters();
@@ -221,12 +225,14 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   // What stands on the front of the one that comes down: its label, its work, or the visitor's name for it.
   function letters() {
     const step = Math.floor(running); const part = running % 1; const a = carts[seated]?.a; const label = set.at < 0.5;
-    const mark = mine ? `own ${own}` : label ? `label ${chosen}` : `${chosen} ${step}.${Math.round(part * 40)}.${seated}`;
-    if (mark === shown) return; shown = mark; const { screen } = main.userData;
+    const { screen, face, progress } = main.userData; face.opacity = mine ? 1 : smooth(Math.abs(set.at - 0.5), 0, 0.09);
+    progress(ease(part, 0, 0.92), !mine && !label && a ? face.opacity * (1 - smooth(part, 0.93, 1)) : 0);
+    const mark = mine ? `own ${own}` : label ? `label ${chosen}` : `${chosen} ${step}.${seated}`;
+    if (mark === shown) return; shown = mark;
     if (mine) return drawScreen(screen, { name: own, by: words.yourBy });
     if (label) return item(chosen).draw(main);
-    const { name, work } = modules[chosen]; const n = work.length;
-    drawScreen(screen, { name, who: a?.name, dot: a?.color, empty: words.empty, rows: [0, 1, 2].map(i => [work[(step + i) % n], i ? 0 : part]) });
+    const { name, work } = modules[chosen];
+    drawScreen(screen, { name, who: a?.name, dot: a?.color, empty: words.empty, rows: [0, 1, 2].map(i => work[(step + i) % work.length]) });
   }
 
   const ray = new THREE.Raycaster(); const at = new THREE.Vector2();
@@ -247,6 +253,12 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     resize(width, height, ratio) { w = width; h = height; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); },
     step(dt) { wall(dt); plug(dt); run(dt); look(); },
     draw() { renderer.render(scene, camera); },
+    // Everything is drawn once, out of sight, before the first picture: nothing has to be sent to the graphics card
+    // while the visitor scrolls.
+    warm() {
+      const was = []; scene.traverse(o => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+      renderer.setSize(32, 32, false); renderer.render(scene, camera); for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } renderer.setSize(w, h, false);
+    },
   };
   lineUp(); api.letter();
   return api;

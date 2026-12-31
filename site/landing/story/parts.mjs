@@ -7,6 +7,11 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const clamp = t => Math.min(1, Math.max(0, t));
 export const smooth = (t, a = 0, b = 1) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
+// A value that follows its goal like a weight on a damped spring: it starts softly, never overshoots, and does not
+// care how long a frame took.
+export const spring = (v = 0) => ({ v, d: 0 });
+export function follow(s, goal, dt, speed) { const e = Math.exp(-speed * dt); const x = s.v - goal; const k = s.d + speed * x; s.v = goal + (x + k * dt) * e; s.d = (s.d - speed * k * dt) * e; return s.v; }
+export const ease = (t, a = 0, b = 1) => { const x = clamp((t - a) / (b - a)); return x * x * x * (x * (x * 6 - 15) + 10); };
 const FONT = '"IBM Plex Sans", sans-serif';
 
 // Everything is the same matte white; shape, light and shade do the work. Colour is only ever a thin strip:
@@ -65,40 +70,54 @@ export function makeAgent({ name, color }) {
   return g;
 }
 
-// A module: a small container with ribbed sides, corner posts and a slot in the lid. Its front is its label, or the
-// work it is doing. Open, it shows what is inside: the functions as a plate of squares, the records as cards.
-export const TOP = 1.5;
-const W = 2.9; const D = 2.1;
+// A module: a cabinet that shows its job from outside. In front its label, or the work it is doing, set into the
+// face; on top the keys of its functions and the dock an agent stands in; on both sides the drawers of its records,
+// over a door where work comes in and goes out. Open, the keys and the records rise out of it.
+export const TOP = 1.5; export const DOCK = -0.5; // where the agent stands, back from the middle
+const W = 2.9; const D = 2.1; const BAY = { w: 2.62, h: 0.94, y: 0.75 };
 const shell = () => {
-  const g = new THREE.Group(); const c = paint.clay;
-  g.add(chip(W - 0.2, 0.1, D - 0.2, paint.base, 0, 0.05, 0), sharp(W - 0.08, 1.17, D - 0.06, c, 0, 0.675, 0));
-  for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(sharp(0.13, 1.26, 0.13, c, x * (W / 2 - 0.065), 0.63, z * (D / 2 - 0.065)));
-  for (const s of [-1, 1]) { g.add(chip(0.05, 0.09, D, c, s * (W / 2 - 0.02), 0.14, 0), chip(0.05, 0.09, D, c, s * (W / 2 - 0.02), 1.2, 0)); for (let i = 0; i < 9; i++) g.add(chip(0.06, 1, 0.1, c, s * (W / 2 - 0.035), 0.67, -0.8 + i * 0.2)); }
-  for (let i = 0; i < 13; i++) g.add(chip(0.1, 1, 0.05, c, -1.2 + i * 0.2, 0.67, -D / 2 + 0.02));
+  const g = new THREE.Group(); const c = paint.clay; const front = D / 2;
+  for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(chip(0.3, 0.06, 0.3, paint.base, x * (W / 2 - 0.25), 0.03, z * (front - 0.25)));
+  // The body is a core with its faces laid on it, so every recess is a real one.
+  g.add(chip(W - 0.36, 1.2, D - 0.3, paint.shade, 0, 0.68, 0), sharp(W, 0.16, 0.2, c, 0, 0.14, front - 0.1), sharp(W, 0.1, 0.2, c, 0, 1.27, front - 0.1), sharp(W, 1.26, 0.12, c, 0, 0.69, 0.06 - front));
+  for (const s of [-1, 1]) {
+    const x = s * W / 2;
+    g.add(sharp(0.14, 1.0, 0.2, c, x - s * 0.07, 0.72, front - 0.1), sharp(0.2, 1.26, 0.12, c, x - s * 0.1, 0.69, 0.06 - front), sharp(0.2, 0.1, D, c, x - s * 0.1, 1.27, 0));
+    // Two rows of drawers, then the door between its posts.
+    for (const y of [1.075, 0.795]) for (const z of [-1, 1]) g.add(sharp(0.16, 0.25, 0.87, c, x - s * 0.1, y, z * 0.455), chip(0.02, 0.045, 0.26, paint.base, x - s * 0.018, y + 0.05, z * 0.455));
+    g.add(sharp(0.2, 0.62, 0.42, c, x - s * 0.1, 0.36, -0.72), sharp(0.2, 0.62, 0.42, c, x - s * 0.1, 0.36, 0.72), chip(0.03, 0.56, 1.04, paint.dark, x - s * 0.16, 0.36, 0), chip(0.2, 0.05, 1.04, c, x - s * 0.1, 0.645, 0));
+  }
   return bake(g);
 };
 const cover = () => {
-  const g = new THREE.Group(); const c = paint.clay; g.add(sharp(W, 0.16, D, c, 0, TOP - 0.08, 0), chip(1.62, 0.012, 0.2, paint.dark, 0, TOP + 0.004, 0));
-  for (const s of [-1, 1]) g.add(chip(1.82, 0.05, 0.08, c, 0, TOP + 0.02, s * 0.14), chip(0.1, 0.05, 0.36, c, s * 0.86, TOP + 0.02, 0), chip(W - 0.3, 0.03, 0.05, c, 0, TOP + 0.012, s * 0.86), chip(W - 0.3, 0.03, 0.05, c, 0, TOP + 0.012, s * 0.5), chip(0.05, 0.03, 1.77, c, s * 1.275, TOP + 0.012, 0));
+  const g = new THREE.Group(); const c = paint.clay;
+  g.add(sharp(W, 0.13, D, c, 0, TOP - 0.065, 0));
+  // The dock: a collar around the slot.
+  g.add(chip(1.62, 0.012, 0.2, paint.dark, 0, TOP + 0.05, DOCK)); for (const s of [-1, 1]) g.add(sharp(2, 0.1, 0.13, c, 0, TOP + 0.04, DOCK + s * 0.165), sharp(0.19, 0.1, 0.2, c, s * 0.905, TOP + 0.04, DOCK));
+  // The keys: one for each function, in a tray of their own.
+  g.add(chip(2.44, 0.012, 0.84, paint.shade, 0, TOP + 0.004, 0.42)); for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) if (i || j) g.add(sharp(0.34, 0.07, 0.34, c, -1 + i * 0.4, TOP + 0.035, 0.22 + j * 0.4));
   return bake(g);
 };
 let parts;
 export function makeModule({ open = false } = {}) {
   parts ??= [shell(), cover()];
-  const g = new THREE.Group(); const skin = matte(ink.grey, 0.6); const lid = parts[1].clone();
-  g.add(parts[0].clone(), lid, chip(W - 0.03, 0.09, D - 0.03, skin, 0, 1.3, 0));
+  const g = new THREE.Group(); const skin = matte(ink.grey, 0.6); const lid = new THREE.Group(); lid.add(parts[1].clone(), sharp(0.34, 0.07, 0.34, skin, -1, TOP + 0.035, 0.22));
+  g.add(parts[0].clone(), lid, chip(W - 0.05, 0.05, D - 0.05, skin, 0, 1.345, 0));
   const tray = new THREE.Group(); const records = new THREE.Group();
   if (open) {
     tray.add(sharp(W - 0.2, 0.06, D - 0.2, paint.clay));
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) tray.add(sharp(0.5, 0.12, 0.5, i * 3 + j === 4 ? paint.blue : paint.clay, -0.96 + i * 0.64, 0.09, -0.62 + j * 0.62));
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) tray.add(sharp(0.5, 0.12, 0.5, i * 3 + j === 4 ? skin : paint.clay, -0.96 + i * 0.64, 0.09, -0.62 + j * 0.62));
     for (let i = 0; i < 5; i++) records.add(sharp(2.3, 0.86, 0.04, paint.clay, 0, 0, -0.72 + i * 0.36), chip(0.5, 0.1, 0.05, paint.shade, -0.8 + i * 0.36, 0.46, -0.72 + i * 0.36));
     g.add(bake(tray), bake(records));
   }
-  const t = sheet(W, 1.3, 330);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(W, 1.3), new THREE.MeshBasicMaterial({ map: t.map, toneMapped: false, transparent: true }));
-  screen.position.set(0, 0.65, D / 2 - 0.02); g.add(screen);
+  const t = sheet(BAY.w, BAY.h, 330);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(BAY.w, BAY.h), new THREE.MeshBasicMaterial({ map: t.map, toneMapped: false, transparent: true }));
+  screen.position.set(0, BAY.y - 0.03, D / 2 - 0.1); g.add(screen);
+  // How far the first piece of work is: a bar that grows over its row.
+  const bar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: ink.blue, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })); bar.position.set((ROW0.x - BAY.w * 330 / 2) / 330, BAY.y - 0.03 + (BAY.h * 330 / 2 - ROW0.y - ROW0.h / 2) / 330, D / 2 - 0.094); bar.scale.y = ROW0.h / 330; bar.visible = false; g.add(bar);
   g.userData = {
-    lid, screen: t, skin,
+    lid, screen: t, face: screen.material, bar, skin,
+    progress(part, seen) { bar.visible = seen > 0.01; bar.scale.x = Math.max(0.001, part * (BAY.w * 330 - ROW0.x * 2) / 330); bar.material.opacity = 0.24 * seen; },
     open(k) {
       const a = smooth(k, 0, 0.55); const b = smooth(k, 0.2, 0.8);
       lid.position.y = a * 2.15; tray.visible = records.visible = k > 0.001;
@@ -124,32 +143,32 @@ function drawIcon(g, shapes, x, y, size) {
   g.restore();
 }
 // The front of a module, laid out like its card in the Store: on the shelf its icon, name and maker, at work what it is doing.
+const ROW0 = { x: 34, y: 84, h: 66, step: 74 };
 export function drawScreen({ c, g, map }, { name, icon, by, who, dot, rows, empty }) {
   const w = c.width; const h = c.height; const box = (x, y, bw, bh, r, fill) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, bw, bh, r); g.fill(); };
   g.clearRect(0, 0, w, h); g.textBaseline = 'middle'; g.textAlign = 'left';
+  box(0, 0, w, h, 0, rows ? '#fbfbfc' : '#f0f1f3');
   if (!rows) {
-    g.fillStyle = g.strokeStyle = ink.text; if (icon) drawIcon(g, icon, 70, 78, 124);
-    fitText(g, name, w - 110, 108, 600); g.fillText(name, 66, 290);
-    g.globalAlpha = 0.7; fitText(g, by, 600, 66, 500); g.fillText(by, icon ? 230 : 70, 142); g.globalAlpha = 1;
+    const x = icon ? 232 : 52; g.fillStyle = g.strokeStyle = ink.text; if (icon) drawIcon(g, icon, 50, 84, 144);
+    fitText(g, name, w - x - 40, 116, 600); g.fillText(name, x, 126);
+    g.globalAlpha = 0.7; fitText(g, by, w - x - 40, 64, 500); g.fillText(by, x + 3, 214); g.globalAlpha = 1;
   } else {
-    box(46, 40, w - 92, h - 80, 8, '#ffffff');
-    g.fillStyle = ink.text; g.font = `600 52px ${FONT}`; g.fillText(name, 66, 88);
-    g.textAlign = 'right'; g.font = `500 40px ${FONT}`; g.fillStyle = who ? ink.text : ink.soft; g.fillText(who || empty, w - 66, 90);
-    if (who) box(w - 66 - g.measureText(who).width - 44, 76, 26, 26, 6, dot);
+    g.fillStyle = ink.text; g.font = `600 48px ${FONT}`; g.fillText(name, 36, 46);
+    g.textAlign = 'right'; g.font = `500 38px ${FONT}`; g.fillStyle = who ? ink.text : ink.soft; g.fillText(who || empty, w - 36, 47);
+    if (who) box(w - 36 - g.measureText(who).width - 40, 34, 24, 24, 5, dot);
     g.textAlign = 'left';
-    rows.forEach(([text, part], i) => {
-      const y = 134 + i * 82; box(60, y, w - 120, 70, 10, '#eef0f3');
-      if (part > 0) box(60, y, Math.max(24, (w - 120) * Math.min(1, part)), 70, 10, '#c3d2ee');
-      g.fillStyle = ink.text; fitText(g, text, w - 170, 40, 500); g.fillText(text, 84, y + 37);
-    });
+    rows.forEach((text, i) => { const y = ROW0.y + i * ROW0.step; box(ROW0.x, y, w - ROW0.x * 2, ROW0.h, 6, '#eaecef'); g.fillStyle = ink.text; fitText(g, text, w - 130, 38, 500); g.fillText(text, ROW0.x + 22, y + 35); });
   }
+  // The panel lies deep in the face: its edge casts a soft shade on it.
+  const dim = g.createLinearGradient(0, 0, 0, 34); dim.addColorStop(0, '#2b303844'); dim.addColorStop(1, '#2b303800'); g.fillStyle = dim; g.fillRect(0, 0, w, 34);
+  const side = g.createLinearGradient(0, 0, 22, 0); side.addColorStop(0, '#2b303830'); side.addColorStop(1, '#2b303800'); g.fillStyle = side; g.fillRect(0, 0, 22, h);
   map.needsUpdate = true;
 }
 
 // What joins two modules: a piece of road. A carrier takes each piece of work across; where it is, is a function of distance.
 export function makeBelt(length) {
   const g = new THREE.Group(); for (const s of [-1, 1]) g.add(chip(length, 0.05, 0.07, paint.clay, 0, 0.115, s * 0.62)); for (let i = 0; i < 4; i++) g.add(chip(0.34, 0.012, 0.05, paint.shade, (i - 1.5) * length / 4, 0.094, 0)); bake(g);
-  g.userData = { length, at(p, object) { object.position.set(p - length / 2, 0.09, 0); } };
+  g.userData = { length, at(p, object) { object.position.set(p - length / 2 - 0.45, 0.09, 0); } };
   return g;
 }
 export function makeCarrier(load = 0) {
@@ -189,7 +208,7 @@ export const makeTruck = () => bake(new THREE.Group().add(
   ...[-3.1, -2.2, 0.9, 2.65].flatMap(x => [-0.76, 0.76].flatMap(z => wheel(0.42, x, 0.42, z, 0.28)))));
 export function makeModels() {
   const group = (...parts) => { const g = new THREE.Group(); g.add(...parts); return bake(g); };
-  const seat = () => [parts[0].clone(), parts[1].clone(), chip(W - 0.03, 0.09, D - 0.03, paint.shade, 0, 1.3, 0), sharp(1.4, 1.2, 0.15, paint.clay, 0, 2.05, 0)];
+  const seat = () => [parts[0].clone(), parts[1].clone(), sharp(1.4, 1.2, 0.15, paint.clay, 0, 2.05, DOCK)];
   const joint = (r, h, x, y) => [cy(r, h, x, y, 0, Math.PI / 2), cy(r * 0.5, h + 0.08, x, y, 0, Math.PI / 2)];
   const arm = group(...seat(), cy(0.95, 0.16, 3, 0.08, 0), cy(0.75, 0.4, 3, 0.3, 0), cy(0.5, 0.6, 3, 0.8, 0), ...joint(0.44, 0.7, 3, 1.1), ob(0.42, 2.1, 0.42, 3.35, 2.05, 0, 0, 0, -0.32), ...joint(0.38, 0.64, 3.72, 3.1), ob(2.1, 0.36, 0.36, 4.6, 3.4, 0, 0, 0, 0.32), ...joint(0.28, 0.54, 5.55, 3.7), ob(0.22, 0.9, 0.22, 5.6, 3.1, 0), ob(0.8, 0.12, 0.3, 5.6, 2.65, 0), dk(0.08, 0.42, 0.24, 5.28, 2.4, 0), dk(0.08, 0.42, 0.24, 5.92, 2.4, 0), ob(1.6, 0.5, 1.4, 5.6, 0.25, 0), ob(0.6, 0.6, 0.6, 5.6, 0.8, 0));
   const human = group(...seat(), ob(0.62, 0.66, 0.6, 3, 4.3, 0), dk(0.5, 0.18, 0.04, 3, 4.36, 0.3), cy(0.16, 0.3, 3, 3.9, 0), ob(1.2, 1.2, 0.62, 3, 3.2, 0), ob(0.7, 0.4, 0.5, 3, 2.5, 0), ob(0.9, 0.36, 0.52, 3, 2.2, 0), ...[-1, 1].flatMap(s => [ob(0.4, 0.95, 0.44, 3 + s * 0.27, 1.55, 0), ...joint(0.17, 0.46, 3 + s * 0.27, 1.02).map(m => { m.rotation.set(0, 0, Math.PI / 2); return m; }), ob(0.34, 0.85, 0.38, 3 + s * 0.27, 0.56, 0), ob(0.42, 0.16, 0.76, 3 + s * 0.27, 0.08, 0.12), cy(0.24, 0.3, 3 + s * 0.74, 3.62, 0, 0, 0, Math.PI / 2), ob(0.3, 0.95, 0.34, 3 + s * 0.84, 3.15, 0, 0, 0, s * 0.12)]), ob(0.26, 0.26, 0.95, 2.05, 2.66, 0.45), ob(0.26, 0.26, 0.95, 3.95, 2.66, 0.45), ...box(3, 2.66, 1.3, 1.6).slice(0, 1));
