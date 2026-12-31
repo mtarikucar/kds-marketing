@@ -9,6 +9,7 @@ import { QueryState } from '@/components/QueryState';
 import { Button, EmptyState, Lead, LeadNumbers, PageHeader, cn, toast } from '@/components/ui';
 import { copyText } from '@/lib/clipboard';
 import { moduleMissing, useModules } from '@/lib/modules';
+import { ModuleQuality, QualityList } from '@/pages/quality/Quality';
 import { Place, Row, Sign, list, tile } from './Front';
 import { Needs, NextStep, OfferMore, oneButton } from './Offer';
 import { Maker, Status, between, byUse, itemPage, useItems, type Item } from './items';
@@ -86,7 +87,7 @@ function OfferPage({ item, items }: { item: Item; items: Item[] }) {
   return (
     <>
       <Shape item={item} items={items} action={button && step} step={!button && step} steps={data?.steps ?? []}
-        more={data && <OfferMore offer={data} />} needs={data && <Needs requirements={data.requirements} missing={data.missing} />} />
+        more={data && <OfferMore offer={data} />} needs={data && <><Needs requirements={data.requirements} missing={data.missing} /><QualityList answers={data.answers} /></>} />
       {!data && <QueryState query={offer}>{null}</QueryState>}
     </>
   );
@@ -99,7 +100,7 @@ function KnownPage({ item, items }: { item: Item; items: Item[] }) {
   const blueprint = modules?.modules.find((m) => m.blueprint.id === (item.mine ?? item.id))?.blueprint;
   // Its maker reads the page as the others do, and goes on from their own modules.
   const action = item.mine ? <Button asChild variant="outline"><Link to="/showcase?tab=own">{t('showcase.own')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : item.opens ? <Button asChild><Link to={item.opens}>{t('showcase.openModule')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : <Status item={item} />;
-  return <Shape item={item} items={items} action={action} steps={blueprint?.workflow ?? []} needs={<Needs requirements={blueprint?.requirements ?? []} missing={moduleMissing(modules, item.mine ?? item.id)} />} />;
+  return <Shape item={item} items={items} action={action} steps={blueprint?.workflow ?? []} needs={<><Needs requirements={blueprint?.requirements ?? []} missing={moduleMissing(modules, item.mine ?? item.id)} /><ModuleQuality module={item.mine ?? item.id} /></>} />;
 }
 
 /** The page of one module of the showcase: what it does, where it would stand here and how to have it. */

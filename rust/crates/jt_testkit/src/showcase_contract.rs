@@ -50,6 +50,7 @@ fn version(o: &Offer, n: i32) -> OfferVersion {
                 consumes: vec![],
                 produces: vec![],
                 formats: vec![],
+                answers: Default::default(),
             },
             code: None,
         },

@@ -40,6 +40,7 @@ pub fn cargo() -> Blueprint {
         consumes: vec!["sale".into()],
         produces: vec![],
         formats: vec![],
+        answers: Default::default(),
     }
 }
 
@@ -53,6 +54,7 @@ pub fn priced(price_minor: i64) -> OfferInput {
         note: String::new(),
         code_is_read: false,
         health_records: None,
+        answers: jt_testkit::maker_answers(),
     }
 }
 

@@ -28,6 +28,15 @@ async fn module_routes_enforce_auth_tenant_permissions_core_and_strict_manifests
         // A new workspace has the strategy and nothing else.
         1,
     );
+    let asked = "/api/workspace/quality?module_id=strategy";
+    let answers = ok_json(p.get(asked, &a).await).await;
+    assert_eq!(answers[0]["answers"].as_array().unwrap().len(), 22);
+    expect_error(
+        p.get("/api/workspace/quality?module_id=nothing", &a).await,
+        StatusCode::NOT_FOUND,
+        "NOT_FOUND",
+    )
+    .await;
     let blueprint = json!({
         "id":"quality-review", "name":"Quality review", "version":"1.0",
         "description":"Review supplied work", "requirements":["workshop.sensor"],

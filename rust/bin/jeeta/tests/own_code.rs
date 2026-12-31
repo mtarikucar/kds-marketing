@@ -73,6 +73,7 @@ async fn world(name: &str) -> World {
         consumes: vec![],
         produces: vec!["trend".into()],
         formats: vec![],
+        answers: Default::default(),
     };
     let blueprint = Some(trends);
     modules::install(&d, &owner, "trend-watch", InstallInput { blueprint })

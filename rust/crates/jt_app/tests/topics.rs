@@ -65,6 +65,7 @@ impl World {
             consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
             produces: produces.iter().map(|k| (*k).to_owned()).collect(),
             formats: vec![],
+            answers: Default::default(),
         };
         modules::install(
             &self.deps,
@@ -352,6 +353,7 @@ async fn a_type_outlives_the_module_that_brought_it() {
         consumes: vec![],
         produces: vec!["part".into()],
         formats: vec![],
+        answers: Default::default(),
     };
     maker.formats = vec![jt_app::usecases::formats::Format {
         kind: "part".into(),

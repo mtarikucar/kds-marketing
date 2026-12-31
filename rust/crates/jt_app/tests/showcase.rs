@@ -32,6 +32,7 @@ fn blueprint(id: &str, steps: &[&str]) -> Blueprint {
         consumes: vec!["sale".into()],
         produces: vec![],
         formats: vec![],
+        answers: Default::default(),
     }
 }
 
@@ -45,6 +46,7 @@ fn offering(pricing: Pricing) -> OfferInput {
         note: String::new(),
         code_is_read: false,
         health_records: None,
+        answers: jt_testkit::maker_answers(),
     }
 }
 
@@ -755,4 +757,105 @@ async fn the_showcase_tells_the_work_nobody_has_made() {
     assert_eq!(wanted(&w, &w.owner_ctx, "trend").await, before);
     assert_eq!(wanted(&w, &w.owner_ctx, "gizli_konu").await, 0);
     assert_eq!(wanted(&w, &buyer, "gizli_konu").await, 0);
+}
+
+/// The questions its maker left open are asked together, "missing" is an answer like the others,
+/// and what was said goes with the module to whoever takes it, and into the next version.
+#[tokio::test]
+async fn a_module_goes_out_only_with_its_makers_answers() {
+    use jt_app::usecases::quality::{self, Answer, By, State};
+    let (w, buyer) = market().await;
+    let open = OfferInput {
+        title: String::new(),
+        answers: Default::default(),
+        ..offering(Pricing::Free)
+    };
+    let e = showcase::offer(&w.deps, &w.owner_ctx, open)
+        .await
+        .unwrap_err();
+    let problems = e.details["problems"].as_array().unwrap();
+    let asked: Vec<_> = problems
+        .iter()
+        .filter_map(|p| p["details"]["question"].as_str())
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "reliability",
+            "performance",
+            "maintainability",
+            "testability",
+            "usability",
+            "accessibility"
+        ]
+    );
+    assert_eq!(
+        problems.len(),
+        7,
+        "the missing title is said with them: {e:?}"
+    );
+
+    let answer = |state, why: &str| Answer {
+        state,
+        why: why.into(),
+    };
+    let mut input = offering(Pricing::Free);
+    input
+        .answers
+        .insert("scalability".into(), answer(State::Met, "x"));
+    input
+        .answers
+        .insert("usability".into(), answer(State::Met, " "));
+    let e = showcase::offer(&w.deps, &w.owner_ctx, input)
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["problems"].as_array().unwrap().len(), 2, "{e:?}");
+
+    let mut input = offering(Pricing::Free);
+    let said = answer(State::Missing, "Its screen was not tried on a phone.");
+    input.answers.insert("accessibility".into(), said.clone());
+    let own = showcase::offer(&w.deps, &w.owner_ctx, input).await.unwrap();
+    review(&w, &own, true).await;
+
+    let seen = showcase::get(&w.deps, &buyer, own.offer_id).await.unwrap();
+    assert_eq!(seen.answers.len(), 22);
+    // The seller's own page says what the buyers read.
+    let sellers = quality::read(&w.deps, &w.owner_ctx, Some(&own.module_id));
+    let sellers = &sellers.await.unwrap()[0].answers;
+    assert_eq!(serde_json::json!(sellers), serde_json::json!(seen.answers));
+    let taken = showcase::take(&w.deps, &buyer, own.offer_id, TakeInput::default())
+        .await
+        .unwrap();
+    let here = quality::read(&w.deps, &buyer, Some(&taken.module_id))
+        .await
+        .unwrap();
+    let of = |q: &str| {
+        here[0]
+            .answers
+            .iter()
+            .find(|a| a.question == q)
+            .unwrap()
+            .clone()
+    };
+    let theirs = of("accessibility");
+    assert_eq!((theirs.state, theirs.by), (Some(State::Missing), By::Maker));
+    assert_eq!(theirs.why, Some(said.why.clone()));
+    assert_eq!(of("deployability").by, By::Jeeta);
+
+    // The next version keeps what was said, with what is said anew over it; the one after, too.
+    let mended = answer(State::Partly, "Tried on a phone once.");
+    for (n, answers) in [
+        (2, [("accessibility".into(), mended.clone())].into()),
+        (3, Default::default()),
+    ] {
+        let next = OfferInput {
+            summary: format!("Now with more, {n}"),
+            answers,
+            ..offering(Pricing::Free)
+        };
+        let own = showcase::offer(&w.deps, &w.owner_ctx, next).await.unwrap();
+        assert_eq!(own.latest_version, n);
+        assert_eq!(own.answers.len(), 6);
+        assert_eq!(own.answers["accessibility"], mended);
+    }
 }

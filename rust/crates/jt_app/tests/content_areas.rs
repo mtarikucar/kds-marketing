@@ -1322,6 +1322,7 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
                 consumes: vec![],
                 produces: vec!["material".into()],
                 formats: vec![],
+                answers: Default::default(),
             }),
         },
     )

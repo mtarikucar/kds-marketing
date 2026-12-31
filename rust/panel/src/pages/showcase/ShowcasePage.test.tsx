@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { MakerAnswer, QualityAnswer } from '@/api/quality';
 import type { OwnOffer, Showcase, ShowcaseCard, ShowcaseDetail, ShowcaseOrder, ShowcaseQuote } from '@/api/showcase';
 import { me } from '@/test/fixtures';
 import { LOADED } from '@/test/leads';
@@ -40,10 +41,17 @@ const order = (over: Partial<ShowcaseOrder> = {}): ShowcaseOrder => ({
   seller: { name: 'Berber Ltd', address: 'Konya', contact: 'berber@example.test' }, payer: { name: 'Ada', email: 'ada@example.test', phone: '0555', address: 'Ankara' },
   pay_url: null, paid_at: '2026-12-29T10:00:00Z', installed: true, transfer: 'none', transfer_from: '2027-01-20T10:00:00Z', transfer_refused: false, can_refund: true, ...over,
 });
+const said: MakerAnswer = { state: 'met', why: 'Tried here' };
+/** The two questions its maker answers, and one that is Jeeta's. */
+const quality = (maker: MakerAnswer | null) => [{ module_id: 'stock-count', name: 'Stok sayımı', met: 1, answers: [
+  { question: 'deployability', asks: 'Can it be taken back alone?', state: 'met', why: 'Each version is its own.', by: 'jeeta' },
+  ...[['usability', 'Does the work succeed at the first try?'], ['fault_tolerance', 'Does its failure stay inside it?']].map(([question, asks]) => ({ question, asks, state: maker?.state ?? null, why: maker?.why ?? null, by: 'maker' })),
+] }];
 const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': managing,
   'GET /api/workspace/modules': modules,
   'GET /api/showcase/numbers': { modules: [] },
+  'GET /api/workspace/quality': quality(said),
   'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false, seller_known: true, ...over },
   ...more,
 });
@@ -406,8 +414,34 @@ describe('ShowcasePage', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'By quote' }));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toEqual({
-      module_id: 'stock-count', title: 'Stok sayımı', summary: 'Rafları haftalık sayar.', pricing: { kind: 'quote' }, note: '',
+      module_id: 'stock-count', title: 'Stok sayımı', summary: 'Rafları haftalık sayar.', pricing: { kind: 'quote' }, note: '', answers: { usability: said, fault_tolerance: said },
     }));
+  });
+
+  it('sends_a_module_only_with_every_question_answered', async () => {
+    const calls = mockFetch(answers({}, { 'GET /api/workspace/quality': quality(null), 'POST /api/showcase/offers': own() }));
+    renderAt('/showcase?tab=own&module=stock-count');
+    const sheet = within(await screen.findByRole('dialog', {}, LOADED));
+    await userEvent.click(within(await sheet.findByRole('group', { name: 'Does the work succeed at the first try?' })).getByText('Yes'));
+    await userEvent.type(sheet.getByLabelText('How do you know?'), 'Tried here');
+    expect(sheet.getByRole('button', { name: 'Send for review' })).toBeDisabled();
+    // Saying that something is missing is an answer like the others.
+    await userEvent.click(within(sheet.getByRole('group', { name: 'Does its failure stay inside it?' })).getByText('No'));
+    await userEvent.type(sheet.getByLabelText('What is missing?'), 'It stops everything');
+    await userEvent.click(sheet.getByRole('button', { name: 'Send for review' }));
+    await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ answers: { usability: said, fault_tolerance: { state: 'missing', why: 'It stops everything' } } }));
+  });
+
+  it('shows_a_buyer_what_the_module_lacks_and_whose_word_it_is', async () => {
+    const lacks: MakerAnswer = { state: 'missing', why: 'Only two people tried it' };
+    mockFetch(answers({ offers: [card()] }, { 'GET /api/showcase/offers/o1': detail({ answers: quality(lacks)[0].answers as QualityAnswer[] }) }));
+    renderAt('/showcase/o1');
+    const box = within(await screen.findByRole('region', { name: /Stands on its own/ }, LOADED));
+    expect(box.getByText('1 of 3')).toBeInTheDocument();
+    expect(box.queryByText(lacks.why)).not.toBeInTheDocument();
+    await userEvent.click(box.getByRole('button', { name: 'Does the work succeed at the first try?' }));
+    expect(box.getByText(lacks.why)).toBeInTheDocument();
+    expect(box.getByText('Usability · Said by who made it')).toBeInTheDocument();
   });
 
   it('says_why_an_own_offer_was_refused', async () => {

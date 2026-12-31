@@ -6610,6 +6610,51 @@
     "left": "{{n}} recovery codes left",
     "back": "Use another account"
   },
+  "quality": {
+    "title": "Stands on its own",
+    "met": "{{n}} of {{of}}",
+    "makers": "Said by who made it",
+    "yours": "What buyers ask",
+    "how": "How do you know?",
+    "lacks": "What is missing?",
+    "name": {
+      "scalability": "Scalability",
+      "availability": "Availability",
+      "reliability": "Reliability",
+      "performance": "Performance",
+      "fault_tolerance": "Fault tolerance",
+      "resilience": "Resilience",
+      "recoverability": "Recoverability",
+      "durability": "Durability",
+      "consistency": "Consistency",
+      "maintainability": "Maintainability",
+      "modularity": "Modularity",
+      "extensibility": "Extensibility",
+      "reusability": "Reusability",
+      "testability": "Testability",
+      "deployability": "Deployability",
+      "security": "Security",
+      "observability": "Observability",
+      "auditability": "Auditability",
+      "portability": "Portability",
+      "interoperability": "Interoperability",
+      "usability": "Usability",
+      "accessibility": "Accessibility"
+    },
+    "state": {
+      "met": "Meets",
+      "partly": "Partly",
+      "missing": "Does not meet",
+      "unproven": "Not seen in real use",
+      "open": "Not answered"
+    },
+    "answer": {
+      "met": "Yes",
+      "partly": "Partly",
+      "missing": "No",
+      "unproven": "Not tried"
+    }
+  },
   "showcase": {
     "searchHint": "What do you need done?",
     "toFront": "Back to the front of the store",

@@ -11,6 +11,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::auth::{self, RegisterInput};
 use jt_app::usecases::modules::{self, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposeInput};
+use jt_app::usecases::quality;
 use jt_app::usecases::showcase::{
     self, CheckSellerInput, OfferInput, ReviewInput, StopInput, TRIAL, TakeInput,
 };
@@ -176,6 +177,7 @@ impl World {
             note: String::new(),
             code_is_read,
             health_records: Some(false),
+            answers: jt_testkit::maker_answers(),
         }
     }
     async fn listed(&self, pricing: Pricing) -> Uuid {
@@ -378,6 +380,9 @@ async fn code_from_the_showcase_runs_only_after_its_new_owner_says_yes() {
         .await
         .unwrap();
     assert!(w.on_list(&w.buyer).await);
+    // What its maker answered for it came with it.
+    let here = quality::read(&w.deps, &w.buyer, Some(KEY)).await.unwrap();
+    assert!(here[0].answers.iter().all(|a| a.state.is_some()));
     // It comes without a record of the seller, and its records stay here.
     assert_eq!(w.notes(&w.buyer).await.unwrap(), json!([]));
     w.run(&w.buyer, "ekle", json!({"ad": "alıcının"}))

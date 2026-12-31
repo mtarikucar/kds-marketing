@@ -51,6 +51,16 @@ describe('modular agent center', () => {
     expect(within(box).getByText('jeeta_flow_records')).toBeInTheDocument();
   });
 
+  it('says what the module cannot do on its own, and why at a tap', async () => {
+    const answer = { question: 'reusability', asks: 'Can it be installed a second time?', state: 'missing', why: 'A workspace holds one of it.', by: 'jeeta' };
+    mockFetch(answers({ 'GET /api/workspace/quality': [{ module_id: 'field-research', name: 'Saha', met: 0, answers: [answer] }] }));
+    renderAt('/modules/field-research');
+    const box = within(await screen.findByRole('region', { name: /Stands on its own/ }));
+    expect(box.getByText('Does not meet')).toBeInTheDocument();
+    await userEvent.click(box.getByRole('button', { name: answer.asks }));
+    expect(box.getByText(answer.why)).toBeInTheDocument();
+  });
+
   it('names an either-or requirement in words and marks whether it is connected', async () => {
     const outreach = { ...legacyModules.modules.find(m => m.blueprint.id === 'outreach')!, blueprint: { ...legacyModules.modules.find(m => m.blueprint.id === 'outreach')!.blueprint, requirements: ['mailbox|sms_line|whatsapp_cloud', 'Serbest not'] } };
     const data = { ...legacyModules, modules: legacyModules.modules.map(m => m.blueprint.id === 'outreach' ? outreach : m), availability: { outreach: { ready: false, missing: ['mailbox|sms_line|whatsapp_cloud'] } } };

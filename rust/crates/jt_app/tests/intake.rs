@@ -71,6 +71,7 @@ impl World {
             consumes: vec![],
             produces: produces.iter().map(|k| (*k).to_owned()).collect(),
             formats: vec![],
+            answers: Default::default(),
         };
         let input = InstallInput {
             blueprint: Some(blueprint),

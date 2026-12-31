@@ -16,6 +16,7 @@ use jt_tenancy::Permission;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use super::{NoArgs, ToolDef, args, to_json};
@@ -351,6 +352,12 @@ struct OfferArgs {
     /// person says. Such a module runs on Jeeta's own server only.
     #[serde(default)]
     health_records: Option<bool>,
+    /// What its maker answers for it, by question: usability, accessibility, maintainability,
+    /// testability, reliability and performance (jeeta_modules_quality asks them). Every one needs
+    /// an answer; "missing" is no reason to be refused. What was answered for the version before,
+    /// or on the module itself, stands unless answered here again.
+    #[serde(default)]
+    answers: BTreeMap<String, super::modules::AnswerArgs>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -474,6 +481,7 @@ fn offer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
             note: a.note,
             code_is_read: a.code_is_read,
             health_records: a.health_records,
+            answers: super::modules::answers(a.answers),
         };
         to_json(&showcase::offer(d, c, input).await?)
     })

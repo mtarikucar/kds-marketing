@@ -60,3 +60,15 @@ pub mod social_accounts_contract;
 /// The content studio's repository contracts (edit documents, runs, models), shared by the fake
 /// and PostgreSQL.
 pub mod studio_edit_contract;
+
+/// Every question a module's maker answers, answered: what an offer to the store needs.
+pub fn maker_answers() -> jt_app::usecases::quality::Answers {
+    use jt_app::usecases::quality::{self, Answer, State};
+    let one = Answer {
+        state: State::Met,
+        why: "Tried in our own workspace.".into(),
+    };
+    quality::makers()
+        .map(|q| (q.to_owned(), one.clone()))
+        .collect()
+}

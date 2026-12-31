@@ -1217,6 +1217,7 @@ async fn a_post_request_note_goes_to_whichever_module_takes_briefs() {
         consumes: vec!["brief".into()],
         produces: vec![],
         formats: vec![],
+        answers: Default::default(),
     };
     let input = modules::InstallInput {
         blueprint: Some(own),

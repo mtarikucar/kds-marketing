@@ -118,6 +118,12 @@ _Avoid_: onaylı satıcı
 **Vitrinden** gelen bir **Modülün** işletmede tuttuğu kayıtlar. **Modül** kaldırılınca 30 gün daha durur, okunur ve
 yeniden alınırsa ona geri döner; sonra bütün kopyalarıyla silinir.
 
+**Kendi başına yeterlik** (`quality`):
+Her **Modülün** cevapladığı aynı 22 soru: tek başına ayakta kalıyor mu, tek başına geri alınıyor mu, **Kayıtları**
+dışarı çıkıyor mu gibi. Cevap var, kısmen, yok ya da denenmedi (`unproven`: yapıldı, gerçek kullanımda görülmedi)
+olur ve nedenini söyler. Hazır **Modüller** için Jeeta, **Kendi modülü** için altı soruyu yapan işletme (`maker`) cevaplar.
+_Avoid_: puan, kalite skoru
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol
