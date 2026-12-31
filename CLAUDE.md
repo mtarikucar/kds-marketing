@@ -4,7 +4,7 @@ Live product: `rust/` (Rust server) and `rust/panel/` (React panel). `backend/`,
 root `README.md` below its first note describe the retired v1: change them only when asked to.
 
 - **Base branch: `design/jeeta-refinement`.** `main` is old. Branch from it and target it.
-- **A merge there that touches `rust/**` goes live by itself** in about ten minutes.
+- **A merge there that touches `rust/**` or `site/landing/**` goes live by itself** in about ten minutes.
 - **Whatever the panel can do, a connected agent can do over MCP**, approvals, ads, spending and writing
   to customers included; nobody should ever have to open the panel (`docs/adr/0003`). A test fails for a
   panel action without a way for agents.

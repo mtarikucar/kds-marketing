@@ -37,8 +37,11 @@ export function readRelease(panelDir: string, expected = process.env.JEETA_RELEA
   if (expected && release?.version !== expected) {
     throw new Error(`release ${expected} expected, Git says ${release?.version ?? 'nothing'}`);
   }
-  return release;
+  return release && { ...release, notes: release.notes.slice(0, KEPT) };
 }
+
+/** Every note there is, newest first, for the public blog; none where the history is missing. */
+export const allNotes = (panelDir: string): ReleaseNote[] => fromGit(panelDir)?.notes ?? [];
 
 function fromGit(panelDir: string): Release | null {
   const git = (...args: string[]) =>
@@ -86,5 +89,5 @@ function fromGit(panelDir: string): Release | null {
     return { step: of, version: versionOf(of), date: dateOf(of), ...text(name, raw) };
   });
   notes.sort((a, b) => b.step - a.step);
-  return { step, version: versionOf(step), date: dateOf(step), notes: notes.slice(0, KEPT) };
+  return { step, version: versionOf(step), date: dateOf(step), notes };
 }

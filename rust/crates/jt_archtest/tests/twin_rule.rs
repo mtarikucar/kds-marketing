@@ -7,8 +7,9 @@ use std::collections::BTreeSet;
 
 use jt_app::catalog::{CATALOG, by_mcp_tool};
 
-/// Routes the panel serves that are infrastructure, not use cases.
-const INFRASTRUCTURE_ROUTES: &[(&str, &str)] = &[("GET", "/healthz")];
+/// Routes the panel serves that are not use cases: the health check, and the site's public page of
+/// modules, which speaks for no workspace (agents read the same offers with `showcase.list`).
+const INFRASTRUCTURE_ROUTES: &[(&str, &str)] = &[("GET", "/healthz"), ("GET", "/blog/modules/")];
 
 /// Catalog panel routes not served yet: a use case may enter the catalog before its route, while
 /// a plan lands it in steps. Each entry must still be unserved, so serving one fails this test

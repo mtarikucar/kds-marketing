@@ -38,6 +38,7 @@ pub mod plan_page;
 pub mod platform;
 pub mod platform_payments;
 pub mod prospects;
+mod public_modules;
 pub mod research;
 pub mod results;
 pub mod roles;
@@ -627,6 +628,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/platform/workspaces/{workspace_id}/suspend"),
     ("POST", "/api/platform/workspaces/{workspace_id}/resume"),
     ("GET", "/healthz"),
+    ("GET", public_modules::PATH),
 ];
 
 /// A JSON API route: its method, its path relative to [`API_PREFIX`], the catalog id of its use
@@ -3284,7 +3286,10 @@ pub fn api_routes() -> Vec<ApiRoute> {
 
 /// The routes outside the API.
 pub fn root_routes() -> Vec<RootRoute> {
-    vec![root_route("GET", "/healthz", healthz)]
+    vec![
+        root_route("GET", "/healthz", healthz),
+        root_route("GET", public_modules::PATH, public_modules::page),
+    ]
 }
 
 /// The catalog entry of `route`'s use case.
@@ -3421,6 +3426,7 @@ mod tests {
                 ("/api/plan/", "plan link"),
                 ("/api/report/", "no such report"),
                 ("/api/intake/", "no such form"),
+                (public_modules::PATH, "no such page in the panel"),
             ];
             if let Some((_, own)) = page.iter().find(|(at, _)| path.starts_with(at))
                 && status == StatusCode::NOT_FOUND
