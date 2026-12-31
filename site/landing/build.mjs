@@ -40,7 +40,7 @@ const html = document({
       <div class="say">
         <h1>${c.h1}</h1>
         <p class="lead">${c.lead}</p>
-        <p class="actions"><a class="button light" href="/register">Create your account</a><a href="#${c.story[0].id}">${c.see}</a></p>
+        <p class="actions"><a class="button" href="/register">Create your account</a><a href="#${c.story[0].id}">${c.see}</a></p>
       </div>
       <fieldset class="pick jobs"><legend>${c.need}</legend>${jobs.map(([id, m]) => `<label><input type="radio" name="job" value="${id}"${id === c.first ? ' checked' : ''}><span>${m.ask}</span></label>`).join('')}</fieldset>
     </div></section>
@@ -75,7 +75,7 @@ ${c.faq.map(([q, a], i) => `      <details${i ? '' : ' open'}><summary><h3>${q}<
   </section>
 
   <section class="start">
-    <img src="${A}plugged.webp" width="1200" height="711" alt="" loading="lazy" decoding="async">
+    <img src="${A}plugged.webp" width="843" height="768" alt="" loading="lazy" decoding="async">
     <div class="wrap">
       <h2>${c.startTitle}</h2>
       <ol>${c.start.map(t => `<li><strong>${t}</strong></li>`).join('')}</ol>

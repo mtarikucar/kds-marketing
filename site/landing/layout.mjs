@@ -32,7 +32,7 @@ export function document({ path, title, description, type = 'website', graph = [
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${url}">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="${plain ? '#ffffff' : '#1f4b99'}">
+  <meta name="theme-color" content="${plain ? '#ffffff' : '#f5f6f8'}">
   <meta property="og:type" content="${type}">
   <meta property="og:site_name" content="Jeeta">
   <meta property="og:locale" content="en_US">
@@ -56,7 +56,7 @@ export function document({ path, title, description, type = 'website', graph = [
 <header class="top wrap">
   <a class="brand" href="/"><img src="${A}mark-96.png" width="32" height="32" alt="">Jeeta</a>
   <nav class="sections" aria-label="Pages">${nav.map(link).join('')}</nav>
-  <nav class="account" aria-label="Account"><a href="/login">Sign in</a><a class="button ${plain ? '' : 'light '}small" href="/register">Create account</a></nav>
+  <nav class="account" aria-label="Account"><a href="/login">Sign in</a><a class="button small" href="/register">Create account</a></nav>
 </header>
 ${body}
 <footer class="wrap">
