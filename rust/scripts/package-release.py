@@ -35,6 +35,8 @@ PANEL_ASSET_SUFFIXES = frozenset({
 })
 # Search engines ask for these two at the root of the site, by these exact names.
 PANEL_ROOT_FILES = frozenset({"index.html", "robots.txt", "sitemap.xml"})
+# The public pages of text (site/landing/pages.mjs): one page per directory, and the blog's feed.
+PANEL_PAGES = re.compile(r"how-to-use/index\.html|blog/(?:[a-z0-9-]+/)?index\.html|blog/feed\.xml")
 
 
 def regular_tree(path):
@@ -65,7 +67,8 @@ def panel_inventory(panel):
                for part in relative.parts):
             raise SystemExit("prohibited generated panel path")
         if path.is_file():
-            if relative.as_posix() not in PANEL_ROOT_FILES and path.suffix.lower() not in PANEL_ASSET_SUFFIXES:
+            name = relative.as_posix()
+            if name not in PANEL_ROOT_FILES and not PANEL_PAGES.fullmatch(name) and path.suffix.lower() not in PANEL_ASSET_SUFFIXES:
                 raise SystemExit("prohibited generated panel file type")
             files.append(path)
     if panel / "index.html" not in files:

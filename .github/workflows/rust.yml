@@ -5,9 +5,9 @@ name: Rust
 on:
   push:
     branches: [main, "design/**"]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "site/landing/**", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "site/landing/**", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 permissions:
@@ -74,9 +74,9 @@ jobs:
               esac
               # The release package and its build: the whole Rust tree (package-release.py checks
               # every file under rust/, the bridges included, before it builds), the operations docs
-              # it ships, Cargo configuration.
+              # it ships, Cargo configuration, the public pages the panel's build writes.
               case "$path" in
-                rust/*|docs/operations/*|.cargo/*) run[release]=true ;;
+                rust/*|site/landing/*|docs/operations/*|.cargo/*) run[release]=true ;;
               esac
               # Workspace build inputs and the domain crates the bridges link; the speech tests
               # also read jt_calls' phrase sources (test_speak_image.py).

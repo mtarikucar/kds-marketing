@@ -126,7 +126,7 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertFalse(self.output.exists(), "refused inputs must not produce a candidate")
 
     def test_generated_panel_refuses_secrets_and_unknown_types(self):
-        for name in (".env", ".env.production", ".hidden.js", "private.pem", "private.KEY", "notes.txt", "assets/robots.txt", "settings.json", "assets/.cache/index.js"):
+        for name in (".env", ".env.production", ".hidden.js", "private.pem", "private.KEY", "notes.txt", "assets/robots.txt", "settings.json", "assets/.cache/index.js", "assets/page.html", "blog/private/deep/index.html", "blog/notes.xml"):
             with self.subTest(name=name):
                 path = self.root / "panel/public" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,13 +146,15 @@ class PackageReleaseTests(unittest.TestCase):
                         if empty.name == ".cache": empty.rmdir()
 
     def test_carries_the_files_search_engines_ask_for(self):
-        for name in ("robots.txt", "sitemap.xml"):
+        names = ("robots.txt", "sitemap.xml", "how-to-use/index.html", "blog/index.html", "blog/2026-12-30/index.html", "blog/feed.xml")
+        for name in names:
+            (self.root / "panel/public" / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / "panel/public" / name).write_text("synthetic " + name)
         self.git("add", "-A")
         self.git("commit", "-qm", "search files")
         self.revision = self.git("rev-parse", "HEAD")
         self.package()
-        for name in ("robots.txt", "sitemap.xml"):
+        for name in names:
             self.assertEqual((self.output / "panel" / name).read_text(), "synthetic " + name)
 
     def test_rebuilds_both_artifacts_from_recorded_revision(self):

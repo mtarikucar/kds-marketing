@@ -6670,6 +6670,7 @@
     "readOnly": "Someone who may add modules can do this.",
     "offerTitle": "Its name in the store",
     "offerSummary": "What does it do for another business?",
+    "offerPublic": "Jeeta’s public page of modules shows this too, with your business’s name.",
     "pricing": "How do you give it?",
     "noteLabel": "What is new in this version?",
     "goesOut": "Goes to the store",

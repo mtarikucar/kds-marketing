@@ -689,6 +689,23 @@ async fn static_index_served_when_panel_dir_set() {
 }
 
 #[tokio::test]
+async fn the_public_page_of_modules_needs_no_sign_in() {
+    let dir = temp_dir("panel-modules");
+    std::fs::create_dir_all(dir.join("blog/modules")).unwrap();
+    std::fs::write(dir.join("index.html"), "<title>Jeeta</title>").unwrap();
+    let built = "<h1>Modules</h1><!--offers--><p>none yet</p><!--/offers-->";
+    std::fs::write(dir.join("blog/modules/index.html"), built).unwrap();
+    let p = Panel::with(Arc::new(PlainHasher), false, Some(dir.clone())).await;
+
+    let resp = p.call(get("/blog/modules/", None)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(cache_control(&resp), "no-cache");
+    assert_eq!(body_text(resp).await, built);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
 async fn every_response_carries_the_security_headers() {
     let dir = temp_dir("panel-headers");
     std::fs::write(

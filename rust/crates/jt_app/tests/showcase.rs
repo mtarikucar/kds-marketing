@@ -159,6 +159,25 @@ async fn a_free_module_reaches_another_business_once_the_reviewer_lists_it() {
 }
 
 #[tokio::test]
+async fn anyone_may_read_what_is_on_show_and_nothing_that_waits_or_was_withdrawn() {
+    let (w, _) = market().await;
+    let offered = offer(&w, Pricing::Free).await;
+    assert_eq!(showcase::on_show(&w.deps).await.unwrap(), vec![]);
+
+    review(&w, &offered, true).await;
+    let shown = showcase::on_show(&w.deps).await.unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].title, "Kargo takibi");
+    assert_eq!(shown[0].seller, "Acme");
+    assert_eq!(shown[0].pricing, Pricing::Free);
+
+    showcase::withdraw(&w.deps, &w.owner_ctx, offered.offer_id)
+        .await
+        .unwrap();
+    assert_eq!(showcase::on_show(&w.deps).await.unwrap(), vec![]);
+}
+
+#[tokio::test]
 async fn a_new_version_waits_for_the_reviewer_and_then_updates_the_module_that_was_taken() {
     let (w, buyer) = market().await;
     let o = listed(&w, Pricing::Free).await;

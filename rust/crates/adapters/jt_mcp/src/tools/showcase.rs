@@ -99,7 +99,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Jeeta, which keeps 20 percent; needs prices_open and \
                           jeeta_showcase_payout_set). What goes out is the module's definition: its description, \
                           steps and record kinds; no record, brief, member or connection of this \
-                          workspace. A module that runs its own code (code_modules in \
+                          workspace. Its title, summary, price and this business's name are also \
+                          on the public page /blog/modules/, which anyone can read: say so to the \
+                          person first. A module that runs its own code (code_modules in \
                           jeeta_showcase_list) goes out with that code, and whoever takes it can \
                           read it: tell the person, and send code_is_read: true when they agree. \
                           Ask them as well whether it keeps records of people's health and send \
