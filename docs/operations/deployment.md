@@ -43,7 +43,9 @@ The script takes source files from `git archive <recorded-revision>` (no untrack
 or ignored source files) and records the toolchain. It rejects symlinks in the
 binary path and all panel/migration/script/deploy/document inputs, including
 roots and ancestors, before builds and copying. The **generated** panel inventory
-must contain only `index.html` and allowlisted JS/CSS, image, font or WASM assets.
+must contain only `index.html`, `robots.txt`, `sitemap.xml`, the public pages
+(`how-to-use/index.html`, `blog/index.html`, `blog/<name>/index.html`,
+`blog/feed.xml`) and allowlisted JS/CSS, image, font or WASM assets.
 Dotfiles (including `.env*`), PEM/key files, JSON/text/configuration files, source
 maps and unknown asset types abort packaging. This includes ignored files that
 Vite copies from `panel/public/`; a clean Git status is insufficient evidence for

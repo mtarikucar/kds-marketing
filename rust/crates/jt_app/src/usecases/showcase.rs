@@ -643,6 +643,30 @@ pub(crate) async fn waiting(deps: &Deps, ctx: &Ctx) -> Result<(u32, u32), AppErr
 // Reading
 // ---------------------------------------------------------------------------------------------
 
+/// What anyone may read of an offer, signed in or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicOffer {
+    pub title: String,
+    pub summary: String,
+    pub seller: String,
+    pub pricing: Pricing,
+}
+
+/// The offers on show, for the public page of the site: only the words a seller sent to be read
+/// ([`offer`]) and a reviewer listed. It speaks for no workspace, so it needs no permission.
+pub async fn on_show(deps: &Deps) -> Result<Vec<PublicOffer>, AppError> {
+    let listed = deps.uow.platform().await?.showcase_listed().await?;
+    Ok(listed
+        .into_iter()
+        .map(|(_, v)| PublicOffer {
+            title: v.title,
+            summary: v.summary,
+            seller: v.seller_name,
+            pricing: v.pricing,
+        })
+        .collect())
+}
+
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     let code = own_code::from_offers(deps, ctx.workspace_id).await?;

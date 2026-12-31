@@ -41,7 +41,7 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
         </div>
       )}
       <Field label={t('showcase.offerTitle')}>{({ id }) => <Input id={id} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
-      <Field label={t('showcase.offerSummary')}>{({ id }) => <Textarea id={id} rows={3} maxLength={600} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
+      <Field label={t('showcase.offerSummary')} hint={t('showcase.offerPublic')}>{({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} rows={3} maxLength={600} value={summary} onChange={(e) => setSummary(e.target.value)} />}</Field>
       <div className="space-y-1.5">
         <span className="block text-sm font-medium">{t('showcase.pricing')}</span>
         <SegmentedControl aria-label={t('showcase.pricing')} value={kind} onChange={setKind} options={[{ value: 'free', label: t('showcase.free') }, { value: 'quote', label: t('showcase.byQuote') }, ...(data.prices_open ? [{ value: 'price' as const, label: t('showcase.fixedPrice') }] : [])]} />

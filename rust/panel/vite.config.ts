@@ -1,7 +1,8 @@
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readRelease } from './release';
+import { allNotes, readRelease } from './release';
+import { render } from '../../site/landing/pages.mjs';
 
 // The panel is a static bundle the jeeta binary serves from JEETA_PANEL_DIR (normally
 // `panel/dist`). Content-hashed files land under `assets/`, which the server caches for good;
@@ -11,11 +12,22 @@ import { readRelease } from './release';
 // (JEETA_PANEL_API, default http://127.0.0.1:8080), so the session cookie stays same-origin.
 const api = process.env.JEETA_PANEL_API ?? 'http://127.0.0.1:8080';
 
+const here = fileURLToPath(new URL('.', import.meta.url));
+
+/** /how-to-use/, /blog/ and the sitemap (`site/landing/pages.mjs`): static pages the server finds in the panel's directory. */
+const publicPages = (): Plugin => ({
+  name: 'public-pages',
+  apply: 'build',
+  generateBundle() {
+    for (const [fileName, source] of Object.entries(render(allNotes(here)))) this.emitFile({ type: 'asset', fileName, source });
+  },
+});
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), publicPages()],
   define: {
     // Which release this build is and what it brought (src/lib/release.ts).
-    __JEETA_RELEASE__: JSON.stringify(readRelease(fileURLToPath(new URL('.', import.meta.url)))),
+    __JEETA_RELEASE__: JSON.stringify(readRelease(here)),
   },
   resolve: {
     alias: {
