@@ -1,0 +1,14 @@
+{
+  // Asks Jeeta from outside whether it works, every five minutes; README.md says what happens then.
+  "name": "jeeta-uptime",
+  "main": "src/index.js",
+  "compatibility_date": "2026-08-01",
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "READY_URL": "https://jeetagrowth.com/readyz",
+    // The same public address the panel and the server send errors to (.github/workflows/rust.yml).
+    "SENTRY_DSN": "https://d6c854f40152ba052262e72c1237b70e@o4510782030675968.ingest.de.sentry.io/4512628404977744"
+  }
+}

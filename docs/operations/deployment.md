@@ -291,8 +291,8 @@ work it is (`jt_app::gate::module_of`; `jeeta` for what is no module's), and
 since the process started (a call that may wait on purpose adds no seconds; an outside provider that
 does not answer counts as refused, not broken). A request that panics is reported by its place in the
 code only, without a module. An error report's release is the commit it was built from.
-[uptime.yml](../../.github/workflows/uptime.yml) asks `/readyz` from outside every ten minutes and fails,
-which GitHub mails, after three minutes without an answer.
+A Cloudflare Worker ([cloud/uptime](../../rust/cloud/uptime/README.md)) asks `/readyz` from outside every
+five minutes; after three minutes without an answer it tells Sentry, which mails the owner.
 
 ## Boot, operator setup and recovery
 

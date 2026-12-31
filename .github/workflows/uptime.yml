@@ -1,35 +1,40 @@
-# Asks the live Jeeta from outside whether it can work, every ten minutes: nothing on the server can
-# tell anyone that the server is gone. A run that fails is mailed by GitHub to whoever last changed
-# the schedule below. A deploy takes Jeeta away for seconds, so it fails only after three minutes
-# without an answer.
+# Tries the watch that asks the live Jeeta from outside whether it works (rust/cloud/uptime), and puts
+# it up after a merge.
 name: Uptime
 
 on:
-  schedule:
-    - cron: "3-59/10 * * * *"
-  workflow_dispatch:
+  push:
+    branches: [design/jeeta-refinement]
+    paths: [rust/cloud/uptime/**, .github/workflows/uptime.yml]
   pull_request:
-    paths: [.github/workflows/uptime.yml]
+    paths: [rust/cloud/uptime/**, .github/workflows/uptime.yml]
+  workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
-  group: uptime
-  cancel-in-progress: true
+  group: uptime-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  answers:
+  watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rust/cloud/uptime
     steps:
-      - name: Jeeta answers and says it is ready
-        run: |
-          for try in 1 2 3 4 5 6 7; do
-            code=$(curl -sS --max-time 20 -o /tmp/ready -w '%{http_code}' https://jeetagrowth.com/readyz || true)
-            if [ "$code" = 200 ] && grep -q '"ok":true' /tmp/ready; then
-              echo "ready on try $try"; exit 0
-            fi
-            echo "try $try: http ${code:-none}"
-            [ "$try" = 7 ] || sleep 30
-          done
-          echo "::error::Jeeta has not answered for three minutes"; exit 1
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Put it up
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/design/jeeta-refinement' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # The token is the account's, not a person's, so wrangler has to be told the account. No secret.
+          CLOUDFLARE_ACCOUNT_ID: 0b827a0cc786faa26b6c7c3d6496a9f5
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.177.0 deploy
