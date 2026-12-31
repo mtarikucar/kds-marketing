@@ -48,7 +48,7 @@ pub const MAX_WHY: usize = 300;
 struct Said {
     state: State,
     why: &'static str,
-    /// The file, from the repository's root, that shows it.
+    /// What shows it: a file from the repository's root, `#`, and the test or the heading in it.
     proof: Option<&'static str>,
 }
 
@@ -83,10 +83,25 @@ struct Question {
     base: Said,
     but: &'static [(&'static [&'static str], Said)],
     /// Jeeta's answer for a module a business made; `None` leaves it to its maker.
-    made: Option<Said>,
+    made: Option<Made>,
 }
 
-const SEEN: &str = "docs/operations/module-quality.md";
+/// A business's module runs code of its own, or is steps an agent works and records Jeeta keeps.
+struct Made {
+    code: Said,
+    steps: Said,
+}
+const fn made(code: Said, steps: Said) -> Option<Made> {
+    Some(Made { code, steps })
+}
+
+const SEEN: &str = "docs/operations/module-quality.md#Seen in real use";
+const MEASURED: &str = "docs/operations/module-quality.md#Measured";
+const SIZE: &str = "docs/operations/module-quality.md#Size";
+const ROLLED_BACK: &str = "rust/crates/adapters/jt_pg/tests/repos.rs#uow_tenant_commit_persists_and_rollback_on_drop_discards";
+const APART: &str = "rust/crates/adapters/jt_pg/tests/rls.rs#tenant_tx_sees_only_its_workspace";
+const BY_TOPIC: &str =
+    "rust/crates/jt_app/tests/topics.rs#a_topic_of_a_type_is_another_channel_with_the_same_fields";
 const STUDIO_FAMILY: &[&str] = &[CONTENT, SOCIAL, ADS, MATERIALS, RESULTS, IDEAS];
 
 const QUESTIONS: &[Question] = &[
@@ -97,9 +112,14 @@ const QUESTIONS: &[Question] = &[
             "Long lists come in pages, but all modules draw on one pool of database connections with no share of their own.",
         ),
         but: &[],
-        made: Some(partly(
-            "Each run has its own limit, but its records use the database connections all modules share.",
-        )),
+        made: made(
+            partly(
+                "Each run has its own limit, but its records use the database connections all modules share.",
+            ),
+            partly(
+                "Its records come in pages, but use the database connections all modules share.",
+            ),
+        ),
     },
     Question {
         id: "availability",
@@ -108,9 +128,14 @@ const QUESTIONS: &[Question] = &[
             "Taking another module out does not stop it, but all of them run in one program on one server.",
         ),
         but: &[],
-        made: Some(partly(
-            "Its code runs in a box of its own, but its records and its screen need Jeeta to be up.",
-        )),
+        made: made(
+            partly(
+                "Its code runs in a box of its own, but its records and its screen need Jeeta to be up.",
+            ),
+            partly(
+                "Taking another module out does not stop it, but its records need Jeeta to be up.",
+            ),
+        ),
     },
     Question {
         id: "reliability",
@@ -135,7 +160,7 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "performance",
         asks: "Was its answer time measured?",
-        base: met("Most answers came in under 0.4 seconds.", SEEN),
+        base: met("Most answers came in under 0.4 seconds.", MEASURED),
         but: &[
             (
                 &[SOCIAL],
@@ -156,28 +181,35 @@ const QUESTIONS: &[Question] = &[
             "A job that crashes is caught and the rest go on, but a job that hangs has no time limit.",
         ),
         but: &[],
-        made: Some(met(
-            "It runs in a closed box with a limit on time and memory.",
-            "rust/crates/adapters/jt_own_code/tests/away.rs",
-        )),
+        made: made(
+            met(
+                "It runs in a closed box with a limit on time and memory.",
+                "rust/crates/adapters/jt_own_code/tests/away.rs#code_that_is_late_is_stopped_and_never_brought_here",
+            ),
+            partly(
+                "It runs no code in Jeeta; what its agent does wrong is refused, but has no limit of its own.",
+            ),
+        ),
     },
     Question {
         id: "resilience",
         asks: "What happens when an outside service stops answering?",
-        base: met(
-            "Its own work needs no outside service.",
-            "rust/crates/jt_app/tests/modules.rs",
+        base: partly(
+            "An outside call ends after a set time, but a service that is down goes on being tried.",
         ),
         but: &[(
-            &[INBOX, SOCIAL, ADS, OUTREACH, CALLS, RESULTS, SALES],
-            partly(
-                "Every outside call ends after 60 seconds, but a service that is down goes on being tried.",
+            &[STRATEGY, DESIGN],
+            met(
+                "Its own work needs no outside service.",
+                "rust/crates/jt_app/tests/modules.rs#strategy never waits for a capability",
             ),
         )],
-        made: Some(met(
-            "When the place a Store module runs in does not answer, it runs in the server's own box.",
-            "rust/crates/adapters/jt_own_code/tests/away.rs",
-        )),
+        made: made(
+            partly(
+                "When the place a Store module runs in does not answer, it runs on Jeeta's own server; what it calls outside is its maker's.",
+            ),
+            partly("Its work waits when its agent stops, and nothing takes over."),
+        ),
     },
     Question {
         id: "recoverability",
@@ -189,10 +221,10 @@ const QUESTIONS: &[Question] = &[
                 "Keeps its earlier versions, but its records as a whole come back only with the whole database.",
             ),
         )],
-        made: Some(met(
-            "Its last change can be undone, code and records together.",
-            "rust/bin/jeeta/tests/own_code.rs",
-        )),
+        made: made(
+            partly("Its last change can be undone, but its records stay as they are."),
+            missing("Only the whole database can be restored."),
+        ),
     },
     Question {
         id: "durability",
@@ -201,26 +233,29 @@ const QUESTIONS: &[Question] = &[
             "Backed up every day and continuously in between; a copy away from the server is not confirmed.",
         ),
         but: &[],
-        made: Some(partly(
-            "Its records are in Jeeta's own backup; a copy away from the server is not confirmed.",
-        )),
+        made: made(
+            partly(
+                "Its records are in Jeeta's own backup; a copy away from the server is not confirmed.",
+            ),
+            partly(
+                "Its records are in Jeeta's own backup; a copy away from the server is not confirmed.",
+            ),
+        ),
     },
     Question {
         id: "consistency",
         asks: "Can half a change be left behind?",
-        base: met(
-            "A change is written whole or not at all, and two people cannot overwrite each other.",
-            "rust/crates/adapters/jt_pg/tests/repos.rs",
-        ),
+        base: met("A change is written whole or not at all.", ROLLED_BACK),
         but: &[],
-        made: Some(unproven(
-            "What one run writes was not tried for a run that stops halfway.",
-        )),
+        made: made(
+            unproven("What one run writes was not tried for a run that stops halfway."),
+            met("A change is written whole or not at all.", ROLLED_BACK),
+        ),
     },
     Question {
         id: "maintainability",
         asks: "Is it small enough for one person to know?",
-        base: met("Its code is its own and of a size to read.", SEEN),
+        base: met("Its code is its own and of a size to read.", SIZE),
         but: &[
             (
                 &[INBOX],
@@ -242,7 +277,7 @@ const QUESTIONS: &[Question] = &[
                 &[DESIGN],
                 met(
                     "Its code and its tables are its own.",
-                    "rust/crates/adapters/jt_pg/tests/designs_repos.rs",
+                    "rust/crates/adapters/jt_pg/tests/designs_repos.rs#parts_versions_files_and_work_orders",
                 ),
             ),
             (
@@ -250,10 +285,13 @@ const QUESTIONS: &[Question] = &[
                 missing("Shares its engine and its tables with five other modules."),
             ),
         ],
-        made: Some(met(
-            "Its code runs alone and its records are kept under its own name.",
-            "rust/bin/jeeta/tests/own_code.rs",
-        )),
+        made: made(
+            met(
+                "Its code runs alone and its records are kept under its own name.",
+                "rust/crates/adapters/jt_own_code/tests/away.rs#a_module_at_two_businesses_and_its_seller_shares_nothing",
+            ),
+            partly("It has no code; its records stand in topics other modules can use too."),
+        ),
     },
     Question {
         id: "extensibility",
@@ -262,24 +300,33 @@ const QUESTIONS: &[Question] = &[
             "A business can add a screen and its own inputs and outputs, but no field to its records.",
         ),
         but: &[],
-        made: Some(met(
-            "Its maker gives its records the fields they need.",
-            "rust/crates/jt_app/tests/topics.rs",
-        )),
+        made: made(
+            met(
+                "Its maker gives its records the fields they need.",
+                "rust/crates/jt_app/tests/topics.rs#a_type_changes_only_by_addition",
+            ),
+            met(
+                "Its maker gives its records the fields they need.",
+                "rust/crates/jt_app/tests/topics.rs#a_type_changes_only_by_addition",
+            ),
+        ),
     },
     Question {
         id: "reusability",
         asks: "Can it be installed a second time in one workspace?",
         base: missing("A workspace holds one of it."),
         but: &[],
-        made: Some(missing("A workspace holds one of it.")),
+        made: made(
+            missing("A workspace holds one of it."),
+            missing("A workspace holds one of it."),
+        ),
     },
     Question {
         id: "testability",
         asks: "Can it be tried on its own?",
         base: met(
-            "Its work is tested with no other module there.",
-            "rust/crates/jt_app/tests/modules.rs",
+            "Was tried on its own in a live workspace, with no other module there.",
+            SEEN,
         ),
         but: &[(
             &[INBOX, SOCIAL, ADS, OUTREACH, CALLS],
@@ -292,71 +339,90 @@ const QUESTIONS: &[Question] = &[
         asks: "Can it be released and taken back alone?",
         base: missing("All of Jeeta's modules go out together, in one program."),
         but: &[],
-        made: Some(met(
-            "Each version is its own: it is installed, kept, stopped and undone alone.",
-            "rust/bin/jeeta/tests/showcase_code.rs",
-        )),
+        made: made(
+            met(
+                "Each version arrives alone and can be undone alone.",
+                "rust/bin/jeeta/tests/showcase_code.rs#a_newer_version_that_may_do_no_more_arrives_by_itself_and_can_be_undone",
+            ),
+            partly("Each version arrives alone, but an earlier one cannot be put back."),
+        ),
     },
     Question {
         id: "security",
         asks: "Is it kept from other businesses and from who may not use it?",
         base: met(
             "The database keeps businesses apart, and every step asks for its permission. No outside penetration test was done.",
-            "rust/crates/adapters/jt_pg/tests/rls.rs",
+            APART,
         ),
         but: &[],
-        made: Some(met(
-            "It runs in a closed box, sees one business's records and does only what its owner agreed to. No outside penetration test was done.",
-            "rust/bin/jeeta/tests/showcase_code.rs",
-        )),
+        made: made(
+            met(
+                "It runs in a closed box, sees one business's records and does only what its owner agreed to. No outside penetration test was done.",
+                "rust/bin/jeeta/tests/showcase_code.rs#a_version_that_may_do_more_waits_for_the_owner",
+            ),
+            met(
+                "The database keeps businesses apart, and every step asks for its permission. No outside penetration test was done.",
+                APART,
+            ),
+        ),
     },
     Question {
         id: "observability",
         asks: "Does a failure say it was this module?",
         base: met(
-            "Every error, answer time and background job carries the module's name.",
-            "rust/crates/jt_archtest/tests/errors_name_their_module.rs",
+            "Every error Jeeta reports carries the module's name.",
+            "rust/crates/jt_archtest/tests/errors_name_their_module.rs#every_error_that_ships_names_its_module",
         ),
         but: &[],
-        made: Some(met(
-            "Each of its runs is kept with how it ended and why.",
-            "rust/bin/jeeta/tests/own_code.rs",
-        )),
+        made: made(
+            met(
+                "What it does wrong is told as its own.",
+                "rust/crates/adapters/jt_own_code/tests/away.rs#a_fault_of_the_code_is_told_and_not_tried_here_again",
+            ),
+            partly(
+                "It runs no code in Jeeta; what its agent was refused stands in the ledger, not under its name.",
+            ),
+        ),
     },
     Question {
         id: "auditability",
         asks: "Does the record say which module did the work?",
-        base: met(
-            "Every step in the ledger names who did it, with which tool and in which module.",
-            "rust/crates/adapters/jt_mcp/tests/mcp_http.rs",
+        base: partly(
+            "The ledger names who did each step, and the module when an agent did it; a person's step does not name it.",
         ),
         but: &[],
-        made: Some(partly(
-            "The ledger says a business's own code did it, not which of its modules.",
-        )),
+        made: made(
+            partly("The ledger says a business's own code did it, not which of its modules."),
+            partly("The ledger names the agent and the tool, not always the module it worked for."),
+        ),
     },
     Question {
         id: "portability",
         asks: "Can its records be taken out?",
         base: missing("Its records cannot be taken out as a whole."),
         but: &[],
-        made: Some(met(
-            "All its records can be read out.",
-            "rust/bin/jeeta/tests/showcase_code.rs",
-        )),
+        made: made(
+            partly(
+                "The records of a module taken from the store can be read out page by page; those of one the business wrote itself cannot, as a whole.",
+            ),
+            partly("Its records can be read by topic, but not taken out as a whole."),
+        ),
     },
     Question {
         id: "interoperability",
         asks: "Does it work with other modules and tools?",
         base: met(
             "It gives and takes records by topic, and agents can do every step of its screen.",
-            "rust/crates/jt_archtest/tests/twin_parity.rs",
+            "rust/crates/jt_archtest/tests/twin_parity.rs#panel_mcp_consumer_effect_parity",
         ),
         but: &[],
-        made: Some(met(
-            "It gives and takes records by topic, and agents reach its tools.",
-            "rust/bin/jeeta/tests/own_code.rs",
-        )),
+        made: made(
+            met(
+                "It gives and takes records by topic.",
+                "rust/bin/jeeta/tests/own_code.rs#it_works_on_a_topic_added_to_it_and_not_past_a_line_taken_off",
+            ),
+            met("It gives and takes records by topic.", BY_TOPIC),
+        ),
     },
     Question {
         id: "usability",
@@ -365,17 +431,19 @@ const QUESTIONS: &[Question] = &[
         but: &[
             (
                 &[INBOX, STRATEGY],
-                met("Worked daily without refusals that repeat.", SEEN),
+                met("Worked daily without refusals that repeat.", MEASURED),
             ),
             (
                 &[CONTENT],
                 missing(
-                    "20 of 23 deliveries were refused on 31 December 2026; a refusal now names everything at once, not yet seen in real use.",
+                    "Most deliveries were refused at first; a refusal now names everything at once, not yet seen in real use.",
                 ),
             ),
             (
-                &[SOCIAL, MATERIALS],
-                partly("Used daily, but some steps are still refused at the first try."),
+                &[SOCIAL],
+                partly(
+                    "Used daily, but the check of a planned post is often refused at the first try.",
+                ),
             ),
         ],
         made: None,
@@ -425,12 +493,13 @@ pub struct QualityOut {
     pub answers: Vec<AnswerOut>,
 }
 
-fn answer(q: &Question, b: &Blueprint) -> AnswerOut {
+fn answer(q: &Question, b: &Blueprint, runs_code: bool) -> AnswerOut {
     let jeetas = if b.builtin {
         let own = q.but.iter().find(|(ids, _)| ids.contains(&b.id.as_str()));
         Some(own.map_or(&q.base, |(_, said)| said))
     } else {
-        q.made.as_ref()
+        let made = q.made.as_ref();
+        made.map(|m| if runs_code { &m.code } else { &m.steps })
     };
     let (state, why, by, proof) = match jeetas {
         Some(said) => (
@@ -459,13 +528,14 @@ fn answer(q: &Question, b: &Blueprint) -> AnswerOut {
     }
 }
 
-/// The 22 answers of a module, always all of them and in one order.
-pub fn answers_of(b: &Blueprint) -> Vec<AnswerOut> {
-    QUESTIONS.iter().map(|q| answer(q, b)).collect()
+/// The 22 answers of a module, always all of them and in one order. `runs_code`: a business made
+/// it, and it runs code of its own.
+pub fn answers_of(b: &Blueprint, runs_code: bool) -> Vec<AnswerOut> {
+    QUESTIONS.iter().map(|q| answer(q, b, runs_code)).collect()
 }
 
-pub fn of(b: &Blueprint) -> QualityOut {
-    let answers = answers_of(b);
+fn of(b: &Blueprint, runs_code: bool) -> QualityOut {
+    let answers = answers_of(b, runs_code);
     QualityOut {
         module_id: b.id.clone(),
         name: b.name.clone(),
@@ -484,20 +554,38 @@ pub async fn read(
     module_id: Option<&str>,
 ) -> Result<Vec<QualityOut>, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
+    let held = deps.own_code.held(ctx.workspace_id).await?.modules;
+    let runs_code = |b: &Blueprint| held.iter().any(|m| m.key == b.id);
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let registry = modules::load(repos.as_mut()).await?;
-    drop(repos);
-    let Some(id) = module_id else {
-        let here = registry.modules.iter().filter(|m| m.installed);
-        return Ok(here.map(|m| of(&m.blueprint)).collect());
+    let mut asked: Vec<Blueprint> = match module_id {
+        None => {
+            let here = registry.modules.into_iter().filter(|m| m.installed);
+            here.map(|m| m.blueprint).collect()
+        }
+        Some(id) => {
+            let id = modules::today(id.to_owned());
+            let known = registry.modules.into_iter().map(|m| m.blueprint);
+            let one = known.chain(modules::catalog()).find(|b| b.id == id);
+            vec![one.ok_or_else(|| {
+                AppError::not_found("no such module here; the module list names those there are")
+            })?]
+        }
     };
-    let id = modules::today(id.to_owned());
-    let known = registry.modules.into_iter().map(|m| m.blueprint);
-    known
-        .chain(modules::catalog())
-        .find(|b| b.id == id)
-        .map(|b| vec![of(&b)])
-        .ok_or_else(|| AppError::not_found("no such module"))
+    // Code that came from the store stands here under its own name; what its maker said of it is
+    // with the version that was taken.
+    let takings = repos.showcase().takings().await?;
+    for b in asked
+        .iter_mut()
+        .filter(|b| !b.builtin && b.answers.is_empty())
+    {
+        if let Some(t) = takings.iter().find(|t| !t.ended && t.module_id == b.id)
+            && let Some(v) = repos.showcase().version(t.offer_id, t.version).await?
+        {
+            b.answers = v.package.blueprint.answers;
+        }
+    }
+    Ok(asked.iter().map(|b| of(b, runs_code(b))).collect())
 }
 
 /// What is wrong with `answers` as they were given, each on its own.
@@ -522,7 +610,7 @@ pub fn problems(answers: &Answers) -> Vec<AppError> {
 }
 
 /// The questions its maker has left open, one problem for each.
-pub fn open(answers: &Answers) -> Vec<AppError> {
+pub fn unanswered(answers: &Answers) -> Vec<AppError> {
     let left = QUESTIONS.iter().filter(|q| q.made.is_none());
     left.filter(|q| !answers.contains_key(q.id))
         .map(|q| {
@@ -542,7 +630,7 @@ pub fn proofs() -> impl Iterator<Item = (&'static str, &'static str)> {
     QUESTIONS.iter().flat_map(|q| {
         let all = std::iter::once(&q.base)
             .chain(q.but.iter().map(|(_, said)| said))
-            .chain(q.made.as_ref());
+            .chain(q.made.iter().flat_map(|m| [&m.code, &m.steps]));
         all.filter_map(|said| Some((q.id, said.proof?)))
     })
 }
@@ -557,7 +645,7 @@ mod tests {
         let ids: BTreeSet<_> = QUESTIONS.iter().map(|q| q.id).collect();
         assert_eq!((ids.len(), QUESTIONS.len()), (22, 22));
         for b in modules::catalog() {
-            for a in answers_of(&b) {
+            for a in answers_of(&b, false) {
                 assert!(a.state.is_some(), "{} leaves {} open", b.id, a.question);
                 assert_eq!(a.by, By::Jeeta);
                 assert_eq!(a.state == Some(State::Met), a.proof.is_some());

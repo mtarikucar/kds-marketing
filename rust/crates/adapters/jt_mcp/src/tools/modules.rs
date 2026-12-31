@@ -37,7 +37,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.quality",
-            description: "How a module answers the 22 questions every module answers: does it scale, stay up alone, get taken back alone, let its records out, succeed at the first try and so on. Each answer has question, asks, state (met, partly, missing, unproven: built but not seen in real use, or null: its maker has not answered), why, by (jeeta, or maker: the business that made it) and proof (the test or page that shows a met). Without module_id every installed module, without the reasons; with it one module in full, installed or not. An offer's answers are in jeeta_showcase_get. [risk: READ]",
+            description: "How a module answers the 22 questions every module answers: does it scale, stay up alone, get taken back alone, let its records out, succeed at the first try and so on. Each answer has question, asks, state (met, partly, missing, unproven: built but not seen in real use, or null: its maker has not answered), why, by (jeeta, or maker: the business that made it) and proof (the test or page that shows a met). Without module_id every installed module, without the reasons; with it one module in full, installed or not. What a maker answers is given with jeeta_showcase_offer, or in the blueprint of jeeta_modules_install. An offer's answers are in jeeta_showcase_get. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<QualityArgs>,
             run: quality,

@@ -422,11 +422,11 @@ describe('ShowcasePage', () => {
     const calls = mockFetch(answers({}, { 'GET /api/workspace/quality': quality(null), 'POST /api/showcase/offers': own() }));
     renderAt('/showcase?tab=own&module=stock-count');
     const sheet = within(await screen.findByRole('dialog', {}, LOADED));
-    await userEvent.click(within(await sheet.findByRole('group', { name: 'Usability' })).getByText('Yes'));
+    await userEvent.click(within(await sheet.findByRole('group', { name: 'Does the work succeed at the first try?' })).getByText('Yes'));
     await userEvent.type(sheet.getByLabelText('How do you know?'), 'Tried here');
     expect(sheet.getByRole('button', { name: 'Send for review' })).toBeDisabled();
     // Saying that something is missing is an answer like the others.
-    await userEvent.click(within(sheet.getByRole('group', { name: 'Fault tolerance' })).getByText('No'));
+    await userEvent.click(within(sheet.getByRole('group', { name: 'Does its failure stay inside it?' })).getByText('No'));
     await userEvent.type(sheet.getByLabelText('What is missing?'), 'It stops everything');
     await userEvent.click(sheet.getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toMatchObject({ answers: { usability: said, fault_tolerance: { state: 'missing', why: 'It stops everything' } } }));
@@ -439,9 +439,9 @@ describe('ShowcasePage', () => {
     const box = within(await screen.findByRole('region', { name: /Stands on its own/ }, LOADED));
     expect(box.getByText('1 of 3')).toBeInTheDocument();
     expect(box.queryByText(lacks.why)).not.toBeInTheDocument();
-    await userEvent.click(box.getByRole('button', { name: 'Usability' }));
+    await userEvent.click(box.getByRole('button', { name: 'Does the work succeed at the first try?' }));
     expect(box.getByText(lacks.why)).toBeInTheDocument();
-    expect(box.getByText('Said by who made it')).toBeInTheDocument();
+    expect(box.getByText('Usability · Said by who made it')).toBeInTheDocument();
   });
 
   it('says_why_an_own_offer_was_refused', async () => {

@@ -826,7 +826,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
     }
     Ok(DetailOut {
         clashes_with: clash,
-        answers: super::quality::answers_of(&b),
+        answers: super::quality::answers_of(&b, code.is_some()),
         name: b.name.clone(),
         description: b.description.clone(),
         note: version.note,
@@ -905,10 +905,10 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
             "say first who is paid for what this business sells: the name and the IBAN",
         ));
     }
-    let registry = modules::load(repos.as_mut()).await?;
+    let mut registry = modules::load(repos.as_mut()).await?;
     let module = registry
         .modules
-        .iter()
+        .iter_mut()
         .find(|m| m.blueprint.id == input.module_id && m.installed)
         .ok_or_else(|| AppError::not_found("module is not installed"))?;
     if module.blueprint.builtin {
@@ -982,9 +982,21 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     said.extend(std::mem::take(&mut package.blueprint.answers));
     said.extend(input.answers);
     problems.extend(super::quality::problems(&said));
-    problems.extend(super::quality::open(&said));
+    problems.extend(super::quality::unanswered(&said));
     // Everything the offer lacks at once; nobody learns it one refusal at a time.
     AppError::all_of(problems)?;
+    if module.blueprint.answers != said {
+        // Its own page here says what its buyers read.
+        module.blueprint.answers.clone_from(&said);
+        modules::save(
+            repos.as_mut(),
+            ctx,
+            &registry,
+            "modules.answered",
+            &input.module_id,
+        )
+        .await?;
+    }
     package.blueprint.answers = said;
     let digest = hash_token(
         &serde_json::to_string(&package).map_err(|_| AppError::internal("encode a package"))?,
@@ -1809,7 +1821,7 @@ fn review_out(o: &Offer, v: &OfferVersion, seller_is: Option<SellerOut>) -> Revi
         touches: own_code::touches(uses.unwrap_or_default()),
         health_records: v.package.code.as_ref().is_some_and(|c| c.health_records),
         blueprint: v.package.blueprint.clone(),
-        answers: super::quality::answers_of(&v.package.blueprint),
+        answers: super::quality::answers_of(&v.package.blueprint, v.package.code.is_some()),
         code: None,
         seller_is,
         findings: vec![],

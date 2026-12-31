@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, CheckCircle2, CircleDashed, HelpCircle, XCircle, Contrast } from 'lucide-react';
 import { getQuality, type QualityAnswer } from '@/api/quality';
 import { useSession } from '@/auth/useSession';
+import { QueryState } from '@/components/QueryState';
 import { cn } from '@/components/ui';
 
 const MARKS = {
@@ -16,9 +17,6 @@ const MARKS = {
 type Mark = keyof typeof MARKS;
 const ORDER = Object.keys(MARKS) as Mark[];
 const markOf = (a: QualityAnswer): Mark => a.state ?? 'open';
-
-/** "fault_tolerance" as it reads: "Fault tolerance". */
-export const questionName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ');
 
 export function useModuleQuality(module: string) {
   const workspaceId = useSession().data?.current_workspace;
@@ -49,15 +47,14 @@ export function QualityList({ answers }: { answers: QualityAnswer[] | undefined 
                   const shown = open === a.question;
                   return (
                     <li key={a.question} className={cn('min-w-0 border-b border-border', shown && 'sm:col-span-2')}>
-                      <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? null : a.question)} className="flex min-h-9 w-full items-center justify-between gap-2 text-start text-sm touch:min-h-11">
-                        {questionName(a.question)}
+                      <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? null : a.question)} className="flex min-h-9 w-full items-center justify-between gap-2 py-1.5 text-start text-sm touch:min-h-11">
+                        {a.asks}
                         <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground', shown && 'rotate-180')} aria-hidden="true" />
                       </button>
                       {shown && (
                         <div className="space-y-1 pb-3 text-sm [overflow-wrap:anywhere]">
-                          <p className="font-medium">{a.asks}</p>
                           {a.why && <p className="text-muted-foreground">{a.why}</p>}
-                          {a.by === 'maker' && <p className="text-caption text-muted-foreground">{t('quality.makers')}</p>}
+                          <p className="text-caption text-muted-foreground">{t(`quality.name.${a.question}`, { defaultValue: a.question })}{a.by === 'maker' && ` · ${t('quality.makers')}`}</p>
                         </div>
                       )}
                     </li>
@@ -73,5 +70,6 @@ export function QualityList({ answers }: { answers: QualityAnswer[] | undefined 
 }
 
 export function ModuleQuality({ module }: { module: string }) {
-  return <QualityList answers={useModuleQuality(module).data?.answers} />;
+  const asked = useModuleQuality(module);
+  return <QueryState query={asked}><QualityList answers={asked.data?.answers} /></QueryState>;
 }

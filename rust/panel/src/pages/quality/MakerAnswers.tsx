@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { MakerAnswer, QualityAnswer, QualityState } from '@/api/quality';
 import { Field, SegmentedControl, Textarea } from '@/components/ui';
-import { questionName } from './Quality';
 
 export type Given = Record<string, { state?: QualityState; why: string }>;
 const STATES: QualityState[] = ['met', 'partly', 'missing', 'unproven'];
@@ -29,7 +28,7 @@ export function MakerAnswers({ questions, given, onChange }: { questions: Qualit
         return (
           <div key={question} className="space-y-2">
             <p className="text-sm font-medium">{asks}</p>
-            <SegmentedControl aria-label={questionName(question)} className="max-w-full overflow-x-auto" value={a.state ?? ''} onChange={(state) => state && onChange(question, { ...a, state })} options={STATES.map((s) => ({ value: s as QualityState | '', label: t(`quality.answer.${s}`) }))} />
+            <SegmentedControl aria-label={asks} className="max-w-full overflow-x-auto" value={a.state ?? ''} onChange={(state) => state && onChange(question, { ...a, state })} options={STATES.map((s) => ({ value: s as QualityState | '', label: t(`quality.answer.${s}`) }))} />
             {a.state && <Field label={t(a.state === 'met' ? 'quality.how' : 'quality.lacks')}>{({ id }) => <Textarea id={id} rows={2} maxLength={300} value={a.why} onChange={(e) => onChange(question, { ...a, why: e.target.value })} />}</Field>}
           </div>
         );

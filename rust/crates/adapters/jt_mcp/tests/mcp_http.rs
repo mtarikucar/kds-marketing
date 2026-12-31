@@ -798,6 +798,11 @@ async fn call_team_list_returns_only_own_workspace_members() {
     let url = serve(w.state()).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
 
+    let every = ok(&call(&client, "jeeta_modules_quality", json!({})).await);
+    assert_eq!(every[0]["answers"].as_object().unwrap().len(), 22);
+    let one = json!({"module_id": "strategy"});
+    let one = ok(&call(&client, "jeeta_modules_quality", one).await);
+    assert_eq!(one[0]["answers"][0]["question"], "scalability");
     let out = ok(&call(&client, "jeeta_team_list", json!({})).await);
     let members = out["members"].as_array().unwrap();
     let emails: BTreeSet<&str> = members

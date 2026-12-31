@@ -819,6 +819,10 @@ async fn a_module_goes_out_only_with_its_makers_answers() {
 
     let seen = showcase::get(&w.deps, &buyer, own.offer_id).await.unwrap();
     assert_eq!(seen.answers.len(), 22);
+    // The seller's own page says what the buyers read.
+    let sellers = quality::read(&w.deps, &w.owner_ctx, Some(&own.module_id));
+    let sellers = &sellers.await.unwrap()[0].answers;
+    assert_eq!(serde_json::json!(sellers), serde_json::json!(seen.answers));
     let taken = showcase::take(&w.deps, &buyer, own.offer_id, TakeInput::default())
         .await
         .unwrap();
@@ -838,12 +842,20 @@ async fn a_module_goes_out_only_with_its_makers_answers() {
     assert_eq!(theirs.why, Some(said.why.clone()));
     assert_eq!(of("deployability").by, By::Jeeta);
 
-    // The next version keeps what was said.
-    let next = OfferInput {
-        summary: "Now with more".into(),
-        answers: Default::default(),
-        ..offering(Pricing::Free)
-    };
-    let own = showcase::offer(&w.deps, &w.owner_ctx, next).await.unwrap();
-    assert_eq!(own.latest_version, 2);
+    // The next version keeps what was said, with what is said anew over it; the one after, too.
+    let mended = answer(State::Partly, "Tried on a phone once.");
+    for (n, answers) in [
+        (2, [("accessibility".into(), mended.clone())].into()),
+        (3, Default::default()),
+    ] {
+        let next = OfferInput {
+            summary: format!("Now with more, {n}"),
+            answers,
+            ..offering(Pricing::Free)
+        };
+        let own = showcase::offer(&w.deps, &w.owner_ctx, next).await.unwrap();
+        assert_eq!(own.latest_version, n);
+        assert_eq!(own.answers.len(), 6);
+        assert_eq!(own.answers["accessibility"], mended);
+    }
 }

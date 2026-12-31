@@ -1,7 +1,7 @@
 # What each module was seen to do
 
 `jeeta_modules_quality` answers the same 22 questions for every module. Where an answer says a module meets
-one, it names what shows it: a test, or this page when only real use can show it. The answers live in
+one, it names what shows it: a test by its name, or a heading of this page when only real use can show it. The answers live in
 `rust/crates/jt_app/src/usecases/quality.rs`; change one there together with its proof, and write down here
 what was seen, when and where. A test passing is not a live sighting.
 

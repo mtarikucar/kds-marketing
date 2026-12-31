@@ -1171,6 +1171,10 @@ pub async fn install(
             if m.blueprint.builtin {
                 b.builtin = true;
             }
+            if b.answers.is_empty() {
+                // What its maker said stands until something else is said.
+                b.answers.clone_from(&m.blueprint.answers);
+            }
             if b != m.blueprint {
                 // The workspace's own module may change where it sits in the
                 // module graph (what it consumes and produces) and what its maker

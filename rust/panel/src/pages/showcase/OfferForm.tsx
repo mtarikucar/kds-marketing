@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LockKeyhole, Send } from 'lucide-react';
 import { sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
-import { ErrorCallout } from '@/components/ErrorCallout';
+import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
 import { MakerAnswers, complete, type Given } from '@/pages/quality/MakerAnswers';
@@ -62,8 +62,7 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
         <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t(code ? 'showcase.goesOutCode' : 'showcase.goesOutList')}</dd></div>
         <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
       </dl>
-      <ErrorCallout error={asked.error} />
-      <MakerAnswers questions={questions} given={given} onChange={(question, answer) => setTyped((old) => ({ ...old, [question]: answer }))} />
+      <QueryState query={asked}><MakerAnswers questions={questions} given={given} onChange={(question, answer) => setTyped((old) => ({ ...old, [question]: answer }))} /></QueryState>
       {code && (
         <div className="space-y-1.5">
           <span className="block text-sm font-medium">{t('showcase.asksHealth')}</span>
