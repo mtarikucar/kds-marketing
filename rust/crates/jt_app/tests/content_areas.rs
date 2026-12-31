@@ -829,6 +829,63 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
     assert_eq!(get(&w, p.id).await.state.unwrap().state, AreaState::Done);
 }
 
+/// 31 Dec 2026: an agent learned what one delivery lacked in ten refusals, one thing each.
+#[tokio::test]
+async fn a_delivery_is_told_everything_it_lacks_in_one_answer() {
+    let (w, _) = publishing_world().await;
+    let (p, m) = ready_area(&w, "all-at-once").await;
+    let a = agent(&w);
+    let c = take(&w, &a, &p).await;
+    let mut wrong = version(&w, &m);
+    wrong.as_object_mut().unwrap().extend(
+        json!({"text":"Eco-friendly resin, 25% discount this week","tags":["handmadefigures"],
+               "link":"ftp://example.com/x","first_comment":"25% discount",
+               "material_ids":[m.id, Uuid::now_v7()]})
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let e = content::area_deliver(
+        &w.d,
+        &a,
+        input(delivery(&p, &c.claim_token, "wrong", vec![wrong])),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let problems = e.details["problems"].as_array().unwrap();
+    let said: Vec<_> = problems
+        .iter()
+        .map(|p| {
+            let d = &p["details"];
+            (
+                d["field"].as_str().unwrap_or(""),
+                d["reason"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    for wanted in [
+        ("versions[0].tags", "tag_not_readable"),
+        ("versions[0].link", ""),
+        ("versions[0].text", "discount_not_in_cards"),
+        ("versions[0].text", "green_claim_not_in_cards"),
+        ("versions[0].first_comment", "discount_not_in_cards"),
+        ("", "package_refused"),
+    ] {
+        assert!(said.contains(&wanted), "{wanted:?} in {said:?}");
+    }
+    assert_eq!(get(&w, p.id).await.refused, 0, "nothing is counted");
+    // Every one of them put right, the next delivery passes.
+    let out = content::area_deliver(
+        &w.d,
+        &a,
+        input(delivery(&p, &c.claim_token, "right", vec![version(&w, &m)])),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.project.packages.len(), 1);
+}
+
 #[tokio::test]
 async fn a_malformed_version_is_the_callers_mistake_and_not_a_refused_delivery() {
     let (w, _) = publishing_world().await;

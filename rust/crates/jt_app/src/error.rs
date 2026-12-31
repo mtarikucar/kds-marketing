@@ -234,10 +234,54 @@ impl AppError {
     }
 }
 
+impl AppError {
+    /// What a caller has to put right, all at once: `Ok` when there is nothing, the first problem
+    /// itself when there is one, and otherwise the first with every problem listed in
+    /// `details.problems` (`{code, message, details}`), so that nobody learns them one refusal at
+    /// a time.
+    pub fn all_of(problems: Vec<AppError>) -> Result<(), AppError> {
+        let Some(first) = problems.first() else {
+            return Ok(());
+        };
+        let mut said = first.clone();
+        if problems.len() > 1 {
+            said.message = format!(
+                "{} ({} more to put right: details.problems lists all of them)",
+                first.message,
+                problems.len() - 1
+            );
+            if !said.details.is_object() {
+                said.details = json!({});
+            }
+            said.details["problems"] = json!(problems);
+        }
+        Err(said)
+    }
+
+    /// `result`'s value, or `None` with the caller's own mistake (`VALIDATION`, `CONFLICT`) put
+    /// aside in `problems` for [`AppError::all_of`]; any other error ends the work.
+    pub fn aside<T>(
+        problems: &mut Vec<AppError>,
+        result: Result<T, AppError>,
+    ) -> Result<Option<T>, AppError> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(e) if matches!(e.code, ErrorCode::Validation | ErrorCode::Conflict) => {
+                problems.push(e);
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// How the message of input that cannot be read begins.
+pub const INVALID_INPUT: &str = "invalid input: ";
+
 impl From<serde_json::Error> for AppError {
     /// Malformed or mistyped JSON input is a `VALIDATION` error.
     fn from(err: serde_json::Error) -> Self {
-        AppError::validation(format!("invalid input: {err}"), json!({}))
+        AppError::validation(format!("{INVALID_INPUT}{err}"), json!({}))
     }
 }
 

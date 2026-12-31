@@ -206,14 +206,16 @@ pub fn ruled_out(written: &str, name: &str) -> Vec<String> {
     out
 }
 
-/// The first of `avoided` ([`ruled_out`]) that `text` or `tags` write, as whole words.
-pub fn check_words(text: &str, tags: &[String], avoided: &[String]) -> Result<(), ClaimRefusal> {
+/// Each of `avoided` ([`ruled_out`]) that `text` or `tags` write, as whole words.
+#[must_use]
+pub fn check_words(text: &str, tags: &[String], avoided: &[String]) -> Vec<ClaimRefusal> {
     let said = words(&turkish_fold(&format!("{text}\n{}", tags.join("\n")))).join(" ");
     let said = format!(" {said} ");
-    match avoided.iter().find(|a| said.contains(&format!(" {a} "))) {
-        Some(found) => Err(ClaimRefusal::Avoided(found.clone())),
-        None => Ok(()),
-    }
+    avoided
+        .iter()
+        .filter(|a| said.contains(&format!(" {a} ")))
+        .map(|found| ClaimRefusal::Avoided(found.clone()))
+        .collect()
 }
 
 /// The percentages `text` states ("%20", "% 20", "20%", "yüzde 20").
@@ -296,9 +298,11 @@ pub fn says_ai_made(text: &str, tags: &[String]) -> bool {
             .any(|w| matches!(w.as_str(), "ai" | "aı"))
 }
 
-/// The first claim of a post (its `text` and `tags`) that `backing`, what the business itself
+/// Every claim of a post (its `text` and `tags`) that `backing`, what the business itself
 /// wrote, does not make.
-pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), ClaimRefusal> {
+#[must_use]
+pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Vec<ClaimRefusal> {
+    let mut refused = Vec::new();
     let all = format!("{text}\n{}", tags.join(" "));
     let said = words(&turkish_fold(&all));
     let known = words(&turkish_fold(backing));
@@ -307,17 +311,16 @@ pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), Cl
         let written = percentages(backing);
         let stray = percentages(&all).into_iter().find(|p| !written.contains(p));
         if let Some(stray) = stray {
-            return Err(ClaimRefusal::Discount(format!("%{stray}")));
-        }
-        if !backed {
-            return Err(ClaimRefusal::Discount(found));
+            refused.push(ClaimRefusal::Discount(format!("%{stray}")));
+        } else if !backed {
+            refused.push(ClaimRefusal::Discount(found));
         }
     }
     for claim in GREEN {
         if let Some(found) = stands(&said, claim)
             && stands(&known, claim).is_none()
         {
-            return Err(ClaimRefusal::Green(found));
+            refused.push(ClaimRefusal::Green(found));
         }
     }
     let stated = prices(&all);
@@ -328,26 +331,26 @@ pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), Cl
             .filter_map(amount)
             .collect();
         if let Some(stray) = stated.into_iter().find(|p| !written.contains(p)) {
-            return Err(ClaimRefusal::Price(stray));
+            refused.push(ClaimRefusal::Price(stray));
         }
     }
     for claim in STOCK {
         if let Some(found) = stands(&said, claim)
             && stands(&known, claim).is_none()
         {
-            return Err(ClaimRefusal::Stock(found));
+            refused.push(ClaimRefusal::Stock(found));
         }
     }
     if let Some(found) = last_pieces(&said)
         && last_pieces(&known).as_ref() != Some(&found)
     {
-        return Err(ClaimRefusal::Stock(found));
+        refused.push(ClaimRefusal::Stock(found));
     }
     for claim in CONTEST {
         if let Some(found) = stands(&said, claim)
             && stands(&known, claim).is_none()
         {
-            return Err(ClaimRefusal::Contest(found));
+            refused.push(ClaimRefusal::Contest(found));
         }
     }
     let stars = |t: &str| t.contains("⭐⭐⭐") || t.contains("★★★");
@@ -359,7 +362,7 @@ pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), Cl
         && !stars(backing)
         && !REVIEW.iter().any(|c| stands(&known, c).is_some())
     {
-        return Err(ClaimRefusal::Review(found));
+        refused.push(ClaimRefusal::Review(found));
     }
     let marks = |t: &str| {
         t.split_whitespace()
@@ -379,10 +382,10 @@ pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Result<(), Cl
             || line.contains("is birligi")
             || line.contains("ucretli ortaklik");
         if !shown {
-            return Err(ClaimRefusal::AdMarkLate(mark));
+            refused.push(ClaimRefusal::AdMarkLate(mark));
         }
     }
-    Ok(())
+    refused
 }
 
 #[cfg(test)]
@@ -391,7 +394,9 @@ mod tests {
 
     fn says(text: &str, tags: &[&str], backing: &str) -> &'static str {
         let tags: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
-        check_claims(text, &tags, backing).map_or_else(|e| e.code(), |()| "fine")
+        check_claims(text, &tags, backing)
+            .first()
+            .map_or("fine", |e| e.code())
     }
 
     #[test]
@@ -469,7 +474,9 @@ mod tests {
         let avoided = ruled_out(written, "ACME");
         assert_eq!(avoided, ["illustrasyon", "reis", "en ucuz"]);
         let code = |text: &str, tags: &[String]| {
-            check_words(text, tags, &avoided).map_or_else(|e| e.code(), |()| "fine")
+            check_words(text, tags, &avoided)
+                .first()
+                .map_or("fine", |e| e.code())
         };
         assert_eq!(code("Bir illüstrasyon, bir anı", &[]), "word_ruled_out");
         assert_eq!(code("Yeni", &["reis".into()]), "word_ruled_out");

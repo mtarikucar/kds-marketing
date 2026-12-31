@@ -2292,6 +2292,15 @@ fn emoji(text: &str) -> usize {
 /// thing asked of the reader, a searched word in the first lines, and each kind of account its
 /// own text. `VALIDATION` naming the text and what to change; not a refused delivery.
 pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), AppError> {
+    AppError::all_of(copy_problems(r, texts).await?)
+}
+
+/// Everything [`copy_ok`] refuses in `texts`.
+pub(crate) async fn copy_problems(
+    r: &mut dyn TenantRepos,
+    texts: &[Copy<'_>],
+) -> Result<Vec<AppError>, AppError> {
+    let mut problems = Vec::new();
     let most = r
         .board()
         .list(Some(BoardKind::Writing), false)
@@ -2299,12 +2308,12 @@ pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), 
         .iter()
         .find_map(|b| b.data.get("emoji_most").and_then(Value::as_i64));
     let words = search_words(r).await?;
-    let refuse = |index: usize, reason: &str, message: &str, more: Value| {
+    let mut refuse = |index: usize, reason: &str, message: &str, more: Value| {
         let mut details = json!({"field": format!("versions[{index}].text"), "reason": reason});
         for (k, v) in more.as_object().into_iter().flatten() {
             details[k] = v.clone();
         }
-        Err(AppError::validation(message, details))
+        problems.push(AppError::validation(message, details));
     };
     for (index, c) in texts.iter().enumerate() {
         // A story's text never goes out.
@@ -2313,7 +2322,7 @@ pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), 
         }
         let used = emoji(c.text);
         if let Some(most) = most.filter(|m| used as i64 > *m) {
-            return refuse(
+            refuse(
                 index,
                 "too_many_emoji",
                 "the business writes with fewer emoji",
@@ -2327,7 +2336,7 @@ pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), 
             .map(|(name, _)| *name)
             .collect();
         if asked.len() > 1 {
-            return refuse(
+            refuse(
                 index,
                 "several_calls",
                 "the text asks its reader for more than one thing: keep the one that matters \
@@ -2337,7 +2346,7 @@ pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), 
         }
         let first: String = c.text.chars().take(FIRST_LINES).collect();
         if !words.is_empty() && !words.iter().any(|w| says(&first, w)) {
-            return refuse(
+            refuse(
                 index,
                 "search_word_missing",
                 "none of the words people look for stands in the first two lines: open with the \
@@ -2352,7 +2361,7 @@ pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), 
                     && fold(o.text) == fold(c.text)
             })
         {
-            return refuse(
+            refuse(
                 index,
                 "same_text",
                 "two kinds of account get the same text: write this one for its own readers \
@@ -2361,7 +2370,7 @@ pub async fn copy_ok(r: &mut dyn TenantRepos, texts: &[Copy<'_>]) -> Result<(), 
             );
         }
     }
-    Ok(())
+    Ok(problems)
 }
 
 #[cfg(test)]
