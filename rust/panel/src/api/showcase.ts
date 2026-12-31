@@ -1,6 +1,7 @@
 import { request, seg } from './client';
 import type { Blueprint } from './modules';
 import type { Reach } from './ownCode';
+import type { MakerAnswer, QualityAnswer } from './quality';
 
 // The showcase (`jt_app::usecases::showcase`): modules businesses offer one another, free, for a
 // price or by quote. Only a module's definition crosses; no business sees another's records.
@@ -76,6 +77,8 @@ export interface OwnOffer {
   takers: number;
   /** Its versions that Jeeta stopped in every business, with why. */
   stopped: { version: number; why: string }[];
+  /** What its maker answered for the latest version. */
+  answers?: Record<string, MakerAnswer>;
 }
 /** A paid module: `selling` when this workspace is the one that sells. */
 export interface ShowcaseOrder {
@@ -144,6 +147,7 @@ export interface ShowcaseDetail extends ShowcaseCard {
   clashes_with: string | null;
   /** What a module that runs its own code may do here. */
   code: { touches: CodeTouch[]; does: string[]; screens: string[]; health_records: boolean } | null;
+  answers?: QualityAnswer[];
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -155,6 +159,7 @@ export interface ShowcaseReview {
   note: string;
   listed_version: number | null;
   blueprint: Blueprint;
+  answers?: QualityAnswer[];
   /** Its own code, while it waits for the answer. */
   code: { code: string; tests: string; uses: string[]; does: string[] } | null;
   /** What that code may do where it is taken. */
@@ -211,6 +216,7 @@ export interface OfferInput {
   code_is_read?: boolean;
   /** Needed for a module with its own code. */
   health_records?: boolean;
+  answers: Record<string, MakerAnswer>;
 }
 /** A module put here; `proposal` when its code waits for the owner's yes. */
 export interface Put { module_id: string; version: number; proposal: number | null }

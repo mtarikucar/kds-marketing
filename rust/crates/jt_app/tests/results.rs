@@ -176,6 +176,7 @@ fn tracker() -> Blueprint {
         consumes: vec![],
         produces: vec!["result".into(), "sale".into()],
         formats: vec![],
+        answers: Default::default(),
     }
 }
 

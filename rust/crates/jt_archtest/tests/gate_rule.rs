@@ -216,6 +216,7 @@ const EXEMPT_IDS: &[&str] = &[
     "modules.list",
     "modules.guide",
     "modules.guide_close",
+    "modules.quality",
     "modules.install",
     "modules.update",
     "modules.pin",

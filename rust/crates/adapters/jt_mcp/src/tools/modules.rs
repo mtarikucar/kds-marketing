@@ -3,13 +3,14 @@ use super::{NoArgs, ToolDef, args, to_json};
 use crate::registry::{ToolFuture, schema_for};
 use jt_app::{
     ctx::Ctx,
-    usecases::{Deps, guide, modules},
+    usecases::{Deps, guide, modules, quality},
 };
 use jt_capability::CapabilityId;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
@@ -33,6 +34,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: read_guide,
+        },
+        ToolDef {
+            use_case: "modules.quality",
+            description: "How a module answers the 22 questions every module answers: does it scale, stay up alone, get taken back alone, let its records out, succeed at the first try and so on. Each answer has question, asks, state (met, partly, missing, unproven: built but not seen in real use, or null: its maker has not answered), why, by (jeeta, or maker: the business that made it) and proof (the test or page that shows a met). Without module_id every installed module, without the reasons; with it one module in full, installed or not. An offer's answers are in jeeta_showcase_get. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<QualityArgs>,
+            run: quality,
         },
         ToolDef {
             use_case: "modules.update",
@@ -64,6 +72,45 @@ struct IdArgs {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct QualityArgs {
+    /// One module, with the reason for every answer.
+    #[serde(default)]
+    module_id: Option<String>,
+}
+/// One answer to a question every module answers.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub(super) struct AnswerArgs {
+    state: StateArg,
+    /// How it was tried, or what is missing: 1 to 300 characters.
+    why: String,
+}
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+enum StateArg {
+    Met,
+    Partly,
+    Missing,
+    /// Built, but nobody has seen it in real use.
+    Unproven,
+}
+pub(super) fn answers(given: BTreeMap<String, AnswerArgs>) -> quality::Answers {
+    use quality::State as S;
+    let one = |a: AnswerArgs| quality::Answer {
+        state: match a.state {
+            StateArg::Met => S::Met,
+            StateArg::Partly => S::Partly,
+            StateArg::Missing => S::Missing,
+            StateArg::Unproven => S::Unproven,
+        },
+        why: a.why,
+    };
+    given.into_iter().map(|(q, a)| (q, one(a))).collect()
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PinArgs {
     /// Ids of installed modules, each once, in the order they stand in the menu.
     module_ids: Vec<String>,
@@ -91,6 +138,10 @@ struct BlueprintArgs {
     /// fit are refused; a kind with no format is free.
     #[serde(default)]
     formats: Vec<FormatArgs>,
+    /// What you answer for a module you made, by question (jeeta_modules_quality): usability,
+    /// accessibility, maintainability, testability, reliability, performance.
+    #[serde(default)]
+    answers: BTreeMap<String, AnswerArgs>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -169,6 +220,7 @@ impl From<BlueprintArgs> for modules::Blueprint {
                         .collect(),
                 })
                 .collect(),
+            answers: answers(b.answers),
         }
     }
 }
@@ -333,5 +385,24 @@ fn remove<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let a: IdArgs = args(v)?;
         to_json(&modules::remove(d, c, &a.module_id).await?)
+    })
+}
+fn quality<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: QualityArgs = args(v)?;
+        let found = quality::read(d, c, a.module_id.as_deref()).await?;
+        if a.module_id.is_some() {
+            return to_json(&found);
+        }
+        // Every module's reasons at once are more than an agent reads: the states alone.
+        let rows = found.into_iter().map(|m| {
+            let states: serde_json::Map<String, Value> = m
+                .answers
+                .iter()
+                .map(|a| (a.question.to_owned(), json!(a.state)))
+                .collect();
+            json!({"module_id":m.module_id,"name":m.name,"met":m.met,"answers":states})
+        });
+        to_json(&rows.collect::<Vec<_>>())
     })
 }

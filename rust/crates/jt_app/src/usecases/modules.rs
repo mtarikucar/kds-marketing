@@ -81,6 +81,10 @@ pub struct Blueprint {
     /// free.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub formats: Vec<super::formats::Format>,
+    /// What its maker answers to the questions every module answers (`usecases::quality`), by
+    /// question. Jeeta's own modules answer in code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub answers: super::quality::Answers,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -563,6 +567,7 @@ pub fn catalog() -> Vec<Blueprint> {
             consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
             produces: produces.iter().map(|k| (*k).to_owned()).collect(),
             formats: Vec::new(),
+            answers: BTreeMap::new(),
         }
     })
     .collect()
@@ -692,6 +697,7 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
             ));
         }
     }
+    AppError::all_of(super::quality::problems(&b.answers))?;
     for format in &b.formats {
         if super::formats::builtin(&format.kind).is_some() {
             return Err(AppError::validation(
@@ -1167,12 +1173,13 @@ pub async fn install(
             }
             if b != m.blueprint {
                 // The workspace's own module may change where it sits in the
-                // module graph (what it consumes and produces) in place; any
-                // other change is a new identity.
+                // module graph (what it consumes and produces) and what its maker
+                // answers for it in place; any other change is a new identity.
                 let same_otherwise = Blueprint {
                     consumes: m.blueprint.consumes.clone(),
                     produces: m.blueprint.produces.clone(),
                     formats: m.blueprint.formats.clone(),
+                    answers: m.blueprint.answers.clone(),
                     ..b.clone()
                 } == m.blueprint;
                 if m.blueprint.builtin || !same_otherwise {

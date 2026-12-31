@@ -1218,6 +1218,7 @@ async fn register(deps: &Deps, ctx: &Ctx, moved: &Moved) -> Result<(), AppError>
                 consumes: vec![],
                 produces: vec![],
                 formats: vec![],
+                answers: Default::default(),
             },
             |l| l.blueprint.clone(),
         );

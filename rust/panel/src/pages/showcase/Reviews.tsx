@@ -7,6 +7,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Disclosure, EmptyState, Field, Input } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { requirementLabel } from '@/lib/requirements';
+import { QualityList } from '@/pages/quality/Quality';
 import { Touches } from '@/pages/own/OwnProposal';
 import { AllSales } from './Orders';
 import { Kinds, PriceBadge, Steps, useDeal } from './shared';
@@ -102,6 +103,7 @@ function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean
       </Disclosure>
       {review.health_records && <Badge tone="warning"><HeartPulse className="h-3.5 w-3.5" aria-hidden="true" />{t('showcase.health')}</Badge>}
       {review.seller_is && <SellerCheck offer={review.offer_id} seller={review.seller_is} />}
+      {!!review.answers?.length && <Disclosure title={t('quality.title')}><QualityList answers={review.answers} /></Disclosure>}
       <Touches touches={review.touches} />
       <Scan review={review} />
       {review.code && review.code.does.length > 0 && <ul className="text-sm leading-6">{review.code.does.map((d) => <li key={d} className="break-words">{d}</li>)}</ul>}

@@ -25,6 +25,7 @@ async fn an_own_modules_post_waits_in_the_calendar_by_the_same_checks() {
         consumes: vec!["idea".into()],
         produces: vec!["post_draft".into()],
         formats: vec![],
+        answers: Default::default(),
     };
     let input = InstallInput {
         blueprint: Some(blueprint),

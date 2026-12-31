@@ -4373,6 +4373,7 @@ async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
                 consumes: vec!["engagement".into()],
                 produces: vec![],
                 formats: vec![],
+                answers: Default::default(),
             }),
         },
     )

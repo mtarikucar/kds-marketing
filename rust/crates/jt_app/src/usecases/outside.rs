@@ -85,6 +85,7 @@ pub(crate) fn node(r: &Registry, id: &str) -> Option<WorkspaceModule> {
             consumes: on(Side::Input),
             produces: on(Side::Output),
             formats: Vec::new(),
+            answers: Default::default(),
         },
         installed: true,
         required: false,

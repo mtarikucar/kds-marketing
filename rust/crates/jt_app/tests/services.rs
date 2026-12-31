@@ -78,6 +78,7 @@ async fn world() -> World {
         consumes: vec![],
         produces: vec!["trend".into()],
         formats: vec![],
+        answers: Default::default(),
     };
     let blueprint = Some(blueprint);
     modules::install(&d, &owner, "fiyat", InstallInput { blueprint })

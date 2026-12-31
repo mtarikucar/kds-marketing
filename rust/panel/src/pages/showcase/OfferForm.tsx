@@ -3,8 +3,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LockKeyhole, Send } from 'lucide-react';
 import { sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
+import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
+import { MakerAnswers, complete, type Given } from '@/pages/quality/MakerAnswers';
+import { useModuleQuality } from '@/pages/quality/Quality';
 import { useDeal } from './shared';
 
 /** Sending a module to the showcase: how it reads there and how it is given. An offer whose own module is gone goes on under one of `choices`. */
@@ -22,19 +25,26 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
   const code = data.code_modules.includes(module.id);
   const [read, setRead] = useState(false);
   const [health, setHealth] = useState<'' | 'yes' | 'no'>('');
-  const ready = !!title.trim() && !!summary.trim() && !!pricing && (!code || (read && !!health));
+  // The last version's answers, over them the module's own, over them what is typed here.
+  const asked = useModuleQuality(module.id);
+  const questions = (asked.data?.answers ?? []).filter((a) => a.by === 'maker');
+  const [typed, setTyped] = useState<Given>({});
+  const stood = Object.fromEntries(questions.flatMap((q) => (q.state ? [[q.question, { state: q.state, why: q.why ?? '' }]] : [])));
+  const given: Given = { ...before?.answers, ...stood, ...typed };
+  const said = asked.data ? complete(questions, given) : null;
+  const ready = !!said && !!title.trim() && !!summary.trim() && !!pricing && (!code || (read && !!health));
   return (
     <KeepForm
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && pricing) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), ...(code ? { code_is_read: true, health_records: health === 'yes' } : {}) });
+        if (ready && pricing && said) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), answers: said, ...(code ? { code_is_read: true, health_records: health === 'yes' } : {}) });
       }}
     >
       {module.id !== before?.module_id && before && (
         <div className="space-y-1.5">
           <span className="text-sm font-medium">{t('showcase.module')}</span>
-          <Select value={module.id} onValueChange={(id) => setModule(choices.find((c) => c.id === id) ?? module)}>
+          <Select value={module.id} onValueChange={(id) => { setModule(choices.find((c) => c.id === id) ?? module); setTyped({}); }}>
             <SelectTrigger aria-label={t('showcase.module')}><SelectValue /></SelectTrigger>
             <SelectContent>{choices.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
           </Select>
@@ -52,6 +62,8 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
         <div><dt className="flex items-center gap-1.5 font-medium"><Send className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.goesOut')}</dt><dd className="mt-1 text-muted-foreground">{t(code ? 'showcase.goesOutCode' : 'showcase.goesOutList')}</dd></div>
         <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
       </dl>
+      <ErrorCallout error={asked.error} />
+      <MakerAnswers questions={questions} given={given} onChange={(question, answer) => setTyped((old) => ({ ...old, [question]: answer }))} />
       {code && (
         <div className="space-y-1.5">
           <span className="block text-sm font-medium">{t('showcase.asksHealth')}</span>

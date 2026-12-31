@@ -53,6 +53,7 @@ fn blueprint() -> Blueprint {
         consumes: vec![],
         produces: vec![],
         formats: vec![],
+        answers: Default::default(),
     }
 }
 #[tokio::test]

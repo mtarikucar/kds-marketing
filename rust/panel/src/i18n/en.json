@@ -6610,6 +6610,27 @@
     "left": "{{n}} recovery codes left",
     "back": "Use another account"
   },
+  "quality": {
+    "title": "Stands on its own",
+    "met": "{{n}} of {{of}}",
+    "makers": "Said by who made it",
+    "yours": "What buyers ask",
+    "how": "How do you know?",
+    "lacks": "What is missing?",
+    "state": {
+      "met": "Meets",
+      "partly": "Partly",
+      "missing": "Does not meet",
+      "unproven": "Not seen in real use",
+      "open": "Not answered"
+    },
+    "answer": {
+      "met": "Yes",
+      "partly": "Partly",
+      "missing": "No",
+      "unproven": "Not tried"
+    }
+  },
   "showcase": {
     "searchHint": "What do you need done?",
     "toFront": "Back to the front of the store",

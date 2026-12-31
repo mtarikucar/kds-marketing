@@ -86,6 +86,10 @@ pub struct OfferInput {
     /// Whether it keeps records of people's health; needed for one that runs its own code.
     #[serde(default)]
     pub health_records: Option<bool>,
+    /// What its maker answers for it (`usecases::quality`), over what the version before and the
+    /// module itself said already.
+    #[serde(default)]
+    pub answers: super::quality::Answers,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -219,6 +223,8 @@ pub struct OwnOut {
     pub takers: i64,
     /// Its versions that the reviewer stopped everywhere, with why.
     pub stopped: Vec<StoppedOut>,
+    /// What its maker answered for the latest version; the next one starts from it.
+    pub answers: super::quality::Answers,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -284,6 +290,8 @@ pub struct DetailOut {
     pub clashes_with: Option<String>,
     /// For a module that runs its own code: what it may do here.
     pub code: Option<CodeOut>,
+    /// How it answers the questions every module answers.
+    pub answers: Vec<super::quality::AnswerOut>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -322,6 +330,8 @@ pub struct ReviewOut {
     /// The version other businesses have now.
     pub listed_version: Option<i32>,
     pub blueprint: Blueprint,
+    /// How it answers the questions every module answers.
+    pub answers: Vec<super::quality::AnswerOut>,
     /// Its own code and tests, while it waits for the answer.
     pub code: Option<PackedCode>,
     /// What that code may do where it is taken.
@@ -746,6 +756,7 @@ async fn own_out(
             .collect()
         },
         module_id: o.module_id,
+        answers: v.package.blueprint.answers,
         title: v.title,
         summary: v.summary,
         pricing: v.pricing,
@@ -815,6 +826,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
     }
     Ok(DetailOut {
         clashes_with: clash,
+        answers: super::quality::answers_of(&b),
         name: b.name.clone(),
         description: b.description.clone(),
         note: version.note,
@@ -839,20 +851,27 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
 /// module and the same words needs no second look.
 pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, AppError> {
     speaks(ctx)?;
-    let title = text("title", &input.title, 120, true)?;
-    let summary = text("summary", &input.summary, 600, true)?;
-    let note = text("note", &input.note, 500, false)?;
+    let mut problems = Vec::new();
+    let mut words = |field, value: &str, max, needed| {
+        AppError::aside(&mut problems, text(field, value, max, needed))
+            .map(Option::unwrap_or_default)
+    };
+    let title = words("title", &input.title, 120, true)?;
+    let summary = words("summary", &input.summary, 600, true)?;
+    let note = words("note", &input.note, 500, false)?;
     if let Pricing::Price { price_minor } = input.pricing {
-        if price(price_minor)? < MIN_PRICE_MINOR {
-            return Err(invalid(
+        match price(price_minor) {
+            Ok(asked) if asked >= MIN_PRICE_MINOR => {}
+            Ok(_) => problems.push(invalid(
                 "price_minor",
                 &format!(
                     "price_minor: at least {MIN_PRICE_MINOR}, in minor units, or offer it free"
                 ),
-            ));
+            )),
+            Err(e) => problems.push(e),
         }
         if deps.connectors.payments().is_none() {
-            return Err(conflict(
+            problems.push(conflict(
                 "payments_not_open",
                 "a fixed price cannot be charged on Jeeta yet: offer it free or by quote",
             ));
@@ -860,27 +879,28 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     }
     let mut code = own_code::offered(deps, ctx, &input.module_id).await?;
     if code.is_some() && !input.code_is_read {
-        return Err(conflict(
+        problems.push(conflict(
             "code_is_read",
             "this module runs its own code, and whoever takes it can read that code: say so to \
              the person and send code_is_read when they agree",
         ));
     }
     if let Some(code) = &mut code {
-        code.health_records = input.health_records.ok_or_else(|| {
-            conflict(
+        match input.health_records {
+            Some(kept) => code.health_records = kept,
+            None => problems.push(conflict(
                 "health_records",
                 "say whether this module keeps records of people's health: ask the person and send \
                  health_records, true or false",
-            )
-        })?;
+            )),
+        }
     }
     let known = code.is_none() || seller(deps, ctx.workspace_id).await?.is_known();
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let seller = repos.workspace().lock().await?;
     if matches!(input.pricing, Pricing::Price { .. }) && repos.showcase().payout().await?.is_none()
     {
-        return Err(conflict(
+        problems.push(conflict(
             "payout_needed",
             "say first who is paid for what this business sells: the name and the IBAN",
         ));
@@ -909,13 +929,10 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
             "this module came from another business: only who built it offers it",
         ));
     }
-    let package = Package {
+    let mut package = Package {
         blueprint: module.blueprint.clone(),
         code,
     };
-    let digest = hash_token(
-        &serde_json::to_string(&package).map_err(|_| AppError::internal("encode a package"))?,
-    );
     let own = repos.showcase().own().await?;
     let offered = own.iter().find(|o| o.module_id == input.module_id);
     let next_of = match (input.offer_id, offered) {
@@ -939,8 +956,10 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         Some((id, n)) => repos.showcase().version(id, n).await?,
         None => None,
     };
+    let mut said = super::quality::Answers::new();
     if let Some(o) = &before {
         let last = latest(repos.as_mut(), o).await?.package;
+        said = last.blueprint.answers.clone();
         // Whoever took it has its code, and its records, under the first name.
         let moved = o.module_id != input.module_id || last.code.is_some() != package.code.is_some();
         if moved && (last.code.is_some() || package.code.is_some()) {
@@ -960,6 +979,16 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
             ));
         }
     }
+    said.extend(std::mem::take(&mut package.blueprint.answers));
+    said.extend(input.answers);
+    problems.extend(super::quality::problems(&said));
+    problems.extend(super::quality::open(&said));
+    // Everything the offer lacks at once; nobody learns it one refusal at a time.
+    AppError::all_of(problems)?;
+    package.blueprint.answers = said;
+    let digest = hash_token(
+        &serde_json::to_string(&package).map_err(|_| AppError::internal("encode a package"))?,
+    );
     // What waits for the reviewer's look at the seller waits for them, also when it is not new.
     let same = known
         && listed.is_some_and(|l| {
@@ -1780,6 +1809,7 @@ fn review_out(o: &Offer, v: &OfferVersion, seller_is: Option<SellerOut>) -> Revi
         touches: own_code::touches(uses.unwrap_or_default()),
         health_records: v.package.code.as_ref().is_some_and(|c| c.health_records),
         blueprint: v.package.blueprint.clone(),
+        answers: super::quality::answers_of(&v.package.blueprint),
         code: None,
         seller_is,
         findings: vec![],

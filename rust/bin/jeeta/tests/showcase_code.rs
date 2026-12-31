@@ -176,6 +176,7 @@ impl World {
             note: String::new(),
             code_is_read,
             health_records: Some(false),
+            answers: jt_testkit::maker_answers(),
         }
     }
     async fn listed(&self, pricing: Pricing) -> Uuid {

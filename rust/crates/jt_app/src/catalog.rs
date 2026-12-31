@@ -552,6 +552,8 @@ pub static CATALOG: &[UseCase] = &[
     // to open the module without them.
     twin("modules.guide", Exempt, "jeeta_modules_guide", ("GET", "/api/workspace/guide"), Read),
     panel_only("modules.guide_close", Exempt, ("PUT", "/api/workspace/guide/{module_id}"), Write),
+    // How each module answers the questions every module answers (`usecases::quality`).
+    twin("modules.quality", Exempt, "jeeta_modules_quality", ("GET", "/api/workspace/quality"), Read),
     twin("modules.update", Exempt, "jeeta_modules_update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
     twin("modules.pin", Exempt, "jeeta_modules_pin", ("PUT", "/api/workspace/pins"), Write),
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),

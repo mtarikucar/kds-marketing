@@ -67,6 +67,7 @@ async fn install(w: &World, id: &str, own: Option<(&[&str], &[&str])>) {
         consumes: list(consumes),
         produces: list(produces),
         formats: vec![],
+        answers: Default::default(),
     });
     modules::install(&w.deps, &w.owner, id, InstallInput { blueprint })
         .await

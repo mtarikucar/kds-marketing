@@ -64,6 +64,7 @@ impl World {
             consumes: words(consumes),
             produces: words(produces),
             formats: vec![],
+            answers: Default::default(),
         };
         let input = InstallInput {
             blueprint: Some(blueprint),

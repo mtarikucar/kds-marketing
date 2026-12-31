@@ -1,4 +1,5 @@
 //! Tenant module registry; writes never grant agent execution permissions.
+use crate::ApiQuery;
 use crate::{
     error::{ApiError, ApiJson, ApiPath},
     session::WorkspaceCtx,
@@ -7,6 +8,7 @@ use crate::{
 use axum::{Json, extract::State};
 use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
+use jt_app::usecases::quality;
 pub async fn list(
     State(s): State<AppState>,
     WorkspaceCtx(c): WorkspaceCtx,
@@ -18,6 +20,21 @@ pub async fn guide(
     WorkspaceCtx(c): WorkspaceCtx,
 ) -> Result<Json<GuideOut>, ApiError> {
     Ok(Json(guide::guide(&s.deps, &c).await?))
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QualityQuery {
+    #[serde(default)]
+    module_id: Option<String>,
+}
+pub async fn quality(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiQuery(q): ApiQuery<QualityQuery>,
+) -> Result<Json<Vec<quality::QualityOut>>, ApiError> {
+    Ok(Json(
+        quality::read(&s.deps, &c, q.module_id.as_deref()).await?,
+    ))
 }
 pub async fn guide_close(
     State(s): State<AppState>,

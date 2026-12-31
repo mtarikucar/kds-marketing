@@ -52,6 +52,7 @@ pub mod places;
 pub mod platform;
 pub mod platform_payments;
 pub mod prospects;
+pub mod quality;
 pub mod readiness;
 pub mod relay;
 pub mod research;
