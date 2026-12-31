@@ -814,3 +814,98 @@ fn errors_go_to_sentry_only_when_a_valid_project_is_named() {
         .unwrap();
     assert_eq!(dsn.project_id().to_string(), "42");
 }
+
+/// What is logged goes to the error reports as it is: which module broke, and where.
+#[tokio::test]
+async fn an_internal_error_names_the_module_and_the_route_or_tool_that_broke() {
+    #[derive(Clone, Default)]
+    struct Lines(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Lines {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let lines = Lines::default();
+    let to = lines.clone();
+    let _logs = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || to.clone())
+            .finish(),
+    );
+    let signals = Arc::new(OpsSignals::default());
+    let app = axum::Router::new()
+        .route(
+            "/api/sales/orders",
+            axum::routing::get(|| async {
+                jt_panel_http::ApiError(jt_app::error::AppError::internal("CANARY_CAUSE"))
+            }),
+        )
+        .route(
+            "/api/ideas",
+            axum::routing::get(|| async {
+                jt_panel_http::ApiError(jt_app::error::AppError::upstream_unavailable(
+                    "meta",
+                    "rate limited",
+                    None,
+                ))
+            }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            signals.clone(),
+            ops::access_log,
+        ));
+    let provider = app
+        .clone()
+        .oneshot(Request::get("/api/ideas").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(provider.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let answer = app
+        .oneshot(
+            Request::get("/api/sales/orders?q=CANARY_QUERY")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    jt_mcp::errors::tool_error_in(
+        jt_app::error::AppError::internal("CANARY_CAUSE"),
+        "ideas",
+        "jeeta_ideas_list",
+    );
+
+    let log = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        log.contains("internal error in sales: GET /api/sales/orders"),
+        "{log}"
+    );
+    assert!(
+        log.contains("internal error in ideas: jeeta_ideas_list"),
+        "{log}"
+    );
+    assert_eq!(
+        log.matches(" ERROR ").count(),
+        2,
+        "each is reported once: {log}"
+    );
+    assert!(!log.contains("CANARY"), "{log}");
+    let text = ops::prometheus(&OpsHealthOut::unknown(FIXED_NOW), &signals);
+    assert!(
+        text.contains("jeeta_module_broken_total{module=\"sales\"} 1"),
+        "{text}"
+    );
+    // An outside provider that does not answer is no breakage of the module.
+    assert!(
+        text.contains("jeeta_module_broken_total{module=\"ideas\"} 0")
+            && text.contains("jeeta_module_refused_total{module=\"ideas\"} 1"),
+        "{text}"
+    );
+    signals.module("CANARY_MODULE", jt_app::ports::ops::Answered::Ok, 0.1);
+    assert!(!ops::prometheus(&OpsHealthOut::unknown(FIXED_NOW), &signals).contains("CANARY"));
+}

@@ -56,6 +56,7 @@ impl From<Bad> for AppError {
             Kind::Clash => AppError::conflict_with(e.message, details),
             Kind::Broken => {
                 tracing::error!(
+                    tags.module = jt_app::gate::OWN_CODE,
                     error = e.message,
                     "a business's own modules could not be kept"
                 );

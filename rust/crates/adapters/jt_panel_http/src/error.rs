@@ -44,19 +44,24 @@ pub fn status_of(code: ErrorCode) -> StatusCode {
 }
 
 impl IntoResponse for ApiError {
-    /// The structured error as JSON. An `INTERNAL` error is logged with its code only
-    /// and answered with [`INTERNAL_MESSAGE`] and empty details, so nothing internal leaks.
+    /// The structured error as JSON. An `INTERNAL` error is answered with [`INTERNAL_MESSAGE`]
+    /// and empty details, so nothing internal leaks, and marked [`Broke`]: whoever knows which
+    /// route was asked (the server's access log, or the agents' panel tools) reports it.
     fn into_response(self) -> Response {
         let ApiError(err) = self;
-        let body = if err.code == ErrorCode::Internal {
-            tracing::error!(code = err.code.as_str(), "internal error");
-            AppError::internal(INTERNAL_MESSAGE)
-        } else {
-            err
-        };
-        (status_of(body.code), Json(body)).into_response()
+        if err.code == ErrorCode::Internal {
+            let body = Json(AppError::internal(INTERNAL_MESSAGE));
+            let mut answer = (status_of(ErrorCode::Internal), body).into_response();
+            answer.extensions_mut().insert(Broke);
+            return answer;
+        }
+        (status_of(err.code), Json(err)).into_response()
     }
 }
+
+/// On an answer that is an `INTERNAL` error of the panel's API.
+#[derive(Clone, Copy, Debug)]
+pub struct Broke;
 
 /// `NOT_FOUND` for a path, or a method on a path, the router does not serve.
 pub async fn not_found() -> ApiError {

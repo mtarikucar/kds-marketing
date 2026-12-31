@@ -2126,6 +2126,7 @@ pub(crate) async fn put_builtin(
         );
         if !wrong.is_empty() || !unnamed.is_empty() {
             tracing::error!(
+                tags.module = crate::gate::CORE,
                 producer,
                 kind,
                 ?wrong,

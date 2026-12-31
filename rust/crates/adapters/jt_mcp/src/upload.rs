@@ -13,11 +13,12 @@ use axum::routing::put;
 use futures_util::StreamExt;
 use jt_app::error::AppError;
 use jt_app::ports::files::ByteSource;
+use jt_app::usecases::modules::MATERIALS;
 use jt_app::usecases::studio::upload_links::{UPLOAD_ROUTE, upload_link_put};
 use serde_json::json;
 
 use crate::McpState;
-use crate::errors::{error_json, status_of};
+use crate::errors::{error_json_in, status_of};
 
 /// The upload link's route, outside the bearer check.
 pub(crate) fn router(state: McpState) -> Router {
@@ -65,7 +66,11 @@ async fn upload(
     .await;
     let mut resp = match outcome {
         Ok(file) => (StatusCode::OK, axum::Json(file)).into_response(),
-        Err(err) => (status_of(err.code), axum::Json(error_json(err))).into_response(),
+        Err(err) => (
+            status_of(err.code),
+            axum::Json(error_json_in(err, MATERIALS, "file upload")),
+        )
+            .into_response(),
     };
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

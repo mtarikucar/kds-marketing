@@ -29,6 +29,17 @@ pub(crate) struct Registered {
     pub tool: Tool,
 }
 
+impl Registered {
+    /// Whether the tool may wait on purpose for something to happen (`wait_s`), so that its time
+    /// says nothing about how fast its module is.
+    pub(crate) fn waits(&self) -> bool {
+        self.tool
+            .input_schema
+            .get("properties")
+            .is_some_and(|fields| fields.get("wait_s").is_some())
+    }
+}
+
 /// What the MCP adapter needs, built once by the binary (or a test).
 #[derive(Clone)]
 pub struct McpState {

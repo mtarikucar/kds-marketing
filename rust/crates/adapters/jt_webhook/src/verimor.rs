@@ -39,6 +39,7 @@ pub(crate) async fn receive(
         Ok(lines) => lines,
         Err(e) => {
             tracing::error!(
+                tags.module = "calls",
                 provider = "verimor",
                 code = e.code.as_str(),
                 "cannot check a delivery; the call's record will tell of it"
@@ -59,6 +60,7 @@ pub(crate) async fn receive(
         }
         Err(e) => {
             tracing::error!(
+                tags.module = "calls",
                 provider = "verimor",
                 code = e.code.as_str(),
                 "cannot store a delivery; the call's record will tell of it"

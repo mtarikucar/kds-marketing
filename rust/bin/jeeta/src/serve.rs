@@ -291,7 +291,11 @@ async fn own_code(
                 Ok(Err(why)) => why,
                 _ => "the check stopped".into(),
             };
-            tracing::error!(why, "the businesses' own code does not run on this server");
+            tracing::error!(
+                tags.module = jt_app::gate::OWN_CODE,
+                why,
+                "the businesses' own code does not run on this server"
+            );
             Arc::new(NoOwnCode)
         }
     }

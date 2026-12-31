@@ -9,6 +9,7 @@ use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use jt_app::error::{AppError, ErrorCode};
+use jt_app::gate::CORE;
 use rmcp::model::CallToolResult;
 use serde_json::Value;
 
@@ -18,8 +19,19 @@ pub const INTERNAL_MESSAGE: &str = "internal error";
 /// `err` as the caller may see it: unchanged, except an `INTERNAL` error, which is logged and
 /// replaced with a bare [`INTERNAL_MESSAGE`].
 pub fn public(err: AppError) -> AppError {
+    public_in(err, CORE, "a request outside any tool")
+}
+
+/// [`public`] for a call of `tool`, whose work is `module`'s: the log names both, each pair in a
+/// message of its own, so the error reports tell one broken module from another.
+pub(crate) fn public_in(err: AppError, module: &str, tool: &str) -> AppError {
     if err.code == ErrorCode::Internal {
-        tracing::error!(code = err.code.as_str(), "internal error");
+        tracing::error!(
+            code = err.code.as_str(),
+            tags.module = module,
+            tags.tool = tool,
+            "internal error in {module}: {tool}"
+        );
         AppError::internal(INTERNAL_MESSAGE)
     } else {
         err
@@ -28,7 +40,17 @@ pub fn public(err: AppError) -> AppError {
 
 /// The structured JSON of `err` (after [`public`]).
 pub fn error_json(err: AppError) -> Value {
-    serde_json::to_value(public(err)).unwrap_or_else(
+    json_of(&public(err))
+}
+
+/// [`error_json`] of a call of `tool`, whose work is `module`'s.
+pub(crate) fn error_json_in(err: AppError, module: &str, tool: &str) -> Value {
+    json_of(&public_in(err, module, tool))
+}
+
+/// The structured JSON of an error the caller may see.
+fn json_of(err: &AppError) -> Value {
+    serde_json::to_value(err).unwrap_or_else(
         |_| serde_json::json!({ "code": "INTERNAL", "message": INTERNAL_MESSAGE, "details": {} }),
     )
 }
@@ -37,6 +59,11 @@ pub fn error_json(err: AppError) -> Value {
 /// content.
 pub fn tool_error(err: AppError) -> CallToolResult {
     CallToolResult::structured_error(error_json(err))
+}
+
+/// [`tool_error`] of a call of `tool`, whose work is `module`'s.
+pub fn tool_error_in(err: AppError, module: &str, tool: &str) -> CallToolResult {
+    CallToolResult::structured_error(error_json_in(err, module, tool))
 }
 
 /// An HTTP answer for an error met before the MCP layer: `401` with `WWW-Authenticate: Bearer`

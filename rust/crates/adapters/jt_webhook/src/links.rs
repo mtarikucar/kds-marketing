@@ -108,8 +108,9 @@ pub(crate) fn not_found() -> Response {
 }
 
 /// A failure of the database: `503`, the request may be repeated; the log names only the code.
-pub(crate) fn unavailable(route: &'static str, e: &AppError) -> Response {
+pub(crate) fn unavailable(module: &str, route: &'static str, e: &AppError) -> Response {
     tracing::error!(
+        tags.module = module,
         route,
         code = e.code.as_str(),
         "a public link could not be served"
@@ -216,7 +217,7 @@ pub(crate) async fn unsubscribe_page(
     match links::unsubscribe_page(state.deps.as_ref(), ws, &token, &mac).await {
         Ok(Some(p)) => confirm_page(&p),
         Ok(None) => not_found(),
-        Err(e) => unavailable("unsubscribe_page", &e),
+        Err(e) => unavailable("outreach", "unsubscribe_page", &e),
     }
 }
 
@@ -242,7 +243,7 @@ pub(crate) async fn unsubscribe(
     match links::unsubscribe(state.deps.as_ref(), ws, &token, &mac).await {
         Ok(Some(p)) => done_page(&p),
         Ok(None) => not_found(),
-        Err(e) => unavailable("unsubscribe", &e),
+        Err(e) => unavailable("outreach", "unsubscribe", &e),
     }
 }
 
@@ -277,6 +278,6 @@ pub(crate) async fn click(
             resp
         }
         Ok(None) => not_found(),
-        Err(e) => unavailable("click", &e),
+        Err(e) => unavailable("outreach", "click", &e),
     }
 }

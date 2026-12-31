@@ -124,6 +124,7 @@ pub(crate) async fn receive(
         }
         Err(e) => {
             tracing::error!(
+                tags.module = jt_app::usecases::modules::SOCIAL,
                 provider = "tiktok",
                 code = e.code.as_str(),
                 "cannot store a webhook event; the provider will redeliver"

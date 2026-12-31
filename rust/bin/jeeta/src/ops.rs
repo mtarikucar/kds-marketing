@@ -398,6 +398,16 @@ pub fn prometheus(out: &OpsHealthOut, signals: &OpsSignals) -> String {
             let _ = writeln!(text, "jeeta_http_{name}{{route=\"{route}\"}} {value}");
         }
     }
+    for (module, m) in signals.modules {
+        for (name, value) in [
+            ("calls_total", m.total as f64),
+            ("refused_total", m.refused as f64),
+            ("broken_total", m.broken as f64),
+            ("duration_seconds_sum", m.seconds),
+        ] {
+            let _ = writeln!(text, "jeeta_module_{name}{{module=\"{module}\"}} {value}");
+        }
+    }
     text
 }
 
@@ -425,6 +435,31 @@ pub async fn access_log(
     let resp = next.run(req).await;
     let took = started.elapsed();
     signals.http(&route, resp.status().as_u16(), took.as_secs_f64());
+    // The agents' calls are counted one by one where they are served.
+    if let Some(module) = module_of_route(&method, &route) {
+        // Only `500` is Jeeta's own breakage: a `503` tells of a provider that does not answer,
+        // and counts as a refusal, as it does for an agent's call.
+        let answered = match resp.status().as_u16() {
+            500 => Answered::Broken,
+            400.. => Answered::Refused,
+            _ => Answered::Ok,
+        };
+        // A read that waits on purpose says nothing about how fast the module is.
+        let seconds = if waits || WAITS.contains(&route.as_str()) {
+            0.0
+        } else {
+            took.as_secs_f64()
+        };
+        signals.module(module, answered, seconds);
+    }
+    if resp.extensions().get::<jt_panel_http::Broke>().is_some() {
+        let module = module_of_route(&method, &route).unwrap_or(jt_app::gate::CORE);
+        tracing::error!(
+            tags.module = module,
+            tags.route = route,
+            "internal error in {module}: {method} {route}"
+        );
+    }
     if !waits && is_slow_read(&method, &route, took) && SLOW_READS.due(&route, Instant::now()) {
         report_slow_read(&route, took);
     }
@@ -437,6 +472,18 @@ pub async fn access_log(
         "request"
     );
     resp
+}
+
+/// The module a panel request is the work of ([`jt_app::gate::module_of`]); `None` for what is not
+/// a use case (files, webhooks, `/mcp`).
+fn module_of_route(method: &axum::http::Method, route: &str) -> Option<&'static str> {
+    jt_app::catalog::CATALOG
+        .iter()
+        .find(|uc| {
+            uc.panel_route
+                .is_some_and(|(m, p)| p == route && m == method.as_str())
+        })
+        .map(|uc| jt_app::gate::module_of(uc.id))
 }
 
 /// A screen's read that takes this long is reported.
@@ -486,11 +533,13 @@ fn is_slow_read(method: &axum::http::Method, route: &str, took: Duration) -> boo
 /// request. Each route is one issue there.
 fn report_slow_read(route: &str, took: Duration) {
     let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
-    tracing::warn!(route, ms, "slow read");
+    let module = module_of_route(&axum::http::Method::GET, route).unwrap_or(jt_app::gate::CORE);
+    tracing::warn!(route, module, ms, "slow read");
     sentry::with_scope(
         |scope| {
             scope.set_fingerprint(Some(&["slow-read", route]));
             scope.set_extra("ms", ms.into());
+            scope.set_tag("module", module);
         },
         || sentry::capture_message(&format!("slow read: {route}"), sentry::Level::Warning),
     );

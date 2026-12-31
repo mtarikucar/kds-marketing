@@ -482,7 +482,12 @@ pub async fn pay_open(deps: &Deps, id: Uuid, ip: String) -> Result<Option<Url>, 
         failed_url: back("failed"),
     };
     desk.open(&charge).await.map(Some).map_err(|e| {
-        tracing::error!(kind = e.kind(), error = %e, "a payment form could not be opened");
+        tracing::error!(
+            tags.module = crate::gate::CORE,
+            kind = e.kind(),
+            error = %e,
+            "a payment form could not be opened"
+        );
         AppError::internal("the payment form could not be opened")
     })
 }
@@ -508,7 +513,10 @@ pub async fn payment_notice(deps: &Deps, body: &[u8]) -> Result<bool, AppError> 
         None => None,
     };
     let Some(mut order) = order else {
-        tracing::error!("a payment came in for no order of the showcase");
+        tracing::error!(
+            tags.module = crate::gate::CORE,
+            "a payment came in for no order of the showcase"
+        );
         return Ok(true);
     };
     // One payment at a time per buyer, so that the same module is not paid twice.
@@ -565,6 +573,7 @@ async fn pay_back_extra(
     };
     back.map(|()| true).map_err(|e| {
         tracing::error!(
+            tags.module = crate::gate::CORE,
             kind = e.kind(),
             order_no,
             "an extra payment is not given back yet"
@@ -862,7 +871,14 @@ pub async fn tick(deps: &Deps, now: OffsetDateTime) -> Result<Ticked, AppError> 
         Ok(changed) => done.changed += u64::from(changed),
         Err(e) => {
             done.failed += 1;
-            tracing::error!(what, %id, code = e.code.as_str(), error = %e, "a showcase sale could not move on");
+            tracing::error!(
+                tags.module = crate::gate::CORE,
+                what,
+                %id,
+                code = e.code.as_str(),
+                error = %e,
+                "a showcase sale could not move on"
+            );
         }
     };
     let trials = deps.uow.platform().await?.showcase_trials_over(now).await?;

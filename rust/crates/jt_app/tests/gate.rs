@@ -854,3 +854,27 @@ fn a_modules_own_screen_never_stops_at_a_neighbour() {
         }
     }
 }
+
+#[test]
+fn everything_is_reported_under_one_module() {
+    use jt_app::gate::{CORE, OWN_CODE, is_reported_module, module_of, module_of_step};
+    for (id, module) in [
+        // Open while its module is removed, and that module's work all the same.
+        ("inbox.people.erase", "inbox"),
+        ("calls.bridge.commands", "calls"),
+        ("strategy.knowledge_get", "strategy"),
+        ("studio.material_add", "materials"),
+        ("results.compare", "results"),
+        ("code.run", OWN_CODE),
+        ("team.list", CORE),
+    ] {
+        assert_eq!(module_of(id), module, "{id}");
+    }
+    assert_eq!(module_of_step("jeeta_ideas_list"), Some("ideas"));
+    assert_eq!(module_of_step("jeeta.ideas.list"), Some("ideas"));
+    assert_eq!(module_of_step("nothing.here"), None);
+    for blueprint in jt_app::usecases::modules::catalog() {
+        assert!(is_reported_module(&blueprint.id), "{}", blueprint.id);
+    }
+    assert!(!is_reported_module("another"));
+}

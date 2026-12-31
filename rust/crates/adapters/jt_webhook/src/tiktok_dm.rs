@@ -206,6 +206,7 @@ pub(crate) async fn receive(
         }
         Err(e) => {
             tracing::error!(
+                tags.module = jt_app::usecases::modules::INBOX,
                 provider = "tiktok",
                 hook = "tiktok_dm",
                 code = e.code.as_str(),

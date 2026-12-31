@@ -655,6 +655,7 @@ pub async fn request_password_reset(
     tokio::spawn(async move {
         if let Err(e) = hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
             tracing::error!(
+                tags.module = crate::gate::CORE,
                 code = e.code.as_str(),
                 "the account mailbox's host was refused"
             );
@@ -665,7 +666,13 @@ pub async fn request_password_reset(
             .await
         {
             Ok(_) => tracing::info!("a password reset link was mailed"),
-            Err(e) => tracing::error!(error = %e, "a password reset link could not be mailed"),
+            Err(e) => {
+                tracing::error!(
+                    tags.module = crate::gate::CORE,
+                    error = %e,
+                    "a password reset link could not be mailed"
+                )
+            }
         }
     });
     Ok(())
@@ -796,6 +803,7 @@ fn mail_verification_link(deps: &Deps, mail: AccountMail, user: &UserRow, token:
     tokio::spawn(async move {
         if let Err(e) = hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
             tracing::error!(
+                tags.module = crate::gate::CORE,
                 code = e.code.as_str(),
                 "the account mailbox's host was refused"
             );
@@ -806,7 +814,13 @@ fn mail_verification_link(deps: &Deps, mail: AccountMail, user: &UserRow, token:
             .await
         {
             Ok(_) => tracing::info!("an email verification link was mailed"),
-            Err(e) => tracing::error!(error = %e, "an email verification link could not be mailed"),
+            Err(e) => {
+                tracing::error!(
+                    tags.module = crate::gate::CORE,
+                    error = %e,
+                    "an email verification link could not be mailed"
+                )
+            }
         }
     });
 }

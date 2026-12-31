@@ -158,7 +158,14 @@ pub async fn clear_up(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resu
     for offer in over {
         match own_code::erase(deps, &ctx, offer).await {
             Ok(done) => deleted += u64::from(done),
-            Err(e) => tracing::error!(%offer, error = %e, "a module's records were not deleted"),
+            Err(e) => {
+                tracing::error!(
+                    tags.module = crate::gate::CORE,
+                    %offer,
+                    error = %e,
+                    "a module's records were not deleted"
+                )
+            }
         }
     }
     Ok(deleted)

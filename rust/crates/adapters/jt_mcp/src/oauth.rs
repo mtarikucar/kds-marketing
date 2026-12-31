@@ -299,7 +299,11 @@ async fn authorize(
         Err(AuthorizeError::Page { error, description }) => error_page(error, description),
         Err(AuthorizeError::Busy) => busy(),
         Err(AuthorizeError::Internal(err)) => {
-            tracing::error!(code = err.code.as_str(), "an authorization request failed");
+            tracing::error!(
+                tags.module = jt_app::gate::CORE,
+                code = err.code.as_str(),
+                "an authorization request failed"
+            );
             error_page("server_error", "the request could not be checked")
         }
     }
@@ -383,7 +387,11 @@ async fn token(
             )
         }
         Err(TokenError::Internal(err)) => {
-            tracing::error!(code = err.code.as_str(), "a token request failed");
+            tracing::error!(
+                tags.module = jt_app::gate::CORE,
+                code = err.code.as_str(),
+                "a token request failed"
+            );
             token_answer(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({ "error": "server_error", "error_description": "internal error" }),
@@ -439,7 +447,11 @@ async fn register(
         ),
         Err(RegisterError::Busy) => busy(),
         Err(RegisterError::Internal(err)) => {
-            tracing::error!(code = err.code.as_str(), "a client registration failed");
+            tracing::error!(
+                tags.module = jt_app::gate::CORE,
+                code = err.code.as_str(),
+                "a client registration failed"
+            );
             token_answer(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({ "error": "server_error", "error_description": "internal error" }),
