@@ -93,8 +93,8 @@ pub(super) fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppE
     Ok(v)
 }
 
-/// [`shaped`] with what is malformed put aside in `problems`; such a field stays as it was sent,
-/// so the checks after this one still say what they find.
+/// [`shaped`] with what is malformed put aside in `problems`; such a field stays as it was sent, cut
+/// to its limit, so the checks after this one still say what they find.
 fn shape(
     index: usize,
     mut v: VersionInput,
@@ -106,6 +106,8 @@ fn shape(
     let text = projects::text(&v.text, &field("text"), MAX_VERSION_TEXT_CHARS, false);
     if let Some(text) = AppError::aside(problems, text)? {
         v.text = text;
+    } else {
+        v.text = cut(&v.text, MAX_VERSION_TEXT_CHARS);
     }
     for (name, value, most) in [
         ("title", &mut v.title, MAX_VERSION_TITLE_CHARS),
@@ -118,9 +120,7 @@ fn shape(
     ] {
         if let Some(sent) = value {
             let read = projects::text(sent, &field(name), most, true);
-            if let Some(read) = AppError::aside(problems, read)? {
-                *sent = read;
-            }
+            *sent = AppError::aside(problems, read)?.unwrap_or_else(|| cut(sent, most));
         }
     }
     if v.tags.len() > MAX_TAGS {
@@ -129,9 +129,7 @@ fn shape(
     }
     for tag in &mut v.tags {
         let read = projects::text(tag, &field("tags"), MAX_TAG_CHARS, true);
-        if let Some(read) = AppError::aside(problems, read)? {
-            *tag = read;
-        }
+        *tag = AppError::aside(problems, read)?.unwrap_or_else(|| cut(tag, MAX_TAG_CHARS));
         if run_together(tag) {
             problems.push(AppError::validation(
                 "a screen reader reads a tag of several words only when each word has a capital: LocallyMade",
@@ -166,6 +164,11 @@ fn shape(
         v.material_ids.truncate(jt_studio::MAX_POST_MATERIALS);
     }
     Ok(v)
+}
+
+/// The first `most` characters of a text refused as malformed: enough for the checks after it.
+fn cut(text: &str, most: usize) -> String {
+    text.chars().take(most).collect()
 }
 
 /// Whether tag `t` is long enough to be several words and has no capital that parts them.
@@ -851,7 +854,9 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         projects::save(r.as_mut(), ctx, p, "content.package.refused").await?;
         let mut details = json!({"reason":"package_refused","versions":held});
         if !unsaid.is_empty() {
-            details["problems"] = json!(unsaid);
+            let mut all = vec![refusal(details.clone())];
+            all.extend(unsaid);
+            details["problems"] = json!(all);
         }
         r.studio()
             .request_receipt(

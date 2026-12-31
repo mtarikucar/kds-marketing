@@ -206,7 +206,8 @@ pub fn ruled_out(written: &str, name: &str) -> Vec<String> {
     out
 }
 
-/// The first of `avoided` ([`ruled_out`]) that `text` or `tags` write, as whole words.
+/// Each of `avoided` ([`ruled_out`]) that `text` or `tags` write, as whole words.
+#[must_use]
 pub fn check_words(text: &str, tags: &[String], avoided: &[String]) -> Vec<ClaimRefusal> {
     let said = words(&turkish_fold(&format!("{text}\n{}", tags.join("\n")))).join(" ");
     let said = format!(" {said} ");
@@ -297,8 +298,9 @@ pub fn says_ai_made(text: &str, tags: &[String]) -> bool {
             .any(|w| matches!(w.as_str(), "ai" | "aı"))
 }
 
-/// The first claim of a post (its `text` and `tags`) that `backing`, what the business itself
+/// Every claim of a post (its `text` and `tags`) that `backing`, what the business itself
 /// wrote, does not make.
+#[must_use]
 pub fn check_claims(text: &str, tags: &[String], backing: &str) -> Vec<ClaimRefusal> {
     let mut refused = Vec::new();
     let all = format!("{text}\n{}", tags.join(" "));

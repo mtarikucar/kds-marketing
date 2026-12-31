@@ -79,7 +79,16 @@ fn compare(root: &Value, schema: &Value, v: &Value, at: &str, depth: u8, found: 
         say(at, format!("is one of {}", Value::from(closed.clone())));
         return;
     }
+    let format = schema.get("format").and_then(Value::as_str);
     match v {
+        Value::String(text) if format == Some("uuid") && uuid::Uuid::parse_str(text).is_err() => {
+            say(at, "is an id (a UUID)".into());
+        }
+        Value::Number(n)
+            if schema.get("type").and_then(Value::as_str) == Some("integer") && n.is_f64() =>
+        {
+            say(at, "is a whole number".into());
+        }
         Value::Object(fields) => {
             let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
                 return;
@@ -221,13 +230,14 @@ mod tests {
                 "properties": {"text": {"type": "string"},
                     "format": {"enum": ["reel", "story"]},
                     "title": {"type": ["string", "null"]}}}},
-            "type": "object", "additionalProperties": false, "required": ["id", "versions"],
-            "properties": {"id": {"type": "string"}, "note": {"type": "string"},
+            "type": "object", "additionalProperties": false, "required": ["id", "key", "versions"],
+            "properties": {"id": {"type": "string", "format": "uuid"},
+                "count": {"type": "integer"}, "note": {"type": "string"},
                 "one": {"anyOf": [{"$ref": "#/$defs/Version"}, {"type": "null"}]},
                 "either": {"oneOf": [{"type": "string"}, {"type": "object"}]},
                 "versions": {"type": "array", "items": {"$ref": "#/$defs/Version"}}},
         });
-        let sent = json!({"note": 3, "either": {"x": 1}, "one": {"text": "t", "format": "reel"},
+        let sent = json!({"note": 3, "count": 1.5, "id": "x", "either": {"x": 1}, "one": {"text": "t", "format": "reel"},
             "versions": [{"caption": "x", "format": "post", "title": null}]});
         let fields: Vec<_> = mismatches(&sent, &schema)
             .iter()
@@ -236,6 +246,8 @@ mod tests {
         assert_eq!(
             fields,
             [
+                "key",
+                "count",
                 "id",
                 "note",
                 "versions[0].text",
@@ -243,8 +255,12 @@ mod tests {
                 "versions[0].format"
             ]
         );
-        let fits = json!({"id": "a", "one": null, "versions": [{"text": "t", "format": "story"}]});
-        assert!(mismatches(&fits, &schema).is_empty());
+        let fits = json!({"id": "01a2d0f0-0000-7000-8000-000000000000", "count": 2, "one": null, "versions": [{"text": "t", "format": "story"}]});
+        assert_eq!(
+            mismatches(&fits, &schema).len(),
+            1,
+            "only the key is left out"
+        );
     }
 
     #[test]

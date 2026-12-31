@@ -1597,6 +1597,29 @@ async fn call_ledger_list_returns_redacted_entries() {
 }
 
 #[tokio::test]
+async fn arguments_that_do_not_fit_are_all_named_in_one_answer() {
+    let w = World::new().await;
+    let key = w.key(w.a, &[]).await;
+    let url = serve(w.state()).await;
+    let client = connect(&url, &key.plaintext, "acme-agent").await;
+    let answer = call(
+        &client,
+        "jeeta_team_remove",
+        json!({ "membership": "x", "why": "y" }),
+    )
+    .await;
+    let error = answer.structured_content.unwrap();
+    assert_eq!(error["code"], "VALIDATION");
+    let fields: Vec<_> = error["details"]["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["membership_id", "membership", "why"]);
+}
+
+#[tokio::test]
 async fn write_tools_act_in_the_keys_workspace() {
     let w = World::new().await;
     let key = w.key(w.a, &[]).await;
